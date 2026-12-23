@@ -12,9 +12,8 @@ from django.utils.html import escape
 # Kept in sync with frontend/src/lib/brand.ts.
 PRODUCT_LABEL = "Khatwa Control"
 
-# brand-v1: Carbon text and buttons, Paper behind the card, Electric Blue as the one accent (the mark and its tints).
-# Blue is text-safe only as the strong shade (BLUE_TEXT, 4.84:1 on TINT); the raw blue sits under white 21px/23px bold
-# text only (4.31:1, the large-text minimum is 3:1).
+# brand-v1 (docs/BRAND.md): monochrome first, Carbon ink and buttons, Paper behind a white card, Electric Blue the only
+# accent. Severity uses the panel's own tokens.
 BLUE = "#1476ef"
 BLUE_TEXT = "#1164cb"
 ACTION = "#101217"
@@ -24,23 +23,28 @@ HEADER = "#f1f7fe"
 PANEL = "#f4f5f7"
 TINT = "#e4eefc"
 MONO_TINT = "#eceef1"
-LINE = "#dde2ea"
+LINE = "#e1e4ea"
 INK = "#101217"
 MUTED = "#4b5160"
-FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-# The panel's Arabic face first; mail clients that hold neither fall back to their own Arabic fonts.
-RTL_FONT = (
-    "Alexandria,'IBM Plex Sans Arabic',-apple-system,'Segoe UI',Roboto,'Noto Sans Arabic',Tahoma,Helvetica,Arial,"
-    "sans-serif"
+# (fill, text on it) of a staff mail's severity: the stripe over the card and the pill.
+SEVERITY_COLORS = {"info": (BLUE_TEXT, WHITE), "warning": ("#f59e0b", INK), "critical": ("#dc2626", WHITE)}
+# Geist for Latin and digits, IBM Plex Sans Arabic for Arabic text, Alexandria for headings. The Gmail apps load no web
+# font and use the fallbacks.
+FONT = "Geist,'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif"
+HEADING_FONT = "Geist,Alexandria,'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif"
+# Staff mail only: a document for a client fetches nothing.
+FONT_CSS = (
+    "https://fonts.googleapis.com/css2?family=Alexandria:wght@600&family=Geist:wght@400;600"
+    "&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap"
 )
-# A staff mail's severity: the stripe over the card and the pill. White text reads on each (4.3:1 or more).
-SEVERITY_COLORS = {"info": BLUE, "warning": "#9a5b06", "critical": "#b42318"}
+LOGO_PATH = "/email/khatwa-wordmark-{}.png"  # frontend/public/email, rendered from the brand's SVG at 2x
+SIGNATURE = {True: "بدعم من خطوة", False: "Powered by Khatwa"}
 
 # Inline colors are the fallback. Clients that honor the media query get explicit foreground/background pairs.
 _DARK_COMMON = """
   .mail-page { background-color:#0e0e10 !important; }
   .mail-card, .mail-body { background-color:#171a21 !important; }
-  .mail-card { box-shadow:none !important; }
+  .mail-card { box-shadow:none !important; border-color:#343b49 !important; }
   .mail-header, .mail-panel { background-color:#1f232c !important; }
   .mail-ink { color:#f2f4f7 !important; }
   .mail-muted { color:#b8bfcc !important; }
@@ -48,32 +52,26 @@ _DARK_COMMON = """
   .mail-primary, .mail-mono { background-color:#edeff3 !important; color:#101217 !important; }
   .mail-primary a { color:#101217 !important; }
 """
+_DARK_LOGO = """
+  .mail-logo-light { display:none !important; }
+  .mail-logo-dark { display:block !important; max-height:none !important; overflow:visible !important; }
+"""
 _DARK_STAFF = """
   .mail-pill, .mail-tile, .mail-total { background-color:#1e3a63 !important; color:#cfe3ff !important; }
-  .mail-pixel-1 { background-color:#1b2a42 !important; }
-  .mail-pixel-2 { background-color:#23406b !important; }
-  .mail-pixel-3 { background-color:#2f5c9c !important; }
 """
 _DARK_MONO = """
   .mail-pill, .mail-tile, .mail-total { background-color:#30343c !important; color:#f2f4f7 !important; }
-  .mail-pixel-1 { background-color:#292d35 !important; }
-  .mail-pixel-2 { background-color:#373c46 !important; }
-  .mail-pixel-3 { background-color:#484e59 !important; }
 """
 _MOBILE = """
 @media (max-width: 480px) {
-  .mail-brand { font-size:19px !important; }
-  .mail-accent { width:26% !important; }
-  .mail-accent td { height:5px !important; }
-  .mail-title { font-size:30px !important; }
+  .mail-title { font-size:20px !important; }
   .mail-detail-icon { width:32px !important; }
   .mail-detail-label { width:34% !important; padding-left:8px !important; font-size:14px !important; }
-  .mail-detail-value { font-size:15px !important; }
+  .mail-detail-value { font-size:14px !important; }
   .mail-amount { width:42% !important; }
   .mail-total { font-size:16px !important; }
 }
 @media (max-width: 340px) {
-  .mail-accent td { height:3px !important; }
   .mail-detail-label { font-size:13px !important; }
 }
 """
@@ -81,17 +79,6 @@ _MOBILE = """
 _TABLE = 'role="presentation" cellpadding="0" cellspacing="0" border="0"'
 _WRAP = "overflow-wrap:anywhere;word-wrap:break-word"
 _LINK_LINE = re.compile(r"""^\s*(?:(?P<label>[^:\n]{1,60}):\s+)?(?P<url>https://\S+?)[.,;:!?)\]'"]*\s*$""")
-
-# Shades simulate opacity against the header with solid cell colors.
-_PIXELS = (
-    "...........2333.",
-    ".......1.2.12333",
-    ".....2..1.232223",
-    "..1.2..1.1223322",
-    "1..2..2..11233..",
-)
-_PIXEL_COLORS = {"1": "#e1edfc", "2": "#cfe2fb", "3": "#b4d3f9"}
-_MONO_PIXEL_COLORS = {"1": "#eceef1", "2": "#dcdfe4", "3": "#c3c7ce"}
 
 
 def _arabic(lang: str) -> bool:
@@ -102,47 +89,14 @@ def direction(lang: str) -> str:
     return "rtl" if lang.split("-")[0].lower() in {"ar", "fa", "he", "ur"} else "ltr"
 
 
-def _mark(name: str, *, mono: bool, logo: str = "") -> str:
-    """The k tile (the app icon: a white k on Electric Blue, drawn as text: a mail carries no image) and the name.
-    A document issued for a client is monochrome: the same tile in Carbon, never the Khatwa blue."""
-    tile, cls = (ACTION, "mail-mono") if mono else (BLUE, "mail-mark")
-    if logo:  # staff mail only: the panel's own hosted icon, with its name as the text if images are off
-        mark = (
-            f'<td width="37" height="37"><img src="{escape(logo)}" width="37" height="37" alt="k" '
-            'style="display:block;border:0;border-radius:10px"></td>'
-        )
-    else:
-        mark = (
-            f'<td class="{cls}" width="37" height="37" bgcolor="{tile}" align="center" '
-            f'style="border-radius:10px;background-color:{tile};color:{WHITE};font-size:25px;font-weight:bold;'
-            'line-height:35px;min-width:37px">k</td>'
-        )
+def _wordmark(base: str) -> str:
+    """The Khatwa wordmark from the panel's own static path: Carbon, or white in a client that honours dark mode."""
+    size = 'width="148" height="42" alt="Khatwa"'
+    light, dark = (escape(base + LOGO_PATH.format(name)) for name in ("carbon", "white"))
     return (
-        f"<table {_TABLE}><tr>"
-        f"{mark}"
-        f'<td class="mail-brand mail-ink" style="padding:0 12px;color:{INK};font-size:22px;font-weight:bold;'
-        f'line-height:1.15;{_WRAP}">{escape(name)}</td></tr></table>'
-    )
-
-
-def _pixels(dir_: str, *, mono: bool) -> str:
-    palette = _MONO_PIXEL_COLORS if mono else _PIXEL_COLORS
-    rows = []
-    for row in _PIXELS:
-        cells = []
-        for shade in row:
-            if shade == ".":
-                cells.append('<td height="10" style="font-size:0;line-height:0">&nbsp;</td>')
-                continue
-            color = palette[shade]
-            cells.append(
-                f'<td class="mail-pixel-{shade}" bgcolor="{color}" height="10" '
-                f'style="background-color:{color};font-size:0;line-height:0">&nbsp;</td>'
-            )
-        rows.append(f"<tr>{''.join(cells)}</tr>")
-    return (
-        f'<table role="presentation" aria-hidden="true" width="100%" dir="{dir_}" cellpadding="0" cellspacing="2" '
-        f'style="table-layout:fixed">{"".join(rows)}</table>'
+        f'<img class="mail-logo-light" src="{light}" {size} style="display:block;border:0">'
+        '<!--[if !mso]><!--><div class="mail-logo-dark" style="display:none;max-height:0;overflow:hidden">'
+        f'<img src="{dark}" {size} style="display:block;border:0"></div><!--<![endif]-->'
     )
 
 
@@ -151,77 +105,84 @@ def layout(
     content_html: str,
     *,
     footer: str,
-    name: str = PRODUCT_LABEL,
+    name: str = "Khatwa",
     kind: str = "Staff notice",
     subtitle: str = "",
     lang: str = "en",
     mono: bool = False,
     severity: str = "",
-    logo: str = "",
+    logo_base: str = "",
+    web_fonts: bool = False,
 ) -> str:
     """Wrap HTML built here. All other fields are plain text. `mono` leaves the Khatwa blue out (documents).
-    ``severity`` colours a stripe and the pill; ``logo`` is the address of the panel's icon."""
-    header = PAGE if mono else HEADER
+    The header is the wordmark when ``logo_base`` (the panel's https address) is given, else ``name`` as text.
+    ``severity`` colours a stripe and the pill."""
     tint = MONO_TINT if mono else TINT
     dark_palette = _DARK_MONO if mono else _DARK_STAFF
     dir_ = direction(lang)
-    align = "right" if dir_ == "rtl" else "left"
-    font = RTL_FONT if dir_ == "rtl" else FONT
+    rtl = dir_ == "rtl"
+    align = "right" if rtl else "left"
+    leading = "1.7" if rtl else "1.55"
     # letter spacing breaks Arabic's joined letters
-    pill_spacing, title_spacing = ("0", "0") if dir_ == "rtl" else ("2px", "-0.4px")
-    colour = SEVERITY_COLORS.get(severity, "")
-    pill_bg, pill_ink, pill_class = (colour, WHITE, "mail-severity") if colour else (tint, INK, "mail-pill")
+    pill_spacing = "0" if rtl else "1px"
+    fill, fill_ink = SEVERITY_COLORS.get(severity, ("", ""))
+    pill_bg, pill_ink, pill_class = (fill, fill_ink, "mail-severity") if fill else (tint, INK, "mail-pill")
     stripe = (
-        f'<tr><td height="8" bgcolor="{colour}" style="background-color:{colour};font-size:0;line-height:0;'
-        'border-radius:16px 16px 0 0">&nbsp;</td></tr>'
-        if colour
+        f'<tr><td height="4" bgcolor="{fill}" style="background-color:{fill};font-size:0;line-height:4px;'
+        'border-radius:14px 14px 0 0">&nbsp;</td></tr>'
+        if fill
         else ""
     )
-    header_radius = "0" if colour else "16px 16px 0 0"
-    mark_padding = "16px 5.35% 16px 0" if dir_ == "rtl" else "16px 0 16px 5.35%"
+    brand = (
+        _wordmark(logo_base)
+        if logo_base
+        else f'<div class="mail-brand mail-ink" style="color:{INK};font-family:{HEADING_FONT};font-size:20px;'
+        f'font-weight:600;line-height:42px;{_WRAP}">{escape(name)}</div>'
+    )
+    fonts = f'<!--[if !mso]><!--><link href="{escape(FONT_CSS)}" rel="stylesheet"><!--<![endif]-->' if web_fonts else ""
     subtitle_text = escape(subtitle).replace("\n", "<br>")
     subtitle_html = (
-        f'<p class="mail-muted" style="margin:12px 0 0;color:{MUTED};font-size:17px;line-height:1.4;{_WRAP}">'
+        f'<p class="mail-muted" style="margin:8px 0 0;color:{MUTED};font-size:15px;line-height:{leading};{_WRAP}">'
         f"{subtitle_text}</p>"
         if subtitle
         else ""
     )
-    footer_html = (
-        f'<tr><td class="mail-muted mail-rule" style="padding:20px 0 0;border-top:1px solid {LINE};'
-        f'color:{MUTED};font-size:13px;line-height:1.4;{_WRAP}">{escape(footer)}</td></tr>'
+    footer_line = (
+        f'<p class="mail-muted" style="margin:0 0 12px;color:{MUTED};font-size:12px;line-height:{leading};{_WRAP}">'
+        f"{escape(footer)}</p>"
         if footer
         else ""
+    )
+    signature = (
+        f'<table {_TABLE}><tr><td class="mail-muted mail-rule" style="border:1px solid {LINE};border-radius:999px;'
+        f'padding:3px 14px;color:{MUTED};font-size:11px;line-height:18px">{SIGNATURE[_arabic(lang)]}</td></tr></table>'
     )
     return (
         f'<!DOCTYPE html><html lang="{escape(lang)}" dir="{dir_}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">'
-        f"<title>{escape(title)}</title><style>"
-        f"@media (prefers-color-scheme: dark) {{{_DARK_COMMON}{dark_palette}}}{_MOBILE}</style></head>"
-        f'<body class="mail-page" style="margin:0;padding:0;background-color:{PAGE};color:{INK};font-family:{font};'
-        f'font-size:15px;line-height:1.45;direction:{dir_};text-align:{align}">'
+        f"<title>{escape(title)}</title>{fonts}<style>"
+        f"@media (prefers-color-scheme: dark) {{{_DARK_COMMON}{_DARK_LOGO}{dark_palette}}}{_MOBILE}</style></head>"
+        f'<body class="mail-page" style="margin:0;padding:0;background-color:{PAGE};color:{INK};font-family:{FONT};'
+        f'font-size:15px;line-height:{leading};direction:{dir_};text-align:{align}">'
         f'<table {_TABLE} class="mail-page" width="100%" bgcolor="{PAGE}" style="background-color:{PAGE}">'
-        '<tr><td align="center" style="padding:31px 12px">'
-        f'<!--[if mso]><table {_TABLE} width="610" align="center"><tr><td><![endif]-->'
+        '<tr><td align="center" style="padding:32px 12px">'
+        f'<!--[if mso]><table {_TABLE} width="560" align="center"><tr><td><![endif]-->'
         f'<table {_TABLE} class="mail-card" width="100%" align="center" dir="{dir_}" bgcolor="{WHITE}" '
-        f'style="width:100%;max-width:610px;background-color:{WHITE};border-radius:16px;'
-        f'box-shadow:0 10px 24px #10121726;font-family:{font};text-align:{align}">'
+        f'style="width:100%;max-width:560px;background-color:{WHITE};border:1px solid {LINE};border-radius:16px;'
+        f'font-family:{FONT};text-align:{align}">'
         f"{stripe}"
-        f'<tr><td class="mail-header" bgcolor="{header}" style="background-color:{header};'
-        f'border-radius:{header_radius}">'
-        f'<table {_TABLE} width="100%" dir="{dir_}"><tr>'
-        f'<td style="padding:{mark_padding}">{_mark(name, mono=mono, logo=logo)}</td>'
-        f'<td class="mail-accent" width="35%" valign="top">{_pixels(dir_, mono=mono)}</td></tr></table></td></tr>'
-        f'<tr><td class="mail-body" bgcolor="{WHITE}" style="padding:24px 5.35% 34px;'
-        f'background-color:{WHITE};border-radius:0 0 16px 16px">'
+        f'<tr><td class="mail-rule" style="padding:16px 24px;border-bottom:1px solid {LINE}">{brand}</td></tr>'
+        f'<tr><td class="mail-body" style="padding:24px 32px 28px">'
         f'<table {_TABLE} width="100%" dir="{dir_}"><tr><td>'
         f'<table {_TABLE}><tr><td class="{pill_class}" bgcolor="{pill_bg}" style="background-color:{pill_bg};'
-        f"color:{pill_ink};border-radius:7px;padding:5px 14px;font-size:12px;line-height:16px;font-weight:bold;"
+        f"color:{pill_ink};border-radius:999px;padding:3px 12px;font-size:12px;line-height:18px;font-weight:600;"
         f'letter-spacing:{pill_spacing}">{escape(kind.upper())}</td></tr></table>'
-        f'<h1 class="mail-title mail-ink" style="margin:19px 0 0;color:{INK};font-size:33px;line-height:1.12;'
-        f'font-weight:bold;letter-spacing:{title_spacing};{_WRAP}">{escape(title)}</h1>'
-        f'{subtitle_html}</td></tr><tr><td style="padding:24px 0 0">{content_html}</td></tr>'
-        f"{footer_html}</table></td></tr></table>"
+        f'<h1 class="mail-title mail-ink" style="margin:16px 0 0;color:{INK};font-family:{HEADING_FONT};'
+        f'font-size:22px;line-height:{"1.55" if rtl else "1.3"};font-weight:600;{_WRAP}">{escape(title)}</h1>'
+        f'{subtitle_html}</td></tr><tr><td style="padding:20px 0 0">{content_html}</td></tr>'
+        f'<tr><td class="mail-rule" style="padding:20px 0 0;border-top:1px solid {LINE}">{footer_line}{signature}'
+        "</td></tr></table></td></tr></table>"
         "<!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>"
     )
 
@@ -230,19 +191,19 @@ def _button(label: str, url: str, *, lang: str = "en") -> str:
     arrow = "←" if direction(lang) == "rtl" else "→"
     return (
         f'<table {_TABLE}><tr><td class="mail-primary" bgcolor="{ACTION}" style="background-color:{ACTION};'
-        f'border-radius:12px;color:{WHITE};mso-padding-alt:13px 27px">'
-        f'<a href="{escape(url)}" style="display:inline-block;padding:13px 27px;mso-padding-alt:0;'
-        f'color:{WHITE};font-size:21px;line-height:1.25;font-weight:bold;text-decoration:none;{_WRAP}">'
+        f'border-radius:10px;color:{WHITE};mso-padding-alt:11px 22px">'
+        f'<a href="{escape(url)}" style="display:inline-block;padding:11px 22px;mso-padding-alt:0;'
+        f'color:{WHITE};font-size:15px;line-height:22px;font-weight:600;text-decoration:none;{_WRAP}">'
         f'{escape(label)} <span aria-hidden="true" style="padding:0 5px">{arrow}</span></a></td></tr></table>'
     )
 
 
-def _written_url(url: str) -> str:
+def _written_url(url: str, *, lang: str = "en") -> str:
+    align = "right" if direction(lang) == "rtl" else "left"
     return (
-        f'<table {_TABLE} width="100%" style="margin-top:18px;table-layout:fixed" dir="ltr">'
-        f'<tr><td class="mail-panel mail-muted" bgcolor="{PANEL}" style="background-color:{PANEL};color:{MUTED};'
-        "border-radius:9px;padding:8px 17px;font-size:16px;text-align:left;word-break:break-all;"
-        f'{_WRAP}">{escape(url)}</td></tr></table>'
+        f'<table {_TABLE} width="100%" style="margin-top:10px;table-layout:fixed" dir="ltr">'
+        f'<tr><td class="mail-muted" style="color:{MUTED};font-size:12px;line-height:1.5;text-align:{align};'
+        f'word-break:break-all;{_WRAP}">{escape(url)}</td></tr></table>'
     )
 
 
@@ -344,7 +305,7 @@ def staff_html(
         if isinstance(block, tuple):
             content.append(
                 f'<table {_TABLE} width="100%"><tr><td style="padding-bottom:6px">'
-                f"{_button(*block, lang=lang)}{_written_url(block[1])}</td></tr></table>"
+                f"{_button(*block, lang=lang)}{_written_url(block[1], lang=lang)}</td></tr></table>"
             )
         else:
             paragraph = escape(block).replace("\n", "<br>")
@@ -353,7 +314,7 @@ def staff_html(
                 f'<p class="mail-muted" dir="auto" style="margin:0 0 15px;color:{MUTED};{_WRAP}">{paragraph}</p>'
             )
     footer = (
-        f"{PRODUCT_LABEL}: رسالة تلقائية لفريق العمل. ما تردش على الإيميل ده."
+        "رسالة تلقائية لفريق العمل. ما تردش على الإيميل ده."
         if _arabic(lang)
         else f"{PRODUCT_LABEL}: an automatic message to staff. Do not reply to this email."
     )
@@ -364,7 +325,6 @@ def staff_html(
             f'<table {_TABLE} aria-hidden="true"><tr><td height="23" style="font-size:0">&nbsp;</td></tr></table>'
         )
     base = settings.PUBLIC_BASE_URL.rstrip("/")
-    logo = f"{base}/icon-192.png" if base.startswith("https://") else ""
     return layout(
         subject,
         "".join(content),
@@ -373,7 +333,8 @@ def staff_html(
         subtitle=subtitle,
         lang=lang,
         severity=severity,
-        logo=logo,
+        logo_base=base if base.startswith("https://") else "",
+        web_fonts=True,
     )
 
 

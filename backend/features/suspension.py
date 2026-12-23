@@ -45,7 +45,6 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
-from core import mail_ar
 from core.mail_ar import Ar
 from core.security import constant_time_equals
 from fleet.models import CLIENT_READERS, Client
@@ -180,8 +179,7 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
         what = "إيقاف" if suspend else "إلغاء إيقاف"
         ar = Ar(
             f"{what} العميل {client.name}"[:200],
-            f"{actor.email} طلب {what} العميل {client.name} ({client.slug}).\nالسبب: {reason}\n\n"
-            f"{mail_ar.DETAIL}\n\n{text}",
+            f"{actor.email} طلب {what} العميل {client.name} ({client.slug}).\nالسبب: {reason}",
         )
         transaction.on_commit(lambda: accounts.notify_owners(subject, text, ar=ar))
         transaction.on_commit(lambda: _queue(row.pk))

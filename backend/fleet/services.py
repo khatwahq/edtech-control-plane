@@ -894,11 +894,11 @@ def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, rev
             f"{new_fingerprint or '(none)'}. SSH jobs for this server wait until {local}. If you did not expect this, "
             "revert it in the panel now: any Owner can, during the hold."
         )
-    # the Arabic says what to do and quotes the English, which holds who, the fingerprints and the times
+    # the Arabic says who and what to do; the fingerprints and the times are in the panel
     ar = Ar(
         subject_ar,
-        f"{subject_ar}.\n\n{mail_ar.TODO}: لو ما كنتش منتظر ده، رجّع التغيير من اللوحة فورًا؛ أي مالك يقدر.\n\n"
-        f"{mail_ar.DETAIL}\n\n{body}",
+        f"{subject_ar}\n\nاللي عمل التغيير: {getattr(actor, 'email', '') or 'النظام'}\n\n"
+        f"{mail_ar.TODO}: لو ما كنتش منتظر ده، رجّع التغيير من اللوحة فورًا؛ أي مالك يقدر.",
     )
     transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
 
@@ -1636,6 +1636,6 @@ def _chain_one(pk) -> int:
             subject, body = row.owners_subject, row.owners_body
             # guard: unscoped-ok: the server's label for the Owners' notice of the ssh-worker's own row
             label = Server.objects.filter(pk=row.server_ref).values_list("label", flat=True).first() or ""
-            ar = mail_ar.stored(row.action, label, body)
+            ar = mail_ar.stored(row.action, label)
             transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
     return 1

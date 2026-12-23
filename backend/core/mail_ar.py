@@ -1,8 +1,8 @@
 """The Arabic of the panel's staff mail (owner, 23 Dec): plain Egyptian wording, Latin digits as in the panel.
 
-Alert texts are built in English where the condition is seen (and shown in the panel as they are); their mail says in
-Arabic what happened and what to do, by the alert's kind, and quotes the English text as the detail. Staff notices
-carry their own Arabic beside their English at the call site (``Ar``).
+Alert texts are built in English where the condition is seen and are shown in the panel as they are; their mail says in
+Arabic what happened and what to do, by the alert's kind, and nothing in English (the details are the panel's). Staff
+notices carry their own Arabic beside their English at the call site (``Ar``).
 """
 
 from __future__ import annotations
@@ -42,7 +42,6 @@ ALERT_KIND_LABEL = "تنبيه"
 NOTICE_LABEL = "إشعار للفريق"
 OPEN_IN_PANEL = "افتح في اللوحة"
 TODO = "المطلوب"
-DETAIL = "التفاصيل من النظام:"
 RESOLVED = "الحالة اللي كانت سبب التنبيه انتهت."
 NOTHING_TO_DO = "مفيش حاجة مطلوبة منك."
 
@@ -190,7 +189,7 @@ def alert(kind: str) -> tuple[str, str]:
 
 
 # Owners' notices stored by the signer and the ssh-worker as English text (their outboxes): the Arabic is chosen by the
-# event's action when the default worker sends them, and quotes the stored English as the detail.
+# event's action when the default worker sends them. The stored English stays in the panel.
 _STORED: dict[str, tuple[str, str]] = {
     "features.hold_started": ("ملف المميزات متعلق قبل التوقيع", "راجع الطلب من صفحة العميل؛ أي مالك يقدر يلغيه."),
     "features.hold_link_changed": ("رابط الدعم اتغير في ملف متعلق", "راجع الطلب؛ أي مالك يقدر يلغيه."),
@@ -199,6 +198,7 @@ _STORED: dict[str, tuple[str, str]] = {
 }
 
 
-def stored(action: str, name: str, detail: str) -> Ar:
+def stored(action: str, name: str) -> Ar:
     what, do = _STORED.get(action, ("إجراء على السيرفر محتاج انتباهك", "افتح اللوحة وراجع التفاصيل."))
-    return Ar(f"{what}: {name}" if name else what, f"{TODO}: {do}\n\n{DETAIL}\n\n{detail}")
+    subject = f"{what}: {name}" if name else what
+    return Ar(subject, f"{subject}\n\n{TODO}: {do}")

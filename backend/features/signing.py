@@ -480,7 +480,7 @@ def _chain_one(pk) -> int:
             subject, body = row.owners_subject, row.owners_body
             # guard: unscoped-ok: the client's name for the Owners' notice of the signer's own row
             name = Client.objects.filter(pk=row.target_ref).values_list("name", flat=True).first() or ""
-            ar = mail_ar.stored(row.action, name, body)
+            ar = mail_ar.stored(row.action, name)
             transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
     return 1
 

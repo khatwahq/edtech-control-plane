@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from django.core import mail
+from django.utils.html import escape
 
 from core import email as layout
 from core.mail_ar import Ar
@@ -55,7 +56,7 @@ def test_a_labelled_panel_link_uses_its_label(panel):
 )
 def test_any_other_address_stays_plain_text(panel, line):
     html = layout.staff_html("Notice", f"Text.\n{line}")
-    assert "<a " not in html and "href" not in html
+    assert "<a " not in html and re.findall(r'href="([^"]+)"', html) == [escape(layout.FONT_CSS)]  # the fonts only
 
 
 def test_caller_text_is_escaped_everywhere(panel):
@@ -89,10 +90,12 @@ def test_arabic_is_right_to_left_and_amounts_sit_at_the_left():
     assert layout.direction("ar-EG") == "rtl" and layout.direction("en") == "ltr"
 
 
-def test_nothing_is_fetched_and_there_is_no_web_font():
+def test_a_staff_mail_fetches_only_the_wordmark_and_the_brand_fonts(panel):
     html = layout.staff_html("Notice", "Text only.")
+    assert re.findall(r'src="([^"]+)"', html) == [f"{panel}/email/khatwa-wordmark-{n}.png" for n in ("carbon", "white")]
+    assert re.findall(r'href="([^"]+)"', html) == [escape(layout.FONT_CSS)]
     lowered = html.lower()
-    for forbidden in ("<img", "src=", "url(", "@import", "<link", "<script", "@font-face", "<svg", "background-image"):
+    for forbidden in ("url(", "@import", "<script", "<svg", "background-image"):
         assert forbidden not in lowered, forbidden
     assert 'name="color-scheme" content="light dark"' in html
     assert 'name="supported-color-schemes" content="light dark"' in html
@@ -147,7 +150,9 @@ def _contrast(a: str, b: str) -> float:
         (layout.BLUE_TEXT, layout.TINT, 4.5),  # the total line: blue text only in the strong shade
         (layout.BLUE_TEXT, layout.WHITE, 4.5),
         (layout.WHITE, layout.ACTION, 4.5),  # the button
-        (layout.WHITE, layout.BLUE, 3.0),  # the k tile: 23-25px bold is large text
+        (layout.WHITE, layout.BLUE_TEXT, 4.5),  # the info pill
+        (layout.INK, "#f59e0b", 4.5),  # the warning pill
+        (layout.WHITE, "#dc2626", 4.5),  # the critical pill
     ],
 )
 def test_the_email_colours_meet_aa(foreground, background, minimum):
@@ -161,14 +166,12 @@ def test_the_brand_v1_palette_leaves_no_indigo_or_violet():
     assert layout.BLUE == "#1476ef" and layout.ACTION == layout.INK == "#101217" and layout.PAGE == "#f4f5f7"
 
 
-def test_a_staff_mail_has_the_hosted_logo_or_the_blue_k_tile_and_a_carbon_button(panel, settings):
+def test_the_header_is_the_wordmark_or_its_name_in_text_and_the_button_is_carbon(panel, settings):
     hosted = layout.staff_html("Reset", f"Open it.\n\n{panel}/reset")
-    assert f'src="{panel}/icon-192.png"' in hosted and hosted.count("<img") == 1  # the only outside picture
-    settings.PUBLIC_BASE_URL = "http://localhost:8000"  # no https address to host it: the tile is drawn
+    assert 'alt="Khatwa"' in hosted and f'class="mail-primary" bgcolor="{layout.ACTION}"' in hosted
+    settings.PUBLIC_BASE_URL = "http://localhost:8000"  # no https address to host it
     html = layout.staff_html("Reset", "Open it.")
-    assert f'class="mail-mark" width="37" height="37" bgcolor="{layout.BLUE}"' in html and ">k</td>" in html
-    assert f'class="mail-primary" bgcolor="{layout.ACTION}"' in hosted  # a primary button stays Carbon
-    assert f'bgcolor="{layout.BLUE}"' in html and html.count(f'bgcolor="{layout.BLUE}"') == 1
+    assert "<img" not in html and ">Khatwa</div>" in html
 
 
 def _is_blue_family(hex_colour: str) -> bool:
@@ -182,7 +185,6 @@ def _is_blue_family(hex_colour: str) -> bool:
 def test_a_document_is_monochrome_with_no_khatwa_blue():
     rows = [("Fee", "EGP 1.00"), ("Total", "EGP 1.00")]
     html = layout.document_html("Invoice", [("From", "Acme")], rows, "Pay.", sender="Acme")
-    assert 'class="mail-mono"' in html
     lower_html = html.lower()
     banned = ("1476ef", "1164cb", "e1edfc", "cfe2fb", "b4d3f9", "f1f7fe", "e4eefc", "1e3a63", "2f5c9c")
     assert not {colour for colour in banned if f"#{colour}" in lower_html}

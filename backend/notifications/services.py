@@ -24,7 +24,7 @@ gets through on that channel resolves it. An email to a user who has meanwhile b
 permissions is cancelled, not sent.
 
 **Language.** Each email row is written in its recipient's display language, Arabic when unset (core/mail_ar.py): the
-Arabic says what happened and what to do, by the alert's kind, and quotes the alert's English text as the detail.
+Arabic says what happened and what to do, by the alert's kind; the alert's English text stays in the panel.
 Telegram stays in English.
 
 **Not a secret, never personal data.** Texts are the callers'; they name the condition and the server or client only.
@@ -167,9 +167,9 @@ def _arabic_body(alert: Alert, event: str) -> str:
     what, do = mail_ar.alert(alert.kind)
     if event == "resolved":
         what, do = f"{mail_ar.EVENT[event]}{what}. {mail_ar.RESOLVED}", mail_ar.NOTHING_TO_DO
-    lines = [what, "", f"{mail_ar.TODO}: {do}", "", mail_ar.DETAIL, "", alert.text, ""]
+    name = _subject_name(alert)
+    lines = [f"{what} — {name}" if name else what, "", f"{mail_ar.TODO}: {do}", ""]
     lines += [
-        f"النوع: {alert.kind}",
         f"الوقت (القاهرة): {mail_ar.ltr(f'{timezone.localtime(alert.opened_at):%Y-%m-%d %H:%M}')}",
     ]
     lines += ["", f"{mail_ar.OPEN_IN_PANEL}: {settings.PUBLIC_BASE_URL}{alert.link or '/alerts'}"]

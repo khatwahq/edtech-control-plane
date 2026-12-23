@@ -68,9 +68,7 @@ def test_a_persons_own_language_wins_over_the_default(db, arabic, chosen, lang):
         assert message.subject == "[Control Plane] New sign-in" and message.body == "English body."
 
 
-def test_an_alert_mail_says_what_happened_what_to_do_and_quotes_the_detail(
-    db, arabic, django_capture_on_commit_callbacks
-):
+def test_an_alert_mail_says_what_happened_and_what_to_do_in_arabic_only(db, arabic, django_capture_on_commit_callbacks):
     owner = StaffUser.objects.create(email="owner@example.test", name="Owner")
     text = "The nightly backup of server web-1 failed."
     with django_capture_on_commit_callbacks(execute=False):
@@ -78,7 +76,8 @@ def test_an_alert_mail_says_what_happened_what_to_do_and_quotes_the_detail(
     subject, body = notifications._message(alert, "opened", owner)
     what, do = mail_ar.ALERTS["backup.failed"]
     assert subject == f"[حرج] {what}"
-    assert body.startswith(what) and f"المطلوب: {do}" in body and text in body
+    assert body.startswith(what) and f"المطلوب: {do}" in body
+    assert text not in body and "backup.failed" not in body  # the English stays in the panel
     assert "افتح في اللوحة: https://panel.example.test/alerts" in body
     resolved_subject, resolved = notifications._message(alert, "resolved", owner)
     assert "اتحل" in resolved_subject and mail_ar.NOTHING_TO_DO in resolved
@@ -87,8 +86,10 @@ def test_an_alert_mail_says_what_happened_what_to_do_and_quotes_the_detail(
     )
     notifications._send(row)
     html = mail.outbox[0].alternatives[0][0]
-    assert layout.SEVERITY_COLORS["critical"] in html and ">افتح في اللوحة <span" in html
-    assert html.count("<a ") == 1 and "https://panel.example.test/icon-192.png" in html
+    assert layout.SEVERITY_COLORS["critical"][0] in html and ">افتح في اللوحة <span" in html
+    assert html.count("<a ") == 1 and "Deployment" not in html and "backup.failed" not in html
+    assert 'src="https://panel.example.test/email/khatwa-wordmark-carbon.png"' in html and 'alt="Khatwa"' in html
+    assert "fonts.googleapis.com" in html and "بدعم من خطوة" in html
 
 
 def test_the_telegram_chat_stays_in_english(db, arabic, django_capture_on_commit_callbacks):
@@ -114,3 +115,11 @@ def test_the_invoice_is_arabic_and_right_to_left(arabic):
     assert email.subject == "فاتورة INV-1 من Seller"
     assert 'dir="rtl"' in email.html and "الإجمالي" in email.html and "10 ديسمبر 2026" in email.text
     assert "1 نوفمبر 2026 إلى 30 نوفمبر 2026" in email.html and "<a" not in email.html and "<img" not in email.html
+
+
+def test_the_logo_files_are_in_the_panels_static_folder():
+    public = BACKEND.parent / "frontend" / "public"
+    if not public.exists():  # a backend-only checkout
+        pytest.skip("frontend/public not in this checkout")
+    for name in ("carbon", "white"):
+        assert (public / layout.LOGO_PATH.format(name).lstrip("/")).read_bytes().startswith(b"\x89PNG")

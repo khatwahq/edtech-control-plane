@@ -452,7 +452,7 @@ def _announce_dangerous(
     if immediate:
         body += f" Reason: {reason}"
     when_ar = "دلوقتي (مالك النظام خلاها فورية)" if immediate else mail_ar.ltr(effective_at.isoformat())
-    body_ar = f"{actor.email} ادّى صلاحيات خطيرة: {', '.join(keys)}\nالتفاصيل: {what}\nتبدأ: {when_ar}"
+    body_ar = f"{actor.email} ادّى صلاحيات خطيرة: {', '.join(keys)}\nتبدأ: {when_ar}"
     if immediate:
         body_ar += f"\nالسبب: {reason}"
     accounts.notify_owners(

@@ -184,7 +184,7 @@ def _report(row: UpdateRequest) -> None:
     text_ar = (
         f"اللوحة اتحدثت إلى {row.to_commit[:12]}."
         if ok
-        else f"تحديث اللوحة إلى {row.to_commit[:12]} ما اكتملش: {row.state} ({row.result})."
+        else f"تحديث اللوحة إلى {row.to_commit[:12]} ما اكتملش. افتح صفحة تحديث اللوحة وشوف السبب."
     )
     ar = Ar("نتيجة تحديث اللوحة", text_ar)
     transaction.on_commit(lambda: accounts.notify_owners("Panel update result", text, ar=ar))

@@ -3,7 +3,9 @@
 from datetime import UTC
 
 from celery import shared_task
+from django.utils import timezone
 
+from core import mail_ar
 from core.mail_ar import Ar
 
 from . import notify, services
@@ -40,7 +42,7 @@ def send_new_session_email(session_id: str) -> None:
             ),
             ar=Ar(
                 "تسجيل دخول جديد",
-                f"الوقت (UTC): {session.mfa_at.astimezone(UTC).isoformat()}\n"
+                f"الوقت (القاهرة): {mail_ar.ltr(f'{timezone.localtime(session.mfa_at):%Y-%m-%d %H:%M}')}\n"
                 f"الشبكة: {session.sign_in_network}\nالمتصفح: {session.user_agent[:200]}"
                 + (
                     "\nالطريقة: دخول محفوظ على جهاز موثوق (من غير كلمة سر أو كود). لو مش إنت، الغي الجهاز من صفحة "
