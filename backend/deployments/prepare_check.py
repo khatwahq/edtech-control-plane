@@ -22,7 +22,7 @@ ORDER = ("server_in_service", "prepared", "prepared_key_left", "ready_to_prepare
 STATUS = {"server_in_service": OK, "prepared": OK}
 
 
-def _of(server: Server) -> str:
+def _of(server: Server, release_ready: bool) -> str:
     if server.status not in provisioning.STATES:  # past Prepare (ready or in maintenance)
         return "server_in_service"
     # guard: unscoped-ok: the newest prepare's state, for an Owner (checked by the caller)
@@ -32,7 +32,7 @@ def _of(server: Server) -> str:
         return "prepared"
     if latest == ServerPrepare.State.KEY_LEFT:
         return "prepared_key_left"
-    codes = provisioning.blockers(server)
+    codes = provisioning.blockers(server, release_ready=release_ready)
     if "prepare_in_progress" in codes:
         return "prepare_in_progress"
     return codes[0] if codes else "ready_to_prepare"
@@ -44,9 +44,11 @@ def check(user, client_id) -> tuple[str, str]:
     # guard: unscoped-ok: an Owner (checked above) reads any server
     servers = Server.objects.select_related("client").filter(client_id=client_id, archived_at__isnull=True)
     servers = servers.exclude(status=Server.Status.DECOMMISSIONED).order_by("-created_at")
-    codes = [_of(server) for server in servers]
-    if not codes:
+    servers = list(servers)
+    if not servers:
         return "server_missing", BLOCKED
+    release_ready = provisioning.has_usable_release()  # the same for every server
+    codes = [_of(server, release_ready) for server in servers]
     best = next((code for code in ORDER if code in codes), None)
     if best is None:
         return codes[0], BLOCKED  # the newest server's first blocker

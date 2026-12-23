@@ -54,6 +54,11 @@ def enabled() -> bool:
     return bool(settings.CLOUDFLARE_ACCOUNT_ID and gate.panel_networks())
 
 
+def is_panel_address(address) -> bool:
+    """Whether ``address`` (an ``ipaddress`` object) is one of the panel host's own (CLOUDFLARE_PANEL_ADDRESSES)."""
+    return any(address in network for network in gate.panel_networks())
+
+
 def domain_of(client: Client) -> str:
     domain = (client.domain or "").strip().lower().rstrip(".")
     if not domain:

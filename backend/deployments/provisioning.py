@@ -233,13 +233,14 @@ def has_usable_release() -> bool:
     return any(releases.usable_for_prepare(release) for release in _verified_releases())
 
 
-def blockers(server: Server) -> list[str]:
+def blockers(server: Server, *, release_ready: bool | None = None) -> list[str]:
     """The dry run: the codes a request to prepare ``server`` would be refused with, in the request's order. Reads only,
     without locks, so ``request`` still decides. The release is not chosen yet: ``no_usable_release`` when none would
-    do. Who asks, the typed name and the step-up are not part of it."""
+    do (``release_ready``: that answer, for a caller that asks about several servers). Who asks, the typed name and the
+    step-up are not part of it."""
     codes = [problem.code for problem in _server_problems(server)]
     codes += [problem.code for problem in _address_problems()]
-    if not has_usable_release():
+    if not (has_usable_release() if release_ready is None else release_ready):
         codes.append("no_usable_release")
     codes += [problem.code for problem in (*_key_problems(server), *_busy_problems(server))]
     return list(dict.fromkeys(codes))
