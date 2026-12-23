@@ -813,7 +813,7 @@ Added after review:
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
 | `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
-| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token) | all | |
+| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
