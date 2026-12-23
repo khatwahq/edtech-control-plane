@@ -5,6 +5,7 @@ import { type ChevronProps, type DayButtonProps, DayPicker, type DropdownProps }
 
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
+import { formatWeekdayNarrowAr } from "@/lib/datetime";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +68,7 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
       locale={language === "ar" ? arEG : undefined}
       dir={dir}
       numerals="latn"
+      formatters={language === "ar" ? { formatWeekdayName: formatWeekdayNarrowAr } : undefined}
       showOutsideDays={showOutsideDays}
       captionLayout="dropdown"
       startMonth={new Date(1960, 0)}

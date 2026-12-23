@@ -17,5 +17,9 @@ describe("DatePicker in Arabic", () => {
     expect(trigger.textContent).not.toMatch(/[٠-٩]/);
     await user.click(trigger);
     expect(await screen.findByRole("combobox", { name: /month|الشهر/i })).toHaveTextContent("ديسمبر");
+    // the weekday header is one letter per column, so seven columns fit (the full names overlapped)
+    const headers = document.querySelectorAll("th");
+    expect(headers).toHaveLength(7);
+    expect([...headers].every((cell) => (cell.textContent ?? "").length <= 2)).toBe(true);
   });
 });

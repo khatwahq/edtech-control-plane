@@ -159,3 +159,10 @@ export function formatLongDay(day: string, language: "en" | "ar"): string {
   const named = Object.fromEntries(EN_PARTS.formatToParts(at).map((part) => [part.type, part.value]));
   return `${named.weekday} ${named.day} ${named.month} ${named.year}`;
 }
+
+const AR_WEEKDAY_NARROW = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", weekday: "narrow" });
+
+/** A calendar's weekday header cell in Arabic: one letter, so seven columns fit (the full names overlap). */
+export function formatWeekdayNarrowAr(date: Date): string {
+  return AR_WEEKDAY_NARROW.format(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12)));
+}
