@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -141,25 +142,49 @@ def _lock(pk) -> ServerPrepare | None:
     return rows.select_for_update(no_key=True, of=("self",)).filter(pk=pk).first()
 
 
-def _check_server(server: Server) -> None:
+def _raise_first(problems: Iterator[Conflict]) -> None:
+    problem = next(problems, None)
+    if problem is not None:
+        raise problem
+
+
+# Each rule is written once, as a generator of what is wrong: ``request`` and the steps raise the first, ``blockers``
+# (the dry run) lists them all, so the two cannot drift.
+
+
+def _server_problems(server: Server) -> Iterator[Conflict]:
     if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
-        raise Conflict("An archived or decommissioned server cannot be prepared.", "server_archived")
+        yield Conflict("An archived or decommissioned server cannot be prepared.", "server_archived")
+        return
     if server.status not in STATES:
-        raise Conflict("Only a planned or provisioned server can be prepared.", "server_state")
+        yield Conflict("Only a planned or provisioned server can be prepared.", "server_state")
     if server.client is None:
-        raise Conflict("Assign the server to its client first: the app folder is named after the client.", "no_client")
+        yield Conflict("Assign the server to its client first: the app folder is named after the client.", "no_client")
     if not server.address:
-        raise Conflict("Record the server's address first.", "no_address")
+        yield Conflict("Record the server's address first.", "no_address")
+
+
+def _address_problems() -> Iterator[Conflict]:
+    if not configured_from():
+        yield Conflict("The panel's address for the server key (REMOTE_PREPARE_FROM) is not set.", "not_configured")
+
+
+def _key_problems(server: Server) -> Iterator[Conflict]:
+    key = fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_BOOTSTRAP)
+    if key is None:
+        yield Conflict("The server has no provisioning key: generate one with the host command.", "no_provisioning_key")
+    elif key.expires_at is None or key.expires_at <= timezone.now():
+        yield Conflict("The provisioning key has expired: generate a new one.", "provisioning_key_expired")
+    if fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS) is None:
+        yield Conflict("The server has no edtech-ops key: generate one with the host command.", "no_edtech_ops_key")
+
+
+def _check_server(server: Server) -> None:
+    _raise_first(_server_problems(server))
 
 
 def _check_keys(server: Server) -> None:
-    key = fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_BOOTSTRAP)
-    if key is None:
-        raise Conflict("The server has no provisioning key: generate one with the host command.", "no_provisioning_key")
-    if key.expires_at is None or key.expires_at <= timezone.now():
-        raise Conflict("The provisioning key has expired: generate a new one.", "provisioning_key_expired")
-    if fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS) is None:
-        raise Conflict("The server has no edtech-ops key: generate one with the host command.", "no_edtech_ops_key")
+    _raise_first(_key_problems(server))
 
 
 RELEASE_REFUSALS = {
@@ -175,18 +200,22 @@ def _check_release(release: Release) -> None:
         raise Conflict(RELEASE_REFUSALS.get(exc.code, "This release cannot prepare a server."), exc.code) from None
 
 
-def _busy(server: Server, *, exclude=None) -> None:
-    # guard: unscoped-ok: whether the server (locked) has another active prepare or a deployment under way
+def _busy_problems(server: Server, *, exclude=None) -> Iterator[Conflict]:
+    # guard: unscoped-ok: whether the server has another active prepare or a deployment under way
     others = ServerPrepare.objects.filter(server=server, state__in=ServerPrepare.ACTIVE)
     if exclude is not None:
         others = others.exclude(pk=exclude)
     if others.exists():
-        raise Conflict("This server is already being prepared.", "prepare_in_progress")
-    # guard: unscoped-ok: whether a deployment of the server (locked) is under way
+        yield Conflict("This server is already being prepared.", "prepare_in_progress")
+    # guard: unscoped-ok: whether a deployment of the server is under way
     if Deployment.objects.filter(server=server, state__in=Deployment.ACTIVE).exists():
-        raise Conflict("A deployment of this server is under way.", "server_busy")
+        yield Conflict("A deployment of this server is under way.", "server_busy")
     if prechecks.endpoints_busy(server):  # GAP 15
-        raise Conflict("A panel-endpoints job of this server is under way.", "server_busy")
+        yield Conflict("A panel-endpoints job of this server is under way.", "server_busy")
+
+
+def _busy(server: Server, *, exclude=None) -> None:
+    _raise_first(_busy_problems(server, exclude=exclude))
 
 
 def _verified_releases() -> list[Release]:
@@ -198,6 +227,23 @@ def _verified_releases() -> list[Release]:
 def usable_releases() -> list[Release]:
     """The releases a server may be prepared from, newest first: verified, with ``server_scripts`` and the baseline."""
     return [release for release in _verified_releases() if releases.usable_for_prepare(release)]
+
+
+def has_usable_release() -> bool:
+    return any(releases.usable_for_prepare(release) for release in _verified_releases())
+
+
+def blockers(server: Server, *, release_ready: bool | None = None) -> list[str]:
+    """The dry run: the codes a request to prepare ``server`` would be refused with, in the request's order. Reads only,
+    without locks, so ``request`` still decides. The release is not chosen yet: ``no_usable_release`` when none would
+    do (``release_ready``: that answer, for a caller that asks about several servers). Who asks, the typed name and the
+    step-up are not part of it."""
+    codes = [problem.code for problem in _server_problems(server)]
+    codes += [problem.code for problem in _address_problems()]
+    if not (has_usable_release() if release_ready is None else release_ready):
+        codes.append("no_usable_release")
+    codes += [problem.code for problem in (*_key_problems(server), *_busy_problems(server))]
+    return list(dict.fromkeys(codes))
 
 
 def refused_releases(limit: int = 5) -> list[tuple[Release, str]]:
@@ -226,8 +272,7 @@ def request(actor, server: Server, *, release_id, confirm_label: str, request=No
         server = _lock_server(server.pk)
         _label(server, confirm_label)
         _check_server(server)
-        if not configured_from():
-            raise Conflict("The panel's address for the server key (REMOTE_PREPARE_FROM) is not set.", "not_configured")
+        _raise_first(_address_problems())
         # guard: unscoped-ok: the release named in the request; listed() decides whether it may be used
         release = Release.objects.filter(pk=release_id).first()
         if release is None:

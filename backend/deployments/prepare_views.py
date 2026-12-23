@@ -2,8 +2,8 @@
 **Owners only**, every route (403 ``owner_required`` otherwise).
 
 - ``GET /api/servers/<id>/prepare/``: the dialog's state: the provisioning key's public half, the usable releases, the
-  latest prepare (its scrubbed log included). ``POST``: request a prepare (``release``, ``confirm`` = the server's
-  label; step-up ``deploy.provision``).
+  latest prepare (its scrubbed log included) and ``blockers`` (the codes a request would be refused with now).
+  ``POST``: request a prepare (``release``, ``confirm`` = the server's label; step-up ``deploy.provision``).
 - ``POST .../prepare/<prepare>/confirm-host-key/``: pin the presented fingerprint (``fingerprint``; step-up
   ``servers.set_host_key``).
 - ``POST .../prepare/<prepare>/run/``: run the setup (``confirm``; step-up ``deploy.provision``).
@@ -152,6 +152,7 @@ class _Base(APIView):
             },
             "edtech_ops_key": None if ops is None else {"fingerprint": ops.fingerprint},
             "from_configured": bool(provisioning.configured_from()),
+            "blockers": provisioning.blockers(server),  # what a request would be refused with now; [] = it may be made
             "releases": [{"id": str(release.pk), "tag": release.tag} for release in provisioning.usable_releases()],
             # verified releases not offered, with the fixed code (``baseline_missing``: built before the baseline)
             "refused_releases": [

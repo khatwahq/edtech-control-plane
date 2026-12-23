@@ -536,4 +536,13 @@ export const BOARD_AR: Record<string, string> = {
  "Changes reach the client when you press Apply. Turning New dashboard v2 off is safe at any time. The change is saved in Activity.": "التغييرات بتوصل للعميل لما تدوس طبّق. قفل لوحة v2 آمن في أي وقت. التغيير بيتسجّل في النشاط.",
  "Settings file and version": "ملف الإعدادات ونسخته",
  "A card that cannot load never blocks the page. Deploy and restart are paused for this client until the health card loads.": "كارت ما اتحمّلش عمره ما بيقفل الصفحة. النشر وإعادة التشغيل واقفين للعميل ده لحد ما كارت الحالة يتحمّل.",
+ "Client sections": "أقسام العميل",
+ "This client could not be loaded": "ماقدرناش نحمّل العميل ده",
+ "Not available yet": "لسه مش متاح",
+ "Nothing yet": "مفيش حاجة لسه",
+ "No contacts yet": "مفيش جهات اتصال لسه",
+ "Manage client": "إدارة العميل",
+ "Business": "الأعمال",
+ "Support until": "الدعم لحد",
+ "servers": "سيرفرات",
 };

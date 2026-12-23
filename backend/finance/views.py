@@ -45,12 +45,13 @@ from rest_framework.views import APIView
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import conflicts, monthly, report_keys, services
+from . import conflicts, monthly, report_keys, sales, sales_reconciliation, sales_totals, services
 from .exceptions import StaleVersion
 from .models import (
     KEY_READERS,
     PAYMENT_TERMS_DAYS,
     READERS,
+    SALES_VIEW,
     VIEW,
     CommissionTerms,
     Contract,
@@ -59,6 +60,9 @@ from .models import (
     MonthlyReport,
     MonthlyReportCandidate,
     ReportSigningKey,
+    SalesEvent,
+    SalesEventCandidate,
+    SalesTotalsReport,
     version_end,
 )
 from .serializers import (
@@ -605,3 +609,117 @@ def monthly_report(request):
     if answer.status in (204, 401):
         return HttpResponse(status=answer.status)
     return JsonResponse({"code": answer.code}, status=answer.status)
+
+
+@csrf_exempt  # no session, no cookie: the agent's report token is the only credential (edtech-sales/1)
+@require_POST
+def sales_events(request):
+    answer = sales.receive(request)
+    if answer.status == 200:
+        return JsonResponse({"accepted_through": answer.accepted_through})
+    if answer.status == 401:
+        return HttpResponse(status=401)
+    return JsonResponse({"code": answer.code}, status=answer.status)
+
+
+@csrf_exempt  # no session, no cookie: the agent's report token is the only credential (edtech-sales-totals/1)
+@require_POST
+def sales_totals_report(request):
+    answer = sales_totals.receive(request)
+    if answer.status in (204, 401):
+        return HttpResponse(status=answer.status)
+    return JsonResponse({"code": answer.code}, status=answer.status)
+
+
+# --- the platform's signed sales events: read only (the receiver is finance.sales) ----------------------------------
+
+
+class _HoldsSalesView(BasePermission):
+    def has_permission(self, request, view):
+        return SALES_VIEW in rbac.effective_permissions(request.user)
+
+
+def _sales_data(row, amounts: bool) -> dict:
+    data = {
+        "id": str(row.pk),
+        "server": str(row.server_id),
+        "stream": row.stream,
+        "seq": row.seq,
+        "event_id": str(row.event_id),
+        "order_ref": row.order_ref,
+        "kind": row.kind,
+        "currency": row.currency,
+        "exponent": row.exponent,
+        "occurred_at": row.occurred_at,
+        "order_status": row.order_status,
+        "received_at": row.received_at,
+    }
+    if amounts:  # a client's sales: sales.view AND clients.business_metrics (decision 33)
+        data["amount_minor"] = row.amount_minor
+    return data
+
+
+class SalesEventListView(APIView):
+    """``GET /api/finance/sales-events/?client=<id>&before=<seq>``: the client's events, newest first (at most 100 a
+    page), and the conflicting ones kept for a person. Read only: no other method exists."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _HoldsSalesView()]
+
+    def get(self, request):
+        client = _uuid_param(request, "client")
+        if client is None:
+            raise ValidationError({"client": ["Give a client id."]})
+        amounts = BUSINESS in rbac.effective_permissions(request.user)
+        rows = SalesEvent.objects.for_user(request.user, SALES_VIEW).filter(client_id=client)
+        before = request.query_params.get("before")
+        if before is not None:
+            if not before.isdigit() or int(before) > 2**62:
+                raise ValidationError({"before": ["Give a sequence number."]})
+            rows = rows.filter(seq__lt=int(before))
+        page = list(rows.order_by("-seq")[:100])
+        conflicts_ = SalesEventCandidate.objects.for_user(request.user, SALES_VIEW).filter(client_id=client)
+        return Response(
+            {
+                "amounts": "shown" if amounts else "hidden",
+                "results": [_sales_data(row, amounts) for row in page],
+                "next_before": page[-1].seq if len(page) == 100 else None,
+                "conflicts": [
+                    {**_sales_data(row, amounts), "clash": row.clash, "kept_seq": row.kept.seq if row.kept else None}
+                    for row in conflicts_.select_related("kept").order_by("-seq", "-received_at")[:50]
+                ],
+            }
+        )
+
+
+class SalesReconciliationView(APIView):
+    """``GET /api/finance/sales-reconciliation/?client=<id>[&period=YYYY-MM]``: per Cairo month and currency, the stored
+    events against the platform's signed totals and approved orders (``finance.sales_reconciliation``), newest month
+    first. Counts with ``sales.view``; amounts also need ``clients.business_metrics``. Read only."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _HoldsSalesView()]
+
+    def get(self, request):
+        client = _uuid_param(request, "client")
+        if client is None:
+            raise ValidationError({"client": ["Give a client id."]})
+        rows = SalesTotalsReport.objects.for_user(request.user, SALES_VIEW).filter(client_id=client)
+        period = request.query_params.get("period")
+        if period is not None:
+            start = sales_totals.period_start(period)
+            if start is None:
+                raise ValidationError({"period": ["Give a month as YYYY-MM."]})
+            rows = rows.filter(period=start)
+        amounts = BUSINESS in rbac.effective_permissions(request.user)
+        current = rows.order_by("-period", "-received_at", "-generated_at").distinct("period")[:14]
+        return Response(
+            {
+                "amounts": "shown" if amounts else "hidden",
+                "results": [sales_reconciliation.data(report, amounts) for report in current],
+            }
+        )

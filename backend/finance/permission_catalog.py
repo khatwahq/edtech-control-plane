@@ -44,4 +44,11 @@ PERMISSIONS = [
         "key": "finance.revenue",
         "label": "See the revenue dashboard (also needs clients.business_metrics; cost and margin need servers.costs)",
     },
+    {
+        "key": "sales.view",
+        "label": (
+            "See a client's signed sales events as the platform sent them (read only; amounts also need "
+            "clients.business_metrics). Held by no role at install"
+        ),
+    },
 ]

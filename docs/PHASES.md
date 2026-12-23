@@ -292,8 +292,9 @@ Left:
   `deploy` and `dry_run` send deploy.sh's frame (the token line, then the two length-prefixed parts; a dry-run's
   token line is empty; an unsigned release: the token line only, as before), proved byte for byte against the
   platform's vector (`tests/remote/vectors/deploy_frame`). Every deploy to a `live` client is still refused
-  (`live_gate_closed`) until PR 3j; rule 11 (`deploy.approve`, the second approver) comes with it. `deploy.approve`
-  is registered but nothing checks it yet.
+  (`live_gate_closed`) until PR 3j (since built, decision 55: rule 11 and `deploy.approve` are checked, the
+  `uat → live` transition exists, and a live deploy is refused only without its go-live record or the other checks of
+  SECURITY_AND_PERMISSIONS.md §4.4).
 - **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
   `blocked_by_migration_gate`) and the server's own files.
 - **The features floor**: a release that gates modules (`features.catalog` `gated_since`) needs a confirmed features
@@ -579,9 +580,8 @@ Nothing to do:
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
-- The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
-  `clients.go_live` (dangerous, step-up) and the image-integrity gate, and decides whether `live_approval`
-  (decision 15) moves into `fleet.Client`.
+- Done (decision 55): the `uat -> live` transition (`clients.go_live`, step-up, the image-integrity gate).
+  `live_approval` (decision 15) did not move into `fleet.Client`: every live client behaves as `auto`.
 - Done in PR 2d: the pinned release of a client's support policy (display only; enforcement below).
 
 ### From: Phase 2 PR 2d, clients and servers linked to releases (recorded 2026-12-04)

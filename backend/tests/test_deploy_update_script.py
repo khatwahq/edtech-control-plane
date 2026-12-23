@@ -349,6 +349,27 @@ def test_a_panel_mode_line_it_could_misread_is_refused(update):
     assert "backup.sh" not in calls
 
 
+def test_panel_self_update_adds_its_compose_file_last_and_only_when_true(update):
+    (update.deploy / "compose.selfupdate.yml").write_text("services: {}\n")
+    for text in ("OTHER=1\n", "PANEL_SELF_UPDATE=\n", "PANEL_SELF_UPDATE=false\n"):
+        result, calls = update(COMMIT, env_text=text)
+        assert result.returncode == 0, result.stdout
+        assert not [c for c in calls if "compose.selfupdate.yml" in c]
+
+    result, calls = update(COMMIT, env_text="PANEL_MODE=proxy\nPANEL_SELF_UPDATE=true\n")
+
+    assert result.returncode == 0, result.stdout
+    docker = [c for c in calls if c.startswith("docker compose")]
+    assert docker and all("compose.proxy.yml -f " in c and "compose.selfupdate.yml" in c for c in docker)
+
+
+def test_a_panel_self_update_line_that_is_not_true_or_false_is_refused(update):
+    result, calls = update(COMMIT, env_text="PANEL_SELF_UPDATE=yes\n")
+    assert result.returncode == 2
+    assert "PANEL_SELF_UPDATE" in last_line(result)
+    assert "backup.sh" not in calls
+
+
 def test_the_dry_run_changes_nothing(update):
     result, calls = update("--dry-run", COMMIT)
     assert result.returncode == 0, result.stdout

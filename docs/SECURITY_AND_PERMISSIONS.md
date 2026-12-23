@@ -150,7 +150,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 - Unauthenticated endpoints, the complete list (amended in phase 1 PR 2, owner-confirmed 2026-12-02): login (password
   step), TOTP verify (including a recovery code), TOTP enrolment (needs the enrolment session from the password step at
   first sign-in, or from an enrolment link), the CSRF cookie, the password-reset link (request and confirm), the
-  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), the control plane's own health
+  enrolment link (also how an invitation is accepted, phase 1 PR 3d), `/hooks/github/` (HMAC), `/hooks/report/` (per-server report token, stored hashed; decision 33), `/hooks/monthly/` (the same token and source rule, then an Ed25519 signature by the server's trusted report key; design/finance.md §2, PR F2), `/hooks/sales/` (as `/hooks/monthly/`; off by default, §6.2zf), `/hooks/sales-totals/` (the same; §6.2zg), the control plane's own health
   (`{"status":"ok"}`). The registry has its own auth (§4.3). Each one is on the endpoint guard's allowlist with its
   reason (`backend/tests/guards/runtime_checks.py`); the guard also fails on any other route whose permissions are not
   the standard deny-by-default set. Links are single-use and short-lived, compared in constant time, rate-limited,
@@ -409,6 +409,26 @@ What B does and does not stop:
 stage **becomes** `live`. Until the chosen option is merged in the platform repo and tested end to end, the go-live transition
 is refused, and the control plane deploys to no client with `Client.stage = live`. It does not apply while a client is `uat`:
 the internal staging server, and the first client, which is a UAT client with demo data and no real students (phase 3).
+
+**As built (decision 55).** A live deploy passes only with the go-live record (`Client.went_live_at`), a release whose
+signed pair the panel verified (`release_not_signed`), the server's own `release_signature: verified` on the dry-run's
+preflight line (`server_release_unverified`) and rule 11 (`second_person` through
+`POST /api/deployments/<id>/approve/` with step-up `deploy.approve`, or an Owner alone with a reason:
+`single_holder`, `owner_bypass`, a critical alert). A reconcile needs no new approval, so for a live client the
+deployment it re-runs must have had a live one: one that started while the client was UAT is refused
+(`reconcile_needs_live_deploy`) at the request, the confirmation, the run and in the ssh-worker.
+
+**As built, the transition** (`deployments.golive`, `POST /api/clients/<id>/go-live/`): `clients.go_live` (dangerous,
+scope `all`; `own` waits for a meaning of "own") with client and server readers, step-up `clients.go_live`, the client's
+slug typed, the UAT sign-off (its date and a note saying who signed and how). Checks: the client is active; no
+deployment of it is unfinished, `unknown` or `needs_human`; it has a server in service; on **every** such server the
+last run is `verified`, of the installed release, with a panel-verified signed `release.json`, and the server itself
+said it checked it (the gate); every such server has an ok off-site backup of the last 26 hours. The backup is a
+checklist item, not a hard block (owner, 2026-12-22): an Owner may override it with a written reason, which is kept on
+the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays. It
+writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
+append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
+fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
@@ -788,9 +808,12 @@ Added after review:
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
+| `env_backups.view`, `env_backups.upload`, `env_backups.drill` (sealed env recovery copies; §6.2zd) | all | |
+| `env_backups.download` (download a sealed env copy; §6.2zd) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
-| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token) | all | |
+| `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
+| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
@@ -810,6 +833,10 @@ Added after review:
 | `portal_users.manage` | all, own | **yes** |
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
+| `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, approve or reject extra minutes; step-up `aireviewer.tenant` / `aireviewer.extra` on every write) | all | **yes** |
+| `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
+| `aireviewer.costs` (what a client's usage costs us; without it no cost field is returned) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -818,8 +845,8 @@ never registered in code (design/finance.md §7.1; as built §6.2p).
 with the scope `all` only (`own` waits for a meaning of "own" for deployments). Requesting needs the stage's
 permission, a client reader and a server reader, a written reason and a step-up (`deploy.request`); confirming needs
 the same person, the client's slug typed and a step-up (`deploy.confirm`); a reconcile re-run needs a step-up
-(`deploy.reconcile`). **Every deploy to a `live` client is refused** (`live_gate_closed`) until the image-integrity
-gate (P10, PR 3j); rule 11 and `deploy.approve` come with it, so today every approval rule is `not_required`. The
+(`deploy.reconcile`). A deploy to a `live` client follows decision 55 (§4.4, "As built"); it is refused
+(`live_gate_closed`) without the go-live record, which only the `uat → live` transition writes. The
 ssh-worker re-checks the person, the permission, every pre-check and that the session the person confirmed and asked
 for the run in is still live (not revoked, within its absolute and idle timeouts; `requester_session_ended`) before
 it connects. The per-deploy registry pull password exists only in the ssh-worker task's memory: never a task argument
@@ -851,8 +878,8 @@ step-up. `servers.manage` alone cannot change either field after `planned` (403 
 `servers.set_host_key` alone edits nothing else.
 
 The catalog v0's `clients.edit`/`create`/`archive`, `contacts.*` and `servers.decommission` are covered for now by
-`clients.manage` and `servers.manage` (decommissioning is a status change); `clients.go_live` (uat -> live) is not
-built: no endpoint writes `stage`. A client's contacts are personal data: they are shown with the client's permissions
+`clients.manage` and `servers.manage` (decommissioning is a status change); `clients.go_live` (uat -> live) is built
+since as the one writer of `stage = live` (§4.4, "As built, the transition"). A client's contacts are personal data: they are shown with the client's permissions
 and never written to the audit log, which keeps only ids and the names of changed fields.
 
 ### 6.2b As built in phase 2 PR 2b (releases: polling, record only)
@@ -991,6 +1018,14 @@ edge and again in Django, `application/json` only, no compression; one live repo
 minute in total for requests without a valid token only, in Django; a strict schema refusing with one code; `seq`, stream, skew and late rules
 (design/observability.md §5). Nothing of a request is logged; the answer is `204` with no body or `{"code": ...}`.
 
+**A `provisioned` server (decision 54).** The live report is accepted from it under every rule above, so its first
+deploy can be verified; the monthly report is not. Its business numbers are not kept. No report changes a server's
+status. The deploy engine does, as the system (audit `servers.ready_after_deploy`): only from `provisioned` to `ready`,
+only for a server with a `verified` deployment settled in the last hour, not archived, with an address, still the
+deployment's client's, and that client not archived. `verified` here rests on the server's own report (the outside
+probe starts at `ready`): the token and the source address are what stand behind it, so whoever holds root on the
+server can claim the version.
+
 ### 6.2h As built in observability O3 (alert rules and their limits)
 
 `monitoring/permission_catalog.py` adds `monitoring.limits` (catalog v0, §6.2), scope `all`, not dangerous: it moves
@@ -1033,6 +1068,9 @@ counts and sums, it changes nothing.
 - **The UI** shows the Business nav group's "Business" page and the link from a client's sheet only to holders of
   `clients.business_metrics`, and the "Count business numbers from this server" action only with `servers.manage`.
   Nothing on the business pages downloads, copies or exports (decision 22).
+- **If `clients.business_metrics` ever becomes client-scoped:** the sales events list (`SalesEventListView`, PR #179,
+  §6.2zf) shows amounts to anybody who holds the permission at all; it does not check it for the client asked for. That
+  is right only while the scope is `all`.
 
 ### 6.2j As built in phase 3 PR 3d, the package part (packages, record only, no signing)
 
@@ -1676,6 +1714,84 @@ No new permission. One new step-up purpose: **`releases.accept_rebuild`**. Migra
   mirrors it as usual and resolves the warning. Two clients changed with no pending rebuild stay critical (#101's
   rule). *Built pending the Supervisor's confirmation.*
 
+### 6.2zd The sealed env backup vault (R27; decision 51; `envbackup/`)
+
+| Action | Permission | Also |
+| --- | --- | --- |
+| see which clients have a copy, versions, drills (`GET /api/env-backups/`, `GET /api/clients/<id>/env-backups/`) | `env_backups.view` | never returns a file |
+| upload (`POST /api/clients/<id>/env-backups/`, `{blob, server?}`) | `env_backups.upload` | step-up `env_backups.upload`; audited, a refused file too (its code only) |
+| download (`POST /api/env-backups/<id>/download/`) | `env_backups.download` (**dangerous**) | step-up `env_backups.download`; audited before the file is returned; `no-store` |
+| record a restore drill (`POST /api/env-backups/<id>/drills/`, `{result, performed_on?}`) | `env_backups.drill` | audited; no free text |
+
+All scope `all`. Copies and drills are append-only (database triggers); there is no edit or delete.
+
+**What the upload check proves** (`envbackup/age.py`): the text is one well-formed armored age v1 file of at most
+256 KiB and nothing else; its header has exactly one recipient stanza, `ssh-ed25519`, with the 4-byte tag of
+`ENV_BACKUP_RECIPIENT`; the payload has a length age can produce; no private-key marker and no `NAME=value` line shows
+in the text or the decoded bytes. **What it cannot prove** without the private key: that the file decrypts at all (the
+header MAC, the wrapped file key and the payload are unverifiable); that it was really sealed to that key (the tag is a
+public hash of a public key, so anyone can write it); or what the plaintext is. It stops mistakes (a plaintext file, the
+wrong key), not a malicious uploader. **Only a restore drill proves a copy is usable.** A file with a second recipient,
+a passphrase or a grease stanza (`rage` adds one) is refused: seal with `age`.
+
+A copy is due for a drill `ENV_BACKUP_DRILL_DAYS` (90) after the last passed one, or after the first upload; a failed
+drill is overdue at once. A daily task opens a warning alert per client and server, closed by a passed drill. Drills are
+a person's statement: the panel cannot check them.
+
+The panel's database, and so its backups, hold these files: deploy/RUNBOOK.md, "Sealed env backups".
+
+### 6.2ze As built: Contabo, read only (decision 49)
+
+`monitoring/permission_catalog.py` adds `servers.provider`, scope `all`, not dangerous. Every endpoint needs it **and**
+a server reader (`servers.view`, `servers.manage` or `servers.set_host_key`).
+
+| Action | Rules |
+| --- | --- |
+| list the snapshot (`GET /api/provider/instances/`) | the tagged instances, each with the panel server it matches, if any |
+| one server's instance (`GET /api/servers/<id>/provider/`) | with `usage` from the server's own agent report, never from Contabo |
+| ask for a fresh read (`POST /api/provider/refresh/`) | 202; audited (`provider.refresh_requested`); the worker reads at its next tick, within its limits; changes nothing at Contabo, so no step-up |
+
+Credentials: the `worker`'s environment only (production settings refuse them elsewhere); never in the database, a log,
+an audit event, an answer or an error. The token lives in the worker's memory for at most 4 minutes.
+
+### 6.2zf The platform's sales events (`edtech-sales/1`; `finance/sales.py`; intake, off by default)
+
+| action | who | checks |
+|---|---|---|
+| send a batch of sales events (`POST https://<HOOKS_DOMAIN>/hooks/sales/`) | the server's agent: its report token, from its registered address | the `SALES_RECEIVER_ENABLED` switch (off: 410 `sales_disabled`); token and source; `SALES_BATCHES_PER_HOUR` per server (429); JSON, a length, ≤ 32 KB; the envelope; `signed_by` a trusted report key of this server (the monthly report's key and trust rules); Ed25519 over `edtech-sales/1\n` + payload; the strict schema (≤ 50 events, no personal data field; `kind` one of `paid`, `reversed`, `adjusted` and `order_status` one of `PENDING`, `PAID`, `CANCELLED`, else 422 `unknown_value`); the token's server and client; the server is the client's business source, or its only server while there is none (403 `not_business_source`, warning alert, nothing kept) |
+| read them (`GET /api/finance/sales-events/?client=`) | `sales.view` (held by no role at install), through `for_user`; amounts also need `clients.business_metrics` | read only; no other method |
+
+- Answer: `200 {"accepted_through": seq}`, the last contiguous sequence number held for the client, or `{"code": ...}`.
+  A resend changes nothing. Other content under a held `seq` or `event_id` is kept apart and raises a critical alert;
+  nothing at or after a gap is kept, with a warning alert. Both tables are append-only (database triggers).
+- `seq` and `event_id` are unique per **client** (the platform's database numbers them and moves with the client), so a
+  new or re-registered server record goes on from N. Only one server writes at a time (above), under the client's row
+  lock, so a stale old server cannot take numbers. A restored or recreated platform database repeats numbers: those
+  events are kept as conflicts for a person, never applied over what is held.
+- A new `kind` or `order_status` is deployed on the panel before the platform sends it: `422 unknown_value` stops the
+  sender until its agent restarts (its outbox keeps the events).
+- **Audit** (never an amount): `finance.sales_key_refused`, `finance.sales_candidate_kept`. Accepted events are their
+  own log.
+- Inbound only: no new outbound destination (decision 18).
+
+### 6.2zg Sales totals and reconciliation (`edtech-sales-totals/1`; `finance/sales_totals.py`, `sales_reconciliation.py`)
+
+| action | who | checks |
+|---|---|---|
+| send a month's totals (`POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`) | the server's agent: its report token, from its registered address | as §6.2zf (the same switch, token, source, key and writing-server rule), with 30 requests per server an hour, ≤ 16 KB, Ed25519 over `edtech-sales-totals/1\n` + payload; strict schema (totals and counts, no order reference, no personal data); the current Cairo month or up to 13 back; `generated_at` neither more than 10 minutes ahead (`future_time`) nor before its month began |
+| read the comparison (`GET /api/finance/sales-reconciliation/?client=`) | `sales.view`, through `for_user`; amounts also need `clients.business_metrics` | read only; no other method |
+
+- A report is an append-only snapshot (database triggers). The same bytes or an older `generated_at` change nothing; the
+  same `generated_at` with other bytes is `409 conflict`, a critical alert and an audit event, and the first stays.
+- Compared per currency: the panel's stored `paid` and `reversed` events with `seq <= through_seq` and `occurred_at` in
+  the Cairo month, against the report's. While the panel holds less than `through_seq` the month is pending (alert after
+  an hour, beat every 5 minutes). Alerts also when the platform's own checks of paid orders against events are above
+  zero, and when its oldest undelivered event is older than 15 minutes. Approved-order totals are shown, not alerted on
+  (a reversal in a later month makes them differ from the events). Nothing is corrected. No amount in an alert, an audit
+  event or a log line.
+
+`amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
@@ -1701,6 +1817,24 @@ notification, whichever way it is made; and a puppet is never an eligible approv
 either needs a real approver or deploys as `single_holder`, which sends a Telegram alert. The opposite route, making a real
 approver ineligible (removing their `deploy.approve`, deactivating them, or re-granting their role so that they become linked),
 alerts all Owners at once and bars the actor from deploying alone for 30 days (rule 11, approver-removal bar).
+
+### 6.2zg Panel self-update (decision 53; `selfupdate/`; off by default, `PANEL_SELF_UPDATE`)
+
+| action | who | checks |
+|---|---|---|
+| see checks, requests and logs (`GET /api/panel-update/...`) | Owners | Owner role; no permission grants it |
+| check what an update would do | Owners | switch on; a full commit hash; one open check |
+| ask for an update | Owners | step-up `panel.update_request`; a passed check under 1 h old; no missing setting; one open update |
+| approve | another Owner, never the requester | step-up `panel.update_approve`; names the commit; within 24 h |
+| update alone | an Owner, with a written reason | as asking; critical alert, every Owner told |
+| cancel | any Owner, before the worker takes it | step-up `panel.update_cancel` (also with the switch off) |
+
+- Only the default worker reads or writes the host's folders (uid 10871, `deploy/compose.selfupdate.yml`;
+  import-linter keeps web's code from `selfupdate.spool`). It re-reads the approval, the Owners and their sessions
+  before writing a `run` line, at least 2 minutes after the approval.
+- **Not a boundary against a compromised panel**: whoever runs code in `web` can write rows the worker then hands over.
+  The host's own checks are (design/panel-self-update.md §5).
+- No new outbound destination (decision 18).
 
 ## 7. Audit log
 
