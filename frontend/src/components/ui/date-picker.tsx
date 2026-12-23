@@ -42,7 +42,7 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
             className,
           )}
         >
-          <CalendarIcon className="mr-2 h-4 w-4" />
+          <CalendarIcon className="me-2 h-4 w-4" />
           {date ? (language === "ar" ? formatLongDay(value, "ar") : format(date, "PPP")) : <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>
