@@ -25,7 +25,7 @@ STEPS = [
     "brand",
     "deploy",
 ]
-NOT_CHECKED = ("team_access", "recovery_key", "deploy")
+NOT_CHECKED = ("team_access", "recovery_key")
 FINGERPRINT = "SHA256:" + "A" * 43
 
 
@@ -66,6 +66,7 @@ def test_an_empty_client(clock):
         "domain": ("domain_missing", "blocked"),
         "brand": ("brand_unfinished", "blocked"),
         "server_setup": ("server_missing", "blocked"),  # tests/monitoring/test_server_identity.py
+        "deploy": ("hidden", "off"),  # tests/deployments/test_deploy_dryrun.py
         "prepare": ("hidden", "off"),  # Owners only (tests/deployments/test_prepare_dryrun.py)
         **dict.fromkeys(NOT_CHECKED, ("not_checked", "off")),
     }
@@ -85,6 +86,7 @@ def test_complete_records_and_no_value_in_the_answer(clock):
     assert {step for step, (_, status) in got.items() if status == "ok"} == set(STEPS) - set(NOT_CHECKED) - {
         "prepare",
         "server_setup",
+        "deploy",
     }
     body = actor.client.get(f"{detail_url(draft)}checks/").content.decode()
     for value in ("example.test", "192.0.2.10", "Sample", "C-1", "123456", "EGP", "srv-one", "SHA256"):
