@@ -101,10 +101,6 @@ def _server_confirm(row, user, held) -> tuple[str, str]:
     return "host_key_missing", BLOCKED
 
 
-def _domain(row, user, held) -> tuple[str, str]:
-    return ("domain_recorded", OK) if row.client.domain else ("domain_missing", BLOCKED)
-
-
 def _brand(row, user, held) -> tuple[str, str]:
     return ("brand_finished", OK) if row.brand_done_at else ("brand_unfinished", BLOCKED)
 
@@ -117,7 +113,7 @@ CHECKS = (
     ("server", _server),
     ("server_setup", None),
     ("server_confirm", _server_confirm),
-    ("domain", _domain),
+    ("domain", None),
     ("team_access", None),
     ("recovery_key", None),
     ("prepare", None),

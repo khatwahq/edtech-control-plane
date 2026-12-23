@@ -7,6 +7,7 @@ import socket
 import pytest
 from django.utils import timezone
 
+from cloudflare.api import Cloudflare
 from deployments import provisioning, services
 from deployments.models import DeployJob, Deployment
 from monitoring.models import ProviderInstance, ProviderSync
@@ -30,6 +31,7 @@ def forbid_outside_calls(monkeypatch):
         if value.__module__ == transport.__name__:
             monkeypatch.setattr(transport, name, refuse)
     monkeypatch.setattr(github, "fetch_file", refuse)
+    monkeypatch.setattr(Cloudflare, "__init__", refuse)
     monkeypatch.setattr(provisioning, "_send", refuse)
     monkeypatch.setattr(services, "_send", refuse)
     monkeypatch.setattr("celery.app.base.Celery.send_task", refuse)
