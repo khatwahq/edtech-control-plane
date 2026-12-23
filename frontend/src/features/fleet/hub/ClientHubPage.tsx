@@ -19,6 +19,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { useGetClientQuery } from "../fleetApi";
 import { CLIENT_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
+import { Contacts } from "../Contacts";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 
@@ -48,7 +49,7 @@ export function ClientHubPage() {
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
   const wanted = params.get("tab");
-  const tab = wanted === "platform" && readsServers ? "platform" : "overview";
+  const tab = wanted === "platform" && readsServers ? "platform" : wanted === "people" ? "people" : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container my-5"><Spinner /></section>;
@@ -84,6 +85,7 @@ export function ClientHubPage() {
             <UnderlineTabsList aria-label={tx("Client sections")}>
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
+              <UnderlineTab value="people">{tx("People")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
               {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
               {readsBusiness && <Link className={TAB_LINK} to={businessPath(client.id)}>{tx("Business")}</Link>}
@@ -92,7 +94,9 @@ export function ClientHubPage() {
         }
       />
       <div className="mt-6">
-        {tab === "platform" ? <PlatformTab client={client} /> : <OverviewTab client={client} readsServers={readsServers} />}
+        {tab === "platform" ? <PlatformTab client={client} />
+          : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
+          : <OverviewTab client={client} readsServers={readsServers} />}
       </div>
     </section>
   );
