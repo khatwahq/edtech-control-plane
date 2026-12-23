@@ -20,11 +20,10 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { useGetClientQuery } from "../fleetApi";
 import { CLIENT_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
-import { ClientPackageSection } from "@/features/packages/ClientPackage";
-import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { Contacts } from "../Contacts";
 import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
+import { FeaturesTab } from "./FeaturesTab";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 
@@ -51,8 +50,7 @@ export function ClientHubPage() {
   const readsServers = serverReaders.some((key) => hasPermission(me, key));
   const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key));
   const readsBusiness = businessReaders.some((key) => hasPermission(me, key));
-  const managesPackages = hasPermission(me, "features.manage"); // the chosen package: record only, nothing delivered
-  const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign"); // signing requests and signed files
+  const readsFeatureFiles = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // signing requests and signed files
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key));
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
@@ -110,12 +108,8 @@ export function ClientHubPage() {
       <div className="mt-6">
         {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
         {tab === "platform" ? <PlatformTab client={client} />
-          : tab === "features" ? (
-            <div className="flex max-w-3xl flex-col gap-6">
-              {managesPackages && <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />}
-              <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
-            </div>
-          ) : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
+          : tab === "features" ? <FeaturesTab client={client} />
+          : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : <OverviewTab client={client} readsServers={readsServers} />}

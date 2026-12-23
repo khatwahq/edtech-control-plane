@@ -22,6 +22,7 @@ import { formatExact } from "@/lib/datetime";
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
+import { deliverable, deliveriesOf } from "./deliveryRules";
 import { fileStateLabel } from "./fileStateLabel";
 import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
@@ -106,7 +107,7 @@ function staleVersion(error: unknown): number | undefined {
   return apiError?.code === "stale_version" && typeof apiError.version === "number" ? apiError.version : undefined;
 }
 
-function SignForm({ clientId, catalog, onDone }: { clientId: string; catalog: CatalogFeature[] | undefined; onDone: () => void }) {
+export function SignForm({ clientId, catalog, onDone }: { clientId: string; catalog: CatalogFeature[] | undefined; onDone: () => void }) {
   const { currentData: data, error: loadError, refetch } = useGetSignableQuery(clientId);
   const [reason, setReason] = useState("");
   // the version this person saw: a refusal for a newer one shows the error, and the next send is a new decision
@@ -301,13 +302,6 @@ function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
   ];
 }
 
-/** The deliveries of a file to a server, newest first. */
-function deliveriesOf(deliveries: Deliveries | undefined, fileId: string, serverId: string): Delivery[] {
-  return (deliveries?.results ?? [])
-    .filter((row) => row.file === fileId && row.server === serverId)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-}
-
 const DELIVERY_VARIANTS: Record<Delivery["state"], "secondary" | "orange" | "success" | "destructive" | "silver"> = {
   queued: "secondary",
   running: "secondary",
@@ -381,24 +375,6 @@ function Reported({ server }: { server: DeliveryServer }) {
 }
 
 /**
- * The newest file the Deliver button may send: signed or delivered, not a rotation's, not yet confirmed everywhere. A
- * Mac rotation's file (GAP 7) goes with its rotation, and only an Owner sends it by hand.
- */
-function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined, owner: boolean): { file: FeatureFile; servers: DeliveryServer[] } | undefined {
-  const newest = [...files].sort((a, b) => b.version - a.version)[0];
-  if (!newest || newest.rotation || !["signed", "delivered"].includes(newest.state) || !deliveries) return undefined;
-  if (newest.mac_rotation && !owner) return undefined;
-  // GAP 7: a server still on the Mac key gets only a new Mac rotation (the backend's delivery.targets)
-  const stranded = deliveries.servers.filter((server) => server.on_mac_key);
-  const servers = newest.mac_rotation
-    ? (stranded.length ? stranded : deliveries.servers)
-    : deliveries.servers.filter((server) => !server.on_mac_key);
-  const open = servers.filter((server) => deliveriesOf(deliveries, newest.id, server.id)[0]?.state !== "confirmed");
-  const busy = servers.some((server) => ["queued", "running"].includes(deliveriesOf(deliveries, newest.id, server.id)[0]?.state ?? ""));
-  return open.length > 0 && !busy ? { file: newest, servers: open } : undefined;
-}
-
-/**
  * The files list in the client sheet, condensed to two columns for the sheet's width: "File" holds the version, its
  * state, the package, the enabled feature count, when it was issued, when it expires, the signing key (short; the
  * whole fingerprint on hover) and whether the client's support WhatsApp link is in the file (never the link); "Delivery" holds, per server of the client in service, its newest delivery of the file
@@ -460,7 +436,11 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
  * SSH, as ``features install``. The server checks the file itself; the panel only reads its one result line.
  * features.sign, with a fresh code (step-up purpose features.deliver).
  */
-function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clientName: string; servers: DeliveryServer[] }) {
+export function DeliverDialog({ file, clientName, servers, label = "Deliver", variant = "outline", size = "sm" }: {
+  file: FeatureFile; clientName: string; servers: DeliveryServer[];
+  /** The trigger's words, look and size: the Features tab shows "Try again" in the board's own style. */
+  label?: string; variant?: "outline" | "secondary"; size?: "sm" | "compact";
+}) {
   const [open, setOpen] = useState(false);
   const [deliver, { isLoading }] = useDeliverFileMutation();
   const [error, setError] = useState<unknown>(null);
@@ -476,7 +456,7 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
-      <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Deliver</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label}</Button></DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
           <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
@@ -545,7 +525,11 @@ function ListHeading({ id, children }: { id: string; children: ReactNode }) {
  * file's delivery per server, and "Deliver" (features.sign) for the newest signed file.
  * No list has an export, and no file's bytes are ever fetched (decision 22).
  */
-export function FeaturesFileSection({ clientId, clientName, archived }: { clientId: string; clientName: string; archived: boolean }) {
+export function FeaturesFileSection({ clientId, clientName, archived, lifted = false }: {
+  clientId: string; clientName: string; archived: boolean;
+  /** The caller shows the held banners and the key move's status itself (the client hub's Features tab does). */
+  lifted?: boolean;
+}) {
   const me = useMe();
   const canSign = hasPermission(me, "features.sign");
   const catalog = useGetCatalogQuery(undefined, { skip: !hasPermission(me, "features.manage") }).currentData?.features;
@@ -595,7 +579,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       ) : deliveries.currentData ? (
         <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
       ) : null}
-      {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
+      {shownRotation && !lifted && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
       {requests.error ? (
         <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
       ) : !requests.currentData ? <Spinner /> : (
@@ -609,7 +593,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
               </div>
             ) : <p className="text-muted-foreground">No features file has been asked for this client yet.</p>}
           </div>
-          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">
             <ListHeading id="signing-requests-heading">Signing requests</ListHeading>
             <CrmDataTable label="Signing requests" noun="requests" data={rows} columns={requestCols} getRowId={(row) => row.id}
