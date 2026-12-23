@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, Check, FolderOpen, Info, Landmark, Pencil, Plus, ExternalLink, TriangleAlert, MoreHorizontal } from "lucide-react";
+import { ChevronRight, Check, Phone, FolderOpen, Info, Landmark, Pencil, Plus, ExternalLink, TriangleAlert, MoreHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { TextControl } from "@/components/ui/form-field";
@@ -28,14 +28,14 @@ export function FeaturesScreen({ tx }: { tx: Tx }) {
     <div className={cn("flex items-center gap-3 pb-3", !last && "border-b border-line")}>{badge}<span className="ms-auto max-w-[180px] text-end text-[12px] leading-[1.35] text-t3">{tx(text)}</span></div>
   );
   return (
-    <HubScreen tx={tx} height={1057} tab="Features">
+    <HubScreen tx={tx} height={1057} tab="Features" actions={<></>}>
       <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-6">
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={tx("Plan and modules")} action={<Button variant="ghost" size="compact">{plus}{tx("Add a module")}</Button>}>
             <div className="max-w-[420px]"><FormField label={tx("Plan")}><SearchableSelect label={tx("Plan")} value="std" onValueChange={() => undefined} placeholder="" options={[{ value: "std", label: "Lifetime Standard" }]} /></FormField></div>
             <div className="flex flex-col">
               {modules.map(([name, hint, on, badge], index) => (
-                <div key={name} className={cn("flex min-h-11 items-center gap-3 py-[7px]", index > 0 && "border-t border-line")}>
+                <div key={name} className={cn("flex min-h-[58px] items-center gap-3", index > 0 && "border-t border-line")}>
                   <Switch checked={on} aria-label={tx(name)} />
                   <div className="flex flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{tx(name)}</span><span className="text-[12px] text-t3">{tx(hint)}</span></div>
                   <span className="ms-auto flex items-center gap-2.5">{badge}</span>
@@ -96,10 +96,10 @@ export function BrandScreen({ tx }: { tx: Tx }) {
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-6">
         <div className="flex min-w-0 flex-col gap-5">
-          <Card title={tx("Brand files")} action={<Button variant="secondary" size="compact">{tx("Request brand files")}</Button>}>
+          <Card title={tx("Brand files")} action={<Button variant="secondary" size="compact"><Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}</Button>}>
             <div className="flex flex-col">
               {files.map(([Icon, name, hint, badge], index) => (
-                <div key={name} className={cn("flex min-h-11 items-center gap-3", index > 0 && "border-t border-line")}>
+                <div key={name} className={cn("flex min-h-[58px] items-center gap-3", index > 0 && "border-t border-line")}>
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-soft"><Icon aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t2" /></span>
                   <div className="flex flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{tx(name)}</span><span className="text-[12px] text-t3">{hint}</span></div>
                   <span className="ms-auto flex items-center gap-2.5">{badge}</span>
