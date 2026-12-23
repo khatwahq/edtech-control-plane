@@ -1,7 +1,7 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { chooseDay, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseDay, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { alertTarget } from "../clientPath";
@@ -74,6 +74,79 @@ describe("Go live", () => {
     renderApp("/clients/c1", ME(), serve(true, { stage: "live", offsite_backup_waived: true }));
     expect(await screen.findByText("Live without off-site backup")).toBeVisible();
   });
+});
+
+async function fillSignOff(user: ReturnType<typeof userEvent.setup>, dialog: ReturnType<typeof within>) {
+  await user.type(dialog.getByLabelText(/Sign-off note/), "Head teacher signed it off");
+  await user.type(dialog.getByLabelText(/Type the client's slug/), "client-a");
+  await user.click(dialog.getByRole("button", { name: "UAT sign-off date" }));
+  await chooseDay(user, "2026-12-15");
+}
+
+describe("Go live: step-up, waiver and refusals", () => {
+  it("asks for a fresh code (step-up clients.go_live), then sends the request again", async () => {
+    const user = userEvent.setup();
+    let proven = false;
+    const bodies: unknown[] = [];
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") { proven = true; return new Response(null, { status: 204 }); }
+      if (url.pathname === "/api/clients/c1/go-live/" && request.method === "POST") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "clients.go_live" });
+        bodies.push(await request.json());
+        return Response.json({ ...STATE(true), stage: "live" });
+      }
+      return serve(true)(request, url);
+    });
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Go live/ }));
+    await dialog.findByText("The client is active");
+    await fillSignOff(user, dialog);
+    await user.click(dialog.getByRole("button", { name: "Go live" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    expect(stepUp.getByText(/Take a client from UAT to Live/)).toBeVisible();
+    await user.type(stepUp.getByLabelText("Authenticator code"), "246810");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ confirm: "client-a" });
+  });
+
+  it("an Owner may waive a missing off-site backup: Go live stays off until the reason is written", async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    const owner = { ...ME("clients.go_live"), roles: [{ id: "r1", name: "Owner", is_system: true }] };
+    renderApp("/clients/c1", owner, serve(false, {}, (sent) => { body = sent; }));
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Go live/ }));
+    await dialog.findByText(/As an Owner you may go live anyway/);
+    await fillSignOff(user, dialog);
+    const go = dialog.getByRole("button", { name: "Go live" });
+    expect(go).toBeDisabled(); // the waiver is not chosen yet
+    await user.click(dialog.getByRole("checkbox", { name: "Go live without an off-site backup" }));
+    expect(go).toBeDisabled(); // chosen, but no reason yet
+    await user.type(dialog.getByLabelText(/Reason/), "The vault is down until Monday");
+    expect(go).toBeEnabled();
+    await user.click(go);
+    await waitFor(() => expect(body).toBeDefined());
+    expect(body).toMatchObject({ override_reason: "The vault is down until Monday" });
+  });
+
+  it.each([["en", "A server of this client has no verified deployment"], ["ar", "فيه سيرفر للعميل ده مفيهوش نشر متحقَّق منه"]])(
+    "a server refusal (golive_server_unproven) is shown in words, in %s", async (language, text) => {
+      const user = userEvent.setup();
+      renderApp("/clients/c1", { ...ME("clients.go_live"), language: language as "en" | "ar" }, async (request, url) => {
+        if (url.pathname === "/api/clients/c1/go-live/" && request.method === "POST") return apiError(409, "golive_server_unproven");
+        return serve(true)(request, url);
+      });
+      await user.click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await dialog.findByRole("list");
+      await user.type(dialog.getByRole("textbox", { name: /slug|الـ slug/ }), "client-a");
+      await user.type(dialog.getAllByRole("textbox")[0]!, "x");
+      await user.click(dialog.getByRole("button", { name: language === "ar" ? "تاريخ موافقة الـ UAT" : "UAT sign-off date" }));
+      await chooseDay(user, "2026-12-15");
+      await user.click(dialog.getAllByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }).at(-1)!);
+      expect(await dialog.findByRole("alert")).toHaveTextContent(text);
+    });
 });
 
 describe("alert links", () => {

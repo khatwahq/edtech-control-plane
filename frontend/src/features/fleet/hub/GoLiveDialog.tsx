@@ -10,6 +10,7 @@ import { FormField, TextAreaControl, TextControl } from "@/components/ui/form-fi
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { useMe } from "@/features/auth/useMe";
+import { REFUSAL_TEXT } from "@/features/deployments/codes";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -26,12 +27,30 @@ const CHECKS: Record<string, string> = {
   offsite_backup_missing: "Every server has an off-site backup from the last 26 hours",
 };
 
+/** The refusals of the go-live API in words (the deployment codes where they already say it; the two that mean something else here). */
+const GO_LIVE_TEXT: Record<string, string> = {
+  already_live: REFUSAL_TEXT.already_live!,
+  golive_client_not_active: REFUSAL_TEXT.golive_client_not_active!,
+  golive_no_server: REFUSAL_TEXT.golive_no_server!,
+  golive_server_unproven: REFUSAL_TEXT.golive_server_unproven!,
+  offsite_backup_missing: REFUSAL_TEXT.offsite_backup_missing!,
+  client_busy: "A deployment of this client is unfinished or unclear. Settle it before the client goes live.",
+  confirmation_mismatch: REFUSAL_TEXT.confirmation_mismatch!,
+  owner_required: "Only an Owner may go live without an off-site backup.",
+  permission_denied: "You do not hold the permission to take this client live.",
+};
+
 /**
  * Take a client from UAT to Live, once (backend deployments.golive). The person types the client's slug, records the UAT
  * sign-off (date and note) and sees the checks as the server runs them. A failed off-site backup check can be waived by
  * an Owner alone, with a written reason; the badge on the hub then stays. The server decides every one of these again,
  * and asks for a fresh authenticator code (step-up clients.go_live) when the request is sent.
  */
+function refusalText(error: unknown, tx: (en: string) => string): string {
+  const code = (error as { code?: string } | null)?.code;
+  return tx(code && Object.hasOwn(GO_LIVE_TEXT, code) ? GO_LIVE_TEXT[code]! : describeApiError(error));
+}
+
 export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
   const tx = useBoardText();
   const me = useMe();
@@ -47,8 +66,9 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
 
   const checks = state.currentData?.checklist ?? [];
   const failing = checks.filter((check) => !check.ok);
-  const backupFails = failing.some((check) => check.code === "offsite_backup_missing");
-  const blocked = failing.some((check) => check.code !== "offsite_backup_missing");
+  const waivable = failing.filter((check) => check.owner_may_override); // the checks an Owner may waive, as the server says
+  const backupFails = waivable.length > 0;
+  const blocked = failing.some((check) => !check.owner_may_override);
   const needsWaiver = backupFails && !blocked;
   const ready = confirm === client.slug && Boolean(day) && note.trim().length > 0
     && !blocked && (!needsWaiver || (owner && waive && reason.trim().length > 0));
@@ -118,7 +138,7 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
             <FormField label={`${tx("Type the client's slug to confirm")}: ${client.slug}`} required>
               <TextControl mono dir="ltr" autoComplete="off" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
             </FormField>
-            {Boolean(error) && <p role="alert" className="m-0 text-[13px] text-bad">{describeApiError(error)}</p>}
+            {Boolean(error) && <p role="alert" className="m-0 text-[13px] text-bad">{refusalText(error, tx)}</p>}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
               <Button type="submit" disabled={!ready} loading={saving.isLoading}>{tx("Go live")}</Button>

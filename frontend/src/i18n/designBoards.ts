@@ -462,4 +462,13 @@ export const BOARD_AR: Record<string, string> = {
  "The client has a server in service": "العميل عنده سيرفر شغّال",
  "Every server has a verified, signed deployment from UAT": "كل سيرفر عليه نشر موقّع ومتحقَّق منه من الـ UAT",
  "Every server has an off-site backup from the last 26 hours": "كل سيرفر عنده نسخة احتياطية خارجية من آخر 26 ساعة",
+ "This client is already live.": "العميل ده شغّال فعليًا بالفعل.",
+ "Only an active client can go live.": "العميل النشط بس يقدر يبدأ التشغيل الفعلي.",
+ "The client has no server in service, so it cannot go live.": "العميل مالوش سيرفر شغّال، فمينفعش يبدأ التشغيل الفعلي.",
+ "A server of this client has no verified deployment of its installed release with a signed release.json that the server itself checked. Deploy a signed release to it in UAT first.": "فيه سيرفر للعميل ده مفيهوش نشر متحقَّق منه للإصدار المثبّت بملف release.json موقّع والسيرفر نفسه راجعه. انشر عليه إصدار موقّع في الـ UAT الأول.",
+ "A server of this client has no successful off-site backup in the last 26 hours. An Owner may go live anyway with a written reason.": "فيه سيرفر للعميل ده مفيهوش نسخة احتياطية خارجية ناجحة في آخر 26 ساعة. المالك يقدر يكمّل برضه بسبب مكتوب.",
+ "A deployment of this client is unfinished or unclear. Settle it before the client goes live.": "فيه نشر للعميل ده ناقص أو مش واضح. خلّصه قبل ما العميل يبدأ التشغيل الفعلي.",
+ "Type the client's slug exactly to confirm.": "اكتب الـ slug بتاع العميل بالظبط للتأكيد.",
+ "Only an Owner may go live without an off-site backup.": "المالك بس يقدر يكمّل من غير نسخة احتياطية خارج السيرفر.",
+ "You do not hold the permission to take this client live.": "مش معاك صلاحية إنك تبدأ التشغيل الفعلي للعميل ده.",
 };
