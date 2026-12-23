@@ -53,6 +53,20 @@ describe("Client hub", () => {
     expect(screen.queryByRole("button", { name: /Add contact/ })).toBeNull();
   });
 
+  it("Features and Deployments tabs follow their own permissions and ask for nothing otherwise", async () => {
+    const { fetch } = renderApp("/clients/c1?tab=features", meWith("clients.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Features" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Deployments" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => /features|deployments/.test(line))).toEqual([]);
+  });
+
+  it("a features manager sees the Features tab, a deploy reader the Deployments tab", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "features.manage", "deploy.uat"), serve);
+    expect(await screen.findByRole("tab", { name: "Features" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Deployments" })).toBeVisible();
+  });
+
   it("clients.manage sees Add contact on the People tab", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
     expect(await screen.findByRole("button", { name: /Add contact/ })).toBeVisible();
