@@ -32,7 +32,10 @@ def _release_for(client: Client) -> Release | None:
         return eligible[0]
     # guard: unscoped-ok: releases are not client data; only a refusal code about one leaves this module
     rows = Release.objects.filter(withdrawn=False, integrity_alert=False, prerelease=False)
-    return max((row for row in rows if prechecks.semver(row.tag)), key=lambda r: prechecks.semver(r.tag), default=None)
+    newest = rows.order_by("-published_at", "-tag")[:50]
+    return max(
+        (row for row in newest if prechecks.semver(row.tag)), key=lambda r: prechecks.semver(r.tag), default=None
+    )
 
 
 def _of(user, permissions: dict, client: Client, server: Server, release: Release | None) -> str:
@@ -61,7 +64,9 @@ def _of(user, permissions: dict, client: Client, server: Server, release: Releas
 
 def check(user, client_id) -> tuple[str, str]:
     # guard: unscoped-ok: the client of an onboarding the caller may read; only a code leaves this module
-    client = Client.objects.select_related("pinned_release").get(pk=client_id)
+    client = Client.objects.select_related("pinned_release").filter(pk=client_id).first()
+    if client is None:  # cannot happen through an onboarding (its client is protected): fail closed all the same
+        return "client_missing", BLOCKED
     permissions = rbac.effective_permissions(user)
     if prechecks.permission_for(client) not in permissions:
         return "hidden", OFF

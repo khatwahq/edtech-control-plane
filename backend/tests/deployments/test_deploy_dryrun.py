@@ -12,7 +12,9 @@ from releases.models import Release, ReleaseImage
 from tests.onboarding.conftest import ONBOARDER
 from tests.rbac.conftest import sign_in
 
-from .conftest import PERMS, world  # noqa: F401  (fixtures)
+from .conftest import PERMS, ask, world  # noqa: F401  (fixtures)
+from .test_first_gated import boss, gated  # noqa: F401  (fixtures)
+from .test_first_gated import fresh as gated_world  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.django_db
 
@@ -83,3 +85,52 @@ def test_without_the_client_s_deploy_permission(clock, fresh, stage, perms):
     Client.objects.filter(pk=fresh.client.pk).update(stage=stage)  # guard: unscoped-ok: test
     actor = sign_in(clock, "other@example.test", perms)
     assert step(actor, Client.objects.get(pk=fresh.client.pk)) == ("hidden", "off")
+
+
+LIVE_PERMS = {**ONBOARDER, **PERMS, "deploy.live": "all"}
+
+
+def go_live(client, *, opened=True):
+    Client.objects.filter(pk=client.pk).update(  # guard: unscoped-ok: test
+        stage="live", went_live_at=timezone.now() if opened else None
+    )
+    return Client.objects.get(pk=client.pk)
+
+
+def nothing_created():
+    return not Deployment.objects.exists() and not DeployJob.objects.exists()  # guard: unscoped-ok: test
+
+
+PARITY = {
+    "host_hold": lambda w: Server.objects.filter(pk=w.server.pk).update(  # guard: unscoped-ok: test
+        host_hold_until=timezone.now() + timedelta(hours=1)
+    ),
+    "release_not_mirrored": lambda w: Release.objects.filter(pk=w.release.pk).update(mirror_state="failed"),
+    "live_gate_closed": lambda w: go_live(w.client, opened=False),
+}
+
+
+@pytest.mark.parametrize("want", sorted(PARITY))
+def test_the_dry_run_refuses_as_the_request_does(clock, fresh, want):
+    actor = sign_in(clock, "wizard@example.test", LIVE_PERMS)
+    PARITY[want](fresh)
+    assert step(actor, fresh.client) == (want, "blocked")
+    response = ask(actor, clock, fresh)
+    assert response.status_code == 409 and response.json()["code"] == want, response.content
+    assert nothing_created()
+
+
+def test_a_live_client_needs_a_verified_release(clock, fresh):
+    actor = sign_in(clock, "wizard@example.test", LIVE_PERMS)
+    client = go_live(fresh.client)
+    Release.objects.filter(pk=fresh.release.pk).update(release_signature="")
+    assert step(actor, client) == ("release_not_signed", "blocked")
+
+
+def test_an_owner_may_ship_the_file_with_the_first_deploy(boss, gated_world):  # noqa: F811
+    assert step(boss, gated_world.client) == ("ready_with_features_file", "warn")
+    assert nothing_created()
+
+
+def test_anyone_else_needs_the_confirmed_file(actor, gated_world):  # noqa: F811
+    assert step(actor, gated_world.client) == ("features_file_not_confirmed", "blocked")
