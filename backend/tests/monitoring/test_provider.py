@@ -14,6 +14,7 @@ from audit.models import AuditEvent
 from core.security import constant_time_equals
 from monitoring import contabo, provider, provider_sync
 from monitoring.models import ProviderInstance, ProviderSync, ServerHealth
+from notifications.models import Alert
 
 from .conftest import make_server, sign_in
 
@@ -339,3 +340,20 @@ def test_a_refresh_only_records_the_request(fake, clock):
     assert response.status_code == 202 and response.json()["state"]["requested_at"]
     assert fake.requests == []
     assert AuditEvent.objects.filter(action="provider.refresh_requested").count() == 1
+
+
+def test_a_list_that_empties_the_snapshot_opens_an_alert_until_it_fills_again(fake):
+    opened = Alert.objects.filter(kind="provider.snapshot_empty")  # guard: unscoped-ok: test
+    fake.tagged = []
+    provider_sync.run(NOW)
+    assert not opened.exists()  # nothing was there to lose
+    fake.tagged = ["101"]
+    provider_sync.run(NOW + timedelta(minutes=16))
+    fake.tagged = []
+    provider_sync.run(NOW + timedelta(minutes=32))
+    provider_sync.run(NOW + timedelta(minutes=48))
+    (alert,) = opened
+    assert alert.resolved_at is None and alert.severity == "warning"
+    fake.tagged = ["101"]
+    provider_sync.run(NOW + timedelta(minutes=64))
+    assert opened.get().resolved_at is not None
