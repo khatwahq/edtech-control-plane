@@ -30,7 +30,7 @@ import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { FxRatesPage } from "@/features/finance/FxRatesPage";
 import { RevenuePage } from "@/features/finance/RevenuePage";
-import { ClientLinkRedirect } from "@/features/fleet/ClientLinkRedirect";
+import { ClientHubPage } from "@/features/fleet/hub/ClientHubPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
 import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
@@ -77,8 +77,8 @@ export const routes: RouteObject[] = [
               { path: "account/security", element: <Navigate to="/account" replace /> },
               // Operations
               { path: "clients", element: <RequirePermission anyOf={clientReaders}><ClientsPage /></RequirePermission> },
-              // a client's own path (an alert's link, PR F6): the Clients page with its sheet open
-              { path: "clients/:clientId", element: <ClientLinkRedirect /> },
+              // a client's own page (panel v2 hub; an alert's link, PR F6): clients.view or clients.manage, as the API asks
+              { path: "clients/:clientId", element: <RequirePermission anyOf={clientReaders}><ClientHubPage /></RequirePermission> },
               // a client's brand edit (W-2): clients.brand.edit, as the API asks
               { path: "clients/:clientId/brand", element: <RequirePermission anyOf={brandEditors}><BrandEditPage /></RequirePermission> },
               // the onboarding wizard (W-1): clients.onboard, as the API asks

@@ -40,7 +40,11 @@ INSTALLED_APPS = [
     "deployments",
     "crm",
     "onboarding",
+    "aireviewer",
     "finance",
+    "envbackup",
+    "cloudflare",
+    "selfupdate",
 ]
 
 MIDDLEWARE = [
@@ -118,6 +122,18 @@ ONBOARDING_BRAND_REQUEST = False
 CLIENT_BRAND_EDIT = env_bool("CLIENT_BRAND_EDIT", default=False)
 # How long a brand edit waits for the guard and the platform's checks before it stops and waits for a person.
 CLIENT_BRAND_EDIT_WAIT_MINUTES = env_int("CLIENT_BRAND_EDIT_WAIT_MINUTES", 60)
+# Panel self-update, the panel's side (R1, decision 53; backend/selfupdate). OFF unless true, and only after the owner's
+# OK: then Owners can check for, ask for and approve an update, and the default worker (never web) uses the host's
+# request folders, which deploy/compose.selfupdate.yml mounts into it.
+PANEL_SELF_UPDATE = env_bool("PANEL_SELF_UPDATE", default=False)
+PANEL_SELF_UPDATE_DIR = "/var/lib/cp-update"
+# Cloudflare for client domains (decision 50; backend/cloudflare). OFF unless the account id and the panel host's own
+# public addresses are set. The API token (CLOUDFLARE_API_TOKEN) is read by cloudflare.api from the default worker's
+# environment only, never a Django setting.
+CLOUDFLARE_ACCOUNT_ID = env_str("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_PANEL_ADDRESSES = env_list("CLOUDFLARE_PANEL_ADDRESSES")  # addresses or CIDR ranges of the panel's host
+# The first platform release whose nginx takes the visitor's address from CF-Connecting-IP; empty: proxying is refused.
+CLOUDFLARE_MIN_RELEASE = env_str("CLOUDFLARE_MIN_RELEASE", "")
 # design/signer.md §5: a risky features file (a removal, a rotation) waits this long, timed by the signer from its own
 # clock. 60 minutes unless set; never less than 60 in production (prod.py).
 FEATURES_HOLD_MINUTES = env_int("FEATURES_HOLD_MINUTES", 60)
@@ -127,6 +143,10 @@ FEATURES_SUSPEND_HOLD_MINUTES = env_int("FEATURES_SUSPEND_HOLD_MINUTES", 15)
 # finance (design/finance.md §4.2, §11.3; PR F5a): issuing invoices and credit notes is on. Off only if the accountant
 # later asks for it: issuing then answers 409 issuing_disabled. A switch, never a number: no rate lives in settings.
 FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
+# The platform's signed sales events (/hooks/sales/, finance.sales): OFF by default (410 sales_disabled), as the
+# platform's sender is. Batches per server per hour (the sender sends about one every 10 s while it has events).
+SALES_RECEIVER_ENABLED = env_bool("SALES_RECEIVER_ENABLED", default=False)
+SALES_BATCHES_PER_HOUR = env_int("SALES_BATCHES_PER_HOUR", default=600)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
@@ -154,6 +174,14 @@ PANEL_HOOKS_BASE_URL = env_str("PANEL_HOOKS_BASE_URL", "")
 REGISTRY_INTERNAL_URL = env_str("REGISTRY_INTERNAL_URL", "")
 REGISTRY_AUTH_DIR = env_str("REGISTRY_AUTH_DIR", "")
 REGISTRY_BASE_CONFIG = env_str("REGISTRY_BASE_CONFIG", "")
+
+# The sealed env backup vault (R27, decision 51; envbackup). ENV_BACKUP_RECIPIENT: the company recovery key's PUBLIC
+# half, one "ssh-ed25519 AAAA..." line (web only). Empty or not such a key: uploads are refused. The private half never
+# comes near the panel. ENV_BACKUP_DRILL_DAYS: how often each copy's restore drill is due.
+ENV_BACKUP_RECIPIENT = env_str("ENV_BACKUP_RECIPIENT", "")
+ENV_BACKUP_DRILL_DAYS = env_int("ENV_BACKUP_DRILL_DAYS", 90)
+if not 1 <= ENV_BACKUP_DRILL_DAYS <= 366:
+    raise ImproperlyConfigured("ENV_BACKUP_DRILL_DAYS must be between 1 and 366")
 
 ACCOUNTS = {
     "SESSION_IDLE_SECONDS": 60 * 60,  # 60 min idle (the owner, 22 Dec 2026)
@@ -288,6 +316,11 @@ CELERY_TASK_TIME_LIMIT = env_int("CELERY_TASK_TIME_LIMIT", 30 * 60)
 CELERY_BEAT_SCHEDULE_FILENAME = str(Path(tempfile.gettempdir()) / "celerybeat-schedule")
 # beat (ARCHITECTURE.md §1): small idempotent sweeps; each claims its rows with a conditional update.
 CELERY_BEAT_SCHEDULE = {
+    # panel self-update (decision 53), on the default worker: hands approved requests to the host and reads its
+    # answers. Does nothing while PANEL_SELF_UPDATE is off.
+    "selfupdate-tick": {"task": "selfupdate.tasks.tick", "schedule": 20, "options": {"expires": 18}},
+    # the sealed env backup vault (R27): opens or closes each copy's "restore drill overdue" alert
+    "envbackup-drill-check": {"task": "envbackup.tasks.check_drills", "schedule": crontab(hour=6, minute=0)},
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
     "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 24 * 60 * 60},
     # the GHCR mirror (decision 34): a run the hard time limit killed (its own ending never ran) is failed with the
@@ -312,8 +345,14 @@ CELERY_BEAT_SCHEDULE = {
     # of rows written before the rule), and a retired source is cleared; audited as the system
     "fleet-business-sources": {"task": "fleet.tasks.settle_business_sources", "schedule": 5 * 60},
     "monitoring-prune": {"task": "monitoring.tasks.prune", "schedule": crontab(hour=4, minute=30)},
+    # Contabo, read only (decision 49): the tick only checks whether a read is due (every 15 minutes, or on request);
+    # with the CONTABO_* settings unset it sends nothing.
+    "monitoring-provider-read": {"task": "monitoring.tasks.read_provider", "schedule": 60, "options": {"expires": 55}},
     # O2: the hourly and daily summaries of the agent's reports (the last hours are rebuilt, so late reports count)
     "monitoring-rollup": {"task": "monitoring.tasks.rollup", "schedule": crontab(minute=5)},
+    # Cloudflare (decision 50): poll zones waiting for their nameservers, re-send lost steps, end stuck ones. Does
+    # nothing while Cloudflare is not set up.
+    "cloudflare-tick": {"task": "cloudflare.tasks.tick", "schedule": 5 * 60, "options": {"expires": 240}},
     # phase 3 PR 3e: what the ssh-worker did (fleet.models.SshEvent) becomes audit events, the critical host-key alert
     # and the Owner notices here, in the default worker: the ssh-worker has no DATA_KEK, SMTP or Telegram.
     "fleet-chain-ssh-events": {"task": "fleet.tasks.chain_ssh_events", "schedule": 60},
@@ -363,6 +402,7 @@ CELERY_BEAT_SCHEDULE = {
         "task": "finance.tasks.generate_invoice_drafts",
         "schedule": crontab(minute=0, hour=6, day_of_month=3),
     },
+    "finance-reconcile-sales": {"task": "finance.tasks.reconcile_sales", "schedule": 5 * 60},
     "finance-overdue-invoices": {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),

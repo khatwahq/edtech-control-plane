@@ -6,7 +6,11 @@ Each refusal has a stable code (``CheckRefused``); nothing is created or run.
 | --- | --- |
 | ``client_archived``, ``client_suspended``, ``support_ended_policy_stop`` | may receive updates (decision 23) |
 | ``permission_denied`` (403) | ``deploy.uat``, or ``deploy.live`` for a live client |
-| ``live_gate_closed`` | every live deploy, until P10 and the gate (PHASES.md, "Gate: first live client") |
+| ``live_gate_closed`` | a live client that did not go live through the audited transition (``went_live_at``;
+PHASES.md, "Gate: first live client"; decision 55) |
+| ``reconcile_needs_live_deploy`` | a reconcile for a live client of a deployment that had no live approval (it started
+while the client was UAT) |
+| ``release_not_signed`` | a live client, and the panel did not verify the release's signed ``release.json`` |
 | ``release_not_available`` | the release is withdrawn, alerted, a pre-release, or its tag is not ``vX.Y.Z`` |
 | ``release_not_mirrored`` | its images are not in the panel's registry (``mirror_state`` is not ``mirrored``) |
 | ``release_not_built_for_client`` | no mirrored backend, frontend or dashboard image of it for this client |
@@ -37,7 +41,8 @@ warning and the run's ``deployment.started`` event records it (``backup_unverifi
 backup before it changes anything. An update to a server with the agent and no fresh backup is still refused, and an
 update to a down server too. A reconcile never checks the backup (below) and carries no warning.
 
-A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks only.
+A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks, and for a
+live client refuses one whose original deployment had no live approval.
 
 **The first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md §3-§5). A release that gates modules needs a
 confirmed features file, and only a server running a release can confirm one. So an Owner may ship the client's
@@ -73,7 +78,7 @@ from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild
+from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, SignatureState
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
@@ -85,7 +90,14 @@ BACKUP_FRESH = timedelta(hours=26)
 FEATURES_DAYS = 10
 
 _MESSAGES = {
-    "live_gate_closed": "Live clients cannot be deployed to until the image-integrity gate (P10) is in place.",
+    "live_gate_closed": "This client is marked live without the audited go-live record, so it cannot be deployed to.",
+    "reconcile_needs_live_deploy": "This deployment started before the client went live and had no live approval, so "
+    "it cannot be re-run. Finish it by hand (BREAK_GLASS.md §3) and request a new live deployment.",
+    "release_not_signed": "A live client only receives a release whose signed release.json the panel verified.",
+    "server_release_unverified": "The server did not confirm that it checked the signed release: pin the release key "
+    "on it (edtech-ops setup) before deploying to a live client.",
+    "approver_required": "Another person with deploy.approve must approve this; only an Owner may deploy alone, when "
+    "nobody else is eligible or with a written reason.",
     "release_not_mirrored": "This release is not in the panel's registry yet: mirror it first.",
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
@@ -154,7 +166,7 @@ def check_person(permissions: dict, client: Client) -> None:
     key = permission_for(client)
     if key not in permissions:
         raise Forbidden(f"You need the {key} permission.", "permission_denied")
-    if key == LIVE:
+    if key == LIVE and client.went_live_at is None:
         refuse("live_gate_closed")
 
 
@@ -169,6 +181,8 @@ def _check_client(client: Client) -> None:
 def _check_release(client: Client, release: Release) -> None:
     if release.withdrawn or release.integrity_alert or release.prerelease or semver(release.tag) is None:
         refuse("release_not_available")
+    if client.stage == Client.Stage.LIVE and release.release_signature not in (SignatureState.VERIFIED,):
+        refuse("release_not_signed")
     if release.mirror_state != MirrorState.MIRRORED:
         refuse("release_not_mirrored")
     # guard: unscoped-ok: the release's mirrored images, read for the pre-check
@@ -464,7 +478,19 @@ def eligible_releases(client: Client, limit: int = 50) -> list[Release]:
     return eligible
 
 
-def check_reconcile(permissions: dict, client: Client, server: Server, release: Release) -> None:
+def _had_live_approval(original: Deployment) -> bool:
+    """Whether the deployment a reconcile re-runs (through any chain of reconciles) was confirmed under a live rule."""
+    row = original
+    while row.kind == Deployment.Kind.RECONCILE and row.reconciles_id is not None:
+        # guard: unscoped-ok: a system read of the deployment a reconcile re-runs, for its approval rule
+        row = Deployment.objects.get(pk=row.reconciles_id)
+    rules = Deployment.ApprovalRule
+    return row.approval_rule in (rules.SECOND_PERSON, rules.SINGLE_HOLDER, rules.OWNER_BYPASS)
+
+
+def check_reconcile(
+    permissions: dict, client: Client, server: Server, release: Release, *, original: Deployment
+) -> None:
     """A reconcile re-run (WORKFLOWS.md §2.4) of the original's target: the person, the client, the server and the
     channel are checked again, and so is the release (``_check_release``): a re-run pulls and switches to it again, so
     one withdrawn or under an integrity alert since, no longer mirrored for the client, or now above the client's pin is
@@ -472,8 +498,13 @@ def check_reconcile(permissions: dict, client: Client, server: Server, release: 
     checked, on purpose: the version order (``same_version``, ``downgrade``: what runs there is the unclear part, and a
     re-run of the same target is what a reconcile is), the probe and the backup (a half-finished deploy may be why the
     server is down; deploy.sh takes its own backup before it migrates) and the features file (checked for the original;
-    deploy.sh checks the file itself)."""
+    deploy.sh checks the file itself).
+
+    A reconcile needs no new approval, so for a ``live`` client the deployment it re-runs must have had a live one: one
+    that started while the client was UAT (``not_required``) is refused (``reconcile_needs_live_deploy``)."""
     _check_client(client)
     check_person(permissions, client)
+    if client.stage == Client.Stage.LIVE and not _had_live_approval(original):
+        refuse("reconcile_needs_live_deploy")
     _check_release(client, release)
     _check_server(client, server)

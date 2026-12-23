@@ -88,6 +88,9 @@ class Parsed:
     steps: list[Step] = field(default_factory=list)
     result: dict | None = None  # status, exit_status, version, previous, dry_run, fresh, changed (validated only)
     in_progress: bool = False  # the result names a corrupt in_progress marker (exit 4: a human decides)
+    # every preflight line ended ok and said release_signature "verified" (at least one did): the server has the
+    # release key pinned and checked the signed release.json (P10; decision 55). Anything else is False.
+    server_verified: bool = False
     digest: str = ""
 
 
@@ -119,6 +122,7 @@ def _services(value) -> tuple[str, ...] | None:
 def parse(lines: list[str]) -> Parsed:
     """Reads deploy.sh's stdout lines. What is not a JSON object with a ``step`` is skipped (and never kept)."""
     parsed = Parsed(digest=hashlib.sha256("\n".join(lines).encode("utf-8", "replace")).hexdigest())
+    preflights: list[bool] = []
     for line in lines:
         try:
             data = json.loads(line)
@@ -140,6 +144,8 @@ def parse(lines: list[str]) -> Parsed:
             output = data.get("output")
             parsed.in_progress = isinstance(output, str) and "in_progress" in output
             continue
+        if data["step"] == "preflight":
+            preflights.append(status == "ok" and data.get("release_signature") in ("verified",))
         if len(parsed.steps) < MAX_STEPS:
             parsed.steps.append(
                 Step(
@@ -149,6 +155,7 @@ def parse(lines: list[str]) -> Parsed:
                     _int(data.get("duration_ms")),
                 )
             )
+    parsed.server_verified = bool(preflights) and all(preflights)
     return parsed
 
 

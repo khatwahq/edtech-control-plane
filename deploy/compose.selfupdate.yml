@@ -1,0 +1,21 @@
+# Panel self-update (decision 53; docs/design/panel-self-update.md): used ONLY with PANEL_SELF_UPDATE=true in deploy/.env,
+# as the last file, after deploy/host/install-cp-update.sh made the folders. update.sh adds it itself; by hand:
+#
+#   docker compose -f deploy/compose.prod.yml [-f deploy/compose.proxy.yml] -f deploy/compose.selfupdate.yml up -d
+#
+# The default worker, and no other service, becomes uid 10871 (the image's cpworker), the one owner of the request
+# inbox. It writes requests there and reads the host's answers, read only. A folder that is missing stops the start
+# rather than being created.
+services:
+  worker:
+    user: "10871:10871"
+    volumes:
+      - type: bind
+        source: /var/lib/cp-update/inbox
+        target: /var/lib/cp-update/inbox
+        bind: {create_host_path: false}
+      - type: bind
+        source: /var/lib/cp-update/outbox
+        target: /var/lib/cp-update/outbox
+        read_only: true
+        bind: {create_host_path: false}

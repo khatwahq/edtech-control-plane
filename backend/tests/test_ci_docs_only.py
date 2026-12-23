@@ -121,11 +121,30 @@ def _job(name: str) -> str:
 SKIP = "    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}\n"
 
 
-@pytest.mark.parametrize("name", ["backend", "frontend", "dependency-audit"])
+@pytest.mark.parametrize("name", ["backend-tests", "frontend", "dependency-audit"])
 def test_the_code_jobs_skip_only_on_an_explicit_false(name):
     body = _job(name)
     assert "    needs: changes\n" in body
     assert SKIP in body
+
+
+def test_the_backend_check_answers_for_every_shard():
+    body = _job("backend")
+    assert "    name: backend (ruff, import-linter, tests)\n" in body
+    assert "    needs: [changes, backend-tests]\n" in body
+    assert SKIP in body
+    assert "RESULT: ${{ needs.backend-tests.result }}" in body
+    assert 'run: test "$RESULT" = success' in body
+
+
+def test_the_shards_cover_the_whole_suite():
+    body = _job("backend-tests")
+    shards = [int(n) for n in re.search(r"^        shard: \[([\d, ]+)\]", body, re.M).group(1).split(",")]
+    assert shards == list(range(1, len(shards) + 1))  # no missing shard number
+    assert "exclude:" not in body
+    assert "include:" not in body
+    # N is the job count itself, never a second number to keep in step
+    assert "run: pytest --ignore=tests/guards --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n" in body
 
 
 @pytest.mark.parametrize("name", ["guards", "secret-scan"])

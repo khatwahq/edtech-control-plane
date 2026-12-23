@@ -332,6 +332,24 @@ def test_check_env_reports_an_exported_line(deploy):
     assert 'FIX: PANEL_MODE is written with leading spaces or "export"' in result.stdout
 
 
+def test_check_env_allows_self_update_only_with_the_hosts_folders(deploy):
+    """Decision 53. The folders' path is rewritten in the copy: the script itself has no test switch."""
+    values = valid_env()
+    script = deploy / "scripts" / "check-env.sh"
+    folders = deploy.parent / "cp-update"
+    script.write_text(script.read_text().replace("/var/lib/cp-update", str(folders)))
+    values["PANEL_SELF_UPDATE"] = "false"
+    assert check_env(deploy, env_text(values)).returncode == 0
+    values["PANEL_SELF_UPDATE"] = "yes"
+    assert "FIX: PANEL_SELF_UPDATE must be" in check_env(deploy, env_text(values)).stdout
+    values["PANEL_SELF_UPDATE"] = "true"
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 1 and "install-cp-update.sh" in result.stdout
+    for name in ("inbox", "outbox"):
+        (folders / name).mkdir(parents=True)
+    assert check_env(deploy, env_text(values)).returncode == 0
+
+
 # --- backup.sh: PANEL_MODE ---------------------------------------------------------------------------------------
 
 

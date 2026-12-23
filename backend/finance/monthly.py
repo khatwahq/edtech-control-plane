@@ -184,31 +184,38 @@ def _refuse(server: Server, code: str, now: datetime, period: date | None = None
     return Answer(status, code)
 
 
-def _signer(server: Server, envelope: dict, now: datetime) -> tuple[ReportSigningKey | None, Answer | None]:
-    """Step 3: the trusted key ``signed_by`` names, or the refusal. A presented key is stored ``pending``."""
+def _signer(
+    server: Server, envelope: dict, now: datetime, refuse=None, prefix: bytes = report_signature.PREFIX
+) -> tuple[ReportSigningKey | None, Answer | None]:
+    """Step 3: the trusted key ``signed_by`` names, or the refusal. A presented key is stored ``pending``. The sales
+    receiver (``finance.sales``) shares this step and passes its own ``refuse(server, code, now)``
+    and its own signing ``prefix``."""
+    refuse = refuse or _refuse
     named = envelope["signed_by"]
     public = envelope["public"]
     if named in report_signature.TEST_FINGERPRINTS:
-        return None, _refuse(server, "test_key", now)
+        return None, refuse(server, "test_key", now)
     if public is not None and report_signature.fingerprint(public) not in (named,):
-        return None, _refuse(server, "key_mismatch", now)
+        return None, refuse(server, "key_mismatch", now)
     # guard: unscoped-ok: the key the request names, of the token's server
     row = ReportSigningKey.objects.filter(server=server, fingerprint=named).first()
     if row is None:
         if public is None:
-            return None, _refuse(server, "unknown_key", now)
-        return _present(server, envelope, now)
+            return None, refuse(server, "unknown_key", now)
+        return _present(server, envelope, now, refuse, prefix)
     refusal = {
         ReportSigningKey.State.PENDING: "key_pending",
         ReportSigningKey.State.RETIRED: "key_retired",
         ReportSigningKey.State.REVOKED: "key_revoked",
     }.get(row.state)
     if refusal:
-        return None, _refuse(server, refusal, now)
+        return None, refuse(server, refusal, now)
     return row, None
 
 
-def _present(server: Server, envelope: dict, now: datetime) -> tuple[ReportSigningKey | None, Answer | None]:
+def _present(
+    server: Server, envelope: dict, now: datetime, refuse, prefix: bytes
+) -> tuple[ReportSigningKey | None, Answer | None]:
     """A key seen for the first time: stored ``pending`` (a first key or a rotation candidate) and the report refused,
     unless the server's own prepare pinned exactly this key (GAP 4c, ``report_keys.pinned_prepare``) and the request
     proves it holds the key (its signature verifies): then it is stored ``trusted`` by the system, audited, and the
@@ -216,10 +223,12 @@ def _present(server: Server, envelope: dict, now: datetime) -> tuple[ReportSigni
     named, public = envelope["signed_by"], envelope["public"]
     keys = ReportSigningKey.objects.filter(server=server)  # guard: unscoped-ok: the token's server's keys
     prepare_id = report_keys.pinned_prepare(server, named)
-    if prepare_id is not None and not report_signature.verify(public, envelope["signature"], envelope["payload"]):
-        return None, _refuse(server, "bad_signature", now)
+    if prepare_id is not None and not report_signature.verify(
+        public, envelope["signature"], envelope["payload"], prefix
+    ):
+        return None, refuse(server, "bad_signature", now)
     if prepare_id is None and keys.filter(state=ReportSigningKey.State.PENDING).count() >= MAX_PENDING:
-        return None, _refuse(server, "key_limit", now)
+        return None, refuse(server, "key_limit", now)
     rotation = keys.filter(state=ReportSigningKey.State.TRUSTED).exists()
     fields = {}
     if prepare_id is not None:
@@ -252,10 +261,10 @@ def _present(server: Server, envelope: dict, now: datetime) -> tuple[ReportSigni
                     },
                 )
     except IntegrityError:  # the same key presented twice at once: the other request stored it
-        return None, _refuse(server, "key_pending", now)
+        return None, refuse(server, "key_pending", now)
     if row.state == ReportSigningKey.State.TRUSTED:
         return row, None
-    return None, _refuse(server, "key_pending", now)
+    return None, refuse(server, "key_pending", now)
 
 
 def _period_problem(client: Client, report: dict, now: datetime) -> str:

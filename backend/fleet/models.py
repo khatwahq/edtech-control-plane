@@ -91,8 +91,15 @@ class Client(BaseModel):
     name = models.CharField(max_length=200)
     slug = models.CharField(max_length=63, unique=True, validators=[validate_slug])
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.CUSTOMER)
-    # Read-only in the API: only the uat -> live transition writes `live`, and it is not built yet (PHASES.md).
+    # Read-only in the API: only the uat -> live transition writes `live` (``fleet.services.mark_live``).
     stage = models.CharField(max_length=4, choices=Stage.choices, default=Stage.UAT)
+    # When the audited uat -> live transition ran (decision 55): only that transition writes it
+    # (``fleet.services.mark_live``). Without it no deploy to a live client passes the pre-checks
+    # (``live_gate_closed``).
+    went_live_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # the Owner let the client go live without a recent off-site backup (the reason: ``deployments.GoLive``): shown as
+    # a warning on the client
+    offsite_backup_waived = models.BooleanField(default=False, editable=False)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     support_policy = models.CharField(max_length=10, choices=SupportPolicy.choices, default=SupportPolicy.STOP)
     support_until = models.DateField(null=True, blank=True)

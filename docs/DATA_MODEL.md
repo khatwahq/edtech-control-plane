@@ -284,6 +284,13 @@ Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* 
 `Release 1─* ReleaseImage/ReleaseMigration`, `Server 1─* ServerCredential/Deployment`, `Deployment 1─* DeploymentStep`, `Deployment 1─2 Job`,
 `Deployment 0─* Approval`, `StaffUser *─* Role` via `UserRole`.
 
+### envbackup (decision 51)
+
+| Entity | Fields | Rules |
+| --- | --- | --- |
+| `SealedCopy` | client, server (nullable), number, armored (age ciphertext), sha256, size, recipient_tag, uploaded_by | unique (client, server, number); append-only (triggers) |
+| `RestoreDrill` | copy, result (`passed`/`failed`), performed_on, recorded_by | append-only (triggers); no free text |
+
 ## 2. State machines
 
 One service function per machine does every transition (`transition(obj, to, actor, reason)`). It checks the

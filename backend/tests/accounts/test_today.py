@@ -19,6 +19,7 @@ from finance.models import ContractVersion, Invoice, InvoiceLine
 from notifications import services as alerts
 from tests.crm.conftest import make_followup, make_prospect
 from tests.finance.conftest import create, first_version
+from tests.finance.noise import without_random_values
 from tests.fleet.conftest import make_client
 from tests.onboarding.conftest import ONBOARDER, start
 from tests.onboarding.conftest import make_client as onboarding_client
@@ -227,7 +228,7 @@ def test_a_total_that_would_reveal_the_commission_stays_hidden_without_business_
     assert today(boss)["invoices"]["results"][0]["total_minor"] == 1_234
     row = today(plain)["invoices"]["results"][0]
     assert row["total_minor"] is None and row["commission"] == "hidden"
-    assert "1234" not in plain.get(URL).content.decode()
+    assert "1234" not in without_random_values(plain.get(URL).content.decode())
 
 
 # --- onboardings ----------------------------------------------------------------------------------------------------

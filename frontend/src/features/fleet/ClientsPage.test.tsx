@@ -72,11 +72,10 @@ describe("Clients page: gating", () => {
     expect(title.closest("header")!.querySelector("img")).toBeNull();
   });
 
-  it("a client's own path (an alert's link) opens the Clients page with its sheet", async () => {
+  it("a client's own path (an alert's link) opens the client's hub", async () => {
     const { router } = renderApp("/clients/c1", VIEW, serve());
-    expect(await screen.findByRole("dialog", { name: "Client A" })).toBeVisible();
-    expect(router.state.location.pathname).toBe("/clients");
-    expect(router.state.location.search).toBe("?client=c1");
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/clients/c1");
   });
 
   it("a client's own path grants nothing: without a clients permission, no data", async () => {

@@ -25,9 +25,29 @@ export const REFUSAL_TEXT: Record<string, string> = {
   // the person
   permission_denied: "You do not hold the deploy permission for this client's stage.",
   reader_required: "You also need to be able to see clients and servers to deploy.",
+  // a live client: the signed release and the second approval (decision 55)
+  release_not_signed: "A live client only receives a release whose signed release.json the panel verified.",
+  server_release_unverified:
+    "The server did not confirm that it checked the signed release: pin the release key on it before deploying to a live client.",
+  self_approval: "You asked for this deployment. Another person must approve it.",
+  dry_run_mismatch: "The plan you approve is not this deployment's dry-run.",
+  approver_required: "Another person who can approve deployments must approve this; only an Owner may deploy alone.",
+  approver_not_eligible: "The approver can no longer approve this deployment.",
   live_gate_closed:
-    "Live clients cannot be deployed to yet. The image-integrity gate (signed release files, P10, and PR 3j) is not in " +
-    "place, so every deployment to a live client is refused. Nothing is confirmed or run.",
+    "This client is marked live but has no go-live record, so it cannot be deployed to. Nothing is confirmed or run.",
+  reconcile_needs_live_deploy:
+    "This deployment started before the client went live and had no live approval, so it cannot be re-run. Finish it " +
+    "by hand and request a new live deployment.",
+  // the go-live transition (UAT to Live)
+  already_live: "This client is already live.",
+  golive_client_not_active: "Only an active client can go live.",
+  golive_no_server: "The client has no server in service, so it cannot go live.",
+  golive_server_unproven:
+    "A server of this client has no verified deployment of its installed release with a signed release.json that the " +
+    "server itself checked. Deploy a signed release to it in UAT first.",
+  offsite_backup_missing:
+    "A server of this client has no successful off-site backup in the last 26 hours. An Owner may go live anyway with a " +
+    "written reason.",
   not_requester: "Only the person who requested this deployment may confirm it or start its run.",
   // the release
   release_not_available: "This release is withdrawn, under an integrity alert, a pre-release, or not a plain vX.Y.Z tag.",
@@ -54,7 +74,11 @@ export const REFUSAL_TEXT: Record<string, string> = {
   features_file_not_confirmed:
     "This release gates modules, and the client has no confirmed features file with 10 or more days left.",
   // the first deploy of a fresh server with the client's features file (GAP 11b)
-  owner_required: "Only an Owner may deploy a fresh server with its features file.",
+  // one code, three doors: a fresh server with its features file, a live deploy without a second person, and going
+  // live without an off-site backup
+  owner_required:
+    "Only an Owner may do this: deploy a fresh server with its features file, deploy to a live client without a second " +
+    "person, or go live without a recent off-site backup.",
   first_gated_not_needed: "This release gates no module, so its first deploy needs no features file. Request a plain deployment.",
   not_fresh:
     "This server is not fresh: it runs, ran or was sent a release or a features file, or its dry-run did not say it " +

@@ -3,6 +3,9 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("provider/instances/", views.ProviderInstancesView.as_view(), name="provider-instances"),
+    path("provider/refresh/", views.ProviderRefreshView.as_view(), name="provider-refresh"),
+    path("servers/<uuid:pk>/provider/", views.ServerProviderView.as_view(), name="server-provider"),
     path("servers/<uuid:pk>/report-tokens/", views.TokenListView.as_view(), name="report-tokens"),
     path("servers/<uuid:pk>/report-tokens/issue/", views.TokenIssueView.as_view(), name="report-token-issue"),
     path("servers/<uuid:pk>/report-tokens/rotate/", views.TokenRotateView.as_view(), name="report-token-rotate"),

@@ -292,8 +292,9 @@ Left:
   `deploy` and `dry_run` send deploy.sh's frame (the token line, then the two length-prefixed parts; a dry-run's
   token line is empty; an unsigned release: the token line only, as before), proved byte for byte against the
   platform's vector (`tests/remote/vectors/deploy_frame`). Every deploy to a `live` client is still refused
-  (`live_gate_closed`) until PR 3j; rule 11 (`deploy.approve`, the second approver) comes with it. `deploy.approve`
-  is registered but nothing checks it yet.
+  (`live_gate_closed`) until PR 3j (since built, decision 55: rule 11 and `deploy.approve` are checked, the
+  `uat → live` transition exists, and a live deploy is refused only without its go-live record or the other checks of
+  SECURITY_AND_PERMISSIONS.md §4.4).
 - **Not checkable from the panel today**: the release's migration gate (deploy.sh refuses with exit 13, mapped to
   `blocked_by_migration_gate`) and the server's own files.
 - **The features floor**: a release that gates modules (`features.catalog` `gated_since`) needs a confirmed features
@@ -319,7 +320,7 @@ Left:
   until a confirmed revoke of the client's account (its next deploy) or a person resolves it after checking the
   registry. To close it from the sweep, the sweep would need a confirmation it can make without the password (for
   example, Zot reporting that it reloaded htpasswd) and an outbox row for the default worker.
-- **The session check uses the idle timeout too** (30 minutes): a run that waits longer in the ssh queue behind
+- **The session check uses the idle timeout too** (60 minutes): a run that waits longer in the ssh queue behind
   other deploys is refused unless the person's session stayed in use (the 3g screen should keep polling the
   deployment while it waits).
 
@@ -579,9 +580,8 @@ Nothing to do:
 
 ### From: Phase 2 PR 2a, fleet data (recorded 2026-12-03)
 
-- The `uat -> live` transition: no endpoint writes `Client.stage` yet (it is read-only in the API). It comes with
-  `clients.go_live` (dangerous, step-up) and the image-integrity gate, and decides whether `live_approval`
-  (decision 15) moves into `fleet.Client`.
+- Done (decision 55): the `uat -> live` transition (`clients.go_live`, step-up, the image-integrity gate).
+  `live_approval` (decision 15) did not move into `fleet.Client`: every live client behaves as `auto`.
 - Done in PR 2d: the pinned release of a client's support policy (display only; enforcement below).
 
 ### From: Phase 2 PR 2d, clients and servers linked to releases (recorded 2026-12-04)
@@ -1334,7 +1334,7 @@ Acceptance of **phase 1, PR 3**, before the first scoped model:
   (all four matched); the `image digests` guard now requires a digest on every image.
 Acceptance of **phase 1, PR 2**:
 
-- The absolute session timeout (12 h) and the idle timeout (30 min), enforced server-side; `SESSION_COOKIE_AGE` is only
+- The absolute session timeout (14 h) and the idle timeout (60 min), enforced server-side; `SESSION_COOKIE_AGE` is only
   the cookie lifetime and is renewed on each session save.
 - The endpoint guard does not trust any 401/403 by itself: every view or action whose permissions are not the standard
   deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,

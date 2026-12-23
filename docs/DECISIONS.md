@@ -109,7 +109,8 @@ own list; that number is given in brackets. References in the code and docs use 
     reaches a client server only as `ssh edtech-ops@<server>`, with one Ed25519 key per server. The key runs only the
     platform's dispatcher (a forced command) and its fixed commands, `deploy vX.Y.Z [--dry-run]`, `features install`
     and `report-token install` (the last added by Moataz on 2026-12-06: it delivers and rotates the server's report
-    token on stdin, decision 33, design/observability.md §5.1); never a shell. Host keys are pinned. **A written
+    token on stdin, decision 33, design/observability.md §5.1); never a shell. **Also allowed, by the owner on
+    2026-12-22: `agent enable`** (turns monitoring on, design/monitoring-agent.md §3; not built yet). Host keys are pinned. **A written
     exception to decisions 17 and 20**: the
     panel holds the per-server SSH private keys (`ServerCredential`), encrypted in the vault with `SSH_KEK`, which
     only the ssh-worker holds; the credential guard gets one named exception for them. A pull agent was considered and
@@ -275,10 +276,93 @@ own list; that number is given in brackets. References in the code and docs use 
     normal session with no password and no code, for up to 30 days from the trust moment (not extended by use). There is
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
-    are unchanged (idle 60 min, absolute 14 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
-    Amended 2026-12-22 (the owner, via the Supervisor): the trusted device stays 30 days and the code is asked once a
-    day; the idle timeout goes from 30 to 60 minutes and the absolute timeout from 12 to 14 hours (these two apply to
-    every session, trusted or not).
+    are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+    Amended 2026-12-22 (the owner, via the Supervisor): the trusted device stays 30 days; the idle timeout goes from
+    30 to 60 minutes and the absolute timeout from 12 to 14 hours. These two apply to every session, trusted or not.
+49. **Contabo API, read only** (the owner's decision of 2026-12-18; built 2026-12-22). The panel reads the state and
+    specifications of the Contabo instances that carry one configured tag (`CONTABO_TAG`), and links them to its
+    servers on reading. A new outbound destination (decision 18): `auth.contabo.com` (the OAuth2 password grant, the
+    only POST) and `api.contabo.com` (GET of the tags, one tag's assignments and the instances by id), both HTTPS, from
+    `monitoring.contabo` only (import-linter contracts and guard tests; no redirect, no retry, fixed-code errors). No
+    create, order, cancel, upgrade, reinstall, start, stop or secrets call exists. The four credentials and the tag come
+    from the environment of the `worker` alone, typed by the owner; `web` never holds them and reads a snapshot. They
+    must belong to a **separate API user with a read-only custom role** (deploy/RUNBOOK.md): the code cannot check the
+    role, so this is assumed. Reads are every 15 minutes (a person may ask sooner, never within 5 minutes; a 429 pauses
+    at least an hour): Contabo documents no rate limit. Contabo reports no live CPU, memory or disk use; the panel shows
+    only what its own agent reports. Putting a setup key on a server needs a reinstall and is a later decision.
+50. **Cloudflare in front of client domains, from the panel** (owner, R25, 2026-12-22). A new outbound destination
+    (decision 18): `api.cloudflare.com` only, from `cloudflare.api`, in the default `worker` only, with a scoped API
+    token from the environment (`CLOUDFLARE_API_TOKEN`; permissions in `deploy/env.example`). The token is never stored,
+    logged, audited or returned. The import-linter contract and the guard test name the module. The panel adds or finds
+    the client's zone, shows its two nameservers, writes the DNS records of the four names, sets SSL Full (strict) and
+    one cache rule that keeps the API and signed-in pages out of the cache. **It never deletes** a zone, record or rule
+    (the client has no delete method). A record it did not create is changed only with a confirmation naming that
+    record as it is; where only a delete would help, a person does it. **Proxying fails closed** until the server is
+    known to take the visitor's address from `CF-Connecting-IP`, trusting only Cloudflare's ranges: a minimum release
+    (`CLOUDFLARE_MIN_RELEASE`), the version the server's agent reports, and an Owner's confirmation for that server,
+    because a deploy does not update host nginx. The panel's own host is never proxied and never gains `real_ip`
+    directives. Permission `clients.domain.manage` (dangerous, no role default); every write takes a step-up. The API
+    host is proxied only when asked: Cloudflare caps a request body at 100 MB on the Free and Pro plans and lecture
+    videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
+    `CLOUDFLARE_PANEL_ADDRESSES` are set. Once a day the worker re-reads each active zone and its four names (GET
+    only, the same token and permissions); "check" reads them on request. The wizard's domain step uses that reading.
+51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
+    backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
+    (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
+    panel, which decrypts nothing: it holds only the PUBLIC key (`ENV_BACKUP_RECIPIENT`), to refuse a file that is not
+    labelled for it. No new outbound destination. **Condition: the panel's database must be copied off the panel host**
+    (decision 38 is still open): until then, losing the panel host loses every recovery copy with it, and the vault is
+    not a safe copy. Not the `vault` app (the panel's own secret fields under a KEK). Sealing a new server's env
+    automatically at Prepare needs a platform server-side script and is not built.
+    SECURITY_AND_PERMISSIONS.md §6.2zd.
+52. **The panel manages the AI Speaking Reviewer through its admin API** (the owner's AI decisions of 2026-12-22,
+    through the Supervisor). The service is a separate product on its own server and keeps its own data; the panel keeps
+    only which client a tenant belongs to. One new outbound destination: the service's HTTPS address
+    (`AI_REVIEWER_BASE_URL`), reached only by `aireviewer.client` (decision 18; an import-linter contract and the
+    network guard), with no redirects and no retry. Only `web` holds `AI_REVIEWER_ADMIN_KEY`: a new client key is
+    shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
+    and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
+    dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
+53. **Panel self-update, first part: a root dispatcher that only previews** (owner, 2026-12-22: panel self-update
+    approved, with a second Owner's approval of every run). The panel will leave one-line requests in a folder of its
+    server; a root systemd path unit hands them to a fixed, hand-installed dispatcher (`deploy/host/`) that makes its
+    own checks and runs only `deploy/scripts/update.sh`. This version does `preview` (`--dry-run`) and refuses `run`.
+    Off: nothing installs it, no container mounts the folders, and the panel has no code for it. Two checks are
+    stricter than "on main and not older": the commit must be on main's first-parent chain and must contain the
+    running commit. Only the worker may ever write requests (its own uid, 10871), never `web`. The second Owner's
+    approval guards against mistakes and one stolen session, not against a compromised panel: the host cannot check
+    it. design/panel-self-update.md.
+    As built, the panel's side (2026-12-22, through the Supervisor; still off, `PANEL_SELF_UPDATE`): Owners only; a
+    second Owner approves, **or an Owner goes alone with a written reason** and a critical alert, as for a live deploy
+    (decision 55). The default worker alone gets uid 10871 and the folders, and only while the switch is on
+    (`deploy/compose.selfupdate.yml`). The dispatcher takes only a commit the owner has signed (`unsigned_release`):
+    the client releases' Ed25519 key under its own namespace, the public key pinned on the host. A separate panel key
+    and a deny-list wait for the owner. design/panel-release-signing.md.
+54. **A provisioned server reports, and a verified deploy makes it `ready`** (the owner's decision of 2026-12-22:
+    everything automatic). (a) The ingest accepts the live report of a `provisioned` server (before: `ready` and
+    `maintenance` only, so a freshly prepared server's first deploy could never be verified). Same token, source address
+    and limits; the monthly report and the business numbers still need a server in service. (b) The deploy engine moves
+    a `provisioned` server to `ready` when a deployment to it is `verified`; no person's action, audited as the system.
+    What follows from `ready` follows as after a hand edit: the outside probe and its alerts, maintenance, the monthly
+    report, and the business-source rule. Accepted: before `ready`, "verified" is the server's own word (token and
+    source address), with no outside probe. SECURITY_AND_PERMISSIONS.md §6.2g.
+55. **Deploys to a live client** (first-live gate; SECURITY_AND_PERMISSIONS.md §4.4 and §6.1 rule 11; PHASES.md,
+    "Gate: first live client"). A live deploy needs all of: (a) the client's go-live record (`Client.went_live_at`), which
+    only the audited `uat → live` transition writes (`clients.go_live`; until it ran, a live deploy is refused,
+    `live_gate_closed`); (b) release proof twice: the panel verified the signed `release.json` with the
+    pinned key, and the server's own dry-run says `release_signature: verified` (option B, P10 with P5); (c) rule 11's
+    approval, checked at confirm, approve and again in the ssh-worker. Where the design left room, or where less code
+    could be made stricter: every client behaves as `auto` (no `single` mode, `clients.live_approval` unused);
+    `single_holder` is for an Owner only (so no non-Owner ever deploys to live alone, which is what the approver-removal
+    bar was for; its bar and notices are not built); the approver's own session must still be live when the run starts;
+    the approval names the dry-run's digest; a reconcile re-run needs the server's proof too (no new approval, as
+    designed, but only of a deployment that itself had a live approval: one started in UAT is refused,
+    `reconcile_needs_live_deploy`). The transition needs the UAT sign-off and, on every server in service, a verified
+    run of the installed, signed release that the server checked; no unfinished or unclear deployment; and a recent
+    off-site backup, which is **a checklist item an Owner may override with a written reason** (owner, 2026-12-22:
+    off-site backup is deferred), audited and kept as a warning on the client. **Decision 39 stands:** no release has to be verified on an internal client first. The "UAT" of
+    `uat → live` is the client's own stage and sign-off, and the PHASES.md gate's refusal tests are a one-off acceptance
+    of the platform's deploy.sh, not a per-release staging step.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
