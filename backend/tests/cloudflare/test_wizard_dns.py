@@ -1,5 +1,7 @@
 """The wizard's domain step: the stored zone, DNS plan and records; no call to Cloudflare."""
 
+from datetime import timedelta
+
 import pytest
 from django.utils import timezone
 
@@ -102,6 +104,8 @@ def test_a_confirmed_record_counts_once_written(user, client_row, server):
         ({"zone_status": "pending"}, ("zone_not_active", "warn")),
         ({"action_state": "queued"}, ("dns_step_running", "warn")),
         ({"action_state": "failed"}, ("dns_step_failed", "warn")),
+        ({"zone_checked_at": None}, ("dns_snapshot_stale", "warn")),
+        ({"zone_checked_at": timezone.now() - timedelta(hours=25)}, ("dns_snapshot_stale", "warn")),
     ],
 )
 def test_the_zone_s_state(user, client_row, server, fields, expected):
@@ -119,3 +123,39 @@ def test_the_zone_needs_a_domain_reader(clock, client_row, server):
     write_all(zone(client_row))
     plain = sign_in(clock, "plain@example.test", ONBOARDER).user
     assert answer(plain, client_row) == ("hidden", "off")
+
+
+@pytest.mark.parametrize("target", ["93.184.216.50", "93.184.216.99"])
+def test_a_record_at_another_client_s_server_or_the_panel(user, client_row, server, settings, target):
+    settings.CLOUDFLARE_PANEL_ADDRESSES = ["93.184.216.99"]
+    make_server(label="theirs", address="93.184.216.50", client=make_client(slug="other-co"))
+    setup = zone(client_row)
+    write_all(setup)
+    DomainRecord.objects.filter(setup=setup, name=dns.fqdn("api", DOMAIN)).update(
+        content=target
+    )  # guard: unscoped-ok: t
+    assert answer(user, client_row) == ("dns_points_to_other_server", "blocked")
+
+
+def test_somebody_else_s_record_at_another_client_s_server(user, client_row, server):
+    make_server(label="theirs", address="93.184.216.50", client=make_client(slug="other-co"))
+    found = [{"type": "A", "content": "93.184.216.50", "proxied": False}]
+    zone(client_row, plan=[{**item("api", dns.CONFIRM, ref="abc"), "current": found}])
+    assert answer(user, client_row) == ("dns_points_to_other_server", "blocked")
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [({}, ("dns_api_proxied", "warn")), ({"proxy_api": True}, ("dns_pointed", "ok"))],
+)
+def test_a_proxied_api_host(user, client_row, server, params, expected):
+    setup = zone(client_row, params=params)
+    write_all(setup)
+    DomainRecord.objects.filter(setup=setup, name=dns.fqdn("api", DOMAIN)).update(proxied=True)  # guard: unscoped-ok: t
+    assert answer(user, client_row) == expected
+
+
+def test_a_reader_of_own_clients_only_is_told_nothing(clock, client_row, server):
+    write_all(zone(client_row))
+    own = sign_in(clock, "own@example.test", {**ONBOARDER, "clients.view": "own"}).user
+    assert answer(own, client_row) == ("hidden", "off")

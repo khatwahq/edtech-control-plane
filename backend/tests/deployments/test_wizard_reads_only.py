@@ -7,7 +7,9 @@ import socket
 import pytest
 from django.utils import timezone
 
+from cloudflare import dns
 from cloudflare.api import Cloudflare
+from cloudflare.models import DomainRecord, DomainSetup
 from deployments import provisioning, services
 from deployments.models import DeployJob, Deployment
 from monitoring.models import ProviderInstance, ProviderSync
@@ -48,6 +50,15 @@ def test_no_outside_call_and_no_value(boss, world, monkeypatch, settings):  # no
     )
     draft = start(boss, world.client)  # before the patches: only the reads are on trial
 
+    zone_id = "c" * 32
+    setup = DomainSetup.objects.create(  # guard: unscoped-ok: test
+        client=world.client, domain=world.client.domain, zone_id=zone_id, zone_status="active", zone_checked_at=now
+    )
+    for name in dns.NAMES:
+        DomainRecord.objects.create(  # guard: unscoped-ok: test
+            setup=setup, record_id=f"r-{name}", name=dns.fqdn(name, setup.domain), type="A",
+            content=world.server.address,
+        )  # fmt: skip
     forbid_outside_calls(monkeypatch)
 
     answers = [
@@ -59,8 +70,11 @@ def test_no_outside_call_and_no_value(boss, world, monkeypatch, settings):  # no
     # the two checks answer codes only; the Prepare GET shows an Owner the server's own facts, as before
     checks = "".join(json.dumps(response.json()) for response in answers[:2])
     server = world.server
-    for value in (FROM, server.address, server.label, world.release.tag, "vmi-secretname", "987654", "example.com"):
+    hidden = (FROM, server.address, server.label, world.release.tag, "vmi-secretname", "987654", zone_id)
+    for value in (*hidden, world.client.domain, "example.com"):
         assert value not in checks
+    domain_step = next(item for item in answers[0].json()["results"] if item["step"] == "domain")
+    assert domain_step["code"] == "dns_pointed"  # the zone's path ran under the patches
 
 
 def test_a_deployable_server_is_judged_with_no_outside_call(boss, fresh, monkeypatch):  # noqa: F811
