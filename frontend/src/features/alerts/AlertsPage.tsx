@@ -1,3 +1,4 @@
+import { alertTarget } from "@/features/fleet/clientPath";
 import { CrmDataTable, type ColumnDef } from "@/components/crm/CrmDataTable";
 import { FilterDrawer, type FilterGroup } from "@/components/crm/FilterDrawer";
 import { ListToolbar } from "@/components/crm/ListToolbar";
@@ -176,7 +177,7 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
               ))}
             </dl>
             {isPanelPath(alert.link) && (
-              <Link to={alert.link} className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
+              <Link to={alertTarget(alert.link)} className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
                 {alert.kind === "finance.report_conflict" ? "Resolve conflict" : "Open where it is handled"}
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>

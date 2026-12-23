@@ -42,6 +42,10 @@ export interface Client {
   business_source_missing?: boolean;
   /** Optimistic concurrency: every write names the version it was made on (409 `stale_version` otherwise). */
   version: number;
+  /** Set once, when the client went live (UAT to Live); null before. */
+  went_live_at?: string | null;
+  /** An Owner took the client live without a recent off-site backup, with a written reason (the go-live record). */
+  offsite_backup_waived?: boolean;
   created_at: string;
   updated_at: string;
 }

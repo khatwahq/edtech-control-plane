@@ -1,0 +1,131 @@
+import { type FormEvent, useState } from "react";
+import { Check, X } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormField, TextAreaControl, TextControl } from "@/components/ui/form-field";
+import { QueryError } from "@/components/ui/query-error";
+import { Spinner } from "@/components/ui/spinner";
+import { useMe } from "@/features/auth/useMe";
+import { describeApiError } from "@/lib/api/errorMessages";
+import { useBoardText } from "@/pages/designV2/useBoardText";
+
+import { isOwner } from "../hostRules";
+import { type ClientDetail } from "../fleetApi";
+import { useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
+
+/** What each check says, in words (the codes are the backend's `golive.checklist`). */
+const CHECKS: Record<string, string> = {
+  golive_client_not_active: "The client is active",
+  client_busy: "No deployment is unfinished or unclear",
+  golive_no_server: "The client has a server in service",
+  golive_server_unproven: "Every server has a verified, signed deployment from UAT",
+  offsite_backup_missing: "Every server has an off-site backup from the last 26 hours",
+};
+
+/**
+ * Take a client from UAT to Live, once (backend deployments.golive). The person types the client's slug, records the UAT
+ * sign-off (date and note) and sees the checks as the server runs them. A failed off-site backup check can be waived by
+ * an Owner alone, with a written reason; the badge on the hub then stays. The server decides every one of these again,
+ * and asks for a fresh authenticator code (step-up clients.go_live) when the request is sent.
+ */
+export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
+  const tx = useBoardText();
+  const me = useMe();
+  const owner = isOwner(me);
+  const state = useGetGoLiveQuery(client.id);
+  const [goLive, saving] = useGoLiveMutation();
+  const [confirm, setConfirm] = useState("");
+  const [day, setDay] = useState("");
+  const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
+  const [waive, setWaive] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const checks = state.currentData?.checklist ?? [];
+  const failing = checks.filter((check) => !check.ok);
+  const backupFails = failing.some((check) => check.code === "offsite_backup_missing");
+  const blocked = failing.some((check) => check.code !== "offsite_backup_missing");
+  const needsWaiver = backupFails && !blocked;
+  const ready = confirm === client.slug && Boolean(day) && note.trim().length > 0
+    && !blocked && (!needsWaiver || (owner && waive && reason.trim().length > 0));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ready || saving.isLoading) return;
+    setError(null);
+    const result = await goLive({
+      clientId: client.id, confirm, signed_off_on: day, signoff_note: note.trim(),
+      ...(needsWaiver ? { override_reason: reason.trim() } : {}),
+    });
+    if (result.error) { setError(result.error); return; }
+    toast.success(tx("Client is live"));
+    onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="w-[560px] max-w-full rounded-[14px] border border-line-panel bg-raised p-6">
+        <DialogHeader>
+          <DialogTitle className="text-[16px] font-semibold text-t1">{tx("Go live")} · {client.name}</DialogTitle>
+          <DialogDescription className="text-[13px] leading-[1.6] text-t3">
+            {tx("This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
+          </DialogDescription>
+        </DialogHeader>
+        {state.error ? <QueryError title={tx("The checks could not be loaded")} error={state.error} retry={() => state.refetch()} /> : !state.currentData ? <Spinner /> : (
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
+              {checks.map((check, index) => (
+                <li key={check.code} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
+                  {check.ok
+                    ? <Check aria-label={tx("Passed")} strokeWidth={1.75} className="size-3.5 text-ok-text" />
+                    : <X aria-label={tx("Failed")} strokeWidth={1.75} className="size-3.5 text-bad" />}
+                  <span className={check.ok ? "text-t2" : "text-t1"}>{tx(CHECKS[check.code] ?? check.code)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-4">
+              <FormField label={tx("UAT sign-off date")} required><DatePicker value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
+              <FormField label={tx("Sign-off note")} required help={tx("Who signed off and how.")}>
+                <TextControl maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+              </FormField>
+            </div>
+            {needsWaiver && (
+              <div role="group" aria-label={tx("Off-site backup waiver")} className="flex flex-col gap-3 rounded-lg border border-warn-tint bg-warn-tint p-3.5">
+                <p className="m-0 text-[13px] leading-[1.6] text-warn-text">
+                  {owner
+                    ? tx("There is no recent off-site backup. As an Owner you may go live anyway, with a written reason. The client is then marked until a backup exists.")
+                    : tx("There is no recent off-site backup. Only an Owner may go live without one.")}
+                </p>
+                {owner && (
+                  <>
+                    <label className="flex items-center gap-2 text-[13px] text-t1">
+                      <Checkbox checked={waive} onCheckedChange={(value) => setWaive(value === true)} />
+                      {tx("Go live without an off-site backup")}
+                    </label>
+                    {waive && (
+                      <FormField label={tx("Reason")} required>
+                        <TextAreaControl rows={2} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+                      </FormField>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            <FormField label={`${tx("Type the client's slug to confirm")}: ${client.slug}`} required>
+              <TextControl mono dir="ltr" autoComplete="off" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+            </FormField>
+            {Boolean(error) && <p role="alert" className="m-0 text-[13px] text-bad">{describeApiError(error)}</p>}
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
+              <Button type="submit" disabled={!ready} loading={saving.isLoading}>{tx("Go live")}</Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
