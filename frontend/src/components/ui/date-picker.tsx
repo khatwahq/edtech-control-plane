@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useT } from "@/i18n";
+import { formatLongDay } from "@/lib/datetime";
 import { focusCalendarDay, parseDay } from "@/lib/day";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +25,7 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
 }) {
   const [open, setOpen] = useState(false);
   const date = parseDay(value);
+  const { language } = useT();
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -40,7 +43,7 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
           )}
         >
           <CalendarIcon className="mr-2 h-4 w-4" />
-          {date ? format(date, "PPP") : <span>{placeholder}</span>}
+          {date ? (language === "ar" ? formatLongDay(value, "ar") : format(date, "PPP")) : <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" onOpenAutoFocus={focusCalendarDay}>
