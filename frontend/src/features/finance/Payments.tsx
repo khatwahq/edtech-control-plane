@@ -19,7 +19,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { cairoToday, formatDay } from "@/lib/datetime";
-import { useNarrow } from "@/lib/useNarrow";
 
 import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
@@ -33,6 +32,9 @@ import { CURRENCY_RE, formatMinor, parseAmount } from "./format";
 const KIND_BADGE: Record<PaymentKind, "success" | "orange" | "secondary"> = { payment: "success", refund: "orange", reversal: "secondary" };
 
 const rowId = (id: string) => `payment-${id}`;
+
+/** Reverse stays in view when the table is wider than its box: the column is pinned to the end and the rest scrolls under it. */
+const ACTION_CELL = "md:sticky md:end-0 md:bg-card md:shadow-[inset_1px_0_0_var(--color-line)] md:rtl:shadow-[inset_-1px_0_0_var(--color-line)]";
 
 function RowLink({ to, children }: { to: string; children: ReactNode }) {
   return <a href={`#${rowId(to)}`} className="text-primary-text hover:underline">{children}</a>;
@@ -97,7 +99,6 @@ const AMOUNT_HEAD = <TableHead className={`text-right ${PHONE_CELL}`}>Amount</Ta
 export function PaymentsTab({ clientId, canRecord, currency }: { clientId: string; canRecord: boolean; currency: string }) {
   const payments = useGetClientPaymentsQuery(clientId);
   // On a phone the Amount is the 2nd column (after the date), so it shows without scrolling; on a desktop it keeps its place.
-  const narrow = useNarrow();
   const rows = payments.currentData?.results ?? [];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const fallback = rows[0]?.currency ?? currency;
@@ -111,27 +112,26 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
   } else {
     body = (
       <div className="overflow-x-auto">
-        <Table aria-label="Payments">
+        <Table aria-label="Payments" className="[&_td]:px-3 [&_th]:px-3">
           <TableHeader>
             <TableRow>
-              <TableHead className={PHONE_CELL}>Received on</TableHead>{narrow && AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Purpose</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
-              {!narrow && AMOUNT_HEAD}<TableHead>Details</TableHead>
-              {canRecord && <TableHead><span className="sr-only">Actions</span></TableHead>}
+              <TableHead className={PHONE_CELL}>Received on</TableHead>{AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Purpose</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
+              <TableHead>Details</TableHead>
+              {canRecord && <TableHead className={ACTION_CELL}><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id} id={rowId(row.id)}>
                 <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
-                {narrow && <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>}
+                <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>
                 <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
                 <TableCell className="whitespace-nowrap"><PurposeCell row={row} canRecord={canRecord} /></TableCell>
                 <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
                 <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
-                {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
                 <TableCell className="min-w-44"><Marks row={row} byId={byId} /></TableCell>
                 {canRecord && (
-                  <TableCell>
+                  <TableCell className={ACTION_CELL}>
                     {row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}
                   </TableCell>
                 )}

@@ -680,11 +680,11 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
     await screen.findByRole("table", { name: "Payments" });
     expect(rowsOf("Payments")).toEqual([
-      "25 Nov 2026ReversalUpfront orderLMSBank transfer—XXX 1,500.00Reverses the payment of 20 Nov 2026Reason: Made-up: entered for the wrong client.",
-      "22 Nov 2026PaymentNot classifiedBank transferTRX 9ABXXX 1,500.00Duplicate confirmedIt is a separate payment",
-      "21 Nov 2026RefundUpfront orderLMSInstaPay—XXX 65.00Made-up refund note.",
-      "20 Nov 2026PaymentUpfront orderLMSCash—XXX 1,500.00Reversedby the reversal of 25 Nov 2026",
-      "1 Nov 2026PaymentUpfront orderLMSBank transferTRX9abXXX 1,500.00",
+      "25 Nov 2026XXX 1,500.00ReversalUpfront orderLMSBank transfer—Reverses the payment of 20 Nov 2026Reason: Made-up: entered for the wrong client.",
+      "22 Nov 2026XXX 1,500.00PaymentNot classifiedBank transferTRX 9ABDuplicate confirmedIt is a separate payment",
+      "21 Nov 2026XXX 65.00RefundUpfront orderLMSInstaPay—Made-up refund note.",
+      "20 Nov 2026XXX 1,500.00PaymentUpfront orderLMSCash—Reversedby the reversal of 25 Nov 2026",
+      "1 Nov 2026XXX 1,500.00PaymentUpfront orderLMSBank transferTRX9ab",
     ]);
     expect(screen.getByRole("link", { name: "Reverses the payment of 20 Nov 2026" })).toHaveAttribute("href", "#payment-p-wrong");
     expect(screen.getByRole("link", { name: "by the reversal of 25 Nov 2026" })).toHaveAttribute("href", "#payment-p-rev");
@@ -965,13 +965,13 @@ describe("A client's finance page: on a phone", () => {
     expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentUpfront orderLMSBank transferTRX9ab");
   });
 
-  it("keeps the desktop order of both tables", async () => {
+  it("keeps the desktop order of the invoices, and shows a payment's amount beside its day at every width", async () => {
     const user = userEvent.setup();
     renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
     await screen.findByRole("table", { name: "Invoices" });
     expect(heads("Invoices")).toEqual(["Number", "Month", "Issued on", "Due on", "Status", "Total", "Days overdue", "Open"]);
     await user.click(screen.getByRole("tab", { name: "Payments" }));
     await screen.findByRole("table", { name: "Payments" });
-    expect(heads("Payments")).toEqual(["Received on", "Kind", "Purpose", "Method", "Reference", "Amount", "Details"]);
+    expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Purpose", "Method", "Reference", "Details"]);
   });
 });
