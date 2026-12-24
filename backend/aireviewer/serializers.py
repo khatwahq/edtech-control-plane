@@ -7,6 +7,8 @@ from rest_framework import serializers
 
 MAX_MINUTES = 10_000_000  # the service's own bound
 LABEL_MAX = 100
+MAX_PRICE_MICRO = 1_000_000_000_000  # a million dollars: a typing guard
+MAX_PACKS = 20  # the service's own bound
 
 
 class Closed(serializers.Serializer):
@@ -23,6 +25,15 @@ class WholeNumber(serializers.IntegerField):
         if type(data) is not int:
             self.fail("invalid")
         return super().to_internal_value(data)
+
+
+class YesNo(serializers.BooleanField):
+    """A JSON boolean: "true", 1 and the like are refused."""
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
 
 
 def _minutes():
@@ -46,6 +57,7 @@ class UpdateSerializer(Closed):
     default_student_minutes = _minutes()
     cycle_day = _cycle_day()
     status = serializers.ChoiceField(choices=("active", "suspended"), required=False)
+    prosody_enabled = YesNo(required=False)
 
 
 class KeySerializer(Closed):
@@ -54,3 +66,37 @@ class KeySerializer(Closed):
 
 class EmptySerializer(Closed):
     pass
+
+
+def _whole_cents(value: int | None) -> None:
+    if value is not None and value % 10_000:
+        raise serializers.ValidationError("Must be whole cents (a multiple of 10,000).", "not_whole_cents")
+
+
+class PlanSerializer(Closed):
+    """``price_micro`` and ``minutes`` are needed for a custom plan and ignored for the standard one."""
+
+    kind = serializers.ChoiceField(choices=("standard", "custom"))
+    price_micro = WholeNumber(
+        min_value=0, max_value=MAX_PRICE_MICRO, required=False, allow_null=True, validators=[_whole_cents]
+    )
+    minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False, allow_null=True)
+    starts_on = serializers.DateField()
+
+    def validate(self, attrs):
+        if attrs["kind"] == "custom":
+            missing = [name for name in ("price_micro", "minutes") if attrs.get(name) is None]
+            if missing:
+                raise serializers.ValidationError({name: ["A custom plan needs this."] for name in missing})
+        return attrs
+
+
+class PackSerializer(Closed):
+    id = serializers.CharField(max_length=64, required=False)  # left out for a new pack: the panel names it
+    minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES)
+    price_micro = WholeNumber(min_value=10_000, max_value=MAX_PRICE_MICRO, validators=[_whole_cents])
+
+
+class PacksSerializer(Closed):
+    version = WholeNumber(min_value=0)
+    packs = PackSerializer(many=True, max_length=MAX_PACKS)

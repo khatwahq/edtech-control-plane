@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 
@@ -43,33 +44,19 @@ afterEach(() => {
 });
 
 describe("the sidebar's My follow-ups", () => {
-  it("sits under Leads in Business with a badge counting my due and overdue follow-ups", async () => {
+  it("is not a sidebar entry (the board's sidebar has none) but stays a page, found by the command search", async () => {
     renderApp("/crm/leads", SALES, crmServer(reminders(3)));
-    const business = within(await screen.findByRole("region", { name: "Business" }));
-    const link = await business.findByRole("link", { name: "My follow-ups, 3 due or overdue" });
-    expect(link).toHaveAttribute("href", "/crm/follow-ups");
-    expect(link).toHaveTextContent("3");
-    const names = business.getAllByRole("link").map((item) => item.getAttribute("href"));
-    expect(names.indexOf("/crm/follow-ups")).toBe(names.indexOf("/crm/leads") + 1);
-  });
-
-  it("shows no badge at 0", async () => {
-    renderApp("/crm/leads", SALES, crmServer(reminders(0)));
-    expect(await screen.findByRole("link", { name: "My follow-ups" })).not.toHaveTextContent(/\d/);
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.queryByRole("link", { name: /My follow-ups/ })).toBeNull();
+    await userEvent.setup().keyboard("{Control>}k{/Control}");
+    expect(within(await screen.findByRole("listbox")).getByText("My follow-ups")).toBeVisible();
   });
 
   it("is not shown, and nothing is polled, without a CRM reader permission", async () => {
     const { fetch } = renderApp("/", meWith("clients.view"), crmServer());
-    await screen.findByRole("region", { name: "Operations" });
+    await screen.findByRole("navigation", { name: "Main" });
     expect(screen.queryByRole("link", { name: /My follow-ups/ })).toBeNull();
     expect(polls(fetch)).toEqual([]);
-  });
-
-  it("is the current page on /crm/follow-ups, and Leads is not", async () => {
-    renderApp("/crm/follow-ups", SALES, crmServer());
-    const business = within(await screen.findByRole("region", { name: "Business" }));
-    expect(await business.findByRole("link", { name: "My follow-ups" })).toHaveAttribute("aria-current", "page");
-    expect(business.getByRole("link", { name: "Leads" })).not.toHaveAttribute("aria-current", "page");
   });
 
   it("polls once a minute and stops while the tab is unfocused or hidden", async () => {

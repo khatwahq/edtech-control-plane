@@ -112,6 +112,9 @@ def test_catalog_is_exactly_what_is_built():
     added here by its PR."""
     catalog = _project_catalog()
     assert catalog.keys() == {
+        # decision 56: one export permission per data type
+        "clients.export",
+        "finance.export",
         "users.view",
         "users.manage",
         "roles.manage",
@@ -154,6 +157,10 @@ def test_catalog_is_exactly_what_is_built():
         "finance.manage",
         "finance.record_payment",
         "finance.revenue",
+        "finance.expenses.view",
+        "finance.expenses.manage",
+        "finance.partners.view",
+        "finance.partners.manage",
         "sales.view",
         "aireviewer.view",
         "aireviewer.manage",
@@ -582,6 +589,32 @@ def test_proof_export_guard_catches_bad_example():
     assert deps == ["frontend/package.json: depends on xlsx: the panel offers no export of any kind"]
 
 
+# 13b. only the named backend modules hand out a file (decision 56) ----------------------------------------------
+
+
+def test_only_the_named_backend_modules_hand_out_a_file():
+    violations: list[str] = []
+    scanned = set()
+    for path in s.network_scan_files():  # every backend module but the tests
+        rel = str(path.relative_to(s.BACKEND_ROOT))
+        scanned.add(rel)
+        violations += s.scan_backend_exports(_read(path), rel)
+    assert violations == []
+    assert scanned >= s.FILE_ANSWERS | s.TABLE_WRITERS  # no stale name in the lists
+
+
+def test_proof_backend_export_guard_catches_bad_example():
+    bad = """import csv
+from openpyxl import Workbook
+response = HttpResponse(rows, content_type="text/csv")
+response["Content-Disposition"] = "attachment"
+return FileResponse(handle, as_attachment=True)
+"""
+    found = s.scan_backend_exports(bad, "finance/views.py")
+    assert [line.split(":")[1] for line in found] == ["1", "2", "3", "4", "5"]
+    assert s.scan_backend_exports(bad, "exports/views.py") == []
+
+
 # 12b. the probe connects only to the checked target, verified, with no credential (decision 18) -----------------
 
 
@@ -719,9 +752,10 @@ def test_proof_finance_rate_guard_catches_bad_examples():
         "minimum_minor = 100000\n"  # 10
         "tiers = [{'from_minor': 0, 'rate_bp': 300}]\n"  # 11
         "rate = getattr(terms, 'rate_bp', 500)\n"  # 12
+        "per_order_minor = 2000\n"  # 13
     )
     lines = sorted({int(v.split(":")[1]) for v in s.scan_finance_literal_rates(bad, Path("finance/bad.py"))})
-    assert lines == list(range(1, 13)), lines
+    assert lines == list(range(1, 14)), lines
     ok = (
         "MAX_BASIS_POINTS = 10_000\n"
         "rate_bp = WholeNumber(min_value=0, max_value=MAX_BASIS_POINTS, required=False, allow_null=True)\n"

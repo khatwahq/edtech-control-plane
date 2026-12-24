@@ -10,7 +10,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from finance import hub_money
-from finance.models import CommissionTerms, Contract, ContractVersion, Payment
+from finance.models import CommissionTerms, Contract, ContractVersion, Payment, PaymentPurposeTag
 from finance.server_costs import cairo_today
 from tests.fleet.conftest import make_client
 
@@ -207,6 +207,54 @@ def test_revenue_share_payments_received_this_month_are_on_the_share_card(busine
         {"currency": "XTS", "exponent": 2, "paid_minor": 900},
         {"currency": "XXX", "exponent": 2, "paid_minor": 3_800},
     ]
+
+
+# --- a purpose classified later ---------------------------------------------------------------------------------------
+
+
+def classify(row: Payment, purpose: str) -> None:
+    number = PaymentPurposeTag.objects.filter(payment=row).count() + 1  # guard: unscoped-ok: test
+    # guard: unscoped-ok: test
+    PaymentPurposeTag.objects.create(payment=row, number=number, purpose=purpose, tagged_by=trusting_user())
+
+
+def test_an_unclassified_payment_reduces_the_balance_once_it_is_classified(reader):
+    client = make_client()
+    contract(client, {"upfront_minor": 100})
+    payment = pay(client, 40, purpose=None)
+    before = get(reader, client)
+    assert before["balance"]["currencies"] == [row(100, 0, 100, unclassified=(1, 40))]
+    assert before["balance_notes"] == ["unclassified_payments"]
+
+    classify(payment, "upfront")
+    after = get(reader, client)
+    assert after["balance"]["currencies"] == [row(100, 40, 60)] and after["balance_notes"] == []
+
+    classify(payment, "")  # taken back
+    assert get(reader, client) == before
+
+
+def test_a_classified_payment_reaches_the_share_card_and_leaves_the_balance(business):
+    client = make_client()
+    contract(client, {"upfront_minor": 100})
+    classify(pay(client, 40), "revenue_share")
+
+    body = get(business, client)
+
+    assert body["balance"]["currencies"] == [row(100, 0, 100)]
+    assert body["revenue_share"]["received"] == [{"currency": "XXX", "exponent": 2, "paid_minor": 40}]
+
+
+def test_more_refunded_than_paid_is_said(reader):
+    client = make_client()
+    contract(client, {"upfront_minor": 100})
+    pay(client, 30, "refund")
+    pay(client, 5, "refund", purpose=None)
+
+    body = get(reader, client)
+
+    assert body["balance"]["currencies"] == [row(100, -30, 130, unclassified=(1, -5))]
+    assert body["balance_notes"] == ["unclassified_payments", "refund_without_payment"]
 
 
 # --- who -------------------------------------------------------------------------------------------------------------

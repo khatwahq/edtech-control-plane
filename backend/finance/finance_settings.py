@@ -84,6 +84,8 @@ def _checked_terms(terms) -> dict:
     check_model(model)
     if model not in CommissionTerms.Model.values:
         raise Invalid("Choose a commission model.", "invalid_model")
+    if model in (CommissionTerms.Model.PER_ORDER,):
+        raise Invalid("A fixed amount per order is set on one contract, never by default.", "per_order_not_default")
     check_bands(model, terms.get("bands"))
     currency = terms.get("currency")
     if currency is not None and not (isinstance(currency, str) and CURRENCY_RE.fullmatch(currency)):
