@@ -16,6 +16,7 @@ FIELDS = {
     "actor_id",
     "actor_label",
     "action",
+    "action_label",
     "target_type",
     "target_id",
     "outcome",
@@ -103,3 +104,12 @@ def test_the_permission_is_in_the_catalog_and_a_role_can_hold_it_at_either_scope
     for scope in ("all", "own"):
         role = make_role({"audit.view": scope}, name=f"auditors {scope}")
         assert role.pk
+
+
+def test_every_event_carries_the_catalogs_label_for_its_action(owner, clock):
+    reader = sign_in(clock, "labels@example.test", {"audit.view": "all"})
+    _seed(owner.user)
+    from audit import catalog
+
+    results = reader.get(URL).json()["results"]
+    assert results and all(event["action_label"] == catalog.get(event["action"]).label for event in results)

@@ -121,6 +121,9 @@ class ContractVersion(_AppendOnly):
     # The features package the plan is meant to give: display only. Finance never changes a package (§1.1).
     package = models.ForeignKey("features.Package", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     base_fee_minor = models.BigIntegerField(null=True, blank=True)  # null: no base fee
+    # The contract's one-off value, what the client hub's balance is counted from (finance.hub_money). Never invoiced
+    # by itself and never derived from the base fee. Null: not stated, so the balance is unknown (never zero).
+    upfront_minor = models.BigIntegerField(null=True, blank=True)
     currency = models.CharField(max_length=3)
     billing_period = models.CharField(max_length=5, choices=BillingPeriod.choices)
     # Null until the owner answers FQ7: no code path sets it in F1, and an invoice without terms has no due date.
@@ -142,6 +145,10 @@ class ContractVersion(_AppendOnly):
             models.CheckConstraint(
                 condition=Q(base_fee_minor__isnull=True) | Q(base_fee_minor__gte=0),
                 name="finance_base_fee_not_negative",
+            ),
+            models.CheckConstraint(
+                condition=Q(upfront_minor__isnull=True) | Q(upfront_minor__gte=0),
+                name="finance_upfront_not_negative",
             ),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_version_currency_iso"),
             models.CheckConstraint(condition=~Q(plan=""), name="finance_version_plan_not_empty"),

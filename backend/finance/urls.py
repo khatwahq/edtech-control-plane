@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cost_views, invoice_views, payment_views, revenue_views, views
+from . import cost_views, hub_money_views, invoice_views, payment_views, revenue_views, views
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -44,6 +44,8 @@ urlpatterns = [
     ),
     # the client's plan (PR F7b): read only, its commission numbers with clients.business_metrics only
     path("finance/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="finance-client-plan"),
+    # the client hub's two money cards: balance of the upfront value, and this month's revenue share; read only
+    path("finance/clients/<uuid:pk>/hub-money/", hub_money_views.HubMoneyView.as_view(), name="finance-hub-money"),
     path("finance/payments/<uuid:pk>/", payment_views.PaymentDetailView.as_view(), name="finance-payment"),
     path(
         "finance/payments/<uuid:pk>/reverse/",
