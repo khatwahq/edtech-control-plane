@@ -1014,6 +1014,9 @@ _register(
 )
 # The Money tab's two numbers (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
+# the providers behind it (decision 57): never a budget's amount, a key or the service's words
+_register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+_register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
