@@ -20,6 +20,11 @@ const STATUS: Record<AiProvider["status"], { tone: BadgeTone; label: string }> =
   unknown: { tone: "neutral", label: "Unknown" },
 };
 const ROLE = { primary: "Primary", fallback: "Fallback", off: "Not in use" } as const;
+const NO_COST = {
+  unsplit: "some attempts have no split by provider",
+  not_reported: "the AI service does not report it yet",
+  unavailable: "it could not be read now",
+} as const;
 const SERVER_STATUS = { healthy: { tone: "ok", label: "Healthy" }, failing: { tone: "bad", label: "Needs attention" }, unknown: { tone: "neutral", label: "Unknown" } } as const;
 /** The names people use; anything else is shown as the service gives it. */
 const REGION: Record<string, string> = { southafricanorth: "South Africa North" };
@@ -136,9 +141,14 @@ function Budget({ provider, manages, shown }: { provider: AiProvider; manages: b
     <div className="flex flex-col gap-1.5">
       <FieldLabel htmlFor={field}>{tx("Monthly budget alert")}</FieldLabel>
       {!shown ? <span className="text-[12.5px] text-t3">{tx("Hidden for your role")}</span> : (
-        <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <UnitInput id={field} inputMode="decimal" unit="USD" className="w-[180px]" value={value} readOnly={!manages} invalid={Boolean(problem)} onChange={(event) => setValue(event.target.value)} />
           {manages && value !== saved && <ManageButton allowed type="submit" loading={state.isLoading}>{tx("Save")}</ManageButton>}
+          <span className="ms-1 inline-flex items-center gap-1.5 text-[12.5px] text-t3">
+            {tx("This month:")} <Amount micro={provider.month_cost_micro} currency="USD" className="text-[12.5px] text-t2" />
+            {provider.month_cost_micro === null && provider.month_cost_reason && <span>({tx(NO_COST[provider.month_cost_reason])})</span>}
+          </span>
+          {provider.over_budget && <StatusBadge dot className="h-[22px]" tone="bad">{tx("Over budget")}</StatusBadge>}
         </form>
       )}
       <Problem>{problem && tx(problem)}</Problem>

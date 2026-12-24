@@ -5,12 +5,21 @@ import { useT } from "@/i18n";
 import type { PeriodParams } from "@/lib/period";
 
 import { minutes } from "./format";
-import { AI_COSTS, type AiMoneyRow, useGetAiMoneyQuery } from "./khatwaAiApi";
+import { AI_COSTS, type AiIncomplete, type AiMoneyRow, useGetAiMoneyQuery } from "./khatwaAiApi";
 import { useAiText, useAmountText } from "./text";
 import { Amount, Card, Cell, ClientName, Kpis, Meter, Mono, NotConnected, Note, Quiet, ReadState, Row, Table } from "./ui";
 
 const COLS = "grid-cols-[minmax(0,1.3fr)_minmax(0,.8fr)_minmax(0,.7fr)_minmax(0,.8fr)_minmax(0,.7fr)_minmax(0,.9fr)_70px]";
 const percent = (basisPoints: number | null) => (basisPoints === null ? "—" : `${Math.round(basisPoints / 100)}%`);
+
+const INCOMPLETE: Record<AiIncomplete, string> = {
+  costs_unavailable: "The AI service does not report costs yet, so cost, profit and margin are not known.",
+  no_plan: "A client that used minutes has no subscription recorded, so total profit and margin are not known.",
+  server_cost_unknown: "The server's monthly cost is not recorded for every day of this period, so cost, profit and margin are not known.",
+  provider_split_unknown: "Some older attempts have a total cost only, not split between Azure and LLM.",
+  unlinked_usage: "The totals include usage that is not linked to a client here.",
+  undated_request: "An approved pack has no date, so its price may be missing.",
+};
 
 /** What the service brings in against what it costs, as the API adds it up: this page never sums or converts money itself. */
 export function MoneyTab({ params }: { params: PeriodParams }) {
@@ -27,10 +36,13 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
   const { totals, currency, gpu } = data;
   const kpi = (micro: number | null) => <Amount plain micro={micro} currency={currency} className="font-semibold" unitClassName="text-[16.1px] font-medium" />;
   const { assessments, used_ms: used } = totals;
+  // an AI service without its cost report also has no split and no server share: one sentence says it all
+  const reasons = data.costs_available ? data.incomplete : (["costs_unavailable", ...data.incomplete.filter((reason) => reason === "no_plan" || reason === "unlinked_usage")] satisfies AiIncomplete[]);
+  const wholeMonth = gpu.break_even_ms === gpu.break_even_month_ms;
 
   return (
     <>
-      {!data.costs_available && <Note>{tx("The AI service does not report costs yet, so cost, profit and margin are not known.")}</Note>}
+      {reasons.length > 0 && <Note>{reasons.map((reason) => tx(INCOMPLETE[reason] ?? "Some amounts of this period are not complete.")).join(" ")}</Note>}
       <Kpis items={[
         { label: tx("Revenue"), value: kpi(totals.revenue_micro), sub: tc(data.clients.length) },
         { label: tx("Cost"), value: kpi(totals.cost_micro), sub: tx("Azure + Claude + DeepSeek + server") },
@@ -42,6 +54,7 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
           <Table label={tx("Cost vs revenue, per client")} cols={COLS} heads={[tx("Client"), tx("Revenue"), "Azure", "LLM", tx("Server"), tx("Gross profit"), tx("Margin")]}>
             {data.clients.length === 0 && <Quiet>{tx("No client uses the AI Speaking Reviewer yet.")}</Quiet>}
             {data.clients.map((row) => <MoneyRow key={row.client.id} name={row.client.name} row={row} currency={currency} />)}
+            {data.unlinked && <MoneyRow name={tx("Not linked to a client")} row={data.unlinked} currency={currency} />}
             <MoneyRow total name={tx("Total")} row={totals} currency={currency} />
           </Table>
           <span className="text-[12px] leading-[1.6] text-t3 ar:text-[12.5px]">{tx("Amounts are in USD. The Azure cost is our estimate, not its invoice. The server cost is split by minutes used. No exchange rate is applied.")}</span>
@@ -61,7 +74,7 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
           <Card title={tx("GPU readiness")}>
             <div className="flex items-baseline gap-2">
               <Mono className="font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{gpu.used_ms === null ? "—" : minutes(gpu.used_ms)}</Mono>
-              <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("of about {n} min break-even", { n: minutes(gpu.break_even_ms) })}</span>
+              <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx(wholeMonth ? "of about {n} min break-even" : "min in this period; break-even is about {n} min a month", { n: minutes(gpu.break_even_month_ms) })}</span>
             </div>
             <Meter height={8} percent={gpu.used_ms === null ? 0 : Math.round((gpu.used_ms / gpu.break_even_ms) * 100)} label={tx("GPU readiness")} />
             <div className="flex"><StatusBadge dot className="h-[22px]" tone={gpu.reached ? "blue" : "neutral"}>{tx(gpu.reached === null || gpu.used_ms === null ? "Unknown" : gpu.reached ? "At or above break-even" : "Below break-even")}</StatusBadge></div>
