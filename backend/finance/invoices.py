@@ -375,10 +375,31 @@ def _lines_of(invoice: Invoice) -> list[InvoiceLine]:
     return list(InvoiceLine.objects.filter(invoice=invoice).order_by("position"))
 
 
+# Where a commission line's numbers were read, not what they are: the signed totals or the report version.
+PROVENANCE = frozenset({"sales_totals_id", "through_seq", "report_id", "report_version"})
+
+
+def _numbers(basis: dict) -> dict:
+    return {key: value for key, value in basis.items() if key not in PROVENANCE}
+
+
 def _same(invoice: Invoice, proposal: Proposal) -> bool:
-    held = [(line.kind, line.amount_minor, line.basis) for line in _lines_of(invoice)]
-    wanted = [(line["kind"], line["amount_minor"], line["basis"]) for line in proposal.lines]
+    """Every line and note as the draft has them. A newer source that says the same is no difference: ``_refresh``."""
+    held = [(line.kind, line.amount_minor, _numbers(line.basis)) for line in _lines_of(invoice)]
+    wanted = [(line["kind"], line["amount_minor"], _numbers(line["basis"])) for line in proposal.lines]
     return held == wanted and invoice.commission_notes == proposal.notes
+
+
+def _refresh(invoice: Invoice, proposal: Proposal) -> None:
+    """A draft that is the ``_same`` as the proposal names the newest source of its numbers. Nothing a person decides
+    on changes, so its version stays."""
+    for line, wanted in zip(_lines_of(invoice), proposal.lines, strict=True):
+        if line.basis != wanted["basis"]:
+            line.basis = wanted["basis"]
+            line.save(update_fields=["basis", "updated_at"])
+    if invoice.monthly_report != proposal.report:
+        invoice.monthly_report = proposal.report
+        invoice.save()
 
 
 def _write_lines(invoice: Invoice, lines: list[dict]) -> None:
@@ -512,6 +533,7 @@ def _settle(client: Client, period: date, held: Invoice | None, proposal: Propos
         _drafted(audit.SYSTEM, None, invoice, rebuilt=False)
         return "created"
     if _same(held, proposal):
+        _refresh(held, proposal)
         return "unchanged"
     if held.edited_at is not None or blocked:
         _mark_newer(held)
@@ -856,6 +878,7 @@ def issue(
         if stale:
             _mark_newer(invoice)  # kept: the refusal is raised after this transaction
         else:
+            _refresh(invoice, proposal)
             _issue(actor, client, invoice, proposal, confirm_missing_commission, request)
     if stale:
         raise Conflict(

@@ -444,11 +444,15 @@ with its audit event.
 issued: the draft is marked `newer_data` and the answer is 409 `stale_draft`; a person rebuilds it (its adjustments stay)
 and looks again. For a client without per-order terms this refuses only when, since the draft was built:
 
-- a new version of the month's report was accepted (or the first one came), or a kept one replaced;
+- a report of the month was accepted that gives other commission numbers (or the first one came);
 - a service charge in the invoice's currency was recorded, reversed, billed elsewhere or freed by a void;
 - an adjustment of the client in that currency was added on, issued with, or freed by the void of another invoice;
 - a contract version was added, or the contract ended, inside the month;
 - the student count of the month, or its source in the Settings, changed (student bands).
+
+A newer source that says the same is no difference: when only the signed totals or the report version behind a line
+changed (`sales_totals_id`, `through_seq`, `report_id`, `report_version`), the draft takes the newest one and is issued,
+so the snapshot names it. The beat does the same, and does not mark an adjusted draft for that.
 
 Before, such a draft was issued as it was, except when it carried an adjustment or a charge that was no longer open.
 Otherwise the invoice is the same, byte for byte but for its salt.

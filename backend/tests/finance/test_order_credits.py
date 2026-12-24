@@ -321,23 +321,82 @@ def test_a_reversal_after_the_draft_stops_its_issue(boss, clock, platform):
     assert BilledOrder.objects.get().event.order_ref in {"ORD-2"}  # guard: unscoped-ok: test
 
 
-def test_new_signed_totals_an_open_charge_and_a_new_report_stop_the_issue(boss, clock, platform):
+def newer_totals(platform, day: int = 2):
+    return snapshot(platform, generated_at=datetime(2027, 2, day, 6, tzinfo=UTC))
+
+
+def test_new_totals_with_the_same_orders_are_issued_at_once_and_named(boss, clock, platform):
     create(boss, clock, platform.client, commission=FIXED)
     hold(platform, event(1, occurred_at=JAN))
     draft = month_draft(platform, PERIOD)
-    snapshot(platform, generated_at=datetime(2027, 2, 2, 6, tzinfo=UTC))
-    refused_as_stale(boss, clock, draft)
-    charge(boss, platform.client)
-    refused_as_stale(boss, clock, draft)
-    assert issue(boss, clock, draft).status_code == 200
+    hold(platform, event(2, occurred_at=FEB))  # another month's: only through_seq moves
+    totals = newer_totals(platform)
 
-    percent = kit.contracted(boss, clock)
+    answer = issue(boss, clock, draft)
+
+    assert answer.status_code == 200, answer.content
+    basis = json.loads(answer.json()["snapshot"])["lines"][1]["basis"]
+    assert (basis["sales_totals_id"], basis["through_seq"]) == (str(totals.pk), 2)
+    assert line_of(draft, "commission").basis == basis and invoices.verify_issued() == invoices.Verified(1, [])
+    assert BilledOrder.objects.get().event.order_ref in {"ORD-1"}  # guard: unscoped-ok: test
+
+
+def test_new_totals_with_a_reversal_are_refused(boss, clock, platform):
+    create(boss, clock, platform.client, commission=FIXED)
+    hold(platform, event(1, occurred_at=JAN), event(2, occurred_at=JAN))
+    draft = month_draft(platform, PERIOD)
+    hold(platform, back(3, 1))
+    newer_totals(platform)
+    refused_as_stale(boss, clock, draft)
+    assert line_of(draft, "commission").basis["reversed_count"] == 1
+
+
+def test_the_beat_names_the_new_totals_without_marking_an_adjusted_draft(boss, clock, platform):
+    create(boss, clock, platform.client, commission=FIXED)
+    hold(platform, event(1, occurred_at=JAN), event(2, occurred_at=JAN))
+    draft = month_draft(platform, PERIOD)
+    assert adjust(boss, clock, draft, -21).status_code == 201
+    version = read(boss, draft)["version"]
+    totals = newer_totals(platform)
+    assert invoices.generate_drafts(PERIOD) == {"unchanged": 1}
+    seen = read(boss, draft)
+    assert seen["newer_data"] is False and seen["version"] == version
+    assert line_of(draft, "commission").basis["sales_totals_id"] == str(totals.pk)
+    hold(platform, back(3, 1))
+    assert invoices.generate_drafts(PERIOD) == {"marked": 1} and read(boss, draft)["newer_data"] is True
+
+
+@pytest.mark.parametrize("sales", [None, 77])
+def test_a_new_report_version_refuses_only_when_its_sales_differ(boss, clock, sales):
+    percent = kit.contracted(boss, clock, commission=terms(model="percent", minimum_minor=None))
     report(percent)
     invoices.generate_drafts(PERIOD)
     draft = of(percent.client, "XXX")
     # guard: unscoped-ok: test
     MonthlyReport.objects.filter(client=percent.client).update(state="superseded")
-    report(percent, version=2)
+    day = {"day": "2027-01-03", "currency": "XXX", "method": "INSTAPAY", "paid_count": 1, "paid_minor": sales}
+    newest = report(percent, version=2, **({"days": [day]} if sales else {"cancelled_count": 5}))
+    if sales:
+        refused_as_stale(boss, clock, draft)
+    answer = issue(boss, clock, draft)
+    assert answer.status_code == 200, answer.content
+    document = json.loads(answer.json()["snapshot"])
+    assert document["report"]["id"] == document["lines"][1]["basis"]["report_id"] == str(newest.pk)
+    assert document["report"]["version"] == document["lines"][1]["basis"]["report_version"] == 2
+
+
+def test_an_open_charge_and_a_first_report_stop_the_issue(boss, clock, platform):
+    create(boss, clock, platform.client, commission=FIXED)
+    hold(platform, event(1, occurred_at=JAN))
+    draft = month_draft(platform, PERIOD)
+    charge(boss, platform.client)
+    refused_as_stale(boss, clock, draft)
+    assert issue(boss, clock, draft).status_code == 200
+
+    percent = kit.contracted(boss, clock)
+    invoices.generate_drafts(PERIOD)
+    draft = of(percent.client, "XXX")
+    report(percent)
     refused_as_stale(boss, clock, draft)
     assert issue(boss, clock, draft).status_code == 200
 
