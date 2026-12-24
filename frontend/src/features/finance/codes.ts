@@ -166,6 +166,7 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
   invalid_kind: "Record a payment or a refund.",
   invalid_method: "Choose how the money came.",
+  invalid_purpose: "Choose what the payment is for.",
   invalid_amount: "Give the amount above zero.",
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
   invalid_date: "Choose the day the money was received.",

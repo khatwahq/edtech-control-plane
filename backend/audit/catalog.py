@@ -778,15 +778,15 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
-    "client_id", "kind", "reversed_kind", "method", "reason_given",
+    "client_id", "kind", "reversed_kind", "method", "reason_given", "purpose",
 )  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----

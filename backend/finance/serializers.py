@@ -122,6 +122,8 @@ class TrustKeySerializer(KeyChangeSerializer):
 class RecordPaymentSerializer(Closed):
     kind = serializers.ChoiceField([Payment.Kind.PAYMENT, Payment.Kind.REFUND])
     method = serializers.ChoiceField(Payment.Method.choices)
+    # optional until the payment form has the field; without it the row is "not classified"
+    purpose = serializers.ChoiceField(Payment.Purpose.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
     received_on = serializers.DateField()

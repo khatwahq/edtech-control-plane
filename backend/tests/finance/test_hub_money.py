@@ -42,9 +42,12 @@ def contract(client, *versions: dict, ends_on=None, terms: dict | None = None) -
     return row
 
 
-def pay(client, amount: int, kind: str = "payment", code: str = "XXX", reverses=None) -> Payment:
+def pay(
+    client, amount: int, kind: str = "payment", code: str = "XXX", reverses=None, purpose="upfront", on=None
+) -> Payment:
     user = trusting_user()
     extra = {"reverses": reverses, "reason": "Entered by mistake"} if reverses else {}
+    purpose = reverses.purpose if reverses else purpose
     # guard: unscoped-ok: test
     return Payment.objects.create(
         client=client,
@@ -52,7 +55,8 @@ def pay(client, amount: int, kind: str = "payment", code: str = "XXX", reverses=
         method="cash",
         amount_minor=amount,
         currency=code,
-        received_on=cairo_today(),
+        purpose=purpose,
+        received_on=on or cairo_today(),
         recorded_by=user,
         recorded_at=timezone.now(),
         **extra,
@@ -75,8 +79,16 @@ def get(actor, client) -> dict:
     return response.json()
 
 
-def row(upfront, paid, balance, code="XXX") -> dict:
-    return {"currency": code, "exponent": 2, "upfront_minor": upfront, "paid_minor": paid, "balance_minor": balance}
+def row(upfront, paid, balance, code="XXX", unclassified=(0, 0)) -> dict:
+    return {
+        "currency": code,
+        "exponent": 2,
+        "upfront_minor": upfront,
+        "paid_minor": paid,
+        "balance_minor": balance,
+        "unclassified_count": unclassified[0],
+        "unclassified_net_minor": unclassified[1],
+    }
 
 
 # --- balance ---------------------------------------------------------------------------------------------------------
@@ -153,6 +165,46 @@ def test_without_a_contract(business):
     assert body["balance"] == {"state": "no_contract", "currencies": []}
     assert body["revenue_share"]["reasons"] == ["no_contract"]
     assert body["revenue_share"]["due_minor"] is None
+
+
+def test_only_upfront_rows_move_the_balance_and_unclassified_ones_are_counted(reader):
+    client = make_client()
+    contract(client, {"upfront_minor": 100_000})
+    pay(client, 40_000)
+    pay(client, 1_000, purpose="revenue_share")
+    pay(client, 2_000, purpose="other")
+    pay(client, 3_000, "refund", purpose="revenue_share")
+    pay(client, 8_000, purpose=None)
+    pay(client, 500, "refund", purpose=None)
+    mistake = pay(client, 9_000, purpose=None)
+    pay(client, 9_000, "reversal", reverses=mistake)
+    pay(client, 600, code="XTS", purpose=None)
+    pay(client, 700, code="XUA", purpose="other")  # neither upfront nor unclassified: no balance line
+
+    assert get(reader, client)["balance"]["currencies"] == [
+        row(None, 0, None, "XTS", unclassified=(1, 600)),
+        row(100_000, 40_000, 60_000, unclassified=(2, 7_500)),
+    ]
+
+
+def test_revenue_share_payments_received_this_month_are_on_the_share_card(business):
+    client = make_client()
+    before = cairo_today().replace(day=1) - timedelta(days=1)
+    pay(client, 5_000, purpose="revenue_share")
+    pay(client, 1_200, "refund", purpose="revenue_share")
+    pay(client, 900, purpose="revenue_share", code="XTS")
+    pay(client, 7_000, purpose="revenue_share", on=before)  # another month's money
+    pay(client, 3_000, purpose="upfront")
+    pay(client, 4_000, purpose=None)
+    mistake = pay(client, 800, purpose="revenue_share")
+    pay(client, 800, "reversal", reverses=mistake)
+
+    share = get(business, client)["revenue_share"]
+
+    assert share["received"] == [
+        {"currency": "XTS", "exponent": 2, "paid_minor": 900},
+        {"currency": "XXX", "exponent": 2, "paid_minor": 3_800},
+    ]
 
 
 # --- who -------------------------------------------------------------------------------------------------------------
