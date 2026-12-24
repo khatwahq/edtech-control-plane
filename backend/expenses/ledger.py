@@ -45,7 +45,7 @@ def may_reverse(actor, *, request=None) -> None:
     require_manage(rbac.effective_permissions(actor))
 
 
-def _whole(value) -> int:
+def whole(value) -> int:
     if type(value) is not int or not 0 < value <= MAX_MINOR:
         raise Invalid("Give the amount as a whole number of minor units, above zero.", "invalid_amount")
     return value
@@ -88,7 +88,7 @@ def _lines(allocations, amount: int) -> list[dict]:
         if (client, service) in seen:
             raise Invalid("One line for each client and service.", "repeated_line")
         seen.add((client, service))
-        lines.append({"client_id": client, "service": service, "amount_minor": _whole(entry.get("amount_minor"))})
+        lines.append({"client_id": client, "service": service, "amount_minor": whole(entry.get("amount_minor"))})
     if sum(line["amount_minor"] for line in lines) != amount:
         raise Invalid("The allocation lines must add up to the amount.", "allocation_sum")
     wanted = {line["client_id"] for line in lines if line["client_id"] is not None}
@@ -131,7 +131,7 @@ def record(
         raise Invalid("Give the day the money was spent.", "invalid_date")
     if spent_on > cairo_today():
         raise Invalid("The day spent cannot be in the future (Cairo).", "spent_in_future")
-    amount = _whole(amount_minor)
+    amount = whole(amount_minor)
     values = {
         "spent_on": spent_on,
         "amount_minor": amount,

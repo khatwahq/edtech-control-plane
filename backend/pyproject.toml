@@ -215,9 +215,9 @@ source_modules = ["aireviewer"]
 forbidden_modules = ["remote", "deployments", "monitoring", "features.services", "features.signer", "features.suspension", "finance"]
 
 [[tool.importlinter.contracts]]
-name = "only aireviewer.services reaches the AI Speaking Reviewer's network code (aireviewer.client; decision 52)"
+name = "only aireviewer.services, aireviewer.clients_tab, aireviewer.money and aireviewer.providers reach the AI Speaking Reviewer's network code (aireviewer.client; decision 52)"
 type = "forbidden"
-source_modules = ["aireviewer.views", "aireviewer.serializers", "aireviewer.models", "aireviewer.urls"]
+source_modules = ["aireviewer.views", "aireviewer.clients_tab_views", "aireviewer.money_views", "aireviewer.providers_views", "aireviewer.serializers", "aireviewer.models", "aireviewer.urls"]
 forbidden_modules = ["aireviewer.client"]
 allow_indirect_imports = true
 

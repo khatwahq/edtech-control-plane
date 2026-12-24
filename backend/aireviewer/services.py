@@ -74,6 +74,7 @@ _ERRORS = {
     **{
         kind: (ServiceFailed, f"ai_reviewer_{kind}", message)
         for kind, message in (
+            (service.TOO_SOON, "The AI Speaking Reviewer was asked again too soon. Wait a minute."),
             (service.NETWORK, "The AI Speaking Reviewer could not be reached."),
             (service.UNAUTHORIZED, "The AI Speaking Reviewer refused the panel's credential."),
             (service.BAD_RESPONSE, "The AI Speaking Reviewer gave an answer the panel does not understand."),
@@ -275,7 +276,11 @@ def link_client(actor, client_id, *, values: dict, request=None) -> tuple[AiTena
 
 @audit.refusals("aireviewer.tenant_updated", target_type="client")
 def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTenant, service.Tenant]:
-    """Changes the monthly pool, the default student allowance, the cycle day or active/suspended."""
+    """Changes the monthly pool, the default student allowance, the cycle day, active/suspended, or prosody.
+
+    Prosody (intonation and rhythm, scored too) costs us more for each hour of audio. The service charges it in its own
+    ledger, so the cost report already holds it and nothing here adds it. A service that does not know the setting
+    would ignore it: that is refused before anything is sent, never shown as saved."""
     _require(actor, MANAGE)
     _require_enabled()
     if not values:
@@ -283,6 +288,8 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
     link = _link(actor, MANAGE, client_id)
     with _reading():
         before = service.get_tenant(link.remote_id)
+    if "prosody_enabled" in values and before.prosody_enabled is None:
+        raise Conflict("The AI server does not have this option yet. Update it first.", "prosody_not_supported")
     action = "aireviewer.tenant_updated"
     details = {
         **values,
@@ -291,11 +298,19 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
         "previous_student_ms": before.default_student_ms,
         "previous_cycle_day": before.cycle_day,
         "previous_status": before.status,
+        "previous_prosody": before.prosody_enabled,
     }
     _authorise(actor, request, TENANT_PURPOSE, action, link.client_id, details)
-    after = _write(
-        actor, request, action, link.client_id, details, lambda: service.update_tenant(link.remote_id, values)
-    )
+    # the service keeps who switched prosody, by the panel's opaque id
+    body = {**values, "changed_by": str(actor.pk)} if "prosody_enabled" in values else values
+
+    def change() -> service.Tenant:
+        after = service.update_tenant(link.remote_id, body)
+        if "prosody_enabled" in values and after.prosody_enabled is not values["prosody_enabled"]:
+            raise service.ServiceError(service.BAD_RESPONSE)  # it said yes and holds something else: not done
+        return after
+
+    after = _write(actor, request, action, link.client_id, details, change)
     _record("aireviewer.tenant_updated", actor, request, link.client_id, {**details, "phase": "done"})
     return link, after
 
@@ -374,18 +389,29 @@ def decide_extra(
         raise Conflict(f"This request was already {row.status}.", "already_decided")
     if decision == "approve":
         _panel_client(link.client_id, writable=True)
+    body = {"decided_by": str(actor.pk)}
+    if decision == "approve":
+        with _reading():  # the minutes go into the cycle the panel saw, or nowhere: the service refuses if it moved
+            body["expected_cycle_start"] = service.standing(link.remote_id).cycle_start.isoformat()
     action = "aireviewer.extra_decided"
     details = {"remote_ref": link.remote_id, "request_ref": row.id, "decision": decision, "duration_ms": row.ms}
     _authorise(actor, request, EXTRA_PURPOSE, action, link.client_id, details)
     try:
         decided = _write(
-            actor, request, action, link.client_id, details, lambda: service.decide_extra_request(row.id, decision)
+            actor,
+            request,
+            action,
+            link.client_id,
+            details,
+            lambda: service.decide_extra_request(row.id, decision, body),
         )
     except Conflict as exc:
         # guard: not-a-secret: compares an API error code to a fixed literal
         if exc.code != "remote_conflict":
             raise
-        row = _find_request(request_id)  # someone else decided it between the read and the call
+        row = _find_request(request_id)  # someone else decided it, or the cycle moved, between the read and the call
+        if row.status == "pending":
+            raise Conflict("The client's month changed meanwhile. Reload and decide again.", "cycle_moved") from None
         if row.status != wanted:
             raise Conflict(f"This request was already {row.status}.", "already_decided") from None
         return row, link, True

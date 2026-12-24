@@ -458,6 +458,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    reads the client row without a lock. The business-source sweep (`fleet.services.settle_business_sources`) locks
    one `Client` row per transaction (step 2b) and reads its servers without a lock: every write that changes a
    server's client, status or archive takes the client row first.
+2f. **expenses rows**: the vendor or category, or the reversed expense; for the partners, `Partner` rows by ascending
+   id (a new share locks all of them, an entry or its reversal the one it names). A partner entry is only inserted and
+   read, never locked.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

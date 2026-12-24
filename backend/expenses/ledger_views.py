@@ -9,7 +9,8 @@
 
 ``period=`` (``core.periods``): the list's default is everything, the report's is this month. The list also filters
 by ``vendor``, ``category``, ``client``, ``service`` and ``recurring``, and pages with ``offset``. Reading needs
-``finance.expenses.view`` or ``manage``; writing ``manage`` and a fresh step-up."""
+``finance.expenses.view`` or ``manage``; writing ``manage`` and a fresh step-up. Each expense lists its receipts
+(``receipt_views``)."""
 
 from __future__ import annotations
 
@@ -20,11 +21,12 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
-from core.periods import parse_period
+from core.periods import Period, parse_period
 from finance.services import exponent
 
 from . import ledger, reports
-from .models import Expense, ExpenseAllocation, Service
+from .models import Expense, ExpenseAllocation, ExpenseReceipt, Service
+from .receipt_views import receipt_data
 from .serializers import ExpenseInput, ReverseInput
 from .views import ExpensesView, category_data, reader
 
@@ -41,7 +43,12 @@ def _readable(user):
                 "allocations",
                 queryset=ExpenseAllocation.objects.for_user(user, key).select_related("client"),
                 to_attr="scoped_lines",
-            )
+            ),
+            Prefetch(
+                "receipts",  # never their bytes
+                queryset=ExpenseReceipt.objects.for_user(user, key).select_related("withdrawal").defer("content"),
+                to_attr="scoped_receipts",
+            ),
         )
     )
 
@@ -86,6 +93,7 @@ def expense_data(row: Expense) -> dict:
         "reverses": str(row.reverses_id) if row.reverses_id else None,
         "reversed_by": _reversed_by(row),
         "reason": row.reason,
+        "receipts": [receipt_data(receipt) for receipt in row.scoped_receipts],
         "recorded_by": str(row.recorded_by_id),
         "recorded_at": row.recorded_at,
     }
@@ -98,7 +106,7 @@ def _one(user, pk, code=status.HTTP_200_OK) -> Response:
     return Response(expense_data(row), status=code)
 
 
-def _id(params, name: str) -> uuid.UUID | None:
+def query_id(params, name: str) -> uuid.UUID | None:
     if name not in params:
         return None
     try:
@@ -109,10 +117,10 @@ def _id(params, name: str) -> uuid.UUID | None:
 
 def _filtered(rows, params):
     for name, lookup in (("vendor", "vendor_id"), ("category", "category_id")):
-        if (value := _id(params, name)) is not None:
+        if (value := query_id(params, name)) is not None:
             rows = rows.filter(**{lookup: value})
     line = {}
-    if (client := _id(params, "client")) is not None:
+    if (client := query_id(params, "client")) is not None:
         line["allocations__client_id"] = client
     if service := params.get("service"):
         if service not in Service.values:
@@ -127,23 +135,27 @@ def _filtered(rows, params):
     return rows.distinct()
 
 
-def _offset(params) -> int:
+def query_offset(params) -> int:
     value = params.get("offset", "0")
     if not (value.isascii() and value.isdigit() and len(value) <= 9):
         raise ValidationError({"offset": ["A whole number."]})
     return int(value)
 
 
+def within(rows, field: str, period: Period | None):
+    if period is None:
+        return rows
+    if period.first is not None:
+        rows = rows.filter(**{f"{field}__gte": period.first})
+    return rows.filter(**{f"{field}__lte": period.last})
+
+
 class LedgerView(ExpensesView):
     def get(self, request):
         params = request.query_params
         rows = _filtered(_readable(request.user), params)
-        period = parse_period(params)
-        if period is not None:
-            if period.first is not None:
-                rows = rows.filter(spent_on__gte=period.first)
-            rows = rows.filter(spent_on__lte=period.last)
-        offset = _offset(params)
+        rows = within(rows, "spent_on", parse_period(params))
+        offset = query_offset(params)
         found = list(rows.order_by("-spent_on", "-recorded_at", "id")[offset : offset + PAGE + 1])
         return Response({"results": [expense_data(row) for row in found[:PAGE]], "more": len(found) > PAGE})
 
