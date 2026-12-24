@@ -190,12 +190,32 @@ export function formatRelativeIn(value: string | null | undefined, now: string |
   return `${future ? "بعد" : "من"} ${count} ${unit}`;
 }
 
-const AR_MONTH = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long", year: "numeric" });
+const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", day: "numeric", month: "long" });
+const AR_MONTH = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", month: "long", year: "numeric" });
 
-/** `formatMonth` (a month as YYYY-MM) in the panel's language: "ديسمبر 2026" in Arabic (Latin digits), "Dec 2026" in English. */
+/** `formatDayShort` ("7 Dec", a Cairo calendar day as YYYY-MM-DD) in the panel's language: "7 ديسمبر" in Arabic. */
+export function formatDayShortIn(day: string | null | undefined, language: "en" | "ar"): string {
+  const parts = day ? dayParts(day) : null;
+  if (!parts) return "—";
+  return language === "ar" ? AR_DAY_SHORT.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : formatDayShort(day!);
+}
+
+/** `formatInstantDayShort` ("7 Dec": an instant's Cairo day) in the panel's language. */
+export function formatInstantDayShortIn(value: string, language: "en" | "ar"): string {
+  const parts = cairoParts(value);
+  return parts ? formatDayShortIn(`${parts.year}-${two(parts.month)}-${two(parts.day)}`, language) : "—";
+}
+
+/** `formatMonth` ("Dec 2026", a month as YYYY-MM) in the panel's language: "ديسمبر 2026" in Arabic. */
 export function formatMonthIn(month: string, language: "en" | "ar"): string {
-  if (language !== "ar") return formatMonth(month);
   const match = /^(\d{4})-(\d{2})$/.exec(month);
-  const index = match ? Number(match[2]) - 1 : -1;
-  return match && index >= 0 && index < 12 ? AR_MONTH.format(new Date(Date.UTC(Number(match[1]), index, 15, 12))) : "—";
+  if (language !== "ar" || !match) return formatMonth(month);
+  const index = Number(match[2]) - 1;
+  return index >= 0 && index < 12 ? AR_MONTH.format(new Date(Date.UTC(Number(match[1]), index, 15))) : "—";
+}
+
+/** The Cairo calendar day (YYYY-MM-DD) of an instant, or "" for a value that is not a date. */
+export function cairoDayOf(value: string): string {
+  const parts = cairoParts(value);
+  return parts ? `${parts.year}-${two(parts.month)}-${two(parts.day)}` : "";
 }

@@ -24,6 +24,8 @@ import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
 import { BrandTab } from "./BrandTab";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
+import { ActivityTab } from "./ActivityTab";
+import { useActivityAccess } from "./activityAccess";
 import { FeaturesTab } from "./FeaturesTab";
 import { MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
@@ -58,10 +60,11 @@ export function ClientHubPage() {
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key));
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
   const readsBrand = [...onboardReaders, ...brandEditors].some((key) => hasPermission(me, key)); // the data needs clients.onboard, the edit link clients.brand.edit
+  const readsActivity = useActivityAccess().any;
 
   const wanted = params.get("tab");
   const tab = (wanted === "platform" && readsServers) || (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
-    || (wanted === "brand" && readsBrand) || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
+    || (wanted === "brand" && readsBrand) || wanted === "releases" || (wanted === "activity" && readsActivity) || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container my-5"><Spinner /></section>;
@@ -106,6 +109,7 @@ export function ClientHubPage() {
               {readsBrand && <UnderlineTab value="brand">{tx("Brand & look")}</UnderlineTab>}
               {readsFinance && <UnderlineTab value="money">{tx("Money")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
+              {readsActivity && <UnderlineTab value="activity">{tx("Activity")}</UnderlineTab>}
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
               {readsBusiness && <Link className={TAB_LINK} to={businessPath(client.id)}>{tx("Business")}</Link>}
@@ -121,6 +125,7 @@ export function ClientHubPage() {
           : tab === "money" ? <MoneyTab client={client} />
           : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
+          : tab === "activity" ? <ActivityTab key={client.id} client={client} />
           : tab === "people" ? <PeopleTab client={client} />
           : <OverviewTab client={client} readsServers={readsServers} />}
       </div>
