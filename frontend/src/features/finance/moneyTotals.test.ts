@@ -1,5 +1,5 @@
 import type { Invoice, Payment } from "./financeApi";
-import { balanceOf, netPaid, overdueOf, revenueShareOf } from "./moneyTotals";
+import { balanceOf, netPaid, overdueOf, upfrontOf } from "./moneyTotals";
 
 const CLIENT = { id: "c1", name: "Demo", slug: "demo" };
 const pay = (patch: Partial<Payment>): Payment => ({
@@ -12,7 +12,6 @@ const inv = (patch: Partial<Invoice>): Invoice => ({
   issued_on: null, due_on: null, payment_terms_days: null, days_overdue: 0, snapshot_sha256: null, voided_at: null, void_reason: null, void_reason_code: null,
   version: 1, lines: [], credit_notes: [], ...patch,
 });
-const line = (kind: "base_fee" | "commission", amount_minor: number | null) => ({ position: 1, kind, description: "", amount_minor, basis: null, adjustment: null });
 
 describe("netPaid", () => {
   it("adds payments, takes refunds off, and counts a reversed row and its reversal for nothing", () => {
@@ -39,25 +38,29 @@ describe("balanceOf: the upfront total minus payments, and nothing else", () => 
   });
 });
 
-describe("overdueOf and revenueShareOf", () => {
+describe("overdueOf", () => {
   it("sums the overdue totals and finds the longest delay; a hidden total makes the sum unknown", () => {
     const rows = [inv({ status: "overdue", total_minor: 100, days_overdue: 4 }), inv({ status: "overdue", total_minor: 250, days_overdue: 13 }), inv({ total_minor: 999 })];
     expect(overdueOf(rows, "XXX")).toEqual({ count: 2, minor: 350, days: 13, mixed: false });
     expect(overdueOf([...rows, inv({ status: "overdue", total_minor: null, days_overdue: 1 })], "XXX").minor).toBeNull();
     expect(overdueOf([inv({ status: "overdue", currency: "USD" })], "XXX").mixed).toBe(true);
   });
+});
 
-  it("takes the commission lines of the newest non-void invoice that has one; hidden amounts stay unknown", () => {
-    const rows = [
-      inv({ id: "old", period: "2026-11", lines: [line("commission", 100)] }),
-      inv({ id: "new", period: "2026-12", lines: [line("base_fee", 5), line("commission", 230)] }),
-      inv({ id: "void", period: "2027-01", status: "void", lines: [line("commission", 1)] }),
-      inv({ id: "none", period: "2027-02", lines: [line("base_fee", 9)] }),
-    ];
-    const found = revenueShareOf(rows);
-    expect(found?.invoice.id).toBe("new");
-    expect(found?.minor).toBe(230);
-    expect(revenueShareOf([inv({ lines: [line("commission", null)] })])?.minor).toBeNull();
-    expect(revenueShareOf([inv({ lines: [line("base_fee", 1)] })])).toBeNull();
+describe("upfrontOf: the stated upfront value, never the base fee", () => {
+  const version = (patch: Record<string, unknown>) => ({ id: "v", version: 1, starts_on: "2026-01-01", ends_on: null, plan: "P", package: null, base_fee_minor: 999, currency: "XXX",
+    billing_period: "month", payment_terms_days: null, signed_on: null, created_at: "", commission_terms: null, ...patch });
+  const contract = (versions: unknown[]) => ({ id: "k", client: CLIENT, number: "A", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "", commission: "shown", versions }) as never;
+
+  it("is the newest version that states one; a later version that states none keeps it", () => {
+    expect(upfrontOf([contract([version({ upfront_minor: 3000 }), version({ version: 2, upfront_minor: null })])], "XXX")).toBe(3000);
+    expect(upfrontOf([contract([version({ upfront_minor: 3000 }), version({ version: 2, upfront_minor: 4000 })])], "XXX")).toBe(4000);
+  });
+
+  it("sums contracts, and is unknown (null) without a stated value, even with a base fee", () => {
+    expect(upfrontOf([contract([version({ upfront_minor: 100 })]), contract([version({ upfront_minor: 50 })])], "XXX")).toBe(150);
+    expect(upfrontOf([contract([version({})])], "XXX")).toBeNull();
+    expect(upfrontOf([contract([version({ upfront_minor: 100 }), version({ version: 2, currency: "USD" })])], "USD")).toBeNull();
+    expect(upfrontOf([], "XXX")).toBeNull();
   });
 });

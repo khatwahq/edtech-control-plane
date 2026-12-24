@@ -1,6 +1,6 @@
 import {
   cairoPlusHour, cairoToday, formatClock, formatLongDay, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
-  formatFeedTimeIn, formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn, formatMonthIn,
+  formatFeedTimeIn, formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn, formatMonthIn, formatDayShortIn, formatMonthNameIn,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -124,6 +124,14 @@ describe("the language-aware day and relative text", () => {
     expect(formatMonthIn("2026-12", "ar")).toBe("ديسمبر 2026");
     expect(formatMonthIn("2026-01", "ar")).toBe("يناير 2026");
     expect(formatMonthIn("nope", "ar")).toBe("—");
+  });
+
+  it("a day without its year, and a month's name alone, in both languages", () => {
+    expect(formatDayShortIn("2026-12-05", "en")).toBe("5 Dec");
+    expect(formatDayShortIn("2026-12-05", "ar")).toBe("5 ديسمبر");
+    expect(formatMonthNameIn("2026-12", "en")).toBe("Dec");
+    expect(formatMonthNameIn("2026-11", "ar")).toBe("نوفمبر");
+    expect(formatMonthNameIn("x", "ar")).toBe("—");
   });
 });
 

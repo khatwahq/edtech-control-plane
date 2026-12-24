@@ -46,6 +46,8 @@ export interface ContractVersion {
   plan: string;
   package: string | null;
   base_fee_minor: number | null;
+  /** The upfront value this version states (null: it states none and the earlier one stands). Never derived from the base fee. */
+  upfront_minor?: number | null;
   currency: string;
   billing_period: string;
   payment_terms_days: number | null;
@@ -413,6 +415,32 @@ export const planApi = api.injectEndpoints({
 });
 
 export const { useGetClientPlanQuery } = planApi;
+
+/**
+ * The client hub's two money cards (backend finance/hub_money_views.py): read with finance.view at scope all. The revenue
+ * share is this Cairo month's, never part of the balance; without sales.view and clients.business_metrics it says only
+ * `amounts: "hidden"`. `due_minor` is null when no amount can be told (`reasons` says why); unknown is never zero.
+ */
+export interface HubMoney {
+  balance: { state: string; currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null }[] };
+  revenue_share: { amounts: "hidden" } | {
+    amounts: "shown"; period: string; reconciliation: string; received_at: string | null; model: string | null; rate_bp: number | null;
+    currency: string | null; exponent: number | null; due_minor: number | null; reasons: string[];
+    sales: { currency: string; exponent: number; paid_minor: number; reversed_minor: number }[];
+  };
+}
+
+export const hubMoneyApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getHubMoney: build.query<HubMoney, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/hub-money/`,
+      providesTags: ["Payments", "Contracts"],
+      extraOptions: { silent: true },
+    }),
+  }),
+});
+
+export const { useGetHubMoneyQuery } = hubMoneyApi;
 
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,

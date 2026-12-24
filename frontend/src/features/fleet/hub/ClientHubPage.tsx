@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
-import { brandEditors, businessReaders, onboardReaders, clientFinanceReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
+import { brandEditors, businessReaders, onboardReaders, clientFinanceReaders, financeReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,6 +11,8 @@ import { UnderlineTab, UnderlineTabs, UnderlineTabsList } from "@/components/ui/
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
+import { useGetInvoicesQuery } from "@/features/finance/financeApi";
+import { openInvoiceCount } from "@/features/finance/moneyTotals";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
@@ -27,7 +29,7 @@ import { ActivityTab } from "./ActivityTab";
 import { useActivityAccess } from "./activityAccess";
 import { initialsOf } from "./hubData";
 import { FeaturesTab } from "./FeaturesTab";
-import { MoneyTab } from "./MoneyTab";
+import { MoneyActions, MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
 import { PeopleTab } from "./PeopleTab";
 import { PlatformTab } from "./PlatformTab";
@@ -57,6 +59,9 @@ export function ClientHubPage() {
   const readsBrand = [...onboardReaders, ...brandEditors].some((key) => hasPermission(me, key)); // the data needs clients.onboard, the edit link clients.brand.edit
   const readsActivity = useActivityAccess().any;
 
+  // the number on the Money tab: invoices waiting for money (open or overdue)
+  const owed = openInvoiceCount(useGetInvoicesQuery({ client: clientId }, { skip: !financeReaders.some((key) => hasPermission(me, key)) }).currentData?.results); // invoices need finance.view or finance.manage
+
   const wanted = params.get("tab");
   const tab = (wanted === "platform" && readsServers) || (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
     || (wanted === "brand" && readsBrand) || wanted === "releases" || (wanted === "activity" && readsActivity) || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
@@ -81,7 +86,7 @@ export function ClientHubPage() {
             <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
           </>
         }
-        actions={
+        actions={tab === "money" ? <MoneyActions client={client} /> : (
           <>
             {canSuspend && <SuspendActions client={client} />}
             {client.domain && (
@@ -93,7 +98,7 @@ export function ClientHubPage() {
             )}
             <NextStepButton clientId={client.id} />
           </>
-        }
+        )}
         tabs={
           <UnderlineTabs value={tab} onValueChange={choose}>
             <UnderlineTabsList aria-label={tx("Client sections")}>
@@ -101,7 +106,7 @@ export function ClientHubPage() {
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
               {readsBrand && <UnderlineTab value="brand">{tx("Brand & look")}</UnderlineTab>}
-              {readsFinance && <UnderlineTab value="money">{tx("Money")}</UnderlineTab>}
+              {readsFinance && <UnderlineTab value="money" count={owed || undefined}>{tx("Money")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsActivity && <UnderlineTab value="activity">{tx("Activity")}</UnderlineTab>}
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
