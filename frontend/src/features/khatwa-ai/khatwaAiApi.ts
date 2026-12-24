@@ -29,6 +29,8 @@ export interface AiClient {
   /** The day the next cycle starts (YYYY-MM-DD). */
   renews_on: string | null;
   pending_requests: number | null;
+  /** Intonation and rhythm scored too, at a higher rate; null (or missing) when the AI service has no such option yet. */
+  prosody_enabled?: boolean | null;
 }
 
 export interface AiOverview { enabled: boolean; clients: AiClient[]; totals: { active_clients: number | null; used_ms: number | null; pool_ms: number | null; pending_requests: number | null } }
@@ -101,6 +103,10 @@ export interface AiProvider {
   region: string | null;
   model: string | null;
   prosody: boolean | null;
+  /** What prosody adds to an hour of audio; null for a person who may see neither costs nor change clients. */
+  prosody_extra_micro_per_hour?: number | null;
+  /** The accents the provider can score prosody for. */
+  prosody_locales?: string[] | null;
   /** Set on the AI server by the owner; the panel only learns whether it is there. */
   key: { configured: boolean | null; last4: string | null };
   budget_micro: number | null;
@@ -120,7 +126,7 @@ export interface AiProviders {
   server: { status: "healthy" | "failing" | "unknown"; month_cost_micro: number | null };
 }
 
-const settled = (error: ApiError | undefined) => !error || ["stale_version", "already_decided", "outcome_unknown", "plan_not_recorded", "cycle_moved"].includes(error.code);
+const settled = (error: ApiError | undefined) => !error || ["stale_version", "already_decided", "outcome_unknown", "plan_not_recorded", "cycle_moved", "prosody_not_supported"].includes(error.code);
 const id = encodeURIComponent;
 
 export const khatwaAiApi = api.injectEndpoints({
@@ -139,6 +145,12 @@ export const khatwaAiApi = api.injectEndpoints({
     }),
     addAiClient: build.mutation<unknown, { client: string; pool_minutes: number; cycle_day: number }>({
       query: ({ client, ...body }) => ({ url: `ai-reviewer/clients/${id(client)}/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    /** Changes nothing but prosody: the client's pool, allowance and cycle day are never sent along. */
+    setAiProsody: build.mutation<unknown, { client: string; prosody_enabled: boolean }>({
+      query: ({ client, ...body }) => ({ url: `ai-reviewer/clients/${id(client)}/`, method: "PATCH", body }),
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
@@ -178,6 +190,6 @@ export const khatwaAiApi = api.injectEndpoints({
 });
 
 export const {
-  useGetAiOverviewQuery, useGetAiRequestsQuery, useDecideAiRequestMutation, useAddAiClientMutation, useGetAiPacksQuery,
+  useGetAiOverviewQuery, useGetAiRequestsQuery, useDecideAiRequestMutation, useAddAiClientMutation, useSetAiProsodyMutation, useGetAiPacksQuery,
   useSaveAiPacksMutation, useAddAiPlanMutation, useGetAiMoneyQuery, useGetAiProvidersQuery, useSetAiBudgetMutation, useTestAiProviderMutation,
 } = khatwaAiApi;
