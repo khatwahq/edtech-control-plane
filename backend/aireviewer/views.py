@@ -77,6 +77,7 @@ def _tenant(tenant) -> dict | None:
         "cycle_day": tenant.cycle_day,
         "pool_ms": tenant.pool_ms,
         "default_student_ms": tenant.default_student_ms,
+        "prosody_enabled": tenant.prosody_enabled,  # null: the service is older than the option
     }
 
 

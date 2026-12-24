@@ -15,6 +15,9 @@
 # with the right secret (its forwarded headers still replaced); and an edge started with a missing or short secret
 # (it refuses every request, the right one included).
 #
+# Then the body limits, with the repository's real files: Caddyfile.proxy, the three host nginx site templates in front
+# of it, and the standalone Caddyfile. An expense's receipt upload takes 5 MB; every other route keeps its limit.
+#
 #   deploy/smoke/smoke-edge-proxy.sh
 #
 # Needs docker. Its containers and network carry the prefix below and are removed on exit, whatever happens. Exit 0 =
@@ -34,12 +37,15 @@ untrusted_ip="10.251.7.11"
 panel="panel.edge.smoke.test"
 hooks="hooks.edge.smoke.test"
 registry="registry.edge.smoke.test"
+nginx_image="nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de"
+bodies="$(mktemp -d)"
 
 fail() { echo "EDGE SMOKE FAILED: $1" >&2; exit 1; }
 cleanup() {
-    docker rm -f "$prefix-edge" "$prefix-echo" >/dev/null 2>&1 || true
+    docker rm -f "$prefix-nginx" "$prefix-edge" "$prefix-echo" >/dev/null 2>&1 || true
     docker network rm "$net" >/dev/null 2>&1 || true
     docker image rm "$image" >/dev/null 2>&1 || true
+    rm -rf "$bodies"
 }
 trap cleanup EXIT
 
@@ -62,15 +68,18 @@ cat > /tmp/Caddyfile <<"EOF"
 	auto_https off
 }
 http://:8000, http://:8080, http://:5000 {
+	# Reads the whole body first (the expression needs it), so a limit in front of it always shows.
+	@large expression `size({http.request.body}) > 1000000`
+	header @large X-Large-Body yes
 	respond "upstream port={http.request.local.port} xff=[{http.request.header.X-Forwarded-For}] proto=[{http.request.header.X-Forwarded-Proto}] secret=[{http.request.header.X-Panel-Proxy-Secret}]" 200
 }
 EOF
 exec caddy run --config /tmp/Caddyfile --adapter caddyfile' >/dev/null || exit 2
 
-start_edge() { # the value of PANEL_PROXY_SECRET the edge gets (exported, never on a command line)
+start_edge() { # the value of PANEL_PROXY_SECRET the edge gets (exported, never on a command line); the trusted peer
     docker rm -f "$prefix-edge" >/dev/null 2>&1 || true
     PANEL_PROXY_SECRET="$1" docker run -d --name "$prefix-edge" --network "$net" --ip "$edge_ip" \
-        -e PANEL_PROXY_SECRET -e PANEL_PROXY_PEER="$trusted_ip/32" -e PANEL_HSTS_SECONDS=300 \
+        -e PANEL_PROXY_SECRET -e PANEL_PROXY_PEER="${2:-$trusted_ip}/32" -e PANEL_HSTS_SECONDS=300 \
         -e PANEL_ALLOWED_IPS="198.51.100.0/24 $untrusted_ip/32" -e HOOKS_DOMAIN="$hooks" -e REGISTRY_DOMAIN="$registry" \
         "$image" caddy run --config /etc/caddy/Caddyfile.proxy --adapter caddyfile >/dev/null || exit 2
     for _ in $(seq 1 40); do
@@ -90,13 +99,14 @@ request() {
         if [ -z "${HEADER_SECRET+set}" ]; then :
         elif [ -z "$HEADER_SECRET" ]; then echo 'header = "X-Panel-Proxy-Secret;"'
         else printf 'header = "X-Panel-Proxy-Secret: %s"\n' "$HEADER_SECRET"; fi \
-            | docker run --rm -i --network "$net" --ip "$ip" "$curl_image" -s -K - -w ' %{http_code}' "$@"
+            | docker run --rm -i --network "$net" --ip "$ip" -v "$bodies:/bodies:ro" "$curl_image" -s -K - -w ' %{http_code}' "$@"
     )" || true
     printf '%s %s\n' "${out##* }" "${out% *}"
 }
 expect() { # description, expected status, expected text in the body (or ""), then the actual "<status> <body>"
     local what="$1" status="$2" text="$3" got="$4"
-    echo "$what: ${got//$secret/<the secret>}"
+    local shown="${got%%$'\n'*}"  # an nginx error page is many lines: its first one says enough
+    echo "$what: ${shown//$secret/<the secret>}"
     [ "${got%% *}" = "$status" ] || fail "$what: expected HTTP $status"
     [ -z "$text" ] || [[ "$got" == *"$text"* ]] || fail "$what: expected '$text' in the answer"
     [[ "$got" != *"$secret"* ]] || fail "$what: the secret came back in the answer"
@@ -150,5 +160,82 @@ for bad in "" "${secret:0:31}"; do
     expect "edge secret of ${#bad} characters, sending none" 421 "Misdirected Request" \
         "$(unset HEADER_SECRET; request "$trusted_ip" "${forge[@]}" -H "Host: $panel" "http://$edge_ip:8090/api/health/")"
 done
+
+# --- body limits ------------------------------------------------------------------------------------------------------
+for size in 15000 17000 31000 33000 63000 67000 900000 1100000 2000000 5300000 6400000; do
+    head -c "$size" /dev/zero | tr '\0' a >"$bodies/$size"
+done
+chmod -R a+rX "$bodies"
+receipts=/api/finance/expenses/00000000-0000-4000-8000-000000000042/receipts/
+sent="$secret"  # the hop secret each request below carries
+# description, expected status, client address, base URL, host, path, size, more curl arguments
+body() {
+    local what="$1" status="$2" ip="$3" base="$4" host="$5" path="$6" size="$7"; shift 7
+    expect "$what: $size bytes to $host$path" "$status" "" "$(HEADER_SECRET="$sent" request "$ip" "$@" \
+        -H "Host: $host" -H "Content-Type: application/octet-stream" --data-binary "@/bodies/$size" "$base$path")"
+}
+limits() { # what stands in front, client address, base URL, more curl arguments for every request
+    local what="$1" ip="$2" base="$3"; shift 3
+    body "$what" 200 "$ip" "$base" "$panel" "$receipts" 5300000 "$@"
+    body "$what" 413 "$ip" "$base" "$panel" "$receipts" 6400000 "$@"
+    body "$what, PUT" 413 "$ip" "$base" "$panel" "$receipts" 2000000 "$@" -X PUT
+    body "$what" 200 "$ip" "$base" "$panel" /api/finance/expenses/ 900000 "$@"
+    local path
+    for path in / /api/finance/expenses/ "${receipts}00000000-0000-4000-8000-000000000043/withdraw/" \
+        "${receipts}x" "/x$receipts" /api/finance/expenses/not-an-id/receipts/; do
+        body "$what" 413 "$ip" "$base" "$panel" "$path" 2000000 "$@"
+    done
+    body "$what" 200 "$ip" "$base" "$hooks" /hooks/report/ 63000 "$@"
+    body "$what" 413 "$ip" "$base" "$hooks" /hooks/report/ 67000 "$@"
+    for path in /hooks/monthly/ /hooks/sales/; do
+        body "$what" 200 "$ip" "$base" "$hooks" "$path" 31000 "$@"
+        body "$what" 413 "$ip" "$base" "$hooks" "$path" 33000 "$@"
+    done
+    body "$what" 200 "$ip" "$base" "$hooks" /hooks/sales-totals/ 15000 "$@"
+    body "$what" 413 "$ip" "$base" "$hooks" /hooks/sales-totals/ 17000 "$@"
+    body "$what" 200 "$ip" "$base" "$registry" /v2/ 900000 "$@"
+    body "$what" 413 "$ip" "$base" "$registry" /v2/ 2000000 "$@"
+}
+
+echo "== 6. Both Caddyfiles are valid"
+for file in Caddyfile Caddyfile.proxy; do
+    docker run --rm -e PANEL_PROXY_SECRET -e PANEL_PROXY_PEER="$trusted_ip/32" -e PANEL_HSTS_SECONDS=300 \
+        -e PANEL_ALLOWED_IPS="0.0.0.0/0 ::/0" -e PANEL_DOMAIN="$panel" -e HOOKS_DOMAIN="$hooks" -e REGISTRY_DOMAIN="$registry" \
+        "$image" caddy validate --config "/etc/caddy/$file" --adapter caddyfile 2>&1 | grep -x "Valid configuration" \
+        || fail "caddy validate refused $file"
+done
+
+echo "== 7. Body limits of the proxy-mode edge"
+start_edge "$secret"
+limits "edge" "$trusted_ip" "http://$edge_ip:8090" "${forge[@]}"
+
+echo "== 8. The host nginx sites in front of it (the real templates; nginx shares the edge's loopback, as on a server)"
+start_edge "$secret" 127.0.0.1
+PANEL_PROXY_SECRET="$secret" docker run -d --name "$prefix-nginx" --network "container:$prefix-edge" \
+    -e PANEL_PROXY_SECRET -e PANEL_LOCAL_PORT=8090 -e PANEL_DOMAIN="$panel" -e HOOKS_DOMAIN="$hooks" \
+    -e REGISTRY_DOMAIN="$registry" -v "$repo/deploy/nginx:/in:ro" --entrypoint sh "$nginx_image" -c '
+rm -f /etc/nginx/conf.d/*
+for site in panel hooks registry; do
+    envsubst "\${PANEL_DOMAIN} \${HOOKS_DOMAIN} \${REGISTRY_DOMAIN} \${PANEL_LOCAL_PORT} \${PANEL_PROXY_SECRET}" \
+        < "/in/$site.conf.template" > "/etc/nginx/conf.d/$site.conf"
+done
+exec nginx -g "daemon off;"' >/dev/null || exit 2
+for _ in $(seq 1 40); do docker exec "$prefix-nginx" sh -c 'test -s /run/nginx.pid' 2>/dev/null && break; sleep 0.25; done
+docker exec "$prefix-nginx" nginx -t 2>&1 | grep "test is successful" || { docker logs "$prefix-nginx" >&2; fail "nginx -t"; }
+for path in /api/health/ "$receipts"; do # the upload's own location sends the same headers as every other route
+    expect "through nginx, $path" 200 "xff=[$untrusted_ip, 127.0.0.1] proto=[http] secret=[]" \
+        "$(unset HEADER_SECRET; request "$untrusted_ip" "${forge[@]}" -X POST -H "Host: $panel" "http://$edge_ip$path")"
+done
+limits "nginx" "$untrusted_ip" "http://$edge_ip"
+docker rm -f "$prefix-nginx" >/dev/null
+
+echo "== 9. Body limits of the standalone edge (deploy/edge/Caddyfile, over plain HTTP here: no certificate is asked for)"
+docker rm -f "$prefix-edge" >/dev/null
+docker run -d --name "$prefix-edge" --network "$net" --ip "$edge_ip" -e PANEL_HSTS_SECONDS=300 \
+    -e PANEL_ALLOWED_IPS="0.0.0.0/0 ::/0" -e PANEL_DOMAIN="http://$panel" -e HOOKS_DOMAIN="http://$hooks" \
+    -e REGISTRY_DOMAIN="http://$registry" "$image" >/dev/null || exit 2
+for _ in $(seq 1 40); do docker exec "$prefix-edge" wget -q -O /dev/null http://127.0.0.1:2080/ 2>/dev/null && break; sleep 0.25; done
+sent=""  # there is no hop here, so no secret to remove
+limits "standalone edge" "$trusted_ip" "http://$edge_ip"
 
 echo "EDGE SMOKE PASSED"

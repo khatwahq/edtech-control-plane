@@ -72,7 +72,22 @@ http://:8090 {
 		# 2. Neither Django, Zot nor any log ever sees the secret.
 		request_header -X-Panel-Proxy-Secret
 
-		request_body {
+		# 1 MB for every host, except an expense's receipt upload on the panel's own host, as in deploy/edge/Caddyfile.
+		# The two matchers are exact opposites (of two limits on one request the smaller wins): change both together.
+		@receipt_upload {
+			method POST
+			path_regexp ^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$
+			not host {$HOOKS_DOMAIN} {$REGISTRY_DOMAIN}
+		}
+		@other_body not {
+			method POST
+			path_regexp ^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$
+			not host {$HOOKS_DOMAIN} {$REGISTRY_DOMAIN}
+		}
+		request_body @receipt_upload {
+			max_size 6MB
+		}
+		request_body @other_body {
 			max_size 1MB
 		}
 

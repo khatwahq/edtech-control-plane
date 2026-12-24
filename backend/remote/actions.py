@@ -24,6 +24,9 @@ the result is checked again against the form the server accepts, so a bug in one
   answers 126.
 - ``purge-demo dry-run`` and ``purge-demo apply`` (the demo purge inside go-live, deployments.purge; wt contract v1):
   the literals. On stdin ONE compact JSON line (:func:`purge_demo_stdin`). A dispatcher without them answers 126.
+- ``set-stage live`` (go-live, after every server's demo purge; wt contract v1.1): the literal. On stdin ONE compact
+  JSON line (:func:`set_stage_stdin`). There is no verb that sets a server back to UAT. A dispatcher without it answers
+  126. The stage of a prepare is ``--stage uat|live`` of :func:`prepare_command`.
 """
 
 from __future__ import annotations
@@ -63,6 +66,9 @@ PURGE_DEMO_FORM = re.compile(r"purge-demo (dry-run|apply)")
 PURGE_DEMO_STDIN_MAX = 1024
 PURGE_DEMO_SHA256 = re.compile(r"[0-9a-f]{64}")
 
+SET_STAGE_LIVE = "set-stage live"
+SET_STAGE_FORM = re.compile(r"set-stage live")  # the second check: exactly the literal, nothing after it
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -83,6 +89,7 @@ class RemoteAction(models.TextChoices):
     ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
     PURGE_DEMO_DRY_RUN = "purge_demo_dry_run"  # go-live: what the demo purge would delete; changes nothing
     PURGE_DEMO_APPLY = "purge_demo_apply"  # go-live: a database backup, then the demo rows deleted
+    SET_STAGE_LIVE = "set_stage_live"  # go-live: the server is marked Live, after every server's purge
 
 
 class BootstrapMode(models.TextChoices):
@@ -202,7 +209,7 @@ _PREPARE = (
     'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
     'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
     'rc=0; bash "$d/edtech-ops-setup.sh" --pubkey "$d/edtech-ops.pub" --app-dir /opt/edtech/{slug} '
-    '--backup-dir /opt/edtech/{slug}/backups --from {cidr} || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+    '--backup-dir /opt/edtech/{slug}/backups --from {cidr}{stage} || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
 )
 # GAP 4b (platform #211; EDTECH_OPS.md "Baseline before setup"): the baseline runs first, as root, from the same checked
 # folder. Its argv is one literal: ``--swap 4`` (the time zone keeps its default, Africa/Cairo). Never
@@ -223,7 +230,8 @@ PREPARE_FORM = re.compile(
     + r"(?P=slug)"
     + re.escape("/backups --from ")
     + r"[0-9a-f.:/]+(,[0-9a-f.:/]+)*"
-    + re.escape(_PREPARE.split("{cidr}")[1])
+    + r"( --stage (uat|live))?"
+    + re.escape(_PREPARE.split("{stage}")[1])
 )
 KEY_BLOB = re.compile(r"AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")  # an ssh-ed25519 public key's base64 (68 chars)
 _CLOSE = (
@@ -273,12 +281,16 @@ def prepare_baseline_command() -> str:
     return command
 
 
-def prepare_command(slug: str, cidr: str) -> str:
+def prepare_command(slug: str, cidr: str, stage: str = "") -> str:
     """The one root command of a prepare: unpack the tar on stdin into a fresh ``/root/edtech-prepare``, check each file
     with ``sha256sum -c`` against the panel's list, run the setup with fixed flags (app folder ``/opt/edtech/<slug>``,
     its backups below it, ``--from`` the panel's address), remove the folder and exit with the setup's code. stderr is
-    folded into stdout, so the setup's JSON result line stays the last line."""
-    command = _PREPARE.format(slug=check_slug(slug), cidr=check_from(cidr))
+    folded into stdout, so the setup's JSON result line stays the last line. ``stage``: ``uat`` or ``live``, the
+    client's own (``--stage``); "" only for a release whose setup has no such flag."""
+    if stage not in ("", "uat", "live"):
+        raise InvalidArgument("stage")
+    flag = f" --stage {stage}" if stage else ""
+    command = _PREPARE.format(slug=check_slug(slug), cidr=check_from(cidr), stage=flag)
     if not PREPARE_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
@@ -391,4 +403,20 @@ def purge_demo_stdin(request_id: str, client_slug: str, expect_sha256: str = "")
     line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
     if len(line) > PURGE_DEMO_STDIN_MAX:
         raise InvalidArgument("purge request")
+    return line
+
+
+def set_stage_command() -> str:
+    command = SET_STAGE_LIVE
+    if not SET_STAGE_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def set_stage_stdin(request_id: str, client_slug: str) -> bytes:
+    """The one stdin line of ``set-stage live``: the request and the client the panel believes the server is."""
+    data = {"schema": "edtech-set-stage/1", "request_id": request_id, "client": check_slug(client_slug)}
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > PURGE_DEMO_STDIN_MAX:
+        raise InvalidArgument("stage request")
     return line
