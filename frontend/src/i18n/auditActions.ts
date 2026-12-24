@@ -264,4 +264,12 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'finance.partner_saved': 'شريك اتضاف أو اتغيّر',
   'finance.partner_shares_recorded': 'نسب الشركاء الأساسية اتسجّلت',
   'finance.vendor_saved': 'مورّد اتضاف أو اتغيّر',
+  'finance.payment_service_tagged': 'خدمة دفعة اتحددت أو اتصحّحت',
+  'finance.payment_purpose_tagged': 'الغرض من دفعة اتحدد أو اتصحّح',
+  'finance.expense_receipt_added': 'إيصال اتضاف لمصروف للشركة',
+  'finance.expense_receipt_withdrawn': 'إيصال مصروف للشركة اتعلّم مسحوب (وفضل محفوظ)',
+  'finance.charge_recorded': 'رسوم خدمة اتسجّلت على فاتورة العميل الجاية',
+  'finance.charge_reversed': 'رسوم خدمة اتلغت قبل ما تتفوتر',
+  'aireviewer.budget_set': 'ميزانية مزوّد AI اتغيّرت',
+  'aireviewer.provider_tested': 'الاتصال بمزوّد AI اتجرّب',
 };
