@@ -160,6 +160,19 @@ def test_a_wrong_secret_or_a_revoked_token_is_401(client, server, bearer):
     assert post(client, bearer, report(server)).status_code == 401
 
 
+def test_a_token_with_a_blanked_hash_never_authenticates(client, server, bearer):
+    key_id, secret = bearer.split(".")
+    rows = ReportToken.objects.filter(server=server)  # guard: unscoped-ok: test
+    rows.update(revoked_at=T0 - timedelta(days=366), ended="revoked")
+    assert services.prune(T0) == 1
+    assert post(client, bearer, report(server)).status_code == 401
+    # even if the row were live again, neither the old secret nor the blank value as a secret matches
+    rows.update(revoked_at=None, ended="")
+    for guess in (secret, services.BLANK_HASH[:43]):
+        assert post(client, f"{key_id}.{guess}", report(server)).status_code == 401
+    assert not samples(server).exists()
+
+
 @pytest.mark.parametrize("status", ["planned", "decommissioned"])
 def test_a_server_not_ready_or_in_maintenance_is_refused(client, server, bearer, status):
     type(server).objects.filter(pk=server.pk).update(status=status)
