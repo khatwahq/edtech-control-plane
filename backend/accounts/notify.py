@@ -20,7 +20,7 @@ from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 
 from core import mail_ar
-from core.email import staff_html
+from core.email import attach_html, staff_html
 from core.mail_ar import Ar
 
 from .models import StaffUser
@@ -54,7 +54,7 @@ def email_user(
             access_email=user.email if expires_in else "",
             expires_in=expires_in,
         )
-        message.attach_alternative(html, "text/html")
+        attach_html(message, html)
         message.send()
     except Exception:  # an email outage must not break a login or a recovery; it is logged without the body
         logger.error("email to user %s failed: %s", user.pk, subject)

@@ -19,8 +19,8 @@ Monochrome first; **Electric Blue #1476EF is the only accent**. Carbon #101217 i
   `primary-strong` (the same #1164CB). `contrast.test.ts` fails on a `text-primary` class in shipped code.
 - **Primary buttons stay Carbon** (`action`).
 - **Mail.** `core/email.py`: Carbon text and buttons, Paper behind a white card. Staff mail carries the wordmark as PNG
-  (`frontend/public/email/`, made from the SVGs because mail clients block SVG; Carbon on its own white plate, white for
-  dark mode) served by the panel, and loads Alexandria, IBM Plex Sans Arabic and Geist from Google Fonts where the
+  attached inside the mail (`backend/core/email_assets/`, made from the SVGs because mail clients block SVG; Carbon on
+  its own white plate, white for dark mode), so nothing depends on reaching the panel. It loads Alexandria, IBM Plex Sans Arabic and Geist from Google Fonts where the
   client allows. Both footers sign "Powered by Khatwa" (Arabic: "بدعم من خطوة"), monochrome. A document issued for a
   client is monochrome, names its sender in text and fetches nothing.
 - The tagline ("Always a step ahead." / "دايمًا سابق بخطوة") is for marketing. The panel shows no tagline beyond the

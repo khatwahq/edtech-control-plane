@@ -92,7 +92,7 @@ def test_arabic_is_right_to_left_and_amounts_sit_at_the_left():
 
 def test_a_staff_mail_fetches_only_the_wordmark_and_the_brand_fonts(panel):
     html = layout.staff_html("Notice", "Text only.")
-    assert re.findall(r'src="([^"]+)"', html) == [f"{panel}/email/khatwa-wordmark-{n}.png" for n in ("carbon", "white")]
+    assert re.findall(r'src="([^"]+)"', html) == [f"cid:wordmark-{n}@khatwa" for n in ("carbon", "white")]  # attached
     assert re.findall(r'href="([^"]+)"', html) == [escape(layout.FONT_CSS)]
     lowered = html.lower()
     for forbidden in ("url(", "@import", "<script", "<svg", "background-image"):
@@ -169,9 +169,10 @@ def test_the_brand_v1_palette_leaves_no_indigo_or_violet():
 def test_the_header_is_the_wordmark_or_its_name_in_text_and_the_button_is_carbon(panel, settings):
     hosted = layout.staff_html("Reset", f"Open it.\n\n{panel}/reset")
     assert 'alt="Khatwa"' in hosted and f'class="mail-primary" bgcolor="{layout.ACTION}"' in hosted
-    settings.PUBLIC_BASE_URL = "http://localhost:8000"  # no https address to host it
-    html = layout.staff_html("Reset", "Open it.")
-    assert "<img" not in html and ">Khatwa</div>" in html
+    settings.PUBLIC_BASE_URL = "http://localhost:8000"  # the logo is attached, so the address does not matter
+    assert "cid:wordmark-carbon@khatwa" in layout.staff_html("Reset", "Open it.")
+    plain = layout.layout("Reset", "", footer="")
+    assert "<img" not in plain and ">Khatwa</div>" in plain
 
 
 def _is_blue_family(hex_colour: str) -> bool:

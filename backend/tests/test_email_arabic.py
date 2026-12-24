@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from django.core import mail
+from django.core.mail import EmailMultiAlternatives
 
 from accounts import notify
 from accounts.models import StaffUser
@@ -88,7 +89,7 @@ def test_an_alert_mail_says_what_happened_and_what_to_do_in_arabic_only(db, arab
     html = mail.outbox[0].alternatives[0][0]
     assert layout.SEVERITY_COLORS["critical"][0] in html and ">افتح في اللوحة <span" in html
     assert html.count("<a ") == 1 and "Deployment" not in html and "backup.failed" not in html
-    assert 'src="https://panel.example.test/email/khatwa-wordmark-carbon.png"' in html and 'alt="Khatwa"' in html
+    assert 'src="cid:wordmark-carbon@khatwa"' in html and 'alt="Khatwa"' in html
     assert "fonts.googleapis.com" in html and "بدعم من خطوة" in html
 
 
@@ -117,9 +118,18 @@ def test_the_invoice_is_arabic_and_right_to_left(arabic):
     assert "1 نوفمبر 2026 إلى 30 نوفمبر 2026" in email.html and "<a" not in email.html and "<img" not in email.html
 
 
-def test_the_logo_files_are_in_the_panels_static_folder():
-    public = BACKEND.parent / "frontend" / "public"
-    if not public.exists():  # a backend-only checkout
-        pytest.skip("frontend/public not in this checkout")
-    for name in ("carbon", "white"):
-        assert (public / layout.LOGO_PATH.format(name).lstrip("/")).read_bytes().startswith(b"\x89PNG")
+def test_the_logo_travels_inside_the_mail(arabic):
+    message = EmailMultiAlternatives("s", "text", "panel@example.test", ["owner@example.test"])
+    layout.attach_html(message, layout.staff_html("Notice", "Text only."))
+    sent = message.message()
+    assert sent.get_content_type() == "multipart/related"
+    images = [part for part in sent.walk() if part.get_content_type() == "image/png"]
+    assert [part["Content-ID"] for part in images] == ["<wordmark-carbon@khatwa>", "<wordmark-white@khatwa>"]
+    assert all(part.get_content_disposition() == "inline" for part in images)
+    assert all(part.get_payload(decode=True).startswith(b"\x89PNG") for part in images)
+
+
+def test_a_mail_that_names_no_image_carries_none(arabic):
+    message = EmailMultiAlternatives("s", "text", "client@example.test", ["client@example.test"])
+    layout.attach_html(message, layout.document_html("Invoice", [], [("Total", "EGP 1.00")], "Pay.", sender="Acme"))
+    assert message.message().get_content_type() == "multipart/alternative" and not message.attachments

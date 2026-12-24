@@ -52,7 +52,7 @@ from django.utils import timezone
 from accounts.models import StaffUser
 from audit import services as audit
 from core import mail_ar
-from core.email import staff_html
+from core.email import attach_html, staff_html
 from core.querysets import ALL
 from rbac import services as rbac
 
@@ -516,7 +516,7 @@ def _send(row: Notification) -> None:
     if lang == "ar" and row.event != Notification.Event.MESSAGE:
         kind = f"{kind} · {mail_ar.SEVERITY[severity]}"
     html = staff_html(title, row.body, lang=lang, kind=kind, severity=severity)
-    message.attach_alternative(html, "text/html")
+    attach_html(message, html)
     try:
         message.send()
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped
@@ -534,7 +534,7 @@ def send_email(address: str, subject: str, text: str, html: str) -> None:
     destination. Plain text with an HTML alternative; no attachment. The address serves this call only: nothing here
     logs or stores it, or the subject or the body. Raises ``MailFailed``."""
     message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [address])
-    message.attach_alternative(html, "text/html")
+    attach_html(message, html)
     try:
         accepted = message.send()
     except Exception:  # refused, unreachable, timed out: the error text may quote the server or the address

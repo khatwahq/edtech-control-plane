@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from email.mime.image import MIMEImage
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
 from django.utils.html import escape
 
 # Kept in sync with frontend/src/lib/brand.ts.
@@ -37,7 +40,9 @@ FONT_CSS = (
     "https://fonts.googleapis.com/css2?family=Alexandria:wght@600&family=Geist:wght@400;600"
     "&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap"
 )
-LOGO_PATH = "/email/khatwa-wordmark-{}.png"  # frontend/public/email, rendered from the brand's SVG at 2x
+# the brand's wordmark, rendered from its SVG at 2x, travels inside the mail (no fetch from the panel or anywhere)
+LOGO_DIR = Path(__file__).parent / "email_assets"
+LOGO_CID = "wordmark-{}@khatwa"
 SIGNATURE = {True: "بدعم من خطوة", False: "Powered by Khatwa"}
 
 # Inline colors are the fallback. Clients that honor the media query get explicit foreground/background pairs.
@@ -85,14 +90,28 @@ def _arabic(lang: str) -> bool:
     return lang.split("-")[0].lower() == "ar"
 
 
+def attach_html(message: EmailMultiAlternatives, html: str) -> None:
+    """The HTML alternative, with the images it names by ``cid:`` as inline parts of the same mail."""
+    message.attach_alternative(html, "text/html")
+    for name in ("carbon", "white"):
+        cid = LOGO_CID.format(name)
+        if f"cid:{cid}" not in html:
+            continue
+        image = MIMEImage((LOGO_DIR / f"khatwa-wordmark-{name}.png").read_bytes(), "png")
+        image.add_header("Content-ID", f"<{cid}>")
+        image.add_header("Content-Disposition", "inline", filename=f"khatwa-wordmark-{name}.png")
+        message.attach(image)
+        message.mixed_subtype = "related"
+
+
 def direction(lang: str) -> str:
     return "rtl" if lang.split("-")[0].lower() in {"ar", "fa", "he", "ur"} else "ltr"
 
 
-def _wordmark(base: str) -> str:
-    """The Khatwa wordmark from the panel's own static path: Carbon, or white in a client that honours dark mode."""
+def _wordmark() -> str:
+    """The Khatwa wordmark attached to the mail: Carbon, or white in a client that honours dark mode."""
     size = 'width="148" height="42" alt="Khatwa"'
-    light, dark = (escape(base + LOGO_PATH.format(name)) for name in ("carbon", "white"))
+    light, dark = (f"cid:{LOGO_CID.format(name)}" for name in ("carbon", "white"))
     return (
         f'<img class="mail-logo-light" src="{light}" {size} style="display:block;border:0">'
         '<!--[if !mso]><!--><div class="mail-logo-dark" style="display:none;max-height:0;overflow:hidden">'
@@ -111,11 +130,11 @@ def layout(
     lang: str = "en",
     mono: bool = False,
     severity: str = "",
-    logo_base: str = "",
+    logo: bool = False,
     web_fonts: bool = False,
 ) -> str:
     """Wrap HTML built here. All other fields are plain text. `mono` leaves the Khatwa blue out (documents).
-    The header is the wordmark when ``logo_base`` (the panel's https address) is given, else ``name`` as text.
+    The header is the wordmark when ``logo`` is set (send it with ``attach_html``), else ``name`` as text.
     ``severity`` colours a stripe and the pill."""
     tint = MONO_TINT if mono else TINT
     dark_palette = _DARK_MONO if mono else _DARK_STAFF
@@ -134,8 +153,8 @@ def layout(
         else ""
     )
     brand = (
-        _wordmark(logo_base)
-        if logo_base
+        _wordmark()
+        if logo
         else f'<div class="mail-brand mail-ink" style="color:{INK};font-family:{HEADING_FONT};font-size:20px;'
         f'font-weight:600;line-height:42px;{_WRAP}">{escape(name)}</div>'
     )
@@ -324,7 +343,6 @@ def staff_html(
         content.append(
             f'<table {_TABLE} aria-hidden="true"><tr><td height="23" style="font-size:0">&nbsp;</td></tr></table>'
         )
-    base = settings.PUBLIC_BASE_URL.rstrip("/")
     return layout(
         subject,
         "".join(content),
@@ -333,7 +351,7 @@ def staff_html(
         subtitle=subtitle,
         lang=lang,
         severity=severity,
-        logo_base=base if base.startswith("https://") else "",
+        logo=True,
         web_fonts=True,
     )
 
