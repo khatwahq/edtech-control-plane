@@ -3,7 +3,7 @@
 Reading needs ``finance.expenses.view`` or ``finance.expenses.manage``, through ``for_user``. Writing needs
 ``finance.expenses.manage`` and a fresh step-up (``finance.expenses``); each write view checks the permission first,
 before it reads the request or looks anything up. Lists are whole (a register of tens of rows); ``?active=true|false``
-filters them.
+filters them. A vendor's ``next_due``, ``last_expense`` and ``expected_amount`` are computed (``billing``).
 """
 
 from __future__ import annotations
@@ -14,10 +14,11 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from finance.services import cairo_today
 from rbac import services as rbac
 
-from . import services
-from .models import READERS, ExpenseCategory, Vendor
+from . import billing, services
+from .models import MANAGE, READERS, Expense, ExpenseCategory, Vendor
 from .serializers import CategoryInput, VendorInput
 
 LIMIT = 500
@@ -54,7 +55,7 @@ def category_data(row: ExpenseCategory) -> dict:
     }
 
 
-def vendor_data(row: Vendor) -> dict:
+def vendor_data(row: Vendor, last: Expense | None, today) -> dict:
     return {
         "id": str(row.pk),
         "name": row.name,
@@ -63,6 +64,11 @@ def vendor_data(row: Vendor) -> dict:
         "currency": row.currency or None,
         "paid_from": row.paid_from,
         "service": row.service or None,
+        "billing": row.billing or None,
+        "due_day": row.due_day,
+        "due_month": row.due_month,
+        "owner": {"id": str(row.owner_id), "name": row.owner.name} if row.owner_id else None,
+        **billing.due_data(row, last, today),
         "note": row.note,
         "active": row.active,
         "version": row.version,
@@ -90,12 +96,19 @@ def _input(serializer_class, request) -> tuple[dict, int | None]:
     return values, values.pop("version", None)
 
 
+def _vendor_data_for(user, vendors):
+    """``vendor_data`` with what it needs of the ledger, read once for all of ``vendors`` (a queryset)."""
+    last = billing.newest_expenses(Expense.objects.for_user(user, reader(user)), vendors)
+    today = cairo_today()
+    return lambda row: vendor_data(row, last.get(row.pk), today)
+
+
 def _categories(user):
     return ExpenseCategory.objects.for_user(user, reader(user))
 
 
 def _vendors(user):
-    return Vendor.objects.for_user(user, reader(user)).select_related("category")
+    return Vendor.objects.for_user(user, reader(user)).select_related("category", "owner")
 
 
 def _one(rows, pk, data, code=status.HTTP_200_OK):
@@ -103,6 +116,11 @@ def _one(rows, pk, data, code=status.HTTP_200_OK):
     if row is None:
         raise NotFound
     return Response(data(row), status=code)
+
+
+def _vendor(user, pk, code=status.HTTP_200_OK):
+    rows = _vendors(user).filter(pk=pk)
+    return _one(rows, pk, _vendor_data_for(user, rows), code)
 
 
 class CategoriesView(ExpensesView):
@@ -129,21 +147,39 @@ class CategoryView(ExpensesView):
 
 class VendorsView(ExpensesView):
     def get(self, request):
-        return _list(request, _vendors(request.user), vendor_data)
+        rows = _vendors(request.user)
+        return _list(request, rows, _vendor_data_for(request.user, rows))
 
     def post(self, request):
         services.may_save_vendor(request.user, request=request._request)
         values, _ = _input(VendorInput, request)
         row = services.create_vendor(request.user, values, request=request._request)
-        return _one(_vendors(request.user), row.pk, vendor_data, status.HTTP_201_CREATED)
+        return _vendor(request.user, row.pk, status.HTTP_201_CREATED)
 
 
 class VendorView(ExpensesView):
     def get(self, request, pk):
-        return _one(_vendors(request.user), pk, vendor_data)
+        return _vendor(request.user, pk)
 
     def patch(self, request, pk):
         services.may_save_vendor(request.user, request=request._request)
         values, version = _input(VendorInput, request)
         services.update_vendor(request.user, pk, values, version=version, request=request._request)
-        return _one(_vendors(request.user), pk, vendor_data)
+        return _vendor(request.user, pk)
+
+
+class VendorsDueView(ExpensesView):
+    """The two cards over the vendor list (``billing.summary``)."""
+
+    def get(self, request):
+        return Response(billing.summary(request.user, reader(request.user)))
+
+
+class VendorOwnersView(ExpensesView):
+    """Who a vendor can be given to, for the form's picker: id and name only."""
+
+    readers = (MANAGE,)
+
+    def get(self, request):
+        rows = services.possible_owners().order_by("name", "id").values_list("id", "name")
+        return Response({"results": [{"id": str(pk), "name": name} for pk, name in rows]})

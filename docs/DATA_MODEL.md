@@ -233,6 +233,12 @@ refused (409 `support_before_contract`).
 | --- | --- | --- |
 | `finance.Payment` | → Client (`PROTECT`), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on (a Cairo day, not in the future; a reversal's: the day it was recorded), reference (100 characters, empty: none), note (500 characters), reverses (→ Payment, one-to-one), reason (a reversal's, 500 characters), duplicate_confirmed, duplicate_reason (`separate_payment`/`other`), recorded_by, recorded_at | **immutable from creation** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; finance migration 0007). A reference is not unique: a repeated one (same kind, compared after NFKC, whitespace removal and casefold) is a warning the person confirms with a reason (decision 45; migration 0012 dropped the unique constraint). A reversal names the row it cancels, with a reason and no reference, and copies its amount, currency and method (an insert trigger); a row is reversed at most once and a reversal never. Recorded against a client only: no invoice link until F5, and one payment will pay one invoice (no allocation table). No receipt file |
 
+### Vendors as built (app `expenses`)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `expenses.Vendor` | name (unique, whatever its case), purpose, → ExpenseCategory, currency, paid_from (a label), service, billing (`subscription`/`prepaid`/`postpaid`/`yearly`, empty: not said), due_day (1–31), due_month (1–12, yearly only), → owner (staff, `PROTECT`), note, active, version, created_by | never deleted. Check constraints: no due date for `prepaid` or an empty billing; a yearly one has both parts or neither. The next due date, the newest expense and the expected amount are computed at each read (`expenses.billing`, which has the rules), never stored |
+
 ### Partners as built (app `expenses`; design/partners.md)
 
 Never revenue, an expense or a payment: no report or export reads these tables.

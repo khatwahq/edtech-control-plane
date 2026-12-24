@@ -37,6 +37,15 @@ class Service(models.TextChoices):
     VSTREAM = "vstream"
 
 
+class Billing(models.TextChoices):
+    """How a vendor charges. Empty: not said."""
+
+    SUBSCRIPTION = "subscription"  # every month
+    PREPAID = "prepaid"  # a wallet, topped up when it runs low
+    POSTPAID = "postpaid"  # every month, for what was used
+    YEARLY = "yearly"
+
+
 class ExpenseQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(READERS)
 
@@ -64,7 +73,10 @@ class ExpenseCategory(BaseModel):
 
 class Vendor(BaseModel):
     """Someone the company pays. ``paid_from`` names the card or account it is paid from ("Company card A"): a label
-    only, and one that holds a number is refused (``expenses.services``). No login, key or card number is stored."""
+    only, and one that holds a number is refused (``expenses.services``). No login, key or card number is stored.
+
+    ``due_day`` (and ``due_month`` for ``yearly``) say when it is due; the next date is computed (``expenses.billing``).
+    ``owner``: the staff member responsible for it, never a contact at the vendor."""
 
     name = models.CharField(max_length=NAME_MAX)
     purpose = models.CharField(max_length=PURPOSE_MAX, blank=True, default="")
@@ -74,6 +86,12 @@ class Vendor(BaseModel):
     currency = models.CharField(max_length=3, blank=True, default="")  # what it usually invoices in
     paid_from = models.CharField(max_length=LABEL_MAX, blank=True, default="")
     service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
+    billing = models.CharField(max_length=12, choices=Billing.choices, blank=True, default="")
+    due_day = models.PositiveSmallIntegerField(null=True, blank=True)  # a month without it uses its last day
+    due_month = models.PositiveSmallIntegerField(null=True, blank=True)  # yearly only
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     note = models.CharField(max_length=NOTE_MAX, blank=True, default="")
     active = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
@@ -91,6 +109,22 @@ class Vendor(BaseModel):
             ),
             models.CheckConstraint(
                 condition=Q(service__in=["", "lms", "khatwa_ai", "vstream"]), name="expenses_vendor_service_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(due_day__isnull=True) | Q(due_day__gte=1, due_day__lte=31),
+                name="expenses_vendor_due_day_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(due_month__isnull=True) | Q(due_month__gte=1, due_month__lte=12),
+                name="expenses_vendor_due_month_range",
+            ),
+            # no due date without a billing that has one; a yearly one is a day and a month, or not said
+            models.CheckConstraint(
+                condition=Q(billing__in=["", "prepaid"], due_day__isnull=True, due_month__isnull=True)
+                | Q(billing__in=["subscription", "postpaid"], due_month__isnull=True)
+                | Q(billing="yearly", due_day__isnull=True, due_month__isnull=True)
+                | Q(billing="yearly", due_day__isnull=False, due_month__isnull=False),
+                name="expenses_vendor_billing_shape",
             ),
         ]
 
@@ -229,6 +263,61 @@ class ExpenseAllocation(_LedgerRow):
 
     def __str__(self) -> str:
         return f"{self.expense_id} {self.client_id} {self.service}"
+
+
+RECEIPT_MAX_BYTES = 5 * 1024 * 1024
+
+
+class ExpenseReceipt(_LedgerRow):
+    """The proof of an expense: a PDF or a photo, kept **in the database**, so it is private, in the panel's encrypted
+    backups and served only by the permission-checked download. Never changed, replaced or deleted (the model, its
+    queryset and the triggers of migration 0008); a wrong one is marked by an ``ExpenseReceiptWithdrawal``.
+
+    ``file_type`` is what the bytes say (``expenses.receipts``). The name of the uploaded file is not kept."""
+
+    class FileType(models.TextChoices):
+        PDF = "pdf"
+        PNG = "png"
+        JPG = "jpg"
+        WEBP = "webp"
+
+    expense = models.ForeignKey(Expense, on_delete=models.PROTECT, related_name="receipts")
+    file_type = models.CharField(max_length=4, choices=FileType.choices)
+    content = models.BinaryField(editable=False)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["expense_id", "added_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(file_type__in=["pdf", "png", "jpg", "webp"]), name="expenses_receipt_type_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(size__gte=1, size__lte=5 * 1024 * 1024), name="expenses_receipt_size_bounded"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.expense_id} {self.pk}"
+
+
+class ExpenseReceiptWithdrawal(_LedgerRow):
+    """Says that a receipt no longer counts, and why. The receipt and its file stay. Once, and never taken back."""
+
+    receipt = models.OneToOneField(ExpenseReceipt, on_delete=models.PROTECT, related_name="withdrawal")
+    reason = models.CharField(max_length=NOTE_MAX)
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    withdrawn_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["withdrawn_at", "id"]
+        constraints = [models.CheckConstraint(condition=~Q(reason=""), name="expenses_receipt_withdrawal_reason")]
+
+    def __str__(self) -> str:
+        return f"{self.receipt_id}"
 
 
 # --- the partners: what they put in or lent, and their default shares (docs/design/partners.md) ----------------------

@@ -1,0 +1,135 @@
+"""When a vendor is due, its newest expense, and the two cards over the vendor list. Everything here is computed from
+the register and the ledger at each read and stored nowhere. Days are Cairo days.
+
+**The due date.** ``subscription`` and ``postpaid`` fall due every month on ``due_day``, ``yearly`` every year on
+``due_day`` of ``due_month``; a month without the day uses its last day. ``prepaid`` has none (it is topped up when it
+runs low), and neither has a vendor that is switched off or whose due day was not said.
+
+**Which cycle an expense pays.** The cycle of a due date starts ``EARLY_DAYS`` before it and ends the day before the
+next one starts, so every day belongs to exactly one due date: a payment up to that many days early pays the coming
+date, and any other one the date already past. Any expense of the vendor counts, unless reversed: the ledger does not
+say what a charge was for. ``next_due`` is the first due date on or after today, or the one after it once this cycle
+is paid.
+
+**The expected amount is an estimate**: the newest expense's own amount and currency, for ``subscription`` and
+``yearly`` only. The other two vary with use."""
+
+from __future__ import annotations
+
+from calendar import monthrange
+from datetime import date, timedelta
+
+from core.periods import next_month
+from finance.services import cairo_today, exponent
+
+from .models import Billing, Expense, Vendor
+
+# half a month, so a late payment of the last date and an early one of the next are told apart; a year's renewal is
+# paid within the two months before it
+EARLY_DAYS = {Billing.SUBSCRIPTION: 14, Billing.POSTPAID: 14, Billing.YEARLY: 60}
+ESTIMATED = (Billing.SUBSCRIPTION, Billing.YEARLY)
+
+
+def in_month(month: date, day: int) -> date:
+    """``day`` of ``month``, or the month's last day when it has no such day."""
+    return month.replace(day=min(day, monthrange(month.year, month.month)[1]))
+
+
+def has_due_date(vendor: Vendor) -> bool:
+    return vendor.active and vendor.due_day is not None
+
+
+def _due_in(vendor: Vendor, month: date) -> date:
+    if vendor.billing == Billing.YEARLY:
+        month = date(month.year, vendor.due_month, 1)
+    return in_month(month, vendor.due_day)
+
+
+def following(vendor: Vendor, due: date) -> date:
+    """The due date after ``due``."""
+    first = due.replace(day=1)
+    return _due_in(vendor, date(due.year + 1, 1, 1) if vendor.billing == Billing.YEARLY else next_month(first))
+
+
+def coming(vendor: Vendor, today: date) -> date:
+    """The first due date on or after ``today``, paid or not."""
+    due = _due_in(vendor, today.replace(day=1))
+    return due if due >= today else following(vendor, due)
+
+
+def cycle_start(vendor: Vendor, due: date) -> date:
+    return due - timedelta(days=EARLY_DAYS[vendor.billing])
+
+
+def next_due(vendor: Vendor, last_paid: date | None, today: date) -> date | None:
+    """``last_paid``: the day of the vendor's newest expense that was not reversed."""
+    if not has_due_date(vendor):
+        return None
+    due = coming(vendor, today)
+    paid = last_paid is not None and last_paid >= cycle_start(vendor, due)
+    return following(vendor, due) if paid else due
+
+
+def newest_expenses(ledger, vendors) -> dict:
+    """vendor id -> its newest expense in ``ledger`` that was not reversed, in one query. ``vendors``: a queryset or a
+    list of rows."""
+    rows = (
+        ledger.filter(vendor__in=vendors, kind=Expense.Kind.EXPENSE, reversed_by__isnull=True)
+        .order_by("vendor_id", "-spent_on", "-recorded_at", "id")
+        .distinct("vendor_id")
+    )
+    return {row.vendor_id: row for row in rows}
+
+
+def _money(row: Expense) -> dict:
+    return {"amount_minor": row.amount_minor, "currency": row.currency, "exponent": exponent(row.currency)}
+
+
+def due_data(vendor: Vendor, last: Expense | None, today: date) -> dict:
+    """The computed fields of a vendor's read."""
+    return {
+        "next_due": next_due(vendor, last.spent_on if last else None, today),
+        "last_expense": {"id": str(last.pk), "spent_on": last.spent_on, **_money(last)} if last else None,
+        "expected_amount": (
+            {**_money(last), "estimated_from": "last_expense"} if last and vendor.billing in ESTIMATED else None
+        ),
+    }
+
+
+def summary(user, permission: str) -> dict:
+    """The cards "Subscriptions due by <date>" (from today to the same day next month) and "Next one due" (any vendor
+    with a due date). Expected amounts are added per currency, never across two."""
+    today = cairo_today()
+    until = in_month(next_month(today.replace(day=1)), today.day)
+    vendors = list(Vendor.objects.for_user(user, permission).filter(active=True, due_day__isnull=False))
+    last = newest_expenses(Expense.objects.for_user(user, permission), vendors)
+    due = [(row, due_data(row, last.get(row.pk), today)) for row in vendors]
+    due.sort(key=lambda item: (item[1]["next_due"], item[0].name, str(item[0].pk)))
+    soon = [(row, data) for row, data in due if row.billing == Billing.SUBSCRIPTION and data["next_due"] <= until]
+    totals: dict[str, int] = {}
+    for _, data in soon:
+        if expected := data["expected_amount"]:
+            totals[expected["currency"]] = totals.get(expected["currency"], 0) + expected["amount_minor"]
+    return {
+        "today": today,
+        "subscriptions_due": {
+            "until": until,
+            "count": len(soon),
+            "vendors": [{"id": str(row.pk), "name": row.name, "next_due": data["next_due"]} for row, data in soon],
+            "expected": [
+                {"amount_minor": amount, "currency": currency, "exponent": exponent(currency)}
+                for currency, amount in sorted(totals.items())
+            ],
+            "without_estimate": sum(data["expected_amount"] is None for _, data in soon),
+        },
+        "next_one": (
+            {
+                "vendor": {"id": str(due[0][0].pk), "name": due[0][0].name},
+                "billing": due[0][0].billing,
+                "next_due": due[0][1]["next_due"],
+                "expected_amount": due[0][1]["expected_amount"],
+            }
+            if due
+            else None
+        ),
+    }
