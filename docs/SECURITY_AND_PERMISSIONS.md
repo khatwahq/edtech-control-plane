@@ -838,9 +838,9 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 | `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even; step-up `aireviewer.tenant` / `aireviewer.extra` on every write) | all | **yes** |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
-| `aireviewer.costs` (what a client's usage costs us, and what the client pays; without it no cost is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
+| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -1485,6 +1485,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
 | say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
+| classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
   UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
@@ -1500,7 +1501,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
   `reason_given`), `finance.payment_service_tagged` (payment id, client id, the service and the previous one as codes,
-  the version). A refusal (403) is audited as refused under the same action.
+  the version), `finance.payment_purpose_tagged` (the same with the purposes). A refusal (403) is audited as refused under the same action.
 
 ### 6.2v As built in phase 4 PR C3 (crm: the prospects list and the prospect sheet)
 
@@ -1865,13 +1866,28 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | --- | --- | --- | --- |
 | `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
+| `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring` |
+| `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
+| `vendors` | the same | the register, switched-off vendors too (`active`) | none |
 
 - **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
+- **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
+  amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
+  adding up. The exchange rate and its currency are as entered.
+  **Allocations are a dataset of their own**, so an expense split over three clients has its amount once in `expenses`
+  and never beside its lines. All lines of a chosen expense are there (they add up to it), also when the filter names
+  one client; a company-wide expense has none (`allocation_count` 0).
 - **Step-up**: purpose `exports.create`, single use: one code, one file.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
-  (notes, references, reasons), join links and business numbers are no column.
+  (notes, references, reasons, a vendor's purpose), join links and business numbers are no column.
+- **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
+  the direction). `net_amount` is the one to add up, per currency: payments, refunds and reversals give the net cash (a
+  refund is below zero, a reversal has the other sign of the row it cancels); invoices and credit notes give the net
+  invoiced, as the revenue dashboard (a credit note is below zero; a draft or void invoice, and a void one's credit
+  notes, are zero). The two are never added together. An amount that is hidden is empty in both columns. A payment's `purpose` and `service` are the ones that count now
+  (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
   added up or converted.

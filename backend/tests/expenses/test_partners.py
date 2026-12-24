@@ -229,6 +229,16 @@ def test_a_partner_with_a_share_is_not_switched_off(clock, manager, partner, sta
         refused(set_shares(manager, clock, 2, **{partner: 1}), 400, "inactive_partner")
 
 
+def test_a_future_share_corrected_to_zero_does_not_keep_the_partner_on(clock, manager, partner):
+    off = {"active": False, "version": 1}
+    set_shares(manager, clock, 0, on=30, **{partner: 5_000})
+    set_shares(manager, clock, 1, on=30, **{partner: 0})  # the correction: the last row of that day counts
+    set_shares(manager, clock, 2, on=60, **{partner: 2_000})
+    refused(write(manager, clock, "patch", f"{PARTNERS}{partner}/", off), 409, "partner_has_share")
+    set_shares(manager, clock, 3, on=60, **{partner: 0})
+    assert write(manager, clock, "patch", f"{PARTNERS}{partner}/", off).status_code == 200
+
+
 # --- the entries ---------------------------------------------------------------------------------------------------
 
 

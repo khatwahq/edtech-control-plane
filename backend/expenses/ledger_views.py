@@ -31,6 +31,7 @@ from . import ledger, profit_loss, reports
 from .models import Expense, ExpenseAllocation, ExpenseReceipt, Service
 from .receipt_views import receipt_data
 from .serializers import ExpenseInput, ReverseInput
+from .services import filter_expenses
 from .views import ExpensesView, category_data, reader
 
 PAGE = 200
@@ -118,24 +119,19 @@ def query_id(params, name: str) -> uuid.UUID | None:
         raise ValidationError({name: ["Give an id."]}) from None
 
 
-def _filtered(rows, params):
-    for name, lookup in (("vendor", "vendor_id"), ("category", "category_id")):
-        if (value := query_id(params, name)) is not None:
-            rows = rows.filter(**{lookup: value})
-    line = {}
-    if (client := query_id(params, "client")) is not None:
-        line["allocations__client_id"] = client
-    if service := params.get("service"):
-        if service not in Service.values:
-            raise ValidationError({"service": [f"One of {', '.join(Service.values)}."]})
-        line["allocations__service"] = service
-    if line:
-        rows = rows.filter(**line)  # one filter: client and service on the same line
-    if recurring := params.get("recurring"):
-        if recurring not in ("true", "false"):
-            raise ValidationError({"recurring": ["true or false."]})
-        rows = rows.filter(cycle="") if recurring == "false" else rows.exclude(cycle="")
-    return rows.distinct()
+def _filters(params) -> dict:
+    service = params.get("service", "")
+    if service and service not in Service.values:
+        raise ValidationError({"service": [f"One of {', '.join(Service.values)}."]})
+    recurring = params.get("recurring")
+    if recurring and recurring not in ("true", "false"):
+        raise ValidationError({"recurring": ["true or false."]})
+    return {
+        **{name: query_id(params, name) for name in ("vendor", "category", "client")},
+        "service": service,
+        "recurring": recurring == "true" if recurring else None,
+        "period": parse_period(params),
+    }
 
 
 def query_offset(params) -> int:
@@ -156,8 +152,7 @@ def within(rows, field: str, period: Period | None):
 class LedgerView(ExpensesView):
     def get(self, request):
         params = request.query_params
-        rows = _filtered(_readable(request.user), params)
-        rows = within(rows, "spent_on", parse_period(params))
+        rows = filter_expenses(_readable(request.user), **_filters(params))
         offset = query_offset(params)
         found = list(rows.order_by("-spent_on", "-recorded_at", "id")[offset : offset + PAGE + 1])
         return Response({"results": [expense_data(row) for row in found[:PAGE]], "more": len(found) > PAGE})

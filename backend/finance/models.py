@@ -782,6 +782,7 @@ class Payment(BaseModel):
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_payments")
     kind = models.CharField(max_length=8, choices=Kind.choices)
     method = models.CharField(max_length=13, choices=Method.choices)
+    # as recorded; what it counts as now is ``finance.payment_purpose`` (a later tag can classify or correct it).
     # null: not classified (every row before migration 0020, and any recorded without one); never guessed or backfilled.
     # A refund states its own (it names no payment); a reversal copies the row it cancels (service and trigger).
     purpose = models.CharField(max_length=13, choices=Purpose.choices, null=True, blank=True)  # noqa: DJ001
@@ -846,22 +847,42 @@ class Payment(BaseModel):
         raise PaymentChangeError("a payment is never deleted: record a reversal")
 
 
-class PaymentServiceTagQuerySet(PaymentQuerySet):
+class PaymentTagQuerySet(PaymentQuerySet):
     """Append-only and read as payments are."""
 
 
-class PaymentServiceTag(BaseModel):
-    """The service a payment or refund is for, as a person said it: with the payment, or later to correct it. The
-    payment's own row and its money never change. **Append-only** (the model, its queryset and database triggers,
-    migration 0024): the row with the highest ``number`` counts, and an empty ``service`` takes the tag back ("not
-    said"). A reversal has no tag: it follows the row it cancels (``finance.payment_service`` holds the rule)."""
+class _PaymentTag(BaseModel):
+    """What a person said about a payment or refund beside its row, which never changes, nor does its money.
+    **Append-only** (the model, its queryset and database triggers): the row with the highest ``number`` counts, and an
+    empty one takes the earlier ones back. A reversal has no tag: it follows the row it cancels."""
 
-    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="service_tags")
     number = models.PositiveIntegerField()  # 1, 2, ... per payment: the version a correction names
-    service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
     tagged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
 
-    objects = ScopedManager.from_queryset(PaymentServiceTagQuerySet)()
+    objects = ScopedManager.from_queryset(PaymentTagQuerySet)()
+
+    class Meta:
+        abstract = True
+
+    def __str__(self) -> str:
+        return f"{self.payment_id} {self.number}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PaymentChangeError("a payment's tag is never changed: add a newer one")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PaymentChangeError("a payment's tag is never deleted: add a newer one")
+
+
+class PaymentServiceTag(_PaymentTag):
+    """The service a payment or refund is for: said with the payment, or later to correct it (triggers: migration
+    0024; ``finance.payment_service`` holds the rule). Empty: not said."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="service_tags")
+    service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
 
     class Meta:
         ordering = ["payment_id", "number"]
@@ -873,17 +894,24 @@ class PaymentServiceTag(BaseModel):
             ),
         ]
 
-    def __str__(self) -> str:
-        return f"{self.payment_id} {self.number}"
 
-    def save(self, *args, **kwargs):
-        if not self._state.adding:
-            raise PaymentChangeError("a payment's service tag is never changed: add a newer one")
-        kwargs["force_insert"] = True
-        super().save(*args, **kwargs)
+class PaymentPurposeTag(_PaymentTag):
+    """What a payment or refund is for, classified or corrected after it was recorded (triggers: migration 0025;
+    ``finance.payment_purpose`` holds the rule). Empty: what the payment's own row says."""
 
-    def delete(self, *args, **kwargs):
-        raise PaymentChangeError("a payment's service tag is never deleted: add a newer one")
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="purpose_tags")
+    purpose = models.CharField(max_length=13, choices=Payment.Purpose.choices, blank=True, default="")
+
+    class Meta:
+        ordering = ["payment_id", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["payment", "number"], name="finance_payment_purpose_tag_number"),
+            models.CheckConstraint(condition=Q(number__gt=0), name="finance_payment_purpose_tag_positive"),
+            models.CheckConstraint(
+                condition=Q(purpose__in=["", "upfront", "revenue_share", "other"]),
+                name="finance_payment_purpose_tag_known",
+            ),
+        ]
 
 
 # --- Settings, invoices and credit notes (design/finance.md §1.2, §4, §11; PR F5a) -----------------------------------
