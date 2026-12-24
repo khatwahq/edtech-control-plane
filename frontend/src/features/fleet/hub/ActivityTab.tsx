@@ -20,10 +20,10 @@ export function ActivityTab({ client }: { client: ClientDetail }) {
   const choose = (value: string) => setParams(value === "business" ? { tab: "activity", view: "business" } : { tab: "activity" }, { replace: true });
   const hint = view === "business" ? "How the client business is doing. Counts and totals only, never student names." : "Everything that changed for this client.";
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 leading-[1.3]">
       {access.changes && access.business && (
         <div className="flex items-center gap-3">
-          <SegmentedControl label={tx("Activity view")} value={view} onValueChange={choose}
+          <SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Activity view")} value={view} onValueChange={choose}
             options={[{ value: "business", label: tx("Business · section") }, { value: "changes", label: tx("Changes") }]} />
           <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx(hint)}</span>
         </div>

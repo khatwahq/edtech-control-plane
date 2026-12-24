@@ -2,7 +2,9 @@ import { Bell, Landmark, Pencil, Server, TriangleAlert, Users, type LucideIcon }
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { TextControl } from "@/components/ui/form-field";
 import { QueryError } from "@/components/ui/query-error";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { type AuditEvent, cursorOf, useAuditEventsQuery } from "@/features/audit/auditApi";
 import { useT } from "@/i18n";
@@ -14,6 +16,24 @@ import type { ClientDetail } from "../fleetApi";
 import { activityText } from "./activityText";
 
 const PAGE_SIZE = "25";
+const noop = () => undefined;
+
+/**
+ * The board's filter row. The audit API filters by one exact action key, actor, outcome and time, not by area or text, so
+ * the area chips and the search stay in place as the board draws them, disabled, with the tooltip "Soon".
+ */
+function FilterRow() {
+  const tx = useBoardText();
+  return (
+    <div className="flex items-center gap-2" title={tx("Soon")}>
+      <fieldset disabled className="m-0 min-w-0 border-0 p-0">
+        <SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Filter")} value="all" onValueChange={noop}
+          options={[{ value: "all", label: tx("All") }, { value: "money", label: tx("Money") }, { value: "platform", label: tx("Platform") }, { value: "people", label: tx("People") }]} />
+      </fieldset>
+      <span className="ms-auto"><TextControl className="w-[260px]" disabled aria-label={tx("Search activity")} placeholder={tx("Search activity")} /></span>
+    </div>
+  );
+}
 
 const TONE = {
   blue: ["bg-blue-tint", "text-primary-text"],
@@ -55,6 +75,15 @@ function groupOf(event: AuditEvent, today: string): Group {
  * chips and search are not shown. "Load more" follows the API's cursor.
  */
 export function ChangesView({ client }: { client: ClientDetail }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <FilterRow />
+      <ChangesList client={client} />
+    </div>
+  );
+}
+
+function ChangesList({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const { language } = useT();
   const [cursor, setCursor] = useState("");
@@ -76,13 +105,13 @@ export function ChangesView({ client }: { client: ClientDetail }) {
         if (rows.length === 0) return null;
         return (
           <div key={id} className="flex flex-col">
-            <div className="py-1.5 text-[12px] font-medium text-t3 ar:text-[12.5px]">{tx(title)}</div>
+            <div className="py-1.5 text-[12px] font-medium leading-4 text-t3 ar:text-[12.5px]">{tx(title)}</div>
             <div className="rounded-xl border border-line px-4">
               {rows.map((event, index) => {
                 const [Icon, tone] = chipOf(event);
                 const who = NOT_A_PERSON[event.actor_label.toLowerCase()];
                 return (
-                  <div key={event.seq} className={cn("flex min-h-11 items-center gap-3", index > 0 && "border-t border-line")}>
+                  <div key={event.seq} className={cn("flex min-h-11 items-center gap-3", index > 0 && "min-h-[45px] border-t border-line")}>
                     <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-[9px]", TONE[tone][0])}><Icon aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5", TONE[tone][1])} /></span>
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1">{activityText(event, language)}</span>

@@ -682,6 +682,10 @@ export const BOARD_AR: Record<string, string> = {
  "Restore the client to change its contacts.": "رجّع العميل الأول عشان تعدّل جهات الاتصال.",
  // Client hub Activity tab
  "Activity view": "عرض النشاط",
+ "Filter": "فلتر",
+ "Search activity": "دوّر في النشاط",
+ "Soon": "قريباً",
+ "Active students": "طلاب نشطين",
  "Business · section": "أرقام العميل",
  "Changes": "التغييرات",
  "Everything that changed for this client.": "كل اللي اتغيّر عند العميل ده.",
