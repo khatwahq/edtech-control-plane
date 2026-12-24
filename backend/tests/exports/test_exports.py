@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import hashlib
 from datetime import date
+from decimal import Decimal
 
 import pytest
+from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
 from exports import csvfile, datasets
-from finance.models import Invoice, InvoiceLine, Payment
+from finance import revenue
+from finance.models import CreditNote, Invoice, InvoiceLine, Payment, PaymentPurposeTag, PaymentServiceTag
 from fleet.models import Client
 from rbac import catalog
 from tests.finance.conftest import create
@@ -72,7 +75,7 @@ def test_the_export_permissions_are_dangerous_and_only_owners_hold_them_at_insta
     for key in ("finance.export", "clients.export"):
         assert catalog.get(key).dangerous
     listed = owner.get("/api/exports/datasets/").json()["results"]
-    assert [row["dataset"] for row in listed] == ["finance", "clients"]
+    assert [row["dataset"] for row in listed] == list(datasets.DATASETS)
 
 
 @pytest.mark.parametrize(
@@ -124,6 +127,130 @@ def test_finance_amounts_follow_the_invoice_pages(owner, clock):
     assert full[str(with_commission.pk)]["amount"] == "1234.05"
 
 
+def total(rows: list[dict], *types: str) -> Decimal:
+    return sum((Decimal(row["net_amount"]) for row in rows if row["record_type"] in types), Decimal(0))
+
+
+def test_the_net_column_adds_up_to_the_net_cash_and_the_net_invoiced(owner, clock):
+    invoice, other = money(owner, clock)  # and a payment of 0.05; the invoices are drafts
+    client = other.client
+
+    def pay(kind: str, amount: int, reverses=None) -> Payment:
+        return Payment.objects.create(  # guard: unscoped-ok: test
+            client=client,
+            kind=kind,
+            method="cash",
+            purpose=reverses.purpose if reverses else "upfront",
+            amount_minor=amount,
+            currency="XXX",
+            received_on=date(2027, 2, 3),
+            reverses=reverses,
+            reason="Mistake" if reverses else "",
+            recorded_by=owner.user,
+            recorded_at=timezone.now(),
+        )
+
+    kept, refund = pay("payment", 10_000), pay("refund", 2_500)
+    mistake, wrong_refund = pay("payment", 777), pay("refund", 333)
+    undone, unrefunded = pay("reversal", 777, mistake), pay("reversal", 333, wrong_refund)
+
+    rows = table(export(owner, clock, "finance"))
+
+    by_id = {row["id"]: row for row in rows}
+    signs = {row.pk: by_id[str(row.pk)]["net_amount"] for row in (kept, refund, undone, unrefunded, invoice)}
+    assert list(signs.values()) == ["100.00", "-25.00", "-7.77", "3.33", "0.00"]
+    assert by_id[str(undone.pk)]["amount"] == "7.77" and by_id[str(invoice.pk)]["amount"] == "1234.05"  # as stored
+    assert total(rows, "payment", "refund", "reversal") == Decimal("75.05")
+    assert total(rows, "invoice", "credit_note") == 0
+
+    for row, number in ((invoice, 1), (other, 2)):
+        for field, value in {
+            "status": "issued", "number": f"INV-2027-000{number}", "issued_on": date(2027, 2, 1),
+            "due_on": date(2027, 2, 15), "payment_terms_days": 14, "snapshot": "{}", "snapshot_sha256": "0",
+            "issued_by": owner.user, "issued_at": timezone.now(),
+        }.items():  # fmt: skip
+            setattr(row, field, value)
+        row.save()
+        CreditNote.objects.create(
+            invoice=row, number=f"CN-2027-000{number}", issued_on=date(2027, 2, 2), amount_minor=405, currency="XXX",
+            reason="Credit", snapshot="{}", snapshot_sha256="0", issued_by=owner.user,
+        )  # fmt: skip
+    rows = table(export(owner, clock, "finance"))
+    assert total(rows, "invoice", "credit_note") == 2 * Decimal("1230.00")
+
+    reader = sign_in(clock, "exporter@example.test", FINANCE)  # without the client's sales figures
+    hidden = [row for row in table(export(reader, clock, "finance")) if row["amount_hidden"] == "yes"]
+    assert {row["record_type"] for row in hidden} == {"invoice", "credit_note"}
+    assert {(row["amount"], row["net_amount"]) for row in hidden} == {("", "")}
+
+
+def test_the_net_invoiced_is_the_revenue_dashboard_s_figure(owner, clock):
+    draft, other = money(owner, clock)
+    other.delete()  # one client only
+    amounts = {"issued": 50_000, "overdue": 7_000, "credited": 9_000, "void": 11_000, "void_credited": 13_000}
+
+    def save(row, **values) -> None:
+        for field, value in values.items():
+            setattr(row, field, value)
+        row.save()
+
+    for index, (case, amount) in enumerate(amounts.items(), start=1):
+        month = date(2026, index, 1)
+        row = Invoice.objects.create(  # guard: unscoped-ok: test
+            client=draft.client,
+            contract_version=draft.contract_version,
+            period=month,
+            period_start=month,
+            period_end=date(2026, index, 28),
+            currency="XXX",
+            subtotal_minor=amount,
+            total_minor=amount,
+            built_at=timezone.now(),
+        )
+        save(
+            row, status="issued", number=f"INV-2026-000{index}", issued_on=month, due_on=month, payment_terms_days=14,
+            snapshot="{}", snapshot_sha256="0", issued_by=owner.user, issued_at=timezone.now(),
+        )  # fmt: skip
+        if case.endswith("credited"):
+            CreditNote.objects.create(
+                invoice=row, number=f"CN-2026-000{index}", issued_on=month, amount_minor=1_234, currency="XXX",
+                reason="Credit", snapshot="{}", snapshot_sha256="0", issued_by=owner.user,
+            )  # fmt: skip
+        if case == "overdue":
+            save(row, status="overdue")
+        if case.startswith("void"):
+            save(
+                row, status="void", voided_by=owner.user, voided_at=timezone.now(), void_reason="Wrong",
+                void_reason_code=Invoice.VoidReason.values[0],
+            )  # fmt: skip
+
+    rows = table(export(owner, clock, "finance"))
+
+    months = [date(2026, index, 1) for index in range(1, 13)]
+    totals = revenue.revenue_totals(owner.user, months)
+    figure = sum(totals.get(draft.client_id, month).get("XXX", 0) for month in months)
+    assert figure == 50_000 + 7_000 + 9_000 - 1_234
+    assert len([row for row in rows if row["record_type"] in ("invoice", "credit_note")]) == 8
+    assert total(rows, "invoice", "credit_note") * 100 == figure
+
+
+def test_a_payment_says_the_purpose_and_service_that_count_now(owner, clock):
+    money(owner, clock)
+    payment = Payment.objects.get()  # guard: unscoped-ok: test
+
+    def cells() -> tuple:
+        [row] = [row for row in table(export(owner, clock, "finance")) if row["record_type"] == "payment"]
+        return row["purpose"], row["service"]
+
+    assert cells() == ("", "")
+    # guard: unscoped-ok: test
+    PaymentPurposeTag.objects.create(payment=payment, number=1, purpose="upfront", tagged_by=owner.user)
+    assert cells() == ("upfront", "lms")
+    # guard: unscoped-ok: test
+    PaymentServiceTag.objects.create(payment=payment, number=1, service="vstream", tagged_by=owner.user)
+    assert cells() == ("upfront", "vstream")
+
+
 def test_finance_filters_and_free_text(owner, clock):
     with_commission, _ = money(owner, clock)
     response = export(owner, clock, "finance", {"client": str(with_commission.client_id), "period": "2027-02"})
@@ -163,8 +290,6 @@ def test_a_text_cell_never_starts_a_formula(start):
 
 
 def test_numbers_stay_numbers():
-    from decimal import Decimal
-
     assert csvfile.cell(Decimal("-12.50")) == "-12.50" and csvfile.cell(-3) == "-3"
 
 
@@ -219,3 +344,34 @@ def test_attempts_are_throttled_and_the_refusal_audited(owner):
 
 def test_anonymous_is_refused(client):
     assert client.post(URL, {}, content_type="application/json").status_code in (401, 403)
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [
+        ("{bad", "application/json"),
+        ("[1", "application/json; charset=utf-8"),
+        ("dataset=finance", "text/plain"),
+        ("dataset=finance&format=csv", "application/x-www-form-urlencoded"),
+        (
+            '--b\r\nContent-Disposition: form-data; name="dataset"\r\n\r\nfinance\r\n--b--\r\n',
+            "multipart/form-data; boundary=b",
+        ),
+        ("<dataset/>", "application/xml"),
+        (b"\xff\xfe", "application/json"),
+    ],
+)
+def test_a_body_that_is_not_json_is_refused_and_audited_like_any_bad_request(clock, body, content_type):
+    """As a browser sends it: the CSRF check runs, and reads the body before the view does."""
+    actor = sign_in(clock, "exporter@example.test", FINANCE)
+    actor.client.handler.enforce_csrf_checks = True
+    actor.client.get("/api/auth/csrf/")
+    token = actor.client.cookies[settings.CSRF_COOKIE_NAME].value
+    before = len(events())
+    refused = actor.client.post(URL, body, content_type=content_type)
+    assert refused.status_code == 403 and refused.json()["code"] == "csrf_failed"
+    assert len(events()) == before  # not the person's own page: nothing is written in their name
+    answer = actor.client.post(URL, body, content_type=content_type, headers={"X-CSRFToken": token})
+    assert (answer.status_code, answer.json()["code"]) == (400, "invalid_request")
+    assert len(events()) == before + 1
+    assert str(body) not in str(events()[-1].details)
