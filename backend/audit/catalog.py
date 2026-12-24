@@ -927,6 +927,8 @@ _register(
     "decision",
     "duration_ms",
 )
+# The Money tab's two numbers (decision 57): which of them changed, never an amount.
+_register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.

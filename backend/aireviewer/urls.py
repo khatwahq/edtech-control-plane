@@ -1,8 +1,10 @@
 from django.urls import path
 
-from . import views
+from . import money_views, views
 
 urlpatterns = [
+    path("ai-reviewer/money/", money_views.MoneyView.as_view(), name="ai-reviewer-money"),
+    path("ai-reviewer/settings/", money_views.SettingsView.as_view(), name="ai-reviewer-settings"),
     path("ai-reviewer/tenants/", views.TenantListView.as_view(), name="ai-reviewer-tenants"),
     path("ai-reviewer/clients/<uuid:pk>/", views.ClientView.as_view(), name="ai-reviewer-client"),
     path("ai-reviewer/clients/<uuid:pk>/keys/", views.ClientKeysView.as_view(), name="ai-reviewer-keys"),

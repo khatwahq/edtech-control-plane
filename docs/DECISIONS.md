@@ -383,6 +383,12 @@ own list; that number is given in brackets. References in the code and docs use 
     guessed. **No provider key ever reaches the panel:** it shows "configured" and at most the last four characters,
     and an answer with more than four is refused. An approval carries the person's opaque id and the cycle it was read
     in, so minutes never land in a month nobody looked at.
+    The Money tab (`aireviewer.money`): plan revenue and the server's cost accrue by day, rounded once per calendar
+    month; the server's cost is split by minutes used, in whole parts that add up. A total adds what is known and
+    names what is missing (`incomplete`). The server's cost is unknown for a period with any day before it was typed,
+    and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
+    invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
+    test's own cost is not in the report.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
