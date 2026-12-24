@@ -442,6 +442,9 @@ in February is billed on both invoices and credited once: once in total.
   - Not asked when nothing is open; `true` is then refused (400 `no_order_credit`). Such notes, and older ones, hold
     null, settle nothing, and their snapshots are as before.
   - Notes of every kind and order credits together never give back more than the invoice charged.
+  - The database also refuses, whoever writes, order credits and `true` notes that add up to more than the invoice billed
+    for its reversed orders (finance migration 0028). That they are not more than is owed, after the minimum and the cap,
+    is the service's check.
 - **Reversed and paid again inside the days the line billed:** the order still belongs to that month, and no other invoice
   will bill it, so it is not credited.
 - **Invoices issued before finance migration 0026 get no automatic credit:** the orders they billed were not recorded, and
