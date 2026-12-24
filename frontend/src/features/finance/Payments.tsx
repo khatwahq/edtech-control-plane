@@ -1,4 +1,4 @@
-import { Banknote, CirclePlus, TriangleAlert, Undo2 } from "lucide-react";
+import { Banknote, CirclePlus, Tag, TriangleAlert, Undo2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -22,11 +22,11 @@ import { cairoToday, formatDay } from "@/lib/datetime";
 import { useNarrow } from "@/lib/useNarrow";
 
 import {
-  DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
+  DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import {
-  type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, useGetClientPaymentsQuery, useRecordPaymentMutation,
-  useReversePaymentMutation,
+  type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useRecordPaymentMutation,
+  useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
 import { CURRENCY_RE, formatMinor, parseAmount } from "./format";
 
@@ -65,6 +65,24 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
       {row.note && <span className="line-clamp-2 break-words text-muted-foreground">{row.note}</span>}
     </div>
   );
+}
+
+/** What the money is for and its service, as they count today, and the way to correct them. */
+function PurposeCell({ row, canRecord }: { row: Payment; canRecord: boolean }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {row.purpose ? <span>{labelOf(PURPOSE_TEXT, row.purpose)}</span> : <Badge variant="orange">Not classified</Badge>}
+      {row.purpose && <span className="text-sm text-muted-foreground">{row.service ? labelOf(SERVICE_TEXT, row.service) : "No service"}</span>}
+      {canRecord && row.kind !== "reversal" && !row.reversed_by && <ClassifyDialog payment={row} />}
+    </div>
+  );
+}
+
+const SERVICE_OPTIONS = Object.entries(SERVICE_TEXT).map(([value, label]) => ({ value, label }));
+
+/** A refund counts against a service only if it names it: the newest payment of the same kind of money suggests one. */
+function suggestedFor(rows: Payment[], purpose: Draft["purpose"]): Payment | undefined {
+  return rows.find((row) => row.kind === "payment" && !row.reversed_by && row.purpose === purpose && row.service !== null);
 }
 
 const AMOUNT_HEAD = <TableHead className={`text-right ${PHONE_CELL}`}>Amount</TableHead>;
@@ -106,13 +124,15 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
                 <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
                 {narrow && <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>}
                 <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
-                <TableCell className="whitespace-nowrap">{row.purpose ? labelOf(PURPOSE_TEXT, row.purpose) : <Badge variant="orange">Not classified</Badge>}</TableCell>
+                <TableCell className="whitespace-nowrap"><PurposeCell row={row} canRecord={canRecord} /></TableCell>
                 <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
                 <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
                 {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
-                <TableCell className="min-w-56"><Marks row={row} byId={byId} /></TableCell>
+                <TableCell className="min-w-44"><Marks row={row} byId={byId} /></TableCell>
                 {canRecord && (
-                  <TableCell>{row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}</TableCell>
+                  <TableCell>
+                    {row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}
+                  </TableCell>
                 )}
               </TableRow>
             ))}
@@ -124,7 +144,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
   }
   return (
     <div className="space-y-4">
-      {canRecord && payments.currentData && <div className="flex justify-end"><RecordPaymentDialog clientId={clientId} currency={fallback} /></div>}
+      {canRecord && payments.currentData && <div className="flex justify-end"><RecordPaymentDialog clientId={clientId} currency={fallback} rows={rows} /></div>}
       {body}
     </div>
   );
@@ -133,6 +153,8 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
 interface Draft {
   kind: "" | "payment" | "refund";
   purpose: "" | PaymentPurpose;
+  /** Asked for "other" money only; "none" is a person saying it is for no single service. */
+  service: "" | "none" | PaymentService;
   method: "" | PaymentMethod;
   amount: string;
   currency: string;
@@ -155,7 +177,7 @@ function warningText(error: unknown): string {
  * reason (`separate_payment`, or `other` with a note). The confirmed request asks for its own fresh code: a code is
  * single use. Changing the money's details takes the warning away, so a confirmation never covers other values.
  */
-function RecordPaymentDialog({ clientId, currency }: { clientId: string; currency: string }) {
+function RecordPaymentDialog({ clientId, currency, rows }: { clientId: string; currency: string; rows: Payment[] }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -169,15 +191,15 @@ function RecordPaymentDialog({ clientId, currency }: { clientId: string; currenc
             Money received from the client, or returned to it. A recorded row is never edited: a mistake is reversed. Saving
             asks for a code from your authenticator.
           </DialogDescription>
-          <RecordForm clientId={clientId} currency={currency} done={() => setOpen(false)} />
+          <RecordForm clientId={clientId} currency={currency} rows={rows} done={() => setOpen(false)} />
         </DialogContent>
       )}
     </Dialog>
   );
 }
 
-function RecordForm({ clientId, currency, done }: { clientId: string; currency: string; done: () => void }) {
-  const [draft, setDraft] = useState<Draft>({ kind: "", purpose: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
+function RecordForm({ clientId, currency, rows, done }: { clientId: string; currency: string; rows: Payment[]; done: () => void }) {
+  const [draft, setDraft] = useState<Draft>({ kind: "", purpose: "", service: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
@@ -193,10 +215,16 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
     }
   };
 
+  // the service is asked for money that does not follow from its purpose; a refund starts from the payment it likely returns
+  const asksService = draft.purpose === "other";
+  const suggested = draft.kind === "refund" && asksService ? suggestedFor(rows, draft.purpose) : undefined;
+  const service = draft.service || suggested?.service || "";
+
   function read() {
     const errors: Record<string, string> = {};
     if (!draft.kind) errors.kind = "Choose a payment or a refund.";
     if (!draft.purpose) errors.purpose = "Choose what the money is for.";
+    if (asksService && !service) errors.service = "Choose the service, or that it is for none.";
     if (!draft.method) errors.method = "Choose how the money came.";
     const code = draft.currency.trim();
     if (!CURRENCY_RE.test(code)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
@@ -223,6 +251,7 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
       clientId,
       kind: draft.kind,
       purpose: draft.purpose,
+      ...(asksService && service && service !== "none" ? { service } : {}),
       method: draft.method,
       amount_minor: minor,
       currency: code,
@@ -255,6 +284,14 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
         options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
       <p className="text-sm text-muted-foreground">Only upfront order money changes the client's balance.</p>
       {errorFor("purpose")}
+      {asksService && (
+        <>
+          <LabeledSelect label="Service" value={service} onValueChange={(next) => set({ service: next as Draft["service"] })}
+            hint={suggested && !draft.service ? `Taken from the payment of ${formatDay(suggested.received_on)}. Change it if the refund is for something else.` : undefined}
+            options={[{ value: "", label: "Choose", disabled: true }, ...SERVICE_OPTIONS, { value: "none", label: "No single service" }]} />
+          {errorFor("service")}
+        </>
+      )}
       <LabeledSelect label="Method" value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })}
         options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label }))]} />
       {errorFor("method")}
@@ -299,6 +336,75 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
       <DialogFooter>
         <Button type="submit" disabled={recording.isLoading}>{warning ? "Record anyway" : "Record"}</Button>
       </DialogFooter>
+    </form>
+  );
+}
+
+/**
+ * Classify a payment or correct what it is for and its service (finance.record_payment). Each is its own append-only
+ * record with its own version, so changing both asks for two codes: a code is single use.
+ */
+function ClassifyDialog({ payment }: { payment: Payment }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" size="sm" variant="ghost" className="-ml-2 h-7 gap-1.5 px-2 text-primary-text"><Tag className="h-3.5 w-3.5" aria-hidden="true" />{payment.purpose ? "Change" : "Classify"}</Button>
+      </DialogTrigger>
+      {open && (
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader><DialogTitle>{`Classify the ${labelOf(PAYMENT_KIND_TEXT, payment.kind).toLowerCase()}`}</DialogTitle></DialogHeader>
+          <DialogDescription>
+            {`${formatMinor(payment.amount_minor, payment.currency)}, ${formatDay(payment.received_on)}. The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.`}
+          </DialogDescription>
+          <ClassifyForm payment={payment} done={() => setOpen(false)} />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function ClassifyForm({ payment, done }: { payment: Payment; done: () => void }) {
+  const said = payment.service_from === "tag" && payment.service ? payment.service : "auto";
+  const [purpose, setPurpose] = useState<"" | PaymentPurpose>(payment.purpose ?? "");
+  const [service, setService] = useState<"auto" | PaymentService>(said);
+  const [shown, setShown] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [tagPurpose, purposing] = useTagPaymentPurposeMutation();
+  const [tagService, servicing] = useTagPaymentServiceMutation();
+  const busy = purposing.isLoading || servicing.isLoading;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+    if (!purpose) return setShown("Choose what the money is for.");
+    if (purpose === payment.purpose && service === said) return setShown("Nothing is changed.");
+    setShown("");
+    if (purpose !== payment.purpose) {
+      const result = await tagPurpose({ id: payment.id, purpose, version: payment.purpose_version });
+      if (result.error) return setError(result.error);
+    }
+    if (service !== said) {
+      const result = await tagService({ id: payment.id, service: service === "auto" ? null : service, version: payment.service_version });
+      if (result.error) {
+        if (purpose !== payment.purpose) setShown("What it is for was saved. The service was not:");
+        return setError(result.error);
+      }
+    }
+    toast.success("Classification saved.");
+    done();
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-4">
+      <LabeledSelect label="What it is for" value={purpose} onValueChange={(next) => setPurpose(next as PaymentPurpose)} hint="Only upfront order money changes the client's balance."
+        options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
+      <LabeledSelect label="Service" value={service} onValueChange={(next) => setService(next as "auto" | PaymentService)}
+        options={[{ value: "auto", label: purpose === "upfront" || purpose === "revenue_share" ? "LMS (from what it is for)" : "No single service" }, ...SERVICE_OPTIONS]} />
+      <FormError message={shown || null} />
+      <FormError message={error ? paymentErrorText(error) : null} />
+      <DialogFooter><Button type="submit" disabled={busy}>Save</Button></DialogFooter>
     </form>
   );
 }

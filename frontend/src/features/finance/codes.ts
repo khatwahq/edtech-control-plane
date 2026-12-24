@@ -1,7 +1,7 @@
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
-import type { PaymentPurpose } from "./financeApi";
+import type { PaymentPurpose, PaymentService } from "./financeApi";
 
 /**
  * Every code finance's contract and Settings writes refuse a request with (backend finance/services.py,
@@ -219,6 +219,7 @@ export const VOID_REASON_TEXT: Record<string, string> = {
 export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge" };
 export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
 export const PURPOSE_TEXT: Record<PaymentPurpose, string> = { upfront: "Upfront order", revenue_share: "Revenue share", other: "Other" };
+export const SERVICE_TEXT: Record<PaymentService, string> = { lms: "LMS", khatwa_ai: "Khatwa AI", vstream: "VStream" };
 
 export const METHOD_TEXT: Record<string, string> = {
   bank_transfer: "Bank transfer",

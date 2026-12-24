@@ -278,13 +278,23 @@ export type DuplicateReason = "separate_payment" | "other";
 
 /** What a payment is for. Only "upfront" reduces the balance of the client's upfront order. */
 export type PaymentPurpose = "upfront" | "revenue_share" | "other";
+/** Which service the money is for. Upfront orders and the revenue share are the LMS unless someone says otherwise. */
+export type PaymentService = "lms" | "khatwa_ai" | "vstream";
 
 export interface Payment {
   id: string;
   client: { id: string; name: string; slug: string };
   kind: PaymentKind;
-  /** null: recorded before purposes existed, or without one ("not classified"). */
+  /** The one that counts: the newest correction, else what was recorded. null: "not classified". */
   purpose: PaymentPurpose | null;
+  purpose_from: "tag" | "row" | null;
+  /** Sent back when it is corrected; 0 when it never was. */
+  purpose_version: number;
+  /** null: no service is known for it. */
+  service: PaymentService | null;
+  /** "tag": someone said it; "purpose": it follows from the purpose. */
+  service_from: "tag" | "purpose" | null;
+  service_version: number;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
@@ -307,6 +317,7 @@ export interface Payment {
 export interface PaymentInput {
   kind: "payment" | "refund";
   purpose: PaymentPurpose;
+  service?: PaymentService;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
@@ -381,6 +392,17 @@ export const invoiceApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
     }),
+    /** Corrects what a payment is for (null takes the last correction back); its row and its money never change. */
+    tagPaymentPurpose: build.mutation<Payment, { id: string; purpose: PaymentPurpose | null; version: number }>({
+      query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/purpose/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "stale_version" ? [] : ["Payments"]),
+    }),
+    tagPaymentService: build.mutation<Payment, { id: string; service: PaymentService | null; version: number }>({
+      query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/service/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "stale_version" ? [] : ["Payments"]),
+    }),
     reversePayment: build.mutation<Payment, { id: string; reason: string }>({
       query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
       extraOptions: { silent: true },
@@ -422,7 +444,7 @@ export const { useGetClientPlanQuery } = planApi;
 
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
-  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 
 /**

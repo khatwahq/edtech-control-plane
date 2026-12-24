@@ -61,13 +61,14 @@ const HIDDEN = (invoice: Invoice): Invoice => ({
   credit_notes: invoice.credit_notes.map((note) => ({ ...note, amount_minor: null })),
 });
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
-  id: "p", client: CLIENT, kind: "payment", purpose: "upfront", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
+  id: "p", client: CLIENT, kind: "payment", purpose: "upfront", purpose_from: "row", purpose_version: 0, service: "lms", service_from: "purpose", service_version: 0,
+  method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: null, note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
   duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
 const PAYMENTS = [
   PAYMENT({ id: "p-rev", kind: "reversal", received_on: "2026-11-25", reverses: "p-wrong", reason: "Made-up: entered for the wrong client." }),
-  PAYMENT({ id: "p-dup", purpose: null, received_on: "2026-11-22", reference: "TRX 9AB", duplicate_confirmed: true, duplicate_reason: "separate_payment" }),
+  PAYMENT({ id: "p-dup", purpose: null, purpose_from: null, service: null, service_from: null, received_on: "2026-11-22", reference: "TRX 9AB", duplicate_confirmed: true, duplicate_reason: "separate_payment" }),
   PAYMENT({ id: "p-refund", kind: "refund", method: "instapay", amount_minor: 6_500, received_on: "2026-11-21", note: "Made-up refund note." }),
   PAYMENT({ id: "p-wrong", received_on: "2026-11-20", reversed_by: "p-rev", method: "cash" }),
   PAYMENT({ id: "p-first", received_on: "2026-11-01", reference: "TRX9ab" }),
@@ -567,11 +568,11 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
     await screen.findByRole("table", { name: "Payments" });
     expect(rowsOf("Payments")).toEqual([
-      "25 Nov 2026ReversalUpfront orderBank transfer—XXX 1,500.00Reverses the payment of 20 Nov 2026Reason: Made-up: entered for the wrong client.",
+      "25 Nov 2026ReversalUpfront orderLMSBank transfer—XXX 1,500.00Reverses the payment of 20 Nov 2026Reason: Made-up: entered for the wrong client.",
       "22 Nov 2026PaymentNot classifiedBank transferTRX 9ABXXX 1,500.00Duplicate confirmedIt is a separate payment",
-      "21 Nov 2026RefundUpfront orderInstaPay—XXX 65.00Made-up refund note.",
-      "20 Nov 2026PaymentUpfront orderCash—XXX 1,500.00Reversedby the reversal of 25 Nov 2026",
-      "1 Nov 2026PaymentUpfront orderBank transferTRX9abXXX 1,500.00",
+      "21 Nov 2026RefundUpfront orderLMSInstaPay—XXX 65.00Made-up refund note.",
+      "20 Nov 2026PaymentUpfront orderLMSCash—XXX 1,500.00Reversedby the reversal of 25 Nov 2026",
+      "1 Nov 2026PaymentUpfront orderLMSBank transferTRX9abXXX 1,500.00",
     ]);
     expect(screen.getByRole("link", { name: "Reverses the payment of 20 Nov 2026" })).toHaveAttribute("href", "#payment-p-wrong");
     expect(screen.getByRole("link", { name: "by the reversal of 25 Nov 2026" })).toHaveAttribute("href", "#payment-p-rev");
@@ -697,6 +698,59 @@ describe("A client's finance page: payments", () => {
     expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ kind: "refund", purpose: "revenue_share" }) })]);
   });
 
+  it("asks for the service of other money, and a refund starts from the payment it likely returns", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, payments: [PAYMENT({ id: "p-ai", purpose: "other", service: "khatwa_ai", service_from: "tag", service_version: 1 })] });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    expect(dialog.queryByRole("combobox", { name: "Service" })).toBeNull(); // it is the LMS by itself
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await user.click(dialog.getByRole("button", { name: "Record" }));
+    expect(dialog.getByText("Choose the service, or that it is for none.")).toBeVisible();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Refund paid out");
+    expect(dialog.getByText(/^Taken from the payment of 20 Nov 2026\./)).toBeVisible();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Cash");
+    await user.type(dialog.getByLabelText("Amount"), "65");
+    await user.click(dialog.getByLabelText("Received on"));
+    await chooseDay(user, "2026-12-01");
+    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await waitFor(() => expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ kind: "refund", purpose: "other", service: "khatwa_ai" }) })]));
+  });
+
+  it("classifies an old payment: its purpose, then its service, each with its own version and code", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve();
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Choose what the money is for.")).toBeVisible();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Service" }), "VStream");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await confirmStepUp(user, /Record a client's payment or refund/);
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/payments/p-dup/purpose/", body: { purpose: "other", version: 0 } }]));
+    await confirmStepUp(user, /Record a client's payment or refund/);
+    await waitFor(() => expect(state.writes[1]).toEqual({ path: "/api/finance/payments/p-dup/service/", body: { service: "vstream", version: 0 } }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Classification saved."));
+  });
+
+  it("says when the purpose was saved and the service was not", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({ stepped: true, write: (_request, url) => (url.pathname.endsWith("/service/") ? apiError(409, "stale_version", { version: 3 }) : undefined) });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Service" }), "LMS");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByText("What it is for was saved. The service was not:")).toBeVisible();
+    expect(success).not.toHaveBeenCalled();
+  });
+
   it("reverses a payment with a reason after a fresh code, and says a refusal in words", async () => {
     const user = userEvent.setup();
     let refuse = true;
@@ -762,7 +816,7 @@ describe("A client's finance page: on a phone", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
     await screen.findByRole("table", { name: "Payments" });
     expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Purpose", "Method", "Reference", "Details"]);
-    expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentUpfront orderBank transferTRX9ab");
+    expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentUpfront orderLMSBank transferTRX9ab");
   });
 
   it("keeps the desktop order of both tables", async () => {
