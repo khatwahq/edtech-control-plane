@@ -188,6 +188,23 @@ describe("the revenue dashboard", () => {
       expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual(["GET /api/finance/revenue/", `GET /api/finance/revenue/${query}`]);
     });
 
+    it("keeps the period in the URL: a reload with it asks for it, choosing writes it, an invalid one is ignored", async () => {
+      const user = userEvent.setup();
+      const loaded = renderApp("/finance/revenue?x=1&period=last_month", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
+      expect(await screen.findByRole("combobox", { name: "Period" })).toHaveTextContent("Last month");
+      await screen.findByRole("table", { name: "Revenue per client and month" });
+      expect(requestsOf(loaded.fetch).filter((line) => line.includes("/api/finance/"))).toEqual(["GET /api/finance/revenue/?period=last_month"]);
+      await chooseOption(user, screen.getByRole("combobox", { name: "Period" }), "Lifetime");
+      expect(loaded.router.state.location.search).toBe("?x=1&period=lifetime");
+    });
+
+    it("ignores an invalid period in the URL", async () => {
+      const { fetch } = renderApp("/finance/revenue?period=custom&from=2026-03-01", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
+      expect(await screen.findByRole("combobox", { name: "Period" })).toHaveTextContent("Last 12 months");
+      await screen.findByRole("table", { name: "Revenue per client and month" });
+      expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual(["GET /api/finance/revenue/"]);
+    });
+
     it("a custom range asks only once both days are chosen", async () => {
       const user = userEvent.setup();
       const { fetch } = renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));

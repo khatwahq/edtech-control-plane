@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { cairoToday } from "@/lib/datetime";
 
@@ -37,18 +38,43 @@ export function periodParams(choice: PeriodChoice, today?: string): PeriodParams
   return validRange(choice.from, choice.to, today) ? { period: "custom", from: choice.from, to: choice.to } : null;
 }
 
-/**
- * The period a page asks for. `params` always holds the last valid choice, so a half-typed custom range never fires a
- * request (and never blanks the page); `valid` says whether the shown choice is the one in use.
- */
-export function usePeriod(initial: PeriodChoice = DEFAULT_CHOICE) {
-  const [choice, setChoiceState] = useState(initial);
-  const [params, setParams] = useState<PeriodParams>(() => periodParams(initial) ?? {});
-  const next = periodParams(choice);
-  function setChoice(value: PeriodChoice) {
-    setChoiceState(value);
-    const applied = periodParams(value);
-    if (applied) setParams(applied);
-  }
-  return { choice, setChoice, params, valid: next !== null };
+/** The choice a URL holds (`?period=`, `from`, `to`): anything invalid is ignored (the page's default). */
+export function choiceFromSearch(search: URLSearchParams): PeriodChoice {
+  const name = search.get("period");
+  if (!name || !(PERIOD_NAMES as readonly string[]).includes(name)) return DEFAULT_CHOICE;
+  const choice: PeriodChoice = { name: name as PeriodName, from: "", to: "" };
+  if (name !== "custom") return choice;
+  const from = search.get("from") ?? "";
+  const to = search.get("to") ?? "";
+  return validRange(from, to) ? { ...choice, from, to } : DEFAULT_CHOICE;
 }
+
+/**
+ * The period a page asks for, kept in the URL (`?period=7d`, `?period=custom&from=…&to=…`) so a reload or a shared link
+ * keeps it; the default stores nothing and the page's other parameters stay. `params` are the API's query parameters of
+ * the choice in the URL: a custom range half chosen is held in `choice` only (nothing is sent or stored until it is
+ * valid). Hubs use this with <PeriodFilter value={choice} onChange={setChoice} /> and pass `params` to their query.
+ */
+export function usePeriodParams() {
+  const [search, setSearch] = useSearchParams();
+  const fromUrl = choiceFromSearch(search);
+  const [draft, setDraft] = useState<PeriodChoice | null>(null);
+  const choice = draft && periodParams(draft) === null ? draft : fromUrl;
+  const params = periodParams(fromUrl) ?? {};
+  function setChoice(value: PeriodChoice) {
+    const applied = periodParams(value);
+    setDraft(applied ? null : value);
+    if (!applied) return;
+    setSearch((current) => {
+      const next = new URLSearchParams(current);
+      for (const key of ["period", "from", "to"]) next.delete(key);
+      if (applied.period) next.set("period", applied.period);
+      if (applied.from) next.set("from", applied.from);
+      if (applied.to) next.set("to", applied.to);
+      return next;
+    }, { replace: true });
+  }
+  return { choice, setChoice, params, valid: periodParams(choice) !== null };
+}
+
+export const usePeriod = usePeriodParams;
