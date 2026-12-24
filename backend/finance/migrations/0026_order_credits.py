@@ -1,5 +1,5 @@
 # The orders an issued per-order commission line billed, and the line that credits one reversed later (design/finance.md
-# §3.6). Additive: a new table, a nullable column and a wider kind; no stored line has the new kind.
+# §3.6). Additive: a new table, nullable columns and a wider kind; no stored line has the new kind.
 
 import uuid
 
@@ -119,5 +119,10 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="billedorder",
             constraint=models.UniqueConstraint(fields=("line", "event"), name="finance_billed_order_once_per_line"),
+        ),
+        migrations.AddField(
+            model_name="creditnote",
+            name="for_reversed_orders",
+            field=models.BooleanField(blank=True, null=True),
         ),
     ]

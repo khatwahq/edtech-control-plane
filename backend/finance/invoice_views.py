@@ -164,6 +164,7 @@ def _credit_data(note: CreditNote, hide_totals: bool) -> dict:
         "amount_minor": None if hide_totals else note.amount_minor,
         "currency": note.currency,
         "reason": note.reason,
+        "for_reversed_orders": note.for_reversed_orders,
         "snapshot_sha256": note.snapshot_sha256,
     }
 
@@ -365,6 +366,7 @@ class InvoiceCreditView(_InvoiceWrite):
             pk,
             amount_minor=data["amount_minor"],
             reason=data["reason"],
+            for_reversed_orders=data.get("for_reversed_orders"),
             version=data.get("version"),
             request=request._request,
         )

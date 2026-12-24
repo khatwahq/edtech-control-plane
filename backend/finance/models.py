@@ -1417,6 +1417,9 @@ class CreditNote(BaseModel):
     amount_minor = models.BigIntegerField()
     currency = models.CharField(max_length=3)
     reason = models.CharField(max_length=REASON_MAX)
+    # Whether it gives back orders reversed after this invoice billed them (§3.6), as its writer said. Null: not asked,
+    # because no order credit was open (and every note older than the question).
+    for_reversed_orders = models.BooleanField(null=True, blank=True)
     snapshot = models.TextField()
     snapshot_sha256 = models.CharField(max_length=64)
     issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
