@@ -208,13 +208,13 @@ def _possible_duplicate(values: dict, found: list[tuple[str, date]]) -> Conflict
 
 
 @audit.refusals("finance.payment_recorded", target_type="client")
-def _record_payment(actor, client_id, values: dict, **options) -> Payment:
-    return _record(actor, client_id, values, **options)
+def _record_payment(actor, client_id, values: dict, *, request=None, **options) -> Payment:
+    return _record(actor, client_id, values, request=request, **options)  # named: a refusal records it
 
 
 @audit.refusals("finance.refund_recorded", target_type="client")
-def _record_refund(actor, client_id, values: dict, **options) -> Payment:
-    return _record(actor, client_id, values, **options)
+def _record_refund(actor, client_id, values: dict, *, request=None, **options) -> Payment:
+    return _record(actor, client_id, values, request=request, **options)  # named: a refusal records it
 
 
 def record(

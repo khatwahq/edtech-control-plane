@@ -804,3 +804,13 @@ def test_the_database_refuses_a_reversal_with_another_purpose(recorder, clock, o
             recorded_by=recorder.user,
             recorded_at=timezone.now(),
         )
+
+
+@pytest.mark.parametrize("kind", ["payment", "refund"])
+def test_a_refusal_inside_the_write_keeps_the_request_it_came_with(recorder, clock, kind):
+    response = recorder.send("post", client_payments(make_client()), body(kind=kind))  # no step-up
+
+    assert response.json()["code"] == "step_up_required"
+    action = "finance.refund_recorded" if kind == "refund" else "finance.payment_recorded"
+    (event,) = events(action)
+    assert event.outcome == "refused" and event.request_id and event.ip
