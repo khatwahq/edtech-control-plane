@@ -233,6 +233,16 @@ refused (409 `support_before_contract`).
 | --- | --- | --- |
 | `finance.Payment` | → Client (`PROTECT`), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), amount_minor (> 0), currency, received_on (a Cairo day, not in the future; a reversal's: the day it was recorded), reference (100 characters, empty: none), note (500 characters), reverses (→ Payment, one-to-one), reason (a reversal's, 500 characters), duplicate_confirmed, duplicate_reason (`separate_payment`/`other`), recorded_by, recorded_at | **immutable from creation** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; finance migration 0007). A reference is not unique: a repeated one (same kind, compared after NFKC, whitespace removal and casefold) is a warning the person confirms with a reason (decision 45; migration 0012 dropped the unique constraint). A reversal names the row it cancels, with a reason and no reference, and copies its amount, currency and method (an insert trigger); a row is reversed at most once and a reversal never. Recorded against a client only: no invoice link until F5, and one payment will pay one invoice (no allocation table). No receipt file |
 
+### Partners as built (app `expenses`; design/partners.md)
+
+Never revenue, an expense or a payment: no report or export reads these tables.
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `expenses.Partner` | name (unique, whatever its case), active, version, created_by | the name is typed in the panel; never deleted |
+| `expenses.PartnerShare` | → Partner (`PROTECT`), share_bps (0–10,000), starts_on, recorded_by, recorded_at | **append-only** (model and trigger, expenses migration 0006); in force: the latest start up to the day, then the latest recorded; usable only at exactly 10,000 |
+| `expenses.PartnerEntry` | → Partner (`PROTECT`), kind (`contribution`/`loan`/`loan_repayment`), happened_on (a Cairo day), amount_minor (> 0), currency, note, reverses (→ self, once), reason, recorded_by, recorded_at | **append-only** (the same); a reversal copies the row and counts against it; loans less repayments never go below zero per partner and currency (checked under the partner's lock) |
+
 ### Settings, invoices and credit notes as built (PR F5a; design/finance.md §1.2, §3, §4, §11)
 
 `CommissionTerms` gains the model `student_band` (`model` widened to 12 characters) and `bands` (≤ 10

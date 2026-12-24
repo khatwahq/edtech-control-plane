@@ -42,9 +42,11 @@ INSTALLED_APPS = [
     "onboarding",
     "aireviewer",
     "finance",
+    "expenses",
     "envbackup",
     "cloudflare",
     "selfupdate",
+    "exports",
 ]
 
 MIDDLEWARE = [
@@ -293,6 +295,8 @@ REST_FRAMEWORK = {
         # phase 4 PR C1 (docs/design/crm.md §2.6, §9.2): per user, shared by a prospect contact's reveal, the lookup and
         # the duplicate check of a create or edit that sets a contact
         "crm_contact": "30/hour",
+        # decision 56: export attempts per user (an export that first has to ask for the code is two)
+        "export_user": "10/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],

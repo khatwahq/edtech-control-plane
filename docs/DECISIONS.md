@@ -94,7 +94,8 @@ own list; that number is given in brackets. References in the code and docs use 
     is for the person's convenience; the server decides every request. Business teams never reach technical functions:
     servers, host keys, releases and, later, deployments have their own permissions, which business roles do not hold.
     Roles are customised by the Owner (decision 8).
-22. **No data export of any kind** (owner's decision 29). The panel offers no CSV, Excel or PDF export, no download, no
+22. **No data export of any kind** (owner's decision 29). *Replaced by decision 56: export is allowed, through the server
+    only. The text below still holds for the frontend until export screens are built.* The panel offers no CSV, Excel or PDF export, no download, no
     "copy all", no file built in the browser and no print used as an export. A guard test fails on such code in the
     frontend. The recovery codes' "download once" was removed under this rule (PR 2c); they are written down by hand.
     An exception needs the owner's written decision and a named exception in the guard.
@@ -366,6 +367,36 @@ own list; that number is given in brackets. References in the code and docs use 
     off-site backup is deferred), audited and kept as a warning on the client. **Decision 39 stands:** no release has to be verified on an internal client first. The "UAT" of
     `uat → live` is the client's own stage and sign-off, and the PHASES.md gate's refusal tests are a one-off acceptance
     of the platform's deploy.sh, not a per-release staging step.
+56. **Data export is allowed** (the owner's decision; replaces decision 22). CSV first (Excel later). A separate
+    permission per type of data (`finance.export`, `clients.export`, more with their datasets), and **every export is
+    written to the audit log**. As built, with the strictest defaults while the owner's questions are open: the export
+    permissions are dangerous and held by Owners only at install; a fresh step-up for every file; an export permission
+    widens nothing the person may already read (the page's read permissions, scope and hidden amounts apply); contact
+    phones and emails are always masked; at most 10,000 rows a file, refused above that and never cut short; a text
+    cell that starts like a formula is escaped; refused attempts are audited too; no file is kept on the server. No
+    export button yet (screens need the owner's approval). SECURITY_AND_PERMISSIONS.md §6.2zh.
+57. **The Khatwa AI management screen** (the owner's priority of 2026-12-24; extends decision 52). The service still holds
+    minutes, packs, requests and usage. The panel adds, append-only (a change is a new row, so an earlier month keeps
+    the value of its day): what a client pays a month (`AiPlan`), the service's own server cost and the GPU break-even
+    (`AiSettings`), and a monthly budget per provider (`AiProviderBudget`; passing it warns and never stops). Money is
+    in micro US dollars and never converted. A cost the service cannot split by provider is shown as unknown, never
+    guessed. **No provider key ever reaches the panel:** it shows "configured" and at most the last four characters,
+    and an answer with more than four is refused. An approval carries the person's opaque id and the cycle it was read
+    in, so minutes never land in a month nobody looked at.
+    As built, the Clients tab (`aireviewer/clients_tab.py`): **who sees a price.** What a client pays (plan, pack) is
+    shown to `aireviewer.costs` and to `aireviewer.manage`, because whoever edits a price must see it; to anyone else
+    it is null. What the usage costs us stays with `aireviewer.costs` alone. A new plan sets the client's minutes on the
+    service first and is recorded only after the service said yes; a lost answer records nothing and says the outcome is
+    unknown. A plan that starts before the one in force corrects an earlier month and leaves today's minutes. Approving
+    a priced request does not reach an invoice yet (`clients_tab.add_to_next_invoice` is the hook).
+    As built, the Money tab (`aireviewer/money.py`): plan revenue and the server's cost accrue by day, rounded once
+    per calendar month; the server's cost is split by minutes used, in whole parts that add up. A total adds what is
+    known and names what is missing (`incomplete`); while a client has no recorded plan, the total profit and margin are unknown,
+    because its costs are in and its fee is not. Usage of a tenant linked to no client is a cost without a payer: it is
+    in the totals and leaves them known. The server's cost is unknown for a period with any day before it was typed,
+    and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
+    invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
+    test's own cost is not in the report.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
