@@ -1,4 +1,5 @@
 import { Banknote, Info, Server, TrendingUp } from "lucide-react";
+import { FinanceTabs } from "./expenses/bits";
 import { lazy, type ReactNode, Suspense } from "react";
 import { Link } from "react-router";
 
@@ -222,6 +223,7 @@ export function RevenuePage() {
   return (
     <div className="container min-w-0 space-y-6">
       <PageHeader title="Revenue" subtitle={period.choice.name === "default" ? SUBTITLE : PERIOD_SUBTITLE} />
+      <FinanceTabs current="revenue" />
       <PeriodFilter value={period.choice} onChange={period.setChoice} defaultLabel={t("period.defaultRevenue")} />
       {data?.period && (
         <p className="text-sm text-muted-foreground">

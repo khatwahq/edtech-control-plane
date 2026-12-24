@@ -82,7 +82,7 @@ function Earned({ order, tx, main }: { order: Orders; tx: Tx; main: boolean }) {
 export function BusinessView({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const { language } = useT();
-  const { currentData: data, error, refetch } = useGetClientBusinessQuery(client.id);
+  const { currentData: data, error, refetch } = useGetClientBusinessQuery({ clientId: client.id });
   const [range, setRange] = useState("days");
   const [more, setMore] = useState(false);
 

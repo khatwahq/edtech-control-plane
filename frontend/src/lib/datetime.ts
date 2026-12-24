@@ -238,6 +238,16 @@ export function formatFeedTimeIn(value: string, now: string | Date, language: "e
 
 const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });
 
+const EN_MONTH_LONG = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", month: "long" });
+
+/** A month (YYYY-MM) as its full name for a sentence: "December" in English, "ديسمبر" in Arabic. */
+export function formatMonthLongIn(month: string, language: "en" | "ar"): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  if (!match || index < 0 || index > 11) return "—";
+  return (language === "ar" ? AR_MONTH_NAME : EN_MONTH_LONG).format(new Date(Date.UTC(Number(match[1]), index, 15, 12)));
+}
+
 /** A month (YYYY-MM) as its name alone: "Dec" in English, "ديسمبر" in Arabic. */
 export function formatMonthNameIn(month: string, language: "en" | "ar"): string {
   const match = /^(\d{4})-(\d{2})$/.exec(month);

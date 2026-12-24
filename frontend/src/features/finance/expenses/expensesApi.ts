@@ -1,0 +1,199 @@
+import { api } from "@/lib/api/api";
+import type { ApiError } from "@/lib/api/errors";
+import type { PeriodParams } from "@/lib/period";
+
+/**
+ * The expense API (backend expenses/views.py, ledger_views.py): the vendor register, the expense categories, the
+ * ledger and its report. Reading needs finance.expenses.view or finance.expenses.manage; every write needs manage and a
+ * fresh step-up (finance.expenses), which the base query asks for on its 403. Amounts are whole minor units of their
+ * own currency; two currencies are never added or converted by the API. Nothing is edited or deleted: a vendor or a
+ * category that is no longer used is switched off, and an expense is undone by a reversal row.
+ */
+export const EXPENSE_VIEWERS = ["finance.expenses.view", "finance.expenses.manage"];
+export const EXPENSE_MANAGE = "finance.expenses.manage";
+
+export type Service = "lms" | "khatwa_ai" | "vstream";
+export const SERVICES: Service[] = ["lms", "khatwa_ai", "vstream"];
+
+export interface ExpenseCategory {
+  id: string;
+  /** The fixed name of a seeded category, so a screen can translate it; null for one a person added. */
+  slug: string | null;
+  name: string;
+  name_ar: string;
+  active: boolean;
+  version: number;
+}
+
+export interface Vendor {
+  id: string;
+  name: string;
+  purpose: string;
+  category: ExpenseCategory | null;
+  currency: string | null;
+  paid_from: string;
+  service: Service | null;
+  note: string;
+  active: boolean;
+  version: number;
+}
+
+export interface AllocationLine {
+  client: { id: string; name: string; slug: string } | null;
+  service: Service | null;
+  amount_minor: number;
+}
+
+export interface Expense {
+  id: string;
+  kind: "expense" | "reversal";
+  spent_on: string;
+  vendor: { id: string; name: string };
+  category: ExpenseCategory;
+  amount_minor: number;
+  currency: string;
+  exponent: number;
+  /** How many `fx_currency` one unit of `currency` bought, as typed (a decimal string); nothing converts with it server-side. */
+  fx_rate: string | null;
+  fx_currency: string | null;
+  paid_from: string;
+  recurring: boolean;
+  cycle: "monthly" | "yearly" | null;
+  note: string;
+  company_wide: boolean;
+  allocations: AllocationLine[];
+  reverses: string | null;
+  reversed_by: string | null;
+  reason: string;
+  recorded_by: string;
+  recorded_at: string;
+}
+
+export interface ExpenseMoney {
+  currency: string;
+  amount_minor: number;
+  exponent: number;
+}
+
+export interface ExpenseReport {
+  period: { name: string; from: string; to: string };
+  totals: ExpenseMoney[];
+  by_month: (ExpenseMoney & { month: string })[];
+  by_category: (ExpenseMoney & { category: Pick<ExpenseCategory, "id" | "slug" | "name" | "name_ar"> })[];
+  by_vendor: (ExpenseMoney & { vendor: { id: string; name: string } })[];
+  by_client: (ExpenseMoney & { client: { id: string; name: string; slug: string } | null })[];
+  by_service: (ExpenseMoney & { service: Service | null })[];
+}
+
+export interface ExpenseFilters extends PeriodParams {
+  vendor?: string;
+  category?: string;
+  client?: string;
+  service?: Service;
+  recurring?: "true" | "false";
+  offset?: number;
+}
+
+export interface ExpenseInput {
+  spent_on: string;
+  vendor: string;
+  category?: string | null;
+  amount_minor: number;
+  currency: string;
+  fx_rate?: string | null;
+  fx_currency?: string;
+  paid_from?: string;
+  recurring?: boolean;
+  cycle?: string;
+  note?: string;
+  allocations?: { client?: string | null; service?: Service | ""; amount_minor: number }[];
+}
+
+export interface VendorInput {
+  name?: string;
+  purpose?: string;
+  category?: string | null;
+  currency?: string;
+  paid_from?: string;
+  service?: Service | "" | null;
+  note?: string;
+  active?: boolean;
+  version?: number;
+}
+
+export interface CategoryInput {
+  name?: string;
+  name_ar?: string;
+  active?: boolean;
+  version?: number;
+}
+
+type Page<T> = { results: T[]; more: boolean };
+const stale = (error: ApiError | undefined) => !error || error.code === "stale_version";
+
+export const expensesApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getExpenses: build.query<Page<Expense>, ExpenseFilters | void>({
+      query: (params) => ({ url: "finance/expenses/", params: params || undefined }),
+      providesTags: ["Expenses"],
+      extraOptions: { silent: true },
+    }),
+    getExpense: build.query<Expense, string>({
+      query: (id) => `finance/expenses/${encodeURIComponent(id)}/`,
+      providesTags: ["Expenses"],
+      extraOptions: { silent: true },
+    }),
+    getExpenseReport: build.query<ExpenseReport, PeriodParams | void>({
+      query: (params) => ({ url: "finance/expense-report/", params: params || undefined }),
+      providesTags: ["Expenses"],
+      extraOptions: { silent: true },
+    }),
+    recordExpense: build.mutation<Expense, ExpenseInput>({
+      query: (body) => ({ url: "finance/expenses/", method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["Expenses"]),
+    }),
+    reverseExpense: build.mutation<Expense, { id: string; reason: string }>({
+      query: ({ id, reason }) => ({ url: `finance/expenses/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
+      extraOptions: { silent: true },
+      // already reversed by someone else: reloaded too, so the list shows the reversal
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Expenses"]),
+    }),
+    getVendors: build.query<Page<Vendor>, { active?: boolean } | void>({
+      query: (params) => ({ url: "finance/vendors/", params: params || undefined }),
+      providesTags: ["ExpenseVendors"],
+      extraOptions: { silent: true },
+    }),
+    createVendor: build.mutation<Vendor, VendorInput>({
+      query: (body) => ({ url: "finance/vendors/", method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["ExpenseVendors"]),
+    }),
+    updateVendor: build.mutation<Vendor, { id: string } & VendorInput>({
+      query: ({ id, ...body }) => ({ url: `finance/vendors/${encodeURIComponent(id)}/`, method: "PATCH", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (stale(error) ? ["ExpenseVendors"] : []),
+    }),
+    getExpenseCategories: build.query<Page<ExpenseCategory>, { active?: boolean } | void>({
+      query: (params) => ({ url: "finance/expense-categories/", params: params || undefined }),
+      providesTags: ["ExpenseCategories"],
+      extraOptions: { silent: true },
+    }),
+    createExpenseCategory: build.mutation<ExpenseCategory, CategoryInput>({
+      query: (body) => ({ url: "finance/expense-categories/", method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error ? [] : ["ExpenseCategories"]),
+    }),
+    updateExpenseCategory: build.mutation<ExpenseCategory, { id: string } & CategoryInput>({
+      query: ({ id, ...body }) => ({ url: `finance/expense-categories/${encodeURIComponent(id)}/`, method: "PATCH", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (stale(error) ? ["ExpenseCategories", "ExpenseVendors", "Expenses"] : []),
+    }),
+  }),
+});
+
+export const {
+  useGetExpensesQuery, useGetExpenseQuery, useGetExpenseReportQuery, useRecordExpenseMutation, useReverseExpenseMutation,
+  useGetVendorsQuery, useCreateVendorMutation, useUpdateVendorMutation,
+  useGetExpenseCategoriesQuery, useCreateExpenseCategoryMutation, useUpdateExpenseCategoryMutation,
+} = expensesApi;

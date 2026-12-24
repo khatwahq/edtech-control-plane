@@ -1,6 +1,6 @@
 import {
   Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard,
-  PackageCheck, Pencil, ScrollText, Server, SlidersHorizontal, Sun, Target, TrendingUp, Users, type LucideIcon,
+  PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, Store, Tags, SlidersHorizontal, Sun, Target, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -21,6 +21,8 @@ export interface NavItem {
   allPermissions?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
   except?: string[];
+  /** More paths that mark this entry current in the sidebar (Finance, over the pages of its tab bar). */
+  alsoActive?: string[];
 }
 
 /** A heading in the sidebar and its entries. A group with no entry this user may open is not shown at all. */
@@ -61,6 +63,10 @@ export const financeReaders = ["finance.view", "finance.manage"];
 export const paymentReaders = ["finance.view", "finance.record_payment"];
 // a client's finance page (PR F7a): a reader of any of its tabs; each tab then needs its own readers
 export const clientFinanceReaders = [...new Set([...financeReaders, ...paymentReaders])];
+// expenses (backend finance.expenses.*): reading the ledger, vendors and categories; every write needs ...manage
+export const expenseReaders = ["finance.expenses.view", "finance.expenses.manage"];
+export const EXPENSES_PATH = "/finance/expenses";
+export const EXPENSE_CATEGORIES_PATH = "/finance/expense-categories";
 export const FINANCE_SETTINGS_PATH = "/finance/settings";
 // the revenue dashboard (design/finance.md §6.2): finance.revenue AND clients.business_metrics, both (the API's rule);
 // its cost and margin columns also need servers.costs, which the API decides by leaving them out
@@ -107,8 +113,12 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelKey: "nav.contracts", to: "/finance/contracts", icon: Handshake, anyPermission: financeReaders },
       { labelKey: "nav.revenue", to: "/finance/revenue", icon: TrendingUp, allPermissions: revenueReaders },
+      { labelKey: "nav.expenses", to: EXPENSES_PATH, icon: Receipt, anyPermission: expenseReaders },
+      { labelKey: "nav.vendors", to: "/finance/vendors", icon: Store, anyPermission: expenseReaders },
+      { labelKey: "nav.profitLoss", to: "/finance/profit-and-loss", icon: Scale, anyPermission: expenseReaders },
       { labelKey: "nav.financeSettings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
       { labelKey: "nav.exchangeRates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
+      { labelKey: "nav.expenseCategories", to: EXPENSE_CATEGORIES_PATH, icon: Tags, anyPermission: expenseReaders },
     ],
   },
   {
@@ -131,14 +141,17 @@ export const NAV_GROUPS: NavGroup[] = [
  * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
  * `labelKey` and `icon` rename an entry for the sidebar only (Alerts is the Inbox, Contracts is Finance, as the board draws them).
  */
-export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon }[] }
+export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon; alsoActive?: string[] }[] }
+
+/** The pages under the Finance tab bar, which all keep Finance marked in the sidebar. */
+const FINANCE_PAGES = ["/finance/revenue", EXPENSES_PATH, "/finance/vendors", "/finance/profit-and-loss"];
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
   { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }] },
   {
     id: "workspace",
     labelKey: "nav.group.workspace",
-    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark }],
+    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
   },
   { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }] },
 ];
@@ -147,9 +160,9 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
 export const AUDIT_PATH = "/audit";
 
 /** An entry of the sidebar: the catalogue entry of its path, with the sidebar's own label when it has one. */
-export function sidebarItem(to: string, labelKey?: MessageKey, icon?: LucideIcon): NavItem | undefined {
+export function sidebarItem(to: string, labelKey?: MessageKey, icon?: LucideIcon, alsoActive?: string[]): NavItem | undefined {
   const item = NAV_ITEMS.find((candidate) => candidate.to === to);
-  return item && (labelKey || icon) ? { ...item, labelKey: labelKey ?? item.labelKey, icon: icon ?? item.icon } : item;
+  return item && (labelKey || icon || alsoActive) ? { ...item, labelKey: labelKey ?? item.labelKey, icon: icon ?? item.icon, alsoActive } : item;
 }
 
 /** The sections of the sidebar with the entries this user may open; a section with none is dropped. */
@@ -158,7 +171,9 @@ export function visibleSidebar(me: Me): { id: SidebarSection["id"]; labelKey?: M
     .map((section) => ({
       id: section.id,
       labelKey: section.labelKey,
-      items: visibleNavItems(me, section.items.flatMap(({ to, labelKey, icon }) => sidebarItem(to, labelKey, icon) ?? [])),
+      // two entries may share a label (Finance: contracts for finance readers, else the expenses): the first one this user may open
+      items: visibleNavItems(me, section.items.flatMap(({ to, labelKey, icon, alsoActive }) => sidebarItem(to, labelKey, icon, alsoActive) ?? []))
+        .filter((item, index, all) => all.findIndex((other) => other.labelKey === item.labelKey) === index),
     }))
     .filter((section) => section.items.length > 0);
 }
@@ -188,7 +203,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, "/audit"];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);

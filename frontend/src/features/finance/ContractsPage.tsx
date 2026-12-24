@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { FinanceTabs } from "./expenses/bits";
 import { Link, useNavigate } from "react-router";
 
 import { CrmDataTable, type ColumnDef } from "@/components/crm/CrmDataTable";
@@ -163,6 +164,7 @@ export function ContractsPage() {
   return (
     <section className="container min-w-0">
       <PageHeader title="Contracts" />
+      <div className="mt-4"><FinanceTabs current="contracts" /></div>
       <div className="mt-4">
         <StatusPills
           aria-label="Contract state"
