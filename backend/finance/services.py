@@ -48,7 +48,16 @@ from .models import (
 from .server_costs import cairo_today, exponent
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
-VERSION_FIELDS = ("starts_on", "plan", "package", "base_fee_minor", "currency", "billing_period", "signed_on")
+VERSION_FIELDS = (
+    "starts_on",
+    "plan",
+    "package",
+    "base_fee_minor",
+    "upfront_minor",
+    "currency",
+    "billing_period",
+    "signed_on",
+)
 
 
 # --- shared steps ----------------------------------------------------------------------------------------------------

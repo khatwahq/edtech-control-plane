@@ -71,6 +71,7 @@ class VersionInput(Closed):
     plan = serializers.CharField(max_length=100)
     package = serializers.UUIDField(required=False, allow_null=True)
     base_fee_minor = _minor(required=False, allow_null=True)
+    upfront_minor = _minor(required=False, allow_null=True)
     currency = _currency()
     billing_period = serializers.ChoiceField(ContractVersion.BillingPeriod.choices)
     signed_on = serializers.DateField(required=False, allow_null=True)

@@ -84,7 +84,7 @@ HOSTILE_DOMAINS = [
 
 SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
-    "prepare", "prepare_close", "endpoints_show", "endpoints_update",
+    "prepare", "prepare_close", "endpoints_show", "endpoints_update", "purge_demo_dry_run", "purge_demo_apply",
 }  # fmt: skip
 
 
@@ -110,6 +110,8 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.purge_demo_dry_run, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.purge_demo_apply, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -438,3 +440,21 @@ def test_the_baseline_command_is_one_literal_with_no_value_from_anyone():
         assert flag not in command
     for changed in (command + " --accept-dropins", command.replace("--swap 4", "--swap 8"), command + "\n"):
         assert not actions.PREPARE_BASELINE_FORM.fullmatch(changed)
+
+
+# --- the demo purge inside go-live -----------------------------------------------------------------------------------
+
+
+def test_the_purge_commands_are_two_literals_and_one_bounded_line_of_stdin():
+    assert actions.purge_demo_command(apply=False) == "purge-demo dry-run"
+    assert actions.purge_demo_command(apply=True) == "purge-demo apply"
+    for command in ("purge-demo", "purge-demo apply x", "purge-demo  apply", "purge-demo apply; id", "purge-demo all"):
+        assert not actions.PURGE_DEMO_FORM.fullmatch(command)
+    request = "0b9d6c0e-2f55-4d86-9a57-6f4a4a1a2b3c"
+    assert actions.purge_demo_stdin(request, "client-a") == (
+        b'{"schema":"edtech-purge-demo/1","request_id":"' + request.encode() + b'","client":"client-a"}\n'
+    )
+    assert b'"expect_sha256":"' + b"a" * 64 in actions.purge_demo_stdin(request, "client-a", "a" * 64)
+    for slug, digest in (("client a", ""), ("client-a", "a" * 63), ("client-a", "A" * 64)):
+        with pytest.raises(actions.InvalidArgument):
+            actions.purge_demo_stdin(request, slug, digest)
