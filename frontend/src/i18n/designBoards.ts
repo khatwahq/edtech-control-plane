@@ -661,4 +661,13 @@ export const BOARD_AR: Record<string, string> = {
  "days left": "يوم متبقي",
  "No deploy yet": "لسه مفيش نشر",
  "Failed": "فشل",
+ "People on the platform": "الناس على المنصة",
+ "Add person": "ضيف شخص",
+ "Person": "الشخص",
+ "Role": "الدور",
+ "Email": "الإيميل",
+ "Edit": "تعديل",
+ "Remove": "شيل",
+ "When support ends": "لما الدعم يخلص",
+ "Restore the client to change its contacts.": "رجّع العميل الأول عشان تعدّل جهات الاتصال.",
 };

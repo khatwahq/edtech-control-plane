@@ -85,6 +85,28 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
   );
 }
 
+/** The contact form's dialog content; the trigger button (below) or a row's menu (the hub) opens it. */
+function ContactDialogContent({ client, contact, onDone }: { client: ClientDetail; contact?: Contact; onDone: () => void }) {
+  return (
+    <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>{contact ? "Edit contact" : `Add a contact to ${client.name}`}</DialogTitle>
+      </DialogHeader>
+      <DialogDescription>Contact details are personal data: they stay in the panel and are never put in a link.</DialogDescription>
+      <ContactFormBody client={client} contact={contact} onDone={onDone} />
+    </DialogContent>
+  );
+}
+
+/** Add or edit a contact, opened from elsewhere (the hub's People tab): the same form and writes as the Add and Edit buttons. */
+export function ContactDialog({ client, contact, open, onOpenChange }: { client: ClientDetail; contact?: Contact; open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open && <ContactDialogContent client={client} contact={contact} onDone={() => onOpenChange(false)} />}
+    </Dialog>
+  );
+}
+
 function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Contact }) {
   const [open, setOpen] = useState(false);
   return (
@@ -94,24 +116,17 @@ function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Co
           {contact ? "Edit" : "Add contact"}
         </Button>
       </DialogTrigger>
-      {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{contact ? "Edit contact" : `Add a contact to ${client.name}`}</DialogTitle>
-          </DialogHeader>
-          <DialogDescription>Contact details are personal data: they stay in the panel and are never put in a link.</DialogDescription>
-          <ContactFormBody client={client} contact={contact} onDone={() => setOpen(false)} />
-        </DialogContent>
-      )}
+      {open && <ContactDialogContent client={client} contact={contact} onDone={() => setOpen(false)} />}
     </Dialog>
   );
 }
 
-function RemoveContact({ client, contact }: { client: ClientDetail; contact: Contact }) {
+/** Remove a contact after a confirmation; with `open` and `onOpenChange` it is opened from elsewhere instead of by its own button. */
+export function RemoveContact({ client, contact, open, onOpenChange }: { client: ClientDetail; contact: Contact; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const [remove] = useRemoveContactMutation();
   return (
     <ConfirmAction
-      trigger="Remove" danger title="Remove this contact?" confirmLabel="Remove contact" success="Contact removed."
+      trigger={onOpenChange ? undefined : "Remove"} open={open} onOpenChange={onOpenChange} danger title="Remove this contact?" confirmLabel="Remove contact" success="Contact removed."
       description={<p>{contact.name} is removed from {client.name}. The audit log keeps that a contact was removed, not their details.</p>}
       version={client.version}
       run={async (version) => {

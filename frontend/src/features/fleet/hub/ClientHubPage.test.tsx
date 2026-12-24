@@ -38,7 +38,7 @@ describe("Client hub", () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage"), serve);
     expect(await screen.findByText("since 2 Dec 2026")).toBeVisible();
     const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support", "Releases"]);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "Releases", "People & support"]);
   });
 
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
@@ -62,10 +62,10 @@ describe("Client hub", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
   });
 
-  it("the People tab lists the contacts; Add contact only with clients.manage", async () => {
+  it("the People tab lists the contacts; Add person only with clients.manage", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view"), serve);
     expect(await screen.findByText("Pat Contact")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Add contact/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add person/ })).toBeNull();
   });
 
   it("Features and Deployments tabs follow their own permissions and ask for nothing otherwise", async () => {
@@ -82,9 +82,9 @@ describe("Client hub", () => {
     expect(screen.getByRole("tab", { name: "Deployments" })).toBeVisible();
   });
 
-  it("clients.manage sees Add contact on the People tab", async () => {
+  it("clients.manage sees Add person on the People tab", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
-    expect(await screen.findByRole("button", { name: /Add contact/ })).toBeVisible();
+    expect(await screen.findByRole("button", { name: /Add person/ })).toBeVisible();
   });
 
   it("Suspend is offered only with clients.suspend; the Releases tab shows the pin", async () => {
