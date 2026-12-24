@@ -218,6 +218,7 @@ export const EXPENSES_AR: Record<string, string> = {
   "So far": "لسه",
   "In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.": "بالجنيه. أعمدة LMS وKhatwa AI وVStream بتوضّح ربح كل خدمة. المصاريف العامة هي المصروفات اللي من غير خدمة.",
   "“No service” is money received with no service named on it: the columns add up to the profit only with it.": "«من غير خدمة» فلوس وصلت ومتحددش ليها خدمة: مجموع الأعمدة بيساوي الربح لما تتحسب معاهم.",
+  "No costs are recorded for it in this period, so the profit looks higher than it is.": "مفيش مصاريف متسجّلة ليها في الفترة دي، فالربح باين أعلى من الحقيقي.",
   "No service": "من غير خدمة",
   "Loss": "خسارة",
   "We could not load profit and loss": "مقدرناش نحمّل الأرباح والخسائر",

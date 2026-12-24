@@ -184,6 +184,7 @@ export function ProfitLossPage() {
             <div className="grid grid-cols-3 gap-4">
               {SERVICES.map((service) => {
                 const sum = total.services[service];
+                const uncosted = report.currentData?.notes.some((note) => note.code === "no_expenses_recorded" && note.service === service);
                 return (
                   <section key={service} className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
                     <h3 className="m-0 text-[14px] font-semibold text-t1">{serviceName(service, tx)}</h3>
@@ -192,6 +193,7 @@ export function ProfitLossPage() {
                       <span className="text-[12.5px] text-t3">{tx(sum.profit_minor < 0 ? "Loss" : "Profit")}</span>
                       <span className="ms-auto"><Amount minor={Math.abs(sum.profit_minor)} currency={HOME} className={cn("text-[13.5px] font-semibold", sum.profit_minor < 0 ? "text-bad" : "text-t1")} /></span>
                     </div>
+                    {uncosted && <p className="m-0 text-[12.5px] leading-[1.6] text-warn-text">{tx("No costs are recorded for it in this period, so the profit looks higher than it is.")}</p>}
                   </section>
                 );
               })}

@@ -327,7 +327,7 @@ describe("Profit and loss", () => {
   };
   const rows = { rows_converted: 1, rows_without_rate: 0, totals_without_rate: [] };
   const report = (total: ProfitFigures, over: Partial<ProfitAndLoss["converted"]> = {}): ProfitAndLoss => ({
-    period: { name: "custom", from: "2026-11-01", to: "2026-11-30" },
+    period: { name: "custom", from: "2026-11-01", to: "2026-11-30" }, notes: [],
     converted: { currency: "EGP", total: { ...total, rates_missing: false }, by_month: [{ ...total, month: "2026-11", complete: true, rates_missing: false }], revenue_rows: rows, expense_rows: rows, ...over },
   });
   const open = (body: ProfitAndLoss) => {
@@ -349,6 +349,12 @@ describe("Profit and loss", () => {
     expect(await screen.findByText("No service")).toBeVisible();
     // 5,000 + 0 + 0 + 3,000 - 1,000 = 7,000
     expect(cells("Total")).toEqual(["Total", "10,000", "3,000", "7,000", "70%", "5,000", "0", "0", "3,000", "−1,000"]);
+  });
+
+  it("says on the service itself that its profit has no costs in it", async () => {
+    open({ ...report(figures(1_000_000, 0, 0, { lms: [600_000, 200_000], khatwa_ai: [400_000, 0] })), notes: [{ code: "no_expenses_recorded", service: "khatwa_ai" }] });
+    const note = await screen.findByText(/^No costs are recorded for it/);
+    expect(within(note.closest("section") as HTMLElement).getByRole("heading", { name: "Khatwa AI" })).toBeVisible();
   });
 
   it("says which money is left out for want of an exchange rate", async () => {

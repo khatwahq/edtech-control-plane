@@ -60,6 +60,8 @@ interface RateRows {
 /** Profit and loss (backend: finance/profit-and-loss/). Only the block in pounds is read here. */
 export interface ProfitAndLoss {
   period: { name: string; from: string; to: string };
+  /** What a reader must know about the figures. no_expenses_recorded: the service has revenue but no recorded cost. */
+  notes: ({ code: "no_expenses_recorded"; service: Service } | { code: "untagged_revenue" })[];
   converted: {
     currency: string;
     total: ProfitFigures & { rates_missing: boolean };
