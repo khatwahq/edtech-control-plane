@@ -229,7 +229,7 @@ function Lines({ invoice }: { invoice: Invoice }) {
  * offered on an invoice whose commission is hidden from the reader: the server refuses them without
  * clients.business_metrics (it would compare against the hidden total).
  */
-function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolean; close: () => void }) {
+export function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolean; close: () => void }) {
   const query = useGetInvoiceQuery(id);
   const invoice = query.currentData;
   const hidden = invoice?.commission === "hidden";
