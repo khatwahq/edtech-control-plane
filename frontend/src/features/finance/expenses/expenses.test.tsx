@@ -338,7 +338,7 @@ describe("Profit and loss", () => {
 
   it("shows each service's profit, the shared costs with a minus, and a loss in words", async () => {
     open(report(figures(1_000_000, 100_000, 0, { lms: [900_000, 200_000], khatwa_ai: [100_000, 150_000] })));
-    await screen.findByText("Money received from clients");
+    await screen.findByText("Money received, minus refunds");
     expect(cells("Total")).toEqual(["Total", "10,000", "4,500", "5,500", "55%", "7,000", "−500", "0", "−1,000"]);
     expect(screen.getByText("Loss").parentElement).toHaveTextContent("EGP 500");
     expect(screen.queryByText("No service")).toBeNull();

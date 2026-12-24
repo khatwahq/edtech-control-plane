@@ -196,7 +196,8 @@ export const EXPENSES_AR: Record<string, string> = {
   "A vendor is anyone the company pays. Add one once and its currency, card and due day fill in every time.": "المورّد هو أي حد الشركة بتدفعله. ضيفه مرة واحدة وعملته وكارته ويوم دفعه بيتملوا كل مرة.",
   // profit and loss
   "Last 12 months": "آخر 12 شهر",
-  "Money received from clients": "فلوس وصلت من العملاء",
+  "Money received, minus refunds": "فلوس وصلت، من غير اللي رجع للعملاء",
+  "Revenue is counted when the money arrives, so it differs from the Revenue page, which counts invoices when they are issued. Khatwa AI's costs are only the ones recorded as expenses: the server and model costs under Khatwa AI, Money are not in its profit.": "الإيرادات هنا بتتحسب لما الفلوس توصل، فبتختلف عن صفحة الإيرادات اللي بتحسب الفواتير وقت إصدارها. ومصاريف Khatwa AI هي المتسجّلة كمصروفات بس: تكلفة السيرفر والموديلات اللي في Khatwa AI، الفلوس مش داخلة في ربحه.",
   "Reversed expenses not counted": "من غير المصروفات الملغية",
   "Expenses counted": "المصروفات المحسوبة",
   "Profit": "الربح",

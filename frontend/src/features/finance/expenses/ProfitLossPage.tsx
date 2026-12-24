@@ -163,7 +163,7 @@ export function ProfitLossPage() {
             </div>
           )}
           <div className="grid grid-cols-4 gap-4">
-            <Kpi label={tx("Revenue")} sub={tx("Money received from clients")}><Amount minor={total.revenue_minor} currency={HOME} /></Kpi>
+            <Kpi label={tx("Revenue")} sub={tx("Money received, minus refunds")}><Amount minor={total.revenue_minor} currency={HOME} /></Kpi>
             <Kpi label={tx("Expenses")} sub={tx("Reversed expenses not counted")}><Amount minor={total.expenses_minor} currency={HOME} /></Kpi>
             <Kpi label={tx("Profit")} sub={total.margin_bps === null ? "—" : tx("{p}% of revenue").replace("{p}%", percent(total.margin_bps))}><Amount minor={total.profit_minor} currency={HOME} /></Kpi>
             <Kpi label={tx("{month} so far").replace("{month}", formatMonthLongIn(monthNow, language))}
@@ -214,7 +214,7 @@ export function ProfitLossPage() {
                 <span>{tx("Total")}</span>{cells(total, true)}
               </div>
             </div>
-            <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.")}{untagged && ` ${tx("“No service” is money received with no service named on it: the columns add up to the profit only with it.")}`}</p>
+            <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.")} {tx("Revenue is counted when the money arrives, so it differs from the Revenue page, which counts invoices when they are issued. Khatwa AI's costs are only the ones recorded as expenses: the server and model costs under Khatwa AI, Money are not in its profit.")}{untagged && ` ${tx("“No service” is money received with no service named on it: the columns add up to the profit only with it.")}`}</p>
           </div>
         </>
       )}
