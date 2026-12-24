@@ -22,6 +22,7 @@ describe("the period of a report", () => {
 
   it.each([
     ["", ""], ["2026-11-01", ""], ["", "2026-11-30"], ["2026-12-02", "2026-12-01"], ["2027-01-01", "2027-01-05"],
+    ["2026-02-30", "2026-03-05"], ["2026-02-01", "2026-02-31"], // not real days
   ])("a custom range of %j to %j is not sent", (from, to) => {
     expect(validRange(from, to, TODAY)).toBe(false);
     expect(periodParams({ name: "custom", from, to }, TODAY)).toBeNull();
@@ -76,5 +77,16 @@ describe("the period of a report", () => {
       expect(hook.result.current.valid).toBe(true);
       expect(hook.result.current.params).toEqual({ period: "custom", from: "2026-01-01", to: "2026-01-31" });
     });
+  });
+
+  it("a page's own first choice is asked for while the URL holds none, and the URL wins when it does", () => {
+    const at = (path: string) => renderHook(() => usePeriodParams({ name: "this_month", from: "", to: "" }), {
+      wrapper: ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>,
+    }).result;
+    expect(at("/x").current.params).toEqual({ period: "this_month" });
+    expect(at("/x?period=lifetime").current.params).toEqual({ period: "lifetime" });
+    const hook = at("/x");
+    act(() => hook.current.setChoice({ name: "last_month", from: "", to: "" }));
+    expect(hook.current.choice.name).toBe("last_month");
   });
 });
