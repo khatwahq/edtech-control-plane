@@ -98,8 +98,10 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
     - **payments, refunds and reversals give the net cash.** A payment is above zero and a refund below; a reversal has
       the other sign of the row it cancels, so a cancelled payment (below zero) or refund (above) comes to nothing. A
       reversal is dated the day it was recorded: with ``period``, the row it cancels can be in another file;
-    - **invoices and credit notes give the net invoiced.** An issued or overdue invoice is above zero and a credit note
-      below; a draft or a void invoice is zero, because nothing is invoiced by it.
+    - **invoices and credit notes give the net invoiced**, the revenue dashboard's figure (``finance.revenue``). An
+      issued or overdue invoice is above zero and a credit note below. A draft or a void invoice is zero, because
+      nothing is invoiced by it, and a void invoice's credit notes are zero with it. (With ``period`` the two can
+      differ: here an invoice's own month, there the month it was issued in.)
 
     The two are never added together: an invoice and the payment that settles it are the same money."""
     view = "finance.view"
@@ -168,7 +170,7 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             note.invoice.client,
             note.currency,
             note.amount_minor,
-            -1,
+            -_invoiced(note.invoice),
             hide=note.invoice_id in hidden,
             number=note.number,
             period=f"{note.invoice.period:%Y-%m}",

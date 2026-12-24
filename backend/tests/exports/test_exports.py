@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from exports import csvfile, datasets
+from finance import revenue
 from finance.models import CreditNote, Invoice, InvoiceLine, Payment, PaymentPurposeTag, PaymentServiceTag
 from fleet.models import Client
 from rbac import catalog
@@ -180,6 +181,56 @@ def test_the_net_column_adds_up_to_the_net_cash_and_the_net_invoiced(owner, cloc
     hidden = [row for row in table(export(reader, clock, "finance")) if row["amount_hidden"] == "yes"]
     assert {row["record_type"] for row in hidden} == {"invoice", "credit_note"}
     assert {(row["amount"], row["net_amount"]) for row in hidden} == {("", "")}
+
+
+def test_the_net_invoiced_is_the_revenue_dashboard_s_figure(owner, clock):
+    draft, other = money(owner, clock)
+    other.delete()  # one client only
+    amounts = {"issued": 50_000, "overdue": 7_000, "credited": 9_000, "void": 11_000, "void_credited": 13_000}
+
+    def save(row, **values) -> None:
+        for field, value in values.items():
+            setattr(row, field, value)
+        row.save()
+
+    for index, (case, amount) in enumerate(amounts.items(), start=1):
+        month = date(2026, index, 1)
+        row = Invoice.objects.create(  # guard: unscoped-ok: test
+            client=draft.client,
+            contract_version=draft.contract_version,
+            period=month,
+            period_start=month,
+            period_end=date(2026, index, 28),
+            currency="XXX",
+            subtotal_minor=amount,
+            total_minor=amount,
+            built_at=timezone.now(),
+        )
+        save(
+            row, status="issued", number=f"INV-2026-000{index}", issued_on=month, due_on=month, payment_terms_days=14,
+            snapshot="{}", snapshot_sha256="0", issued_by=owner.user, issued_at=timezone.now(),
+        )  # fmt: skip
+        if case.endswith("credited"):
+            CreditNote.objects.create(
+                invoice=row, number=f"CN-2026-000{index}", issued_on=month, amount_minor=1_234, currency="XXX",
+                reason="Credit", snapshot="{}", snapshot_sha256="0", issued_by=owner.user,
+            )  # fmt: skip
+        if case == "overdue":
+            save(row, status="overdue")
+        if case.startswith("void"):
+            save(
+                row, status="void", voided_by=owner.user, voided_at=timezone.now(), void_reason="Wrong",
+                void_reason_code=Invoice.VoidReason.values[0],
+            )  # fmt: skip
+
+    rows = table(export(owner, clock, "finance"))
+
+    months = [date(2026, index, 1) for index in range(1, 13)]
+    totals = revenue.revenue_totals(owner.user, months)
+    figure = sum(totals.get(draft.client_id, month).get("XXX", 0) for month in months)
+    assert figure == 50_000 + 7_000 + 9_000 - 1_234
+    assert len([row for row in rows if row["record_type"] in ("invoice", "credit_note")]) == 8
+    assert total(rows, "invoice", "credit_note") * 100 == figure
 
 
 def test_a_payment_says_the_purpose_and_service_that_count_now(owner, clock):
