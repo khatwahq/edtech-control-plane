@@ -1985,6 +1985,14 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   Owner included. The model and its queryset refuse every update and delete; database triggers refuse UPDATE, DELETE
   and TRUNCATE on the event table, and let the head row only move forward to an existing event. Only DDL by the table
   owner (disabling or dropping the triggers) gets past them: that is host-level access, below.
+- **Reading** (`GET /api/audit/`, `audit.view`): an answer adds two names looked up at that moment, never stored:
+  `actor_name` (the staff member's name, beside the email label every reader already gets) and `target_name`. A target
+  is named only to a reader who may see that object by its own rule (`audit/targets.py`): a client needs a client reader,
+  a server a server reader, a staff member `users.view` or `users.manage` (or it is the reader), a role a role reader, a
+  release, package or prospect its own reader (a prospect at the reader's scope), and a deployment (named by its server)
+  a deploy reader who may see the client. Otherwise, and for every other type, it is null, the same as for a row that
+  does not exist. `search` looks in the action's key and label, the actor's label and the target's id, never in a
+  target's name, so a search cannot confirm a hidden name. `GET /api/audit/actions/` lists the fixed catalog.
 - **Verification**: `manage.py verify_audit_chain [--from-seq N]` recomputes the chain with every key of the ring and
   exits non-zero at the first broken seq: a gap, a duplicate or out-of-order seq, a wrong `prev_hash`, a wrong hash, an
   unknown key id, or a head that does not name the last event.
