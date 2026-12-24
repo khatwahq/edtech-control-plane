@@ -426,6 +426,24 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(state.writes.at(-1)?.body).toMatchObject({ amount_minor: 600, for_reversed_orders: false }));
   });
 
+  it("keeps that question, and the answer given, when the next refusal is about something else", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({
+      stepped: true,
+      write: (_request, _url, body) => ("for_reversed_orders" in body ? apiError(400, "too_long") : apiError(409, "order_credit_open", { open_minor: 500 })),
+    });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    await user.click(await screen.findByRole("button", { name: "Credit note" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "This credit note is for" }), "Something else: that automatic credit stays");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    expect(await dialog.findByText("The reason is too long: at most 500 characters.")).toBeVisible();
+    expect(dialog.getByRole("combobox", { name: "This credit note is for" })).toHaveTextContent("Something else: that automatic credit stays");
+  });
+
   it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
     const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, credit_notes_minor: 300, open_minor: 500 } };
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
@@ -688,6 +706,18 @@ describe("A client's finance page: payments", () => {
     ]);
     expect(screen.getByRole("link", { name: "Reverses the payment of 20 Nov 2026" })).toHaveAttribute("href", "#payment-p-wrong");
     expect(screen.getByRole("link", { name: "by the reversal of 25 Nov 2026" })).toHaveAttribute("href", "#payment-p-rev");
+  });
+
+  it("is in Arabic: the table, and classifying a payment", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=payments", { ...meWith("finance.view", "finance.record_payment"), language: "ar" }, serve().handler);
+    const table = within(await screen.findByRole("table", { name: "المدفوعات" }));
+    for (const name of ["يوم الاستلام", "المبلغ", "النوع", "الغرض", "الطريقة", "المرجع", "التفاصيل"]) expect(table.getByRole("columnheader", { name })).toBeVisible();
+    expect(table.getByRole("link", { name: "إلغاء لدفعة 20 Nov 2026" })).toBeVisible();
+    await user.click(table.getByRole("button", { name: "صنّفها" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "صنّف الدفعة" }));
+    await user.click(dialog.getByRole("button", { name: "احفظ" }));
+    expect(await dialog.findByText("اختار الفلوس دي عشان إيه.")).toBeVisible();
   });
 
   it("records a payment in whole minor units after a fresh code", async () => {

@@ -576,7 +576,10 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
         return credit({
           id: invoice.id, version: invoice.version, amount_minor: parsed.minor, reason: reason.trim(), ...(open > 0 ? { for_reversed_orders: forOrders === "yes" } : {}),
         }).then((result) => {
-          setRefusedOpen((result.error as ApiError | undefined)?.open_minor ?? 0);
+          // only an answer about this credit changes the question: an unrelated refusal leaves it, and what was chosen, as it is
+          const refusal = result.error as ApiError | undefined;
+          if (refusal?.open_minor !== undefined) setRefusedOpen(refusal.open_minor);
+          else if (refusal?.code === "no_order_credit") setRefusedOpen(0);
           if (!result.error) toast.success(tx("Credit note issued."));
           return result;
         });
