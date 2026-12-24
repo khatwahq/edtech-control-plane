@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 
-import { meWith } from "@/test/api";
+import { meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "../fleetApi";
@@ -20,29 +20,32 @@ const CLIENT: ClientDetail = {
 };
 const event = (seq: number, created_at: string) => ({ seq, created_at, action: "clients.created", action_label: "A client was created" });
 
-function serve(client: ClientDetail = CLIENT, events: unknown[] = []) {
+function serve(client: ClientDetail = CLIENT, events: unknown[] = [], servers: unknown[] = []) {
   return (_request: Request, url: URL) => {
     if (url.pathname === "/api/clients/c1/") return Response.json(client);
+    if (url.pathname === "/api/servers/") return Response.json(page(servers));
     if (url.pathname === "/api/audit/") return Response.json({ next: null, previous: null, results: events });
     return undefined;
   };
 }
+const SERVER = { id: "s1", label: "client-a-staging-1", status: "ready", plan: "Cloud VPS 10", region: "EU", client: "c1", client_name: "Client A" };
+const SERVER_2 = { ...SERVER, id: "s2", label: "client-a-prod-1", status: "provisioned" };
 const row = (label: string) => screen.getAllByText(label, { selector: "span" }).find((el) => el.className.includes("w-[120px]"))!.parentElement as HTMLElement;
 
 describe("Overview Details, People and Recent activity", () => {
-  it("Details follow the board (Owner and WhatsApp as selectable text) and keep the support rows after them", async () => {
+  it("Details follow the board (Owner and WhatsApp as selectable text) and has exactly the board's rows", async () => {
     renderApp("/clients/c1", meWith("clients.view"), serve());
     await waitFor(() => expect(row("Owner")).toHaveTextContent("Sample Owner"));
     expect(row("WhatsApp")).toHaveTextContent("chat.whatsapp.com/ABC123");
     expect(within(row("WhatsApp")).queryByRole("link")).toBeNull();
     const labels = [...document.querySelectorAll("span.w-\\[120px\\]")].map((el) => el.textContent);
-    expect(labels).toEqual(["Stage", "Domain", "Owner", "WhatsApp", "Client since", "Support", "Support until"]);
+    expect(labels).toEqual(["Stage", "Package", "Domain", "Owner", "WhatsApp", "Client since"]);
   });
 
-  it("Owner and WhatsApp say Not set without data", async () => {
+  it("Owner and WhatsApp keep their rows with a dash without data", async () => {
     renderApp("/clients/c1", meWith("clients.view"), serve({ ...CLIENT, contacts: [], support_whatsapp_url: null }));
-    await waitFor(() => expect(row("Owner")).toHaveTextContent("Not set"));
-    expect(row("WhatsApp")).toHaveTextContent("Not set");
+    await waitFor(() => expect(row("Owner")).toHaveTextContent("—"));
+    expect(row("WhatsApp")).toHaveTextContent("—");
   });
 
   it("People show two initials and the panel's own role words; a typed role stays as typed", async () => {
@@ -59,6 +62,28 @@ describe("Overview Details, People and Recent activity", () => {
     const times = await screen.findAllByText(/^(\d\d:\d\d|Yesterday|4 Jan.*)$/);
     expect(times.length).toBe(3);
     expect(times[1]).toHaveTextContent("Yesterday");
+  });
+});
+
+describe("Overview Platform card and header follow the board", () => {
+  it("one real server fills the first row and the empty Production row with Create server stays in place", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view"), serve(CLIENT, [], [SERVER]));
+    expect(await screen.findByText("client-a-staging-1")).toBeVisible();
+    expect(screen.getByText("Production · not created")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Create server" })).toHaveAttribute("href", "/servers");
+  });
+
+  it("two real servers fill both of the board's rows; the empty row is gone", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view"), serve(CLIENT, [], [SERVER, SERVER_2]));
+    expect(await screen.findByText("client-a-prod-1")).toBeVisible();
+    expect(screen.queryByText("Production · not created")).toBeNull();
+  });
+
+  it("without servers.view the Platform card keeps its place and says so; the header has no Manage client", async () => {
+    renderApp("/clients/c1", meWith("clients.view"), serve());
+    expect(await screen.findByRole("heading", { name: "Platform", level: 2 })).toBeVisible();
+    expect(screen.getAllByText("Not available for your role").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Manage client" })).toBeNull();
   });
 });
 

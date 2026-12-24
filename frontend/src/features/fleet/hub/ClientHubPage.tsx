@@ -11,7 +11,6 @@ import { UnderlineTab, UnderlineTabs, UnderlineTabsList } from "@/components/ui/
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
-import { clientSheetPath } from "../clientPath";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { formatInstantDayIn } from "@/lib/datetime";
@@ -82,7 +81,6 @@ export function ClientHubPage() {
         actions={
           <>
             {canSuspend && <SuspendActions client={client} />}
-            <Button variant="secondary" asChild><Link to={clientSheetPath(client.id)}>{tx("Manage client")}</Link></Button>
             {client.domain && (
               <Button variant="secondary" asChild>
                 <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">

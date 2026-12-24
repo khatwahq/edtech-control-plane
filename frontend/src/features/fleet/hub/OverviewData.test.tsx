@@ -58,7 +58,7 @@ function serve(world: World = {}) {
 }
 const ALL = ["clients.view", "servers.view", "clients.onboard", "finance.view", "clients.business_metrics"];
 /** A KPI card of the strip, by its label (the Details card has a row with some of the same words). */
-const stat = (label: string) => screen.getAllByText(label, { selector: "span" }).map((el) => el.parentElement as HTMLElement).find((el) => el.className.includes("flex-auto")) as HTMLElement;
+const stat = (label: string) => screen.getAllByText(label, { selector: "span" }).map((el) => el.parentElement as HTMLElement).find((el) => el.className.includes("flex-1")) as HTMLElement;
 
 describe("paidMinor", () => {
   it("adds payments, takes refunds off, and ignores a reversed row and the reversal itself", () => {
@@ -72,18 +72,17 @@ describe("paidMinor", () => {
 });
 
 describe("Overview KPIs on real data", () => {
-  it("Balance is the upfront less the payments, and Revenue share is its own card", async () => {
+  it("Balance is the upfront less the payments, with the Revenue share at the end of its sub line (the board has four cards)", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve());
     const balance = await waitFor(() => {
       const el = stat("Balance");
       expect(within(el).getByText("EGP 20,000")).toBeVisible();
       return el;
     });
-    expect(within(balance).getByText("Upfront EGP 30,000")).toBeVisible();
-    const share = stat("Revenue share");
-    expect(await within(share).findByText("5%")).toBeVisible();
-    expect(within(share).getByText("Percent of sales")).toBeVisible();
+    expect(balance).toHaveTextContent("Upfront EGP 30,000 · 5%");
+    expect(screen.queryByText("Revenue share", { selector: "span.font-medium" })).toBeNull(); // no card of its own
     expect(stat("Support")).toHaveTextContent("Not available yet");
+    expect(stat("Support").parentElement).toHaveAttribute("title", "Soon");
   });
 
   it("a fully paid contract says Paid in full", async () => {
@@ -110,52 +109,47 @@ describe("Overview KPIs on real data", () => {
   it("no contract in force", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ in_force: false })]) }));
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("No contract in force"));
-    expect(stat("Revenue share")).toHaveTextContent("No contract in force");
   });
 
-  it("the commission numbers stay hidden as the API hides them: the model only", async () => {
+  it("the commission numbers stay hidden as the API hides them: no share in the sub line", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: { model: "student_band", base: "paid_orders", currency: "EGP", has_rate: true } })]) }));
-    await waitFor(() => expect(stat("Revenue share")).toHaveTextContent("Student bands"));
-    expect(stat("Revenue share")).toHaveTextContent("—");
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 30,000"));
+    expect(stat("Balance")).not.toHaveTextContent("Revenue share");
   });
 
   it("student bands show their rate range; a flat model its monthly fee", async () => {
     const bands = { model: "student_band", rate_bp: null, bands: [{ from_students: 0, rate_bp: 700 }, { from_students: 100, rate_bp: 450 }], minimum_minor: null, currency: "EGP" };
     renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: bands })]) }));
-    await waitFor(() => expect(stat("Revenue share")).toHaveTextContent("4.5–7%"));
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 30,000 · 4.5–7%"));
   });
 
   it("a flat model shows its monthly fee", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: { model: "flat", rate_bp: null, bands: null, minimum_minor: 250_000, currency: "EGP" } })]) }));
-    await waitFor(() => expect(stat("Revenue share")).toHaveTextContent("EGP 2,500"));
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("EGP 2,500"));
   });
 
-  it("only a finance reader sees the money cards; a payments-only reader sees neither, and nothing is asked", async () => {
+  it("a payments-only reader keeps the Balance card in place, says so, and nothing from finance is asked", async () => {
     const { fetch } = renderApp("/clients/c1", meWith("clients.view", "finance.record_payment"), serve());
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByText("Balance")).toBeNull();
-    expect(screen.queryByText("Revenue share")).toBeNull();
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Not available for your role"));
     expect(requestsOf(fetch).filter((line) => line.includes("/finance/"))).toEqual([]);
   });
 
-  it("finance.manage reads contracts but not payments: Revenue share only", async () => {
+  it("finance.manage reads contracts but not payments: the card stays, payments are not asked", async () => {
     const { fetch } = renderApp("/clients/c1", meWith("clients.view", "finance.manage"), serve());
-    expect(await screen.findByText("Revenue share")).toBeVisible();
-    expect(screen.queryByText("Balance")).toBeNull();
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Not available for your role"));
     expect(requestsOf(fetch).filter((line) => line.includes("/payments/"))).toEqual([]);
   });
 
   it("a failing contract or payments read is said in the card, with Try again", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve({ plan: FAIL }));
     await waitFor(() => expect(within(stat("Balance")).getByText("Could not load")).toBeVisible());
-    expect(within(stat("Revenue share")).getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(within(stat("Balance")).getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
   it("while loading a card shows a bar, not a number or a dash", async () => {
     renderApp("/clients/c1", meWith(...ALL), (request, url) => (url.pathname.startsWith("/api/finance/") ? new Promise<Response>(() => undefined) : serve()(request, url)));
     await waitFor(() => expect(within(stat("Balance")).getByLabelText("…")).toBeVisible());
-    expect(within(stat("Revenue share")).getByLabelText("…")).toBeVisible();
     expect(stat("Balance")).not.toHaveTextContent("—");
   });
 
@@ -178,7 +172,7 @@ describe("Overview KPIs on real data", () => {
   it("Students: hidden and never asked without clients.business_metrics", async () => {
     const { fetch } = renderApp("/clients/c1", meWith("clients.view", "servers.view"), serve());
     expect(await screen.findByText("Platform", { selector: "span" })).toBeVisible();
-    expect(screen.queryByText("Students")).toBeNull();
+    expect(stat("Students")).toHaveTextContent("Not available for your role");
     expect(requestsOf(fetch).filter((line) => line.includes("/business/"))).toEqual([]);
   });
 
@@ -204,7 +198,7 @@ describe("Overview step card", () => {
     expect(await screen.findByText("Waiting on Server. Client details, Contract are done.")).toBeVisible();
     const request = screen.getByRole("button", { name: /Request brand files/ });
     expect(request).toBeDisabled();
-    expect(request).toHaveAccessibleName(/Not available yet/);
+    expect(request).toHaveAccessibleName(/Soon/);
   });
 
   it("a blocked step is said as blocked", async () => {

@@ -1,3 +1,7 @@
+import { Plus } from "lucide-react";
+import { Link } from "react-router";
+
+import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { QueryError } from "@/components/ui/query-error";
 import { auditReaders, financeReaders } from "@/components/layout/navigation";
@@ -5,16 +9,16 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useAuditEventsQuery } from "@/features/audit/auditApi";
 import { useGetClientPlanQuery } from "@/features/finance/financeApi";
-import { formatExact, formatFeedTimeIn, formatInstantDayIn, formatDayIn } from "@/lib/datetime";
+import { formatExact, formatFeedTimeIn, formatInstantDayIn } from "@/lib/datetime";
 import { Mono } from "@/pages/designV2/Board";
 import { useT } from "@/i18n";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, useGetServersQuery } from "../fleetApi";
-import { POLICY_LABELS, SERVER_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
+import { SERVER_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { activityText } from "./activityText";
 import { HEALTH_TEXT, ROLE_BOARD_TEXT, healthOf, initialsOf, ownerOf, useClientHealth } from "./hubData";
-import { BalanceStat, NextStepBanner, RevenueShareStat, StudentsStat } from "./OverviewData";
+import { BalanceStat, NextStepBanner, StudentsStat, SupportStat } from "./OverviewData";
 import { Card, NotAvailable, Row, Stat, TextLink } from "./parts";
 
 const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived: "" };
@@ -42,50 +46,63 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
   const live = rows.filter((row) => row.status === "ready" || row.status === "maintenance");
   const events = audit.currentData?.results ?? [];
   const owner = ownerOf(client.contacts);
-  const na = <NotAvailable>{tx("Not available yet")}</NotAvailable>;
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-5">
         <NextStepBanner clientId={client.id} />
-        <div className="flex flex-wrap gap-x-5 border-y border-line [&>*:not(:first-child)]:border-s [&>*:not(:first-child)]:border-line [&>*:not(:first-child)]:ps-5">
+        <div className="flex gap-7 border-y border-line">
           <BalanceStat clientId={client.id} />
-          <RevenueShareStat clientId={client.id} />
-          {readsServers && (
-            <Stat label={tx("Platform")}
-              value={servers.isError ? "—" : servers.currentData ? <Mono className="font-sans">{`${live.length} / ${rows.length}`}</Mono> : "…"}
-              sub={servers.isError ? <QueryError compact title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
-                : `${tx("servers")}${client.pinned_release_tag ? ` · ${client.pinned_release_tag}` : ""}`} />
-          )}
+          <span className="w-px bg-line" />
+          <Stat label={tx("Platform")}
+            value={!readsServers || servers.isError ? "—" : servers.currentData ? <Mono className="font-sans">{`${live.length} / ${rows.length}`}</Mono> : "…"}
+            sub={!readsServers ? tx("Not available for your role") : servers.isError ? <QueryError compact title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
+              : `${tx("servers")}${client.pinned_release_tag ? ` · ${client.pinned_release_tag}` : ""}`} />
+          <span className="w-px bg-line" />
           <StudentsStat clientId={client.id} />
-          <Stat label={tx("Support")} value="—" sub={tx("Not available yet")} />
+          <span className="w-px bg-line" />
+          <SupportStat />
         </div>
-        {readsServers && (
-          <Card title={tx("Platform")} action={<TextLink to={`/clients/${encodeURIComponent(client.id)}?tab=platform`}>{tx("Open Platform tab")}</TextLink>}>
-            {servers.isError ? (
-              <QueryError title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
-            ) : rows.length === 0 ? (
-              <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>
-            ) : (
-              <div className="-mt-1.5 flex flex-col">
-                {rows.map((row, index) => {
-                  const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state);
-                  return (
-                  <div key={row.id} className={`flex min-h-11 items-center gap-3 ${index ? "border-t border-line" : "border-t border-line"}`}>
+        <Card title={tx("Platform")} action={readsServers ? <TextLink to={`/clients/${encodeURIComponent(client.id)}?tab=platform`}>{tx("Open Platform tab")}</TextLink> : undefined}>
+          {!readsServers ? (
+            <NotAvailable>{tx("Not available for your role")}</NotAvailable>
+          ) : servers.isError ? (
+            <QueryError title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
+          ) : servers.isLoading ? (
+            <NotAvailable>…</NotAvailable>
+          ) : (
+            <div className="-mt-1.5 flex flex-col">
+              {rows.map((row) => {
+                const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state);
+                return (
+                  <div key={row.id} className="flex min-h-11 items-center gap-3 border-t border-line">
+                    <span className={row.status === "ready" ? "size-[7px] flex-none rounded-full bg-success" : "box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3"} />
                     <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
-                    <StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge>
+                    <StatusBadge>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge>
                     {state && <span className="text-[12.5px] text-t3">{tx(HEALTH_TEXT[state])}</span>}
                     <span className="ms-auto text-[12.5px] text-t3">{[row.plan, row.region].filter(Boolean).join(" · ")}</span>
                   </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
-        )}
-        {readsAudit && (
-          <Card title={tx("Recent activity")} action={<TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}`}>{tx("See all")}</TextLink>}>
-            {audit.isError ? (
+                );
+              })}
+              {/* the board's empty slot: no second server yet, with the Create server button in place */}
+              {rows.length < 2 && (
+                <div className="flex min-h-[50px] items-center gap-3 border-t border-line">
+                  <span className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3" />
+                  <span className="text-[13px] text-t3">{tx("Production · not created")}</span>
+                  <span className="ms-auto">
+                    <Button variant="secondary" size="compact" asChild>
+                      <Link to="/servers"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Link>
+                    </Button>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+        <Card title={tx("Recent activity")} action={readsAudit ? <TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}`}>{tx("See all")}</TextLink> : undefined}>
+            {!readsAudit ? (
+              <NotAvailable>{tx("Not available for your role")}</NotAvailable>
+            ) : audit.isError ? (
               <QueryError title={tx("Could not load")} error={audit.error} retry={audit.refetch} />
             ) : events.length === 0 ? (
               <NotAvailable>{audit.isLoading ? "…" : tx("Nothing yet")}</NotAvailable>
@@ -99,21 +116,18 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                 ))}
               </div>
             )}
-          </Card>
-        )}
+        </Card>
       </div>
       <div className="flex min-w-0 flex-col gap-5">
         <Card title={tx("Details")}>
           <div className="flex flex-col">
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
-            {packageName && <Row label={tx("Package")}><StatusBadge>{packageName}</StatusBadge></Row>}
-            <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : na}</Row>
-            <Row label={tx("Owner")}>{owner ? <span className="text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">{tx("Not set")}</span>}</Row>
+            <Row label={tx("Package")}>{packageName ? <StatusBadge>{packageName}</StatusBadge> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Owner")}>{owner ? <span className="text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             {/* the group's join link is a credential: selectable text, never a link */}
-            <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <Mono className="whitespace-normal break-all text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Mono> : <span className="text-[12.5px] text-t3">{tx("Not set")}</span>}</Row>
+            <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <span title={client.support_whatsapp_url} className="inline-flex min-w-0 max-w-full"><Mono className="max-w-full truncate text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Mono></span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
-            <Row label={tx("Support")}><span className="text-[13px] text-t2">{tx(labelOf(POLICY_LABELS, client.support_policy))}</span></Row>
-            <Row label={tx("Support until")}><span className="text-[13px] text-t2">{client.support_until ? formatDayIn(client.support_until, language) : "—"}</span></Row>
           </div>
         </Card>
         <Card title={tx("People")}>

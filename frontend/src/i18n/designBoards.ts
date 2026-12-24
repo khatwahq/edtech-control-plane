@@ -614,4 +614,6 @@ export const BOARD_AR: Record<string, string> = {
  "Waiting on · rule": "مستني",
  "Blocked on · rule": "واقف على",
  "are done · rule": "خلصوا",
+ "Soon": "قريباً",
+ "Not available for your role": "مش متاح لدورك",
 };
