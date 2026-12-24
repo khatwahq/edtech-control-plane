@@ -13,7 +13,7 @@ import {
   type Contract, type ContractVersion, type Invoice, type Payment, clientContractsPath, clientFinancePath, useGetClientPaymentsQuery,
   useGetContractsQuery, useGetInvoicesQuery,
 } from "@/features/finance/financeApi";
-import { MODEL_TEXT, formatAxis, formatMinor, formatRate, modelUses } from "@/features/finance/format";
+import { MODEL_TEXT, formatAxis, formatMinor, modelUses, rateText } from "@/features/finance/format";
 import { InvoiceDetail } from "@/features/finance/Invoices";
 import { RecordPaymentDialog } from "@/features/finance/Payments";
 import { balanceOf, netPaid, overdueOf, revenueShareOf } from "@/features/finance/moneyTotals";
@@ -96,13 +96,13 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   if (readsPayments) {
     stats.push(<Stat key="paid" label={tx("Paid")} value={<Amount minor={paid?.minor} currency={currency} {...BIG} />}
       tone={balance !== null && balance <= 0 ? "ok" : undefined}
-      sub={balance !== null && balance <= 0 ? tx("Upfront · paid in full") : paid && !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")} />);
+      sub={balance !== null && balance <= 0 ? tx("Paid in full") : paid && !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")} />);
   }
   if (readsFinance && readsPayments) {
     stats.push(<Stat key="balance" label={tx("Balance")} value={<Amount minor={balance} currency={currency} {...BIG} />}
       tone={balance !== null && balance <= 0 ? "ok" : undefined}
       sub={balance === null ? (upfront === null ? tx("No upfront amount set") : paid && paid.mixed ? tx("Other currencies left out") : tx("Older payments not loaded"))
-        : balance === 0 ? tx("Paid in full") : balance < 0 ? tx("Paid more than the upfront") : tx("Upfront minus payments")} />);
+        : balance === 0 ? tx("Nothing left to pay") : balance < 0 ? tx("Paid more than the upfront") : tx("Upfront minus payments")} />);
   }
   if (readsFinance) {
     stats.push(<Stat key="overdue" label={tx("Overdue")} value={<Amount minor={overdue.count === 0 ? 0 : overdue.mixed ? null : overdue.minor} currency={currency} {...BIG} />}
@@ -246,7 +246,7 @@ function ContractRows({ contract, version, days }: { contract: Contract; version
   const model = terms ? tx(MODEL_TEXT[terms.model] ?? terms.model) : "";
   const figure = terms && !hidden && uses
     ? uses.minimum && terms.model === "flat" ? formatMinor(terms.minimum_minor ?? null, terms.currency)
-      : uses.rate && terms.model !== "student_band" ? formatRate(terms.rate_bp ?? null) : null
+      : uses.rate && terms.model !== "student_band" ? (terms.rate_bp == null ? "—" : `${rateText(terms.rate_bp)}%`) : null
     : null;
   return (
     <div className="flex flex-col">

@@ -724,4 +724,5 @@ export const BOARD_AR: Record<string, string> = {
  "Waiting on · rule": "مستني",
  "Blocked on · rule": "واقف على",
  "are done · rule": "خلصوا",
+ "Nothing left to pay": "مفيش متبقي",
 };
