@@ -94,6 +94,8 @@ def test_the_providers_are_read_and_more_than_four_characters_of_a_key_are_refus
     fake.providers = [_provider()]
     (row,) = service.list_providers()
     assert (row.id, row.key_last4, row.configured) == ("anthropic", "3f9a", True)
+    fake.providers = [_provider(role="off")]
+    assert service.list_providers()[0].role == "off"
     fake.providers = [_provider(key_last4="longer-than-four")]
     with pytest.raises(service.ServiceError) as raised:
         service.list_providers()

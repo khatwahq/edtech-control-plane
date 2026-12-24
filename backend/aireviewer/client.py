@@ -47,7 +47,7 @@ NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, CONFLICT, REJECTED, BAD_RESPON
 TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
 PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
-PROVIDER_ROLES = ("primary", "fallback")
+PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
 FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
