@@ -41,10 +41,17 @@ export const INVOICES_AR: Record<string, string> = {
     "نسبة الإيراد على كل أوردر ناقصة: أحداث البيع مش مطابقة للإجمالي الموقّع. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.":
     "{n} من {all} أوردر اتحسبوا هنا اترجعوا بعد كده. اتخصم في فواتير بعدها: {given}.",
-  "{open} more comes off the client's next invoice by itself: do not write a credit note for it.":
-    "لسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية: ما تعملش بيهم إشعار دائن.",
-  "Orders of this invoice were reversed, and {open} already comes off the client's next invoice by itself. A credit note for the same orders would give it back twice.":
-    "في أوردرات من الفاتورة دي اترجعت، و{open} هيتخصموا لوحدهم من فاتورة العميل الجاية. إشعار دائن بنفس الأوردرات هيرجّع المبلغ مرتين.",
+  "{open} more comes off the client's next invoice by itself.": "لسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
+  "Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.":
+    "في أوردرات من الفاتورة دي اترجعت، و{open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
+  "Is this credit note for the reversed orders?": "إشعار الدائن ده بتاع الأوردرات اللي اترجعت؟",
+  "Choose": "اختار",
+  "Yes: take it off that automatic credit": "أيوه: اخصمه من الخصم التلقائي ده",
+  "No, it is for something else: that credit stays": "لأ، ده لحاجة تانية: الخصم التلقائي يفضل زي ما هو",
+  "Say whether it is for the reversed orders.": "حدد هو بتاع الأوردرات اللي اترجعت ولا لأ.",
+  "For the reversed orders, give at most {open}.": "للأوردرات اللي اترجعت، أقصى مبلغ {open}.",
+  "Orders of this invoice were reversed, and their credit comes off the next invoice by itself. Say whether this credit note is for those orders.":
+    "في أوردرات من الفاتورة دي اترجعت، وخصمها هينزل لوحده من الفاتورة الجاية. حدد إشعار الدائن ده بتاعها ولا لأ.",
   "Revenue share is missing: the month's report has not come. Issuing without it needs a confirmation of that reason.":
     "نسبة الإيراد ناقصة: تقرير الشهر لسه ما وصلش. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "Revenue share is missing: the month has no student count. Issuing without it needs a confirmation of that reason.":
@@ -59,4 +66,6 @@ export const INVOICES_AR: Record<string, string> = {
     "نسبة الإيراد ناقصة: العقد لسه على الشرايح القديمة. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "Revenue share is missing: part of the month is in another currency than the contract. Issuing without it needs a confirmation of that reason.":
     "نسبة الإيراد ناقصة: جزء من الشهر بعملة غير عملة العقد. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "A later invoice already gave back reversed orders of this one, so it is not voided. Void that later invoice first, or write a credit note for the part that was not given back yet.":
+    "في فاتورة بعدها رجّعت أوردرات من دي، فمش هتتلغي. الغي الفاتورة اللي بعدها الأول، أو اعمل إشعار دائن بالجزء اللي لسه ما رجعش.",
 };

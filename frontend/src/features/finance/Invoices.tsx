@@ -303,7 +303,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
   );
 }
 
-const OPEN_CREDIT = "{open} more comes off the client's next invoice by itself: do not write a credit note for it.";
+const OPEN_CREDIT = "{open} more comes off the client's next invoice by itself.";
 
 /** An invoice that billed orders one by one: what was reversed since, what later invoices gave back, what is still owed. */
 function OrderCredits({ invoice }: { invoice: Invoice }) {
@@ -548,7 +548,10 @@ function VoidDialog({ invoice }: { invoice: Invoice }) {
 
 function CreditDialog({ invoice }: { invoice: Invoice }) {
   const tx = useBoardText();
-  const open = invoice.order_credits?.open_minor ?? 0;
+  // the refusal says it too, when an order was reversed after this page was read
+  const [refusedOpen, setRefusedOpen] = useState(0);
+  const open = invoice.order_credits?.open_minor || refusedOpen;
+  const [forOrders, setForOrders] = useState<"" | "yes" | "no">("");
   const [credit] = useCreditInvoiceMutation();
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
@@ -564,18 +567,32 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
         const parsed = parseAmount(text, invoice.currency);
         if (parsed.error) errors.amount_minor = parsed.error;
         else if (!parsed.minor) errors.amount_minor = "Give an amount above zero.";
+        if (open > 0 && !forOrders) errors.for_reversed_orders = tx("Say whether it is for the reversed orders.");
+        if (open > 0 && forOrders === "yes" && parsed.minor && parsed.minor > open) {
+          errors.amount_minor = tx("For the reversed orders, give at most {open}.").replace("{open}", formatMinor(open, invoice.currency));
+        }
         if (!reason.trim()) errors.reason = "Give the reason.";
         if (Object.keys(errors).length || !parsed.minor) return { errors };
-        return credit({ id: invoice.id, version: invoice.version, amount_minor: parsed.minor, reason: reason.trim() }).then((result) => {
+        return credit({
+          id: invoice.id, version: invoice.version, amount_minor: parsed.minor, reason: reason.trim(), ...(open > 0 ? { for_reversed_orders: forOrders === "yes" } : {}),
+        }).then((result) => {
+          setRefusedOpen((result.error as ApiError | undefined)?.open_minor ?? 0);
           if (!result.error) toast.success("Credit note issued.");
           return result;
         });
       }}>
       {(shown, fields) => <>
         {open > 0 && (
-          <p role="note" className="rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
-            {tx("Orders of this invoice were reversed, and {open} already comes off the client's next invoice by itself. A credit note for the same orders would give it back twice.").replace("{open}", formatMinor(open, invoice.currency))}
-          </p>
+          <div className="space-y-3 rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
+            <p>{tx("Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.").replace("{open}", formatMinor(open, invoice.currency))}</p>
+            <LabeledSelect label={tx("Is this credit note for the reversed orders?")} value={forOrders} onValueChange={(value) => setForOrders(value as "yes" | "no")}
+              options={[
+                { value: "", label: tx("Choose"), disabled: true },
+                { value: "yes", label: tx("Yes: take it off that automatic credit") },
+                { value: "no", label: tx("No, it is for something else: that credit stays") },
+              ]} />
+            <FormError message={shown.for_reversed_orders ?? fields.for_reversed_orders?.join(" ")} />
+          </div>
         )}
         <Field label={`Amount (${invoice.currency})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />

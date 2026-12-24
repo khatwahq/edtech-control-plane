@@ -331,7 +331,7 @@ export interface PaymentInput {
 }
 
 /** Refusals that say the invoice on the screen is not the one on the server any more. */
-const reloads = (error: ApiError) => ["stale_version", "stale_draft"].includes(error.code) || Boolean(error.missing_commission);
+const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open"].includes(error.code) || Boolean(error.missing_commission);
 
 const invoiceWrite = {
   extraOptions: { silent: true },
@@ -367,7 +367,8 @@ export const invoiceApi = api.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
       ...invoiceWrite,
     }),
-    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+    /** for_reversed_orders: asked while an automatic credit for reversed orders is open; true takes the amount off it. */
+    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string; for_reversed_orders?: boolean }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
       ...invoiceWrite,
     }),

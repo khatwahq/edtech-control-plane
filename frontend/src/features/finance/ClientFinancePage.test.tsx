@@ -389,12 +389,47 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: all }]));
   });
 
+  it.each([["Yes: take it off that automatic credit", true], ["No, it is for something else: that credit stays", false]] as const)(
+    "a credit note while reversed orders are still to credit says whether it is for them: %s", async (answer, value) => {
+      const user = userEvent.setup();
+      const billed = { ...ISSUED, credit_notes: [], order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 0, open_minor: 500 } };
+      const { handler, state } = serve({ stepped: true, invoices: [billed] });
+      renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+      await user.click(await screen.findByRole("button", { name: "Credit note" }));
+      const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+      await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+      await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+      await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+      expect(dialog.getByText("Say whether it is for the reversed orders.")).toBeVisible();
+      await chooseOption(user, dialog.getByRole("combobox", { name: "Is this credit note for the reversed orders?" }), answer);
+      if (value) {
+        await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+        expect(dialog.getByText("For the reversed orders, give at most XXX 5.00.")).toBeVisible();
+        await user.clear(dialog.getByRole("textbox", { name: "Amount (XXX)" }));
+        await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "5");
+      }
+      await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+      await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 2, amount_minor: value ? 500 : 600, reason: "Agreed", for_reversed_orders: value }]));
+    });
+
+  it("asks it too when only the refusal says reversed orders are still to credit", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, write: (_request, _url, body) => ("for_reversed_orders" in body ? undefined : apiError(409, "order_credit_open", { open_minor: 500 })) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    await user.click(await screen.findByRole("button", { name: "Credit note" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "Is this credit note for the reversed orders?" }), "No, it is for something else: that credit stays");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await waitFor(() => expect(state.writes.at(-1)?.body).toMatchObject({ amount_minor: 600, for_reversed_orders: false }));
+  });
+
   it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
     const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, open_minor: 500 } };
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
-    expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. XXX 5.00 more comes off the client's next invoice by itself: do not write a credit note for it.")).toBeVisible();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Credit note" }));
-    expect(await screen.findByRole("note")).toHaveTextContent("XXX 5.00 already comes off the client's next invoice by itself. A credit note for the same orders would give it back twice.");
+    expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. XXX 5.00 more comes off the client's next invoice by itself.")).toBeVisible();
   });
 
   it("a draft whose commission is hidden is not offered Issue, only an adjustment", async () => {
