@@ -335,7 +335,7 @@ class InvoiceIssueView(_InvoiceWrite):
             request.user,
             pk,
             version=data.get("version"),
-            confirm_missing_commission=data.get("confirm_missing_commission"),
+            confirm_missing_commission=tuple(data.get("confirm_missing_commission") or ()),
             request=request._request,
         )
 

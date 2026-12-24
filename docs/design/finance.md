@@ -359,6 +359,22 @@ The commission is computed only when the version in force has `CommissionTerms` 
 is set. Otherwise the draft has no commission line and says why ("no commission terms on this contract"). There is no
 default in code, settings, fixtures or migrations; a guard test fails on a literal rate in `finance/` outside tests.
 
+**Never in silence.** A draft whose contract has terms but which misses some revenue share is issued only when the
+request names every reason, in `confirm_missing_commission` (one code, or a list). Else 409: the code is the first reason
+not named, and `missing_commission` lists them all. The names are in the audit event (`confirmed_missing`).
+
+| Reason | Asked | Why |
+| --- | --- | --- |
+| `no_terms` | no | the contract has no commission terms: nothing is missing |
+| `rate_not_set` | yes | the terms were recorded without their number |
+| `model_retired` | yes | the stored model is no longer computed |
+| `student_count_source_not_chosen`, `student_count_missing`, `negotiated_band_without_rate` | yes | the band or its rate is unknown |
+| `report_missing` | yes | no accepted report; a minimum is not billed either |
+| `currency_differs` | yes | sales, terms or a part of the month are in another currency |
+| `orders_not_reported`, `not_reconciled` | yes | the orders cannot be counted (§3.5) |
+
+`order_credit_carried` (§3.6) is not a missing share: not asked.
+
 ### 3.4 Refunds (FQ3)
 
 The platform has none today (§0). When it adds them, the report's `refunds` list carries them. Recommendation: a
@@ -389,9 +405,8 @@ payment the client's staff approved, with an amount above zero and not reversed.
 **No sure count, no line:** the draft says `orders_not_reported` when no signed totals were made after the month ended
 (also while the sales receiver is off), and `not_reconciled` when the events do not match them or the platform finds a
 paid order without its event. An order above zero in another currency gives `currency_differs`. With one of the first
-two, nothing of the commission is billed, the minimum included, and that month is not billed for it later. So the draft
-is issued only when the request names the reason (`confirm_missing_commission`); else 409 with the reason as its code.
-The confirmation is in the audit event (`confirmed_missing`).
+two, nothing of the commission is billed, the minimum included, and that month is not billed for it later. The draft is
+issued only when a person names the reason (§3.3).
 
 **Reversals.** An order whose reversal is held when the draft is built does not count, whichever month the reversal is
 in. The line's basis keeps `order_count`, `per_order_minor`, `reversed_count`, `zero_count` and the signed totals used

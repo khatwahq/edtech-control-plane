@@ -61,6 +61,10 @@ REASONS = {
     ORDERS_NOT_REPORTED: "the platform's signed sales totals of the month are missing",
     NOT_RECONCILED: "the sales events do not match the platform's signed totals",
 }
+# The reasons a person must name before an invoice goes out without that revenue share (``finance.invoices.issue``): the
+# contract has terms, and some of what they are worth is not on the draft. A contract without terms owes none: no
+# question. A new reason is asked about unless it is left out here on purpose.
+TO_CONFIRM = frozenset(REASONS) - {NO_TERMS}
 
 
 @dataclass(frozen=True)
