@@ -656,6 +656,42 @@ margin.
 No export, download, copy-all or print button (decision 22); charts are drawn in the page; no number in an alert, an
 email subject, a Telegram message or a log line.
 
+### 6.5 The Finance page's cards and its Revenue tab
+
+`finance/share_overview.py`, read only. The API gives every figure; the page adds, subtracts and divides nothing.
+
+- `GET /api/finance/overview/`: `collected` and `revenue_share` for the current Cairo month.
+- `GET /api/finance/revenue-share/?month=YYYY-MM` (default: the current month; a later one is a 400): `results` per
+  client, `totals` per currency, `clients` (how many are reconciled, need review, are pending or did not report), and
+  `series`: our share in each of the last 12 months, the current one included, whatever month was asked.
+
+**Collected**: payments minus refunds by `received_on`, for any purpose; a reversed row and its reversal are both left
+out, as in the profit and loss. It is compared with **the same days** of the previous month (`compared_with`: its
+`basis`, `from`, `to` and `whole_month`, for the label), because a part of a month against a whole month always looks
+like a fall. `change_bp` is null when the previous figure is zero or below.
+
+**Our share** says its `source` for each client and month:
+
+| `source` | when | from |
+| --- | --- | --- |
+| `billed` | the month's contract invoice is issued or overdue | its commission lines, as issued; `corrected` when an order credit or a credit note came later (not subtracted) |
+| `estimated` | any other month, the current one always | the client hub's own computation (`hub_money.share_of`) on the newest signed totals; the invoice uses the signed monthly report, so it can differ |
+
+A total or a point of the series is `billed` only when all of it is; else it is `estimated` with `billed_minor` and
+`estimated_minor` beside it. A share that is owed but cannot be worked out is null, never zero, and is counted in
+`incomplete_clients` (so is an estimate for a closed month on totals made before the month ended). `base_minor` is the
+sales the share was taken from; `rate_bp` is given only when that one rate explains the whole amount (no minimum or cap
+applied, no fixed fee).
+
+**Reconciliation** (`matched`, `mismatch`, `pending`, `no_report`) compares the **sales events held here with the
+platform's signed totals**. It does not compare the share with the money received: a payment names no month it pays
+for. `gap` is given only for a mismatch: per currency the signed totals minus the events, paid and reversed, and
+`amount_minor`, the two differences added without their signs.
+
+Currencies are never added or converted. **Due and overdue are not here**: they need payments linked to invoices, and
+come with the invoice settlement. Sales figures need `finance.view`, `sales.view` and `clients.business_metrics` (scope
+`all`), else `{"amounts": "hidden"}`; `finance.record_payment` alone opens the collected card only.
+
 ## 7. Permissions, step-up, audit, notifications
 
 ### 7.1 New permissions

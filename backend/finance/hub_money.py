@@ -36,6 +36,8 @@ it pays for, so this is money in during the month (often settling an earlier mon
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date
 
 from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
@@ -57,13 +59,15 @@ REFUND_WITHOUT_PAYMENT = "refund_without_payment"
 def _standing(user, client_id):
     """The client's payments and refunds that count, with their ``purpose_now``: not reversed (a reversal row itself
     never counts)."""
-    rows = Payment.objects.for_user(user, VIEW).filter(
-        client_id=client_id, kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True
-    )
-    return with_purpose(rows)
+    return with_purpose(counting(Payment.objects.for_user(user, VIEW).filter(client_id=client_id)))
 
 
-def _net(rows) -> dict[str, tuple[int, int]]:
+def counting(rows):
+    """The payments and refunds among ``rows`` that count: a reversed row and its reversal are both left out."""
+    return rows.filter(kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True)
+
+
+def net_by_currency(rows) -> dict[str, tuple[int, int]]:
     """Per currency: (payments minus refunds, the number of rows)."""
     found: dict[str, tuple[int, int]] = {}
     for row in rows.values("currency", "kind").annotate(total=Sum("amount_minor"), n=Count("pk")).order_by():
@@ -97,8 +101,8 @@ def balance(user, client_id) -> dict:
             upfront[value.currency] += value.upfront_minor
 
     standing = _standing(user, client_id)
-    paid = _net(standing.filter(purpose_now=Payment.Purpose.UPFRONT))
-    unclassified = _net(standing.filter(purpose_now=""))
+    paid = net_by_currency(standing.filter(purpose_now=Payment.Purpose.UPFRONT))
+    unclassified = net_by_currency(standing.filter(purpose_now=""))
 
     currencies = []
     for currency in sorted(set(upfront) | unknown | set(paid) | set(unclassified)):
@@ -158,16 +162,28 @@ def _received(user, client_id, period) -> list[dict]:
     )
     return [
         {"currency": currency, "exponent": exponent(currency), "paid_minor": net}
-        for currency, (net, _) in sorted(_net(rows).items())
+        for currency, (net, _) in sorted(net_by_currency(rows).items())
     ]
 
 
-def revenue_share(user, client_id) -> dict:
-    """The caller holds ``finance.view``, ``sales.view`` and ``clients.business_metrics``."""
-    period = cairo_today().replace(day=1)
-    reports = SalesTotalsReport.objects.for_user(user, SALES_VIEW).filter(client_id=client_id, period=period)
-    report = reports.order_by("-received_at", "-generated_at").first()
-    compared = sales_reconciliation.compare(report) if report is not None else None
+@dataclass(frozen=True)
+class ShareFacts:
+    """What ``share_of`` reads for one client and month. The caller loads it (one client here, every client and month
+    at once in ``finance.share_overview``) and has checked who may see the result."""
+
+    period: date
+    report: SalesTotalsReport | None  # the month's newest signed totals
+    compared: dict | None  # ``sales_reconciliation.compare`` of it
+    spans: list  # ``invoices.segments``
+    count_source: str | None
+    student_count: int | None
+    closed: bool = False  # as an invoice: orders are counted only on totals made after the month ended
+
+
+def share_of(facts: ShareFacts) -> tuple[dict, list[dict]]:
+    """The month's revenue share, and the ``basis`` (``finance.commission``) of each amount in it: the base and the
+    rate it came from. **The one computation of a share from the signed totals.**"""
+    period, report, compared, spans = facts.period, facts.report, facts.compared, facts.spans
     reconciliation = compared["status"] if compared else "no_report"
     sales = [
         {
@@ -183,7 +199,6 @@ def revenue_share(user, client_id) -> dict:
         "reconciliation": reconciliation,
         "received_at": report.received_at if report else None,
         "sales": sales,
-        "received": _received(user, client_id, period),
         "model": None,
         "rate_bp": None,
         "per_order_minor": None,
@@ -194,11 +209,8 @@ def revenue_share(user, client_id) -> dict:
         "due_minor": None,
         "reasons": [NO_CONTRACT],
     }
-    # guard: unscoped-ok: the client named; the caller reads every client's contracts (finance.view, scope all)
-    client = Client.objects.get(pk=client_id)
-    spans = invoices.segments(client, period)
     if not spans:
-        return answer
+        return answer, []
 
     currency = spans[-1].version.currency
     last = invoices.month_last(period)
@@ -211,10 +223,10 @@ def revenue_share(user, client_id) -> dict:
             days = _event_days(report)
         else:
             split_unknown = True
-    source = finance_settings.current().student_count_source
-    count = invoices.student_count(client, period, source)
+    source, count = facts.count_source, facts.student_count
 
     reasons: list[str] = []
+    bases_used: list[dict] = []
     due, rate_bp, model, per_order = None, None, None, None
     order_count, reversed_count = None, None
     for span in spans:
@@ -224,7 +236,7 @@ def revenue_share(user, client_id) -> dict:
         terms = invoices.terms_of(span.version)
         counted, uncounted = None, ""
         if terms is not None and terms.model in (commission.PER_ORDER,):
-            uncounted = orders.problem_of(report, closed=False, status=reconciliation)
+            uncounted = orders.problem_of(report, closed=facts.closed, status=reconciliation)
             if not uncounted:
                 counted = orders.count(report, span.first, span.last, terms.currency)
         month = commission.Month(
@@ -247,10 +259,11 @@ def revenue_share(user, client_id) -> dict:
             reasons.append(NOT_RECONCILED if missing else result.reason)
             continue
         due = (due or 0) + result.amount_minor
+        bases_used.append(result.basis)
         if counted is not None:
             order_count = (order_count or 0) + counted.count
             reversed_count = (reversed_count or 0) + counted.reversed_count
-    return {
+    found = {
         **answer,
         "model": model,
         "rate_bp": rate_bp,
@@ -262,3 +275,24 @@ def revenue_share(user, client_id) -> dict:
         "due_minor": due,
         "reasons": list(dict.fromkeys(reasons)),
     }
+    return found, bases_used
+
+
+def revenue_share(user, client_id) -> dict:
+    """The caller holds ``finance.view``, ``sales.view`` and ``clients.business_metrics``."""
+    period = cairo_today().replace(day=1)
+    reports = SalesTotalsReport.objects.for_user(user, SALES_VIEW).filter(client_id=client_id, period=period)
+    report = reports.order_by("-received_at", "-generated_at").first()
+    # guard: unscoped-ok: the client named; the caller reads every client's contracts (finance.view, scope all)
+    client = Client.objects.get(pk=client_id)
+    source = finance_settings.current().student_count_source
+    facts = ShareFacts(
+        period=period,
+        report=report,
+        compared=sales_reconciliation.compare(report) if report is not None else None,
+        spans=invoices.segments(client, period),
+        count_source=source,
+        student_count=invoices.student_count(client, period, source),
+    )
+    found, _bases = share_of(facts)
+    return {**found, "received": _received(user, client_id, period)}
