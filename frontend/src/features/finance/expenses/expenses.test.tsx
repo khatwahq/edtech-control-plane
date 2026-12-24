@@ -221,6 +221,7 @@ describe("Vendors", () => {
     expect(await screen.findByText("Contabo")).toBeVisible();
     expect(screen.getByText("Client servers")).toBeVisible();
     expect(screen.getByRole("button", { name: "Add vendor" })).toBeDisabled();
+    expect(screen.queryByRole("radiogroup", { name: "Period" })).toBeNull(); // the board has no period row here
     expect(screen.getByText("Subscription").closest("[aria-disabled=true]")).not.toBeNull();
   });
 
@@ -263,6 +264,23 @@ describe("Profit and loss", () => {
   it("hides the money it may not show: revenue without the revenue permissions", async () => {
     renderApp("/finance/profit-and-loss", meWith("finance.expenses.view"), serve().handler);
     expect(await screen.findAllByText("Hidden for your role")).not.toHaveLength(0);
+  });
+});
+
+describe("Profit and loss: shared costs", () => {
+  it("are what no service carries, so the columns add up to the expenses", async () => {
+    const egp = (id: string, amount_minor: number, allocations: Expense["allocations"]) =>
+      expense({ id, currency: "EGP", fx_rate: null, fx_currency: null, amount_minor, allocations, company_wide: allocations.length === 0 });
+    const client = E1.allocations[0]!.client;
+    const rows = [
+      egp("a", 100_000, []), // the whole company
+      egp("b", 50_000, [{ client, service: null, amount_minor: 50_000 }]), // a client, no service
+      egp("c", 90_000, [{ client, service: "lms", amount_minor: 60_000 }, { client, service: null, amount_minor: 30_000 }]), // part of each
+    ];
+    renderApp("/finance/profit-and-loss", meWith("finance.expenses.view", "finance.revenue", "clients.business_metrics"), serve(rows).handler);
+    const total = (await screen.findByText("Total")).closest("[role=row]") as HTMLElement;
+    expect(total).toHaveTextContent("2,400"); // 1,000 + 500 + 900
+    expect(total.lastElementChild).toHaveTextContent("−1,800"); // 1,000 + 500 + 300; the other 600 is the LMS's
   });
 });
 

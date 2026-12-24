@@ -8,7 +8,7 @@ import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { amountDigits, dayWords, minutes, parseAmount, parseMinutes, usedPercent } from "./format";
-import type { AiClient, AiMoneyReport, AiProviders } from "./khatwaAiApi";
+import type { AiClient, AiRequest, AiMoneyReport, AiProviders } from "./khatwaAiApi";
 import { AI_AR } from "./text";
 
 // Made-up clients, minutes and amounts.
@@ -30,19 +30,19 @@ const row = (revenue: number, azure: number, llm: number, server: number, margin
 const MONEY: AiMoneyReport = {
   enabled: true, period: { name: "this_month", from: "2026-12-01", to: "2026-12-24" }, currency: "USD", exponent: 6, costs_available: true,
   clients: [{ client: ref("c1", "Bluebird Tutors"), ...row(400, 161, 14, 12, 5325) }], totals: row(950, 214, 19, 24, 7295),
-  cost_per_assessment_micro: 4353, seconds_per_assessment: 10, gpu: { used_ms: 9_840 * MIN, break_even_ms: 15_000 * MIN, reached: false },
+  cost_per_assessment_micro: 4353, seconds_per_assessment: 10, incomplete: [], unlinked: null, gpu: { used_ms: 9_840 * MIN, break_even_ms: 15_000 * MIN, break_even_month_ms: 15_000 * MIN, reached: false },
 };
 const PROVIDERS: AiProviders = {
   enabled: true, details_available: true,
   providers: [
-    { id: "deepseek", role: "fallback", status: "connected", region: null, model: "deepseek-chat", prosody: false, key: { configured: false, last4: null }, budget_micro: 60e6, version: 1 },
-    { id: "azure_speech", role: null, status: "connected", region: "southafricanorth", model: null, prosody: false, key: { configured: true, last4: "3f9a" }, budget_micro: 300e6, version: 2 },
-    { id: "anthropic", role: "primary", status: "connected", region: null, model: "claude-haiku-5-5", prosody: false, key: { configured: true, last4: null }, budget_micro: null, version: 1 },
+    { id: "deepseek", role: "fallback", status: "connected", region: null, model: "deepseek-chat", prosody: false, key: { configured: false, last4: null }, budget_micro: 60e6, month_cost_micro: 4e6, month_cost_reason: null, over_budget: false, version: 1 },
+    { id: "azure_speech", role: null, status: "connected", region: "southafricanorth", model: null, prosody: false, key: { configured: true, last4: "3f9a" }, budget_micro: 300e6, month_cost_micro: 214e6, month_cost_reason: null, over_budget: false, version: 2 },
+    { id: "anthropic", role: "primary", status: "connected", region: null, model: "claude-haiku-5-5", prosody: false, key: { configured: true, last4: null }, budget_micro: null, month_cost_micro: null, month_cost_reason: "unsplit", over_budget: false, version: 1 },
   ],
   server: { status: "healthy", month_cost_micro: 24e6 },
 };
 
-function serve(over: Record<string, () => Response> = {}) {
+function serve(over: Record<string, () => Response> = {}, approved: AiRequest[] = []) {
   const writes: { method: string; path: string; body: unknown }[] = [];
   const handler = async (request: Request, url: URL) => {
     const path = url.pathname.replace("/api/ai-reviewer/", "");
@@ -52,7 +52,7 @@ function serve(over: Record<string, () => Response> = {}) {
       return Response.json(path.endsWith("/approve/") ? { invoice_item: "added" } : path.endsWith("/test/") ? { status: "failing", code: null } : {});
     }
     if (path === "overview/") return Response.json({ enabled: true, clients: [client(), OTHER], totals: TOTALS });
-    if (path === "extra-requests/") return Response.json({ enabled: true, results: [REQUEST] });
+    if (path === "extra-requests/") return Response.json({ enabled: true, results: url.searchParams.get("status") === "pending" ? [REQUEST] : approved });
     if (path.endsWith("/packs/")) return Response.json({ version: 4, results: [PACK, { ...PACK, id: "p2", duration_ms: 5_000 * MIN, price: usd(150) }] });
     if (path === "money/") return Response.json(MONEY);
     if (path === "providers/") return Response.json(PROVIDERS);
@@ -138,10 +138,22 @@ describe("Khatwa AI: clients", () => {
     await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool, but the price did not reach the invoice. Add it there yourself."));
   });
 
+  it("offers to add the price of an approved request that is not on the invoice, and shows no other approved one", async () => {
+    const user = userEvent.setup();
+    const old = (id: string, name: string, invoice_item: AiRequest["invoice_item"]): AiRequest => ({ ...REQUEST, id, client: { id, name, slug: id }, invoice_item });
+    const { handler, writes } = serve({}, [old("r7", "Unbilled School", "missing"), old("r8", "Billed School", "added"), old("r9", "Free School", "no_price")]);
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click(await screen.findByRole("button", { name: "Add to the invoice" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "POST", path: "extra-requests/r7/approve/", body: {} }]));
+    expect(screen.getByText("Approved, not on the invoice")).toBeVisible();
+    expect(screen.queryByText("Billed School")).toBeNull();
+    expect(screen.queryByText("Free School")).toBeNull();
+  });
+
   it("reads the list again when the request was already decided", async () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/reject/": () => apiError(409, "already_decided") }).handler);
-    const reads = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/ai-reviewer/extra-requests/")).length;
+    const reads = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/ai-reviewer/extra-requests/?status=pending")).length;
     await user.click(await screen.findByRole("button", { name: "Decline" }));
     await waitFor(() => expect(reads()).toBe(2));
   });
@@ -250,6 +262,21 @@ describe("Khatwa AI: money", () => {
     expect(cells).toEqual(["Bluebird Tutors", "$400", "—", "—", "$12", "$213", "53%"]);
   });
 
+  it("says why the totals are incomplete, and shows the usage linked to no client", async () => {
+    const report: AiMoneyReport = { ...MONEY, incomplete: ["no_plan", "unlinked_usage"], unlinked: { ...MONEY.clients[0]!, revenue_micro: null, profit_micro: null, margin_bp: null }, totals: { ...MONEY.totals, profit_micro: null, margin_bp: null } };
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json(report) }).handler);
+    expect(await screen.findByText(/^A client that used minutes has no subscription recorded.*not linked to a client here\.$/)).toBeVisible();
+    expect(screen.getByText("Not linked to a client")).toBeVisible();
+    expect((screen.getByText("Total").closest("[role=row]") as HTMLElement).textContent).toMatch(/——$/);
+  });
+
+  it("shows the monthly break-even, and compares with the one scaled to the period", async () => {
+    const report: AiMoneyReport = { ...MONEY, gpu: { used_ms: 1_750 * MIN, break_even_ms: 3_500 * MIN, break_even_month_ms: 15_000 * MIN, reached: false } };
+    renderApp("/khatwa-ai?tab=money&period=7d", meWith(...MANAGER), serve({ "money/": () => Response.json(report) }).handler);
+    expect(await screen.findByText("min in this period; break-even is about 15,000 min a month")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "GPU readiness" })).toHaveAttribute("aria-valuenow", "50");
+  });
+
   it("sends the period a shared link holds", async () => {
     const { fetch } = renderApp("/khatwa-ai?tab=money&period=lifetime", meWith(...MANAGER), serve().handler);
     await screen.findAllByText("$950");
@@ -284,6 +311,16 @@ describe("Khatwa AI: providers", () => {
     await user.type(field, "250");
     await user.click(azure.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes).toEqual([{ method: "PATCH", path: "providers/azure_speech/", body: { budget_micro: 250_000_000, version: 2 } }]));
+  });
+
+  it("shows the month's cost, why it is missing, and a budget passed by the known part alone", async () => {
+    const providers = PROVIDERS.providers.map((row) => (row.id === "anthropic" ? { ...row, role: null, over_budget: true } : row));
+    renderApp("/khatwa-ai?tab=providers", meWith(...MANAGER), serve({ "providers/": () => Response.json({ ...PROVIDERS, providers }) }).handler);
+    expect(await screen.findByText("(some attempts have no split by provider)")).toBeVisible();
+    expect(screen.getByText("$214")).toBeVisible();
+    expect(screen.getAllByText("Over budget")).toHaveLength(1);
+    expect(screen.queryByText("Primary")).toBeNull(); // the service did not say: no role is claimed
+    expect(screen.getAllByText("Fallback")).toHaveLength(1);
   });
 
   it("hides the budget from a reader without aireviewer.costs", async () => {

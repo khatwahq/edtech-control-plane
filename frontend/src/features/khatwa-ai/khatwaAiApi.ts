@@ -40,6 +40,8 @@ export interface AiRequest {
   created_at: string;
   used_ms: number | null;
   limit_ms: number | null;
+  /** What became of an approved request's price; "missing": approved, but not on the invoice (approving again adds it). */
+  invoice_item?: "added" | "no_price" | "missing" | null;
 }
 
 export interface AiPack { id: string; duration_ms: number; price: AiMoney | null }
@@ -64,6 +66,8 @@ export interface AiMoneyRow {
   assessments: number | null;
 }
 
+export type AiIncomplete = "costs_unavailable" | "no_plan" | "server_cost_unknown" | "provider_split_unknown" | "unlinked_usage" | "undated_request";
+
 export interface AiMoneyReport {
   enabled: boolean;
   period: { name: string; from: string; to: string };
@@ -71,12 +75,16 @@ export interface AiMoneyReport {
   exponent: number;
   /** false: the AI service is older than its cost report, so every cost, profit and margin is null. */
   costs_available: boolean;
+  /** Why the totals are not the whole story; with `no_plan` their profit and margin are null. Empty when they are complete. */
+  incomplete: AiIncomplete[];
   clients: (AiMoneyRow & { client: AiClientRef })[];
+  /** What clients of the service that are linked to no client here used and cost; already in the totals. */
+  unlinked: AiMoneyRow | null;
   totals: AiMoneyRow;
   cost_per_assessment_micro: number | null;
   seconds_per_assessment: number | null;
-  /** This calendar month's minutes over all clients, whatever the period, against the point where our own GPU is cheaper. */
-  gpu: { used_ms: number | null; break_even_ms: number; reached: boolean | null };
+  /** The period's minutes over all clients against the point where our own GPU is cheaper: a month's figure to show, and the same scaled to the period, which `reached` compares. */
+  gpu: { used_ms: number | null; break_even_ms: number; break_even_month_ms: number; reached: boolean | null };
 }
 
 export type AiProviderId = "azure_speech" | "anthropic" | "deepseek";
@@ -91,6 +99,11 @@ export interface AiProvider {
   /** Set on the AI server by the owner; the panel only learns whether it is there. */
   key: { configured: boolean | null; last4: string | null };
   budget_micro: number | null;
+  /** This calendar month's cost; null with the reason beside it. Both null without aireviewer.costs. */
+  month_cost_micro: number | null;
+  month_cost_reason: "unsplit" | "not_reported" | "unavailable" | null;
+  /** Can be true while the cost is null: the part that is known already passes the budget. */
+  over_budget: boolean | null;
   version: number;
 }
 
@@ -108,8 +121,8 @@ const id = encodeURIComponent;
 export const khatwaAiApi = api.injectEndpoints({
   endpoints: (build) => ({
     getAiOverview: build.query<AiOverview, void>({ query: () => "ai-reviewer/overview/", providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
-    getAiRequests: build.query<{ enabled: boolean; results: AiRequest[] }, void>({
-      query: () => ({ url: "ai-reviewer/extra-requests/", params: { status: "pending" } }),
+    getAiRequests: build.query<{ enabled: boolean; results: AiRequest[] }, "pending" | "approved">({
+      query: (status) => ({ url: "ai-reviewer/extra-requests/", params: { status } }),
       providesTags: ["KhatwaAi"],
       extraOptions: { silent: true },
     }),

@@ -152,6 +152,7 @@
     },
     "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: the seed changes only the company name, and only while it is empty (PR F9); the rest are its defaults", "sweep_allows": ["No default yet."], "api": [{"path": "finance/settings/", "check": ["payment_terms_days", "company_name"]}]},
     "/finance/rates": {"page": "/finance/rates", "api": ["finance/fx-rates/"]},
+    "/khatwa-ai": {"exempt": "every read comes live from the AI service over the network, which a demo panel is not connected to: the page says so"},
     "/audit": {"page": "/audit", "api": ["audit/"]},
     "*": {"exempt": "the not-found page"}
   }

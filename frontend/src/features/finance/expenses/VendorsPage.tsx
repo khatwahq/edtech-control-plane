@@ -4,10 +4,8 @@ import { useMemo, useState } from "react";
 import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PeriodFilter } from "@/components/ui/period-filter";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/i18n";
-import { usePeriod } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 import { toast } from "sonner";
@@ -20,10 +18,11 @@ import { EmptyBlock, ErrorBanner, LoadingLine, Bar } from "./states";
 import { Users } from "lucide-react";
 import { useAutoRetry, useExpenseAccess, useExpensePage } from "./useExpenseData";
 import { VendorSheet } from "./VendorSheet";
-import { rangeText, amountText } from "./helpers";
+import { amountText } from "./helpers";
 
 
 const COLS = "grid grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_148px_74px_62px_92px_66px_92px_112px_26px] gap-x-3";
+const THIS_MONTH = { period: "this_month" } as const;
 const BILLING = ["Subscription", "Prepaid wallet", "Postpaid card", "Yearly"];
 
 function Kpi({ label, value, sub }: { label: string; value: React.ReactNode; sub: React.ReactNode }) {
@@ -41,9 +40,8 @@ export function VendorsPage() {
   const tx = useBoardText();
   const { language } = useT();
   const access = useExpenseAccess();
-  const period = usePeriod({ name: "this_month", from: "", to: "" });
   const vendors = useGetVendorsQuery();
-  const data = useExpensePage(period.params, {});
+  const data = useExpensePage(THIS_MONTH, {});
   const kept = data.kept;
   const [update] = useUpdateVendorMutation();
   const [search, setSearch] = useState("");
@@ -60,7 +58,6 @@ export function VendorsPage() {
   const active = rows.filter((row) => row.active);
   const loading = vendors.isLoading && !vendors.data;
   const total = data.kpis.total;
-  const range = data.range;
 
   async function toggle(vendor: Vendor) {
     const result = await update({ id: vendor.id, active: !vendor.active, version: vendor.version });
@@ -79,11 +76,6 @@ export function VendorsPage() {
               : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button disabled><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button></span></Tooltip></TooltipProvider>}
           </>
         )} />
-      <div className="flex items-center gap-3">
-        <PeriodFilter variant="segmented" value={period.choice} onChange={period.setChoice} />
-        <span className="ms-auto text-[12.5px] text-t3">{range ? rangeText(range.from, range.to, language, tx) : ""}</span>
-      </div>
-
       <div className="grid grid-cols-3 gap-4">
         <Kpi label={tx("Spent this month")} value={total !== null && total !== undefined ? <Amount minor={total} currency={HOME} /> : <span className="flex gap-3">{perCurrency(data.kept).map((m) => <Mono key={m.currency}>{amountText(m.amount_minor, m.currency, language)}</Mono>)}</span>}
           sub={tx("With {n} vendors").replace("{n}", String(byVendor.size))} />

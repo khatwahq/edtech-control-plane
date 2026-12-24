@@ -44,7 +44,8 @@ export function ClientsTab() {
   const { tx, language } = useAiText();
   const manages = hasPermission(useMe(), AI_MANAGE);
   const overview = useGetAiOverviewQuery();
-  const requests = useGetAiRequestsQuery();
+  const requests = useGetAiRequestsQuery("pending");
+  const approved = useGetAiRequestsQuery("approved");
   const providers = useGetAiProvidersQuery();
   const [adding, setAdding] = useState(false);
 
@@ -53,6 +54,7 @@ export function ClientsTab() {
   const { clients, totals } = overview.data;
   const healthy = health(providers.data);
   const waiting = requests.data?.results;
+  const unbilled = (approved.data?.results ?? []).filter((row) => row.invoice_item === "missing");
 
   return (
     <>
@@ -68,6 +70,7 @@ export function ClientsTab() {
           <Table label={tx("Pending minute requests")} cols={REQUEST_COLS} heads={[tx("Client"), tx("Pack"), tx("Requested"), tx("Pool now"), ""]}>
             {waiting.length === 0 && <Quiet>{tx("No requests are waiting.")}</Quiet>}
             {waiting.map((row) => <RequestRow key={row.id} row={row} manages={manages} tx={tx} language={language} />)}
+            {unbilled.map((row) => <UnbilledRow key={row.id} row={row} manages={manages} />)}
           </Table>
         )}
         <Note>{tx("Approving adds the minutes to the pool right away and puts the pack price on the client's next invoice. Nobody is charged automatically.")}</Note>
@@ -114,6 +117,29 @@ function RequestRow({ row, manages, tx, language }: { row: AiRequest; manages: b
         <ManageButton allowed={manages} variant="ghost" loading={state.isLoading && chosen === "reject"} disabled={state.isLoading} onClick={() => void run("reject")}>{tx("Decline")}</ManageButton>
         <ManageButton allowed={manages} loading={state.isLoading && chosen === "approve"} disabled={state.isLoading} onClick={() => void run("approve")}>{tx("Approve")}</ManageButton>
       </Cell>
+    </Row>
+  );
+}
+
+/** An approved request whose price never reached the invoice: the minutes are given, so only the charge is added. */
+function UnbilledRow({ row, manages }: { row: AiRequest; manages: boolean }) {
+  const { tx, language } = useAiText();
+  const [decide, state] = useDecideAiRequestMutation();
+
+  async function add() {
+    const result = await decide({ id: row.id, decision: "approve" });
+    if (result.error) toast.error(tx(refusal(result.error)));
+    else if (result.data?.invoice_item === "added") toast.success(tx("The price is on the client's next invoice."));
+    else toast.error(tx("The price did not reach the invoice. Try again."));
+  }
+
+  return (
+    <Row cols={REQUEST_COLS} className="min-h-[50px]">
+      <Cell><ClientName>{row.client?.name ?? tx("Unknown")}</ClientName></Cell>
+      <Cell className="items-baseline gap-[5px]"><Mono className="text-[13px] font-medium text-t1">+{minutes(row.duration_ms)}</Mono><span className="text-[12px] text-t3 ar:text-[12.5px]">{tx("min")}</span></Cell>
+      <Cell><span className="font-mono text-[12px] text-t3 ar:font-sans ar:text-[12.5px]">{dayWords(formatInstantDayShort(row.created_at), language)}</span></Cell>
+      <Cell><StatusBadge dot tone="warn">{tx("Approved, not on the invoice")}</StatusBadge></Cell>
+      <Cell className="justify-end"><ManageButton allowed={manages} variant="secondary" loading={state.isLoading} onClick={() => void add()}>{tx("Add to the invoice")}</ManageButton></Cell>
     </Row>
   );
 }

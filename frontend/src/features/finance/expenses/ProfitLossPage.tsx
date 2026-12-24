@@ -130,8 +130,15 @@ export function ProfitLossPage() {
       if (value === null) entry.unknown = true;
       else {
         entry.total += value;
-        if (row.company_wide) entry.shared += value;
-        else for (const line of row.allocations) if (line.service) entry.services[line.service] += converted({ ...row, amount_minor: line.amount_minor }) ?? 0;
+        // shared = what no service carries (the whole company's, or a client's without a service): the columns add up to the total
+        let carried = 0;
+        for (const line of row.allocations) {
+          if (!line.service) continue;
+          const part = converted({ ...row, amount_minor: line.amount_minor }) ?? 0;
+          entry.services[line.service] += part;
+          carried += part;
+        }
+        entry.shared += value - carried;
       }
       perMonth.set(month, entry);
     }

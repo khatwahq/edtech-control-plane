@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useT } from "@/i18n";
-import { formatLongDay, formatMonth } from "@/lib/datetime";
+import { formatDayRange, formatMonth } from "@/lib/datetime";
 import { usePeriod } from "@/lib/period";
 
 import { type Amount, type Margin, type MonthAmounts, type Revenue, type RevenueCell, type RevenueRow, useGetRevenueQuery } from "./financeApi";
@@ -224,12 +224,17 @@ export function RevenuePage() {
     <div className="container min-w-0 space-y-6">
       <PageHeader title="Revenue" subtitle={period.choice.name === "default" ? SUBTITLE : PERIOD_SUBTITLE} />
       <FinanceTabs current="revenue" />
-      <PeriodFilter value={period.choice} onChange={period.setChoice} defaultLabel={t("period.defaultRevenue")} />
-      {data?.period && (
-        <p className="text-sm text-muted-foreground">
-          {formatLongDay(data.period.from, language)} – {formatLongDay(data.period.to, language)}
-          {data.series_truncated ? ` · ${t("period.truncated")}` : ""}
-          {data.columns.includes("cost") && ` · ${t("period.completeOnly")}`}
+      <div className="flex flex-wrap items-center gap-3">
+        <PeriodFilter value={period.choice} onChange={period.setChoice} defaultLabel={t("period.defaultRevenue")} />
+        {data?.period && (
+          <span className="ms-auto text-[12.5px] text-t3">
+            {formatDayRange(data.period.from, data.period.to, language)}
+          </span>
+        )}
+      </div>
+      {data?.period && (data.series_truncated || data.columns.includes("cost")) && (
+        <p className="text-[12.5px] text-t3">
+          {[data.series_truncated && t("period.truncated"), data.columns.includes("cost") && t("period.completeOnly")].filter(Boolean).join(" ")}
         </p>
       )}
       <p className="flex items-start gap-2 rounded-lg border border-border bg-white p-4 text-sm text-gray-700 shadow-sm">

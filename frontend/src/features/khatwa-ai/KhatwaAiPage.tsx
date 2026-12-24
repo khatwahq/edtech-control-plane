@@ -43,7 +43,7 @@ export function KhatwaAiPage() {
           <h1 className="m-0 text-[28px] font-semibold !leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">AI Speaking Reviewer</h1>
           <span dir="ltr" className="text-[12.5px] text-t3 ar:text-[13px]">Khatwa AI · V1</span>
           {/* 32 px, so the title line keeps the board's height */}
-          {tab === "money" && <PeriodFilter value={choice} onChange={period.setChoice} className="ms-auto justify-end [&_button]:h-8 [&_button]:text-[13px]" />}
+          {tab === "money" && <PeriodFilter variant="select" value={choice} onChange={period.setChoice} className="ms-auto justify-end [&_button]:h-8 [&_button]:text-[13px]" />}
         </div>
         <UnderlineTabsList aria-label="AI Speaking Reviewer">
           {TABS.map((name) => <UnderlineTab key={name} value={name} className="h-[42px] px-0">{tx(LABEL[name])}</UnderlineTab>)}
