@@ -1484,6 +1484,8 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
 | record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
+| say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
+| classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
   UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
@@ -1498,7 +1500,8 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
   (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
-  `reason_given`). A refusal (403) is audited as refused under the same action.
+  `reason_given`), `finance.payment_service_tagged` (payment id, client id, the service and the previous one as codes,
+  the version), `finance.payment_purpose_tagged` (the same with the purposes). A refusal (403) is audited as refused under the same action.
 
 ### 6.2v As built in phase 4 PR C3 (crm: the prospects list and the prospect sheet)
 

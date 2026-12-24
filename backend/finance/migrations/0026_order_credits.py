@@ -9,7 +9,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("finance", "0023_commission_per_order"),
+        ("finance", "0025_payment_purpose_tag"),
     ]
 
     operations = [

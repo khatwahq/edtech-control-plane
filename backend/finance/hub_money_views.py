@@ -42,4 +42,5 @@ class HubMoneyView(APIView):
             share = {"amounts": "shown", **hub_money.revenue_share(request.user, pk)}
         else:
             share = {"amounts": "hidden"}
-        return Response({"balance": hub_money.balance(request.user, pk), "revenue_share": share})
+        balance = hub_money.balance(request.user, pk)
+        return Response({"balance": balance, "balance_notes": hub_money.balance_notes(balance), "revenue_share": share})

@@ -124,6 +124,6 @@ DROP FUNCTION finance_billed_order_refuse_change();
 
 
 class Migration(migrations.Migration):
-    dependencies = [("finance", "0024_order_credits")]
+    dependencies = [("finance", "0026_order_credits")]
 
     operations = [migrations.RunSQL(FORWARD, BACKWARD)]

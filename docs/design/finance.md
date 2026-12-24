@@ -97,6 +97,14 @@ the client's finance page, never fixed automatically.
 | `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
 | `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
 
+**The purpose can be classified or corrected later** without reversing the payment, whose row never changes: an
+append-only `PaymentPurposeTag` per change (finance migration 0025), numbered per payment, the newest counting, an empty
+one taking it back to what the row itself says. A reversal follows its row; a refund is classified by itself. Every read
+uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance, its unclassified rows and the revenue
+share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
+when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
+upfront value (the balance is then above it).
+
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
 
@@ -131,6 +139,23 @@ by provider from these rows.
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `FxRate` | month, from_currency, to_currency, rate (decimal, 10 significant digits), entered_by, source_note (100 characters) | entered by hand (no rate API: decision 18); unique (month, from, to); a change is a new row with a later `created_at`, the newest wins, every change audited |
+
+### 1.8 The service money is for
+
+The company's services are `lms`, `khatwa_ai` and `vstream`. What the company spends already names one (the expense
+ledger's lines); money in names one too, so that profit can be shown per service.
+
+- **A payment or refund.** The service is said when it is recorded, or later. It is kept beside the payment, never on it:
+  `PaymentServiceTag` (→ Payment, number 1, 2, …, service or empty, tagged_by) is **append-only** (model and triggers,
+  finance migration 0024) and the newest tag counts, so a wrong or missing service is corrected while the payment, its
+  money and the earlier tags stay as they are. An empty tag takes the last one back.
+- **When no tag names a service:** the purposes `upfront` and `revenue_share` are `lms`. Any other payment is **not said**
+  (null): it is shown apart in reports, never counted in a service by a guess.
+- **A reversal** follows the row it cancels, later corrections included, and cannot be tagged. **A refund** names no
+  payment (§1.3), so it is tagged by itself, as it states its own purpose.
+- **An invoice line** derives its service, and nothing stores it: base fee and commission are `lms`, a service charge
+  (§4.6) has its own, an adjustment has the one chosen when it was made (`lms` when none was). An adjustment never
+  changes, so neither does the line's service. The issued snapshot does not carry it and does not change.
 
 ## 2. The signed monthly report
 

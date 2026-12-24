@@ -777,15 +777,23 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
     "client_id", "kind", "reversed_kind", "method", "reason_given", "purpose",
+)  # fmt: skip
+_register(
+    "finance.payment_service_tagged", "The service a payment is for was said or corrected", "payment_id", "client_id",
+    "service", "previous_service", "version",
+)  # fmt: skip
+_register(
+    "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
+    "purpose", "previous_purpose", "version",
 )  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
@@ -847,7 +855,12 @@ _register(
     "commission_line", "commission_notes",
 )  # fmt: skip
 _register(
-    "finance.adjustment_added", "Adjustment added to an invoice draft", "adjustment_id", "client_id", "invoice_id"
+    "finance.adjustment_added",
+    "Adjustment added to an invoice draft",
+    "adjustment_id",
+    "client_id",
+    "invoice_id",
+    "service",
 )
 _register(
     "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",

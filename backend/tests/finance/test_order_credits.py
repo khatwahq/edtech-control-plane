@@ -83,6 +83,7 @@ def test_an_order_reversed_after_its_invoice_is_credited_once_on_the_next(boss, 
     assert lines(february) == [("base_fee", BASE_FEE), ("commission", 0), ("order_credit", -FEE)]
     line = line_of(february)
     assert line.corrects.invoice_id == january.pk
+    assert line.service in ("lms",)
     assert line.description == "Credit for orders reversed after invoice INV-2027-0001"
     assert line.basis == {
         "invoice_id": str(january.pk),
