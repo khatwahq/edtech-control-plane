@@ -39,13 +39,13 @@ describe("Alerts page", () => {
   it("opens for a finance reader without an alerts permission, as the API does for an alert audience", async () => {
     renderApp("/alerts", meWith("finance.view"), serve());
     expect(await screen.findByRole("heading", { name: "Alerts", level: 2 })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Alerts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument();
   });
 
   it("is closed without an alerts permission, even on a direct URL", async () => {
     const { fetch } = renderApp("/alerts", meWith("servers.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Inbox/ })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/alerts"))).toEqual([]);
   });
 
@@ -74,7 +74,7 @@ describe("Alerts page", () => {
     expect(tls).toHaveTextContent("Warning");
     expect(tls).toHaveTextContent("A message was not delivered");
     expect(down).not.toHaveTextContent("not delivered");
-    expect(screen.getByRole("link", { name: "Alerts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument();
     expect(requestsOf(fetch)).toContain("GET /api/alerts/?state=active");
   });
 

@@ -29,16 +29,12 @@ async function item(title = "Call back about the demo") {
 }
 
 describe("My follow-ups: the label", () => {
-  it("reads \"My follow-ups\" in sentence case in the title and the sidebar, like C3's Follow-ups tab", async () => {
+  it("reads \"My follow-ups\" in sentence case in the title, like C3's Follow-ups tab", async () => {
     open();
     const title = await screen.findByRole("heading", { name: "My follow-ups", level: 2 });
     expect(title).toHaveTextContent(/^My follow-ups$/);
     expect(title).not.toHaveClass("capitalize"); // no CSS turns it into "My Follow-Ups"
-    const link = await screen.findByRole("link", { name: /^My follow-ups/ });
-    expect(link).toHaveAttribute("href", "/crm/follow-ups");
-    expect(link).toHaveTextContent(/^My follow-ups/);
-    expect(link).not.toHaveClass("capitalize");
-    expect(screen.getByRole("link", { name: "Leads" })).not.toHaveClass("capitalize"); // v3: every entry is in sentence case
+    expect(screen.getByRole("link", { name: /^Leads/ })).not.toHaveClass("capitalize"); // v3: every entry is in sentence case
   });
 });
 

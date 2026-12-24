@@ -50,9 +50,9 @@ describe("Feature packages page", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/features"))).toEqual([]);
   });
 
-  it("features.manage: the link sits under Business, the list shows, and the page says it is a record only", async () => {
+  it("features.manage: the link sits under Fleet, the list shows, and the page says it is a record only", async () => {
     renderApp("/packages", MANAGER, serve());
-    const business = within(await screen.findByRole("region", { name: "Business" }));
+    const business = within(await screen.findByRole("region", { name: "Fleet" }));
     expect(business.getByRole("link", { name: "Feature packages" })).toHaveAttribute("href", "/packages");
     expect(await screen.findByRole("heading", { name: "Feature packages", level: 2 })).toBeVisible();
     const row = await screen.findByRole("row", { name: /Courses only/ });

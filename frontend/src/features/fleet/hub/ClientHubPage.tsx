@@ -66,12 +66,12 @@ export function ClientHubPage() {
   const tab = (wanted === "platform" && readsServers) || (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
     || (wanted === "brand" && readsBrand) || wanted === "releases" || (wanted === "activity" && readsActivity) || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
-  if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
-  if (!client) return <section className="container my-5"><Spinner /></section>;
+  if (error) return <section className="container"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
+  if (!client) return <section className="container"><Spinner /></section>;
 
   const choose = (value: string) => setParams(value === "overview" ? {} : { tab: value }, { replace: true });
   return (
-    <section className="container my-5 min-w-0">
+    <section className="container min-w-0">
       <DetailHeader
         crumbs={[{ label: tx("Clients"), to: "/clients" }, { label: client.name }]}
         avatar={initialsOf(client.name)}

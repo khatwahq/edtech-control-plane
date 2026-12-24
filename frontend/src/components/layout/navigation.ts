@@ -1,9 +1,10 @@
 import {
-  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
-  PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, Sun, TrendingUp, Users, type LucideIcon,
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard,
+  PackageCheck, Pencil, ScrollText, Server, SlidersHorizontal, Sun, Target, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
+import { DeploymentsIcon, LeadsIcon } from "./boardIcons";
 import type { MessageKey } from "@/i18n/core";
 import type { Me } from "@/lib/api/api";
 
@@ -80,12 +81,12 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "operations",
     labelKey: "nav.group.operations",
     items: [
-      { labelKey: "nav.clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
+      { labelKey: "nav.clients", to: "/clients", icon: Users, anyPermission: clientReaders },
       { labelKey: "nav.onboard", to: "/onboarding", icon: ClipboardList, anyPermission: onboardReaders },
       { labelKey: "nav.servers", to: "/servers", icon: Server, anyPermission: serverReaders },
       { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
-      { labelKey: "nav.deployments", to: "/deployments", icon: Rocket, anyPermission: deployReaders },
+      { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders },
       { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
   },
@@ -93,7 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "business",
     labelKey: "nav.group.business",
     items: [
-      { labelKey: "nav.leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
+      { labelKey: "nav.leads", to: "/crm/leads", icon: Target, anyPermission: crmReaders },
       // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
       { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
       { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
@@ -122,6 +123,46 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/**
+ * The sidebar (Panel v2 shell, board "DS Shell"): exactly the board's eight entries: Today and the Inbox on top, Clients,
+ * Leads and Finance under "Workspace", Servers and Deployments under "Fleet", and Settings at the bottom. Every other page
+ * (Overview, My follow-ups, Onboard a client, Revenue, Business numbers, Fleet status, Releases, Feature packages, Contracts...)
+ * is not listed: it stays reachable by the same permission through the command search (NAV_GROUPS), and the Admin, finance
+ * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
+ * `labelKey` and `icon` rename an entry for the sidebar only (Alerts is the Inbox, Contracts is Finance, as the board draws them).
+ */
+export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon }[] }
+
+export const SIDEBAR_SECTIONS: SidebarSection[] = [
+  { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }] },
+  {
+    id: "workspace",
+    labelKey: "nav.group.workspace",
+    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark }],
+  },
+  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }] },
+];
+
+/** The path of the entry at the bottom of the sidebar above Settings (the audit log has no Settings tab of its own). */
+export const AUDIT_PATH = "/audit";
+
+/** An entry of the sidebar: the catalogue entry of its path, with the sidebar's own label when it has one. */
+export function sidebarItem(to: string, labelKey?: MessageKey, icon?: LucideIcon): NavItem | undefined {
+  const item = NAV_ITEMS.find((candidate) => candidate.to === to);
+  return item && (labelKey || icon) ? { ...item, labelKey: labelKey ?? item.labelKey, icon: icon ?? item.icon } : item;
+}
+
+/** The sections of the sidebar with the entries this user may open; a section with none is dropped. */
+export function visibleSidebar(me: Me): { id: SidebarSection["id"]; labelKey?: MessageKey; items: NavItem[] }[] {
+  return SIDEBAR_SECTIONS
+    .map((section) => ({
+      id: section.id,
+      labelKey: section.labelKey,
+      items: visibleNavItems(me, section.items.flatMap(({ to, labelKey, icon }) => sidebarItem(to, labelKey, icon) ?? [])),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
 /** Every entry, home first, in sidebar order. */
 export const NAV_ITEMS: NavItem[] = [HOME_ITEM, OVERVIEW_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
 
@@ -147,7 +188,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);

@@ -543,13 +543,14 @@
 /*
  * The CRM's container: its padding breakpoints are keyed to screens of "100%", which never match, so 1rem always, and
  * it never caps the width. Tailwind v4's own container adds a max-width per breakpoint (1280px at xl), which would
- * leave margins beside every page once the sidebar collapses: the breakpoints themselves are cleared.
+ * leave margins beside every page once the sidebar collapses: the breakpoints themselves are cleared. It has no padding of
+ * its own: the shell's panel gives every page its 44 px / 36 px (Panel v2 shell board).
  */
 @utility container {
   width: 100%;
   max-width: none;
   margin-inline: auto;
-  padding-inline: 1rem;
+  padding-inline: 0;
   @media (width >= 40rem) { max-width: none; }
   @media (width >= 48rem) { max-width: none; }
   @media (width >= 64rem) { max-width: none; }
