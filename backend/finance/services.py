@@ -31,20 +31,24 @@ from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import report_keys
+from . import report_keys, revenue
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
     MAX_BANDS,
     MAX_BASIS_POINTS,
     READERS,
+    REVENUE,
+    SALES_LINES,
     CommissionTerms,
     Contract,
     ContractVersion,
     FinanceSettings,
     Invoice,
     InvoiceLine,
+    Payment,
 )
+from .payment_service import with_service
 from .server_costs import cairo_today, exponent
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -152,7 +156,7 @@ def check_model(model) -> None:
     """The tiered model is retired (design/finance.md §11.1): stored rows stay readable, new terms never use it."""
     if model in (CommissionTerms.Model.TIERED,):
         raise Invalid(
-            "The tiered model is retired: choose student bands, flat, minimum-or-percent or percent.",
+            "The tiered model is retired: choose another model.",
             "commission_model_retired",
         )
 
@@ -166,6 +170,11 @@ def _check_terms(terms: dict | None) -> dict | None:
     if terms.get("tiers") is not None:
         raise Invalid("Tiers are only for the retired tiered model.", "tiers_not_tiered")
     check_bands(terms.get("model"), terms.get("bands"))
+    if terms.get("model") in (CommissionTerms.Model.PER_ORDER,):
+        if terms.get("rate_bp") is not None:
+            raise Invalid("A fixed amount per order replaces the rate: give no rate.", "rate_with_per_order")
+    elif terms.get("per_order_minor") is not None:
+        raise Invalid("An amount per order is only for the per-order model.", "amount_not_per_order")
     minimum, cap = terms.get("minimum_minor"), terms.get("cap_minor")
     if minimum is not None and cap is not None and cap < minimum:
         raise Invalid("The cap cannot be below the minimum.", "cap_below_minimum")
@@ -446,7 +455,7 @@ def today_overdue_invoices(user, held, limit: int) -> dict | None:
     page = rows.select_related("client").prefetch_related(
         Prefetch(
             "lines",
-            queryset=InvoiceLine.objects.for_user(user, key).filter(kind=InvoiceLine.Kind.COMMISSION),
+            queryset=InvoiceLine.objects.for_user(user, key).filter(kind__in=SALES_LINES),
             to_attr="commission_lines",
         )
     )
@@ -478,3 +487,51 @@ def pin_report_key_from_prepare(server_id, prepare_id, fingerprint: str) -> bool
     server's report-signing key (a public fingerprint). Pins it so the monthly ingest trusts that key on first sight
     (``report_keys.pinned_prepare``). False, pinning nothing, for anything but the exact form."""
     return report_keys.pin_from_prepare(server_id, prepare_id, fingerprint)
+
+
+# --- money received, for the profit and loss (expenses.profit_loss, docs/design/profit-and-loss.md) -------------------
+
+
+def may_read_revenue(user) -> None:
+    """``Forbidden`` without ``finance.revenue`` and ``clients.business_metrics``, as the revenue dashboard."""
+    revenue.may_read(user)
+
+
+def money_received(user):
+    """The payments and refunds that count, each with its ``service`` ("" when not said; ``finance.payment_service``).
+    A reversed row and its reversal are both left out. For totals only: the caller shows no row, client or note."""
+    rows = Payment.objects.for_user(user, REVENUE)
+    kept = rows.filter(kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True)
+    return with_service(kept)
+
+
+def month_rates(user, months: list) -> dict:
+    """The newest rate of each (month, from, to) in ``months`` (oldest first)."""
+    return revenue.rates(user, months)
+
+
+# --- payments as they count now (exports) ---------------------------------------------------------------------------
+
+
+def as_they_count(payments):
+    """``payments`` (the caller's scoped rows) with ``purpose_now`` and ``service`` ("" when neither the row nor a later
+    tag says one; ``finance.payment_purpose``, ``finance.payment_service``)."""
+    return with_service(payments)
+
+
+# --- for the app that approved a purchase ----------------------------------------------------------------------------
+# ``finance.charges`` imports this module (through the invoices' settings), so it is imported when called.
+
+
+def record_charge(actor, **charge):
+    """``finance.charges.record``: read its docstring first, it says what the caller must have checked."""
+    from . import charges
+
+    return charges.record(actor, **charge)
+
+
+def charges_standing(source: str, refs) -> dict[str, str]:
+    """``finance.charges.standing``: what became of the charges of the caller's own references."""
+    from . import charges
+
+    return charges.standing(source, refs)
