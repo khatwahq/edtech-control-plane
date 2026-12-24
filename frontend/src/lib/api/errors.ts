@@ -17,6 +17,8 @@ export interface ApiError {
   client_id?: string;
   /** Only on finance's `409 duplicate_reference` / `possible_duplicate`: the ids of the earlier rows that match. */
   payments?: string[];
+  /** Only when an invoice is refused for revenue share missing from its draft: every reason that must be confirmed. */
+  missing_commission?: string[];
   /**
    * Only on a deploy request's `409 features_file_not_confirmed` (GAP 11b): whether an Owner may ship the client's
    * signed features file with the first deploy of this fresh server, and, when true, what the dialog shows.
@@ -59,6 +61,7 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
     if (isApiErrorBody(error.data)) {
       const {
         code, message, fields, purpose, version, current, retry_after: retryAfter, client_id: clientId, payments,
+        missing_commission: missingCommission,
         first_gated_available: firstGatedAvailable, first_gated: firstGated,
       } = error.data;
       return {
@@ -71,6 +74,7 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0 ? { retry_after: retryAfter } : {}),
         ...(typeof clientId === "string" && clientId ? { client_id: clientId } : {}),
         ...(Array.isArray(payments) && payments.every((id) => typeof id === "string") ? { payments } : {}),
+        ...(Array.isArray(missingCommission) && missingCommission.every((code) => typeof code === "string") ? { missing_commission: missingCommission } : {}),
         ...(typeof firstGatedAvailable === "boolean" ? { first_gated_available: firstGatedAvailable && isOffer(firstGated) } : {}),
         ...(firstGatedAvailable === true && isOffer(firstGated) ? { first_gated: firstGated } : {}),
       };

@@ -19,17 +19,44 @@ export const INVOICES_AR: Record<string, string> = {
     "هتاخد رقم الفاتورة اللي عليه الدور وميعاد الاستحقاق، ومحتواها هيثبت زي ما اتصدر: مش هيتغيّر بعد كده.",
   "A mistake later is voided, or reduced with a credit note.": "لو طلع فيها غلط بعدين، بتتلغي أو بتقل بإشعار دائن.",
   "Revenue share missing": "نسبة الإيراد ناقصة",
-  "The revenue share per order is not on this draft: the platform's signed sales totals of the month have not come.":
-    "نسبة الإيراد على كل أوردر مش في المسودة دي: إجمالي مبيعات الشهر الموقّع لسه ما وصلش من المنصة.",
-  "The revenue share per order is not on this draft: the sales events do not match the platform's signed totals.":
-    "نسبة الإيراد على كل أوردر مش في المسودة دي: أحداث البيع مش مطابقة للإجمالي الموقّع من المنصة.",
-  "Issue it anyway. I understand this month's revenue share will not be billed on this invoice.":
-    "أصدرها برضه. أنا فاهم إن نسبة إيراد الشهر ده مش هتتحسب في الفاتورة دي.",
+  "This invoice will go out without the revenue share, or without part of it, because:": "الفاتورة دي هتطلع من غير نسبة الإيراد أو من غير جزء منها، عشان:",
+  "The month's report has not come from the platform yet.": "تقرير الشهر لسه ما وصلش من المنصة.",
+  "The month has no student count.": "الشهر ده مالوش عدد طلاب.",
+  "The finance settings do not say which student count to use.": "إعدادات المالية مش محدد فيها نحسب بأنهي عدد طلاب.",
+  "The client's band is negotiated and has no rate in the contract.": "شريحة العميل بالاتفاق، ومالهاش نسبة في العقد.",
+  "The contract has no revenue share rate or amount yet.": "العقد لسه مفيهوش نسبة أو مبلغ لنسبة الإيراد.",
+  "The contract still has the old tiered terms.": "العقد لسه بشروط الشرايح القديمة.",
+  "Part of the month is in another currency than the contract.": "جزء من الشهر بعملة غير عملة العقد.",
+  "The platform's signed sales totals of the month have not come.": "إجمالي مبيعات الشهر الموقّع لسه ما وصلش من المنصة.",
+  "The sales events do not match the platform's signed totals.": "أحداث البيع مش مطابقة للإجمالي الموقّع من المنصة.",
+  "You can put this right first, then rebuild the draft:": "تقدر تصلّح ده الأول، وبعدها تبني المسودة من جديد:",
+  "Open finance settings": "افتح إعدادات المالية",
+  "Open the contract": "افتح العقد",
+  "Issue it anyway. I understand that what is missing will not be billed on this invoice.":
+    "أصدرها برضه. أنا فاهم إن الناقص ده مش هيتحسب في الفاتورة دي.",
   "Confirm it, or wait until the revenue share can be counted.": "أكّد ده، أو استنى لحد ما نسبة الإيراد تتحسب.",
   "The commission per order is missing: the platform's signed sales totals of the month have not come. Issuing without it needs a confirmation of that reason.":
     "نسبة الإيراد على كل أوردر ناقصة: إجمالي مبيعات الشهر الموقّع لسه ما وصلش. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "The commission per order is missing: the sales events do not match the platform's signed totals. Issuing without it needs a confirmation of that reason.":
     "نسبة الإيراد على كل أوردر ناقصة: أحداث البيع مش مطابقة للإجمالي الموقّع. لازم تأكّد السبب ده عشان تصدر من غيرها.",
-  "{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}. Still to credit: {open}.":
-    "{n} من {all} أوردر اتحسبوا هنا اترجعوا بعد كده. اتخصم في فواتير بعدها: {given}. لسه هيتخصم: {open}.",
+  "{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.":
+    "{n} من {all} أوردر اتحسبوا هنا اترجعوا بعد كده. اتخصم في فواتير بعدها: {given}.",
+  "{open} more comes off the client's next invoice by itself: do not write a credit note for it.":
+    "لسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية: ما تعملش بيهم إشعار دائن.",
+  "Orders of this invoice were reversed, and {open} already comes off the client's next invoice by itself. A credit note for the same orders would give it back twice.":
+    "في أوردرات من الفاتورة دي اترجعت، و{open} هيتخصموا لوحدهم من فاتورة العميل الجاية. إشعار دائن بنفس الأوردرات هيرجّع المبلغ مرتين.",
+  "Revenue share is missing: the month's report has not come. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: تقرير الشهر لسه ما وصلش. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "Revenue share is missing: the month has no student count. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: الشهر مالوش عدد طلاب. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "Revenue share is missing: the finance settings do not say which student count picks the band. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: إعدادات المالية مش محدد فيها عدد الطلاب اللي بيحدد الشريحة. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "Revenue share is missing: the client's band has no rate in the contract. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: شريحة العميل مالهاش نسبة في العقد. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "Revenue share is missing: the contract's terms have no rate or amount yet. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: شروط العقد لسه مفيهاش نسبة أو مبلغ. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "Revenue share is missing: the contract still has the retired tiered model. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: العقد لسه على الشرايح القديمة. لازم تأكّد السبب ده عشان تصدر من غيرها.",
+  "Revenue share is missing: part of the month is in another currency than the contract. Issuing without it needs a confirmation of that reason.":
+    "نسبة الإيراد ناقصة: جزء من الشهر بعملة غير عملة العقد. لازم تأكّد السبب ده عشان تصدر من غيرها.",
 };

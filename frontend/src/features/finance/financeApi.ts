@@ -181,8 +181,6 @@ export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"
  */
 export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
 export type LineKind = "base_fee" | "commission" | "adjustment" | "charge" | "order_credit";
-/** Why a revenue share per order could not be counted: the invoice goes out without it only if a person says so. */
-export type MissingCommission = "orders_not_reported" | "not_reconciled";
 export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
 
 export interface InvoiceLine {
@@ -333,13 +331,13 @@ export interface PaymentInput {
 }
 
 /** Refusals that say the invoice on the screen is not the one on the server any more. */
-const RELOADS = ["stale_version", "stale_draft", "orders_not_reported", "not_reconciled"];
+const reloads = (error: ApiError) => ["stale_version", "stale_draft"].includes(error.code) || Boolean(error.missing_commission);
 
 const invoiceWrite = {
   extraOptions: { silent: true },
   // a stale version reloads the invoice too, so the next try names its new version
   invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
-    error && !RELOADS.includes(error.code) ? [] : ["Invoices", "Alerts"],
+    error && !reloads(error) ? [] : ["Invoices", "Alerts"],
 };
 
 const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
@@ -356,7 +354,7 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Invoices"],
       extraOptions: { silent: true },
     }),
-    issueInvoice: build.mutation<Invoice, { id: string; version: number; confirm_missing_commission?: MissingCommission }>({
+    issueInvoice: build.mutation<Invoice, { id: string; version: number; confirm_missing_commission?: string[] }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body }),
       ...invoiceWrite,
     }),

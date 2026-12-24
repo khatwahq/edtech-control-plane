@@ -352,7 +352,7 @@ describe("A client's finance page: invoices", () => {
     expect(state.writes).toEqual([]);
     await user.click(confirm.getByRole("checkbox", { name: /will not be billed on this invoice/ }));
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
-    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-draft/issue/", body: { version: 3, confirm_missing_commission: "not_reconciled" } }]));
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-draft/issue/", body: { version: 3, confirm_missing_commission: ["not_reconciled"] } }]));
   });
 
   it("a missing revenue share the page did not know of yet: the refusal asks for the confirmation", async () => {
@@ -365,7 +365,36 @@ describe("A client's finance page: invoices", () => {
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
     await user.click(await confirm.findByRole("checkbox", { name: /will not be billed on this invoice/ }));
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
-    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: "orders_not_reported" }]));
+    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: ["orders_not_reported"] }]));
+  });
+
+  it("shows every reason the revenue share is missing with where to fix it, sends them all, and asks again for a new one", async () => {
+    const user = userEvent.setup();
+    const missing = INVOICE({ id: "i-draft", version: 3, commission_notes: [{ code: "no_terms", text: "" }, { code: "rate_not_set", text: "" }] });
+    const all = ["rate_not_set", "student_count_source_not_chosen"];
+    const { handler, state } = serve({ stepped: true, invoices: [missing], write: (_request, _url, body) =>
+      ((body.confirm_missing_commission as string[]).length === 2 ? undefined : apiError(409, "student_count_source_not_chosen", { missing_commission: all })) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
+    expect(confirm.getAllByRole("listitem")).toHaveLength(1); // a contract with no terms owes no share: never asked
+    expect(confirm.getByRole("link", { name: "Open the contract" })).toHaveAttribute("href", "/finance/contracts/c1?tab=contract");
+    await user.click(confirm.getByRole("checkbox"));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    expect(await confirm.findByRole("link", { name: "Open finance settings" })).toHaveAttribute("href", "/finance/settings");
+    expect(confirm.getByRole("checkbox")).not.toBeChecked();
+    await user.click(confirm.getByRole("checkbox"));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: all }]));
+  });
+
+  it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
+    const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, open_minor: 500 } };
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
+    expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. XXX 5.00 more comes off the client's next invoice by itself: do not write a credit note for it.")).toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Credit note" }));
+    expect(await screen.findByRole("note")).toHaveTextContent("XXX 5.00 already comes off the client's next invoice by itself. A credit note for the same orders would give it back twice.");
   });
 
   it("a draft whose commission is hidden is not offered Issue, only an adjustment", async () => {

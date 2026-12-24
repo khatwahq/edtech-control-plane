@@ -2,7 +2,7 @@ import {
   Ban, CalendarClock, CalendarDays, FileMinus2, FileText, Fingerprint, Hash, Mail, ReceiptText, RefreshCw, Send, SlidersHorizontal,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { DetailItem } from "@/components/crm/DetailTabs";
@@ -23,6 +23,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import { formatExact, formatMonth } from "@/lib/datetime";
+import type { ApiError } from "@/lib/api/errors";
+import { FINANCE_SETTINGS_PATH } from "@/components/layout/navigation";
 import { useNarrow } from "@/lib/useNarrow";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -30,7 +32,7 @@ import {
   INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
 } from "./codes";
 import {
-  type Invoice, type InvoiceSend, type InvoiceStatus, type MissingCommission, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
+  type Invoice, type InvoiceSend, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
   useGetInvoiceQuery, useGetInvoiceRecipientsQuery, useGetInvoicesQuery, useIssueInvoiceMutation, useSendInvoiceMutation,
   useRebuildInvoiceMutation, useVoidInvoiceMutation,
 } from "./financeApi";
@@ -301,12 +303,14 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
   );
 }
 
+const OPEN_CREDIT = "{open} more comes off the client's next invoice by itself: do not write a credit note for it.";
+
 /** An invoice that billed orders one by one: what was reversed since, what later invoices gave back, what is still owed. */
 function OrderCredits({ invoice }: { invoice: Invoice }) {
   const tx = useBoardText();
   const credits = invoice.order_credits;
   if (!credits?.reversed_count) return null;
-  const text = tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}. Still to credit: {open}.");
+  const text = `${tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.")}${credits.open_minor > 0 ? ` ${tx(OPEN_CREDIT)}` : ""}`;
   return (
     <p className="text-sm text-muted-foreground">
       {text.replace("{n}", String(credits.reversed_count)).replace("{all}", String(credits.billed_count))
@@ -408,8 +412,26 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
 
 const ASKS_CODE = "It asks for a code from your authenticator.";
 
-const MISSING: readonly string[] = ["orders_not_reported", "not_reconciled"];
-const isMissing = (code: string | undefined | null): code is MissingCommission => Boolean(code) && MISSING.includes(code!);
+type Fix = "contract" | "settings";
+/** Why revenue share is not on a draft, as "...because" endings, and where it can be put right (none: nothing to type here). */
+const MISSING: Record<string, { why: string; fix?: Fix }> = {
+  report_missing: { why: "The month's report has not come from the platform yet." },
+  student_count_missing: { why: "The month has no student count." },
+  student_count_source_not_chosen: { why: "The finance settings do not say which student count to use.", fix: "settings" },
+  negotiated_band_without_rate: { why: "The client's band is negotiated and has no rate in the contract.", fix: "contract" },
+  rate_not_set: { why: "The contract has no revenue share rate or amount yet.", fix: "contract" },
+  model_retired: { why: "The contract still has the old tiered terms.", fix: "contract" },
+  currency_differs: { why: "Part of the month is in another currency than the contract." },
+  orders_not_reported: { why: "The platform's signed sales totals of the month have not come." },
+  not_reconciled: { why: "The sales events do not match the platform's signed totals." },
+};
+const isMissing = (code: string | undefined): code is string => Boolean(code) && Object.hasOwn(MISSING, code!);
+
+/** Every reason to confirm: the draft's own notes, and the ones a refusal named that the page did not know of yet. */
+function missingReasons(invoice: Invoice, refused: ApiError | null): string[] {
+  const named = refused?.missing_commission ?? (isMissing(refused?.code) ? [refused.code] : []);
+  return [...new Set([...invoice.commission_notes.map((note) => note.code).filter(isMissing), ...named])];
+}
 
 /**
  * Issue a draft, or, once it is out of date (`newer_data`, or a 409 `stale_draft`), rebuild it: the dialog stays open and
@@ -420,11 +442,12 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
   const tx = useBoardText();
   const [issue] = useIssueInvoiceMutation();
   const [rebuild] = useRebuildInvoiceMutation();
-  const [refused, setRefused] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState<MissingCommission | null>(null);
+  const [refused, setRefused] = useState<ApiError | null>(null);
+  // the reasons that were confirmed: a new reason asks again
+  const [confirmed, setConfirmed] = useState("");
   const month = formatMonth(invoice.period);
 
-  if (invoice.newer_data || refused === "stale_draft") {
+  if (invoice.newer_data || refused?.code === "stale_draft") {
     return (
       <ActionDialog trigger={tx("Rebuild")} icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />} title={tx("Rebuild the {month} draft?").replace("{month}", month)}
         label={tx("Rebuild draft")}
@@ -436,7 +459,7 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
           const result = await rebuild({ id: invoice.id, version: invoice.version });
           if (!result.error) {
             setRefused(null);
-            setConfirmed(null);
+            setConfirmed("");
             toast.success(tx("Draft rebuilt. Look at it again before you issue it."));
           }
           return result;
@@ -444,7 +467,9 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
     );
   }
 
-  const missing = invoice.commission_notes.map((note) => note.code).find(isMissing) ?? (isMissing(refused) ? refused : undefined);
+  const missing = missingReasons(invoice, refused);
+  const asked = missing.join(" ");
+  const fixes = [...new Set(missing.map((code) => MISSING[code]?.fix))].filter((fix) => fix !== undefined);
   return (
     <ActionDialog trigger={tx("Issue")} icon={<Send className="h-4 w-4" aria-hidden="true" />} title={tx("Issue the {month} invoice?").replace("{month}", month)}
       label={tx("Issue invoice")}
@@ -453,23 +478,32 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
         <p>{tx("A mistake later is voided, or reduced with a credit note.")} {tx(ASKS_CODE)}</p>
       </>}
       submit={() => {
-        if (missing && confirmed !== missing) return { errors: { missing: tx("Confirm it, or wait until the revenue share can be counted.") } };
-        return issue({ id: invoice.id, version: invoice.version, ...(missing ? { confirm_missing_commission: missing } : {}) }).then((result) => {
-          const code = errorCode(result.error);
-          setRefused(code ?? null);
+        if (asked && confirmed !== asked) return { errors: { missing: tx("Confirm it, or wait until the revenue share can be counted.") } };
+        return issue({ id: invoice.id, version: invoice.version, ...(asked ? { confirm_missing_commission: missing } : {}) }).then((result) => {
+          setRefused((result.error as ApiError | undefined) ?? null);
           if (!result.error) toast.success(tx("Invoice issued."));
           return result;
         });
       }}>
-      {(shown) => missing && (
+      {(shown) => asked && (
         <div role="group" aria-label={tx("Revenue share missing")} className="space-y-3 rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
-          <p className="font-medium">
-            {tx(missing === "orders_not_reported" ? "The revenue share per order is not on this draft: the platform's signed sales totals of the month have not come."
-              : "The revenue share per order is not on this draft: the sales events do not match the platform's signed totals.")}
-          </p>
+          <p className="font-medium">{tx("This invoice will go out without the revenue share, or without part of it, because:")}</p>
+          <ul className="list-disc space-y-1 ps-5">
+            {missing.map((code) => <li key={code}>{tx(MISSING[code]?.why ?? invoiceErrorText({ code }))}</li>)}
+          </ul>
+          {fixes.length > 0 && (
+            <p>
+              {tx("You can put this right first, then rebuild the draft:")}{" "}
+              {fixes.map((fix) => (
+                <Link key={fix} className="me-3 whitespace-nowrap font-medium text-primary-text underline" to={fix === "settings" ? FINANCE_SETTINGS_PATH : `/finance/contracts/${encodeURIComponent(invoice.client.id)}?tab=contract`}>
+                  {tx(fix === "settings" ? "Open finance settings" : "Open the contract")}
+                </Link>
+              ))}
+            </p>
+          )}
           <label className="flex items-start gap-2">
-            <Checkbox className="mt-0.5" checked={confirmed === missing} onCheckedChange={(next) => setConfirmed(next === true ? missing : null)} />
-            <span>{tx("Issue it anyway. I understand this month's revenue share will not be billed on this invoice.")}</span>
+            <Checkbox className="mt-0.5" checked={confirmed === asked} onCheckedChange={(next) => setConfirmed(next === true ? asked : "")} />
+            <span>{tx("Issue it anyway. I understand that what is missing will not be billed on this invoice.")}</span>
           </label>
           <FormError message={shown.missing} />
         </div>
@@ -513,6 +547,8 @@ function VoidDialog({ invoice }: { invoice: Invoice }) {
 }
 
 function CreditDialog({ invoice }: { invoice: Invoice }) {
+  const tx = useBoardText();
+  const open = invoice.order_credits?.open_minor ?? 0;
   const [credit] = useCreditInvoiceMutation();
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
@@ -536,6 +572,11 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
         });
       }}>
       {(shown, fields) => <>
+        {open > 0 && (
+          <p role="note" className="rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
+            {tx("Orders of this invoice were reversed, and {open} already comes off the client's next invoice by itself. A credit note for the same orders would give it back twice.").replace("{open}", formatMinor(open, invoice.currency))}
+          </p>
+        )}
         <Field label={`Amount (${invoice.currency})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
