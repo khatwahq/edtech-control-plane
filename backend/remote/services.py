@@ -754,10 +754,8 @@ def _purge(server_id, row_id, *, apply: bool) -> transport.Outcome:
         _require_ssh_worker()
         # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
         row = DemoPurgeServer.objects.filter(pk=row_id, server_id=server_id).first()
-        if row is None:
+        if row is None or (apply and not row.plan_sha256):  # an apply without its dry run is no job
             raise RemoteRefused("job_not_found")
-        if apply and not row.plan_sha256:
-            raise RemoteRefused("no_dry_run")
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
         try:
             stdin = actions.purge_demo_stdin(str(row.pk), target.slug, row.plan_sha256 if apply else "")
@@ -783,5 +781,5 @@ def purge_demo_dry_run(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Out
 
 def purge_demo_apply(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
     """``ssh edtech-ops@<server> purge-demo apply``: the server backs its database up, then deletes. The digest sent is
-    the one the row holds from its own dry run; refused (``no_dry_run``) without one."""
+    the one the row holds from its own dry run; refused (``job_not_found``) without one."""
     return _purge(server_id, row_id, apply=True)
