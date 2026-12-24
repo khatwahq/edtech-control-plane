@@ -579,6 +579,23 @@ then. Losing the recovery private key makes every copy useless: more than one pe
 4. Without a working panel, after restoring a database dump: the files are the `armored` column of
    `envbackup_sealedcopy` (the newest `number` per `client_id` and `server_id`).
 
+## 16b. AI Speaking Reviewer usage history (only if `AI_REVIEWER_BASE_URL` is set)
+
+The service answers for the current cycle only: what is not read before a cycle resets is lost. The panel records each
+report someone opens; this hourly line records every linked client too. It runs in `backend`, the one service that
+holds the admin key (never in a worker).
+
+```sh
+cat > /etc/cron.d/control-plane-ai-usage <<'EOF'
+# Hourly usage snapshot of the AI Speaking Reviewer (manage.py aireviewer_usage_snapshot). Exit 1: a read failed.
+17 * * * * root cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec -T backend python manage.py aireviewer_usage_snapshot >> /var/log/control-plane-ai-usage.log 2>&1
+EOF
+chmod 644 /etc/cron.d/control-plane-ai-usage
+docker compose -f deploy/compose.prod.yml exec -T backend python manage.py aireviewer_usage_snapshot
+```
+
+**You should see:** `ai usage snapshot: <n> recorded, <n> unchanged, 0 failed`. Recorded usage is never deleted.
+
 ## 17. After one week of working HTTPS: raise HSTS
 
 HSTS tells browsers to use HTTPS only for this domain. It starts at 300 seconds (5 minutes) so a TLS mistake in the first

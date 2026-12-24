@@ -6,14 +6,19 @@ step-up consumed and a ``started`` audit event; then the call, outside any trans
 held while waiting for another server); then a ``done`` event, or a refused one with the fixed code. So a write whose
 answer is lost still shows in the log, as ``outcome_unknown``.
 
+The one thing kept besides that link is a usage history (:class:`AiUsageMonth`): the service answers for the current
+cycle only, so every usage the panel reads is recorded, when a report is opened and by :func:`snapshot_usage`.
+
 A new client key is returned to the caller once and kept nowhere: not stored, logged, audited or put in an error."""
 
 from __future__ import annotations
 
 import uuid
 from contextlib import contextmanager
+from datetime import datetime
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from accounts import services as accounts
@@ -23,7 +28,7 @@ from rbac import services as rbac
 
 from . import client as service
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ServiceFailed
-from .models import COSTS, KEYS, MANAGE, VIEW, AiTenant
+from .models import COSTS, KEYS, MANAGE, VIEW, AiTenant, AiUsageMonth
 
 TENANT_PURPOSE = "aireviewer.tenant"
 KEY_PURPOSE = "aireviewer.key"
@@ -165,7 +170,9 @@ def report(actor, client_id) -> tuple[AiTenant, service.Tenant, service.Standing
     with _reading():
         tenant = service.get_tenant(link.remote_id)
         standing = service.standing(link.remote_id)
+        read_at = timezone.now()
         usage = service.usage(link.remote_id)
+    record_usage(link, usage, read_at)
     return link, tenant, standing, usage, COSTS in rbac.effective_permissions(actor)
 
 
@@ -186,6 +193,46 @@ def extra_requests(actor, status: str | None) -> list[tuple[service.ExtraRequest
         rows = service.list_extra_requests(status)
     links = {link.remote_id: link for link in AiTenant.objects.for_user(actor, VIEW).select_related("client")}
     return [(row, links.get(row.tenant_id)) for row in rows]
+
+
+# --- usage history --------------------------------------------------------------------------------------------------
+
+
+def record_usage(link: AiTenant, usage: service.Usage, read_at: datetime) -> bool:
+    """Keeps a reading. A new row only when it differs from the newest one of its cycle, so reading again changes
+    nothing; a reading older than the newest (a slower answer) is dropped. Says whether a row was added."""
+    values = {name: getattr(usage, name) for name in ("attempts", "billed_ms", "cost_micro_usd", "storage_bytes")}
+    with transaction.atomic():
+        # guard: unscoped-ok: locks the link the caller holds, so two readings of one client are compared in turn
+        AiTenant.objects.select_for_update().get(pk=link.pk)
+        # guard: unscoped-ok: the newest reading of this client and cycle, compared here and shown to nobody
+        rows = AiUsageMonth.objects.filter(client_id=link.client_id, period_start=usage.cycle_start)
+        newest = rows.order_by("-read_at").first()
+        if newest and (newest.read_at > read_at or all(getattr(newest, name) == v for name, v in values.items())):
+            return False
+        AiUsageMonth.objects.create(client_id=link.client_id, period_start=usage.cycle_start, read_at=read_at, **values)
+    return True
+
+
+def snapshot_usage() -> tuple[int, int, list[str]]:
+    """Reads the current usage of every linked client, for the system (no user, read calls only). Returns how many
+    rows were added, how many readings added none, and the error code of each failed call: one client's failure does
+    not stop the others."""
+    added = unchanged = 0
+    failed: list[str] = []
+    # guard: unscoped-ok: the system's snapshot covers every linked client, archived ones too
+    for link in AiTenant.objects.all():
+        read_at = timezone.now()
+        try:
+            usage = service.usage(link.remote_id)
+        except service.ServiceError as exc:
+            failed.append(exc.code)
+            continue
+        if record_usage(link, usage, read_at):
+            added += 1
+        else:
+            unchanged += 1
+    return added, unchanged, failed
 
 
 # --- the tenant -----------------------------------------------------------------------------------------------------
