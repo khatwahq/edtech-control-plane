@@ -50,9 +50,17 @@ def balance(user, client_id) -> dict:
         if row.upfront_minor is not None:
             stated[row.contract_id] = row
     upfront: dict[str, int] = defaultdict(int)
-    for row in stated.values():
-        upfront[row.currency] += row.upfront_minor
-    unknown = {row.currency for pk, row in newest.items() if pk not in stated}
+    unknown: set[str] = set()
+    for pk, latest in newest.items():
+        value = stated.get(pk)
+        if value is None:
+            unknown.add(latest.currency)  # no version ever stated a value
+        elif value.currency != latest.currency:
+            # a newer version moved the contract to another currency without stating a value: the old value in the old
+            # currency no longer describes it, so the newest currency is unknown (never a carried-over amount)
+            unknown.add(latest.currency)
+        else:
+            upfront[value.currency] += value.upfront_minor
 
     paid: dict[str, int] = defaultdict(int)
     rows = (

@@ -127,6 +127,18 @@ def test_an_unstated_value_is_unknown_never_zero_or_the_base_fee(reader):
     assert get(reader, client)["balance"] == {"state": "upfront_unknown", "currencies": [row(None, 400, None)]}
 
 
+def test_a_newer_version_in_another_currency_without_a_value_makes_the_newest_currency_unknown(reader):
+    client = make_client()
+    contract(client, {"upfront_minor": 10_000, "currency": "EGP"}, {"currency": "USD"})
+    pay(client, 400, code="USD")
+
+    body = get(reader, client)["balance"]
+    assert body["state"] == "upfront_unknown"
+    by_code = {r["currency"]: r for r in body["currencies"]}
+    assert by_code["USD"] == row(None, 400, None, "USD")
+    assert "EGP" not in by_code  # the old value in the old currency is not counted
+
+
 def test_a_stated_zero_is_a_value(reader):
     client = make_client()
     contract(client, {"upfront_minor": 0})
