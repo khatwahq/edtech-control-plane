@@ -25,6 +25,7 @@ import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { Contacts } from "../Contacts";
 import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
+import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { FeaturesTab } from "./FeaturesTab";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
@@ -76,6 +77,7 @@ export function ClientHubPage() {
           <>
             <StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge>
             {client.status !== "active" && <StatusBadge tone="warn" dot>{labelOf(CLIENT_STATUS_LABELS, client.status)}</StatusBadge>}
+            <HealthChip clientId={client.id} />
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
             {client.pinned_release_tag && <span className="text-t3">·</span>}
             <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
@@ -92,6 +94,7 @@ export function ClientHubPage() {
                 </a>
               </Button>
             )}
+            <NextStepButton clientId={client.id} />
           </>
         }
         tabs={

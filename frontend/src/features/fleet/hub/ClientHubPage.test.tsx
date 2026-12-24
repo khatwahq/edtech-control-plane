@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 
 import { meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -90,6 +90,62 @@ describe("Client hub", () => {
   it("clients.suspend sees Suspend in the header", async () => {
     renderApp("/clients/c1", meWith("clients.view", "clients.suspend"), serve);
     expect(await screen.findByRole("button", { name: /^Suspend/ })).toBeVisible();
+  });
+});
+
+const row = (state: string, client_id: string | null = "c1") => ({ id: `s-${state}`, label: state, client_id, state });
+function serveHeader(states: string[], checks: { step: string; status: string }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
+  return (request: Request, url: URL) => {
+    if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [...states.map((state) => row(state)), row("down", "other")] });
+    if (url.pathname === "/api/onboarding/") return Response.json({ results: onboardings });
+    if (url.pathname === "/api/onboarding/o1/checks/") return Response.json({ results: checks.map((check) => ({ ...check, code: check.step })) });
+    return serve(request, url);
+  };
+}
+const SERVERS_ME = meWith("clients.view", "servers.view", "clients.onboard");
+
+describe("Client hub header: health and next step", () => {
+  it.each([
+    [["ok", "ok"], "Healthy"],
+    [["ok", "degraded"], "Warning"],
+    [["ok", "degraded", "down"], "Down"],
+    [["ok", "silent"], "Down"],
+  ])("health of %j is %s (another client's servers do not count)", async (states, word) => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader(states));
+    expect(await screen.findByText(word)).toBeVisible();
+  });
+
+  it("no health chip without servers, with only maintenance, or without a server reader", async () => {
+    for (const [me, states] of [[SERVERS_ME, []], [SERVERS_ME, ["maintenance", "unknown"]], [meWith("clients.view", "clients.onboard"), ["ok"]]] as const) {
+      const { fetch } = renderApp("/clients/c1", me, serveHeader([...states]));
+      expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText(/^(Healthy|Warning|Down)$/)).toBeNull();
+      if (me !== SERVERS_ME) expect(requestsOf(fetch).filter((line) => line.includes("monitoring"))).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("Next step names the first step that is not ok or off, and links to where it is done", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok" }, { step: "contract", status: "off" }, { step: "server_setup", status: "blocked" }, { step: "brand", status: "warn" },
+    ]));
+    const link = await screen.findByRole("link", { name: /Next step: Server setup/ });
+    expect(link).toHaveAttribute("href", "/clients/c1?tab=platform");
+  });
+
+  it("Next step is hidden when every step is ok, without an onboarding row, and without onboarding access", async () => {
+    for (const [me, handler] of [
+      [SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "brand", status: "off" }])],
+      [SERVERS_ME, serveHeader([], [{ step: "brand", status: "warn" }], [])],
+      [meWith("clients.view"), serveHeader([], [{ step: "brand", status: "warn" }])],
+    ] as const) {
+      renderApp("/clients/c1", me, handler);
+      expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("link", { name: /Next step/ })).toBeNull();
+      cleanup();
+    }
   });
 });
 
