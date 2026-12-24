@@ -73,6 +73,7 @@ class Tenant:
     cycle_day: int
     pool_ms: int
     default_student_ms: int
+    prosody_enabled: bool | None  # intonation and rhythm scored too, at a higher rate; None: an older service
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,10 @@ class Provider:
     last_ok_at: datetime | None
     last_error_at: datetime | None
     last_error_code: str | None
+    # the service's own rates and limits, for the screen; None: it does not say
+    price_micro_per_hour: int | None = None
+    prosody_extra_micro_per_hour: int | None = None
+    prosody_locales: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -312,6 +317,7 @@ def _tenant(row: dict) -> Tenant:
         cycle_day=_whole(row["cycle_day"]),
         pool_ms=_whole(row["pool_ms"]),
         default_student_ms=_whole(row["default_student_ms"]),
+        prosody_enabled=_maybe(_yes_no, row.get("prosody_enabled")),
     )
 
 
@@ -451,6 +457,9 @@ def _provider(row: dict) -> Provider:
         last_ok_at=_maybe(_moment, row["last_ok_at"]),
         last_error_at=_maybe(_moment, row["last_error_at"]),
         last_error_code=_maybe(_code, row["last_error_code"]),
+        price_micro_per_hour=_maybe(_whole, row.get("price_micro_usd_per_hour")),
+        prosody_extra_micro_per_hour=_maybe(_whole, row.get("prosody_extra_micro_usd_per_hour")),
+        prosody_locales=_maybe(lambda v: tuple(_text(code, 20) for code in _rows(v)), row.get("prosody_locales")),
     )
 
 

@@ -180,10 +180,12 @@ describe("describeCode", () => {
   });
 });
 
-/** The reason codes of the server's purge script (demo purge contract v1). Not in this repository, and open-ended. */
+/** The reason codes of the server's purge and set-stage scripts (demo purge contract v1.1). Not in this repository, and
+ * open-ended. */
 const SERVER_PURGE_REASONS = [
   "wrong_client", "bad_request", "unknown_rows", "staff_in_registry", "users_would_change", "plan_changed", "backup_failed",
-  "busy", "deploy_running", "command_missing",
+  "busy", "deploy_running", "command_missing", "not_uat", "real_lock_rule", "apply_failed", "plan_failed", "command_failed",
+  "config_error", "write_failed",
 ];
 
 describe("the demo purge's failure codes", () => {
@@ -207,17 +209,18 @@ describe("the demo purge's failure codes", () => {
     ...all(purge, /return refusal or "([a-z_]+)"/g),
     ...all(purge, /_end\(row, S\.FAILED, "([a-z_]+)"\)/g),
     ...all(purge, /reason = "([a-z_]+)"/g),
+    ...all(body(purge, "_stage_failure"), /(?:return|or) "([a-z_]+)"/g),
     ...all(purgeJobs, /return None, "([a-z_]+)"/g),
     // what ends a run: the gates and `finish`, not the request's own refusals (golive_running)
     ...["_gates", "finish"].flatMap((name) => all(body(golive, name), /_refuse\("([a-z_]+)"\)/g)),
     ...all(body(golive, "finish"), /code = "([a-z_]+)"/g),
     ...all(body(prechecks, "_check_server"), /refuse\("([a-z_]+)"\)/g),
-    ...["_purge", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
+    ...["_purge", "set_stage_live", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
     // the bootstrap key's expiry is never checked for the purge's edtech-ops key
     ...all(body(remote, "_target"), /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => code !== "bootstrap_key_expired"),
     ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g),
-    // `invalid_<what>`: what purge_demo_stdin and its slug check refuse
-    ...["check_slug", "purge_demo_stdin"].flatMap((name) => all(body(actions, name), /InvalidArgument\("([a-z ]+)"\)/g))
+    // `invalid_<what>`: what purge_demo_stdin, set_stage_stdin and their slug check refuse
+    ...["check_slug", "purge_demo_stdin", "set_stage_stdin"].flatMap((name) => all(body(actions, name), /InvalidArgument\("([a-z ]+)"\)/g))
       .map((what) => `invalid_${what.replaceAll(" ", "_")}`),
   ]);
   const codes = [...panelCodes, ...SERVER_PURGE_REASONS];
@@ -225,7 +228,7 @@ describe("the demo purge's failure codes", () => {
   it("finds them in the backend files", () => {
     for (const code of [
       "scripts_too_old", "no_backup_id", "timeout", "aborted", "lost", "unreadable", "unexpected_result", "worker_error",
-      "servers_changed", "requester_not_allowed", "host_hold", "job_not_found", "unreachable", "invalid_purge_request",
+      "servers_changed", "stage_not_live", "invalid_stage_request", "requester_not_allowed", "host_hold", "job_not_found", "unreachable", "invalid_purge_request",
     ]) {
       expect(panelCodes).toContain(code);
     }

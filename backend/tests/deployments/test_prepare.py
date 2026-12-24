@@ -20,7 +20,7 @@ from core.security import constant_time_equals
 from deployments import prechecks, provisioning
 from deployments.models import DeployJob, Deployment, ServerPrepare, ServerPrepareFile
 from fleet import services as fleet
-from fleet.models import Server, ServerCredential, SshEvent
+from fleet.models import Client, Server, ServerCredential, SshEvent
 from notifications.models import Alert
 from releases import github
 from remote import actions, prepare_jobs, transport
@@ -852,3 +852,29 @@ def test_a_key_left_pins_only_once_it_ends_ok(boss, clock, world, scan, fetched,
     provisioning.tick()
     assert current(world).state == P.OK
     assert [pin.fingerprint for pin in pins()] == [fingerprint]
+
+
+@pytest.mark.parametrize(
+    "client_fields,supported,flag",
+    [
+        ({}, True, " --stage uat "),
+        ({"stage": "live"}, True, " --stage live "),  # a live client prepared again is never marked UAT
+        ({"went_live_at": "now"}, True, " --stage live "),
+        ({}, False, ""),  # a release whose setup has no such flag would refuse it
+    ],
+)
+def test_prepare_tells_the_setup_the_clients_stage(
+    boss, clock, world, scan, fetched, fake, client_fields, supported, flag
+):
+    if supported:
+        setup = b"#!/bin/sh\ncase $1 in\n    --stage) STAGE=$2 ;;\nesac\n"
+        fetched.served["edtech-ops-setup.sh"] = setup
+        world.release = verified_release("v1.4.0", scripts={**SCRIPTS, "edtech-ops-setup.sh": setup})
+    if "went_live_at" in client_fields:
+        client_fields = {"went_live_at": timezone.now()}
+    Client.objects.filter(pk=world.client.pk).update(**client_fields)
+    to_running(boss, clock, world, scan, fetched)
+    assert run_setup(fake, world).state == "ok"
+    [command] = [call["command"] for call in fake.calls if "edtech-ops-setup.sh" in call["command"]]
+    assert actions.PREPARE_FORM.fullmatch(command)
+    assert (flag in command) if flag else ("--stage" not in command)
