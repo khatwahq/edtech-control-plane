@@ -997,7 +997,7 @@ _register(
     "from_version",
     "pack_count",
 )
-# The Money tab's two numbers (decision 57): which of them changed, never an amount.
+# The Money tab's numbers, the standard plan and the default pack (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------

@@ -19,6 +19,10 @@ from .conftest import ALL_KEYS, API, make_client, sign_in
 USD = 1_000_000
 MINUTE = 60_000
 JAN, FEB, FEB_END = date(2026, 1, 1), date(2026, 2, 1), date(2026, 2, 28)
+OFFER = {
+    "standard_price_micro": 400 * USD, "standard_minutes": 20_000,
+    "default_pack_price_micro": 30 * USD, "default_pack_minutes": 1_000,
+}  # fmt: skip
 FEBRUARY = "period=custom&from=2026-02-01&to=2026-02-28"
 MONEY, SETTINGS = f"{API}money/", f"{API}settings/"
 
@@ -339,6 +343,7 @@ def test_off(operator, monkeypatch):
     assert (body["enabled"], body["clients"], body["totals"], body["costs_available"]) == (False, [], None, False)
     assert operator.get(SETTINGS).json() == {
         "enabled": False, "break_even_minutes": None, "server_month_micro": None, "starts_on": None, "version": 0,
+        **dict.fromkeys(OFFER),
     }  # fmt: skip
 
 
@@ -358,6 +363,7 @@ def test_settings_are_new_rows_and_the_audit_names_no_amount(fake, operator, clo
     today = timezone.localdate()
     assert operator.get(SETTINGS).json() == {
         "enabled": True, "break_even_minutes": 15_000, "server_month_micro": None, "starts_on": None, "version": 0,
+        **OFFER,
     }  # fmt: skip
     refused = operator.send("patch", SETTINGS, {"version": 0, "server_month_micro": 24_123_456})
     assert refused.json()["code"] == "step_up_required" and _rows() == []
@@ -366,7 +372,7 @@ def test_settings_are_new_rows_and_the_audit_names_no_amount(fake, operator, clo
     assert saved.status_code == 200, saved.content
     assert saved.json() == {
         "enabled": True, "break_even_minutes": 15_000, "server_month_micro": 24_123_456,
-        "starts_on": today.isoformat(), "version": 1,
+        "starts_on": today.isoformat(), "version": 1, **OFFER,
     }  # fmt: skip
     assert _patch(operator, clock, version=1, break_even_minutes=12_345).json()["server_month_micro"] == 24_123_456
     assert operator.get(SETTINGS).json()["break_even_minutes"] == 12_345

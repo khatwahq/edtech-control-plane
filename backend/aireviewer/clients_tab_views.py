@@ -39,11 +39,12 @@ class OverviewView(_View):
             return Response(empty)
         prices = clients_tab.may_see_prices(request.user)
         found = clients_tab.overview(request.user)
+        offer = clients_tab.offer(request.user)
         return Response(
             {
                 "enabled": True,
                 "may_see_costs": costs,
-                "clients": [_line(line, prices) for line in found.lines],
+                "clients": [_line(line, prices, offer) for line in found.lines],
                 "totals": {
                     "active_clients": found.active,
                     "used_ms": found.used_ms,
@@ -55,13 +56,14 @@ class OverviewView(_View):
         )
 
 
-def _line(line, prices: bool) -> dict:
+def _line(line, prices: bool, offer) -> dict:
     return {
         "client": _client(line.link),
         "plan": {
             "kind": line.plan.kind if line.plan else None,
             "price": _money(line.plan.price_micro if line.plan else None, prices),
             "pool_ms": line.tenant.pool_ms if line.tenant else None,  # the minutes in force, as the service has them
+            "is_current_standard": offer.is_standard(line.plan) if line.plan else None,
         },
         "status": line.tenant.status if line.tenant else None,
         "used_ms": line.use.used_ms if line.use else None,
@@ -73,7 +75,7 @@ def _line(line, prices: bool) -> dict:
     }
 
 
-def _plan(plan) -> dict | None:
+def _plan(plan, offer) -> dict | None:
     if plan is None:
         return None
     return {
@@ -81,13 +83,19 @@ def _plan(plan) -> dict | None:
         "kind": plan.kind,
         "price": _money(plan.price_micro, True),  # this answer is given only to someone who may see prices
         "pool_ms": plan.pool_ms,
+        "is_current_standard": offer.is_standard(plan),  # false: an older standard; null: a custom plan
         "starts_on": plan.starts_on,
         "created_at": plan.created_at,
     }
 
 
-def _plans(current, history) -> dict:
-    return {"enabled": True, "current": _plan(current), "history": [_plan(plan) for plan in history]}
+def _plans(actor, current, history) -> dict:
+    offer = clients_tab.offer(actor)
+    return {
+        "enabled": True,
+        "current": _plan(current, offer),
+        "history": [_plan(plan, offer) for plan in history],
+    }
 
 
 class ClientPlanView(_View):
@@ -95,16 +103,17 @@ class ClientPlanView(_View):
         clients_tab.may_read_plan(request.user)
         if not services.enabled():
             return Response({"enabled": False, "current": None, "history": []})
-        return Response(_plans(*clients_tab.plan(request.user, pk)))
+        return Response(_plans(request.user, *clients_tab.plan(request.user, pk)))
 
     def post(self, request, pk):
         self.may_write(request)
         values = _valid(PlanSerializer, request)
         found = clients_tab.set_plan(request.user, pk, values=values, request=request._request)
-        return Response(_plans(*found), status=status.HTTP_201_CREATED)
+        return Response(_plans(request.user, *found), status=status.HTTP_201_CREATED)
 
 
-def _packs(packs, prices: bool) -> dict:
+def _packs(actor, packs) -> dict:
+    prices, offer = clients_tab.may_see_prices(actor), clients_tab.offer(actor)
     return {
         "enabled": packs is not None,
         "version": packs.version if packs else None,
@@ -117,8 +126,8 @@ def _packs(packs, prices: bool) -> dict:
             for pack in (packs.packs if packs else ())
         ],
         "default": {
-            "duration_ms": clients_tab.DEFAULT_PACK_MINUTES * MS_PER_MINUTE,
-            "price": _money(clients_tab.DEFAULT_PACK_PRICE_MICRO, prices),
+            "duration_ms": offer.default_pack_ms,
+            "price": _money(offer.default_pack_price_micro, prices),
         },
     }
 
@@ -126,7 +135,7 @@ def _packs(packs, prices: bool) -> dict:
 class ClientPacksView(_View):
     def get(self, request, pk):
         found = clients_tab.packs(request.user, pk) if services.enabled() else None
-        return Response(_packs(found, clients_tab.may_see_prices(request.user)))
+        return Response(_packs(request.user, found))
 
     def put(self, request, pk):
         self.may_write(request)
@@ -134,7 +143,7 @@ class ClientPacksView(_View):
         stored = clients_tab.replace_packs(
             request.user, pk, version=values["version"], wanted=values["packs"], request=request._request
         )
-        return Response(_packs(stored, clients_tab.may_see_prices(request.user)))
+        return Response(_packs(request.user, stored))
 
 
 def _extra(row, link, use, prices: bool) -> dict:
