@@ -7,7 +7,7 @@ import { renderApp } from "@/test/renderApp";
 
 import type { FleetRow, FleetStatus, HealthState } from "@/features/status/statusApi";
 
-import { type Today, TODAY_REFRESH, todayApi } from "./todayApi";
+import { type Today, type TodayAlert, TODAY_REFRESH, todayApi } from "./todayApi";
 
 // Wednesday 9 Dec 2026, 11:30 in Cairo (09:30 UTC): the clock the page reads
 const NOW = new Date("2026-12-09T09:30:00Z");
@@ -36,10 +36,10 @@ const FULL: Today = {
     alerts: {
       count: 4, can_act: true, by_severity: { critical: 1, warning: 2, info: 1 },
       results: [
-        { ...ALERT, id: "a1", severity: "critical", subject_type: "server", text: "Server web-1 is down.", link: "/fleet/servers/s1/status", opened_at: "2026-12-09T08:00:00Z", version: 4 },
-        { ...ALERT, id: "a2", severity: "warning", text: "Disk is filling up.", version: 1 },
-        { ...ALERT, id: "a3", severity: "warning", text: "Disk is filling up.", version: 7 },
-        { ...ALERT, id: "a4", severity: "info", text: "A new release is out.", version: 1 },
+        { ...ALERT, id: "a1", kind: "health.down", severity: "critical", subject_type: "server", text: "Server web-1 is down.", link: "/fleet/servers/s1/status", opened_at: "2026-12-09T08:00:00Z", version: 4 },
+        { ...ALERT, id: "a2", kind: "health.disk", severity: "warning", text: "Disk is filling up.", version: 1 },
+        { ...ALERT, id: "a3", kind: "health.disk", severity: "warning", text: "Disk is filling up.", version: 7 },
+        { ...ALERT, id: "a4", kind: "release.new", severity: "info", text: "A new release is out.", version: 1 },
       ],
     },
     invoices: {
@@ -64,13 +64,41 @@ const EMPTY: Today = {
   },
 };
 
+const NOT_WATCHED = {
+  sections: {
+    alerts: {
+      count: 15, can_act: true, by_severity: { critical: 2, warning: 13, info: 0 },
+      results: Array.from({ length: 15 }, (_, index): TodayAlert => ({
+        ...ALERT, id: `probe-${index}`, kind: "probe.no_target", subject_type: "server" as const,
+        severity: index >= 13 ? "critical" : "warning",
+        text: `Server srv-${index} is not probed from outside: its address is not a public IP address.`,
+        link: `/fleet/servers/s${index}/status`, version: 1,
+      })),
+    },
+  },
+};
+const DISK_GROUP = "Disk is filling up. (and 1 more like it)";
+
 type Handler = Parameters<typeof renderApp>[2];
 
 function open(today: Today | Response, me: Me = ME, extra?: Handler) {
   return renderApp("/", me, async (request, url) => {
     const answer = await extra?.(request, url);
     if (answer) return answer;
-    if (url.pathname === "/api/today/") return today instanceof Response ? today.clone() : Response.json(today);
+    if (today instanceof Response) return url.pathname === "/api/today/" ? today.clone() : undefined;
+    const alerts = today.sections.alerts;
+    if (url.pathname === "/api/alerts/" && url.searchParams.get("state") === "open") {
+      const results = alerts?.results ?? [];
+      return Response.json({ count: results.length, next: null, previous: null, results });
+    }
+    if (url.pathname === "/api/today/") {
+      const results = alerts?.results.slice(0, 8).map((alert) => {
+        const preview = { ...alert };
+        delete preview.kind;
+        return preview;
+      });
+      return Response.json(alerts ? { sections: { ...today.sections, alerts: { ...alerts, results } } } : today);
+    }
     return undefined;
   });
 }
@@ -92,8 +120,8 @@ describe("Today: the header and the figures", () => {
     expect(await screen.findByRole("heading", { name: "Good morning, Op", level: 1 })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(screen.getByText("Wed 9 Dec 2026")).toBeVisible();
-    // 9 follow-ups + 2 invoices + 4 alerts + 1 onboarding
-    expect(screen.getByText("16 things")).toHaveClass("font-medium", "text-t1");
+    // 9 follow-ups + 2 invoices + 3 alert rows + 1 onboarding
+    expect(screen.getByText("15 things")).toHaveClass("font-medium", "text-t1");
     expect(screen.getByText(/need you today\./)).toBeVisible();
   });
 
@@ -134,7 +162,7 @@ describe("Today: one prioritised list", () => {
       expect.stringContaining("Call back about the demo"),
       expect.stringContaining("INV-2026-0003"),
       expect.stringContaining("INV-2026-0004"),
-      expect.stringContaining("Disk is filling up."),
+      expect.stringContaining(DISK_GROUP),
       expect.stringContaining("Send the price list"),
       expect.stringContaining("A new release is out."),
       expect.stringContaining("Client C is waiting on Brand"),
@@ -161,12 +189,41 @@ describe("Today: one prioritised list", () => {
     expect(onboarding.getByText("3 of 10 steps done · saved 1 day ago")).toBeVisible();
   });
 
-  it("collapses alerts of the same kind and target into one row with a count", async () => {
-    open(FULL);
-    const rows = (await list()).getAllByText(/Disk is filling up\./);
-    expect(rows).toHaveLength(1);
-    expect(within(rows[0]!.closest<HTMLElement>("[role=listitem]")!).getByText("×2")).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Alerts/ })).toHaveTextContent("4"); // the count is the alerts, not the rows
+  it("groups 15 same-kind alerts in both lists and counts the group once", async () => {
+    const results = NOT_WATCHED.sections.alerts.results;
+    open(NOT_WATCHED, ME, (_request, url) => {
+      if (url.pathname !== "/api/alerts/" || url.searchParams.get("state") !== "open") return undefined;
+      const second = url.searchParams.get("page") === "2";
+      return Response.json({ count: 15, next: second ? null : "/api/alerts/?state=open&page=2", previous: null, results: second ? results.slice(8) : results.slice(0, 8) });
+    });
+    const title = "15 servers are not watched from outside";
+    const needs = await list();
+    expect(needs.getAllByRole("listitem")).toHaveLength(1);
+    const group = await rowOf(title);
+    expect(group.getByRole("img", { name: "Urgent" })).toBeVisible();
+    expect(group.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/alerts");
+    const rail = within(screen.getByRole("region", { name: "Alerts" }));
+    expect(rail.getAllByText(title)).toHaveLength(1);
+    expect(rail.getAllByText(/^Opened/)).toHaveLength(1);
+    expect(rail.getByText(title).parentElement?.previousElementSibling).toHaveAttribute("data-status", "danger");
+    expect(screen.getByText("1 thing")).toBeVisible();
+    const filters = within(screen.getByRole("group", { name: "Needs you" }));
+    expect(filters.getByRole("button", { name: /^Alerts\s*1$/ })).toBeVisible();
+    expect(filters.getByRole("button", { name: /^All\s*1$/ })).toBeVisible();
+    expect(kpi("Critical alerts")).toHaveTextContent("2");
+    expect(within(kpi("Critical alerts")).getByText("15 open")).toBeVisible();
+    expect(screen.queryByText(/more not shown/)).toBeNull();
+  });
+
+  it("keeps one alert's text, dot and original destination", async () => {
+    const alerts = NOT_WATCHED.sections.alerts;
+    open({ sections: { alerts: { ...alerts, count: 1, results: alerts.results.slice(0, 1) } } });
+    const title = "Server srv-0 is not probed from outside: its address is not a public IP address.";
+    expect((await list()).getAllByRole("listitem")).toHaveLength(1);
+    const single = await rowOf(title);
+    expect(single.getByRole("img", { name: "Needs attention" })).toBeVisible();
+    expect(single.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/fleet/servers/s0/status");
+    expect(within(screen.getByRole("region", { name: "Alerts" })).getByText(title)).toBeVisible();
   });
 
   it("keeps a hidden amount hidden and shows a shown one in mono", async () => {
@@ -239,7 +296,7 @@ describe("Today: empty, loading and failing", () => {
     expect(await screen.findByRole("list", { name: "Things that need you" })).toBeVisible();
   });
 
-  it("makes one read, refreshes on focus and every minute, and not while the tab is hidden", async () => {
+  it("refreshes the Today summary on focus and every minute, and not while the tab is hidden", async () => {
     expect(TODAY_REFRESH).toEqual({ refetchOnFocus: true, pollingInterval: 60_000, skipPollingIfUnfocused: true });
     const { fetch } = open(FULL);
     await list();
@@ -300,7 +357,7 @@ describe("Today: actions use the existing endpoints and reload the page", () => 
       bodies.push([match[1], await request.json()]);
       return Response.json({});
     });
-    const row = await rowOf("Disk is filling up.");
+    const row = await rowOf(DISK_GROUP);
     const before = todayReads(fetch).length;
     await user.click(row.getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(bodies).toEqual([["a2", { version: 1 }], ["a3", { version: 7 }]]));
@@ -546,11 +603,11 @@ describe("Today: the keyboard", () => {
 
   it("the rail says an alert group opened when its earliest alert did, as the list does, and isolates the client name", async () => {
     const group = [
-      { ...ALERT, id: "g1", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T08:00:00Z", version: 1 },
-      { ...ALERT, id: "g2", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T06:30:00Z", version: 1 },
+      { ...ALERT, id: "g1", kind: "health.disk", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T08:00:00Z", version: 1 },
+      { ...ALERT, id: "g2", kind: "health.disk", severity: "warning" as const, text: "Disk is filling up.", opened_at: "2026-12-09T06:30:00Z", version: 1 },
     ];
     open({ sections: { ...FULL.sections, alerts: { ...FULL.sections.alerts!, results: group } } });
-    const row = await rowOf("Disk is filling up.");
+    const row = await rowOf(DISK_GROUP);
     expect(row.getByText(/^Opened/)).toHaveTextContent("Opened 3 h ago");
     const rail = within(screen.getByRole("heading", { name: "Alerts", level: 2 }).closest("section")!);
     expect(rail.getByText(/^Opened/)).toHaveTextContent("Opened 3 h ago");
@@ -569,13 +626,20 @@ describe("Today: the keyboard", () => {
 });
 
 describe("Today: Arabic", () => {
+  it("shows grouped alerts in Egyptian Arabic with Western digits", async () => {
+    open(NOT_WATCHED, { ...ME, language: "ar" });
+    const rows = within(await screen.findByRole("list", { name: "الحاجات اللي مستنياك" }));
+    expect(rows.getByText("15 سيرفر مش متراقبين من برّه")).toBeVisible();
+    expect(rows.getAllByRole("listitem")).toHaveLength(1);
+  });
+
   it("reads right to left with the page's own words, Western digits and the numbers in mono", async () => {
     open(FULL, { ...ME, language: "ar" });
     await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
     expect(await screen.findByRole("heading", { name: /^صباح الخير يا .*Op/, level: 1 })).toBeVisible();
     expect(document.documentElement.dir).toBe("rtl");
     expect(screen.getByText("الأربعاء، 9 ديسمبر 2026")).toBeVisible();
-    expect(screen.getByText("16 حاجة")).toBeVisible();
+    expect(screen.getByText("15 حاجة")).toBeVisible();
     const rows = (await screen.findByRole("list", { name: "الحاجات اللي مستنياك" })).querySelectorAll("[role=listitem]");
     expect(rows).toHaveLength(9);
     expect(within(rows[2] as HTMLElement).getByText(exact("Sample Prospect 1 · متأخرة 30 دقيقة"))).toBeVisible();
@@ -604,14 +668,24 @@ const withFleet = (fleet: FleetStatus): Handler => (_request, url) => (url.pathn
 const kpi = (label: string) => within(document.querySelector("dl")!).getByText(label).parentElement!;
 
 describe("Today: the fleet (the Servers block)", () => {
-  it("counts the servers from the fleet read: 7 / 7 in the strip, in the card and in the figure, with the one not monitored last", async () => {
+  it.each([
+    ["en", "Fleet", "Not watched yet"],
+    ["ar", "السيرفرات", "لسه مش متراقبين"],
+  ] as const)("uses a muted dash and status when no server is probed in %s", async (language, label, subline) => {
+    open(FULL, { ...READER, language }, withFleet(fleetOf(["unknown", "unknown"])));
+    await screen.findByText(subline);
+    expect(kpi(label)).toHaveTextContent("— / 2");
+    expect(within(kpi(label)).getByText(subline)).toHaveClass("text-t3");
+  });
+
+  it("counts only responding servers and puts the unmonitored server last", async () => {
     open(FULL, READER, withFleet(fleetOf(["unknown", "ok", "ok", "ok", "ok", "ok", "ok"])));
     await list();
-    await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("7 / 7"));
-    expect(within(kpi("Fleet")).getByText("All responding")).toHaveClass("text-positive");
+    await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("6 / 7"));
+    expect(within(kpi("Fleet")).queryByText("All responding")).toBeNull();
     expect(screen.queryByText("In onboarding")).toBeNull(); // the fleet takes the fourth place, as the artboard
     const card = within(screen.getByRole("region", { name: "Fleet" }));
-    expect(card.getByText("7 / 7").parentElement).toHaveTextContent("7 / 7 up");
+    expect(card.getByText("6 / 7").parentElement).toHaveTextContent("6 / 7 up");
     const squares = card.getAllByRole("link").filter((link) => link.hasAttribute("title"));
     expect(squares).toHaveLength(7);
     expect(squares.slice(0, 6).every((square) => square.classList.contains("bg-success"))).toBe(true);
@@ -620,18 +694,20 @@ describe("Today: the fleet (the Servers block)", () => {
     expect(card.getByText("One server is not probed from outside.")).toBeVisible();
   });
 
-  it("hides the unmonitored line when every server is monitored, and counts more than one in the plural", async () => {
+  it("says All responding when every server is monitored and up", async () => {
     const { fetch } = open(FULL, READER, withFleet(fleetOf(["ok", "ok"])));
     await list();
     const card = within(await screen.findByRole("region", { name: "Fleet" }));
     expect(card.queryByText(/not probed/)).toBeNull();
+    expect(kpi("Fleet")).toHaveTextContent("2 / 2");
+    expect(within(kpi("Fleet")).getByText("All responding")).toHaveClass("text-positive");
     expect(fetch).toHaveBeenCalled();
   });
 
   it("says how many are not monitored, and which are not up", async () => {
     open(FULL, READER, withFleet(fleetOf(["unknown", "unknown", "ok", "down", "degraded"])));
     await list();
-    await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("3 / 5")); // ok and the two not monitored count as up; down and degraded do not
+    await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("1 / 5"));
     expect(within(kpi("Fleet")).getByText("2 need attention")).toHaveClass("text-danger");
     expect(screen.getByText("2 servers are not probed from outside.")).toBeVisible();
     expect(screen.getByRole("link", { name: "srv-s4: Down" })).toHaveClass("bg-danger");
@@ -672,11 +748,11 @@ describe("Today: the fleet (the Servers block)", () => {
     await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
     expect(document.documentElement.dir).toBe("rtl");
     const total = states.length;
-    await waitFor(() => expect(kpi("السيرفرات")).toHaveTextContent(`${total} / ${total}`));
-    expect(within(kpi("السيرفرات")).getByText("كلها بخير")).toBeVisible();
+    await waitFor(() => expect(kpi("السيرفرات")).toHaveTextContent(`2 / ${total}`));
+    expect(Boolean(within(kpi("السيرفرات")).queryByText("كلها بخير"))).toBe(unmonitored === 0);
     const card = within(screen.getByRole("region", { name: "السيرفرات" }));
-    expect(card.getByText(`${total} / ${total}`).tagName).toBe("BDI");
-    expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغالين`);
+    expect(card.getByText(`2 / ${total}`).tagName).toBe("BDI");
+    expect(card.getByText(`2 / ${total}`).parentElement).toHaveTextContent(`2 / ${total} شغالين`);
     if (unmonitored === 0) expect(card.queryByText(/متراقب/)).toBeNull();
     else expect(card.getByText(exact(text))).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);

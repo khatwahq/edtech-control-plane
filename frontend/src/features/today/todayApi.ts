@@ -1,12 +1,15 @@
 import { api } from "@/lib/api/api";
-import type { Severity } from "@/features/alerts/alertsApi";
+import type { Alert, Severity } from "@/features/alerts/alertsApi";
+import type { Page } from "@/features/fleet/fleetApi";
 import type { FollowUpStatus } from "@/features/crm/crmApi";
 
 /**
- * The Today page's one read (`GET /api/today/`). The server returns only the sections this person may see, each built
+ * The Today page's summary read (`GET /api/today/`). The server returns only the sections this person may see, each built
  * with the scoped queryset of its own page: a section that is missing is a section the person is not allowed, never an
  * empty one (an empty one has `count: 0`). Every row carries what the inline action needs, the version included.
  */
+const MAX_ALERT_PAGES = 5;
+
 export interface Section<Row> {
   /** Every row there is, not only the ones listed. */
   count: number;
@@ -29,6 +32,8 @@ export interface TodayFollowUp {
 
 export interface TodayAlert {
   id: string;
+  /** Available from the Alerts list, absent from the Today summary. */
+  kind?: Alert["kind"];
   severity: Severity;
   subject_type: "panel" | "server" | "client";
   text: string;
@@ -78,7 +83,26 @@ export const todayApi = api.injectEndpoints({
     // every write that changes a row of a section (a follow-up done, an alert acknowledged, an onboarding saved)
     // invalidates one of these tags, so the page reloads by itself after an inline action
     getToday: build.query<Today, void>({
-      query: () => "today/",
+      async queryFn(_arg, _api, _options, baseQuery) {
+        const summary = await baseQuery("today/");
+        if (summary.error) return { error: summary.error };
+        const today = summary.data as Today;
+        const alerts = today.sections.alerts;
+        if (!alerts || alerts.count < 2) return { data: today };
+
+        // Today caps its preview at eight alerts and omits kind. Read the same open alerts from their list
+        // so the counts include every member of a group, even when they span multiple pages.
+        const results = new Map<string, TodayAlert>();
+        // at most MAX_ALERT_PAGES pages (1,000 alerts): Today refreshes all day, so the walk stays bounded
+        for (let page = 1; page <= MAX_ALERT_PAGES; page += 1) {
+          const response = await baseQuery(`alerts/?state=open&page_size=200&page=${page}`);
+          if (response.error) return { data: today };
+          const batch = response.data as Page<Alert>;
+          for (const alert of batch.results) results.set(alert.id, alert);
+          if (!batch.next) break;
+        }
+        return { data: { sections: { ...today.sections, alerts: { ...alerts, results: [...results.values()] } } } };
+      },
       providesTags: ["Prospects", "Alerts", "Invoices", "Onboarding"],
       extraOptions: { silent: true },
     }),

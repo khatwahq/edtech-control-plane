@@ -24,11 +24,11 @@ import { useT } from "@/i18n";
 import { cairoPlusHour, cairoToday, formatClock, formatLongDay } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
-import { buildItems, type Filter, type Item, listed, type Kind, openedMs, stampOf, totals } from "./model";
+import { alertPreview, buildItems, type Filter, type Item, listed, type Kind, openedMs, stampOf, totals } from "./model";
 import { fleetFigures } from "./fleet";
 import { TodayRail } from "./TodayRail";
 import { TODAY_REFRESH, useGetTodayQuery } from "./todayApi";
-import { days, duration, emphasised, greetingKey } from "./text";
+import { days, duration, emphasised, greetingKey, groupedAlertTitle } from "./text";
 
 const FILTERS = [
   { key: "all", label: "today.filter.all" },
@@ -75,9 +75,9 @@ function Joined({ parts }: { parts: ReactNode[] }) {
 
 /**
  * Today (`/`, the page after sign-in): the staff's daily home. ONE prioritised "Needs you" list mixes the follow-ups due,
- * the overdue invoices, the open alerts (alerts of one kind and target are one row with a count) and the onboardings in
+ * the overdue invoices, the open alerts (alerts of one kind are one row with a count) and the onboardings in
  * progress, the most urgent first. J and K move, Enter opens, and D, S, A and O run the row's actions; the buttons are
- * there for the mouse and the touch. One request (`GET /api/today/`) feeds the whole page, the right rail included.
+ * there for the mouse and the touch.
  */
 export function TodayPage() {
   const { t, tc, language } = useT();
@@ -104,7 +104,11 @@ export function TodayPage() {
   const request = useRef<string | null>(null); // the latest read of the page; a new one after a write is the read of what it changed
   request.current = today.requestId ?? null;
   const now = new Date();
-  const all = sections ? buildItems(sections, now) : [];
+  const items = sections ? buildItems(sections, now) : [];
+  const alertItems = items.filter((item) => item.kind === "alert");
+  const previewAlerts = alertPreview(alertItems);
+  const all = items.filter((item) => item.kind !== "alert" || previewAlerts.has(item));
+  const count = totals(sections ?? {}, alertItems.length);
   const shown = filter === "all" ? all : all.filter((item) => item.kind === filter);
   const canAct: Record<Kind, boolean> = {
     followUp: sections?.follow_ups?.can_act ?? false,
@@ -181,7 +185,7 @@ export function TodayPage() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const total = Object.values(totals(sections ?? {})).reduce<number>((sum, count) => sum + (count ?? 0), 0);
+  const total = Object.values(count).reduce<number>((sum, count) => sum + (count ?? 0), 0);
   const name = (me.name ?? "").trim().split(/\s+/)[0] || me.email;
   const hour = Number(formatClock(now.toISOString()).slice(0, 2));
   const canOnboard = hasPermission(me, "clients.onboard");
@@ -232,8 +236,7 @@ export function TodayPage() {
     );
   }
 
-  const count = totals(sections);
-  const rows = listed(sections);
+  const rows = listed(sections, previewAlerts.size);
   const followUps = sections.follow_ups;
   const overdue = followUps?.results.filter((row) => row.status === "overdue").length ?? 0;
   const invoices = sections.invoices;
@@ -259,10 +262,13 @@ export function TodayPage() {
   }
   if (fleet && figures) {
     // the artboard's fourth figure; a person who does not read servers keeps "In onboarding" there
+    let subline = t("today.kpi.fleetOk");
+    if (figures.probed === 0) subline = t("today.kpi.fleetNotWatched");
+    else if (figures.attention > 0) subline = tc("today.kpi.fleetBad", figures.attention);
+    else if (figures.unmonitored > 0) subline = tc("today.rail.unmonitored", figures.unmonitored);
     kpis.push({
-      label: t("today.kpi.fleet"), value: `${figures.up} / ${figures.total}`,
-      subline: figures.attention === 0 ? t("today.kpi.fleetOk") : tc("today.kpi.fleetBad", figures.attention),
-      tone: figures.tone === "warning" ? "neutral" : figures.tone,
+      label: t("today.kpi.fleet"), value: `${figures.probed === 0 ? "—" : figures.up} / ${figures.total}`,
+      subline, tone: figures.tone === "warning" ? "neutral" : figures.tone,
     });
   } else if (onboardings) {
     kpis.push({ label: t("today.kpi.onboardings"), value: onboardings.count, subline: onboardings.results[0] ? <Msg text={t("today.kpi.latest")} values={{ name: <Iso>{onboardings.results[0].client.name}</Iso> }} /> : t("today.kpi.noOnboardings") });
@@ -332,7 +338,7 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
       t("today.meta.overdueBy", { dur: days(tc, row.days_overdue) }),
     ]} />;
   } else if (item.kind === "alert") {
-    title = item.rows.length > 1 ? <><Iso>{item.rows[0]!.text}</Iso> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : <Iso>{item.rows[0]!.text}</Iso>;
+    title = groupedAlertTitle(tc, item.rows) ?? <Iso>{item.rows[0]!.text}</Iso>;
     meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) });
   } else {
     title = <Msg text={t("today.onboarding.waiting")} values={{ client: <Iso>{item.row.client.name}</Iso>, step: <Iso>{item.row.current_step}</Iso> }} />;

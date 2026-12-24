@@ -50,15 +50,14 @@ function dayColumn(day: string): string {
   return `${date}/${month}`;
 }
 
-/**
- * Alerts of the same kind and the same target collapse into one row with a count. The Today read gives the text of each
- * alert (it names its target) and its subject type and severity, so rows with all three the same are one group.
- */
-export function groupAlerts(alerts: TodayAlert[]): TodayAlert[][] {
+/** Alerts without a kind (the Today preview) stay individual. */
+function groupAlerts(alerts: TodayAlert[]): TodayAlert[][] {
   const groups = new Map<string, TodayAlert[]>();
   for (const alert of alerts) {
-    const key = `${alert.severity}|${alert.subject_type}|${alert.text}`;
-    groups.set(key, [...(groups.get(key) ?? []), alert]);
+    const key = alert.kind ? `kind:${alert.kind}` : `id:${alert.id}`;
+    const group = groups.get(key);
+    if (group) group.push(alert);
+    else groups.set(key, [alert]);
   }
   return [...groups.values()];
 }
@@ -91,9 +90,15 @@ export function buildItems(sections: Today["sections"], now: Date): Item[] {
 
   for (const rows of groupAlerts(sections.alerts?.results ?? [])) {
     const first = rows[0]!;
+    const grouped = rows.length > 1;
+    const status = rows.reduce((worst, alert) => {
+      const candidate = SEVERITY_STATUS[alert.severity];
+      return RANK[candidate] < RANK[worst] ? candidate : worst;
+    }, SEVERITY_STATUS[first.severity]);
     items.push({
-      key: `alert:${rows.map((alert) => alert.id).join(",")}`, kind: "alert", rows, status: SEVERITY_STATUS[first.severity],
-      at: Math.min(...rows.map((alert) => wallOfInstant(alert.opened_at))), time: formatClock(first.opened_at), open: first.link || "/alerts",
+      key: grouped ? `alert:kind:${first.kind}` : `alert:id:${first.id}`, kind: "alert", rows, status,
+      at: Math.min(...rows.map((alert) => wallOfInstant(alert.opened_at))), time: formatClock(first.opened_at),
+      open: grouped ? "/alerts" : first.link || "/alerts",
     });
   }
 
@@ -116,26 +121,38 @@ export function buildItems(sections: Today["sections"], now: Date): Item[] {
   }).map(({ item }) => item);
 }
 
+/** Keep the Today preview's severity and recency priority when choosing which grouped rows to show. */
+export function alertPreview(items: Extract<Item, { kind: "alert" }>[]) {
+  const limit = 8;
+  return new Set([...items].sort((a, b) => {
+    const rank = RANK[a.status] - RANK[b.status];
+    if (rank !== 0) return rank;
+    // The Alerts API lists newest first, so the first member is the newest in the group.
+    const newest = Date.parse(b.rows[0]!.opened_at) - Date.parse(a.rows[0]!.opened_at);
+    return newest || a.rows[0]!.id.localeCompare(b.rows[0]!.id);
+  }).slice(0, limit));
+}
+
 export type Filter = "all" | Kind;
 
 export const FILTER_OF_KIND: Record<Kind, Filter> = { followUp: "followUp", money: "money", alert: "alert", onboarding: "onboarding" };
 
-/** What each filter counts: the section's full count (not only the rows listed). */
-export function totals(sections: Today["sections"]): Record<Kind, number | null> {
+/** The full section counts, with each known group of alerts counted once. */
+export function totals(sections: Today["sections"], alertRows: number): Record<Kind, number | null> {
   return {
     followUp: sections.follow_ups?.count ?? null,
     money: sections.invoices?.count ?? null,
-    alert: sections.alerts?.count ?? null,
+    alert: sections.alerts ? alertRows + Math.max(0, sections.alerts.count - sections.alerts.results.length) : null,
     onboarding: sections.onboardings?.count ?? null,
   };
 }
 
 /** How many rows of each kind the read listed (a section lists at most a few; the rest is behind "see all"). */
-export function listed(sections: Today["sections"]): Record<Kind, number> {
+export function listed(sections: Today["sections"], alertRows: number): Record<Kind, number> {
   return {
     followUp: sections.follow_ups?.results.length ?? 0,
     money: sections.invoices?.results.length ?? 0,
-    alert: sections.alerts?.results.length ?? 0,
+    alert: alertRows,
     onboarding: sections.onboardings?.results.length ?? 0,
   };
 }
