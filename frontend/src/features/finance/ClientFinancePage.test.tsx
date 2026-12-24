@@ -713,11 +713,23 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", { ...meWith("finance.view", "finance.record_payment"), language: "ar" }, serve().handler);
     const table = within(await screen.findByRole("table", { name: "المدفوعات" }));
     for (const name of ["يوم الاستلام", "المبلغ", "النوع", "الغرض", "الطريقة", "المرجع", "التفاصيل"]) expect(table.getByRole("columnheader", { name })).toBeVisible();
-    expect(table.getByRole("link", { name: "إلغاء لدفعة 20 Nov 2026" })).toBeVisible();
+    expect(table.getByRole("link", { name: /إلغاء لدفعة 20 نوفمبر 2026/ })).toBeVisible();
     await user.click(table.getByRole("button", { name: "صنّفها" }));
     const dialog = within(await screen.findByRole("dialog", { name: "صنّف الدفعة" }));
     await user.click(dialog.getByRole("button", { name: "احفظ" }));
     expect(await dialog.findByText("اختار الفلوس دي عشان إيه.")).toBeVisible();
+  });
+
+  it("is in Arabic around it too: the title, the tabs from the right, months, dates and money", async () => {
+    renderApp("/finance/contracts/c1?tab=invoices", { ...meWith("finance.view", "clients.business_metrics"), language: "ar" }, serve().handler);
+    const table = await screen.findByRole("table", { name: "الفواتير" });
+    const row = within(table).getByTitle("INV-2026-0007").closest("tr")!;
+    const plain = row.textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of ["سبتمبر 2026", "3 أكتوبر 2026", "17 ديسمبر 2026", "صادرة", "1,750.50 XXX", "عرض"]) expect(plain).toContain(text);
+    expect(screen.getByRole("heading", { name: /: المالية$/ })).toBeVisible();
+    const tabs = screen.getByRole("tablist", { name: "أقسام المالية" });
+    expect(tabs.closest("[dir]")).toHaveAttribute("dir", "rtl");
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["العقد", "الباقة", "الحركات", "الفواتير", "المدفوعات"]);
   });
 
   it("records a payment in whole minor units after a fresh code", async () => {
@@ -987,12 +999,16 @@ describe("A client's finance page: on a phone", () => {
     expect(total).toHaveClass("whitespace-nowrap", "max-[479px]:px-2");
   });
 
-  it("puts the payments' Amount second", async () => {
+  it("shows each payment as a card with its amount, purpose and Reverse button, without a table to scroll", async () => {
     phone();
-    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
-    await screen.findByRole("table", { name: "Payments" });
-    expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Purpose", "Method", "Reference", "Details"]);
-    expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentUpfront orderLMSBank transferTRX9ab");
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), serve().handler);
+    const cards = await screen.findByRole("list", { name: "Payments" });
+    expect(screen.queryByRole("table", { name: "Payments" })).toBeNull();
+    const card = within(cards).getByText("TRX9ab").closest("li")!;
+    expect(card).toHaveTextContent("Received on1 Nov 2026");
+    expect(card).toHaveTextContent("PurposeUpfront order");
+    expect(card).toHaveTextContent("XXX 1,500.00");
+    expect(within(card).getByRole("button", { name: "Reverse" })).toBeVisible();
   });
 
   it("keeps the desktop order of the invoices, and shows a payment's amount beside its day at every width", async () => {

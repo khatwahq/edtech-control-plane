@@ -1,5 +1,6 @@
 import { useId } from "react";
 
+import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 import { LABEL_COLON } from "./field";
@@ -29,8 +30,9 @@ export function SelectField({ value, onValueChange, options, id, className, disa
   "aria-label"?: string;
   "aria-describedby"?: string;
 }) {
+  const { dir } = useT();
   return (
-    <Select value={value === "" ? EMPTY : value} disabled={disabled}
+    <Select dir={dir} value={value === "" ? EMPTY : value} disabled={disabled}
       onValueChange={(next) => onValueChange(next === EMPTY ? "" : next)}>
       <SelectTrigger id={id} aria-label={label} aria-describedby={describedBy} className={className ?? "h-12 w-full"}>
         <SelectValue />

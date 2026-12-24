@@ -20,7 +20,7 @@ import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useT } from "@/i18n";
 import { cairoToday, formatDay } from "@/lib/datetime";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useNarrow } from "@/lib/useNarrow";
 
 import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
@@ -29,7 +29,8 @@ import {
   type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
-import { CURRENCY_RE, formatMinor, parseAmount } from "./format";
+import { CURRENCY_RE, parseAmount } from "./format";
+import { useFinanceText } from "./text";
 
 const KIND_BADGE: Record<PaymentKind, "success" | "orange" | "secondary"> = { payment: "success", refund: "orange", reversal: "secondary" };
 
@@ -42,18 +43,15 @@ function RowLink({ to, children }: { to: string; children: ReactNode }) {
   return <a href={`#${rowId(to)}`} className="text-primary-text hover:underline">{children}</a>;
 }
 
-/** A day inside an Arabic sentence keeps its own order: without the isolates "20 Dec 2026" shows as "Dec 2026 20". */
-const dayIn = (day: string, language: string) => (language === "ar" ? `\u2066${formatDay(day)}\u2069` : formatDay(day));
-
 /** A sentence with a day in it, kept as a <time>. */
 function WithDay({ text, day }: { text: string; day: string }) {
   const [before, after] = text.split("{day}");
-  return <>{before}<bdi dir="ltr"><Day value={day} /></bdi>{after}</>;
+  return <>{before}<Day value={day} />{after}</>;
 }
 
 /** What the API says about a row beyond its money: the confirmed duplicate and its reason, the reversal links. */
 function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
-  const tx = useBoardText();
+  const { tx } = useFinanceText();
   const reversal = row.reversed_by ? byId.get(row.reversed_by) : undefined;
   const original = row.reverses ? byId.get(row.reverses) : undefined;
   return (
@@ -75,7 +73,7 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
           {original ? <WithDay text={tx(original.kind === "refund" ? "Reverses the refund of {day}" : "Reverses the payment of {day}")} day={original.received_on} /> : tx("Reverses an earlier row")}
         </RowLink>
       )}
-      {row.kind === "reversal" && row.reason && <span className="break-words text-muted-foreground">{tx("Reason: {reason}").replace("{reason}", () => row.reason)}</span>}
+      {row.kind === "reversal" && row.reason && <span className="break-words text-muted-foreground">{tx("Reason: {reason}", { reason: row.reason })}</span>}
       {row.note && <span className="line-clamp-2 break-words text-muted-foreground">{row.note}</span>}
     </div>
   );
@@ -83,13 +81,34 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
 
 /** What the money is for and its service, as they count today, and the way to correct them. */
 function PurposeCell({ row, canRecord }: { row: Payment; canRecord: boolean }) {
-  const tx = useBoardText();
+  const { tx } = useFinanceText();
   return (
     <div className="flex flex-col items-start gap-1">
       {row.purpose ? <span>{tx(labelOf(PURPOSE_TEXT, row.purpose))}</span> : <Badge variant="orange">{tx("Not classified")}</Badge>}
       {row.purpose && <span className="text-sm text-muted-foreground">{row.service ? labelOf(SERVICE_TEXT, row.service) : tx("No service")}</span>}
       {canRecord && row.kind !== "reversal" && !row.reversed_by && <ClassifyDialog payment={row} />}
     </div>
+  );
+}
+
+/** One payment on a phone: everything the table's row says, and its Reverse button, without a sideways scroll. */
+function PaymentCard({ row, byId, canRecord }: { row: Payment; byId: Map<string, Payment>; canRecord: boolean }) {
+  const { tx, money } = useFinanceText();
+  return (
+    <li id={rowId(row.id)} className="space-y-3 rounded-lg border border-border p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-base font-semibold tabular-nums">{money(row.amount_minor, row.currency)}</span>
+        <Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{tx(labelOf(PAYMENT_KIND_TEXT, row.kind))}</Badge>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 [&_dt]:text-muted-foreground">
+        <dt>{tx("Received on")}</dt><dd><Day value={row.received_on} /></dd>
+        <dt>{tx("Purpose")}</dt><dd><PurposeCell row={row} canRecord={canRecord} /></dd>
+        <dt>{tx("Method")}</dt><dd>{tx(labelOf(METHOD_TEXT, row.method))}</dd>
+        <dt>{tx("Reference")}</dt><dd className="break-all"><bdi dir="ltr">{row.reference ?? "—"}</bdi></dd>
+      </dl>
+      <Marks row={row} byId={byId} />
+      {canRecord && row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}
+    </li>
   );
 }
 
@@ -108,13 +127,13 @@ function suggestedFor(rows: Payment[], purpose: Draft["purpose"]): Payment | und
  * fresh code (step-up finance.payment).
  */
 export function PaymentsTab({ clientId, canRecord, currency }: { clientId: string; canRecord: boolean; currency: string }) {
-  const tx = useBoardText();
-  const { dir } = useT();
+  const { tx, money } = useFinanceText();
   const payments = useGetClientPaymentsQuery(clientId);
   // the Amount is the 2nd column, after the date, so it shows without scrolling at every width
   const rows = payments.currentData?.results ?? [];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const fallback = rows[0]?.currency ?? currency;
+  const narrow = useNarrow();
 
   let body: ReactNode;
   if (payments.error) body = <QueryError title={tx("Could not load this client's payments")} error={payments.error} retry={payments.refetch} />;
@@ -122,10 +141,19 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
   else if (!rows.length) {
     body = <EmptyState icon={Banknote} title={tx("No payment yet")}
       description={tx(canRecord ? "Record money received from the client with Record payment." : "Payments appear here once someone with finance.record_payment records them.")} />;
+  } else if (narrow) {
+    body = (
+      <>
+        <ul aria-label={tx("Payments · section")} className="space-y-3">
+          {rows.map((row) => <PaymentCard key={row.id} row={row} byId={byId} canRecord={canRecord} />)}
+        </ul>
+        {payments.currentData.more && <p className="mt-3 text-sm text-muted-foreground">{tx("The newest 200 rows are shown.")}</p>}
+      </>
+    );
   } else {
     body = (
       <div className="overflow-x-auto">
-        <Table aria-label={tx("Payments · section")} className="[&_td]:px-3 [&_th]:px-3 [&_th:not(.text-end)]:text-start">
+        <Table aria-label={tx("Payments · section")} className="[&_td]:px-3 [&_th]:px-3">
           <TableHeader>
             <TableRow>
               <TableHead className={PHONE_CELL}>{tx("Received on")}</TableHead><TableHead className={`text-end ${PHONE_CELL}`}>{tx("Amount")}</TableHead><TableHead>{tx("Kind")}</TableHead><TableHead>{tx("Purpose")}</TableHead><TableHead>{tx("Method")}</TableHead><TableHead>{tx("Reference")}</TableHead>
@@ -136,8 +164,8 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id} id={rowId(row.id)}>
-                <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><bdi dir="ltr"><Day value={row.received_on} /></bdi></TableCell>
-                <TableCell className={`whitespace-nowrap text-end tabular-nums ${PHONE_CELL}`}><bdi dir="ltr">{formatMinor(row.amount_minor, row.currency)}</bdi></TableCell>
+                <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
+                <TableCell className={`whitespace-nowrap text-end tabular-nums ${PHONE_CELL}`}>{money(row.amount_minor, row.currency)}</TableCell>
                 <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{tx(labelOf(PAYMENT_KIND_TEXT, row.kind))}</Badge></TableCell>
                 <TableCell className="whitespace-nowrap"><PurposeCell row={row} canRecord={canRecord} /></TableCell>
                 <TableCell className="whitespace-nowrap">{tx(labelOf(METHOD_TEXT, row.method))}</TableCell>
@@ -157,8 +185,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
     );
   }
   return (
-    // the tabs around it are always left to right: this one follows the language
-    <div dir={dir} className="space-y-4">
+    <div className="space-y-4">
       {canRecord && payments.currentData && <div className="flex justify-end"><RecordPaymentDialog clientId={clientId} currency={fallback} rows={rows} /></div>}
       {body}
     </div>
@@ -193,7 +220,7 @@ function warningText(error: unknown): string {
  * single use. Changing the money's details takes the warning away, so a confirmation never covers other values.
  */
 function RecordPaymentDialog({ clientId, currency, rows }: { clientId: string; currency: string; rows: Payment[] }) {
-  const tx = useBoardText();
+  const { tx } = useFinanceText();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -214,7 +241,7 @@ function RecordPaymentDialog({ clientId, currency, rows }: { clientId: string; c
 }
 
 function RecordForm({ clientId, currency, rows, done }: { clientId: string; currency: string; rows: Payment[]; done: () => void }) {
-  const tx = useBoardText();
+  const { tx, day } = useFinanceText();
   const { language } = useT();
   const [draft, setDraft] = useState<Draft>({ kind: "", purpose: "", service: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -304,7 +331,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
       {asksService && (
         <>
           <LabeledSelect label={tx("Service")} value={service} onValueChange={(next) => set({ service: next as Draft["service"] })}
-            hint={suggested && !draft.service ? tx("Taken from the payment of {day}. Change it if the refund is for something else.").replace("{day}", dayIn(suggested.received_on, language)) : undefined}
+            hint={suggested && !draft.service ? tx("Taken from the payment of {day}. Change it if the refund is for something else.", { day: day(suggested.received_on) }) : undefined}
             options={[{ value: "", label: tx("Choose"), disabled: true }, ...SERVICE_OPTIONS, { value: "none", label: tx("No single service") }]} />
           {errorFor("service")}
         </>
@@ -340,7 +367,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
           </p>
           {matches > 0 && (
             <p className="text-sm text-muted-foreground">
-              {matches === 1 ? tx("1 earlier row matches.") : tx("{count} earlier rows match.").replace("{count}", String(matches))} {tx("Nothing was recorded. Check the list; if this is a separate one, say why and record it anyway.")}
+              {matches === 1 ? tx("1 earlier row matches.") : tx("{count} earlier rows match.", { count: matches })} {tx("Nothing was recorded. Check the list; if this is a separate one, say why and record it anyway.")}
             </p>
           )}
           <LabeledSelect label={tx("Why it is not a duplicate")} value={reason} onValueChange={(value) => setReason(value as DuplicateReason)}
@@ -361,7 +388,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
  * record with its own version, so changing both asks for two codes: a code is single use.
  */
 function ClassifyDialog({ payment }: { payment: Payment }) {
-  const tx = useBoardText();
+  const { tx, money } = useFinanceText();
   const { language } = useT();
   const [open, setOpen] = useState(false);
   return (
@@ -373,7 +400,7 @@ function ClassifyDialog({ payment }: { payment: Payment }) {
         <DialogContent className="sm:max-w-[560px]">
           <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Classify the refund" : "Classify the payment")}</DialogTitle></DialogHeader>
           <DialogDescription>
-            <bdi dir="ltr">{formatMinor(payment.amount_minor, payment.currency)}</bdi>{language === "ar" ? "، " : ", "}<bdi dir="ltr">{formatDay(payment.received_on)}</bdi>{". "}{tx("The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.")}
+            {money(payment.amount_minor, payment.currency)}{language === "ar" ? "، " : ", "}<Day value={payment.received_on} />{". "}{tx("The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.")}
           </DialogDescription>
           <ClassifyForm payment={payment} done={() => setOpen(false)} />
         </DialogContent>
@@ -383,7 +410,7 @@ function ClassifyDialog({ payment }: { payment: Payment }) {
 }
 
 function ClassifyForm({ payment, done }: { payment: Payment; done: () => void }) {
-  const tx = useBoardText();
+  const { tx } = useFinanceText();
   const said = payment.service_from === "tag" && payment.service ? payment.service : "auto";
   // only what this person picked: an untouched field follows the saved row, also when someone else corrects it meanwhile
   const [picked, setPicked] = useState<{ purpose?: PaymentPurpose; service?: "auto" | PaymentService }>({});
@@ -442,8 +469,7 @@ function ClassifyForm({ payment, done }: { payment: Payment; done: () => void })
 
 /** Reverse a payment or a refund (finance.record_payment, a fresh code): a reversal row cancels it; nothing is deleted. */
 function ReverseDialog({ payment }: { payment: Payment }) {
-  const tx = useBoardText();
-  const { language } = useT();
+  const { tx, day } = useFinanceText();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [shown, setShown] = useState("");
@@ -475,7 +501,7 @@ function ReverseDialog({ payment }: { payment: Payment }) {
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Reverse the refund of {day}?" : "Reverse the payment of {day}?").replace("{day}", dayIn(payment.received_on, language))}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Reverse the refund of {day}?" : "Reverse the payment of {day}?", { day: day(payment.received_on) })}</DialogTitle></DialogHeader>
           <DialogDescription>
             {tx(payment.kind === "refund" ? "A reversal row of the same amount, method and currency, dated today, cancels this refund." : "A reversal row of the same amount, method and currency, dated today, cancels this payment.")} {tx("Nothing is deleted, and a reversal cannot itself be reversed: a mistake is recorded again. It asks for a code from your authenticator.")}
           </DialogDescription>
