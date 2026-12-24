@@ -270,6 +270,8 @@ class Command(BaseCommand):
             client = self.clients.get(number)
             if client is None:
                 continue
+            # guard: unscoped-ok: the seed's own client's contract invoices of the month (never a service charges one)
+            month = Invoice.objects.filter(client=client, period=period, charges_only=False)
             if reserved is not None:
                 # guard: unscoped-ok: the seed's own invoice of the month, by its reserved number, in any state
                 own = Invoice.objects.filter(client=client, period=period, number=reserved).first()
@@ -278,12 +280,11 @@ class Command(BaseCommand):
                     if own.status != void:
                         if state == "credited":
                             self._credit_note(client, own)
-                    # guard: unscoped-ok: another invoice of the month, once a person voided the seed's own
-                    elif Invoice.objects.filter(client=client, period=period).exclude(status=void).exists():
+                    # another invoice of the month, once a person voided the seed's own
+                    elif month.exclude(status=void).exists():
                         self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
                     continue
-            # guard: unscoped-ok: the seed's own client's invoice of the month
-            invoice = Invoice.objects.filter(client=client, period=period).exclude(status=Invoice.Status.VOID).first()
+            invoice = month.exclude(status=Invoice.Status.VOID).first()
             made = invoice is None
             if made:
                 self._prove(invoices.PURPOSE)
@@ -383,7 +384,7 @@ class Command(BaseCommand):
                 period = months(self.month, -back)
                 reserved = f"{REFERENCE}H{number}-{back:02d}"
                 # guard: unscoped-ok: the seed's own client's invoices of the month
-                held = Invoice.objects.filter(client=client, period=period)
+                held = Invoice.objects.filter(client=client, period=period, charges_only=False)
                 if held.filter(number__startswith=REFERENCE).exists():  # the seed's own, in any state (a void stays)
                     continue
                 invoice = held.exclude(status=Invoice.Status.VOID).first()

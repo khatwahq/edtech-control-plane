@@ -102,6 +102,7 @@ def test_the_overview_is_three_calls_however_many_clients(fake, operator, clock)
         "client": {"id": str(rows[1][0].pk), "name": rows[1][0].name, "slug": rows[1][0].slug},
         "plan": {"kind": None, "price": None, "pool_ms": 6_000_000},
         "status": "active",
+        "prosody_enabled": None,  # this service does not know the option
         "used_ms": 900_000,
         "limit_ms": 9_000_000,  # the pool as it is now, not the one of the last charge
         "used_bp": 1000,
@@ -379,7 +380,7 @@ def test_requests_carry_the_pack_and_the_clients_use(fake, operator, linked):
     assert (row["duration_ms"], row["used_ms"], row["limit_ms"]) == (60_000_000, None, None)
 
 
-def test_an_approval_says_what_happened_to_the_invoice(fake, operator, clock, linked, monkeypatch):
+def test_an_approval_says_what_happened_to_the_invoice(fake, operator, clock, linked):
     _, tenant = linked
 
     def decide(decision, **fields):
@@ -392,7 +393,4 @@ def test_an_approval_says_what_happened_to_the_invoice(fake, operator, clock, li
     priced = {"pack_id": "p1", "price_minor": 3000, "currency": "USD"}
     assert decide("approve") == "no_price"
     assert decide("reject", **priced) is None
-    assert decide("approve", **priced) is None  # finance's service charges are not wired yet
-    monkeypatch.setattr(clients_tab, "add_to_next_invoice", lambda actor, link, row, request=None: "added")
-    assert decide("approve", **priced) == "added"
-    assert decide("approve") == "no_price"
+    assert decide("approve", **priced) == "waiting_contract"  # this client has no contract (test_minutes_charge.py)
