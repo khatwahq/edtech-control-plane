@@ -561,7 +561,10 @@ client's next invoice. Nothing is charged automatically: a person still reviews 
   invoice per (client, month). A charge already waiting on an earlier month's draft does not start a new second draft.
 - **No contract version in force in the month:** no invoice is made, because an invoice always names the contract it is
   billed under and takes its terms from it. The charge stays open and is shown as `pending`, `waiting_for: contract`; the
-  first draft of a month with a contract takes it, however old it is.
+  first draft of a month with a contract takes it, however old it is. Finance readers and Owners get one alert per client
+  meanwhile (`finance.charge_waiting`: in-app and email, no amount, linked to the client's finance page). It opens when
+  such a charge is recorded, when a contract ends, or at the daily check; it clears when a coming invoice can carry the
+  charge or the charge is reversed.
 - **Contract moved to the charges' currency** after the month's second invoice was made: the contract invoice cannot be
   built or rebuilt in it (409 `currency_invoice_exists`; the beat marks the draft) until the second is issued and voided.
 - **Reversal** (`finance.manage`, step-up `finance.invoice`): refused while an issued invoice carries the charge (409
