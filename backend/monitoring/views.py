@@ -22,7 +22,9 @@
 | ``GET /api/clients/<id>/business/`` | ``clients.business_metrics`` only: the client's business numbers (O5) |
 | ``POST /hooks/report/`` | unauthenticated in the session sense: the report token (``ingest``) |
 
-The status answers (O4) are read-only and carry a server's cost only for a holder of ``servers.costs``.
+The status answers (O4) are read-only and carry a server's cost only for a holder of ``servers.costs``. A fleet row
+also has ``address``, ``vcpu``, ``ram_mb`` and ``disk_gb``, which every server reader sees in ``/api/servers/`` too, and
+``certificate_days_left`` (whole days from the last certificate read; null: unknown, negative: expired).
 
 An answer that carries a new token is ``Cache-Control: no-store``; the token is in no log, audit event or alert.
 """
