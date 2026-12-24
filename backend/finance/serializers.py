@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from .commission import TO_CONFIRM
 from .models import (
     COMPANY_NAME_MAX,
     CURRENCY,
@@ -192,11 +193,18 @@ class InvoiceVersionSerializer(Closed):
     version = _version()
 
 
+class ReasonCodes(serializers.ListField):
+    """A list of the reasons ``commission.TO_CONFIRM``, or one of them as a plain string."""
+
+    child = serializers.ChoiceField(sorted(TO_CONFIRM))
+
+    def to_internal_value(self, data):
+        return super().to_internal_value([data] if isinstance(data, str) else data)
+
+
 class IssueSerializer(InvoiceVersionSerializer):
-    # issue without a per-order commission that could not be counted: names the reason the draft gives
-    confirm_missing_commission = serializers.ChoiceField(
-        ["orders_not_reported", "not_reconciled"], required=False, allow_null=True
-    )
+    # issue without revenue share that the draft says is missing: every reason it gives, one code or a list of them
+    confirm_missing_commission = ReasonCodes(required=False, allow_null=True)
 
 
 class AdjustSerializer(InvoiceVersionSerializer):
