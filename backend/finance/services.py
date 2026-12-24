@@ -478,3 +478,21 @@ def pin_report_key_from_prepare(server_id, prepare_id, fingerprint: str) -> bool
     server's report-signing key (a public fingerprint). Pins it so the monthly ingest trusts that key on first sight
     (``report_keys.pinned_prepare``). False, pinning nothing, for anything but the exact form."""
     return report_keys.pin_from_prepare(server_id, prepare_id, fingerprint)
+
+
+# --- for the app that approved a purchase ----------------------------------------------------------------------------
+# ``finance.charges`` imports this module (through the invoices' settings), so it is imported when called.
+
+
+def record_charge(actor, **charge):
+    """``finance.charges.record``: read its docstring first, it says what the caller must have checked."""
+    from . import charges
+
+    return charges.record(actor, **charge)
+
+
+def charges_recorded(source: str, refs) -> set[str]:
+    """``finance.charges.recorded``: which of the caller's own references have a charge already."""
+    from . import charges
+
+    return charges.recorded(source, refs)

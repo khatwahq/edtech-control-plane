@@ -397,6 +397,10 @@ own list; that number is given in brackets. References in the code and docs use 
     and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
     invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
     test's own cost is not in the report.
+    **An approved request is invoiced, never charged by itself:** its price, as the client saw it, becomes one service
+    charge in finance (`finance.services.record_charge`, all that `aireviewer` uses of finance), and a person reviews and issues
+    the invoice. The service and the panel cannot commit together, so the charge follows the approval; one that failed
+    shows as `missing` on the request and approving again adds it, once, with a new step-up.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

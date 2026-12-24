@@ -133,6 +133,14 @@ def record(
     return charge, True
 
 
+def recorded(source: str, refs) -> set[str]:
+    """Which of ``refs`` have a charge of this ``source`` already, reversed ones included. It says that a charge
+    exists, never an amount: the caller shows it to people who may see the thing charged for."""
+    # guard: unscoped-ok: whether a charge exists for the caller's own references, nothing of the charge itself
+    rows = ServiceCharge.objects.filter(source=source, source_ref__in=[str(ref) for ref in refs])
+    return set(rows.values_list("source_ref", flat=True))
+
+
 # --- reverse ---------------------------------------------------------------------------------------------------------
 
 

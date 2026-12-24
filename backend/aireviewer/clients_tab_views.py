@@ -161,7 +161,9 @@ class ExtraRequestListView(_View):
             return Response({"enabled": False, "results": []})
         prices = clients_tab.may_see_prices(request.user)
         rows = clients_tab.extra_requests(request.user, request.query_params.get("status"))
-        return Response({"enabled": True, "results": [_extra(*row, prices) for row in rows]})
+        items = clients_tab.on_invoice([row for row, _, _ in rows])
+        results = [{**_extra(*row, prices), "invoice_item": items[row[0].id]} for row in rows]
+        return Response({"enabled": True, "results": results})
 
 
 class ExtraRequestDecisionView(_View):
