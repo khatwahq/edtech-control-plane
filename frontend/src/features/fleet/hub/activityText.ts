@@ -38,6 +38,8 @@ export interface ActivityContext {
   payments?: readonly Payment[] | null;
   /** True when the payments list is cut short, so "first payment" cannot be told. */
   paymentsMore?: boolean;
+  /** The client's servers (id and label), to name the server a deploy line is about. */
+  servers?: readonly { id: string; label: string }[] | null;
 }
 
 const AREAS = {
@@ -73,6 +75,8 @@ const BOARD_LINES: Record<string, [string, string]> = {
   "servers.created": ["Server created · {name}", "اتعمل سيرفر · {name}"],
   "deployment.verified": ["Deployed {tag}", "اتنشر {tag}"],
 };
+/** The board's deploy line names the server: "bluebird-staging-1 deployed v1.3.1". Used when the server is known. */
+const DEPLOY_ON: [string, string] = ["{name} deployed {tag}", "{name} اتنشر عليه {tag}"];
 
 /**
  * A feed line: the action in words, never the raw `area.event` key unless nothing else is known. The board's wording for
@@ -93,7 +97,10 @@ export function activityText(event: Pick<AuditEvent, "action" | "action_label"> 
   }
   const line = Object.hasOwn(BOARD_LINES, action) ? BOARD_LINES[action] : undefined;
   if (line) {
-    const values = { number: detail(event, "number"), name: detail(event, "label") || detail(event, "name"), tag: detail(event, "tag") };
+    const serverId = detail(event, "server_id");
+    const known = serverId ? context.servers?.find((row) => row.id === serverId)?.label : undefined;
+    const values = { number: detail(event, "number"), name: detail(event, "label") || detail(event, "name") || known || "", tag: detail(event, "tag") };
+    if (action === "deployment.verified" && values.name && values.tag) return fill(DEPLOY_ON[language === "ar" ? 1 : 0], values);
     const needed = [...line[0].matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
     if (needed.every((key) => values[key as keyof typeof values])) return fill(line[language === "ar" ? 1 : 0], values);
     if (action === "servers.created" || action === "crm.prospect_converted") return fill(line[language === "ar" ? 1 : 0].replace(/ · \{name\}$/, ""), values);

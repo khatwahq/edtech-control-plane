@@ -73,6 +73,7 @@ function serve(opts: { files?: FeatureFile[]; deliveries?: Deliveries; requests?
     if (url.pathname === "/api/clients/c1/features/files/") return Response.json({ results: opts.files ?? [FILE] });
     if (url.pathname === "/api/clients/c1/features/deliveries/") return Response.json(opts.deliveries ?? LIVE);
     if (url.pathname === "/api/clients/c1/features/mac-rotation/") return Response.json({ results: [] });
+    if (url.pathname === "/api/clients/c1/features/powered-by/" && request.method === "GET") return Response.json({ client: "c1", powered_by_khatwa: true, version: 1 });
     if (url.pathname === "/api/features/catalog/") return Response.json(CATALOG);
     if (url.pathname === "/api/features/packages/") return Response.json({ results: [COURSES, { ...COURSES, id: "p2", name: "Everything", features: ["interactive_questions", "exams", "reports"] }] });
     return undefined;
@@ -181,6 +182,41 @@ describe("Client hub Features tab", () => {
     await user.click(stepUp.getByRole("button", { name: "Confirm" }));
     expect(await within(await screen.findByRole("dialog", { name: "Apply" })).findByRole("button", { name: "Ask the signer to sign" })).toBeVisible();
     expect(bodies).toEqual([{ version: 3, reason: "Upgrade", package: "p2" }]);
+  });
+
+  it("Powered by Khatwa: the switch asks for a reason and a fresh code, then says it applies with the next signed file", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    let proven = false;
+    renderApp(URL_FEATURES, meWith("clients.view", "features.sign"), serve({}, async (request, url) => {
+      if (url.pathname === "/api/auth/step-up/") { proven = true; return new Response(null, { status: 204 }); }
+      if (url.pathname === "/api/clients/c1/features/powered-by/" && request.method === "POST") {
+        if (!proven) return apiError(403, "step_up_required", { purpose: "features.sign" });
+        bodies.push(await request.json());
+        return Response.json({ client: "c1", powered_by_khatwa: false, version: 2 });
+      }
+      return undefined;
+    }));
+    const toggle = await screen.findByRole("switch", { name: "Show Powered by Khatwa on this client's platform" });
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(screen.getByText(/Applies with the next signed file/)).toBeVisible();
+    await user.click(toggle);
+    const dialog = within(await screen.findByRole("dialog", { name: "Hide Powered by Khatwa" }));
+    expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled(); // no reason yet
+    await user.type(dialog.getByLabelText("Reason"), "Agreed with the client");
+    await user.click(dialog.getByRole("button", { name: "Confirm" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135791");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(bodies).toEqual([{ powered_by_khatwa: false, reason: "Agreed with the client", version: 1 }]));
+  });
+
+  it("Powered by Khatwa is hidden, and never asked for, without features.sign", async () => {
+    const asked: string[] = [];
+    renderApp(URL_FEATURES, meWith("clients.view", "features.manage"), serve({}, (_request, url) => { if (url.pathname.includes("powered-by")) asked.push(url.pathname); return undefined; }));
+    await screen.findByRole("heading", { name: "Plan and modules" });
+    expect(screen.queryByText("Powered by Khatwa")).toBeNull();
+    expect(asked).toEqual([]);
   });
 
   it("a chosen set the newest file does not carry shows the bar for features.sign; Apply asks the signer", async () => {

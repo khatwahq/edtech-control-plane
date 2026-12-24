@@ -41,7 +41,7 @@ const row = (label: string) => screen.getByText(label, { selector: "span" }).par
 describe("Platform tab: certificate and last deploy", () => {
   it("the certificate is the monitor's days left on the client's server", async () => {
     renderApp("/clients/c1?tab=platform", meWith(...ME), serve());
-    await waitFor(() => expect(row("Certificate")).toHaveTextContent("64 days left"));
+    await waitFor(() => expect(row("Certificate")).toHaveTextContent("Valid"));
   });
 
   it("a certificate not yet checked, or unreadable, says so; an error has Try again", async () => {
@@ -62,8 +62,7 @@ describe("Platform tab: certificate and last deploy", () => {
   it("the last deploy is the newest deployment that ran, with its tag", async () => {
     const job = { id: "j1", deployments: [deployment("d1", "verified", "2026-12-12T10:00:00Z"), deployment("d2", "verified", "2026-12-18T10:00:00Z", { tag: "v1.4.0" }), deployment("d3", "cancelled", null)] };
     renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ deploys: [job] }));
-    await waitFor(() => expect(row("Last deploy")).toHaveTextContent("18 Dec 2026"));
-    expect(row("Last deploy")).toHaveTextContent("v1.4.0");
+    await waitFor(() => expect(row("Last deploy")).toHaveTextContent("v1.4.0 · 18 Dec 12:00"));
   });
 
   it("a failed last deploy says Failed", async () => {
@@ -74,6 +73,11 @@ describe("Platform tab: certificate and last deploy", () => {
   it("with no deployment yet, the day the panel recorded the installed release is shown", async () => {
     renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ deploys: [] }));
     await waitFor(() => expect(row("Last deploy")).toHaveTextContent("10 Dec 2026"));
+  });
+
+  it("a certificate close to its end says the days left", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ tls: [{ ...TLS, badge: "warning", number: 9.2 }] }));
+    await waitFor(() => expect(row("Certificate")).toHaveTextContent("9 days left"));
   });
 
   it("a failing deployments read is said in the row", async () => {

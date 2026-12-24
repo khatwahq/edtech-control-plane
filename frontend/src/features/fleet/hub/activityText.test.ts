@@ -24,6 +24,14 @@ describe("the Activity tab's line text", () => {
     expect(activityText({ action: "x.unknown", details: {} }, "en")).toBe("x.unknown");
   });
 
+  it("names the server on a deploy line: the board's «bluebird-staging-1 deployed v1.3.1»", () => {
+    const event = { action: "deployment.verified", action_label: "Deployment verified", details: { server_id: "s1", tag: "v1.3.1" } };
+    const servers = [{ id: "s1", label: "bluebird-staging-1" }];
+    expect(activityText(event, "en", { servers })).toBe("bluebird-staging-1 deployed v1.3.1");
+    expect(activityText(event, "ar", { servers })).toBe("bluebird-staging-1 اتنشر عليه v1.3.1");
+    expect(activityText(event, "en")).toBe("Deployed v1.3.1"); // a server not in the list: the line without a name
+  });
+
   it("uses the board's wording with the invoice number", () => {
     const event = { action: "finance.invoice_overdue", action_label: "Invoice overdue", details: { number: "INV-0021" } };
     expect(activityText(event, "ar")).toBe("الفاتورة INV-0021 بقت متأخرة");

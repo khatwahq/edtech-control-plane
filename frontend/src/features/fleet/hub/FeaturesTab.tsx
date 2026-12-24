@@ -39,6 +39,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "../fleetApi";
 import { Card, Row } from "./parts";
+import { PoweredByCard } from "./PoweredByCard";
 
 const POLL_MS = 10_000;
 
@@ -312,6 +313,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               </div>
             </div>
           </Card>
+          <PoweredByCard client={client} />
           {owner && (
             <section className="rounded-xl border border-line">
               <Button variant="ghost" aria-expanded={details} onClick={() => setDetails(!details)}

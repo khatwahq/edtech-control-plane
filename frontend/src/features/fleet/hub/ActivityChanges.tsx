@@ -7,7 +7,7 @@ import { QueryError } from "@/components/ui/query-error";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { type AuditEvent, cursorOf, useAuditEventsQuery } from "@/features/audit/auditApi";
-import { paymentReaders } from "@/components/layout/navigation";
+import { paymentReaders, serverReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useGetClientPaymentsQuery } from "@/features/finance/financeApi";
@@ -16,7 +16,7 @@ import { cairoDayOf, cairoToday, formatClock, formatExact, formatInstantDayShort
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import type { ClientDetail } from "../fleetApi";
+import { type ClientDetail, useGetServersQuery } from "../fleetApi";
 import { type Area, activityText, areaOf } from "./activityText";
 import { useActivityAccess } from "./activityAccess";
 
@@ -105,7 +105,9 @@ function ChangesList({ client, area, query }: { client: ClientDetail; area: Area
   const me = useMe();
   const mayReadPayments = paymentReaders.some((key) => hasPermission(me, key));
   const payments = useGetClientPaymentsQuery(client.id, { skip: !mayReadPayments });
-  const context = { payments: payments.data?.results ?? null, paymentsMore: payments.data?.more ?? true };
+  const mayReadServers = serverReaders.some((key) => hasPermission(me, key));
+  const servers = useGetServersQuery({ status: "", provider: "", assigned: "", search: "", archived: "", client: client.id, page: 1, page_size: 50 }, { skip: !mayReadServers });
+  const context = { payments: payments.data?.results ?? null, paymentsMore: payments.data?.more ?? true, servers: servers.data?.results ?? null };
   const needle = query.trim().toLowerCase();
   const shown = events.filter((event) => (area === "all" || areaOf(event.action) === area) && (!needle || activityText(event, language, context).toLowerCase().includes(needle)));
 

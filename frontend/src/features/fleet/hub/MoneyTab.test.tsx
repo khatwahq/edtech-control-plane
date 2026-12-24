@@ -95,6 +95,12 @@ const stripOf = async () => (await screen.findByText("Contract value")).closest(
 const cellsOf = (strip: HTMLElement) => [...strip.children].filter((cell) => cell.tagName === "DIV").map((cell) => text(cell));
 
 describe("Client hub: Money tab, laid out as the board", () => {
+  it("the plan name is the Arabic label in Arabic (twice), the stored name when unknown; Next statement stays a dash", async () => {
+    renderApp("/clients/c1?tab=money", { ...ALL, language: "ar" } as typeof ALL, serve().handler);
+    await waitFor(() => expect(screen.getAllByText("ستاندرد مدى الحياة")).toHaveLength(2));
+    expect(screen.queryByText("Lifetime Standard")).toBeNull();
+  });
+
   it("four KPI cards in one row: contract value (the stated upfront, not the base fee), paid with the balance, overdue, support share", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     const strip = await stripOf();

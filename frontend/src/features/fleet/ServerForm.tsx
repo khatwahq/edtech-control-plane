@@ -1,5 +1,5 @@
 import { SquarePlus } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -34,10 +34,12 @@ function toDraft(server?: Server): Draft {
   };
 }
 
-function ServerFormBody({ server, clients, liveClient, onDone }: {
+function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
   server?: Server;
   clients?: ClientChoice[];
   liveClient: boolean;
+  /** Create only: the client the server is for, already chosen (the client hub's Create server). */
+  clientId?: string;
   onDone: () => void;
 }) {
   const me = useMe();
@@ -59,7 +61,7 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
     if (saving) return;
     setError(null);
     if (!base) {
-      const filled = Object.fromEntries(Object.entries(withoutKeys(draft, ["status", ...HOST_FIELDS])).filter(([, value]) => value));
+      const filled = Object.fromEntries(Object.entries({ ...withoutKeys(draft, ["status", ...HOST_FIELDS]), ...(clientId ? { client: clientId } : {}) }).filter(([, value]) => value));
       const result = await create(toPayload(filled, { numbers: NUMBERS, dates: DATES }) as ServerInput & { label: string });
       if (result.error) setError(result.error);
       else { toast.success("Server created."); onDone(); }
@@ -114,7 +116,7 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
           )}
         </>
       )}
-      {!base && clients && (
+      {!base && clients && !clientId && (
         <LabeledSelect label="Client" hint="Optional: leave empty for a server in inventory."
           value={draft.client ?? ""} onValueChange={(value) => set("client")({ target: { value } })}
           options={[{ value: "", label: "No client (inventory)" }, ...clients.map((client) => ({ value: client.id, label: client.name }))]} />
@@ -158,22 +160,32 @@ function ServerFormBody({ server, clients, liveClient, onDone }: {
 }
 
 /** Create a server (no `server`; it starts planned) or edit one, in a dialog. servers.manage only; the server checks again. */
-export function ServerEditor({ server, clients, liveClient = false }: { server?: Server; clients?: ClientChoice[]; liveClient?: boolean }) {
+export function ServerEditor({ server, clients, liveClient = false, clientId, clientName, trigger }: {
+  server?: Server;
+  clients?: ClientChoice[];
+  liveClient?: boolean;
+  /** The client hub's Create server: the new server is for this client (named in the title), opened from `trigger`. */
+  clientId?: string;
+  clientName?: string;
+  trigger?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant={server ? "outline" : "default"} size={server ? "sm" : "lg"}>
-          {server ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2" /><span>Create server</span></>}
-        </Button>
+        {trigger ?? (
+          <Button type="button" variant={server ? "outline" : "default"} size={server ? "sm" : "lg"}>
+            {server ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2" /><span>Create server</span></>}
+          </Button>
+        )}
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{server ? `Edit server ${server.label}` : "Create server"}</DialogTitle>
+            <DialogTitle>{server ? `Edit server ${server.label}` : clientName ? `Create server for ${clientName}` : "Create server"}</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">{server ? "Saved on the version you opened." : "A new server starts planned."}</DialogDescription>
-          <ServerFormBody server={server} clients={clients} liveClient={liveClient} onDone={() => setOpen(false)} />
+          <ServerFormBody server={server} clients={clients} liveClient={liveClient} clientId={clientId} onDone={() => setOpen(false)} />
         </DialogContent>
       )}
     </Dialog>

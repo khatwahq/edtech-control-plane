@@ -143,7 +143,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
     // 1. what the contract's upfront value is (never the monthly base fee)
     readsFinance
       ? <Stat key="value" label={tx("Contract value")} value={loaded(contractsLoaded, <Amount minor={upfront} currency={currency} {...BIG} />)}
-        sub={!contractsLoaded ? "…" : !version ? tx("No contract yet") : upfront === null ? tx("Upfront not recorded") : version.plan} />
+        sub={!contractsLoaded ? "…" : !version ? tx("No contract yet") : upfront === null ? tx("Upfront not recorded") : tx(version.plan)} />
       : <Stat key="value" label={tx("Contract value")} value="—" sub={tx("Hidden for your role")} />,
     // 2. what was paid, and what is left of the upfront value
     readsPayments
@@ -291,7 +291,7 @@ function ContractRows({ contract, version, upfront }: { contract: Contract; vers
   const figure = terms && !hidden && uses && uses.rate && terms.model !== "student_band" && terms.rate_bp != null ? `${rateText(terms.rate_bp)}%` : null;
   return (
     <div className="flex flex-col">
-      <Row first label={tx("Package")}><StatusBadge className="h-[22px]">{version.plan}</StatusBadge></Row>
+      <Row first label={tx("Package")}><StatusBadge className="h-[22px]">{tx(version.plan)}</StatusBadge></Row>
       <Row label={tx("Upfront")}><Amount minor={upfront} currency={version.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[11px] font-medium text-t1" /></Row>
       <Row label={tx("Support share")}>
         {!terms ? <StatusBadge className="h-[22px]">{tx("No revenue share")}</StatusBadge> : (
