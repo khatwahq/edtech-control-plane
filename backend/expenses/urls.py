@@ -25,6 +25,8 @@ urlpatterns = [
         name="expense-receipt-withdraw",
     ),
     path("finance/expense-report/", ledger_views.ExpenseReportView.as_view(), name="expense-report"),
+    # money received from clients (finance) against the ledger (docs/design/profit-and-loss.md)
+    path("finance/profit-and-loss/", ledger_views.ProfitAndLossView.as_view(), name="profit-and-loss"),
     # the partners: never revenue, an expense or a payment (docs/design/partners.md)
     path("finance/partners/", partner_views.PartnersView.as_view(), name="partners"),
     path("finance/partners/<uuid:pk>/", partner_views.PartnerView.as_view(), name="partner"),

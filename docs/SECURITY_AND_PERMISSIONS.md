@@ -1678,6 +1678,7 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); nothing is deleted |
 
 | list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
+| read the profit and loss (`GET /api/finance/profit-and-loss/`) | `finance.revenue` and `clients.business_metrics` and (`finance.expenses.view` or `finance.expenses.manage`) | checked before the query is read; without any of them 403 and nothing partial (profit with one side gives the other). Totals of the payments received and the expenses only, never a client, a payment or a vendor, so `finance.revenue` still reads no payment by itself (design/profit-and-loss.md) |
 | record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
 | reverse one (`POST /api/finance/expenses/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`) |
 | add a receipt (`POST /api/finance/expenses/<id>/receipts/`, multipart, one `file`) | the same | checked first (403, audited); the type from the file's own bytes: PDF, PNG, JPG or WebP (400 `receipt_type`), the same as its name and declared type (400 `receipt_mismatch`), with no mark of a second format (400 `receipt_mixed`); 5 MB at most (400 `receipt_too_big`); not on a reversal; 5 that count and 20 in all for each expense (409 `too_many_receipts`) |
@@ -1860,13 +1861,28 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | --- | --- | --- | --- |
 | `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
+| `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring` |
+| `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
+| `vendors` | the same | the register, switched-off vendors too (`active`) | none |
 
 - **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
+- **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
+  amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
+  adding up. The exchange rate and its currency are as entered.
+  **Allocations are a dataset of their own**, so an expense split over three clients has its amount once in `expenses`
+  and never beside its lines. All lines of a chosen expense are there (they add up to it), also when the filter names
+  one client; a company-wide expense has none (`allocation_count` 0).
 - **Step-up**: purpose `exports.create`, single use: one code, one file.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
-  (notes, references, reasons), join links and business numbers are no column.
+  (notes, references, reasons, a vendor's purpose), join links and business numbers are no column.
+- **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
+  the direction). `net_amount` is the one to add up, per currency: payments, refunds and reversals give the net cash (a
+  refund is below zero, a reversal has the other sign of the row it cancels); invoices and credit notes give the net
+  invoiced, as the revenue dashboard (a credit note is below zero; a draft or void invoice, and a void one's credit
+  notes, are zero). The two are never added together. An amount that is hidden is empty in both columns. A payment's `purpose` and `service` are the ones that count now
+  (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
   added up or converted.
