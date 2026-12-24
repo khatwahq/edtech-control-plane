@@ -44,7 +44,7 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
   const [editing, setEditing] = useState<Contact | "new" | null>(null);
   const [removing, setRemoving] = useState<Contact | null>(null);
   const cols = "grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_150px_120px_40px] gap-x-4";
-  const head = "text-[12px] font-medium text-t3 ar:text-[12.5px]";
+  const head = "text-[12px] font-medium text-t3";
   const soon = tx("Soon");
 
   return (
@@ -75,9 +75,9 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
                   <div key={contact.id} role="row" className={cn(cols, "min-h-[50px] items-center rounded-[10px] px-4")}>
                     <div role="cell" title={contact.email || undefined} className="flex min-w-0 items-center gap-2.5">
                       <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-track text-[11px] font-semibold text-t2">{initialsOf(contact.name)}</span>
-                      <span className="min-w-0 break-words text-[13.5px] font-medium text-t1">{contact.name}</span>
+                      <span className="min-w-0 break-words text-[13.5px] font-medium text-t1 ar:text-[14px]">{contact.name}</span>
                     </div>
-                    <span role="cell" className="min-w-0 break-words text-[13.5px] text-t2">{contact.role_label ? tx(contact.role_label) : "—"}</span>
+                    <span role="cell" className="min-w-0 break-words text-[13.5px] text-t2 ar:text-[14px]">{contact.role_label ? tx(contact.role_label) : "—"}</span>
                     <span role="cell" dir="ltr" className="text-start">{contact.phone ? <Mono className="text-[12px] text-t3">{contact.phone}</Mono> : <span className="text-t3">—</span>}</span>
                     <span role="cell"><SoonHint label={soon}><span aria-disabled="true" className="whitespace-nowrap font-mono text-[12px] tabular-nums text-t3 opacity-45 ar:font-sans">—</span></SoonHint></span>
                     <div role="cell" className="flex justify-end">

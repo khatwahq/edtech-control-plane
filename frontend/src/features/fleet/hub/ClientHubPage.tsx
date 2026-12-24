@@ -128,7 +128,7 @@ export function ClientHubPage() {
           </UnderlineTabs>
         }
       />
-      <div className="mt-6">
+      <div className="mt-6 leading-[normal]">
         {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
         {tab === "platform" ? (
           <div className="flex flex-col gap-5">

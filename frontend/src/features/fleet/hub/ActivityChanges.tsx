@@ -122,7 +122,7 @@ function ChangesList({ client, area, query }: { client: ClientDetail; area: Area
         if (rows.length === 0) return null;
         return (
           <div key={id} className="flex flex-col">
-            <div className="py-1.5 text-[12px] font-medium leading-4 text-t3 ar:text-[12.5px]">{tx(title)}</div>
+            <div className="py-1.5 text-[12px] font-medium leading-4 text-t3 ar:leading-[15px]">{tx(title)}</div>
             <div className="rounded-xl border border-line px-4">
               {rows.map((event, index) => {
                 const [Icon, tone] = chipOf(event);
@@ -131,11 +131,11 @@ function ChangesList({ client, area, query }: { client: ClientDetail; area: Area
                   <div key={event.seq} className={cn("flex min-h-11 items-center gap-3", index > 0 && "min-h-[45px] border-t border-line")}>
                     <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-[9px]", TONE[tone][0])}><Icon aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5", TONE[tone][1])} /></span>
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[13.5px] font-medium text-t1">{activityText(event, language, context)}</span>
+                      <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{activityText(event, language, context)}</span>
                       <span className="truncate text-[12px] text-t3">{who ? tx(who) : event.actor_label}</span>
                     </div>
                     <span className="ms-auto flex items-center gap-2.5">
-                      <time dateTime={event.created_at} title={formatExact(event.created_at)} className="whitespace-nowrap font-mono text-[11.5px] tabular-nums text-t3 ar:font-sans">
+                      <time dateTime={event.created_at} title={formatExact(event.created_at)} className={cn("whitespace-nowrap font-mono text-[11.5px] tabular-nums text-t3", id === "earlier" && "ar:font-sans ar:text-[12.5px]")}>
                         {id === "earlier" ? formatInstantDayShortIn(event.created_at, language) : formatClock(event.created_at)}
                       </time>
                     </span>

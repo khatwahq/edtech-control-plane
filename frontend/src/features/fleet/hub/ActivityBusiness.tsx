@@ -127,9 +127,9 @@ export function BusinessView({ client }: { client: ClientDetail }) {
     <div className="flex flex-col gap-6">
       {warning}
       <div className="flex flex-col gap-[5px]">
-        <span className="text-[19px] font-semibold text-t1">
+        <span className="text-[19px] font-semibold text-t1 ar:text-[20px]">
           {when === "today" ? tx("Today") : when === "yesterday" ? tx("Yesterday") : null}{fresh && " · "}
-          <span className={fresh ? "font-mono text-[15px] font-normal text-t2 ar:font-sans" : ""}>{formatDayShortIn(latest.day, language)}</span>
+          <span className={fresh ? "font-mono text-[15px] font-normal text-t2 ar:font-sans ar:text-[12.5px]" : ""}>{formatDayShortIn(latest.day, language)}</span>
         </span>
         <span className="flex items-center gap-2 text-[12.5px] text-t3 ar:text-[13px]">
           {fresh
@@ -152,9 +152,9 @@ export function BusinessView({ client }: { client: ClientDetail }) {
         <span>{tx("No exchange rate is applied. The main figure is in EGP and other currencies show below it as their own amounts. To confirm: the rate source, if a combined total is ever wanted.")}</span>
       </div>
       <div className="rounded-xl border border-line">
-        <Button variant="bare" size="bare" type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-2.5 px-4 py-3 text-start">
+        <Button variant="bare" size="bare" type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-2.5 h-[42px] px-4 text-start leading-[normal]">
           <ChevronRight aria-hidden="true" strokeWidth={1.75} className={`size-3.5 text-t3 ${more ? "rotate-90" : "rtl:rotate-180"}`} />
-          <span className="text-[13.5px] font-medium text-t2">{tx("More numbers")}</span>
+          <span className="text-[13.5px] font-medium text-t2 ar:text-[14px]">{tx("More numbers")}</span>
           <span className="ms-auto text-[12px] font-normal text-t3 ar:text-[12.5px]">{tx("Student actions, answers inside videos, and their charts")}</span>
         </Button>
         {more && (
@@ -171,7 +171,7 @@ export function BusinessView({ client }: { client: ClientDetail }) {
         )}
       </div>
       <div className="flex items-center gap-3">
-        <span className="text-[17px] font-semibold text-t1">{tx("History")}</span>
+        <span className="text-[17px] font-semibold text-t1 ar:text-[18px]">{tx("History")}</span>
         <span className="ms-auto"><SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Period")} value={range} onValueChange={setRange} options={[{ value: "days", label: tx("30 days") }, { value: "months", label: tx("12 months") }]} /></span>
       </div>
       <div className="grid grid-cols-2 gap-4">

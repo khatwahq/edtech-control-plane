@@ -28,9 +28,10 @@ import { Card, NotAvailable, Row, Stat } from "./parts";
 
 const SHOWN_INVOICES = 10;
 const SHOWN_PAYMENTS = 8;
-const COLS = "grid grid-cols-[100px_minmax(0,1.5fr)_84px_118px_92px_32px] gap-x-3";
-const BIG = { num: "font-sans", unit: "text-[15px] font-medium" };
-const SMALL = { num: "font-mono text-[12.5px] font-medium text-t1", unit: "text-[12px] text-t2" };
+const COLS = "grid grid-cols-[110px_minmax(0,1.4fr)_90px_130px_110px_40px] gap-x-4";
+/** The board draws the Arabic unit nearly as big as the number: 24 px, no letter-spacing. */
+const BIG = { num: "font-sans", unit: "text-[24px] leading-[1.22] tracking-normal" };
+const SMALL = { num: "font-mono text-[12.5px] font-medium text-t1", unit: "text-[11px] font-medium text-t1" };
 const plus = <Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />;
 
 /**
@@ -198,7 +199,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
         <Card title={tx("Invoices")} action={<Soon><Button variant="secondary" size="compact" disabled>{plus}{tx("New invoice")}</Button></Soon>}>
           {!readsFinance ? hidden : !invoices.currentData ? <NotAvailable>{invoices.error ? tx("Not available yet") : "…"}</NotAvailable> : (
             <div className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
-              <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3 ar:text-[12.5px]")}>
+              <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3")}>
                 {head(tx("Invoice"))}{head(tx("For"))}{head(tx("Due"))}{head(tx("Amount"))}{head(tx("Status"))}<span />
               </div>
               <div className="flex flex-col gap-0.5 pt-1">
@@ -213,7 +214,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                       {invoice.total_minor === null
                         ? <span className="text-[12.5px] text-t3">{invoice.commission === "hidden" ? tx("Hidden for your role") : "—"}</span>
                         : <Amount minor={invoice.total_minor} currency={invoice.currency} {...SMALL} />}
-                      <div><StatusBadge tone={tone} dot>{word}</StatusBadge></div>
+                      <div><StatusBadge className="h-[22px]" tone={tone} dot>{word}</StatusBadge></div>
                       <div className="flex justify-end">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -266,13 +267,13 @@ function PaymentRow({ row, dayText }: { row: Payment; dayText: (day: string) => 
   const mark = row.reversed_by ? tx("Reversed") : row.kind === "refund" ? tx("Refund") : row.kind === "reversal" ? tx("Reversal") : null;
   const plain = row.kind === "payment" && !row.reversed_by;
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-h-[44px] items-center gap-3">
       <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-[9px]", plain ? "bg-ok-tint" : "bg-soft")}>
         <Landmark aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5", plain ? "text-ok-text" : "text-t2")} />
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <Amount minor={row.amount_minor} currency={row.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[12.5px] text-t2" />
-        <span className="flex items-center gap-1.5 text-[12px] text-t3">{tx(METHOD_WORD[row.method] ?? "Other")}{mark && <StatusBadge>{mark}</StatusBadge>}</span>
+        <Amount minor={row.amount_minor} currency={row.currency} num="font-mono text-[13px] font-medium text-t1" unit="text-[11px] font-medium text-t1" />
+        <span className="flex items-center gap-1.5 text-[12px] text-t3">{tx(METHOD_WORD[row.method] ?? "Other")}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
       </div>
       <span className="ms-auto font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
     </div>
@@ -290,15 +291,15 @@ function ContractRows({ contract, version, upfront }: { contract: Contract; vers
   const figure = terms && !hidden && uses && uses.rate && terms.model !== "student_band" && terms.rate_bp != null ? `${rateText(terms.rate_bp)}%` : null;
   return (
     <div className="flex flex-col">
-      <Row first label={tx("Package")}><StatusBadge>{version.plan}</StatusBadge></Row>
-      <Row label={tx("Upfront")}><Amount minor={upfront} currency={version.currency} num="font-mono text-[12px] font-medium text-t1" unit="text-[12px] text-t2" /></Row>
+      <Row first label={tx("Package")}><StatusBadge className="h-[22px]">{version.plan}</StatusBadge></Row>
+      <Row label={tx("Upfront")}><Amount minor={upfront} currency={version.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[11px] font-medium text-t1" /></Row>
       <Row label={tx("Support share")}>
-        {!terms ? <StatusBadge>{tx("No revenue share")}</StatusBadge> : (
+        {!terms ? <StatusBadge className="h-[22px]">{tx("No revenue share")}</StatusBadge> : (
           <span className="inline-flex flex-wrap items-center gap-2">
-            {figure && <Mono className="text-[12px] font-medium text-t1 [direction:ltr] [unicode-bidi:isolate]">{figure}</Mono>}
-            <StatusBadge>{model}</StatusBadge>
+            {figure && <Mono className="text-[12.5px] font-medium text-t1 [direction:ltr] [unicode-bidi:isolate]">{figure}</Mono>}
+            <StatusBadge className="h-[22px]">{model}</StatusBadge>
             {hidden && <span className="text-[12px] text-t3">{tx("Hidden for your role")}</span>}
-            {!hidden && !terms.has_rate && <StatusBadge tone="warn">{tx("Rate not set")}</StatusBadge>}
+            {!hidden && !terms.has_rate && <StatusBadge className="h-[22px]" tone="warn">{tx("Rate not set")}</StatusBadge>}
           </span>
         )}
       </Row>
