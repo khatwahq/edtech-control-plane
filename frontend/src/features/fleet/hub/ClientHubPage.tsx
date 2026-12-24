@@ -26,6 +26,8 @@ import { Contacts } from "../Contacts";
 import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
+import { ActivityTab } from "./ActivityTab";
+import { useActivityAccess } from "./activityAccess";
 import { FeaturesTab } from "./FeaturesTab";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
@@ -57,11 +59,12 @@ export function ClientHubPage() {
   const readsFeatureFiles = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // signing requests and signed files
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key));
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
+  const readsActivity = useActivityAccess().any;
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
   const wanted = params.get("tab");
   const tab = (wanted === "platform" && readsServers) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
-    || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
+    || wanted === "releases" || (wanted === "activity" && readsActivity) || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container my-5"><Spinner /></section>;
@@ -104,6 +107,7 @@ export function ClientHubPage() {
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
+              {readsActivity && <UnderlineTab value="activity">{tx("Activity")}</UnderlineTab>}
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
@@ -119,6 +123,7 @@ export function ClientHubPage() {
           : tab === "features" ? <FeaturesTab client={client} />
           : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
+          : tab === "activity" ? <ActivityTab key={client.id} client={client} />
           : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : <OverviewTab client={client} readsServers={readsServers} />}
       </div>
