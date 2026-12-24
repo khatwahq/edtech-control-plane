@@ -493,3 +493,21 @@ def as_they_count(payments):
     """``payments`` (the caller's scoped rows) with ``purpose_now`` and ``service`` ("" when neither the row nor a later
     tag says one; ``finance.payment_purpose``, ``finance.payment_service``)."""
     return with_service(payments)
+
+
+# --- for the app that approved a purchase ----------------------------------------------------------------------------
+# ``finance.charges`` imports this module (through the invoices' settings), so it is imported when called.
+
+
+def record_charge(actor, **charge):
+    """``finance.charges.record``: read its docstring first, it says what the caller must have checked."""
+    from . import charges
+
+    return charges.record(actor, **charge)
+
+
+def charges_standing(source: str, refs) -> dict[str, str]:
+    """``finance.charges.standing``: what became of the charges of the caller's own references."""
+    from . import charges
+
+    return charges.standing(source, refs)
