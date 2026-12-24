@@ -20,16 +20,6 @@ export function netPaid(rows: Payment[], currency: string, more: boolean): { min
   return { minor, mixed, complete: !more };
 }
 
-/**
- * The balance owed on the upfront contract total: the total minus what was paid, and nothing else (the owner's rule: the
- * revenue share is a separate figure). Null when it cannot be told honestly: no upfront total, a payment in another
- * currency, or payments held back.
- */
-export function balanceOf(upfrontMinor: number | null, paid: { minor: number; mixed: boolean; complete: boolean }): number | null {
-  if (upfrontMinor === null || paid.mixed || !paid.complete) return null;
-  return upfrontMinor - paid.minor;
-}
-
 /** The overdue invoices of `currency`: how many, the sum of their totals (null if any total is hidden) and the longest delay. */
 export function overdueOf(invoices: Invoice[], currency: string): { count: number; minor: number | null; days: number; mixed: boolean } {
   const rows = invoices.filter((invoice) => invoice.status === "overdue");
