@@ -10,12 +10,12 @@ event that was billed is credited; an order paid again later is a new payment, b
     the line's amount - what the line would have been without its reversed orders - what was credited already
 
 with the line's own terms (append-only: the amount per order, the minimum, the cap and the days). So orders under a
-minimum or over a cap give back only what the month would have cost less, and a line never gives back more than
-it billed. "Credited already" is read from the ``order_credit`` lines of issued and overdue invoices, never stored: a
+minimum or over a cap give back only what the month would have cost less, and a line never gives back more than it
+billed. "Credited already" is read from the ``order_credit`` lines of issued and overdue invoices, never stored: a
 credit is given once, and a voided invoice's credits are owed again. A **credit note** on the billed invoice says
-whether it is for its reversed orders (``CreditNote.for_reversed_orders``, asked while a credit is open): one that is counts as
-credited already. Any other note, and one from before the question (null), does not; it only leaves less room: with
-adjustments that lowered the invoice, an invoice never gives back more than was charged on it.
+whether it is for its reversed orders (``CreditNote.for_reversed_orders``, asked while a credit is open): one that is
+counts as credited already. Any other note, and one from before the question (null), does not; it only leaves less
+room: with adjustments that lowered the invoice, an invoice never gives back more than was charged on it.
 
 **Reversed and paid again inside the same billed days:** the order still belongs to that month and is not credited
 (``_paid_again``): no other invoice will bill it.
