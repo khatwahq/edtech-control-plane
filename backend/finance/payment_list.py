@@ -35,8 +35,8 @@ class PaymentListView(_PaymentView):
             rows = rows.filter(kind__in=kinds)
         if method := list_params.choice(params, "method", Payment.Method.values):
             rows = rows.filter(method=method)
-        if purpose := list_params.choice(params, "purpose", [*Payment.Purpose.values, NONE]):
-            rows = rows.filter(purpose_now="" if purpose == NONE else purpose)
+        if wanted := list_params.choice(params, "purpose", [*Payment.Purpose.values, NONE]):
+            rows = rows.filter(purpose_now="" if wanted == NONE else wanted)
         if service := list_params.choice(params, "service", [*Service.values, NONE]):
             rows = rows.filter(service="" if service == NONE else service)
         if name := list_params.search(params):
