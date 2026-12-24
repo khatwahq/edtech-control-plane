@@ -591,6 +591,17 @@ def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
     assert results == {"dry_run_ok", "preflight"}  # preflight: deploy.sh's exit 4 (deployments.exitmap)
 
 
+def test_the_expenses_part_fills_the_vendor_list_with_made_up_vendors(seeded):
+    """Every way of billing, each vendor with an owner and an expense, and the two cards over the list filled."""
+    rows = _get(seeded, "finance/vendors/")["results"]
+    assert {row["billing"] for row in rows} == {"subscription", "prepaid", "postpaid", "yearly"}
+    assert all(row["name"].startswith("Sample ") and row["owner"] and row["last_expense"] for row in rows)
+    assert all((row["next_due"] is None) == (row["billing"] == "prepaid") for row in rows)
+    cards = _get(seeded, "finance/vendors/due/")
+    assert cards["next_one"] and cards["subscriptions_due"]["count"] == 3
+    assert {row["currency"] for row in cards["subscriptions_due"]["expected"]} == {"EUR", "USD"}
+
+
 # --- the map follows the router --------------------------------------------------------------------------------------
 
 

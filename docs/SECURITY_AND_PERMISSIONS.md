@@ -1676,8 +1676,9 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | Action | Who | Server checks |
 | --- | --- | --- |
 | list or read vendors and categories (`GET /api/finance/vendors/`, `.../expense-categories/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
-| add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); nothing is deleted |
-
+| the subscriptions due within a month, and the next vendor due (`GET /api/finance/vendors/due/`) | the same | expected amounts per currency, never added across two |
+| who a vendor can be given to (`GET /api/finance/vendor-owners/`) | `finance.expenses.manage` | active staff, id and name only |
+| add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); a due day and month only where the way of billing has them (database constraint too); an owner is an active staff member (400 `invalid_owner`); nothing is deleted |
 | list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
 | read the profit and loss (`GET /api/finance/profit-and-loss/`) | `finance.revenue` and `clients.business_metrics` and (`finance.expenses.view` or `finance.expenses.manage`) | checked before the query is read; without any of them 403 and nothing partial (profit with one side gives the other). Totals of the payments received and the expenses only, never a client, a payment or a vendor, so `finance.revenue` still reads no payment by itself (design/profit-and-loss.md) |
 | record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
@@ -1687,7 +1688,15 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
+  migration 0004). Receipts and their withdrawals do too (migration 0008). Each row
+  has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter
+  only moves up by one (migration 0010). Reports are per currency. Beside those
+  totals the report gives one EGP total (`converted`) from the rate stored on each expense; rows without a rate to EGP
+  are left out and counted. The vendors' due cards do the same with the expected amounts.
+- **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
+  info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
+  more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
+  (`finance.expenses.manage` included) and Owners; never to other alert readers, never Telegram, never an amount.
 - **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
   panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
 - **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both

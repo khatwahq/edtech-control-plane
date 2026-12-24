@@ -37,6 +37,15 @@ class Service(models.TextChoices):
     VSTREAM = "vstream"
 
 
+class Billing(models.TextChoices):
+    """How a vendor charges. Empty: not said."""
+
+    SUBSCRIPTION = "subscription"  # every month
+    PREPAID = "prepaid"  # a wallet, topped up when it runs low
+    POSTPAID = "postpaid"  # every month, for what was used
+    YEARLY = "yearly"
+
+
 class ExpenseQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(READERS)
 
@@ -64,7 +73,10 @@ class ExpenseCategory(BaseModel):
 
 class Vendor(BaseModel):
     """Someone the company pays. ``paid_from`` names the card or account it is paid from ("Company card A"): a label
-    only, and one that holds a number is refused (``expenses.services``). No login, key or card number is stored."""
+    only, and one that holds a number is refused (``expenses.services``). No login, key or card number is stored.
+
+    ``due_day`` (and ``due_month`` for ``yearly``) say when it is due; the next date is computed (``expenses.billing``).
+    ``owner``: the staff member responsible for it, never a contact at the vendor."""
 
     name = models.CharField(max_length=NAME_MAX)
     purpose = models.CharField(max_length=PURPOSE_MAX, blank=True, default="")
@@ -74,6 +86,12 @@ class Vendor(BaseModel):
     currency = models.CharField(max_length=3, blank=True, default="")  # what it usually invoices in
     paid_from = models.CharField(max_length=LABEL_MAX, blank=True, default="")
     service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
+    billing = models.CharField(max_length=12, choices=Billing.choices, blank=True, default="")
+    due_day = models.PositiveSmallIntegerField(null=True, blank=True)  # a month without it uses its last day
+    due_month = models.PositiveSmallIntegerField(null=True, blank=True)  # yearly only
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     note = models.CharField(max_length=NOTE_MAX, blank=True, default="")
     active = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
@@ -91,6 +109,22 @@ class Vendor(BaseModel):
             ),
             models.CheckConstraint(
                 condition=Q(service__in=["", "lms", "khatwa_ai", "vstream"]), name="expenses_vendor_service_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(due_day__isnull=True) | Q(due_day__gte=1, due_day__lte=31),
+                name="expenses_vendor_due_day_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(due_month__isnull=True) | Q(due_month__gte=1, due_month__lte=12),
+                name="expenses_vendor_due_month_range",
+            ),
+            # no due date without a billing that has one; a yearly one is a day and a month, or not said
+            models.CheckConstraint(
+                condition=Q(billing__in=["", "prepaid"], due_day__isnull=True, due_month__isnull=True)
+                | Q(billing__in=["subscription", "postpaid"], due_month__isnull=True)
+                | Q(billing="yearly", due_day__isnull=True, due_month__isnull=True)
+                | Q(billing="yearly", due_day__isnull=False, due_month__isnull=False),
+                name="expenses_vendor_billing_shape",
             ),
         ]
 
@@ -142,14 +176,31 @@ class _LedgerRow(BaseModel):
         raise ExpenseChangeError(APPEND_ONLY)
 
 
+class ExpenseCounter(models.Model):
+    """The one row holding the last number given in the ledger. Locked (``SELECT ... FOR UPDATE``) in the transaction
+    that records the row, so a refused write gives its number back; it only moves up by one (migration 0010)."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    last = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="expenses_counter_once")]
+
+    def __str__(self) -> str:
+        return f"EXP {self.last}"
+
+
 class Expense(_LedgerRow):
     """Money the company spent (``expense``), or the cancellation of an earlier row (``reversal``). **Immutable from
     creation** (the model, its queryset and database triggers, migration 0004). A reversal copies the row it cancels,
     ``spent_on`` included, so every report nets the two to zero in the period of the mistake; ``recorded_at`` says
     when. A row is reversed at most once and a reversal is never reversed.
 
+    ``number``: ``EXP-0043``, one gapless series over expenses and reversals in the order they were recorded; never
+    reused.
+
     ``amount_minor``: integer minor units of ``currency``, above zero; the kind gives the direction. ``fx_rate``: how
-    many ``fx_currency`` one unit of ``currency`` bought on the day, as entered; nothing here converts with it.
+    many ``fx_currency`` one unit of ``currency`` bought on the day, as entered; only ``reports.in_egp`` uses it.
     ``cycle``: empty for a one-off; nothing creates the next charge."""
 
     class Kind(models.TextChoices):
@@ -160,6 +211,7 @@ class Expense(_LedgerRow):
         MONTHLY = "monthly"
         YEARLY = "yearly"
 
+    number = models.CharField(max_length=14, unique=True)
     kind = models.CharField(max_length=8, choices=Kind.choices)
     spent_on = models.DateField()
     vendor = models.ForeignKey(Vendor, on_delete=models.PROTECT, related_name="expenses")
@@ -180,6 +232,9 @@ class Expense(_LedgerRow):
     class Meta:
         ordering = ["-spent_on", "-recorded_at", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=Q(number__regex=r"^EXP-[0-9]{4,10}$"), name="expenses_expense_number_shape"
+            ),
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name="expenses_expense_amount_positive"),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="expenses_expense_currency_iso"),
             models.CheckConstraint(

@@ -79,6 +79,7 @@ def expense_data(row: Expense) -> dict:
     ]
     return {
         "id": str(row.pk),
+        "number": row.number,
         "kind": row.kind,
         "spent_on": row.spent_on,
         "vendor": {"id": str(row.vendor_id), "name": row.vendor.name},
