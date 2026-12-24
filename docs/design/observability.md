@@ -515,7 +515,8 @@ fills a day without a row but never overwrites a newer one. The source is change
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
 
 **Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last
-day that measured one, with `day`, `sampled_at`, `source_set` and `source_missing`. Same permission as the business
+day that measured one, with `day`, `sampled_at`, `fresh`, `source_set` and `source_missing`. `fresh` is computed by
+the server: that number's report was sampled within three report intervals (3 minutes); no number is not fresh. Same permission as the business
 page (`clients.business_metrics`). The count comes from the server reports; the finance reports carry none.
 
 **The source rule (owner's decision, 2026-12-07).** The candidates are the client's servers in service: `ready` or
