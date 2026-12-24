@@ -53,7 +53,7 @@ export function PeriodFilter({ value, onChange, only, defaultLabel, className, v
             onChange={(from) => onChange({ ...value, from })} className="h-10 w-64" />
           <DatePicker aria-label={t("period.to")} value={value.to} display={day} placeholder={t("period.toDay")}
             onChange={(to) => onChange({ ...value, to })} className="h-10 w-64" />
-          {wrong && <p role="alert" className="basis-full text-sm text-red-700">{t("period.invalid")}</p>}
+          {wrong && <p role="alert" className="basis-full text-sm text-bad">{t("period.invalid")}</p>}
         </>
       )}
     </div>
