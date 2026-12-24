@@ -11,14 +11,15 @@ from django.core.cache import cache
 from django.db import IntegrityError, transaction
 
 from finance import invoices, monthly, orders, sales_reconciliation
-from finance.models import CommissionTerms, InvoiceLine, SalesEvent, SalesTotalsReport
+from finance.models import CommissionTerms, Invoice, InvoiceLine, SalesEvent, SalesTotalsReport
 from finance.server_costs import cairo_today
 from tests.fleet.conftest import make_client
 
 from .conftest import add_version, contract_path, create, events, sign_in, terms
 from .monthly_kit import Platform
+from .test_charges import PRICE, charge, of
 from .test_hub_money import ALL, contract, get
-from .test_invoices import draft_of, read
+from .test_invoices import BASE_FEE, draft_of, lines, read
 from .test_sales_intake import event
 from .test_sales_totals import NO_CHECKS
 
@@ -238,6 +239,29 @@ def test_two_versions_in_a_month_each_bill_their_own_days(boss, clock, platform)
     snapshot(platform)
     proposal = invoices.propose(platform.client, PERIOD)
     assert [row["amount_minor"] for row in proposal.lines if row["kind"] == "commission"] == [FEE, 14]
+
+
+def test_the_commission_and_a_dollar_service_charge_are_on_two_invoices(boss, clock, platform):
+    create(boss, clock, platform.client, commission=FIXED)
+    hold(platform, *(event(n, occurred_at="2027-01-10T09:00:00+00:00") for n in (1, 2)))
+    snapshot(platform)
+    row = charge(boss, platform.client, currency="USD")
+
+    invoices.generate_drafts(PERIOD)
+
+    assert Invoice.objects.filter(client=platform.client).count() == 2  # guard: unscoped-ok: test
+    contracted, charged = of(platform.client, "XXX"), of(platform.client, "USD")
+    assert not contracted.charges_only and charged.charges_only
+    assert lines(contracted) == [("base_fee", BASE_FEE), ("commission", 2 * FEE)]
+    assert lines(charged) == [("charge", PRICE)]
+    assert (contracted.total_minor, charged.total_minor) == (BASE_FEE + 2 * FEE, PRICE)
+    assert commission_line(contracted).basis["order_count"] == 2 and contracted.commission_notes == []
+    assert commission_line(charged) is None and charged.commission_notes == []
+    # guard: unscoped-ok: test
+    assert [line.charge_id for line in InvoiceLine.objects.filter(invoice=charged)] == [row.pk]
+    invoices.generate_drafts(PERIOD)  # a second run mixes nothing either
+    assert lines(of(platform.client, "XXX")) == [("base_fee", BASE_FEE), ("commission", 2 * FEE)]
+    assert lines(of(platform.client, "USD")) == [("charge", PRICE)]
 
 
 def test_another_clients_event_with_the_same_reference_changes_nothing(platform):

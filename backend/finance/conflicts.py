@@ -82,7 +82,10 @@ def invoiced(client_id, period) -> bool:
     for a correction): the person decides on a credit note or an adjustment; the flag is shown and audited."""
     # guard: unscoped-ok: system path; whether the period is invoiced, a flag only (no amount, no number)
     return Invoice.objects.filter(
-        client_id=client_id, period=period, status__in=[Invoice.Status.ISSUED, Invoice.Status.OVERDUE]
+        client_id=client_id,
+        period=period,
+        charges_only=False,  # an invoice of service charges only uses no report (§4.6)
+        status__in=[Invoice.Status.ISSUED, Invoice.Status.OVERDUE],
     ).exists()
 
 

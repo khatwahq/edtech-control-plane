@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("finance", "0020_payment_purpose"),
+        ("finance", "0022_service_charge_triggers"),
     ]
 
     operations = [

@@ -77,7 +77,7 @@ the client's finance page, never fixed automatically.
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Invoice` | → Client, → ContractVersion, number (null while `draft`), period_start, period_end, issued_on, due_on, currency, subtotal_minor, tax_minor, total_minor, status (`draft`/`issued`/`paid`/`overdue`/`void`), snapshot (the issued content as JSON), snapshot_sha256, → MonthlyReport (nullable: the exact report version the commission line used), created_by, issued_by, voided_by, void_reason, version | `draft` is editable. **Once issued it is immutable**: a model guard and a database trigger refuse any change to an issued invoice except the status moves below; nothing deletes it |
-| `InvoiceLine` | → Invoice, kind (`base_fee`/`commission`/`adjustment`/`tax`), description (a fixed template per kind, never free text from a platform), quantity, unit_minor, amount_minor, basis (flat JSON: for a commission, the base amount, the rate and the report's id and version) | frozen with the invoice |
+| `InvoiceLine` | → Invoice, kind (`base_fee`/`commission`/`adjustment`/`charge` (§4.6)/`tax`), description (a fixed template per kind, never free text from a platform), quantity, unit_minor, amount_minor, basis (flat JSON: for a commission, the base amount, the rate and the report's id and version) | frozen with the invoice |
 | `CreditNote` | → Invoice, number (own series, §4.2), issued_on, lines, total_minor (> 0), reason (500 characters), issued_by, snapshot, snapshot_sha256 | the only way to reduce an issued invoice. Immutable once issued. The sum of an invoice's credit notes never exceeds its total (database check through a service lock) |
 
 **Status moves** (one service function, like DATA_MODEL.md §2):
@@ -381,7 +381,8 @@ The client hub's card shows the same count for the month so far (`per_order_mino
 - A beat job on the **3rd of each month** (Cairo, after the report is due) makes one **draft** per client with a
   contract version in force during the closed month: the base-fee line (pro rata by days if the version started or
   ended inside the month), the commission line if §3.3 allows it, and a line per open adjustment.
-- **Idempotent:** at most one non-void invoice per (client, period) (a partial unique index); running the job again
+- **Idempotent:** at most one non-void contract invoice per (client, period), and one per (client, period, currency)
+  with the service charges' own (§4.6) (partial unique indexes); running the job again
   rebuilds a draft **only if no person has edited it** (a draft carries `edited_by`/`version`; an edited draft is left
   as it is and marked "newer data available", and a person rebuilds it on purpose), and never touches an issued
   invoice.
@@ -456,6 +457,34 @@ contacts are personal data, decision 20).
 `due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while not paid.
 Recommendation: **14 days** of payment terms, and a suspension proposal after **30 days** overdue (§5). **Answered
 (§11):** both live in panel Settings with the defaults 14 and 30; a contract version may set its own payment terms.
+
+### 4.6 Service charges (extras billed on the next invoice)
+
+When staff approve something extra for a client (first: a pack of Khatwa AI minutes), its price becomes a line of that
+client's next invoice. Nothing is charged automatically: a person still reviews and issues the draft.
+
+- **`ServiceCharge`**: → Client, service (`lms`/`khatwa_ai`/`vstream`), kind (`extra_minutes`), quantity, amount_minor
+  (> 0, the whole price), currency, charged_on (Cairo), source and source_ref (unique together: recording twice returns
+  the first), created_by. **Append-only**, with triggers; undone once by a `ServiceChargeReversal` with a reason. The app
+  that approves the purchase records it (`finance.charges.record`) after its own permission and step-up checks.
+- **Billing.** A draft being built or rebuilt takes every *open* charge in its currency: not reversed, and on no issued
+  or overdue invoice. Which invoice carries a charge is read from the lines, so a void opens its charges again. A draft
+  whose charge was reversed or billed elsewhere meanwhile is not issued (`stale_draft`: rebuild it).
+- **Another currency** (approved by the Supervisor): currencies are never added or converted, so charges in a currency
+  other than the contract's go on a second, `charges_only` invoice of the month. It takes the contract version, period
+  and payment terms of the month. At most one non-void invoice per (client, month, currency), and still one contract
+  invoice per (client, month). A charge already waiting on an earlier month's draft does not start a new second draft.
+- **No contract version in force in the month:** no invoice is made, because an invoice always names the contract it is
+  billed under and takes its terms from it. The charge stays open and is shown as `pending`, `waiting_for: contract`; the
+  first draft of a month with a contract takes it, however old it is.
+- **Contract moved to the charges' currency** after the month's second invoice was made: the contract invoice cannot be
+  built or rebuilt in it (409 `currency_invoice_exists`; the beat marks the draft) until the second is issued and voided.
+- **Reversal** (`finance.manage`, step-up `finance.invoice`): refused while an issued invoice carries the charge (409
+  `charge_invoiced`): void that invoice or issue a credit note.
+- **Overdue and suspension (§4.5, §5) are unchanged and per invoice:** an unpaid second invoice warns, and proposes a
+  suspension after the same number of days, by itself. A client can so have two proposals for one month.
+- **Revenue (§6)** counts it in its own currency. A client's month with revenue in two currencies has no margin
+  (`several_currencies`), as before. It is not part of the client hub's upfront balance.
 
 ## 5. The link to suspension (a proposal only)
 
@@ -569,7 +598,7 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 (client id, contract id, version), `finance.commission_terms_set` (version id, model, `has_rate` true/false),
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
 `finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
-`finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.payment_recorded` (payment id, invoice number or null, method),
+`finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.charge_recorded` / `finance.charge_reversed` (charge id, client id, service, kind; no amount or quantity), `finance.payment_recorded` (payment id, invoice number or null, method),
 `finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
