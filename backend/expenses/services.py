@@ -41,9 +41,9 @@ def require_manage(permissions: dict) -> None:
         raise Forbidden(f"You need the {MANAGE} permission.", "permission_denied")
 
 
-def step_up(actor, request) -> None:
+def step_up(actor, request, purpose: str = PURPOSE) -> None:
     rbac.require_session(actor, request)
-    accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
+    accounts.require_step_up(getattr(request, "staff_session", None), purpose)
 
 
 # Checked by the view before it reads the request or looks anything up: a refused caller gets 403 (audited), never a
@@ -65,12 +65,16 @@ def text(value, limit: int) -> str:
     return cleaned
 
 
-def paid_from(value) -> str:
-    """A card or account LABEL. One with 6 or more digits in it is refused, whatever separates them."""
-    cleaned = text(value, LABEL_MAX)
+def without_number(cleaned: str, message: str) -> str:
+    """Refuses a text with 6 or more digits in it, whatever separates them."""
     if sum(char.isdigit() for char in cleaned) >= LABEL_DIGITS:
-        raise Invalid("Give a name for the card or account, never its number.", "label_has_number")
+        raise Invalid(message, "label_has_number")
     return cleaned
+
+
+def paid_from(value) -> str:
+    """A card or account LABEL, never its number."""
+    return without_number(text(value, LABEL_MAX), "Give a name for the card or account, never its number.")
 
 
 def currency(value: str) -> str:
@@ -102,7 +106,7 @@ def filter_expenses(rows, *, period=None, vendor=None, category=None, client=Non
     return rows.distinct()
 
 
-def _name(value) -> str:
+def name(value) -> str:
     cleaned = text(value, NAME_MAX)
     if not cleaned:
         raise Invalid("Give a name.", "name_required")
@@ -112,7 +116,7 @@ def _name(value) -> str:
 def _clean_category_fields(values: dict) -> dict:
     cleaned = {}
     if "name" in values:
-        cleaned["name"] = _name(values["name"])
+        cleaned["name"] = name(values["name"])
     if "name_ar" in values:
         cleaned["name_ar"] = text(values["name_ar"], NAME_MAX)
     if "active" in values:
@@ -133,7 +137,7 @@ def active_category(pk) -> ExpenseCategory:
 def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     cleaned = {}
     if "name" in values:
-        cleaned["name"] = _name(values["name"])
+        cleaned["name"] = name(values["name"])
     if "purpose" in values:
         cleaned["purpose"] = text(values["purpose"], PURPOSE_MAX)
     if "category" in values:
@@ -159,7 +163,7 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     return cleaned
 
 
-def _write(row, fields: list[str] | None) -> None:
+def save_named(row, fields: list[str] | None) -> None:
     """Saves ``row``; a name already taken is a 409."""
     try:
         with transaction.atomic():
@@ -187,7 +191,7 @@ def _create(model, target_type, actor, values: dict, clean, request, **extra):
             raise Invalid("Give a name.", "name_required")
         step_up(actor, request)
         row = model(**cleaned, **dict.fromkeys(extra.get("actor_fields", ()), actor))
-        _write(row, None)
+        save_named(row, None)
         _audit(target_type, row, actor, request, created=True, fields=list(cleaned))
     return row
 
@@ -212,7 +216,7 @@ def _update(model, target_type, actor, pk, values: dict, version, clean, request
         for name in changed:
             setattr(row, name, cleaned[name])
         row.version += 1
-        _write(row, [*changed, "version", "updated_at"])
+        save_named(row, [*changed, "version", "updated_at"])
         _audit(target_type, row, actor, request, created=False, fields=changed)
     return row
 

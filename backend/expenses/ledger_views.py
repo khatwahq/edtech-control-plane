@@ -20,7 +20,7 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
-from core.periods import parse_period
+from core.periods import Period, parse_period
 from finance.services import exponent
 
 from . import ledger, reports
@@ -99,7 +99,7 @@ def _one(user, pk, code=status.HTTP_200_OK) -> Response:
     return Response(expense_data(row), status=code)
 
 
-def _id(params, name: str) -> uuid.UUID | None:
+def query_id(params, name: str) -> uuid.UUID | None:
     if name not in params:
         return None
     try:
@@ -116,25 +116,33 @@ def _filters(params) -> dict:
     if recurring and recurring not in ("true", "false"):
         raise ValidationError({"recurring": ["true or false."]})
     return {
-        **{name: _id(params, name) for name in ("vendor", "category", "client")},
+        **{name: query_id(params, name) for name in ("vendor", "category", "client")},
         "service": service,
         "recurring": recurring == "true" if recurring else None,
         "period": parse_period(params),
     }
 
 
-def _offset(params) -> int:
+def query_offset(params) -> int:
     value = params.get("offset", "0")
     if not (value.isascii() and value.isdigit() and len(value) <= 9):
         raise ValidationError({"offset": ["A whole number."]})
     return int(value)
 
 
+def within(rows, field: str, period: Period | None):
+    if period is None:
+        return rows
+    if period.first is not None:
+        rows = rows.filter(**{f"{field}__gte": period.first})
+    return rows.filter(**{f"{field}__lte": period.last})
+
+
 class LedgerView(ExpensesView):
     def get(self, request):
         params = request.query_params
         rows = filter_expenses(_readable(request.user), **_filters(params))
-        offset = _offset(params)
+        offset = query_offset(params)
         found = list(rows.order_by("-spent_on", "-recorded_at", "id")[offset : offset + PAGE + 1])
         return Response({"results": [expense_data(row) for row in found[:PAGE]], "more": len(found) > PAGE})
 

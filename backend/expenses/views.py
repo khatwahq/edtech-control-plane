@@ -28,15 +28,17 @@ class HoldsReader(BasePermission):
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             return True  # a write: the view's first call decides, and audits a refusal
         held = rbac.effective_permissions(request.user)
-        return any(key in held for key in READERS)
+        return any(key in held for key in view.readers)
 
 
-def reader(user) -> str:
+def reader(user, readers: tuple[str, ...] = READERS) -> str:
     held = rbac.effective_permissions(user)
-    return next((key for key in READERS if key in held), READERS[0])
+    return next((key for key in readers if key in held), readers[0])
 
 
 class ExpensesView(APIView):
+    readers = READERS
+
     def get_permissions(self):
         return [IsAuthenticated(), HoldsReader()]
 

@@ -212,3 +212,11 @@ def test_over_the_cap_is_refused_never_cut(clock, exporter, ledger, monkeypatch,
     response = export(exporter, clock, dataset)
     assert response.status_code == 409 and response.json()["code"] == "too_many_rows", response.content
     assert events()[-1].details["refusal"] == "too_many_rows"
+
+
+def test_the_partners_records_are_in_no_export(clock):
+    held = {"finance.export": "all", "finance.partners.view": "all", "finance.partners.manage": "all"}
+    actor = sign_in(clock, "partners.reader@example.test", held)
+    assert actor.get("/api/exports/datasets/").json()["results"] == []
+    assert not [name for name in vars(datasets) if "partner" in name.lower()]
+    assert not [name for dataset in datasets.DATASETS.values() for name in dataset.columns if "partner" in name]
