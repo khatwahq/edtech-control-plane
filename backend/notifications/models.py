@@ -27,7 +27,13 @@ ALERT_READERS = ("alerts.view", "alerts.ack")
 # An alert may be meant for the holders of one permission only, and Owners: its ``audience`` (design/finance.md §7.4,
 # so an operator never sees a client's payment state). Such an alert is shown in-app and emailed only to them, never to
 # the other alert readers, and never sent to Telegram (one shared chat that no permission can narrow; FQ11).
-AUDIENCES = ("finance.view",)
+AUDIENCES = ("finance.view", "finance.expenses.view")
+# Who holds an audience: the permission itself, or one that reads the same things.
+AUDIENCE_HOLDERS = {
+    "finance.view": ("finance.view",),
+    "finance.expenses.view": ("finance.expenses.view", "finance.expenses.manage"),
+}
+AUDIENCE_READERS = tuple(key for keys in AUDIENCE_HOLDERS.values() for key in keys)
 # An alert for Owners alone (the suspension proposal, design/finance.md §5): no permission reaches it, whatever a person
 # holds (alerts.view, finance.view, every other one); only the Owner role does. Not a permission key (no dot), so it can
 # never be granted, and it is never sent to Telegram either.
@@ -56,7 +62,7 @@ class Subject(models.TextChoices):
 
 
 class AlertQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(ALERT_READERS + AUDIENCES)
+    scope_permissions = frozenset(ALERT_READERS + AUDIENCE_READERS)
 
 
 class Alert(BaseModel):
@@ -114,7 +120,7 @@ class Alert(BaseModel):
 
 
 class NotificationQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(ALERT_READERS + AUDIENCES)  # the delivery state shown with an alert
+    scope_permissions = frozenset(ALERT_READERS + AUDIENCE_READERS)  # the delivery state shown with an alert
 
 
 class Notification(BaseModel):
