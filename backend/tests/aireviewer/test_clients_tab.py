@@ -102,6 +102,7 @@ def test_the_overview_is_three_calls_however_many_clients(fake, operator, clock)
         "client": {"id": str(rows[1][0].pk), "name": rows[1][0].name, "slug": rows[1][0].slug},
         "plan": {"kind": None, "price": None, "pool_ms": 6_000_000},
         "status": "active",
+        "prosody_enabled": None,  # this service does not know the option
         "used_ms": 900_000,
         "limit_ms": 9_000_000,  # the pool as it is now, not the one of the last charge
         "used_bp": 1000,

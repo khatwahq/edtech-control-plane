@@ -291,6 +291,19 @@ def test_lifetime_starts_with_the_earliest_record_and_asks_the_service_twice(fak
     assert _read(operator, "period=lifetime")["period"]["from"] == "2025-11-05"
 
 
+def test_lifetime_has_the_server_cost_from_before_the_first_client(fake, operator, clock, example):
+    before = _read(operator, "period=lifetime")["totals"]["server_micro"]
+    version = operator.get(SETTINGS).json()["version"]
+    assert (
+        _patch(operator, clock, version=version, server_month_micro=31_000_000, starts_on="2025-10-01").status_code
+        == 200
+    )
+    body = _read(operator, "period=lifetime")
+    assert body["period"]["from"] == "2025-10-01"
+    assert body["totals"]["server_micro"] >= before + 3 * 31_000_000  # October to December, whole months
+    assert body["totals"]["server_micro"] >= _read(operator, "period=this_year")["totals"]["server_micro"]
+
+
 @pytest.mark.parametrize("name", ["7d", "30d", "this_month", "last_month", "this_year", "lifetime"])
 def test_every_period_adds_up(fake, operator, example, name):
     body = _read(operator, f"period={name}")
