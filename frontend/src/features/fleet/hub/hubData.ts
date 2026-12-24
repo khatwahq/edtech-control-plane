@@ -91,3 +91,17 @@ export function paidMinor(rows: Payment[], more: boolean, currency: string): num
   return total;
 }
 
+
+/** Up to two initials of a name ("Sample Owner" -> "SO"; one word gives one letter). */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase();
+}
+
+/** The contact roles the panel itself uses, as the board's texts; a role a person typed stays as typed. */
+export const ROLE_BOARD_TEXT: Record<string, string> = { Owner: "Owner · control", "Admin on the platform": "Admin on the platform" };
+
+/** The client's owner: the contact whose role says Owner (the data has no other marker); undefined when none says so. */
+export function ownerOf<T extends { role_label: string }>(contacts: T[]): T | undefined {
+  return contacts.find((contact) => /^(owner|المالك|صاحب العميل)$/i.test(contact.role_label.trim()));
+}

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Phone } from "lucide-react";
 import { Link } from "react-router";
 
 import { businessReaders, clientFinanceReaders, financeReaders, paymentReaders } from "@/components/layout/navigation";
@@ -25,6 +25,12 @@ import { Stat } from "./parts";
 /** The loading value of a KPI: a quiet bar where the number will be. */
 const pending = <Skeleton aria-label="…" className="my-0.5 h-6 w-20" />;
 const dash = <span className="text-t3">—</span>;
+
+/** An amount in words for a sub line: "EGP 30,000", and in Arabic "30,000 ج.م" like the big amounts. */
+function amountLabel(minor: number, currency: string, language: "en" | "ar"): string {
+  const text = formatAxis(minor, currency);
+  return language === "ar" && currency === "EGP" ? `${text.replace(/^EGP /, "")} ج.م` : text;
+}
 
 /** An amount as the board draws it: "EGP 30,000" in English, "30,000 ج.م" in Arabic; any other currency keeps its code. */
 function MoneyValue({ minor, currency }: { minor: number; currency: string }) {
@@ -53,6 +59,7 @@ function inForce(results: PlanVersion[] | undefined): PlanVersion | null {
  */
 export function BalanceStat({ clientId }: { clientId: string }) {
   const tx = useBoardText();
+  const { language } = useT();
   const access = useMoneyAccess();
   const allowed = access.reads && access.readsPayments;
   const plan = useGetClientPlanQuery(clientId, { skip: !allowed });
@@ -71,7 +78,7 @@ export function BalanceStat({ clientId }: { clientId: string }) {
   const left = version.base_fee_minor - paid;
   return (
     <Stat label={label} value={<MoneyValue minor={Math.max(0, left)} currency={version.currency} />} tone={left <= 0 ? "ok" : undefined}
-      sub={left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${formatAxis(-left, version.currency)}` : `${tx("Upfront")} ${formatAxis(version.base_fee_minor, version.currency)}`} />
+      sub={left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${amountLabel(-left, version.currency, language)}` : `${tx("Upfront")} ${amountLabel(version.base_fee_minor, version.currency, language)}`} />
   );
 }
 
@@ -132,6 +139,7 @@ const OPEN_LABEL: Record<string, string> = {
 export function NextStepBanner({ clientId }: { clientId: string }) {
   const tx = useBoardText();
   const me = useMe();
+  const { language } = useT();
   const { allowed, checks, next, index, loading, error, refetch } = useNextStep(clientId);
   if (!allowed) return null;
   const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key));
@@ -139,12 +147,22 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
   if (error) return <section className={shell}><QueryError compact title={tx("Could not load")} error={error} retry={() => void refetch?.()} /></section>;
   if (loading) return <section className={shell} aria-busy="true"><Skeleton aria-hidden className="h-5 w-48" /><Skeleton aria-hidden className="h-1" /></section>;
   if (!checks || !next) return null;
+  const done = checks.filter((check, position) => position < index && (check.status === "ok" || check.status === "off"));
+  const doneNames = done.slice(-3).map((check) => tx(STEP_LABELS[check.step] ?? check.step));
+  const separator = language === "ar" ? "، " : ", ";
+  const nextName = tx(STEP_LABELS[next.step] ?? next.step);
+  // the sentence says only what the checks say: what the next step is waiting on, and the last few that are done
+  const sentence = `${tx(next.status === "blocked" ? "Blocked on · rule" : "Waiting on · rule")} ${nextName}.${doneNames.length ? ` ${doneNames.join(separator)} ${tx("are done · rule")}.` : ""}`;
   const title = `${tx("Step")} ${index + 1} ${tx("of · rule")} ${checks.length} · ${tx(STEP_LABELS[next.step] ?? next.step)}`;
   return (
     <section className={shell}>
       <div className="flex items-center gap-3">
         <span className="text-[14.5px] font-semibold text-t1 ar:text-[15px]">{title}</span>
         <span className="ms-auto flex gap-2">
+          {/* no backend sends brand-file requests yet: drawn as the board has it, but disabled and says why */}
+          <Button variant="secondary" size="compact" disabled title={tx("Not available yet")} aria-label={`${tx("Request brand files")} · ${tx("Not available yet")}`}>
+            <Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}
+          </Button>
           <Button variant="secondary" size="compact" asChild>
             <Link to={stepPath(next.step, clientId, readsFinance)}>
               <ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3.5 rtl:rotate-180" />{tx(OPEN_LABEL[next.step] ?? "Open the step")}
@@ -158,6 +176,7 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
             className={cn("h-1 flex-1 rounded-[2px]", position === index ? "bg-primary opacity-[0.55]" : check.status === "ok" || check.status === "off" ? "bg-primary" : "bg-track")} />
         ))}
       </div>
+      <div className="text-[13px] leading-[1.6] text-t2 ar:text-[13.5px]">{sentence}</div>
     </section>
   );
 }

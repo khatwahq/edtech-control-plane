@@ -1,6 +1,6 @@
 import {
   cairoPlusHour, cairoToday, formatClock, formatLongDay, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
-  formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn,
+  formatFeedTimeIn, formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -117,5 +117,24 @@ describe("the language-aware day and relative text", () => {
     expect(formatRelativeIn("2026-12-23T21:59:50Z", "2026-12-23T22:00:00Z", "ar")).toBe("دلوقتي");
     expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 يوم");
     expect(formatDayIn(null, "ar")).toBe("—");
+  });
+});
+
+describe("formatFeedTimeIn", () => {
+  const now = "2026-12-24T10:00:00Z"; // 12:00 in Cairo
+  it("is the clock for today, Yesterday, then the day, on Cairo's calendar", () => {
+    expect(formatFeedTimeIn("2026-12-24T07:12:00Z", now, "en")).toBe("09:12");
+    expect(formatFeedTimeIn("2026-12-23T10:00:00Z", now, "en")).toBe("Yesterday");
+    expect(formatFeedTimeIn("2026-12-04T10:00:00Z", now, "en")).toBe("4 Dec");
+    expect(formatFeedTimeIn("2026-12-23T22:30:00Z", now, "en")).toBe("00:30"); // 00:30 Cairo on the 24th is still today
+  });
+  it("is Egyptian Arabic with Latin digits", () => {
+    expect(formatFeedTimeIn("2026-12-23T10:00:00Z", now, "ar")).toBe("امبارح");
+    expect(formatFeedTimeIn("2026-12-04T10:00:00Z", now, "ar")).toBe("4 ديسمبر");
+    expect(formatFeedTimeIn("2026-12-24T07:12:00Z", now, "ar")).toBe("09:12");
+  });
+  it("adds the year for another year and says a dash for a bad value", () => {
+    expect(formatFeedTimeIn("2025-12-04T10:00:00Z", now, "en")).toBe("4 Dec 2025");
+    expect(formatFeedTimeIn("nope", now, "en")).toBe("—");
   });
 });

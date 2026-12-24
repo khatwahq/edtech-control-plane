@@ -189,3 +189,21 @@ export function formatRelativeIn(value: string | null | undefined, now: string |
   const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
   return `${future ? "بعد" : "من"} ${count} ${unit}`;
 }
+
+const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: PANEL_TIME_ZONE, day: "numeric", month: "long" });
+
+/**
+ * A feed line's time as the hub board draws it, on Cairo's calendar: "09:12" for today, "Yesterday" ("امبارح"), then the
+ * day without the year ("4 Dec", "4 ديسمبر"); the year comes back only for another year ("4 Dec 2025").
+ */
+export function formatFeedTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
+  const at = cairoParts(value);
+  const today = cairoParts(now);
+  if (!at || !today) return "—";
+  const dayNumber = (parts: Parts) => Math.round(Date.UTC(parts.year, parts.month - 1, parts.day) / 86_400_000);
+  const gap = dayNumber(today) - dayNumber(at);
+  if (gap === 0) return `${two(at.hour)}:${two(at.minute)}`;
+  if (gap === 1) return language === "ar" ? "امبارح" : "Yesterday";
+  if (at.year !== today.year) return formatInstantDayIn(value, language);
+  return language === "ar" ? AR_DAY_SHORT.format(new Date(value)) : `${at.day} ${MONTHS[at.month - 1]}`;
+}

@@ -611,4 +611,7 @@ export const BOARD_AR: Record<string, string> = {
  "days left": "يوم متبقي",
  "No deploy yet": "لسه مفيش نشر",
  "Failed": "فشل",
+ "Waiting on · rule": "مستني",
+ "Blocked on · rule": "واقف على",
+ "are done · rule": "خلصوا",
 };
