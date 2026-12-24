@@ -3,6 +3,7 @@ import { DataFeedbackBoard } from "./designV2/DataFeedbackBoard";
 import { FoundationsBoard } from "./designV2/FoundationsBoard";
 import { ClientHubTabsBoard } from "./designV2/ClientHubTabsBoard";
 import { ClientHubBoard } from "./designV2/ClientHubBoard";
+import { ClientHubStatesBoard } from "./designV2/ClientHubStatesBoard";
 import { ShellBoard } from "./designV2/ShellBoard";
 import { SmartFormsBoard } from "./designV2/SmartFormsBoard";
 
@@ -14,6 +15,7 @@ export function DesignV2Page() {
       <ShellBoard />
       <ClientHubBoard />
       <ClientHubTabsBoard />
+      <ClientHubStatesBoard />
       <ControlsBoard />
       <SmartFormsBoard />
       <DataFeedbackBoard />
