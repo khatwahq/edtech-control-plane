@@ -1,0 +1,147 @@
+import { Lock } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
+import { toast } from "sonner";
+
+import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
+import { useMe } from "@/features/auth/useMe";
+import { hasPermission } from "@/features/auth/permissions";
+
+import { amountDigits, parseAmount } from "./format";
+import { AI_COSTS, AI_MANAGE, type AiProvider, type AiProviderId, useGetAiProvidersQuery, useSetAiBudgetMutation, useTestAiProviderMutation } from "./khatwaAiApi";
+import { refusal, useAiText } from "./text";
+import { Amount, Card, FieldLabel, ManageButton, Mono, NotConnected, Note, Problem, ReadState, ShownValue, UnitInput } from "./ui";
+
+const NAME: Record<AiProviderId, string> = { azure_speech: "Azure Speech", anthropic: "Claude (Anthropic)", deepseek: "DeepSeek" };
+const ORDER: AiProviderId[] = ["azure_speech", "anthropic", "deepseek"];
+const STATUS: Record<AiProvider["status"], { tone: BadgeTone; label: string }> = {
+  connected: { tone: "ok", label: "Connected" },
+  failing: { tone: "bad", label: "Not connected" },
+  not_configured: { tone: "neutral", label: "Not set up" },
+  unknown: { tone: "neutral", label: "Unknown" },
+};
+const ROLE = { primary: "Primary", fallback: "Fallback", off: "Not in use" } as const;
+const SERVER_STATUS = { healthy: { tone: "ok", label: "Healthy" }, failing: { tone: "bad", label: "Needs attention" }, unknown: { tone: "neutral", label: "Unknown" } } as const;
+/** The names people use; anything else is shown as the service gives it. */
+const REGION: Record<string, string> = { southafricanorth: "South Africa North" };
+const MODEL: Record<string, string> = { "claude-haiku-5-5": "Haiku 5.5" };
+
+export function ProvidersTab() {
+  const { tx } = useAiText();
+  const query = useGetAiProvidersQuery();
+  if (!query.data) return <ReadState error={query.error} retry={() => void query.refetch()} />;
+  if (!query.data.enabled) return <NotConnected />;
+  const { providers, server } = query.data;
+  const health = SERVER_STATUS[server.status];
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-6">
+      <div className="flex min-w-0 flex-col gap-5">
+        {ORDER.flatMap((id) => providers.find((row) => row.id === id) ?? []).map((provider) => <ProviderCard key={provider.id} provider={provider} />)}
+      </div>
+      <div className="flex flex-col gap-5">
+        <Card title={tx("Khatwa AI server")}>
+          <dl className="m-0 flex flex-col">
+            <Line first label={tx("Status")}><StatusBadge dot tone={health.tone}>{tx(health.label)}</StatusBadge></Line>
+            <Line label={tx("Hosting")}><Strong>{tx("Own separate VPS")}</Strong></Line>
+            <Line label={tx("Cost")}><Amount micro={server.month_cost_micro} currency="USD" suffix={tx("/ mo")} className="text-[13px] font-medium text-t1" /></Line>
+            <Line label={tx("Recordings")}><Strong>{tx("Stored on this server")}</Strong></Line>
+          </dl>
+        </Card>
+        <Card title={tx("Budget alerts")}>
+          <span className="text-[12.5px] leading-[1.7] text-t2 ar:text-[13px]">{tx("The panel warns you in the Inbox when this month cost at a provider passes its budget. It does not stop the service.")}</span>
+        </Card>
+        <Note>{tx("The service can add another provider later, for example our own GPU engine, without changing the LMS.")}</Note>
+      </div>
+    </div>
+  );
+}
+
+function Line({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
+  return (
+    <div className={`flex items-center gap-3 ${first ? "min-h-[38px]" : "min-h-[39px] border-t border-line"}`}>
+      <dt className="w-[120px] flex-none text-[12.5px] text-t3 ar:text-[13px]">{label}</dt>
+      <dd className="m-0 inline-flex min-w-0 items-center">{children}</dd>
+    </div>
+  );
+}
+
+function Strong({ children }: { children: ReactNode }) {
+  return <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{children}</span>;
+}
+
+function ProviderCard({ provider }: { provider: AiProvider }) {
+  const { tx } = useAiText();
+  const me = useMe();
+  const manages = hasPermission(me, AI_MANAGE);
+  const [test, testing] = useTestAiProviderMutation();
+  const speech = provider.id === "azure_speech";
+  const status = STATUS[provider.status];
+  const code = "text-[12.5px] text-t2";
+
+  async function run() {
+    const result = await test(provider.id);
+    if (result.error) toast.error(tx(refusal(result.error)));
+    else if (result.data.status === "connected") toast.success(tx("The connection works."));
+    else toast.error(tx("The connection failed."));
+  }
+
+  return (
+    <Card title={NAME[provider.id]} action={(
+      <>
+        {provider.role && <StatusBadge className="h-[22px]" tone={provider.role === "primary" ? "blue" : "neutral"}>{tx(ROLE[provider.role])}</StatusBadge>}
+        <StatusBadge className="h-[22px]"><Lock aria-hidden="true" strokeWidth={1.75} className="size-[11px]" />{tx("Owners only")}</StatusBadge>
+      </>
+    )}>
+      <dl className="m-0 flex flex-col">
+        <Line first label={tx("Status")}><StatusBadge dot tone={status.tone}>{tx(status.label)}</StatusBadge></Line>
+        <Line label={tx("Used for")}><Strong>{tx(speech ? "Pronunciation scores" : "Arabic feedback text")}</Strong></Line>
+        <Line label={tx("Region")}>{provider.region ? <Mono className={code}>{REGION[provider.region] ?? provider.region}</Mono> : "—"}</Line>
+        {speech
+          ? <Line label={tx("Service")}><Mono className={code}>{provider.prosody ? "Speech to Text + prosody" : "Speech to Text"}</Mono></Line>
+          : <Line label={tx("Model")}>{provider.model ? <Mono className={code}>{MODEL[provider.model] ?? provider.model}</Mono> : "—"}</Line>}
+      </dl>
+      <div className="flex flex-col gap-3 border-t border-line pt-3.5">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] font-medium text-t2">{tx("API key")}</span>
+          <ShownValue icon={<Lock aria-hidden="true" strokeWidth={1.75} className="size-[13px] text-t3" />}>
+            {tx(provider.key.configured === null ? "Unknown" : provider.key.configured ? "Set on the AI server" : "Not set on the AI server")}{provider.key.configured && provider.key.last4 && <Mono className="ms-2 text-t3">•••• {provider.key.last4}</Mono>}
+          </ShownValue>
+          <span className="text-[12px] leading-[1.5] text-t3">{tx("The owner sets keys on the AI server. The panel never shows or stores them.")}</span>
+        </div>
+        <div className="flex gap-2"><ManageButton allowed={manages} variant="secondary" loading={testing.isLoading} onClick={() => void run()}>{tx("Test connection")}</ManageButton></div>
+        {/* a new version means the budget was saved here or changed elsewhere: the field starts again from it */}
+        <Budget key={provider.version} provider={provider} manages={manages} shown={hasPermission(me, AI_COSTS)} />
+      </div>
+    </Card>
+  );
+}
+
+function Budget({ provider, manages, shown }: { provider: AiProvider; manages: boolean; shown: boolean }) {
+  const { tx } = useAiText();
+  const field = useId();
+  const saved = provider.budget_micro === null ? "" : amountDigits(provider.budget_micro);
+  const [value, setValue] = useState(saved);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [save, state] = useSetAiBudgetMutation();
+
+  async function submit() {
+    const budget = value.trim() ? parseAmount(value) : null;
+    if (value.trim() && !budget) return setProblem("Write an amount, like 300, or leave it empty for no alert.");
+    setProblem(null);
+    const result = await save({ provider: provider.id, budget_micro: budget, version: provider.version });
+    if (result.error) return setProblem(refusal(result.error));
+    toast.success(tx("Budget saved."));
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <FieldLabel htmlFor={field}>{tx("Monthly budget alert")}</FieldLabel>
+      {!shown ? <span className="text-[12.5px] text-t3">{tx("Hidden for your role")}</span> : (
+        <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <UnitInput id={field} inputMode="decimal" unit="USD" className="w-[180px]" value={value} readOnly={!manages} invalid={Boolean(problem)} onChange={(event) => setValue(event.target.value)} />
+          {manages && value !== saved && <ManageButton allowed type="submit" loading={state.isLoading}>{tx("Save")}</ManageButton>}
+        </form>
+      )}
+      <Problem>{problem && tx(problem)}</Problem>
+    </div>
+  );
+}

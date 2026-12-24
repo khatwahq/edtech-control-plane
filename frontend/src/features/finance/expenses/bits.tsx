@@ -28,6 +28,13 @@ export function Mono({ children, className }: { children: ReactNode; className?:
   return <bdi dir="ltr" className={cn("inline-block whitespace-nowrap font-mono tabular-nums [unicode-bidi:isolate]", className)}>{children}</bdi>;
 }
 
+/** A date as the board writes it: Mono in English ("24 Dec"); in Arabic words in the sans face, right to left ("24 ديسمبر"). */
+export function DateText({ children, className }: { children: string; className?: string }) {
+  const { language } = useT();
+  if (language !== "ar") return <Mono className={className}>{children}</Mono>;
+  return <bdi dir="rtl" className={cn("whitespace-nowrap font-sans tabular-nums", className)}>{children}</bdi>;
+}
+
 /** The amount as the board writes it: "USD 40.00" in English, "40.00 دولار" in Arabic (number mono, word in the sans face). */
 export function Amount({ minor, currency, className, unitClassName, whole }: { minor: number; currency: string; className?: string; unitClassName?: string; whole?: boolean }) {
   const { language } = useT();
@@ -54,7 +61,7 @@ const CATEGORY_ICON: Record<string, LucideIcon> = { servers: ServerBoardIcon, vi
 /** A pill (20 px, radius 5): a category with its icon, "Monthly", "Reversed". */
 export function Pill({ icon: Icon = Tag, children, className }: { icon?: LucideIcon; children: ReactNode; className?: string }) {
   return (
-    <span className={cn("inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2", className)}>
+    <span className={cn("inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2 ar:text-[12px]", className)}>
       <Icon aria-hidden="true" strokeWidth={1.75} className="size-[11px]" />{children}
     </span>
   );
@@ -121,7 +128,7 @@ export function FinanceHeader({ current, crumbs, title, actions }: {
           ))}
         </nav>
         <div className="flex items-center gap-3.5">
-          <h1 className="m-0 text-[28px] font-semibold leading-[1.3] en:tracking-[-0.03em] text-t1">{title}</h1>
+          <h1 className="m-0 text-[28px] ar:text-[26px] font-semibold leading-[1.3] en:tracking-[-0.03em] text-t1">{title}</h1>
           {actions && <span className="ms-auto flex gap-2">{actions}</span>}
         </div>
       </div>

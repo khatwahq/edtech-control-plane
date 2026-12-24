@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
@@ -307,6 +307,16 @@ describe("Navigation", () => {
 });
 
 describe("Arabic text", () => {
+  it("puts the day before the month, keeps a percentage in one piece, and has the status in Arabic", async () => {
+    const me = { ...meWith("finance.expenses.view"), language: "ar" as const };
+    const list = renderApp("/finance/expenses", me, serve().handler);
+    expect((await screen.findAllByText(/^\d+ ديسمبر$/))[0]).toHaveAttribute("dir", "rtl");
+    expect(screen.getByText(/\u2066\d+%\u2069 من الإجمالي/)).toBeVisible();
+    await act(() => list.router.navigate("/finance/expenses/e1"));
+    expect(await screen.findByText("محسوب")).toBeVisible();
+    expect(screen.getByText(/^1 \S+ = [\d.]+ ج\.م$/)).toHaveAttribute("dir", "rtl");
+  });
+
   it("has an Arabic entry for every English text the Expenses pages show", async () => {
     const { BOARD_AR } = await import("@/i18n/designBoards");
     const sources = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;

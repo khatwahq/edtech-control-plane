@@ -1,7 +1,8 @@
-import { ArrowUpDown, Download } from "lucide-react";
+import { ArrowUpDown } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { PeriodSegments } from "@/components/ui/period-filter";
+import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { revenueReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
@@ -26,7 +27,7 @@ import { amountText, serviceName, paramsOf, niceMax } from "./helpers";
 type Choice = "last6" | "this_year" | "last_year" | "custom" | "lifetime";
 const CHOICES: Choice[] = ["last6", "this_year", "last_year", "custom", "lifetime"];
 const LABEL: Record<Choice, string> = { last6: "Last 6 months", this_year: "This year", last_year: "Last year", custom: "Custom", lifetime: "Lifetime" };
-const COLS = "grid grid-cols-[minmax(150px,1.5fr)_repeat(8,minmax(0,1fr))] gap-x-3";
+const COLS = "grid grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_70px_repeat(4,minmax(0,1fr))] gap-x-3";
 const GREY = "bg-[color-mix(in_srgb,var(--color-t3)_58%,var(--color-surface))]";
 
 
@@ -60,9 +61,9 @@ function Bars({ months, revenue, expenses, height, small, showRevenue = true }: 
   const top = niceMax(Math.max(...revenue.map((v) => (v ?? 0) / 100000), ...expenses.map((v) => v / 100000), 0.001));
   const ticks = [0, top / 2, top];
   return (
-    <div className="pt-3.5">
+    <div className={small ? undefined : "pt-3.5"}>
       <div className="flex gap-2.5">
-        <div className="relative flex-none" style={{ width: small ? 22 : 26, height }}>
+        <div className="relative flex-none" style={{ width: 26, height }}>
           {ticks.map((tick) => (
             <div key={tick} className="absolute inset-x-0 flex h-0 items-center justify-end" style={{ bottom: `${(tick / top) * 100}%` }}>
               <Mono className="text-[11px] text-t3">{Number.isInteger(tick) ? tick : tick.toFixed(1)}</Mono>
@@ -167,7 +168,7 @@ export function ProfitLossPage() {
   return (
     <div className="flex flex-col gap-6 [line-height:normal]">
       <FinanceHeader current="profit" crumbs={[{ label: tx("Profit and loss") }]} title={tx("Profit and loss")}
-        actions={<Soon><Button variant="secondary" disabled><Download aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>} />
+        actions={<Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>} />
       <div className="flex items-center gap-3">
         <PeriodSegments value={choice} custom={custom} options={CHOICES.map((value) => ({ value, label: tx(LABEL[value]) }))}
           onSelect={select} onCustom={(from, to) => { setCustom({ from, to }); setChoice("custom"); const params = paramsOf("custom", { from, to }); if (params) setApplied(params); }} />
@@ -184,7 +185,7 @@ export function ProfitLossPage() {
           <div className="grid grid-cols-4 gap-4">
             <Kpi label={tx("Revenue")} sub={tx("Money received from clients")}>{model.revenue !== null ? <Amount minor={model.revenue} currency={HOME} /> : hidden}</Kpi>
             <Kpi label={tx("Expenses")} sub={model.reversed ? tx("Reversed expenses not counted") : tx("Expenses counted")}>{access.reads ? <Amount minor={model.expenses} currency={HOME} /> : hidden}</Kpi>
-            <Kpi label={tx("Profit")} sub={profit !== null && model.revenue ? tx("{p}% of revenue").replace("{p}", margin(model.revenue, profit).replace("%", "")) : "—"}>{profit !== null ? <Amount minor={profit} currency={HOME} className={cn(profit < 0 && "text-bad")} /> : <span className="text-t3">—</span>}</Kpi>
+            <Kpi label={tx("Profit")} sub={profit !== null && model.revenue ? tx("{p}% of revenue").replace("{p}%", language === "ar" ? `\u2066${margin(model.revenue, profit)}\u2069` : margin(model.revenue, profit)) : "—"}>{profit !== null ? <Amount minor={profit} currency={HOME} className={cn(profit < 0 && "text-bad")} /> : <span className="text-t3">—</span>}</Kpi>
             <Kpi label={tx("{month} so far").replace("{month}", formatMonthLongIn(monthNow, language))}
               sub={nowRow && nowRow.revenue !== null ? (language === "ar"
                 ? <>{tx("in,")} <Amount minor={nowRow.revenue} currency={HOME} className="text-[12.5px]" />، {tx("out")} <Amount minor={nowRow.expenses} currency={HOME} className="text-[12.5px]" /></>
@@ -198,8 +199,8 @@ export function ProfitLossPage() {
             <Bars months={model.series.map((s) => s.month)} revenue={model.series.map((s) => s.revenue)} expenses={model.series.map((s) => s.expenses)} height={220} showRevenue={revenueAllowed} />
           </section>
 
-          <div className="flex flex-col gap-3.5">
-            <div className="flex items-baseline gap-3"><h2 className="m-0 text-[14px] font-semibold text-t1">{tx("By service")}</h2><span className="text-[12.5px] text-t3">{tx("In thousands of pounds. Each chart has its own scale.")}</span><span className="ms-auto"><Legend /></span></div>
+          <div className="flex flex-col gap-6">
+            <div className="flex items-baseline gap-3"><h2 className="m-0 text-[15px] ar:text-[16px] font-semibold text-t1">{tx("By service")}</h2><span className="text-[12.5px] text-t3">{tx("In thousands of pounds. Each chart has its own scale.")}</span><span className="ms-auto"><Legend /></span></div>
             <div className="grid grid-cols-3 gap-4">
               {SERVICES.map((service) => {
                 const costs = model.series.map((s) => s.services[service]);
@@ -223,11 +224,11 @@ export function ProfitLossPage() {
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Month")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></span>
               {["Revenue", "Expenses", "Profit", "Margin", "LMS", "Khatwa AI", "VStream", "Shared costs"].map((name) => <span key={name} className="text-end">{tx(name)}</span>)}
             </div>
-            <div className="pt-1">
+            <div className="flex flex-col gap-0.5 pt-1">
               {[...model.series].reverse().map((row) => {
                 const p = row.revenue !== null ? row.revenue - row.expenses : null;
                 return (
-                  <div key={row.month} role="row" className={cn(COLS, "h-12 items-center rounded-[10px] px-3.5 text-[12.5px]")}>
+                  <div key={row.month} role="row" className={cn(COLS, "h-[46px] items-center rounded-[10px] px-3.5 text-[12.5px]")}>
                     <span className="flex items-center gap-2 text-[13.5px] font-medium text-t1">{formatMonthIn(row.month, language)}{row.month === monthNow && <span className="inline-flex h-5 items-center whitespace-nowrap rounded-sm border border-blue-tint-edge bg-blue-tint px-[7px] text-[11.5px] font-medium text-primary-text">{tx("So far")}</span>}</span>
                     <Num value={row.revenue} />
                     <Num value={row.expenses} />
@@ -238,7 +239,7 @@ export function ProfitLossPage() {
                   </div>
                 );
               })}
-              <div role="row" className={cn(COLS, "mt-1.5 h-12 items-center rounded-[10px] bg-soft px-3.5 text-[12.5px] font-semibold text-t1")}>
+              <div role="row" className={cn(COLS, "h-[46px] items-center rounded-[10px] bg-soft px-3.5 text-[12.5px] font-semibold text-t1")}>
                 <span>{tx("Total")}</span><Num value={model.revenue} strong /><Num value={model.expenses} strong /><Num value={profit} strong tone={profit !== null && profit < 0 ? "bad" : undefined} />
                 <span className="text-end text-t3"><Mono>{margin(model.revenue, profit)}</Mono></span>
                 {SERVICES.map((service) => <span key={service} className="text-end text-t3">—</span>)}

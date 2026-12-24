@@ -1,6 +1,7 @@
-import { Download, MoreHorizontal, Pencil, Plus, Power } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, Power } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PeriodFilter } from "@/components/ui/period-filter";
@@ -72,7 +73,7 @@ export function VendorsPage() {
       <FinanceHeader current="vendors" crumbs={[{ label: tx("Vendors") }]} title={tx("Vendors")}
         actions={(
           <>
-            <Soon><Button variant="secondary" disabled><Download aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
+            <Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
             {access.manages
               ? <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>
               : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button disabled><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button></span></Tooltip></TooltipProvider>}
@@ -129,8 +130,8 @@ export function VendorsPage() {
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
                   <span className="truncate text-[12.5px] text-t2">{vendor.purpose || "—"}</span>
                   <span className="text-t3">—</span><span className="text-t3">—</span>
-                  <Mono className="text-[12.5px] text-t2">{vendor.currency ? (language === "ar" ? currencyWord(vendor.currency, language) : vendor.currency) : "—"}</Mono>
-                  <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2">{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
+                  {language === "ar" ? <span className="text-[13px] text-t2">{vendor.currency ? currencyWord(vendor.currency, language) : "—"}</span> : <Mono className="text-[12.5px] text-t2">{vendor.currency || "—"}</Mono>}
+                  <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]">{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
                   <span className="text-t3">—</span><span className="text-t3">—</span>
                   <div className="flex items-center justify-end gap-2">
                     {sum === null ? <Mono className="text-[13px] font-medium text-t1">{perCurrency(mine).map((m) => amountText(m.amount_minor, m.currency, language)).join(" · ")}</Mono>

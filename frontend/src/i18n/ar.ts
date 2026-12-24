@@ -58,6 +58,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "nav.fleetStatus": "حالة السيرفرات",
   "nav.releases": "الإصدارات",
   "nav.deployments": "النشر",
+  "nav.khatwaAi": "Khatwa AI",
   "nav.alerts": "التنبيهات",
   "nav.group.business": "الأعمال",
   "nav.leads": "العملاء المحتملين",

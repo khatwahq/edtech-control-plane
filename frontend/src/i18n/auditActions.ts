@@ -17,6 +17,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'auth.password_reset_completed': 'الباسورد اتغيّر من رابط لمرة واحدة',
   'auth.enrolment_started': 'رابط التسجيل اتستخدم',
   'auth.invitation_accepted': 'الدعوة اتقبلت (والباسورد اتحدد)',
+  'exports.created': 'ملف بيانات اتصدّر، أو طلب تصدير اترفض',
   'users.invited': 'مستخدم من الفريق اتدعى',
   'users.invitation_resent': 'الدعوة اتبعتت تاني',
   'users.invitation_cancelled': 'الدعوة اتلغت',

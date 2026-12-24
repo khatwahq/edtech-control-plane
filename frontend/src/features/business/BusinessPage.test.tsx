@@ -192,4 +192,15 @@ describe("Business numbers", () => {
     await waitFor(() => expect(within(chart).getAllByRole("listitem")).toHaveLength(12));
     expect(screen.getByText(/Only the newest 120 months are shown/)).toBeVisible();
   });
+
+  it("keeps the period in the URL", async () => {
+    const user = userEvent.setup();
+    const { fetch, router } = renderApp("/clients/c1/business?period=custom&from=2026-03-01&to=2026-03-10", meWith("clients.business_metrics"), serve());
+    const select = await screen.findByRole("combobox", { name: "Period" });
+    expect(select).toHaveTextContent("Custom");
+    await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
+    expect(requestsOf(fetch).filter((line) => line.includes("/business/"))).toEqual(["GET /api/clients/c1/business/?period=custom&from=2026-03-01&to=2026-03-10"]);
+    await chooseOption(user, select, "30 days");
+    expect(router.state.location.search).toBe("?period=30d");
+  });
 });

@@ -57,6 +57,7 @@ export const en = {
   "nav.fleetStatus": "Fleet status",
   "nav.releases": "Releases",
   "nav.deployments": "Deployments",
+  "nav.khatwaAi": "Khatwa AI",
   "nav.alerts": "Alerts",
   "nav.group.business": "Business",
   "nav.leads": "Leads",

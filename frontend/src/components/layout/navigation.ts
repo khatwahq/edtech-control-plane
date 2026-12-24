@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
-import { DeploymentsIcon, LeadsIcon } from "./boardIcons";
+import { DeploymentsIcon, LeadsIcon, SparkleIcon } from "./boardIcons";
 import type { MessageKey } from "@/i18n/core";
 import type { Me } from "@/lib/api/api";
 
@@ -67,6 +67,9 @@ export const clientFinanceReaders = [...new Set([...financeReaders, ...paymentRe
 export const expenseReaders = ["finance.expenses.view", "finance.expenses.manage"];
 export const EXPENSES_PATH = "/finance/expenses";
 export const EXPENSE_CATEGORIES_PATH = "/finance/expense-categories";
+// the AI Speaking Reviewer (backend aireviewer): reading; amounts also need aireviewer.costs, writes aireviewer.manage
+export const aiReaders = ["aireviewer.view"];
+export const KHATWA_AI_PATH = "/khatwa-ai";
 export const FINANCE_SETTINGS_PATH = "/finance/settings";
 // the revenue dashboard (design/finance.md §6.2): finance.revenue AND clients.business_metrics, both (the API's rule);
 // its cost and margin columns also need servers.costs, which the API decides by leaving them out
@@ -93,6 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
       { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders },
+      { labelKey: "nav.khatwaAi", to: KHATWA_AI_PATH, icon: SparkleIcon, anyPermission: aiReaders },
       { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
   },
@@ -134,8 +138,8 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /**
- * The sidebar (Panel v2 shell, board "DS Shell"): exactly the board's eight entries: Today and the Inbox on top, Clients,
- * Leads and Finance under "Workspace", Servers and Deployments under "Fleet", and Settings at the bottom. Every other page
+ * The sidebar (Panel v2 shell, board "DS Shell"): exactly the board's nine entries: Today and the Inbox on top, Clients,
+ * Leads and Finance under "Workspace", Servers, Deployments and Khatwa AI under "Fleet", and Settings at the bottom. Every other page
  * (Overview, My follow-ups, Onboard a client, Revenue, Business numbers, Fleet status, Releases, Feature packages, Contracts...)
  * is not listed: it stays reachable by the same permission through the command search (NAV_GROUPS), and the Admin, finance
  * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
@@ -153,7 +157,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     labelKey: "nav.group.workspace",
     items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
   },
-  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }] },
+  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }, { to: KHATWA_AI_PATH }] },
 ];
 
 /** The path of the entry at the bottom of the sidebar above Settings (the audit log has no Settings tab of its own). */

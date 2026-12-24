@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, packageManagers,
+  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -40,6 +40,7 @@ import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
 import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
+import { KhatwaAiPage } from "@/features/khatwa-ai/KhatwaAiPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
@@ -96,6 +97,8 @@ export const routes: RouteObject[] = [
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
+              // the AI Speaking Reviewer: aireviewer.view, as the API asks
+              { path: "khatwa-ai", element: <RequirePermission anyOf={aiReaders}><KhatwaAiPage /></RequirePermission> },
               { path: "alerts", element: <RequirePermission anyOf={alertPageReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },

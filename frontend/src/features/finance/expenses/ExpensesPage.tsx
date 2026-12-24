@@ -1,4 +1,4 @@
-import { ChevronDown, Download, Eye, Landmark, MoreHorizontal, Plus, Search } from "lucide-react";
+import { ChevronDown, Eye, Landmark, MoreHorizontal, Plus, Search } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -15,14 +15,14 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { AddExpenseSheet } from "./AddExpense";
-import { FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
-import { Amount, CategoryPill, FinanceHeader, PaidFrom, RepeatPill, Soon, VendorAvatar, Mono } from "./bits";
+import { ExportBoardIcon, FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
+import { Amount, CategoryPill, DateText, FinanceHeader, PaidFrom, RepeatPill, Soon, VendorAvatar, Mono } from "./bits";
 import { ReverseDialog } from "./ReverseExpense";
 import { HOME, converted } from "./expenseMath";
 import { type Expense, type Service, SERVICES, useGetExpensesQuery } from "./expensesApi";
 import { Bar, EmptyBlock, ErrorBanner, LoadingLine } from "./states";
 import { useAutoRetry, useClientOptions, useExpenseAccess, useExpensePage } from "./useExpenseData";
-import { rangeText, expensesCount, amountText, serviceName } from "./helpers";
+import { REVERSED_AR, percentText, rangeText, expensesCount, amountText, serviceName } from "./helpers";
 import { EXPENSES_PATH, VENDORS_PATH } from "./paths";
 
 /** The columns of the board's table: date, vendor, category, description, client or service, card, amount, repeats, receipt, menu. */
@@ -43,7 +43,7 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
   const chosen = options.find((option) => option.value === value);
   return (
     <Select dir={dir} value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="h-8 rounded-md border-line-panel bg-surface px-2.5 py-0 text-[13.5px] text-t1 shadow-none [&>svg]:hidden">
+      <SelectTrigger aria-label={label} className="h-8 rounded-md border-line-panel bg-surface px-2.5 py-0 text-[13.5px] ar:text-[14px] text-t1 shadow-none [&>svg]:hidden">
         <SelectValue>{`${label}: ${chosen ? chosen.label : tx("all")}`}</SelectValue>
         <span className="ms-auto inline-flex"><ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t3" /></span>
       </SelectTrigger>
@@ -83,12 +83,12 @@ function TotalText({ rows, total, className }: { rows: Expense[]; total: number 
 }
 
 function clientOrService(row: Expense, tx: (en: string) => string) {
-  if (row.company_wide) return <span className="truncate text-[12.5px] text-t2">{tx("Whole company")}</span>;
+  if (row.company_wide) return <span className="truncate text-[12.5px] text-t2 ar:text-[13px]">{tx("Whole company")}</span>;
   const first = row.allocations[0]!;
   const more = row.allocations.length - 1;
   return (
     <>
-      <span className="truncate text-[12.5px] text-t2">{first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—"}</span>
+      <span className="truncate text-[12.5px] text-t2 ar:text-[13px]">{first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—"}</span>
       {first.client && first.service && <span className="text-[12px] text-t3">{serviceName(first.service, tx)}</span>}
       {more > 0 && <span className="text-[12px] text-t3">{`+${more}`}</span>}
     </>
@@ -172,7 +172,7 @@ export function ExpensesPage() {
     <FinanceHeader current="expenses" crumbs={[{ label: tx("Expenses") }]} title={tx("Expenses")}
       actions={(
         <>
-          <Soon><Button variant="secondary" disabled><Download aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
+          <Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
           {access.manages
             ? <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add expense")}</Button>
             : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button disabled><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add expense")}</Button></span></Tooltip></TooltipProvider>}
@@ -202,7 +202,7 @@ export function ExpensesPage() {
               {data.kpis.recurringTotal !== null ? <Amount minor={data.kpis.recurringTotal} currency={HOME} /> : <span className="text-t3">—</span>}
             </Kpi>
             <Kpi label={tx("Biggest category")} sub={biggest && total ? (
-              <><Amount minor={biggest.sum} currency={HOME} className="text-[12.5px]" />{tx(", {p}% of the total").replace("{p}", String(Math.round((biggest.sum / total) * 100)))}</>
+              <><Amount minor={biggest.sum} currency={HOME} className="text-[12.5px]" />{tx(", {p}% of the total").replace("{p}%", percentText(Math.round((biggest.sum / total) * 100), language))}</>
             ) : "—"}>
               {biggest ? (language === "ar" && biggest.name_ar ? biggest.name_ar : biggest.name) : <span className="text-t3">—</span>}
             </Kpi>
@@ -258,15 +258,15 @@ export function ExpensesPage() {
                     onClick={() => navigate(`${EXPENSES_PATH}/${row.id}`)} onMouseEnter={onActivate}
                     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) navigate(`${EXPENSES_PATH}/${row.id}`); }}
                     className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-[10px] px-3.5 outline-none hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
-                    <Mono className="text-[12.5px] text-t2">{formatDayShortIn(row.spent_on, language)}</Mono>
+                    <DateText className="text-[12.5px] text-t2 ar:text-[13px]">{formatDayShortIn(row.spent_on, language)}</DateText>
                     <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span></div>
                     <div><CategoryPill category={row.category} /></div>
-                    <span className={cn("truncate text-[12.5px]", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
+                    <span className={cn("truncate text-[12.5px] ar:text-[13px]", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
                     <div className="flex min-w-0 flex-col items-start gap-px">{clientOrService(row, tx)}</div>
-                    <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2">{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
+                    <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]">{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
                     <div className="flex flex-col items-end gap-0.5">
-                      <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName="text-[12px]" />
-                      {egp !== null && <Amount minor={egp} currency={HOME} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName="text-[11px]" />}
+                      <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName={cn("text-[12px]", reversed && "line-through text-t3")} />
+                      {egp !== null && <Amount minor={egp} currency={HOME} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
                     </div>
                     <div>{reversed ? <ReversedPill /> : row.cycle ? <RepeatPill cycle={row.cycle} /> : null}</div>
                     <Soon><span className="flex text-t3 opacity-55" title={tx("Soon")}><FileBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-[15px]" /></span></Soon>
@@ -293,7 +293,8 @@ function Chevrons() {
 
 function ReversedPill() {
   const tx = useBoardText();
-  return <span className="inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2"><UndoBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-[11px]" />{tx("Reversed")}</span>;
+  const { language } = useT();
+  return <span className="inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2 ar:text-[12px]"><UndoBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-[11px] rtl:-scale-x-100" />{language === "ar" ? REVERSED_AR : tx("Reversed")}</span>;
 }
 
 /** The loading state: the table keeps its shape with grey bars where the rows go. */

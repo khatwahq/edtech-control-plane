@@ -1,0 +1,305 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+
+import { readSources } from "@/test/files";
+import { cairoToday } from "@/lib/datetime";
+import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import { amountDigits, dayWords, minutes, parseAmount, parseMinutes, usedPercent } from "./format";
+import type { AiClient, AiMoneyReport, AiProviders } from "./khatwaAiApi";
+import { AI_AR } from "./text";
+
+// Made-up clients, minutes and amounts.
+const MIN = 60_000;
+const usd = (dollars: number) => ({ amount_micro: dollars * 1_000_000, currency: "USD", exponent: 6 });
+const ref = (id: string, name: string) => ({ id, name, slug: id });
+const client = (over: Partial<AiClient> = {}): AiClient => ({
+  client: ref("c1", "Bluebird Tutors"), plan: { kind: "standard", price: usd(400), pool_ms: 20_000 * MIN }, status: "active",
+  used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN, used_bp: 3710, renews_on: "2027-01-14", pending_requests: 1, ...over,
+});
+const OTHER = client({ client: ref("c3", "Sample Client 03"), used_ms: 1_980 * MIN, pending_requests: 0 });
+const REQUEST = { id: "r1", client: ref("c1", "Bluebird Tutors"), duration_ms: 5_000 * MIN, created_at: "2026-12-20T10:00:00Z", used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN };
+const PACK = { id: "p1", duration_ms: 1_000 * MIN, price: usd(30) };
+const TOTALS = { active_clients: 2, used_ms: 9_400 * MIN, pool_ms: 40_000 * MIN, pending_requests: 1 };
+const row = (revenue: number, azure: number, llm: number, server: number, margin: number) => ({
+  revenue_micro: revenue * 1e6, azure_micro: azure * 1e6, llm_micro: llm * 1e6, server_micro: server * 1e6, cost_micro: (azure + llm + server) * 1e6,
+  profit_micro: (revenue - azure - llm - server) * 1e6, margin_bp: margin, used_ms: 9_840 * MIN, assessments: 59_040,
+});
+const MONEY: AiMoneyReport = {
+  enabled: true, period: { name: "this_month", from: "2026-12-01", to: "2026-12-24" }, currency: "USD", exponent: 6, costs_available: true,
+  clients: [{ client: ref("c1", "Bluebird Tutors"), ...row(400, 161, 14, 12, 5325) }], totals: row(950, 214, 19, 24, 7295),
+  cost_per_assessment_micro: 4353, seconds_per_assessment: 10, gpu: { used_ms: 9_840 * MIN, break_even_ms: 15_000 * MIN, reached: false },
+};
+const PROVIDERS: AiProviders = {
+  enabled: true, details_available: true,
+  providers: [
+    { id: "deepseek", role: "fallback", status: "connected", region: null, model: "deepseek-chat", prosody: false, key: { configured: false, last4: null }, budget_micro: 60e6, version: 1 },
+    { id: "azure_speech", role: null, status: "connected", region: "southafricanorth", model: null, prosody: false, key: { configured: true, last4: "3f9a" }, budget_micro: 300e6, version: 2 },
+    { id: "anthropic", role: "primary", status: "connected", region: null, model: "claude-haiku-5-5", prosody: false, key: { configured: true, last4: null }, budget_micro: null, version: 1 },
+  ],
+  server: { status: "healthy", month_cost_micro: 24e6 },
+};
+
+function serve(over: Record<string, () => Response> = {}) {
+  const writes: { method: string; path: string; body: unknown }[] = [];
+  const handler = async (request: Request, url: URL) => {
+    const path = url.pathname.replace("/api/ai-reviewer/", "");
+    if (over[path]) return over[path]();
+    if (request.method !== "GET") {
+      writes.push({ method: request.method, path, body: await request.json() });
+      return Response.json(path.endsWith("/approve/") ? { invoice_item: "added" } : path.endsWith("/test/") ? { status: "failing", code: null } : {});
+    }
+    if (path === "overview/") return Response.json({ enabled: true, clients: [client(), OTHER], totals: TOTALS });
+    if (path === "extra-requests/") return Response.json({ enabled: true, results: [REQUEST] });
+    if (path.endsWith("/packs/")) return Response.json({ version: 4, results: [PACK, { ...PACK, id: "p2", duration_ms: 5_000 * MIN, price: usd(150) }] });
+    if (path === "money/") return Response.json(MONEY);
+    if (path === "providers/") return Response.json(PROVIDERS);
+    if (path === "/api/clients/") return Response.json(page([{ id: "c1", name: "Bluebird Tutors" }, { id: "c9", name: "New School" }]));
+    return undefined;
+  };
+  return { handler, writes };
+}
+const MANAGER = ["aireviewer.view", "aireviewer.manage", "aireviewer.costs", "clients.view"];
+const rowOf = (name: string, table: string) => within(within(screen.getByRole("table", { name: table })).getByText(name).closest("[role=row]") as HTMLElement);
+const CLIENTS = "Clients: subscription, pool and usage";
+
+describe("Khatwa AI: access", () => {
+  it("is refused without aireviewer.view, and asks the API nothing", async () => {
+    const { fetch } = renderApp("/khatwa-ai", meWith("clients.view"), serve().handler);
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).filter((line) => line.includes("ai-reviewer"))).toEqual([]);
+  });
+
+  it("a reader sees the clients but cannot decide, add or change", async () => {
+    renderApp("/khatwa-ai", meWith("aireviewer.view"), serve().handler);
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+    for (const name of ["Decline", "Add client", "Add pack"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    expect((await screen.findAllByRole("button", { name: "Edit" }))[0]).toBeDisabled();
+  });
+
+  it("a reader without aireviewer.costs is not shown amounts, and they are not asked for", async () => {
+    const { fetch } = renderApp("/khatwa-ai?tab=money", meWith("aireviewer.view"), serve().handler);
+    expect(await screen.findByText("Amounts need the AI costs permission.")).toBeVisible();
+    expect(requestsOf(fetch).some((line) => line.includes("/money/"))).toBe(false);
+  });
+});
+
+describe("Khatwa AI: clients", () => {
+  it("shows each client's plan, pool, usage, renewal day and status", async () => {
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve().handler);
+    await screen.findByRole("table", { name: CLIENTS });
+    const first = rowOf("Bluebird Tutors", CLIENTS);
+    for (const text of ["Teacher", "$400 / mo", "20,000", "7,420", "day 14", "Request pending"]) expect(first.getByText(text)).toBeVisible();
+    expect(rowOf("Sample Client 03", CLIENTS).getByText("Healthy")).toBeVisible();
+    expect(screen.getByText("9,400")).toBeVisible(); // the API's total
+  });
+
+  it("shows unknown usage as a dash, never as zero, in the row and in the total", async () => {
+    const over = { "overview/": () => Response.json({ enabled: true, clients: [client(), client({ client: ref("c5", "Lost Client"), used_ms: null, limit_ms: null, pending_requests: 0 })], totals: { ...TOTALS, used_ms: null, pool_ms: null } }) };
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve(over).handler);
+    await screen.findByRole("table", { name: CLIENTS });
+    expect(rowOf("Lost Client", CLIENTS).getByText("Unknown")).toBeVisible();
+    expect(screen.getByText("of — in pools this month")).toBeVisible();
+  });
+
+  it("approves a request, and says what became of its price", async () => {
+    const user = userEvent.setup();
+    const shown = vi.spyOn(toast, "success");
+    const good = serve();
+    renderApp("/khatwa-ai", meWith(...MANAGER), good.handler);
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(good.writes).toEqual([{ method: "POST", path: "extra-requests/r1/approve/", body: {} }]));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("Request approved. The minutes are in the pool and the price is on the next invoice."));
+  });
+
+  it("says when the minutes were added but the price missed the invoice", async () => {
+    const shown = vi.spyOn(toast, "error");
+    const user = userEvent.setup();
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/approve/": () => Response.json({ invoice_item: "failed" }) }).handler);
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool, but the price did not reach the invoice. Add it there yourself."));
+  });
+
+  it("reads the list again when the request was already decided", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/reject/": () => apiError(409, "already_decided") }).handler);
+    const reads = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/ai-reviewer/extra-requests/")).length;
+    await user.click(await screen.findByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it("sets up a client that is not there yet, then records its subscription", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click(await screen.findByRole("button", { name: "Add client" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(await dialog.findByRole("combobox", { name: "Client" }));
+    expect(screen.queryByRole("option", { name: "Bluebird Tutors" })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "New School" }));
+    await user.click(dialog.getByRole("button", { name: "Add client" }));
+    await waitFor(() => expect(writes).toEqual([
+      { method: "POST", path: "clients/c9/", body: { pool_minutes: 20000, cycle_day: 1 } },
+      { method: "POST", path: "clients/c9/plan/", body: { kind: "standard", starts_on: cairoToday() } },
+    ]));
+  });
+
+  it("says the panel is not connected instead of showing an empty list", async () => {
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "overview/": () => Response.json({ enabled: false, clients: [], totals: { active_clients: 0, used_ms: null, pool_ms: null, pending_requests: 0 } }) }).handler);
+    expect(await screen.findByText("The panel is not connected to the AI service.")).toBeVisible();
+  });
+
+  it("offers Try again when the read fails", async () => {
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "overview/": () => apiError(502, "ai_reviewer_network") }).handler);
+    expect(await screen.findByText("The AI service could not be reached.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+});
+
+const LIST = [{ id: "p1", minutes: 1000, price_micro: 30_000_000 }, { id: "p2", minutes: 5000, price_micro: 150_000_000 }];
+
+describe("Khatwa AI: packs", () => {
+  it("changes one pack and sends the others back as they are", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click((await screen.findAllByRole("button", { name: "Edit" }))[0]!);
+    const price = screen.getByRole("textbox", { name: "Price in USD" });
+    await user.clear(price);
+    await user.type(price, "35");
+    await user.click(screen.getByRole("button", { name: "Save pack" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "PUT", path: "clients/c1/packs/", body: { version: 4, packs: [{ ...LIST[0], price_micro: 35_000_000 }, LIST[1]] } }]));
+  });
+
+  it("does not let the list be changed while a price is hidden, since saving would lose it", async () => {
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "clients/c1/packs/": () => Response.json({ version: 4, results: [{ ...PACK, price: null }] }) }).handler);
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add pack" })).toBeDisabled();
+  });
+
+  it("adds a pack in whole minutes and exact millionths, after checking both", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await screen.findAllByRole("button", { name: "Edit" });
+    await user.click(screen.getByRole("button", { name: "Add pack" }));
+    await user.type(screen.getByRole("textbox", { name: "Minutes" }), "2,500");
+    await user.click(screen.getByRole("button", { name: "Save pack" }));
+    expect(await screen.findByText("Write a price, like 30 or 30.50.")).toBeVisible();
+    expect(writes).toEqual([]);
+    await user.type(screen.getByRole("textbox", { name: "Price in USD" }), "75.10");
+    await user.click(screen.getByRole("button", { name: "Save pack" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "PUT", path: "clients/c1/packs/", body: { version: 4, packs: [...LIST, { minutes: 2500, price_micro: 75_100_000 }] } }]));
+  });
+
+  it("removes a pack only after a confirmation, by saving the list without it", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click((await screen.findAllByRole("button", { name: "Remove" }))[0]!);
+    expect(writes).toEqual([]);
+    await user.click(await screen.findByRole("button", { name: "Remove pack" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "PUT", path: "clients/c1/packs/", body: { version: 4, packs: [LIST[1]] } }]));
+  });
+});
+
+describe("Khatwa AI: money", () => {
+  it("asks for this month, shows the API's own totals, and follows the period in the URL", async () => {
+    const { fetch } = renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve().handler);
+    expect((await screen.findAllByText("$950")).length).toBe(2);
+    expect(screen.getAllByText("$257").length).toBe(1);
+    expect(screen.getByText("$0.0044")).toBeVisible();
+    expect(screen.getByText("Below break-even")).toBeVisible();
+    expect(screen.getByText("$257 of cost over 59,040 assessments (9,840 min at about 10 s each).")).toBeVisible();
+    expect(requestsOf(fetch)).toContain("GET /api/ai-reviewer/money/?period=this_month");
+  });
+
+  it("shows unknown costs as dashes, with the reason, while the AI service reports none", async () => {
+    const none = { azure_micro: null, llm_micro: null, server_micro: null, cost_micro: null, profit_micro: null, margin_bp: null };
+    const report = { ...MONEY, costs_available: false, cost_per_assessment_micro: null, clients: [{ ...MONEY.clients[0], ...none }], totals: { ...MONEY.totals, ...none } };
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json(report) }).handler);
+    expect(await screen.findByText(/does not report costs yet/)).toBeVisible();
+    expect(screen.queryByText("$0")).toBeNull();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(10);
+  });
+
+  it("shows a dash only in the split columns when just the total cost is known", async () => {
+    const report = { ...MONEY, clients: [{ ...MONEY.clients[0], azure_micro: null, llm_micro: null }] };
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json(report) }).handler);
+    const table = "Cost vs revenue, per client";
+    await screen.findByRole("table", { name: table });
+    const cells = rowOf("Bluebird Tutors", table).getAllByRole("cell").map((cell) => cell.textContent);
+    expect(cells).toEqual(["Bluebird Tutors", "$400", "—", "—", "$12", "$213", "53%"]);
+  });
+
+  it("sends the period a shared link holds", async () => {
+    const { fetch } = renderApp("/khatwa-ai?tab=money&period=lifetime", meWith(...MANAGER), serve().handler);
+    await screen.findAllByText("$950");
+    expect(requestsOf(fetch)).toContain("GET /api/ai-reviewer/money/?period=lifetime");
+  });
+});
+
+describe("Khatwa AI: providers", () => {
+  it("lists Azure, then Claude as primary and DeepSeek as fallback, with no way to type a key", async () => {
+    renderApp("/khatwa-ai?tab=providers", meWith(...MANAGER), serve().handler);
+    const azure = within(await screen.findByRole("region", { name: "Azure Speech" }));
+    expect(azure.getByText("South Africa North")).toBeVisible();
+    expect(azure.getByText("Speech to Text")).toBeVisible(); // no prosody
+    const claude = within(screen.getByRole("region", { name: "Claude (Anthropic)" }));
+    expect(claude.getByText("Haiku 5.5")).toBeVisible();
+    expect(claude.getByText("Primary")).toBeVisible();
+    const deepseek = within(screen.getByRole("region", { name: "DeepSeek" }));
+    expect(deepseek.getByText("Fallback")).toBeVisible();
+    expect(deepseek.getByText("Not set on the AI server")).toBeVisible();
+    // the only field of a card is its budget
+    expect(screen.getAllByRole("textbox").map((field) => (field as HTMLInputElement).labels?.[0]?.textContent)).toEqual(Array(3).fill("Monthly budget alert"));
+    expect(screen.queryByRole("button", { name: /key/i })).toBeNull();
+  });
+
+  it("saves a budget with the version it was read at", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai?tab=providers", meWith(...MANAGER), handler);
+    const azure = within(await screen.findByRole("region", { name: "Azure Speech" }));
+    const field = azure.getByRole("textbox", { name: "Monthly budget alert" });
+    await user.clear(field);
+    await user.type(field, "250");
+    await user.click(azure.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "PATCH", path: "providers/azure_speech/", body: { budget_micro: 250_000_000, version: 2 } }]));
+  });
+
+  it("hides the budget from a reader without aireviewer.costs", async () => {
+    renderApp("/khatwa-ai?tab=providers", meWith("aireviewer.view"), serve().handler);
+    expect(await screen.findAllByText("Hidden for your role")).toHaveLength(3);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("Khatwa AI: a provider that is off", () => {
+  it("is marked as not in use and does not count against the providers' health", async () => {
+    const providers = PROVIDERS.providers.map((row) => (row.id === "deepseek" ? { ...row, role: "off", status: "not_configured" } : row));
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "providers/": () => Response.json({ ...PROVIDERS, providers }) }).handler);
+    expect((await screen.findAllByText("Healthy")).length).toBe(2); // the strip and one client
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Providers" }));
+    expect(within(await screen.findByRole("region", { name: "DeepSeek" })).getByText("Not in use")).toBeVisible();
+  });
+});
+
+describe("Khatwa AI: numbers and words", () => {
+  it("formats and reads amounts and minutes without a float", () => {
+    expect([amountDigits(400e6), amountDigits(12_345_678), amountDigits(-2_500_000), amountDigits(4353, 4), amountDigits(1_234_000_000)]).toEqual(["400", "12.35", "−2.50", "0.0044", "1,234"]);
+    expect([parseAmount("0.29"), parseAmount("75"), parseAmount("1.234"), parseAmount("-3"), parseAmount("")]).toEqual([290_000, 75_000_000, null, null, null]);
+    expect([parseMinutes("2,500"), parseMinutes("0"), parseMinutes("1.5")]).toEqual([2500, null, null]);
+    expect([minutes(119_999), usedPercent(1, 0), usedPercent(null, 5), usedPercent(37, 100)]).toEqual(["1", null, null, 37]);
+    expect([dayWords("20 Dec", "ar"), dayWords("20 Dec", "en"), dayWords("—", "ar")]).toEqual(["20 ديسمبر", "20 Dec", "—"]);
+  });
+
+  it("has Arabic for every fixed text the screens pass to tx", () => {
+    const texts = readSources([".tsx"]).filter(([file]) => /features\/khatwa-ai\/(?!.*\.test)/.test(file))
+      .flatMap(([, source]) => [...source.matchAll(/(?:tx\(|label: |text: |setProblem\(|return )"([^"]+)"/g)].map((match) => match[1]!));
+    expect(texts.length).toBeGreaterThan(60);
+    expect(texts.filter((text) => !(text in AI_AR))).toEqual([]);
+  });
+});

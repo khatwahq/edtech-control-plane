@@ -14,18 +14,18 @@ import { formatDayIn, formatFeedTimeIn, formatInstantDayShortIn } from "@/lib/da
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { Amount, CategoryPill, FinanceHeader, Mono, PaidFrom, Soon, VendorAvatar } from "./bits";
+import { Amount, CategoryPill, DateText, FinanceHeader, Mono, PaidFrom, Soon, VendorAvatar } from "./bits";
 import { HOME, converted, currencyWord } from "./expenseMath";
 import { useGetExpenseQuery } from "./expensesApi";
 import { ReverseDialog } from "./ReverseExpense";
 import { useExpenseAccess } from "./useExpenseData";
-import { amountText, serviceName } from "./helpers";
+import { REVERSED_AR, amountText, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
 
 function Row({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("flex min-h-10 items-center gap-3", !first && "border-t border-line")}>
-      <span className="w-[140px] flex-none text-[12.5px] text-t3">{label}</span>
+    <div className={cn("flex items-center gap-3", first ? "min-h-10" : "min-h-[41px] border-t border-line")}>
+      <span className="w-[140px] flex-none text-[12.5px] text-t3 ar:text-[13px]">{label}</span>
       <span className="inline-flex min-w-0 flex-wrap items-center gap-2">{children}</span>
     </div>
   );
@@ -34,7 +34,7 @@ function Row({ label, first, children }: { label: string; first?: boolean; child
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
-      <div className="flex items-center gap-2.5"><h2 className="m-0 text-[14px] font-semibold text-t1">{title}</h2></div>
+      <div className="flex items-center gap-2.5"><h2 className="m-0 text-[14px] ar:text-[14.5px] font-semibold text-t1">{title}</h2></div>
       {children}
     </section>
   );
@@ -48,7 +48,7 @@ function Event({ icon: Icon, title, when, detail, last }: { icon: typeof Plus; t
         {!last && <span aria-hidden="true" className="w-px flex-1 bg-line" />}
       </div>
       <div className={cn("flex flex-1 flex-col gap-[3px] pt-[5px]", !last && "pb-5")}>
-        <div className="flex items-baseline gap-3"><span className="text-[13.5px] leading-[1.55] text-t1">{title}</span><Mono className="ms-auto text-[12px] text-t3">{when}</Mono></div>
+        <div className="flex items-baseline gap-3"><span className="text-[13.5px] leading-[1.55] text-t1">{title}</span><span className="ms-auto"><DateText className="text-[12px] text-t3 ar:text-[12.5px]">{when}</DateText></span></div>
         <span className="text-[12.5px] leading-[1.55] text-t3">{detail}</span>
       </div>
     </div>
@@ -88,18 +88,18 @@ export function ExpenseDetailPage() {
           <div className="flex flex-col items-start gap-1.5">
             <div className="flex items-baseline gap-3">
               <h1 className="m-0 text-[24px] font-semibold leading-[1.3] en:tracking-[-0.025em] text-t1">{expense.vendor.name}</h1>
-              <Amount minor={expense.amount_minor} currency={expense.currency} className={cn("text-[24px] font-semibold tracking-[-0.03em]", struck)} unitClassName="text-[20px]" />
+              <Amount minor={expense.amount_minor} currency={expense.currency} className={cn("text-[24px] font-sans font-semibold tracking-[-0.03em]", struck)} unitClassName={cn("text-[20.6px] font-semibold", struck)} />
             </div>
             <div className="flex items-center gap-2 [&>*]:leading-[normal]">
-              <StatusBadge tone={reversed || isReversal ? "neutral" : "ok"} dot className="h-5">{tx(isReversal ? "Reversal" : reversed ? "Reversed" : "Counted")}</StatusBadge>
+              <StatusBadge tone={reversed || isReversal ? "neutral" : "ok"} dot className="h-5">{isReversal ? tx("Reversal") : reversed ? (language === "ar" ? REVERSED_AR : tx("Reversed")) : tx("Counted")}</StatusBadge>
               <CategoryPill category={expense.category} />
               <span className="text-[12.5px] text-t3">{formatDayIn(expense.spent_on, language)}</span>
             </div>
           </div>
           <div className="ms-auto flex gap-2">
             {isReversal || reversed ? null : access.manages
-              ? <Button variant="danger" onClick={() => setReversing(true)}>{tx("Reverse…")}</Button>
-              : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button variant="danger" disabled>{tx("Reverse…")}</Button></span></Tooltip></TooltipProvider>}
+              ? <Button variant="danger" onClick={() => setReversing(true)}><Undo2 aria-hidden="true" strokeWidth={1.75} className="size-3.5 rtl:-scale-x-100" />{tx("Reverse…")}</Button>
+              : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button variant="danger" disabled><Undo2 aria-hidden="true" strokeWidth={1.75} className="size-3.5 rtl:-scale-x-100" />{tx("Reverse…")}</Button></span></Tooltip></TooltipProvider>}
           </div>
         </div>
       </div>
@@ -108,12 +108,12 @@ export function ExpenseDetailPage() {
         <div className="flex items-start gap-3.5 rounded-[10px] bg-soft p-4">
           <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-track text-t2"><Undo2 strokeWidth={1.75} className="size-4" /></span>
           <div className="flex flex-1 flex-col gap-1">
-            <span className="text-[14px] font-semibold text-t1">{reversalRow ? tx("Reversed on {day}").replace("{day}", formatInstantDayShortIn(reversalRow.recorded_at, language)) : tx("Reversed")}</span>
-            <span className="text-[12.5px] leading-[1.65] text-t2">{reversalRow ? `${tx("Reason:")} ${reversalRow.reason}. ` : ""}{tx("It is not counted in any total.")}</span>
+            <span className="text-[14px] font-semibold text-t1">{reversalRow ? tx("Reversed on {day}").replace("{day}", formatInstantDayShortIn(reversalRow.recorded_at, language)) : language === "ar" ? REVERSED_AR : tx("Reversed")}</span>
+            <span className="text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">{reversalRow ? `${tx("Reason:")} ${reversalRow.reason}. ` : ""}{tx("It is not counted in any total.")}</span>
           </div>
         </div>
       ) : (
-        <div className="flex items-start gap-2.5 rounded-[10px] bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2">
+        <div className="flex items-start gap-2.5 rounded-[10px] bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
           <Lock aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3 flex-none text-t3" />
           <span>{tx("Saved expenses cannot be edited. To fix a mistake, reverse this one and add a new one.")}</span>
         </div>
@@ -123,15 +123,15 @@ export function ExpenseDetailPage() {
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={tx("Details")}>
             <div className="flex flex-col">
-              <Row label={tx("Date")} first><span className="text-[13.5px] text-t1">{formatDayIn(expense.spent_on, language)}</span></Row>
-              <Row label={tx("Vendor")}><span className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={expense.vendor.name} size={22} /><span className="truncate text-[13.5px] font-medium text-t1">{expense.vendor.name}</span></span></Row>
+              <Row label={tx("Date")} first><span className="text-[13.5px] text-t1 ar:text-[14px]">{formatDayIn(expense.spent_on, language)}</span></Row>
+              <Row label={tx("Vendor")}><span className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={expense.vendor.name} size={22} /><span className="truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{expense.vendor.name}</span></span></Row>
               <Row label={tx("Category")}><CategoryPill category={expense.category} /></Row>
-              <Row label={tx("Description")}><span className="text-[13.5px] text-t1">{expense.note || "—"}</span></Row>
+              <Row label={tx("Description")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{expense.note || "—"}</span></Row>
               <Row label={tx("Amount")}><Amount minor={expense.amount_minor} currency={expense.currency} className={cn("text-[13.5px] font-semibold", struck)} unitClassName="text-[13px]" /></Row>
-              {rate && <Row label={tx("Exchange rate")}><span className="text-[13.5px] text-t1"><Mono>{rate}</Mono></span></Row>}
+              {rate && <Row label={tx("Exchange rate")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{language === "ar" ? <bdi dir="rtl" className="font-sans">{rate}</bdi> : <Mono>{rate}</Mono>}</span></Row>}
               {egp !== null && <Row label={tx("In pounds")}><Amount minor={egp} currency={HOME} className={cn("text-[13.5px] font-semibold", struck)} unitClassName="text-[13px]" /></Row>}
               <Row label={tx("Counted on")}>
-                {lines.length === 0 ? <span className="text-[13.5px] text-t1">{tx("Whole company")}</span> : (
+                {lines.length === 0 ? <span className="text-[13.5px] text-t1 ar:text-[14px]">{tx("Whole company")}</span> : (
                   <span className="flex flex-col gap-1.5">
                     {lines.map((line, index) => (
                       <span key={index} className="flex flex-wrap items-center gap-2">
@@ -144,7 +144,7 @@ export function ExpenseDetailPage() {
                 )}
               </Row>
               <Row label={tx("Paid from")}><span className="inline-flex items-center gap-[5px] text-[12.5px] text-t1">{expense.paid_from ? <PaidFrom label={expense.paid_from} /> : "—"}</span></Row>
-              <Row label={tx("Repeats")}><span className="text-[13.5px] text-t1">{expense.cycle ? tx(expense.cycle === "monthly" ? "Monthly" : "Yearly") : tx("No")}</span></Row>
+              <Row label={tx("Repeats")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{expense.cycle ? tx(expense.cycle === "monthly" ? "Monthly" : "Yearly") : tx("No")}</span></Row>
             </div>
           </Card>
         </div>
@@ -157,7 +157,7 @@ export function ExpenseDetailPage() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[12.5px] text-t3">{tx("No receipt attached")}</span>
-              <Soon><Button variant="secondary" size="compact" disabled className="ms-auto"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Open")}</Button></Soon>
+              <Soon><Button variant="secondary" size="compact" disabled className="ms-auto"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" />{language === "ar" ? "افتح" : tx("Open")}</Button></Soon>
             </div>
           </Card>
           <Card title={tx("What happened")}>

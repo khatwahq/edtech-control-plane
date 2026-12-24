@@ -2,7 +2,7 @@
 
 | Route | GET | POST |
 | --- | --- | --- |
-| ``/api/finance/revenue/`` | the last 12 closed months per client (``finance.revenue``) | |
+| ``/api/finance/revenue/`` | per client and month, the last 12 closed months or ``?period=`` (``finance.revenue``) | |
 | ``/api/finance/fx-rates/`` | the rates, newest first (``?month=YYYY-MM``) | a month's rate (``finance.manage``) |
 
 **The dashboard** needs ``finance.revenue`` **and** ``clients.business_metrics``: anyone else gets 403 before
@@ -22,6 +22,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.periods import parse_period
 from rbac import services as rbac
 
 from . import fx, revenue
@@ -36,7 +37,8 @@ class RevenueView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(revenue.dashboard(request.user))
+        revenue.may_read(request.user)  # refused before the request is read
+        return Response(revenue.dashboard(request.user, period=parse_period(request.query_params)))
 
 
 class _HoldsRateReader(BasePermission):

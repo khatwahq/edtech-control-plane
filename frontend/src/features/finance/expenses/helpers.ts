@@ -106,3 +106,11 @@ export function niceMax(value: number): number {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "Reversed" of an expense (masculine, as its boards write it); the shared board text is a payment's, "اتلغت". */
+export const REVERSED_AR = "اتلغى";
+
+/** "43%", kept in one piece inside an Arabic sentence, where the sign would otherwise jump to the other side. */
+export function percentText(value: number, language: "en" | "ar"): string {
+  return language === "ar" ? `\u2066${value}%\u2069` : `${value}%`;
+}

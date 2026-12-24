@@ -16,3 +16,4 @@ export const UndoBoardIcon = createLucideIcon("undo-board", [["path", { d: "M9 1
 export const FileBoardIcon = createLucideIcon("file-board", [["path", { d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", key: "a" }], ["path", { d: "M14 3v5h5", key: "b" }]]);
 export const GlobeBoardIcon = createLucideIcon("globe-board", [["circle", { cx: "12", cy: "12", r: "9", key: "a" }], ["path", { d: "M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", key: "b" }]]);
 export const ServerBoardIcon = createLucideIcon("server-board", [["rect", { x: "3", y: "4", width: "18", height: "7", rx: "2", key: "a" }], ["rect", { x: "3", y: "13", width: "18", height: "7", rx: "2", key: "b" }], ["path", { d: "M7 7.5h.01M7 16.5h.01", key: "c" }]]);
+export const ExportBoardIcon = createLucideIcon("export-board", [["path", { d: "M12 4v11M7 11l5 5 5-5M4 20h16", key: "a" }]]);

@@ -108,6 +108,7 @@ export const EXPENSES_AR: Record<string, string> = {
   // detail and reversal
   "Details": "التفاصيل",
   "In pounds": "بالجنيه",
+  "Counted": "محسوب",
   "Counted on": "محسوب على",
   "counted on": "محسوب على",
   "No": "لأ",
