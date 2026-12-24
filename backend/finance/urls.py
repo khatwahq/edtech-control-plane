@@ -1,6 +1,15 @@
 from django.urls import path
 
-from . import charge_views, cost_views, hub_money_views, invoice_views, payment_views, revenue_views, views
+from . import (
+    charge_views,
+    cost_views,
+    hub_money_views,
+    invoice_views,
+    payment_list,
+    payment_views,
+    revenue_views,
+    views,
+)
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -42,6 +51,7 @@ urlpatterns = [
         payment_views.ClientPaymentsView.as_view(),
         name="finance-client-payments",
     ),
+    path("finance/payments/", payment_list.PaymentListView.as_view(), name="finance-payments"),  # over all clients
     # service charges (design/finance.md §4.6): recorded by other apps, billed on the next invoice, reversed once
     path("finance/clients/<uuid:pk>/charges/", charge_views.ClientChargesView.as_view(), name="finance-client-charges"),
     path("finance/charges/<uuid:pk>/reverse/", charge_views.ChargeReverseView.as_view(), name="finance-charge-reverse"),
