@@ -7,8 +7,10 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
 - **record** a ``payment`` or a ``refund`` against a client (invoices come with F5, which adds the link and its
   overpayment and currency checks). A refund needs no earlier payment: the panel does not define that rule yet.
 - **purpose** (owner, 24 Dec): ``upfront``, ``revenue_share``, ``other``, or none ("not classified"), chosen when the
-  row is recorded and never changed. Optional while the payment form has no field for it; never guessed. A refund
-  names no payment, so it states its own purpose; a reversal copies the purpose of the row it cancels.
+  row is recorded. Optional while the payment form has no field for it; never guessed. The row never changes, but
+  ``tag_purpose`` classifies or corrects it with an append-only ``PaymentPurposeTag``: the newest counts, and every read
+  uses it (``finance.payment_purpose``). A refund names no payment, so it states its own purpose; a reversal copies the
+  one of the row it cancels, and follows its tags.
 - **service** (``finance.payment_service`` has the rule): ``lms``, ``khatwa_ai``, ``vstream`` or none ("not said"),
   kept beside the row as a ``PaymentServiceTag``, so ``tag_service`` can correct it later without changing the row or
   its money: a new tag, the newest counts. The correction names the version it saw (428/409).
@@ -44,7 +46,16 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import CURRENCY, NOTE_MAX, RECORD_PAYMENT, REFERENCE_MAX, Payment, PaymentServiceTag, Service
+from .models import (
+    CURRENCY,
+    NOTE_MAX,
+    RECORD_PAYMENT,
+    REFERENCE_MAX,
+    Payment,
+    PaymentPurposeTag,
+    PaymentServiceTag,
+    Service,
+)
 from .serializers import MAX_MINOR
 from .server_costs import cairo_today
 
@@ -76,7 +87,12 @@ def may_reverse(actor, *, request=None) -> None:
 
 
 @audit.refusals("finance.payment_service_tagged", target_type="payment")
-def may_tag(actor, *, request=None) -> None:
+def may_tag_service(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.payment_purpose_tagged", target_type="payment")
+def may_tag_purpose(actor, *, request=None) -> None:
     _gate(actor)
 
 
@@ -375,7 +391,27 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
     return reversal
 
 
-# --- the service it is for -------------------------------------------------------------------------------------------
+# --- the service and the purpose, said or corrected after it was recorded ---------------------------------------------
+
+
+def _open_tag(actor, payment_id, model, field: str, version: int | None):
+    """Under the actor's, the client's and the payment's locks: ``(actor, payment, the newest tag's number, what it
+    says)``, once the caller may write and has named that number (0 when there is no tag)."""
+    actor, permissions = rbac.lock_actor(actor)
+    _require(permissions)
+    payment = _lock_payment(payment_id)
+    if payment.kind == Kind.REVERSAL:
+        raise Conflict("A reversal follows the payment it cancels: change that one.", "cannot_tag_reversal")
+    # guard: unscoped-ok: the locked payment's own tags, read by the service that writes them
+    newest = model.objects.filter(payment=payment).order_by("-number").values_list("number", field).first()
+    number, before = newest or (0, "")
+    if version is None:
+        raise VersionRequired(f"Name the version of the payment's {field} you saw.", "version_required")
+    if version != number:
+        error = StaleVersion()
+        error.extra = {"version": number}
+        raise error
+    return actor, payment, number, before
 
 
 @audit.refusals("finance.payment_service_tagged", target_type="payment")
@@ -385,20 +421,7 @@ def tag_service(actor, payment_id, *, service: str | None, version: int | None, 
     tag the person saw, 0 when there was none."""
     wanted = _service(service)
     with transaction.atomic():
-        actor, permissions = rbac.lock_actor(actor)
-        _require(permissions)
-        payment = _lock_payment(payment_id)
-        if payment.kind == Kind.REVERSAL:
-            raise Conflict("A reversal follows the payment it cancels: change that one.", "cannot_tag_reversal")
-        # guard: unscoped-ok: the locked payment's own tags, read by the service that writes them
-        newest = PaymentServiceTag.objects.filter(payment=payment).order_by("-number").first()
-        number, before = (newest.number, newest.service) if newest is not None else (0, "")
-        if version is None:
-            raise VersionRequired("Name the version of the payment's service you saw.", "version_required")
-        if version != number:
-            error = StaleVersion()
-            error.extra = {"version": number}
-            raise error
+        actor, payment, number, before = _open_tag(actor, payment_id, PaymentServiceTag, "service", version)
         if wanted == before:
             raise Conflict("The payment already says this.", "service_unchanged")
         _step_up(actor, request)
@@ -415,6 +438,37 @@ def tag_service(actor, payment_id, *, service: str | None, version: int | None, 
                 "client_id": str(payment.client_id),
                 "service": wanted or None,
                 "previous_service": before or None,
+                "version": tag.number,
+            },
+        )
+    return tag
+
+
+@audit.refusals("finance.payment_purpose_tagged", target_type="payment")
+def tag_purpose(actor, payment_id, *, purpose: str | None, version: int | None, request=None) -> PaymentPurposeTag:
+    """Classifies a payment or refund recorded without a purpose, or corrects it, exactly as ``tag_service`` does.
+    ``purpose`` None takes the last tag back: the purpose is again what the row itself says."""
+    if purpose is not None and purpose not in Payment.Purpose.values:
+        raise Invalid("Choose a known purpose.", "invalid_purpose")
+    wanted = purpose or ""
+    with transaction.atomic():
+        actor, payment, number, before = _open_tag(actor, payment_id, PaymentPurposeTag, "purpose", version)
+        if wanted == before:
+            raise Conflict("The payment already says this.", "purpose_unchanged")
+        _step_up(actor, request)
+        # guard: unscoped-ok: system write under the client and payment locks
+        tag = PaymentPurposeTag.objects.create(payment=payment, number=number + 1, purpose=wanted, tagged_by=actor)
+        audit.record(
+            "finance.payment_purpose_tagged",
+            actor=actor,
+            target_type="payment",
+            target_id=payment.pk,
+            request=request,
+            details={
+                "payment_id": str(payment.pk),
+                "client_id": str(payment.client_id),
+                "purpose": wanted or None,
+                "previous_purpose": before or None,
                 "version": tag.number,
             },
         )

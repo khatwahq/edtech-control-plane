@@ -148,6 +148,13 @@ class PaymentServiceSerializer(Closed):
     version = WholeNumber(min_value=0, required=False)
 
 
+class PaymentPurposeSerializer(Closed):
+    """``purpose``: null takes the tag back. ``version``: the payment's ``purpose_version`` (missing: 428)."""
+
+    purpose = serializers.ChoiceField(Payment.Purpose.choices, allow_null=True)
+    version = WholeNumber(min_value=0, required=False)
+
+
 # --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------
 
 

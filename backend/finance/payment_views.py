@@ -6,6 +6,7 @@
 | ``/api/finance/payments/<id>/`` | one payment | |
 | ``/api/finance/payments/<id>/reverse/`` | | its reversal, once |
 | ``/api/finance/payments/<id>/service/`` | | which service it is for (a correction; the row never changes) |
+| ``/api/finance/payments/<id>/purpose/`` | | what it is for (the same) |
 
 Reading needs ``finance.view`` or ``finance.record_payment``, through ``for_user``; ``finance.view`` sees a payment's
 amount (§7.1 lists payments among what it reads; no payment is a client's sales figure). Writing needs
@@ -28,7 +29,12 @@ from rbac import services as rbac
 from . import payments
 from .models import PAYMENT_READERS, Payment
 from .payment_service import with_service
-from .serializers import PaymentServiceSerializer, RecordPaymentSerializer, ReversePaymentSerializer
+from .serializers import (
+    PaymentPurposeSerializer,
+    PaymentServiceSerializer,
+    RecordPaymentSerializer,
+    ReversePaymentSerializer,
+)
 from .server_costs import exponent
 
 PAGE = 200
@@ -64,7 +70,9 @@ def _data(row: Payment) -> dict:
         "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
         "kind": row.kind,
         "method": row.method,
-        "purpose": row.purpose,
+        "purpose": row.purpose_now or None,
+        "purpose_from": row.purpose_from or None,  # "tag": classified or corrected later; "row": said when recorded
+        "purpose_version": row.purpose_version,  # named by the next correction
         "service": row.service or None,
         "service_from": row.service_from or None,  # "tag": a person said it; "purpose": from the purpose
         "service_version": row.service_version,  # named by the next correction
@@ -145,11 +153,23 @@ class PaymentReverseView(_PaymentView):
 
 class PaymentServiceView(_PaymentView):
     def post(self, request, pk):
-        payments.may_tag(request.user, request=request._request)
+        payments.may_tag_service(request.user, request=request._request)
         serializer = PaymentServiceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         payments.tag_service(
             request.user, pk, service=data["service"], version=data.get("version"), request=request._request
+        )
+        return Response(_one(request.user, pk))
+
+
+class PaymentPurposeView(_PaymentView):
+    def post(self, request, pk):
+        payments.may_tag_purpose(request.user, request=request._request)
+        serializer = PaymentPurposeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        payments.tag_purpose(
+            request.user, pk, purpose=data["purpose"], version=data.get("version"), request=request._request
         )
         return Response(_one(request.user, pk))

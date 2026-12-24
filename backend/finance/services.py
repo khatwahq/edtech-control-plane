@@ -507,3 +507,12 @@ def money_received(user):
 def month_rates(user, months: list) -> dict:
     """The newest rate of each (month, from, to) in ``months`` (oldest first)."""
     return revenue.rates(user, months)
+
+
+# --- payments as they count now (exports) ---------------------------------------------------------------------------
+
+
+def as_they_count(payments):
+    """``payments`` (the caller's scoped rows) with ``purpose_now`` and ``service`` ("" when neither the row nor a later
+    tag says one; ``finance.payment_purpose``, ``finance.payment_service``)."""
+    return with_service(payments)

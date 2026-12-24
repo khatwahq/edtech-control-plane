@@ -662,16 +662,19 @@ class DemoPurge(BaseModel):
 
 
 class DemoPurgeServer(BaseModel):
-    """The purge on one server: a dry run, then the apply with the dry run's digest. Counts and digests only: the
-    server's result line carries no personal data, and only its checked fields are kept."""
+    """The purge on one server: a dry run, then the apply with the dry run's digest; and once EVERY server of the
+    purge has removed its demo data (``purged``, waiting in that state), ``set-stage live`` (``queued`` and ``running``
+    again). ``done`` with ``stage_live``: the server confirmed it. Counts and digests only: the server's result lines
+    carry no personal data, and only their checked fields are kept."""
 
     class State(models.TextChoices):
         QUEUED = "queued"
         RUNNING = "running"
+        PURGED = "purged"  # waiting for the other servers' purge
         DONE = "done"
         FAILED = "failed"
 
-    ACTIVE = (State.QUEUED, State.RUNNING)
+    ACTIVE = (State.QUEUED, State.RUNNING, State.PURGED)
 
     purge = models.ForeignKey(DemoPurge, on_delete=models.PROTECT, related_name="servers")
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
@@ -682,7 +685,10 @@ class DemoPurgeServer(BaseModel):
     deleted = models.JSONField(default=dict)  # the same, from the apply
     kept = models.PositiveIntegerField(default=0)  # demo courses left because real users use them
     backup_id = models.CharField(max_length=120, blank=True)
-    applied = models.BooleanField(default=False)  # False and done: the server had nothing to remove
+    applied = models.BooleanField(default=False)  # False and purged: the server had nothing to remove
+    # the server's demo data is gone (kept after the run: the retry rule, deployments.purge.record_dry_run)
+    purged = models.BooleanField(default=False)
+    stage_live = models.BooleanField(default=False)  # the server confirmed it is marked Live
     deadline = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()

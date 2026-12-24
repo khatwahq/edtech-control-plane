@@ -197,6 +197,7 @@ _register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip
+_register("client.server_marked_live", "A server was marked Live after its demo data removal", "purge_id", "server_id")
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")
@@ -791,6 +792,10 @@ _register(
     "finance.payment_service_tagged", "The service a payment is for was said or corrected", "payment_id", "client_id",
     "service", "previous_service", "version",
 )  # fmt: skip
+_register(
+    "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
+    "purpose", "previous_purpose", "version",
+)  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
 _register(
@@ -813,6 +818,21 @@ _register(
     "month",
     "recurring",
     "lines",
+    "reason_given",
+)
+_register(
+    "finance.expense_receipt_added",
+    "Receipt added to a company expense",
+    "expense_id",
+    "receipt_id",
+    "file_type",
+    "size",
+)
+_register(
+    "finance.expense_receipt_withdrawn",
+    "Receipt of a company expense marked withdrawn (it is kept)",
+    "expense_id",
+    "receipt_id",
     "reason_given",
 )
 _register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
@@ -985,6 +1005,8 @@ _register(
     "previous_student_ms",
     "previous_cycle_day",
     "previous_status",
+    "prosody_enabled",
+    "previous_prosody",
 )
 _register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
 _register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")
@@ -1018,6 +1040,9 @@ _register(
 )
 # The Money tab's two numbers (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
+# the providers behind it (decision 57): never a budget's amount, a key or the service's words
+_register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+_register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
@@ -1046,6 +1071,12 @@ _register(
     "filter_stage",
     "filter_kind",
     "filter_include_archived",
+    "filter_from",
+    "filter_to",
+    "filter_vendor",
+    "filter_category",
+    "filter_service",
+    "filter_recurring",
     "row_count",
     "sha256",
 )

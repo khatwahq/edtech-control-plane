@@ -112,6 +112,13 @@ def test_a_reversal_follows_its_payment(recorder, clock):
     assert said(recorder.get(payment_path(reversal["id"])).json()) == ("vstream", "tag", 2)
 
 
+def test_a_purpose_corrected_later_moves_the_unsaid_service_with_it(recorder, clock):
+    row = paid(recorder, clock, make_client(), purpose="upfront")
+    recorder.step_up(clock, PURPOSE)
+    answer = recorder.send("post", payment_path(row["id"], "purpose"), {"purpose": "other", "version": 0})
+    assert said(answer.json()) == (None, None, 0)
+
+
 def test_who_may_correct_it(recorder, viewer, clock):
     row = paid(recorder, clock, make_client())
     for pk, body in ((row["id"], {"service": "lms", "version": 0}), (row["id"], {"x": 1}), (MISSING, {"x": 1})):
