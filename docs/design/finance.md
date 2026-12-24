@@ -341,6 +341,10 @@ refund reduces the base of the month it was made in (not the month of the sale);
 zero (a negative remainder is carried to the next month's base, at most 3 months, then dropped); the minimum still
 applies. Until the platform reports refunds, the draft shows "refunds not measured".
 
+The client hub's revenue-share card (`finance.hub_money`) already subtracts the month's reversed sales (the sales
+events' `reversed` kind) from its base, never below zero, with no carry to a later month. **Invoices do not**: their base
+is the monthly report's paid orders, and its `refunds` list is not read yet.
+
 ## 4. Invoices
 
 ### 4.1 Generation

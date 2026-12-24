@@ -16,10 +16,16 @@
 
 **Revenue share** of the current Cairo month, never part of the balance: the platform's newest signed totals of the
 month (``finance.sales_totals``), their reconciliation (``finance.sales_reconciliation``) and the amount the invoice's
-own commission rules give on them (``finance.commission``: rate or band, minimum, cap). The base is the **paid** sales,
-as the invoice's is; reversed sales are shown beside it. When one contract version is in force for the whole month, the
-base is the signed total. Otherwise sales must be split by day, which only the events held can do: they are used only
-while they match the signed totals, else there is no amount (``not_reconciled``).
+own commission rules give on them (``finance.commission``: rate or band, minimum, cap).
+
+The base is the paid sales **minus the sales reversed or refunded in the month** (FQ3, design/finance.md §3.4: the
+month the reversal was made in, whenever the sale was), never below zero; what exceeds the month's sales is not carried
+to a later month. **The invoice's base does not subtract them yet** (``finance.invoices`` reads the monthly report's
+paid orders only), so this amount can be lower than the invoice's commission.
+
+When one contract version is in force for the whole month, the base comes from the signed totals. Otherwise sales must
+be split by day, which only the events held can do: they are used only while they match the signed totals, else there is
+no amount (``not_reconciled``).
 
 ``received`` beside it is what the client paid towards revenue share in the month: ``revenue_share`` payments minus
 refunds **received** (``received_on``, a Cairo day) in the current Cairo month, per currency. A payment names no month
@@ -114,7 +120,7 @@ def balance(user, client_id) -> dict:
 
 
 def _event_days(report: SalesTotalsReport) -> list[dict]:
-    """The paid events the reconciliation compared, by Cairo day."""
+    """The paid and reversed events the reconciliation compared, by Cairo day."""
     start, end = sales_reconciliation.month_bounds(report.period)
     # guard: unscoped-ok: only the events of the client of a report the caller may see
     rows = SalesEvent.objects.filter(
@@ -122,11 +128,35 @@ def _event_days(report: SalesTotalsReport) -> list[dict]:
         seq__lte=report.through_seq,
         occurred_at__gte=start,
         occurred_at__lt=end,
-        kind="paid",
+        kind__in=sales_reconciliation.KINDS,
     )
     rows = rows.annotate(day=TruncDate("occurred_at", tzinfo=sales_reconciliation.CAIRO))
-    rows = rows.values("day", "currency").annotate(total=Sum("amount_minor")).order_by("day", "currency")
-    return [{"day": row["day"], "currency": row["currency"], "paid_minor": int(row["total"])} for row in rows]
+    days: dict[tuple, dict] = {}
+    for row in rows.values("day", "currency", "kind").annotate(total=Sum("amount_minor")).order_by("day", "currency"):
+        key = (row["day"], row["currency"])
+        entry = days.setdefault(key, {"day": key[0], "currency": key[1], "paid_minor": 0, "reversed_minor": 0})
+        entry[f"{row['kind']}_minor"] += int(row["total"])
+    return list(days.values())
+
+
+def _net_bases(spans: list, days: list, currency: str) -> list[int]:
+    """Each span's paid minus reversed sales. A span that reversed more than it sold takes the rest from the month's
+    other spans, oldest first; no base goes below zero."""
+    nets = [
+        sum(
+            row["paid_minor"] - row["reversed_minor"]
+            for row in days
+            if row["currency"] == currency and span.first <= row["day"] <= span.last
+        )
+        for span in spans
+    ]
+    short = -sum(net for net in nets if net < 0)
+    bases = []
+    for net in nets:
+        taken = min(max(net, 0), short)
+        short -= taken
+        bases.append(max(net, 0) - taken)
+    return bases
 
 
 def _received(user, client_id, period) -> list[dict]:
@@ -181,7 +211,10 @@ def revenue_share(user, client_id) -> dict:
     days, split_unknown = None, False
     if report is not None:
         if whole:
-            days = [{"day": period, "currency": row["currency"], "paid_minor": row["paid_minor"]} for row in sales]
+            days = [
+                {key: row[key] for key in ("currency", "paid_minor", "reversed_minor")} | {"day": period}
+                for row in sales
+            ]
         elif reconciliation == "matched":
             days = _event_days(report)
         else:
@@ -189,6 +222,8 @@ def revenue_share(user, client_id) -> dict:
     source = finance_settings.current().student_count_source
     count = invoices.student_count(client, period, source)
 
+    billed = [span for span in spans if span.version.currency == currency]
+    bases = dict(zip(billed, _net_bases(billed, days, currency), strict=True)) if days is not None else {}
     reasons: list[str] = []
     due, rate_bp, model = None, None, None
     for span in spans:
@@ -196,12 +231,18 @@ def revenue_share(user, client_id) -> dict:
             reasons.append(commission.CURRENCY_DIFFERS)
             continue
         terms = invoices.terms_of(span.version)
+        # the commission rules take paid rows: the span's net base, and other currencies' sales as they are (a sale in
+        # another currency gives no amount, as on the invoice)
+        span_days = None
+        if days is not None:
+            span_days = [{"day": span.first, "currency": currency, "paid_minor": bases[span]}]
+            span_days += [row for row in days if row["currency"] != currency]
         month = commission.Month(
             first=span.first,
             last=span.last,
             month_days=last.day,
             contract_currency=currency,
-            days=days,
+            days=span_days,
             student_count=count,
             count_source=source,
         )

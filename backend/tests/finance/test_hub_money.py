@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.core.cache import cache
 from django.utils import timezone
 
+from finance import hub_money
 from finance.models import CommissionTerms, Contract, ContractVersion, Payment
 from finance.server_costs import cairo_today
 from tests.fleet.conftest import make_client
@@ -289,7 +291,7 @@ def test_share_of_the_reported_sales_matched(client, platform, business):
     assert get(business, platform.client)["balance"]["currencies"] == [row(10_000, 0, 10_000)]  # never in it
 
 
-def test_a_reversed_sale_is_shown_beside_the_paid_base(client, platform, business):
+def test_a_reversed_sale_is_shown_and_comes_off_the_base(client, platform, business):
     contract(platform.client, {}, terms=PERCENT)
     sell(client, platform, "paid", "reversed")
     totals(client, platform, [currency(paid=(1, 31_337), reversed_=(1, 31_337), orders=(0, 0))])
@@ -297,7 +299,40 @@ def test_a_reversed_sale_is_shown_beside_the_paid_base(client, platform, busines
     share = get(business, platform.client)["revenue_share"]
 
     assert share["sales"][0]["reversed_minor"] == 31_337
-    assert (share["reconciliation"], share["due_minor"]) == ("matched", 3_134)
+    assert (share["reconciliation"], share["due_minor"]) == ("matched", 0)
+
+
+@pytest.mark.parametrize(
+    ("reversed_minor", "terms", "due"),
+    [
+        (12_674, PERCENT, 5_000),  # 10 % of 62 674 - 12 674
+        (90_000, PERCENT, 0),  # sales of an earlier month reversed now: never below zero
+        (90_000, {"model": "hybrid", "rate_bp": 1_000, "minimum_minor": 700}, 700),  # the minimum still applies
+    ],
+)
+def test_the_base_is_net_of_the_months_reversals(client, platform, business, reversed_minor, terms, due):
+    contract(platform.client, {}, terms=terms)
+    sell(client, platform, "paid", "paid")
+    totals(client, platform, [currency(paid=(2, 62_674), reversed_=(1, reversed_minor))])
+
+    share = get(business, platform.client)["revenue_share"]
+
+    assert (share["due_minor"], share["reasons"]) == (due, [])
+
+
+@pytest.mark.parametrize(
+    ("sold", "undone", "expected"),
+    [((900, 400), (100, 0), [800, 400]), ((900, 400), (0, 600), [700, 0]), ((100, 50), (500, 0), [0, 0])],
+)
+def test_a_spans_excess_reversals_come_off_the_months_other_spans(sold, undone, expected):
+    spans = [SimpleNamespace(first=date(2021, 1, 1), last=date(2021, 1, 15))]
+    spans.append(SimpleNamespace(first=date(2021, 1, 16), last=date(2021, 1, 31)))
+    days = [
+        {"day": span.first, "currency": "XXX", "paid_minor": paid, "reversed_minor": back}
+        for span, paid, back in zip(spans, sold, undone, strict=True)
+    ]
+
+    assert hub_money._net_bases(spans, days, "XXX") == expected
 
 
 def test_a_mismatch_is_said_and_the_share_is_of_the_reported_sales(client, platform, business):
@@ -334,6 +369,19 @@ def test_no_terms_gives_no_amount(client, platform, business):
     contract(platform.client, {})
     share = get(business, platform.client)["revenue_share"]
     assert (share["due_minor"], share["rate_bp"], share["reasons"]) == (None, None, ["no_terms"])
+
+
+def test_a_split_month_takes_reversals_from_the_events(client, platform, business):
+    first = cairo_today().replace(day=1)
+    if cairo_today() == first:
+        pytest.skip("day 1 has no earlier day in the month")
+    contract(platform.client, {"starts_on": first + timedelta(days=1)}, terms=PERCENT)
+    sell(client, platform, "paid", "paid", "reversed")
+    totals(client, platform, [currency(paid=(2, 62_674), reversed_=(1, 31_337))], through_seq=3)
+
+    share = get(business, platform.client)["revenue_share"]
+
+    assert (share["reconciliation"], share["due_minor"], share["reasons"]) == ("matched", 3_134, [])
 
 
 @pytest.mark.parametrize("matched", [True, False])
