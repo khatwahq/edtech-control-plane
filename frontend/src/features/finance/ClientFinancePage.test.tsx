@@ -836,6 +836,40 @@ describe("A client's finance page: payments", () => {
     expect(success).not.toHaveBeenCalled();
   });
 
+  it("after someone else's correction, the form shows what they saved and saving again does not undo it", async () => {
+    const user = userEvent.setup();
+    const rows = PAYMENTS.map((row) => ({ ...row }));
+    const { handler, state } = serve({
+      stepped: true,
+      payments: rows,
+      write: () => {
+        rows.splice(0, rows.length, ...rows.map((row) => (row.id === "p-dup" ? { ...row, purpose: "upfront" as const, purpose_version: 2, service: "vstream" as const, service_from: "tag" as const, service_version: 2 } : row)));
+        return apiError(409, "stale_version", { version: 2 });
+      },
+    });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByText(/The form now shows the payment as it is saved/)).toBeVisible();
+    await waitFor(() => expect(dialog.getByRole("combobox", { name: "Service" })).toHaveTextContent("VStream"));
+    expect(dialog.getByRole("combobox", { name: "What it is for" })).toHaveTextContent("Upfront order");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Nothing is changed.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("asks for the service when a payment becomes other money", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), serve({ stepped: true }).handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Choose the service, or that it is for none.")).toBeVisible();
+  });
+
   it("reverses a payment with a reason after a fresh code, and says a refusal in words", async () => {
     const user = userEvent.setup();
     let refuse = true;
