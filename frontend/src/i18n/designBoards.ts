@@ -599,4 +599,12 @@ export const BOARD_AR: Record<string, string> = {
  "Remove": "شيل",
  "When support ends": "لما الدعم يخلص",
  "Restore the client to change its contacts.": "رجّع العميل الأول عشان تعدّل جهات الاتصال.",
+ "Soon": "قريباً",
+ "Teacher": "مدرّس",
+ "Last seen": "آخر ظهور",
+ "Open support inbox": "افتح صندوق الدعم",
+ "Contact the owner": "كلّم صاحب العميل",
+ "Message on WhatsApp": "ابعت على واتساب",
+ "Call · rule": "اتصل",
+ "Replies come back to the Support inbox.": "الردود بترجع لصندوق الدعم.",
 };
