@@ -12,10 +12,12 @@ import { cn } from "@/lib/utils";
  * The CRM's date picker (components/ui/date-picker.tsx): an outline Button that opens the calendar in a popover. The
  * value stays the API's "YYYY-MM-DD" day; choosing the selected day again clears it, as in the CRM.
  */
-export function DatePicker({ value, onChange, placeholder = "Pick a date", id, className, "aria-label": label, "aria-describedby": describedBy }: {
+export function DatePicker({ value, onChange, placeholder = "Pick a date", display, id, className, "aria-label": label, "aria-describedby": describedBy }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** How the chosen day reads on the button (default "PPP", English); pages in Arabic pass lib/datetime's. */
+  display?: (day: string) => string;
   id?: string;
   className?: string;
   "aria-label"?: string;
@@ -39,8 +41,8 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
             className,
           )}
         >
-          <CalendarIcon className="mr-2 h-4 w-4" />
-          {date ? format(date, "PPP") : <span>{placeholder}</span>}
+          <CalendarIcon className="me-2 h-4 w-4" />
+          {date ? (display ? display(value) : format(date, "PPP")) : <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" onOpenAutoFocus={focusCalendarDay}>
