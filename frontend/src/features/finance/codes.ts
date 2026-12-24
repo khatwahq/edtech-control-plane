@@ -125,6 +125,9 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
+  order_credit_open: "This invoice has an open credit for reversed orders. Say whether this credit note is for them.",
+  no_order_credit: "This invoice has no open credit for reversed orders.",
+  credit_exceeds_order_credit: "This is more than the open credit for reversed orders. Write another credit note for the rest.",
   credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
   currency_invoice_exists:
     "This month has an invoice of service charges in the contract's new currency. Issue and void that one first, then build this one.",

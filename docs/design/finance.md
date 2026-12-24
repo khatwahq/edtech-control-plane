@@ -419,13 +419,23 @@ in February is billed on both invoices and credited once: once in total.
 - "Credited already" is read from the credit lines of issued and overdue invoices, so a voided invoice's credits are
   owed again. An invoice whose orders a later invoice credits is not voided (409 `orders_credited`): credit the rest, or
   void the later one first.
-- Credit notes and order credits together never give back more than the invoice charged. A credit note does not say what
-  it is for, so do not write one for reversed orders that a later invoice will credit.
+- **A credit note on an invoice with an open order credit** says what it is for: `for_reversed_orders`, true or false
+  (without it: 409 `order_credit_open`, with `open_minor`). It is stored on the note and is in its snapshot.
+  - `true`: at most the open credit (409 `credit_exceeds_order_credit`), and it settles that much of it. A draft that
+    already carries the credit is out of date and is not issued before it is rebuilt.
+  - `false`: it is for something else. The order credit stays owed in full.
+  - Not asked when nothing is open; `true` is then refused (400 `no_order_credit`). Such notes, and older ones, hold
+    null, settle nothing, and their snapshots are as before.
+  - Notes of every kind and order credits together never give back more than the invoice charged.
+- **Reversed and paid again inside the days the line billed:** the order still belongs to that month, and no other invoice
+  will bill it, so it is not credited.
+- **Invoices issued before finance migration 0026 get no automatic credit:** the orders they billed were not recorded, and
+  are never guessed.
 - **Never a negative invoice.** The credit takes at most what the rest of the draft adds up to; what is left stays owed
   for the next one, and the draft says so (`order_credit_carried`). A negative invoice would be a payment to the client
   that nothing in the panel records, and splitting it keeps every invoice payable and every number explained.
 - **No later contract invoice in that currency** (the contract ended, or changed currency): the credit stays open. The
-  billed invoice's own page shows it (`order_credits.open_minor`), and a person issues a credit note.
+  billed invoice's own page shows it (`order_credits.open_minor`), and a person issues a credit note with `for_reversed_orders: true`.
 
 ## 4. Invoices
 

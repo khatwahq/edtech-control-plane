@@ -1040,10 +1040,23 @@ def credited(invoice: Invoice) -> int:
 
 
 @audit.refusals("finance.credit_note_issued", target_type="invoice")
-def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> CreditNote:
+def credit(
+    actor,
+    invoice_id,
+    *,
+    amount_minor,
+    reason: str,
+    version: int | None,
+    for_reversed_orders: bool | None = None,
+    request=None,
+) -> CreditNote:
     """Issues a credit note against an issued invoice (the only way to reduce one): its own gapless number, a reason
     and a salted snapshot. The invoice's credit notes never add up to more than its total (409
-    ``credit_exceeds_total``, checked under the invoice's lock)."""
+    ``credit_exceeds_total``, checked under the invoice's lock).
+
+    While the invoice has an **open order credit** (design/finance.md §3.6) the caller says whether the note is for the
+    reversed orders (409 ``order_credit_open`` otherwise): ``True`` takes at most what is open and settles that much of
+    it; ``False`` is about something else and leaves it open."""
     amount = _amount(amount_minor, signed=False)
     reason = _reason(reason)
     if not issuing_enabled():
@@ -1056,6 +1069,24 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         _check_version(version, invoice.version)
         if invoice.status not in LIVE:
             raise Conflict("Only an issued invoice takes a credit note.", "not_issued")
+        open_minor = order_credits.open_on(invoice)
+        if open_minor and for_reversed_orders is None:
+            error = Conflict(
+                "This invoice has an open credit for reversed orders: say whether this note is for them.",
+                "order_credit_open",
+            )
+            error.extra = {"open_minor": open_minor}
+            raise error
+        if for_reversed_orders and not open_minor:
+            raise Invalid("This invoice has no open credit for reversed orders.", "no_order_credit")
+        if for_reversed_orders and amount > open_minor:
+            error = Conflict(
+                "This is more than the open credit for reversed orders: write another note for the rest.",
+                "credit_exceeds_order_credit",
+            )
+            error.extra = {"open_minor": open_minor}
+            raise error
+        said = for_reversed_orders if open_minor else None
         # what later invoices gave back for its orders is no longer there to credit
         if credited(invoice) + amount > invoice.total_minor or amount > order_credits.creditable(invoice):
             raise Conflict("The credit notes would exceed the invoice's total.", "credit_exceeds_total")
@@ -1073,6 +1104,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
                 "exponent": exponent(invoice.currency),
                 "amount_minor": amount,
                 "reason": reason,
+                **({"for_reversed_orders": said} if said is not None else {}),
                 "salt": _salt(),
             }
         )
@@ -1084,6 +1116,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
             amount_minor=amount,
             currency=invoice.currency,
             reason=reason,
+            for_reversed_orders=said,
             snapshot=snapshot,
             snapshot_sha256=sha256_hex(snapshot),
             issued_by=actor,

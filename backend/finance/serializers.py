@@ -213,6 +213,8 @@ class VoidSerializer(InvoiceVersionSerializer):
 class CreditSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     reason = serializers.CharField(max_length=REASON_MAX)
+    # asked only while the invoice has an open order credit (409 order_credit_open without it)
+    for_reversed_orders = StrictBoolean(required=False, allow_null=True)
 
 
 class ReverseChargeSerializer(Closed):
