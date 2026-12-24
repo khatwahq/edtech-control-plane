@@ -193,7 +193,7 @@ export const EXPENSES_AR: Record<string, string> = {
   "VStream": "VStream",
   "Shared costs": "مصاريف عامة",
   "So far": "لسه",
-  "In pounds. The LMS, Khatwa AI and VStream columns need revenue per service, which is not available yet. Shared costs are expenses counted on the whole company.": "بالجنيه. أعمدة LMS وKhatwa AI وVStream محتاجة إيراد كل خدمة، ولسه مش متاح. المصاريف العامة هي المحسوبة على الشركة كلها.",
+  "In pounds. The LMS, Khatwa AI and VStream columns need revenue per service, which is not available yet. Shared costs are expenses with no service.": "بالجنيه. أعمدة LMS وKhatwa AI وVStream محتاجة إيراد كل خدمة، ولسه مش متاح. المصاريف العامة هي المصروفات اللي من غير خدمة.",
   "{month} is not finished yet.": "{month} لسه ما خلصش.",
   "Not enough to compare yet": "لسه مفيش كفاية للمقارنة",
   "This page needs one payment from a client or one expense. After that it fills in by itself.": "الصفحة دي محتاجة دفعة واحدة من عميل أو مصروف واحد. وبعدها بتتملي لوحدها.",

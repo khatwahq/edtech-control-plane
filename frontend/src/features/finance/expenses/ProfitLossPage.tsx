@@ -253,7 +253,7 @@ export function ProfitLossPage() {
                 <Num value={-model.series.reduce((a, s) => a + s.shared, 0)} strong />
               </div>
             </div>
-            <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns need revenue per service, which is not available yet. Shared costs are expenses counted on the whole company.")}</p>
+            <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns need revenue per service, which is not available yet. Shared costs are expenses with no service.")}</p>
           </div>
         </>
       )}
