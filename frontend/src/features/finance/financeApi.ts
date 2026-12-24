@@ -182,7 +182,7 @@ export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"
  * finance.manage, a fresh step-up (finance.invoice, which the base query asks for) and the invoice's version.
  */
 export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
-export type LineKind = "base_fee" | "commission" | "adjustment";
+export type LineKind = "base_fee" | "commission" | "adjustment" | "charge" | "order_credit";
 export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
 
 export interface InvoiceLine {

@@ -42,9 +42,11 @@ INSTALLED_APPS = [
     "onboarding",
     "aireviewer",
     "finance",
+    "expenses",
     "envbackup",
     "cloudflare",
     "selfupdate",
+    "exports",
 ]
 
 MIDDLEWARE = [
@@ -293,6 +295,8 @@ REST_FRAMEWORK = {
         # phase 4 PR C1 (docs/design/crm.md §2.6, §9.2): per user, shared by a prospect contact's reveal, the lookup and
         # the duplicate check of a create or edit that sets a contact
         "crm_contact": "30/hour",
+        # decision 56: export attempts per user (an export that first has to ask for the code is two)
+        "export_user": "10/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
@@ -407,6 +411,11 @@ CELERY_BEAT_SCHEDULE = {
     "finance-overdue-invoices": {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),
+    },
+    # expenses: the reminders before each vendor's due date, and the overdue one after it (Cairo; idempotent)
+    "expenses-vendor-reminders": {
+        "task": "expenses.tasks.remind_vendor_due",
+        "schedule": crontab(minute=0, hour=7),
     },
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
