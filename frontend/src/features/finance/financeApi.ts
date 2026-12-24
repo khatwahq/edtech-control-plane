@@ -1,5 +1,6 @@
 import { api } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
+import type { PeriodParams } from "@/lib/period";
 
 /**
  * The finance API the F5b screens use (backend finance/views.py, finance/invoice_views.py): a client's contracts with
@@ -535,7 +536,9 @@ export type Margin =
 export interface RevenueCell {
   month: string;
   revenue: Amount[];
-  cost?: Amount[];
+  /** With ?period=: false for a month that is open or not wholly inside the period (cost and margin are then null). */
+  complete?: boolean;
+  cost?: Amount[] | null;
   margin?: Margin | null;
 }
 
@@ -560,6 +563,9 @@ export interface Revenue {
   clients: RevenueRow[];
   fleet: { revenue: MonthAmounts[]; cost?: MonthAmounts[] };
   providers?: { provider: string; months: MonthAmounts[]; total: Amount[] }[];
+  /** Only with ?period=: the days the answer covers (Cairo days) and whether the month series was cut to the newest 120. */
+  period?: { name: string; from: string; to: string };
+  series_truncated?: boolean;
 }
 
 /** A month's exchange rate (backend finance/fx.py): how many `to_currency` one `from_currency` buys, a decimal string. */
@@ -588,8 +594,8 @@ export interface FxRateInput {
 
 export const revenueApi = api.injectEndpoints({
   endpoints: (build) => ({
-    getRevenue: build.query<Revenue, void>({
-      query: () => "finance/revenue/",
+    getRevenue: build.query<Revenue, PeriodParams | void>({
+      query: (params) => ({ url: "finance/revenue/", params: params || undefined }),
       providesTags: ["FxRates"],
       extraOptions: { silent: true },
     }),

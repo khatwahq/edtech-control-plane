@@ -19,18 +19,20 @@ export interface SelectOption {
  * A form's single choice, in the CRM's select (the FilterSelect trigger: h-12, full width, Radix listbox). There is
  * no native select element anywhere in the panel; this replaces it, with "" allowed as an ordinary option value.
  */
-export function SelectField({ value, onValueChange, options, id, className, disabled, "aria-label": label, "aria-describedby": describedBy }: {
+export function SelectField({ value, onValueChange, options, id, className, disabled, dir, "aria-label": label, "aria-describedby": describedBy }: {
   value: string;
   onValueChange: (value: string) => void;
   options: SelectOption[];
   id?: string;
   className?: string;
   disabled?: boolean;
+  /** Radix keeps the listbox left to right unless told: a page in Arabic passes "rtl". */
+  dir?: "ltr" | "rtl";
   "aria-label"?: string;
   "aria-describedby"?: string;
 }) {
   return (
-    <Select value={value === "" ? EMPTY : value} disabled={disabled}
+    <Select dir={dir} value={value === "" ? EMPTY : value} disabled={disabled}
       onValueChange={(next) => onValueChange(next === EMPTY ? "" : next)}>
       <SelectTrigger id={id} aria-label={label} aria-describedby={describedBy} className={className ?? "h-12 w-full"}>
         <SelectValue />
