@@ -95,14 +95,53 @@ describe("Client hub Activity tab", () => {
     expect(await screen.findByText("Nothing has changed for this client yet.")).toBeVisible();
   });
 
-  it("keeps the board's area chips and search in place, disabled with the tooltip Soon (the audit API has no area or text filter)", async () => {
-    renderApp("/clients/c1?tab=activity", AUDITOR, serve());
+  it("the area chips and the search filter the loaded events, client-side", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/clients/c1?tab=activity", AUDITOR, serve());
     expect(await screen.findByText("Client details changed")).toBeVisible();
     const chips = screen.getByRole("radiogroup", { name: "Filter" });
     expect(within(chips).getAllByRole("radio").map((chip) => chip.textContent)).toEqual(["All", "Money", "Platform", "People"]);
-    expect(chips.closest("fieldset")).toBeDisabled();
-    expect(chips.closest("[title]")).toHaveAttribute("title", "Soon");
-    expect(screen.getByRole("textbox", { name: "Search activity" })).toBeDisabled();
+    expect(chips.closest("fieldset")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Search activity" })).toBeEnabled();
+    await user.click(within(chips).getByRole("radio", { name: "Money" }));
+    expect(screen.getByText("Invoice became overdue")).toBeVisible();
+    expect(screen.queryByText("Client details changed")).toBeNull();
+    await user.click(within(chips).getByRole("radio", { name: "Platform" }));
+    expect(screen.getByText("Server created")).toBeVisible();
+    expect(screen.queryByText("Invoice became overdue")).toBeNull();
+    await user.click(within(chips).getByRole("radio", { name: "People" }));
+    expect(await screen.findByText("No loaded change matches.")).toBeVisible();
+    await user.click(within(chips).getByRole("radio", { name: "All" }));
+    await user.type(screen.getByRole("textbox", { name: "Search activity" }), "DETAILS");
+    expect(screen.getByText("Client details changed")).toBeVisible();
+    expect(screen.queryByText("Server created")).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/audit/?")).every((line) => !line.includes("action="))).toBe(true);
+  });
+
+  it("names the invoice on an overdue line, and the payment amount only for a finance reader", async () => {
+    const withDetails = [
+      { ...EVENTS[1]!, details: { number: "INV-0021" } },
+      { ...ev(5, "2026-12-04T10:00:00Z", "finance.payment_recorded", "Payment recorded for a client"), details: { payment_id: "p1" } },
+    ];
+    const payments = { more: false, results: [{ id: "p1", client: { id: "c1", name: "Client A", slug: "client-a" }, kind: "payment", method: "bank_transfer", amount_minor: 3_000_000, currency: "EGP", exponent: 2, received_on: "2026-12-04", reference: null, note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false, duplicate_reason: null, recorded_by: "x", recorded_at: "2026-12-04T10:00:00Z" }] };
+    const handler = (request: Request, url: URL) =>
+      url.pathname === "/api/finance/clients/c1/payments/" ? Response.json(payments) : serve({ audit: () => Response.json({ next: null, previous: null, results: withDetails }) })(request, url);
+    renderApp("/clients/c1?tab=activity", meWith("clients.view", "audit.view", "finance.view"), handler);
+    expect(await screen.findByText("Invoice INV-0021 became overdue")).toBeVisible();
+    expect(await screen.findByText("First payment recorded · EGP 30,000")).toBeVisible();
+    cleanup();
+    const plain = renderApp("/clients/c1?tab=activity", AUDITOR, handler);
+    expect(await screen.findByText("Payment recorded for a client")).toBeVisible();
+    expect(requestsOf(plain.fetch).some((line) => line.includes("/payments/"))).toBe(false);
+  });
+
+  it("an own-scope audit reader is told they see only their own changes", async () => {
+    renderApp("/clients/c1?tab=activity", { ...meWith("clients.view"), permissions: { "clients.view": "all", "audit.view": "own" } }, serve());
+    expect(await screen.findByText("You see only the changes you made.")).toBeVisible();
+    cleanup();
+    renderApp("/clients/c1?tab=activity", AUDITOR, serve());
+    expect(await screen.findByText("Client details changed")).toBeVisible();
+    expect(screen.queryByText("You see only the changes you made.")).toBeNull();
   });
 
   it("the filter row is there while loading and when nothing changed", async () => {

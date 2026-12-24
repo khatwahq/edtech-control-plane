@@ -7,5 +7,7 @@ export function useActivityAccess() {
   const me = useMe();
   const changes = auditReaders.some((key) => hasPermission(me, key));
   const business = businessReaders.some((key) => hasPermission(me, key));
-  return { changes, business, any: changes || business };
+  // audit.view held only at own scope: the API returns just the events this person made
+  const ownOnly = changes && !auditReaders.some((key) => hasPermission(me, key, "all"));
+  return { changes, business, ownOnly, any: changes || business };
 }
