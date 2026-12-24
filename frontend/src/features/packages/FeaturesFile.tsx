@@ -458,7 +458,7 @@ export function DeliverDialog({ file, clientName, servers, label = "Deliver", va
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
       <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label}</Button></DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
           <DialogDescription>
             The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
@@ -474,7 +474,7 @@ export function DeliverDialog({ file, clientName, servers, label = "Deliver", va
           </p>
           <FormError message={error ? describeApiError(error) : null} />
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="button" disabled={isLoading} onClick={() => void confirm()}>Deliver</Button>
           </DialogFooter>
         </DialogContent>

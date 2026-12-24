@@ -23,11 +23,11 @@ export function DateRangePicker({ label, from, to, onSelect }: {
   const id = useId();
   const range = { from: parseDay(from), to: parseDay(to) };
   return (
-    <div className="space-y-2 mb-2">
+    <div className="mb-2 space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Popover>
         <PopoverTrigger asChild>
-          <Button id={id} type="button" variant="outline" className={cn("w-full h-12 justify-start text-left font-normal")}>
+          <Button id={id} type="button" variant="outline" className={cn("w-full h-8 justify-start text-start font-normal")}>
             <CalendarIcon className="mr-2 h-4 w-4" />
             {range.from || range.to ? (
               range.from && range.to ? (

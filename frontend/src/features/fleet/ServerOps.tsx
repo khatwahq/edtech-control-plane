@@ -54,7 +54,7 @@ export function StartMaintenance({ server }: { server: Server }) {
         <Button type="button" variant="outline" size="sm">Start maintenance</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[525px]">
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Start maintenance on {server.label}</DialogTitle>
           </DialogHeader>
@@ -141,7 +141,7 @@ export function CostEditor({ server }: { server: Server }) {
         <Button type="button" variant="outline" size="sm">Edit cost</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[525px]">
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Cost of {server.label}</DialogTitle>
           </DialogHeader>

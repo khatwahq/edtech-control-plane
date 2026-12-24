@@ -152,7 +152,7 @@ export function ProspectEditor({ prospect, onCreated }: { prospect?: ProspectDet
           : <Button type="button" size="lg"><SquarePlus className="w-4 h-4 mr-2" /><span>New lead</span></Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{prospect ? `Edit ${prospect.name}` : "New lead"}</DialogTitle>
           </DialogHeader>
