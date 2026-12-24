@@ -418,7 +418,9 @@ export const { useGetClientPlanQuery } = planApi;
 export interface HubBalance {
   /** "ok", "no_contract", or "upfront_unknown": a contract states no upfront value, so its currency has no balance. */
   state: "ok" | "no_contract" | "upfront_unknown";
-  currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null }[];
+  currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null;
+    /** payments whose purpose nobody gave: never taken off the balance, so it may be too high */
+    unclassified_count?: number; unclassified_net_minor?: number }[];
 }
 
 export const hubMoneyApi = api.injectEndpoints({

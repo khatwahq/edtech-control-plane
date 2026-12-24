@@ -102,6 +102,11 @@ describe("Overview KPIs on real data", () => {
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("Paid in full"));
   });
 
+  it("says how many payments have no purpose, and how much they are, beside the balance", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: money({ unclassified_count: 2, unclassified_net_minor: 500_000 }) }));
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 30,000 · 2 not classified (EGP 5,000)"));
+  });
+
   it("overpaid", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve({ money: money({ paid_minor: 3_050_000, balance_minor: -50_000 }) }));
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("Overpaid EGP 500"));
