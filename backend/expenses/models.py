@@ -176,11 +176,28 @@ class _LedgerRow(BaseModel):
         raise ExpenseChangeError(APPEND_ONLY)
 
 
+class ExpenseCounter(models.Model):
+    """The one row holding the last number given in the ledger. Locked (``SELECT ... FOR UPDATE``) in the transaction
+    that records the row, so a refused write gives its number back; it only moves up by one (migration 0010)."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    last = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="expenses_counter_once")]
+
+    def __str__(self) -> str:
+        return f"EXP {self.last}"
+
+
 class Expense(_LedgerRow):
     """Money the company spent (``expense``), or the cancellation of an earlier row (``reversal``). **Immutable from
     creation** (the model, its queryset and database triggers, migration 0004). A reversal copies the row it cancels,
     ``spent_on`` included, so every report nets the two to zero in the period of the mistake; ``recorded_at`` says
     when. A row is reversed at most once and a reversal is never reversed.
+
+    ``number``: ``EXP-0043``, one gapless series over expenses and reversals in the order they were recorded; never
+    reused.
 
     ``amount_minor``: integer minor units of ``currency``, above zero; the kind gives the direction. ``fx_rate``: how
     many ``fx_currency`` one unit of ``currency`` bought on the day, as entered; nothing here converts with it.
@@ -194,6 +211,7 @@ class Expense(_LedgerRow):
         MONTHLY = "monthly"
         YEARLY = "yearly"
 
+    number = models.CharField(max_length=14, unique=True)
     kind = models.CharField(max_length=8, choices=Kind.choices)
     spent_on = models.DateField()
     vendor = models.ForeignKey(Vendor, on_delete=models.PROTECT, related_name="expenses")
@@ -214,6 +232,9 @@ class Expense(_LedgerRow):
     class Meta:
         ordering = ["-spent_on", "-recorded_at", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=Q(number__regex=r"^EXP-[0-9]{4,10}$"), name="expenses_expense_number_shape"
+            ),
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name="expenses_expense_amount_positive"),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="expenses_expense_currency_iso"),
             models.CheckConstraint(

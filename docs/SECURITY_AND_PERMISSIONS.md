@@ -1679,7 +1679,9 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
+  migration 0004). Receipts and their withdrawals do too (migration 0008). Each row
+  has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter
+  only moves up by one (migration 0010). Reports are per currency; nothing is converted.
 - **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
   info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
   more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
