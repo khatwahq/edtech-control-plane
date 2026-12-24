@@ -253,6 +253,7 @@ def report(actor, period: Period) -> dict:
     dated = [(row, timezone.localdate(row.decided_at)) for row in approved if row.decided_at]
     recorded = AiUsageMonth.objects.for_user(actor, VIEW).aggregate(first=Min("period_start"))["first"]
     starts = [step.starts_on for steps in plans.values() for step in steps] + [day for _, day in dated]
+    starts += [row.starts_on for row in settings if row.server_month_micro]  # the server was paid for before any client
     first = period.since(min([*starts, *([recorded] if recorded else [])], default=None))
     last = period.last
 
