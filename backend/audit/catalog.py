@@ -788,6 +788,12 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
 
+# --- expenses: the vendor register and its categories (ids and field names only; never a name, label or note) ---------
+_register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
+_register(
+    "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
+)
+
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
 # adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.

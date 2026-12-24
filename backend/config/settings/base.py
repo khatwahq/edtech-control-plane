@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "onboarding",
     "aireviewer",
     "finance",
+    "expenses",
     "envbackup",
     "cloudflare",
     "selfupdate",
