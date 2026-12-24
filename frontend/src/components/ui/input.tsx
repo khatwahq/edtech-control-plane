@@ -8,10 +8,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, type, ...props }, ref) => {
     return (
       <input
-        // "text" when unset: the CRM's text fields all say type="text", which its flowbite focus rule matches.
+        // "text" when unset: the focus rule in index.css matches on the type.
         type={type ?? "text"}
         className={cn(
-          "flex h-12 w-full rounded-[8px] border border-input bg-white px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-8 w-full rounded-md border border-line-panel bg-surface px-2.5 text-[13.5px] ar:text-[14px] text-t1 transition-colors file:border-0 file:bg-transparent file:text-[12.5px] file:font-medium file:text-t1 placeholder:text-t3 focus-visible:border-primary focus-visible:shadow-field-focus focus-visible:outline-none aria-invalid:border-bad disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         ref={ref}

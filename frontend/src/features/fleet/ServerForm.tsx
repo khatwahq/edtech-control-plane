@@ -168,7 +168,7 @@ export function ServerEditor({ server, clients, liveClient = false }: { server?:
         </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{server ? `Edit server ${server.label}` : "Create server"}</DialogTitle>
           </DialogHeader>

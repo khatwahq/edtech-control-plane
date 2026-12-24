@@ -367,7 +367,7 @@ function RowDialog({ tab, row: opened }: { tab: Tab; row?: Row }) {
         )}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[600px]">
+        <DialogContent className="sm:max-w-[500px]">
           <form onSubmit={(event) => void submit(event)} className="grid gap-4">
             <DialogHeader>
               <DialogTitle>{opened ? `Edit ${opened.name}` : `Add a ${tab.noun}`}</DialogTitle>
@@ -406,7 +406,7 @@ function RowDialog({ tab, row: opened }: { tab: Tab; row?: Row }) {
             )}
             <FormError message={fields.name?.join(" ") ?? fields.color?.join(" ") ?? (error ? pipelineErrorText(error) : null)} />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={busy || !name.trim()}>{opened ? "Save" : "Add"}</Button>
             </DialogFooter>
           </form>

@@ -9,8 +9,8 @@ import { focusCalendarDay, parseDay } from "@/lib/day";
 import { cn } from "@/lib/utils";
 
 /**
- * The CRM's date picker (components/ui/date-picker.tsx): an outline Button that opens the calendar in a popover. The
- * value stays the API's "YYYY-MM-DD" day; choosing the selected day again clears it, as in the CRM.
+ * The panel's date field (32 px, as every other field): it opens the calendar in a popover. The
+ * value stays the API's "YYYY-MM-DD" day; choosing the selected day again clears it.
  */
 export function DatePicker({ value, onChange, placeholder = "Pick a date", id, className, "aria-label": label, "aria-describedby": describedBy }: {
   value: string;
@@ -34,12 +34,12 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
           aria-describedby={describedBy}
           data-empty={!date}
           className={cn(
-            "flex h-12 w-full items-center justify-start rounded-[8px] border border-input bg-white px-3 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50",
-            !date && "text-muted-foreground",
+            "flex h-8 w-full rounded-md border border-line-panel bg-surface px-2.5 text-[13.5px] ar:text-[14px] text-t1 transition-colors items-center justify-start gap-2 font-normal hover:bg-surface focus-visible:border-primary focus-visible:shadow-field-focus focus-visible:outline-none aria-invalid:border-bad focus-visible:ring-0 focus-visible:ring-offset-0",
+            !date && "text-t3",
             className,
           )}
         >
-          <CalendarIcon className="mr-2 h-4 w-4" />
+          <CalendarIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5 shrink-0 text-t3" />
           {date ? format(date, "PPP") : <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>

@@ -368,10 +368,10 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setShown({}); setOpen(next); }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant={danger ? "destructive" : "outline"} className="gap-2">{icon}{trigger}</Button>
+        <Button type="button" size="sm" variant={danger ? "danger" : "secondary"} className="gap-2">{icon}{trigger}</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
           <DialogDescription asChild><div className="space-y-2">{description}</div></DialogDescription>
           <form onSubmit={run} className="grid gap-4">
@@ -640,7 +640,7 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
         </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader><DialogTitle>{`Email invoice ${numberText(invoice)}`}</DialogTitle></DialogHeader>
           <DialogDescription asChild>
             <div className="space-y-2">

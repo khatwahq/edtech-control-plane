@@ -95,7 +95,7 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
             ]} />
           <FormError message={fieldErrors(error).assignee?.join(" ") ?? (error ? crmErrorText(error) : null)} />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button disabled={busy || !assignee} onClick={() => void submit()}>Assign</Button>
           </DialogFooter>
         </DialogContent>
@@ -177,7 +177,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
           <FormError message={fields.description?.join(" ")} />
           <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button variant="destructive" disabled={state.isLoading || !reason || (needsDescription && !description.trim())}
               onClick={() => void submit()}>Mark lost</Button>
           </DialogFooter>
