@@ -40,6 +40,8 @@ export interface AiRequest {
   created_at: string;
   used_ms: number | null;
   limit_ms: number | null;
+  /** What became of an approved request's price; "missing": approved, but not on the invoice (approving again adds it). */
+  invoice_item?: "added" | "no_price" | "missing" | null;
 }
 
 export interface AiPack { id: string; duration_ms: number; price: AiMoney | null }
@@ -119,8 +121,8 @@ const id = encodeURIComponent;
 export const khatwaAiApi = api.injectEndpoints({
   endpoints: (build) => ({
     getAiOverview: build.query<AiOverview, void>({ query: () => "ai-reviewer/overview/", providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
-    getAiRequests: build.query<{ enabled: boolean; results: AiRequest[] }, void>({
-      query: () => ({ url: "ai-reviewer/extra-requests/", params: { status: "pending" } }),
+    getAiRequests: build.query<{ enabled: boolean; results: AiRequest[] }, "pending" | "approved">({
+      query: (status) => ({ url: "ai-reviewer/extra-requests/", params: { status } }),
       providesTags: ["KhatwaAi"],
       extraOptions: { silent: true },
     }),

@@ -8,7 +8,7 @@ import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { amountDigits, dayWords, minutes, parseAmount, parseMinutes, usedPercent } from "./format";
-import type { AiClient, AiMoneyReport, AiProviders } from "./khatwaAiApi";
+import type { AiClient, AiRequest, AiMoneyReport, AiProviders } from "./khatwaAiApi";
 import { AI_AR } from "./text";
 
 // Made-up clients, minutes and amounts.
@@ -42,7 +42,7 @@ const PROVIDERS: AiProviders = {
   server: { status: "healthy", month_cost_micro: 24e6 },
 };
 
-function serve(over: Record<string, () => Response> = {}) {
+function serve(over: Record<string, () => Response> = {}, approved: AiRequest[] = []) {
   const writes: { method: string; path: string; body: unknown }[] = [];
   const handler = async (request: Request, url: URL) => {
     const path = url.pathname.replace("/api/ai-reviewer/", "");
@@ -52,7 +52,7 @@ function serve(over: Record<string, () => Response> = {}) {
       return Response.json(path.endsWith("/approve/") ? { invoice_item: "added" } : path.endsWith("/test/") ? { status: "failing", code: null } : {});
     }
     if (path === "overview/") return Response.json({ enabled: true, clients: [client(), OTHER], totals: TOTALS });
-    if (path === "extra-requests/") return Response.json({ enabled: true, results: [REQUEST] });
+    if (path === "extra-requests/") return Response.json({ enabled: true, results: url.searchParams.get("status") === "pending" ? [REQUEST] : approved });
     if (path.endsWith("/packs/")) return Response.json({ version: 4, results: [PACK, { ...PACK, id: "p2", duration_ms: 5_000 * MIN, price: usd(150) }] });
     if (path === "money/") return Response.json(MONEY);
     if (path === "providers/") return Response.json(PROVIDERS);
@@ -138,10 +138,22 @@ describe("Khatwa AI: clients", () => {
     await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool, but the price did not reach the invoice. Add it there yourself."));
   });
 
+  it("offers to add the price of an approved request that is not on the invoice, and shows no other approved one", async () => {
+    const user = userEvent.setup();
+    const old = (id: string, name: string, invoice_item: AiRequest["invoice_item"]): AiRequest => ({ ...REQUEST, id, client: { id, name, slug: id }, invoice_item });
+    const { handler, writes } = serve({}, [old("r7", "Unbilled School", "missing"), old("r8", "Billed School", "added"), old("r9", "Free School", "no_price")]);
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click(await screen.findByRole("button", { name: "Add to the invoice" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "POST", path: "extra-requests/r7/approve/", body: {} }]));
+    expect(screen.getByText("Approved, not on the invoice")).toBeVisible();
+    expect(screen.queryByText("Billed School")).toBeNull();
+    expect(screen.queryByText("Free School")).toBeNull();
+  });
+
   it("reads the list again when the request was already decided", async () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/reject/": () => apiError(409, "already_decided") }).handler);
-    const reads = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/ai-reviewer/extra-requests/")).length;
+    const reads = () => requestsOf(fetch).filter((line) => line.startsWith("GET /api/ai-reviewer/extra-requests/?status=pending")).length;
     await user.click(await screen.findByRole("button", { name: "Decline" }));
     await waitFor(() => expect(reads()).toBe(2));
   });

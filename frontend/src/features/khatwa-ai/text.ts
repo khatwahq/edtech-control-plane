@@ -21,6 +21,8 @@ export const AI_AR: Record<string, string> = {
   "Request approved. The minutes are in the pool and the price is on the next invoice.": "الطلب اتوافق عليه. الدقايق بقت في الرصيد والسعر على الفاتورة الجاية.", "The minutes are in the pool. The pack has no price, so nothing went on the invoice.": "الدقايق بقت في الرصيد. الباقة ملهاش سعر، فمفيش حاجة اتضافت على الفاتورة.",
   "The minutes are in the pool. Nothing was added to an invoice: add the price yourself.": "الدقايق بقت في الرصيد. مفيش حاجة اتضافت على فاتورة: ضيف السعر بنفسك.",
   "The minutes are in the pool, but the price did not reach the invoice. Add it there yourself.": "الدقايق بقت في الرصيد، بس السعر موصلش للفاتورة. ضيفه عليها بنفسك.",
+  "Approved, not on the invoice": "اتوافق عليه، ومش على الفاتورة", "Add to the invoice": "ضيفه على الفاتورة",
+  "The price is on the client's next invoice.": "السعر بقى على فاتورة العميل الجاية.", "The price did not reach the invoice. Try again.": "السعر موصلش للفاتورة. جرّب تاني.",
   "Request declined.": "الطلب اترفض.",
   "Clients: subscription, pool and usage": "العملاء: الاشتراك والرصيد والاستخدام", "Add client": "ضيف عميل",
   "Subscription": "الاشتراك", "Pool (min)": "الرصيد (دقيقة)", "Used this month": "المستخدم الشهر ده", "Renews": "التجديد", "Status": "الحالة",
