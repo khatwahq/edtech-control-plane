@@ -126,7 +126,7 @@ describe("Suspending a client", () => {
     expect(dialog.getByText(/its current features plus suspended mode/)).toBeVisible();
     expect(dialog.getByText(/Students see a “service temporarily suspended” page and no content/)).toBeVisible();
     expect(dialog.getByText(/The client's staff will be told to contact Khatwa Support/)).toBeVisible();
-    expect(dialog.getByText(/open question Q12/)).toBeVisible();
+    expect(dialog.getByText("This client's support WhatsApp group link is set. The suspension banner does not show WhatsApp group links yet.")).toBeVisible();
     expect(dialog.getByText(/No deployment reaches this client while it is suspended/)).toBeVisible();
     expect(dialog.getByText(/15-minute hold first\. Every Owner is told\. Any Owner may cancel it, and another Owner \(not you\) may approve it sooner/)).toBeVisible();
     const submit = dialog.getByRole("button", { name: "Suspend client" });

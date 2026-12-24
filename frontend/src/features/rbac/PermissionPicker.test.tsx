@@ -24,7 +24,7 @@ describe("PermissionPicker", () => {
     const users = within(screen.getByRole("group", { name: "users" }));
     expect(users.getByRole("heading", { name: "users Permissions" })).toBeVisible();
     expect(users.getByRole("switch", { name: /View users/ })).toBeDisabled();
-    expect(users.getByText("You can only grant what you hold at this scope.")).toBeVisible();
+    expect(users.getByText("You can only grant permissions you have, with the same or more limited access.")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "roles" }));
     const roles = within(screen.getByRole("group", { name: "roles" }));
     expect(roles.getByText("Dangerous")).toBeVisible();
