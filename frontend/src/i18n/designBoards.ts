@@ -684,7 +684,6 @@ export const BOARD_AR: Record<string, string> = {
  "Activity view": "عرض النشاط",
  "Filter": "فلتر",
  "Search activity": "دوّر في النشاط",
- "Soon": "قريباً",
  "Active students": "طلاب نشطين",
  "Business · section": "أرقام العميل",
  "Changes": "التغييرات",
