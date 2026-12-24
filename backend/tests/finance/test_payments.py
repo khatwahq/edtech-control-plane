@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from accounts.services import STEP_UP_PURPOSES
 from finance import payments
@@ -196,6 +198,8 @@ def test_recording_needs_a_fresh_step_up_and_is_audited_without_an_amount(clock,
         "client_id": str(client.pk),
         "kind": "payment",
         "method": "bank_transfer",
+        "purpose": None,
+        "service": None,
         "has_reference": True,
         "duplicate_confirmed": False,
         "duplicate_reason": None,
@@ -552,6 +556,7 @@ def test_a_reversal_names_the_payment_copies_it_and_is_audited_without_an_amount
         "kind": "reversal",
         "reversed_kind": "payment",
         "method": "wallet",
+        "purpose": None,
         "reason_given": True,
     }
 
@@ -701,7 +706,7 @@ def test_the_model_refuses_every_change_and_delete(clock, recorder):
         "UPDATE finance_payment SET note = 'changed'",
         "UPDATE finance_payment SET reverses_id = NULL",
         "DELETE FROM finance_payment",
-        "TRUNCATE finance_payment",
+        "TRUNCATE finance_payment CASCADE",
     ],
 )
 def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, sql):
@@ -734,3 +739,78 @@ def test_the_float_guard_reads_the_payment_modules():
     assert {"payments.py", "payment_views.py", "0006_payments.py", "0007_payment_triggers.py"} <= files
     for path in scanners.finance_python_files():
         assert scanners.scan_finance_floats(path.read_text(), path) == []
+
+
+# --- purpose (owner, 24 Dec) -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("purpose", ["upfront", "revenue_share", "other"])
+@pytest.mark.parametrize("kind", ["payment", "refund"])
+def test_the_purpose_is_stored_audited_and_copied_by_a_reversal(recorder, clock, kind, purpose):
+    client = make_client()
+
+    row = paid(recorder, clock, client, kind=kind, purpose=purpose)
+    reversal = reverse(recorder, clock, row["id"]).json()
+
+    assert (row["purpose"], reversal["purpose"]) == (purpose, purpose)
+    action = "finance.refund_recorded" if kind == "refund" else "finance.payment_recorded"
+    assert events(action)[-1].details["purpose"] == purpose
+    assert events("finance.payment_reversed")[-1].details["purpose"] == purpose
+
+
+@pytest.mark.parametrize("extra", [{}, {"purpose": None}])
+def test_without_a_purpose_a_row_is_not_classified(recorder, clock, extra):
+    row = paid(recorder, clock, make_client(), **extra)
+
+    assert row["purpose"] is None
+    assert reverse(recorder, clock, row["id"]).json()["purpose"] is None
+
+
+def test_an_unknown_purpose_is_refused(recorder, clock):
+    client = make_client()
+
+    for purpose in ("base_fee", ""):
+        assert pay(recorder, clock, client, purpose=purpose).status_code == 400
+    with pytest.raises(Invalid, match="Choose a known purpose"):
+        payments.record(
+            recorder.user,
+            client.pk,
+            kind="payment",
+            method="cash",
+            amount_minor=1,
+            currency="XXX",
+            received_on=cairo_today(),
+            purpose="base_fee",
+        )
+    assert stored() == 0
+
+
+@pytest.mark.parametrize(("original", "claimed"), [("upfront", None), (None, "upfront"), ("upfront", "other")])
+def test_the_database_refuses_a_reversal_with_another_purpose(recorder, clock, original, claimed):
+    row = paid(recorder, clock, make_client(), purpose=original)
+    held = Payment.objects.get(pk=row["id"])  # guard: unscoped-ok: test
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Payment.objects.create(  # guard: unscoped-ok: test
+            client=held.client,
+            kind="reversal",
+            method=held.method,
+            purpose=claimed,
+            amount_minor=held.amount_minor,
+            currency=held.currency,
+            received_on=cairo_today(),
+            reverses=held,
+            reason="Entered by mistake",
+            recorded_by=recorder.user,
+            recorded_at=timezone.now(),
+        )
+
+
+@pytest.mark.parametrize("kind", ["payment", "refund"])
+def test_a_refusal_inside_the_write_keeps_the_request_it_came_with(recorder, clock, kind):
+    response = recorder.send("post", client_payments(make_client()), body(kind=kind))  # no step-up
+
+    assert response.json()["code"] == "step_up_required"
+    action = "finance.refund_recorded" if kind == "refund" else "finance.payment_recorded"
+    (event,) = events(action)
+    assert event.outcome == "refused" and event.request_id and event.ip

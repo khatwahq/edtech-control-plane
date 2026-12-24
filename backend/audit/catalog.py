@@ -777,15 +777,19 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
-    "client_id", "kind", "reversed_kind", "method", "reason_given",
+    "client_id", "kind", "reversed_kind", "method", "reason_given", "purpose",
+)  # fmt: skip
+_register(
+    "finance.payment_service_tagged", "The service a payment is for was said or corrected", "payment_id", "client_id",
+    "service", "previous_service", "version",
 )  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
@@ -862,7 +866,12 @@ _register(
     "commission_line", "commission_notes",
 )  # fmt: skip
 _register(
-    "finance.adjustment_added", "Adjustment added to an invoice draft", "adjustment_id", "client_id", "invoice_id"
+    "finance.adjustment_added",
+    "Adjustment added to an invoice draft",
+    "adjustment_id",
+    "client_id",
+    "invoice_id",
+    "service",
 )
 _register(
     "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",
@@ -876,6 +885,17 @@ _register(
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
+
+# a service charge (design/finance.md §4.6): ids and codes, NEVER its amount, its quantity, the source's reference or
+# the reversal's reason (it stays on its row)
+_register(
+    "finance.charge_recorded", "Service charge recorded for a client's next invoice", "charge_id", "client_id",
+    "service", "kind", "source",
+)  # fmt: skip
+_register(
+    "finance.charge_reversed", "Service charge reversed before it was invoiced", "charge_id", "reversal_id",
+    "client_id", "service", "kind", "reason_given",
+)  # fmt: skip
 
 # --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
 # The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.

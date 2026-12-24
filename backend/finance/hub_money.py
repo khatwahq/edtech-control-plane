@@ -1,15 +1,16 @@
 """The client hub's two money cards (owner, 24 Dec). Read only: nothing here writes.
 
-**Balance** (المتبقي), per currency: the contracts' upfront value minus what the client has paid, net.
+**Balance** (المتبقي), per currency: the contracts' upfront value minus what the client has paid towards it, net.
 
 - A contract's upfront value is ``upfront_minor`` of its newest version that states one (a version that states none
   keeps the earlier value; its start date does not matter: the value is agreed when it is recorded). The client's
   contracts, ended ones too, are summed per currency.
 - **Unknown is not zero.** A contract none of whose versions states a value makes the balance of its currency (its
   newest version's) unknown: no upfront total and no balance there. Nothing is derived from the monthly base fee.
-- Paid is every payment minus every refund, leaving out reversed rows and the reversals themselves, as the duplicate
-  check does (``finance.payments``). Payments carry no purpose or invoice link, so **every** payment of the currency
-  counts, whatever it paid for.
+- Paid is every ``upfront`` payment minus every ``upfront`` refund (``Payment.purpose``), leaving out reversed rows
+  and the reversals themselves, as the duplicate check does (``finance.payments``). ``revenue_share`` and ``other``
+  rows never touch it. Rows with no purpose ("not classified") are **never subtracted**: they are given beside it as a
+  count and their net amount.
 - ``balance_minor`` = upfront - paid; below zero the client paid more than the value. Currencies are never added or
   converted.
 
@@ -19,13 +20,17 @@ own commission rules give on them (``finance.commission``: rate or band, minimum
 as the invoice's is; reversed sales are shown beside it. When one contract version is in force for the whole month, the
 base is the signed total. Otherwise sales must be split by day, which only the events held can do: they are used only
 while they match the signed totals, else there is no amount (``not_reconciled``).
+
+``received`` beside it is what the client paid towards revenue share in the month: ``revenue_share`` payments minus
+refunds **received** (``received_on``, a Cairo day) in the current Cairo month, per currency. A payment names no month
+it pays for, so this is money in during the month (often settling an earlier month), never subtracted from the amount.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 
-from django.db.models import Sum
+from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 
 from fleet.models import Client
@@ -37,6 +42,23 @@ from .server_costs import cairo_today, exponent
 NOT_RECONCILED = "not_reconciled"
 NO_CONTRACT = "no_contract"
 UNKNOWN = "upfront_unknown"
+
+
+def _standing(user, client_id):
+    """The client's payments and refunds that count: not reversed (a reversal row itself never counts)."""
+    return Payment.objects.for_user(user, VIEW).filter(
+        client_id=client_id, kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True
+    )
+
+
+def _net(rows) -> dict[str, tuple[int, int]]:
+    """Per currency: (payments minus refunds, the number of rows)."""
+    found: dict[str, tuple[int, int]] = {}
+    for row in rows.values("currency", "kind").annotate(total=Sum("amount_minor"), n=Count("pk")).order_by():
+        sign = -1 if row["kind"] == Payment.Kind.REFUND else 1
+        net, count = found.get(row["currency"], (0, 0))
+        found[row["currency"]] = (net + sign * int(row["total"]), count + row["n"])
+    return found
 
 
 def balance(user, client_id) -> dict:
@@ -62,28 +84,24 @@ def balance(user, client_id) -> dict:
         else:
             upfront[value.currency] += value.upfront_minor
 
-    paid: dict[str, int] = defaultdict(int)
-    rows = (
-        Payment.objects.for_user(user, VIEW)
-        .filter(client_id=client_id, kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True)
-        .values("currency", "kind")
-        .annotate(total=Sum("amount_minor"))
-        .order_by()
-    )
-    for row in rows:
-        sign = -1 if row["kind"] == Payment.Kind.REFUND else 1
-        paid[row["currency"]] += sign * int(row["total"])
+    standing = _standing(user, client_id)
+    paid = _net(standing.filter(purpose=Payment.Purpose.UPFRONT))
+    unclassified = _net(standing.filter(purpose__isnull=True))
 
     currencies = []
-    for currency in sorted(set(upfront) | unknown | set(paid)):
+    for currency in sorted(set(upfront) | unknown | set(paid) | set(unclassified)):
         value = None if currency in unknown else upfront.get(currency)
+        net = paid.get(currency, (0, 0))[0]
+        other_net, other_count = unclassified.get(currency, (0, 0))
         currencies.append(
             {
                 "currency": currency,
                 "exponent": exponent(currency),
                 "upfront_minor": value,
-                "paid_minor": paid.get(currency, 0),
-                "balance_minor": None if value is None else value - paid.get(currency, 0),
+                "paid_minor": net,
+                "balance_minor": None if value is None else value - net,
+                "unclassified_count": other_count,
+                "unclassified_net_minor": other_net,
             }
         )
     if not contracts:
@@ -111,6 +129,17 @@ def _event_days(report: SalesTotalsReport) -> list[dict]:
     return [{"day": row["day"], "currency": row["currency"], "paid_minor": int(row["total"])} for row in rows]
 
 
+def _received(user, client_id, period) -> list[dict]:
+    """``revenue_share`` payments net of refunds received in the month, per currency."""
+    rows = _standing(user, client_id).filter(
+        purpose=Payment.Purpose.REVENUE_SHARE, received_on__range=(period, invoices.month_last(period))
+    )
+    return [
+        {"currency": currency, "exponent": exponent(currency), "paid_minor": net}
+        for currency, (net, _) in sorted(_net(rows).items())
+    ]
+
+
 def revenue_share(user, client_id) -> dict:
     """The caller holds ``finance.view``, ``sales.view`` and ``clients.business_metrics``."""
     period = cairo_today().replace(day=1)
@@ -132,6 +161,7 @@ def revenue_share(user, client_id) -> dict:
         "reconciliation": reconciliation,
         "received_at": report.received_at if report else None,
         "sales": sales,
+        "received": _received(user, client_id, period),
         "model": None,
         "rate_bp": None,
         "currency": None,

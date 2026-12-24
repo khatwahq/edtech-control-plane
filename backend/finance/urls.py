@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cost_views, hub_money_views, invoice_views, payment_views, revenue_views, views
+from . import charge_views, cost_views, hub_money_views, invoice_views, payment_views, revenue_views, views
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -42,6 +42,9 @@ urlpatterns = [
         payment_views.ClientPaymentsView.as_view(),
         name="finance-client-payments",
     ),
+    # service charges (design/finance.md §4.6): recorded by other apps, billed on the next invoice, reversed once
+    path("finance/clients/<uuid:pk>/charges/", charge_views.ClientChargesView.as_view(), name="finance-client-charges"),
+    path("finance/charges/<uuid:pk>/reverse/", charge_views.ChargeReverseView.as_view(), name="finance-charge-reverse"),
     # the client's plan (PR F7b): read only, its commission numbers with clients.business_metrics only
     path("finance/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="finance-client-plan"),
     # the client hub's two money cards: balance of the upfront value, and this month's revenue share; read only
@@ -51,6 +54,12 @@ urlpatterns = [
         "finance/payments/<uuid:pk>/reverse/",
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
+    ),
+    # which service it is for: a newer tag corrects an older one; the payment itself never changes
+    path(
+        "finance/payments/<uuid:pk>/service/",
+        payment_views.PaymentServiceView.as_view(),
+        name="finance-payment-service",
     ),
     # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
     path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),

@@ -6,6 +6,7 @@
 | ``expenses/<id>/`` | one row | |
 | ``expenses/<id>/reverse/`` | | its reversal, once |
 | ``expense-report/`` | totals by month, category, vendor, client and service | |
+| ``profit-and-loss/`` | money received against expenses, per month and service (``expenses.profit_loss``) | |
 
 ``period=`` (``core.periods``): the list's default is everything, the report's is this month. The list also filters
 by ``vendor``, ``category``, ``client``, ``service`` and ``recurring``, and pages with ``offset``. Reading needs
@@ -19,12 +20,14 @@ import uuid
 from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from core.periods import Period, parse_period
 from finance.services import exponent
 
-from . import ledger, reports
+from . import ledger, profit_loss, reports
 from .models import Expense, ExpenseAllocation, ExpenseReceipt, Service
 from .receipt_views import receipt_data
 from .serializers import ExpenseInput, ReverseInput
@@ -190,3 +193,12 @@ class ExpenseReportView(ExpensesView):
         params = request.query_params
         period = parse_period(params) or parse_period({"period": "this_month"})
         return Response(reports.report(request.user, reader(request.user), period))
+
+
+class ProfitAndLossView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        key = profit_loss.may_read(request.user)  # refused before the query is read
+        period = parse_period(request.query_params, profit_loss.cairo_today()) or profit_loss.default_period()
+        return Response(profit_loss.report(request.user, key, period))

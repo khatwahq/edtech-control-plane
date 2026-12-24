@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ const FIELD_OF: Record<string, "name" | "billing" | "due" | "owner"> = {
 };
 
 /**
- * The board's "Add or edit a vendor" section, under the list: one card, whose head and due fields follow the way the vendor
+ * One card of the board's "Add or edit a vendor" section, under the list: its head and due fields follow the way the vendor
  * bills. Saving asks for a code. A vendor is never deleted: it is switched off from the list.
  */
 export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose: () => void }) {
@@ -53,6 +53,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");
   const [problem, setProblem] = useState<{ name?: string; billing?: string; due?: string; owner?: string; form?: string }>({});
+  const id = useId();
   const section = useRef<HTMLElement>(null);
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -100,9 +101,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
     </V2Field>
   );
   return (
-    <section ref={section} aria-label={title} className="flex flex-col gap-6">
-      <div className="flex items-center gap-3 pt-3"><h2 className="m-0 text-[12px] font-medium !leading-[normal] text-t3">{tx("Add or edit a vendor")}</h2><span className="h-px flex-1 bg-line" /></div>
-      <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2">
+    <section ref={section} aria-label={vendor ? `${title}: ${vendor.name}` : title} className="min-w-0">
         <form noValidate className="flex min-w-0 flex-col overflow-hidden rounded-[14px] border border-line" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <div className="flex min-h-[45px] items-center gap-3 border-b border-line bg-soft px-[18px] py-3">
             {billing ? <><StatusBadge tone="blue" dot>{tx(BILLING_TEXT[billing])}</StatusBadge><span className="text-[12.5px] text-t3">{tx(HINT[billing])}</span></>
@@ -110,8 +109,8 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-[18px]">
             <div className="grid grid-cols-2 items-start gap-3.5">
-              <V2Field label={tx("Name")} required error={problem.name} htmlFor="vendor-name"><V2Input ref={first} id="vendor-name" value={name} maxLength={100} aria-invalid={Boolean(problem.name) || undefined} onChange={(event) => setName(event.target.value)} /></V2Field>
-              <V2Field label={tx("What it is for")} htmlFor="vendor-purpose"><V2Input id="vendor-purpose" value={purpose} maxLength={200} onChange={(event) => setPurpose(event.target.value)} /></V2Field>
+              <V2Field label={tx("Name")} required error={problem.name} htmlFor={`${id}-name`}><V2Input ref={first} id={`${id}-name`} value={name} maxLength={100} aria-invalid={Boolean(problem.name) || undefined} onChange={(event) => setName(event.target.value)} /></V2Field>
+              <V2Field label={tx("What it is for")} htmlFor={`${id}-purpose`}><V2Input id={`${id}-purpose`} value={purpose} maxLength={200} onChange={(event) => setPurpose(event.target.value)} /></V2Field>
             </div>
             <V2Field label={tx("Billing")} required error={problem.billing}>
               <SegmentedControl label={tx("Billing")} value={billing ?? ""} onValueChange={(next) => { setBilling(next as Billing); setProblem({}); }} className="self-start max-sm:flex-wrap"
@@ -140,12 +139,11 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
             </div>
             {problem.form && <p role="alert" className="m-0 text-[12.5px] leading-[1.5] text-bad">{problem.form}</p>}
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
+              <Button type="button" variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
               <Button type="submit" loading={creating.isLoading || updating.isLoading}>{tx("Save vendor")}</Button>
             </div>
           </div>
         </form>
-      </div>
     </section>
   );
 }

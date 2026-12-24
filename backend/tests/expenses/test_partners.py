@@ -402,6 +402,7 @@ def test_no_expense_or_revenue_read_moves(clock, manager, partner):
     paths = (
         "/api/finance/expenses/",
         "/api/finance/expense-report/?period=lifetime",
+        "/api/finance/profit-and-loss/?period=lifetime",
         "/api/finance/revenue/",
         "/api/finance/invoices/",
         "/api/exports/datasets/",

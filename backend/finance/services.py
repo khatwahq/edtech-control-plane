@@ -31,20 +31,23 @@ from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import report_keys
+from . import report_keys, revenue
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
     MAX_BANDS,
     MAX_BASIS_POINTS,
     READERS,
+    REVENUE,
     CommissionTerms,
     Contract,
     ContractVersion,
     FinanceSettings,
     Invoice,
     InvoiceLine,
+    Payment,
 )
+from .payment_service import with_service
 from .server_costs import cairo_today, exponent
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -478,3 +481,24 @@ def pin_report_key_from_prepare(server_id, prepare_id, fingerprint: str) -> bool
     server's report-signing key (a public fingerprint). Pins it so the monthly ingest trusts that key on first sight
     (``report_keys.pinned_prepare``). False, pinning nothing, for anything but the exact form."""
     return report_keys.pin_from_prepare(server_id, prepare_id, fingerprint)
+
+
+# --- money received, for the profit and loss (expenses.profit_loss, docs/design/profit-and-loss.md) -------------------
+
+
+def may_read_revenue(user) -> None:
+    """``Forbidden`` without ``finance.revenue`` and ``clients.business_metrics``, as the revenue dashboard."""
+    revenue.may_read(user)
+
+
+def money_received(user):
+    """The payments and refunds that count, each with its ``service`` ("" when not said; ``finance.payment_service``).
+    A reversed row and its reversal are both left out. For totals only: the caller shows no row, client or note."""
+    rows = Payment.objects.for_user(user, REVENUE)
+    kept = rows.filter(kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True)
+    return with_service(kept)
+
+
+def month_rates(user, months: list) -> dict:
+    """The newest rate of each (month, from, to) in ``months`` (oldest first)."""
+    return revenue.rates(user, months)

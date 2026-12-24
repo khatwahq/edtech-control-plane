@@ -1484,6 +1484,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
 | record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
+| say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
   UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
@@ -1498,7 +1499,8 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
   (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
-  `reason_given`). A refusal (403) is audited as refused under the same action.
+  `reason_given`), `finance.payment_service_tagged` (payment id, client id, the service and the previous one as codes,
+  the version). A refusal (403) is audited as refused under the same action.
 
 ### 6.2v As built in phase 4 PR C3 (crm: the prospects list and the prospect sheet)
 
@@ -1574,9 +1576,12 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 | read the Settings (`GET /api/finance/settings/`) | `finance.view` or `finance.manage` | — |
 | change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365. A change that changes nothing spends no step-up |
 | read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`) |
-| build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one invoice per month (409 `draft_exists`, `already_issued`); only a draft is rebuilt (409 `not_a_draft`); the version |
+| build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one contract invoice per month (409 `draft_exists`, `already_issued`) and one invoice per month and currency (409 `currency_invoice_exists`); only a draft is rebuilt (409 `not_a_draft`); the version |
+| read a client's service charges (`GET /api/finance/clients/<id>/charges/`) | `finance.view` or `finance.manage`, through `for_user` | each with its state: `pending`, `invoiced` or `reversed` (design/finance.md §4.6) |
+| reverse a service charge (`POST /api/finance/charges/<id>/reverse/`) | `finance.manage` + step-up `finance.invoice` | checked first (403, audited); a reason (400); once (409 `already_reversed`); on no issued invoice (409 `charge_invoiced`) |
+| record a service charge | no route: another app's service calls `finance.charges.record` | that app has checked its own permission, session and step-up; the same source and reference give one charge; audited `finance.charge_recorded` |
 | add an adjustment to a draft (`…/adjustments/`) | `finance.manage` + step-up `finance.invoice` | a whole, signed, non-zero amount and a reason (400); a draft (409 `not_a_draft`); the version |
-| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments not carried meanwhile (409 `stale_draft`); the version |
+| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments and service charges not carried or reversed meanwhile (409 `stale_draft`); the version |
 | void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); the version |
 | issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); the version |
 
@@ -1589,7 +1594,8 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 - **Audit** (never an amount, a rate or a free text): `finance.settings_changed` (field names), `finance.invoice_drafted`,
   `finance.adjustment_added`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version),
   `finance.invoice_voided` (number, `reason_kind`), `finance.credit_note_issued`, `finance.invoice_overdue` (the daily
-  sweep). `finance.commission_terms_set` gains `from_settings`.
+  sweep), `finance.charge_recorded` and `finance.charge_reversed` (ids, service and kind; the reason stays on the row).
+  `finance.commission_terms_set` gains `from_settings`.
 - **Grants (FQ8).** The four finance permissions are granted like any other through the roles API: an Owner can put
   each into a role and give it (`finance.manage`: step-up and the 24 h wait); a non-Owner cannot grant one they do not
   hold (rule 3). Tested in `tests/finance/test_finance_grants.py`.
@@ -1672,6 +1678,7 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | who a vendor can be given to (`GET /api/finance/vendor-owners/`) | `finance.expenses.manage` | active staff, id and name only |
 | add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); a due day and month only where the way of billing has them (database constraint too); an owner is an active staff member (400 `invalid_owner`); nothing is deleted |
 | list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
+| read the profit and loss (`GET /api/finance/profit-and-loss/`) | `finance.revenue` and `clients.business_metrics` and (`finance.expenses.view` or `finance.expenses.manage`) | checked before the query is read; without any of them 403 and nothing partial (profit with one side gives the other). Totals of the payments received and the expenses only, never a client, a payment or a vendor, so `finance.revenue` still reads no payment by itself (design/profit-and-loss.md) |
 | record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
 | reverse one (`POST /api/finance/expenses/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`) |
 | add a receipt (`POST /api/finance/expenses/<id>/receipts/`, multipart, one `file`) | the same | checked first (403, audited); the type from the file's own bytes: PDF, PNG, JPG or WebP (400 `receipt_type`), the same as its name and declared type (400 `receipt_mismatch`), with no mark of a second format (400 `receipt_mixed`); 5 MB at most (400 `receipt_too_big`); not on a reversal; 5 that count and 20 in all for each expense (409 `too_many_receipts`) |

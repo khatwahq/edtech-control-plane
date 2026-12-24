@@ -51,7 +51,11 @@ export function VendorsPage() {
   const [billing, setBilling] = useState<Billing | "all">("all");
   const [latestFirst, setLatestFirst] = useState(false);
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<Vendor | "new" | null>(null);
+  // the forms open under the list: a new vendor, and any vendors being edited, side by side
+  const [open, setOpen] = useState<(Vendor | "new")[]>([]);
+  const keyOf = (form: Vendor | "new") => (form === "new" ? "new" : form.id);
+  const show = (form: Vendor | "new") => setOpen((forms) => (forms.some((row) => keyOf(row) === keyOf(form)) ? forms : [...forms, form]));
+  const close = (key: string) => setOpen((forms) => forms.filter((row) => keyOf(row) !== key));
   useAutoRetry(vendors.isError, () => void vendors.refetch());
 
   const rows = useMemo(() => vendors.currentData?.results ?? [], [vendors.currentData]);
@@ -89,7 +93,7 @@ export function VendorsPage() {
           <>
             <Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
             {access.manages
-              ? <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>
+              ? <Button onClick={() => show("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>
               : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button disabled><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button></span></Tooltip></TooltipProvider>}
           </>
         )} />
@@ -124,7 +128,7 @@ export function VendorsPage() {
           <div className="rounded-xl border border-line px-1.5 pt-1.5" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className={cn(COLS, "h-[50px] items-center px-3.5", i > 0 && "border-t border-line")}><Bar className="h-3 w-24" /><Bar className="h-3 w-28" /><Bar className="h-[18px] w-24" /></div>)}</div></div>
       ) : !vendors.isError && rows.length === 0 ? (
         <EmptyBlock icon={Users} title={tx("No vendors yet")} text={tx("A vendor is anyone the company pays. Add one once and its currency, card and due day fill in every time.")}>
-          {access.manages && <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>}
+          {access.manages && <Button onClick={() => show("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>}
         </EmptyBlock>
       ) : (
         <div className={cn("rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")}>
@@ -138,7 +142,7 @@ export function VendorsPage() {
               const sum = mine.length ? totalIn(mine) : 0;
               const card = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(vendor.paid_from);
               return (
-                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-[10px] px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", editing !== null && editing !== "new" && editing.id === vendor.id && "bg-blue-tint ring-2 ring-inset ring-primary")}>
+                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-[10px] px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
                   <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
                   <span className="truncate text-[12.5px] text-t2">{vendor.purpose || "—"}</span>
@@ -158,7 +162,7 @@ export function VendorsPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-6 text-t2" aria-label={tx("Actions")}><MoreHorizontal aria-hidden="true" strokeWidth={1.75} className="size-3.5" /></Button></DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-[210px] rounded-[10px] border-line-panel bg-raised p-[5px] shadow-float">
-                          <DropdownMenuItem className="gap-2.5 rounded-md px-2.5 py-2 text-[13.5px]" onSelect={() => setEditing(vendor)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-[15px] text-t3" />{tx("Edit vendor")}</DropdownMenuItem>
+                          <DropdownMenuItem className="gap-2.5 rounded-md px-2.5 py-2 text-[13.5px]" onSelect={() => show(vendor)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-[15px] text-t3" />{tx("Edit vendor")}</DropdownMenuItem>
                           <DropdownMenuItem className="gap-2.5 rounded-md px-2.5 py-2 text-[13.5px]" onSelect={() => void toggle(vendor)}><Power aria-hidden="true" strokeWidth={1.75} className="size-[15px] text-t3" />{tx(vendor.active ? "Switch off" : "Switch on")}</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -174,7 +178,14 @@ export function VendorsPage() {
           </div>
         </div>
       )}
-      {editing && <VendorForm key={editing === "new" ? "new" : `${editing.id}-${editing.version}`} vendor={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {open.length > 0 && (
+        <div className="flex flex-col gap-6">
+          <div className="flex items-center gap-3 pt-3"><h2 className="m-0 text-[12px] font-medium !leading-[normal] text-t3">{tx("Add or edit a vendor")}</h2><span className="h-px flex-1 bg-line" /></div>
+          <div className="grid grid-cols-1 items-start gap-4 min-[1100px]:grid-cols-2">
+            {open.map((form) => <VendorForm key={keyOf(form)} vendor={form === "new" ? null : form} onClose={() => close(keyOf(form))} />)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

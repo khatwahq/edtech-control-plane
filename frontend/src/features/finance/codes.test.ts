@@ -202,7 +202,7 @@ describe("invoice and payment refusals in plain words", () => {
     const lists: [RegExp, Record<string, string>, string[]][] = [
       [/class Status\(models\.TextChoices\):\n\s+DRAFT = "draft"\n\s+ISSUED/, INVOICE_STATUS_TEXT, ["draft", "issued", "overdue", "void"]],
       [/class VoidReason\(models\.TextChoices\):/, VOID_REASON_TEXT, ["issued_in_error", "wrong_client", "wrong_amount", "other"]],
-      [/class Kind\(models\.TextChoices\):\n\s+BASE_FEE/, LINE_KIND_TEXT, ["base_fee", "commission", "adjustment"]],
+      [/class Kind\(models\.TextChoices\):\n\s+BASE_FEE/, LINE_KIND_TEXT, ["base_fee", "commission", "adjustment", "charge"]],
       [/class Kind\(models\.TextChoices\):\n\s+PAYMENT/, PAYMENT_KIND_TEXT, ["payment", "refund", "reversal"]],
       [/class Method\(models\.TextChoices\):\n\s+BANK_TRANSFER/, METHOD_TEXT, ["bank_transfer", "instapay", "wallet", "cash", "other"]],
       [/class DuplicateReason\(models\.TextChoices\):/, DUPLICATE_REASON_TEXT, ["separate_payment", "other"]],

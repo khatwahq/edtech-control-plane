@@ -20,6 +20,7 @@ from .models import (
     FinanceSettings,
     Invoice,
     Payment,
+    Service,
 )
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units (design/finance.md §2.2)
@@ -122,6 +123,10 @@ class TrustKeySerializer(KeyChangeSerializer):
 class RecordPaymentSerializer(Closed):
     kind = serializers.ChoiceField([Payment.Kind.PAYMENT, Payment.Kind.REFUND])
     method = serializers.ChoiceField(Payment.Method.choices)
+    # optional until the payment form has the field; without it the row is "not classified"
+    purpose = serializers.ChoiceField(Payment.Purpose.choices, required=False, allow_null=True)
+    # optional; without it the purpose decides, or it stays "not said" (finance.payment_service)
+    service = serializers.ChoiceField(Service.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
     received_on = serializers.DateField()
@@ -133,6 +138,13 @@ class RecordPaymentSerializer(Closed):
 
 class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
+
+
+class PaymentServiceSerializer(Closed):
+    """``service``: null takes the tag back. ``version``: the payment's ``service_version`` (missing: 428)."""
+
+    service = serializers.ChoiceField(Service.choices, allow_null=True)
+    version = WholeNumber(min_value=0, required=False)
 
 
 # --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------
@@ -175,6 +187,7 @@ class InvoiceVersionSerializer(Closed):
 class AdjustSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=-MAX_MINOR, max_value=MAX_MINOR)  # signed; zero is refused by the service
     reason = serializers.CharField(max_length=REASON_MAX)
+    service = serializers.ChoiceField(Service.choices, required=False)  # lms when not given
 
 
 class VoidSerializer(InvoiceVersionSerializer):
@@ -184,6 +197,10 @@ class VoidSerializer(InvoiceVersionSerializer):
 
 class CreditSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+    reason = serializers.CharField(max_length=REASON_MAX)
+
+
+class ReverseChargeSerializer(Closed):
     reason = serializers.CharField(max_length=REASON_MAX)
 
 

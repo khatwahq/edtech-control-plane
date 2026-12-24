@@ -282,12 +282,27 @@ describe("Vendors", () => {
     const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Edit vendor" }));
-    const form = within(await screen.findByRole("region", { name: "Edit vendor" }));
+    const form = within(await screen.findByRole("region", { name: "Edit vendor: Contabo" }));
     await user.click(form.getByRole("radio", { name: "Prepaid wallet" }));
     expect(form.queryByRole("combobox", { name: "Due day" })).toBeNull();
     await user.click(form.getByRole("button", { name: "Save vendor" }));
     await confirmStepUp(user);
     await waitFor(() => expect(seen.posts[0]).toMatchObject({ url: "/api/finance/vendors/v1/", method: "PATCH", body: { billing: "prepaid", due_day: null, due_month: null, owner: "s1", version: 2 } }));
+  });
+
+  it("edits two vendors side by side, and closing one keeps what was typed in the other", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/vendors", meWith("finance.expenses.manage"), serve().handler);
+    for (const purpose of ["Client servers", "AI text"]) {
+      const row = (await screen.findByText(purpose)).closest("[role=row]") as HTMLElement;
+      await user.click(within(row).getByRole("button", { name: "Actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Edit vendor" }));
+    }
+    const [first, second] = (await screen.findAllByRole("region", { name: /^Edit vendor: / })) as [HTMLElement, HTMLElement];
+    await user.type(within(second).getByLabelText("What it is for"), " and more");
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    expect(screen.getAllByRole("region", { name: /^Edit vendor: / })).toHaveLength(1);
+    expect(screen.getByLabelText("What it is for")).toHaveValue("AI text and more");
   });
 
   it("switches a vendor off with the version it was read at, never deleting it", async () => {
