@@ -143,4 +143,48 @@ describe("Client hub: People and support", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(requestsOf(fetch).filter((line) => line.includes("remove"))).toEqual([]);
   });
+
+  describe("in Arabic the contact dialogs have no English left", () => {
+    const AR = { ...MANAGE, language: "ar" } as typeof MANAGE;
+    const ENGLISH = /Edit contact|Add a contact|personal data|Contact name|Remove contact|Remove this contact|Cancel|Save contact|Contact removed|Contact added|removed from|audit log/i;
+    const latinWords = (text: string) => text.replace(/Client A|Pat Contact|Sam Second|pat@example\.test|[+\d\s]/g, "").match(/[A-Za-z]{2,}/g) ?? [];
+
+    it("Edit contact", async () => {
+      const user = userEvent.setup();
+      await openTab(AR);
+      await user.click(await screen.findByRole("button", { name: "الإجراءات: Pat Contact" }).catch(() => screen.findByRole("button", { name: /Pat Contact/ })));
+      await user.click(await screen.findByRole("menuitem", { name: "تعديل" }));
+      const dialog = await screen.findByRole("dialog", { name: "تعديل جهة اتصال" });
+      expect(dialog.textContent).not.toMatch(ENGLISH);
+      expect(latinWords(dialog.textContent ?? "")).toEqual([]);
+      for (const label of ["اسم جهة الاتصال", "الإيميل", "الموبايل", "الدور"]) expect(within(dialog).getByLabelText(new RegExp(label))).toBeVisible();
+      expect(within(dialog).getByRole("button", { name: "احفظ جهة الاتصال" })).toBeVisible();
+    });
+
+    it("Add a contact", async () => {
+      const user = userEvent.setup();
+      await openTab(AR);
+      await user.click(await screen.findByRole("button", { name: /^ضيف شخص/ }).catch(() => screen.findByRole("button", { name: /Add person/ })));
+      const dialog = await screen.findByRole("dialog", { name: "ضيف جهة اتصال لـ Client A" });
+      expect(dialog.textContent).not.toMatch(ENGLISH);
+      expect(latinWords(dialog.textContent ?? "")).toEqual([]);
+      expect(within(dialog).getByRole("button", { name: "ضيف جهة اتصال" })).toBeVisible();
+    });
+
+    it("Remove contact, its refusal and Cancel", async () => {
+      const user = userEvent.setup();
+      await openTab(AR, serve(CLIENT, (_request, url) => {
+        if (url.pathname === "/api/clients/c1/contacts/p2/remove/") return apiError(403, "permission_denied");
+        return undefined;
+      }));
+      await user.click(await screen.findByRole("button", { name: /Sam Second/ }));
+      await user.click(await screen.findByRole("menuitem", { name: "شيل" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "تشيل جهة الاتصال دي؟" });
+      expect(dialog.textContent).not.toMatch(ENGLISH);
+      expect(within(dialog).getByRole("button", { name: "إلغاء" })).toBeVisible();
+      await user.click(within(dialog).getByRole("button", { name: "شيل جهة الاتصال" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("معندكش صلاحية تعمل ده.");
+      expect(latinWords(dialog.textContent ?? "")).toEqual([]);
+    });
+  });
 });

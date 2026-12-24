@@ -9,6 +9,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import {
   type ClientDetail, type Contact, useAddContactMutation, useRemoveContactMutation, useUpdateContactMutation,
@@ -32,6 +33,7 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
   const form = useVersionedDraft<ContactRecord>(contact && { ...contact, version: client.version }, contactDraft);
   const { base, draft, changes, set } = form;
   // A new contact is added on the client's version as the person saw it when they opened the form.
+  const tx = useBoardText();
   const [addVersion, setAddVersion] = useState(client.version);
   const [add, adding] = useAddContactMutation();
   const [update, updating] = useUpdateContactMutation();
@@ -49,7 +51,7 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
     const result = await request;
     request.reset(); // drop this request's answer (a 409 carries the client with its contacts) from the mutation state
     if (!result.error) {
-      toast.success(base ? "Contact updated." : "Contact added.");
+      toast.success(tx(base ? "Contact updated." : "Contact added."));
       onDone();
       return;
     }
@@ -61,24 +63,24 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
     else {
       const now = current.contacts.find((item) => item.id === base.id);
       if (now) form.rebase({ ...now, version: current.version });
-      else setError({ code: "not_found", message: "This contact was removed meanwhile.", fields: {} });
+      else setError({ code: "not_found", message: tx("This contact was removed meanwhile."), fields: {} });
     }
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4" autoComplete="off">
-      <Field label="Contact name"><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
+      <Field label={tx("Contact name")}><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
       <FormError message={fields.name?.join(" ")} />
-      <Field label="Email"><Input type="email" maxLength={254} value={draft.email} onChange={set("email")} /></Field>
+      <Field label={tx("Email")}><Input type="email" maxLength={254} value={draft.email} onChange={set("email")} /></Field>
       <FormError message={fields.email?.join(" ")} />
-      <Field label="Phone"><Input type="tel" maxLength={40} value={draft.phone} onChange={set("phone")} /></Field>
+      <Field label={tx("Phone")}><Input type="tel" maxLength={40} value={draft.phone} onChange={set("phone")} /></Field>
       <FormError message={fields.phone?.join(" ")} />
-      <Field label="Role" hint="For example: head teacher, accounts."><Input maxLength={100} value={draft.role_label} onChange={set("role_label")} /></Field>
+      <Field label={tx("Role")} hint={tx("For example: head teacher, accounts.")}><Input maxLength={100} value={draft.role_label} onChange={set("role_label")} /></Field>
       <FormError message={fields.role_label?.join(" ")} />
-      <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
+      <FormError message={error && !Object.keys(fields).length ? tx(describeApiError(error)) : null} />
       <DialogFooter>
         <Button type="submit" disabled={saving || !draft.name?.trim() || (base && !Object.keys(changes).length)}>
-          {base ? "Save contact" : "Add contact"}
+          {tx(base ? "Save contact" : "Add contact")}
         </Button>
       </DialogFooter>
     </form>
@@ -87,12 +89,13 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
 
 /** The contact form's dialog content; the trigger button (below) or a row's menu (the hub) opens it. */
 function ContactDialogContent({ client, contact, onDone }: { client: ClientDetail; contact?: Contact; onDone: () => void }) {
+  const tx = useBoardText();
   return (
     <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
       <DialogHeader>
-        <DialogTitle>{contact ? "Edit contact" : `Add a contact to ${client.name}`}</DialogTitle>
+        <DialogTitle>{contact ? tx("Edit contact") : tx("Add a contact to {name}").replace("{name}", client.name)}</DialogTitle>
       </DialogHeader>
-      <DialogDescription>Contact details are personal data: they stay in the panel and are never put in a link.</DialogDescription>
+      <DialogDescription>{tx("Contact details are personal data: they stay in the panel and are never put in a link.")}</DialogDescription>
       <ContactFormBody client={client} contact={contact} onDone={onDone} />
     </DialogContent>
   );
@@ -108,12 +111,13 @@ export function ContactDialog({ client, contact, open, onOpenChange }: { client:
 }
 
 function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Contact }) {
+  const tx = useBoardText();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" aria-label={contact ? `Edit contact ${contact.name}` : undefined}>
-          {contact ? "Edit" : "Add contact"}
+        <Button type="button" variant="outline" size="sm" aria-label={contact ? `${tx("Edit contact")} ${contact.name}` : undefined}>
+          {contact ? tx("Edit") : tx("Add contact")}
         </Button>
       </DialogTrigger>
       {open && <ContactDialogContent client={client} contact={contact} onDone={() => setOpen(false)} />}
@@ -124,10 +128,11 @@ function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Co
 /** Remove a contact after a confirmation; with `open` and `onOpenChange` it is opened from elsewhere instead of by its own button. */
 export function RemoveContact({ client, contact, open, onOpenChange }: { client: ClientDetail; contact: Contact; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const [remove] = useRemoveContactMutation();
+  const tx = useBoardText();
   return (
     <ConfirmAction
-      trigger={onOpenChange ? undefined : "Remove"} open={open} onOpenChange={onOpenChange} danger title="Remove this contact?" confirmLabel="Remove contact" success="Contact removed."
-      description={<p>{contact.name} is removed from {client.name}. The audit log keeps that a contact was removed, not their details.</p>}
+      trigger={onOpenChange ? undefined : tx("Remove")} open={open} onOpenChange={onOpenChange} danger title={tx("Remove this contact?")} confirmLabel={tx("Remove contact")} success={tx("Contact removed.")}
+      description={<p>{tx("{name} is removed from {client}. The audit log keeps that a contact was removed, not their details.").replace("{name}", contact.name).replace("{client}", client.name)}</p>}
       version={client.version}
       run={async (version) => {
         const request = remove({ clientId: client.id, contactId: contact.id, version });
@@ -140,16 +145,17 @@ export function RemoveContact({ client, contact, open, onOpenChange }: { client:
 }
 
 export function Contacts({ client, canManage }: { client: ClientDetail; canManage: boolean }) {
+  const tx = useBoardText();
   const editable = canManage && client.status !== "archived";
   return (
     <section aria-labelledby="contacts-heading" className="space-y-3 border-t border-border pt-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="contacts-heading" className="text-base font-semibold text-gray-900">Contacts</h3>
+        <h3 id="contacts-heading" className="text-base font-semibold text-gray-900">{tx("Contacts")}</h3>
         {editable && <ContactEditor client={client} />}
       </div>
-      {client.status === "archived" && canManage && <p className="text-xs text-gray-500">Restore the client to change its contacts.</p>}
+      {client.status === "archived" && canManage && <p className="text-xs text-gray-500">{tx("Restore the client to change its contacts.")}</p>}
       {client.contacts.length ? (
-        <ul aria-label="Contacts" className="divide-y divide-border rounded-lg border border-border">
+        <ul aria-label={tx("Contacts")} className="divide-y divide-border rounded-lg border border-border">
           {client.contacts.map((contact) => (
             <li key={contact.id} className="flex items-start justify-between gap-3 p-3">
               <div className="min-w-0 text-sm">
@@ -167,7 +173,7 @@ export function Contacts({ client, canManage }: { client: ClientDetail; canManag
           ))}
         </ul>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-gray-500"><UserRound aria-hidden="true" className="h-4 w-4" /> No contacts yet.</p>
+        <p className="flex items-center gap-2 text-sm text-gray-500"><UserRound aria-hidden="true" className="h-4 w-4" /> {tx("No contacts yet.")}</p>
       )}
     </section>
   );
