@@ -67,8 +67,8 @@ describe("Client hub Brand & look tab", () => {
     expect(await screen.findByText("Brand files")).toBeVisible();
     const files = screen.getByText("Brand files").closest("section")!;
     const row = (name: string) => within(files).getByText(name).closest("div")!.parentElement!;
-    expect(within(row("Logo")).getByText("Missing")).toBeVisible();
-    expect(within(row("Colours")).getByText("Missing")).toBeVisible();
+    expect(within(row("Logo")).getByText("Waiting for Client A")).toBeVisible();
+    expect(within(row("Colours")).getByText("Waiting for Client A")).toBeVisible();
     expect(within(row("Platform name")).getByText("Done")).toBeVisible();
     expect(within(row("Platform name")).getByText("Bluebird")).toBeVisible();
     expect(within(row("Domain")).getByText("a.example.test")).toBeVisible();
@@ -163,14 +163,14 @@ describe("Client hub Brand & look tab", () => {
     expect(screen.getByText("The colours of a finished brand change through Edit brand.")).toBeVisible();
   });
 
-  it("shows the board's top row and a disabled Request brand files with its reason; Interface is locked", async () => {
+  it("shows the board's top row and a disabled Request brand files with its reason; Interface is in place with a Soon hint", async () => {
     renderApp("/clients/c1?tab=brand", ONBOARDER, serve());
     const request = await screen.findByRole("button", { name: /Request brand files/ });
     expect(request).toBeDisabled();
-    expect(request).toHaveAttribute("title", "Not available yet");
+    expect(request).toHaveAttribute("title", "Soon");
     expect(screen.getByText("Logo and colours, plus how the student platform looks and starts.")).toBeVisible();
     expect(screen.getByRole("radio", { name: /Brand/ })).toBeChecked();
-    expect(screen.getByRole("radio", { name: /Interface/ })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Interface")).toHaveAttribute("title", "Soon");
   });
 
   it("the top row and the disabled request also show for a client with no onboarding row", async () => {
