@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
@@ -343,3 +344,34 @@ def test_attempts_are_throttled_and_the_refusal_audited(owner):
 
 def test_anonymous_is_refused(client):
     assert client.post(URL, {}, content_type="application/json").status_code in (401, 403)
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [
+        ("{bad", "application/json"),
+        ("[1", "application/json; charset=utf-8"),
+        ("dataset=finance", "text/plain"),
+        ("dataset=finance&format=csv", "application/x-www-form-urlencoded"),
+        (
+            '--b\r\nContent-Disposition: form-data; name="dataset"\r\n\r\nfinance\r\n--b--\r\n',
+            "multipart/form-data; boundary=b",
+        ),
+        ("<dataset/>", "application/xml"),
+        (b"\xff\xfe", "application/json"),
+    ],
+)
+def test_a_body_that_is_not_json_is_refused_and_audited_like_any_bad_request(clock, body, content_type):
+    """As a browser sends it: the CSRF check runs, and reads the body before the view does."""
+    actor = sign_in(clock, "exporter@example.test", FINANCE)
+    actor.client.handler.enforce_csrf_checks = True
+    actor.client.get("/api/auth/csrf/")
+    token = actor.client.cookies[settings.CSRF_COOKIE_NAME].value
+    before = len(events())
+    refused = actor.client.post(URL, body, content_type=content_type)
+    assert refused.status_code == 403 and refused.json()["code"] == "csrf_failed"
+    assert len(events()) == before  # not the person's own page: nothing is written in their name
+    answer = actor.client.post(URL, body, content_type=content_type, headers={"X-CSRFToken": token})
+    assert (answer.status_code, answer.json()["code"]) == (400, "invalid_request")
+    assert len(events()) == before + 1
+    assert str(body) not in str(events()[-1].details)
