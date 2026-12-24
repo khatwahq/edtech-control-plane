@@ -24,8 +24,13 @@ import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { formatExact } from "@/lib/datetime";
 
+import { useAppDispatch } from "@/app/hooks";
+
+import { MIRROR_POLL_MS, mirrorActive } from "./mirrorState";
+import { MirrorBadge, ReleaseMirror } from "./ReleaseMirror";
 import {
   type Release,
+  releasesApi,
   useCheckReleasesNowMutation,
   useGetPollStateQuery,
   useGetReleaseQuery,
@@ -263,8 +268,19 @@ function ReleaseSheet({
   close: () => void;
   returnFocus: () => void;
 }) {
-  const { currentData: release, error, refetch } = useGetReleaseQuery(id);
+  // read again every 2 s while a mirror run is queued or under way (R2: live progress, no websocket)
+  const [watching, setWatching] = useState(false);
+  const { currentData: release, error, refetch } = useGetReleaseQuery(id, { pollingInterval: watching ? MIRROR_POLL_MS : 0 });
   const [setWithdrawn] = useSetWithdrawnMutation();
+  const dispatch = useAppDispatch();
+  const active = mirrorActive(release);
+  const wasActive = useRef(false);
+  useEffect(() => {
+    // the run just ended: the list shows its result too
+    if (wasActive.current && !active) dispatch(releasesApi.util.invalidateTags(["Releases"]));
+    wasActive.current = active;
+    setWatching(active);
+  }, [active, dispatch]);
   return (
     <Dialog
       open
@@ -349,6 +365,7 @@ function ReleaseSheet({
                 </div>
               ))}
             </dl>
+            <ReleaseMirror release={release} canManage={canManage} />
             <ReleaseRebuilds releaseId={release.id} releaseTag={release.tag} />
             {canManage &&
               (release.withdrawn ? (
@@ -404,7 +421,9 @@ export function ReleasesPage() {
   const canManage = hasPermission(me, "releases.manage");
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
   const [selected, setSelected] = useUrlFilter("release", "");
-  const releases = useGetReleasesQuery({ ...values, page });
+  // the list follows runs too (every 5 s while one of its rows is queued or mirroring)
+  const [listWatching, setListWatching] = useState(false);
+  const releases = useGetReleasesQuery({ ...values, page }, { pollingInterval: listWatching ? 5000 : 0 });
   const opener = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLDivElement>(null);
   const openRelease = useRef(setSelected); // the columns are made once; they call the latest setter
@@ -416,6 +435,8 @@ export function ReleasesPage() {
         : [],
     [releases.currentData],
   );
+  const anyActive = rows.some((release) => mirrorActive(release));
+  useEffect(() => setListWatching(anyActive), [anyActive]);
   const set = (next: Partial<Record<FilterName, string>>) => apply(next);
   const counts = {
     all: useTabCount(values, TABS[0].filter),
@@ -495,6 +516,13 @@ export function ReleasesPage() {
             )}
           </span>
         ),
+      },
+      {
+        id: "mirror",
+        accessorFn: (release) => release.mirror_state,
+        meta: { label: "Registry copy", hideable: true },
+        header: "Registry copy",
+        cell: ({ row: { original: release } }) => <MirrorBadge release={release} />,
       },
       {
         id: "commit",

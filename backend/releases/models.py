@@ -45,7 +45,9 @@ class MirrorState(models.TextChoices):
     NONE = ""  # never mirrored
     MIRRORED = "mirrored"  # every image the panel's clients need is in the registry, by digest
     FAILED = "failed"  # the last run did not finish (network, configuration); nothing was refused
-    REFUSED = "refused"  # the last run was refused by the mirror rules (a critical alert says why)
+    # the last run was refused by the mirror rules (a critical alert says why), or because its release.json was not
+    # signed with the pinned release key (``signature_not_verified``, a warning)
+    REFUSED = "refused"
 
 
 class SignatureState(models.TextChoices):
@@ -90,6 +92,22 @@ class Release(BaseModel):
     # task's hard time limit (a SIGKILL skips the run's own ending).
     mirror_run_id = models.UUIDField(null=True, blank=True)
     mirror_started_at = models.DateTimeField(null=True, blank=True)
+    # R2 (automatic mirroring; releases.auto_mirror): when a run was queued (the API's "Mirror now", or the poll's
+    # automatic run) and not yet started; the run clears it when it starts. A queued or running release is not queued
+    # again.
+    mirror_queued_at = models.DateTimeField(null=True, blank=True)
+    # the running run's progress (images checked or copied, of how many); kept after it ends, reset by the next run
+    mirror_images_done = models.PositiveSmallIntegerField(default=0)
+    mirror_images_total = models.PositiveSmallIntegerField(default=0)
+    # the fixed code of the last run's refusal or failure (``signature_not_verified``, ``network``...); empty after a
+    # success. Never text from the network.
+    mirror_error = models.CharField(max_length=40, blank=True, default="")
+    # the slugs of the panel's clients whose images the last successful run covered: a client created later (one the
+    # release.json lists that the run skipped) is what the automatic re-mirror is for
+    mirror_clients = models.JSONField(default=list, blank=True)
+    # what the last automatic queueing was for: ``new`` (the release's first run) or ``clients:<sha256>`` (the clients
+    # it lacked then). The same cause is never queued twice automatically: a failed automatic run waits for a person.
+    auto_mirror_cause = models.CharField(max_length=64, blank=True, default="")
 
     objects = ScopedManager.from_queryset(ReleaseQuerySet)()
 
@@ -133,6 +151,10 @@ class Release(BaseModel):
                 condition=Q(mirror_run_id__isnull=True, mirror_started_at__isnull=True)
                 | Q(mirror_run_id__isnull=False, mirror_started_at__isnull=False),
                 name="releases_release_mirror_run_marker",
+            ),
+            models.CheckConstraint(
+                condition=Q(mirror_images_done__lte=models.F("mirror_images_total")),
+                name="releases_release_mirror_progress",
             ),
         ]
 

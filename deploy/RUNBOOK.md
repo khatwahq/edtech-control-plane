@@ -759,7 +759,31 @@ Then `deploy/scripts/check-env.sh` (`OK`) and `docker compose -f deploy/compose.
 date in your calendar: rotate it every 90 days the same way (a new token, the line replaced, `up -d worker`, the old
 token deleted on GitHub).
 
-**The first mirror.** Poll first, so the panel knows the tag, then mirror it:
+**Mirroring is automatic** (owner request R2). With `RELEASE_SIGNERS` set, the panel checks GitHub every hour and
+mirrors, with nobody asking:
+
+- every **new stable release** (`vX.Y.Z`, not a pre-release, not withdrawn, newer than anything mirrored before) whose
+  `release.json.sig` verifies with the release key. An unsigned release, or one whose signature does not verify, is
+  never mirrored automatically: a warning alert "vX was not mirrored: signature not verified" opens instead, once
+  (`signature_not_verified` when there is no signature, `release_signature_mismatch` when it does not verify);
+- the **newest verified release again when clients appear** that it lists but the panel lacked at its last mirror (a
+  client created in the panel after the mirror, or brought back from the archive). This used to be the second
+  `mirror_release` after creating clients; it now happens at the next hourly check (or at once with "Check now" on
+  the Releases page).
+
+A failed automatic run is not retried by itself: its alert (on Today and Alerts, linked to the release) says why; fix
+the cause, then **Mirror now** on the release (Releases, the release; `releases.manage`). The page shows the run live:
+queued, running with images done of the total, mirrored, or failed with the reason. With `RELEASE_SIGNERS` set, a run
+from "Mirror now" refuses a release that is not signed with the key, exactly as the automatic run does (it checks what
+GitHub serves at that moment, so a release signed since is taken). A release that was already mirrored stays mirrored,
+and deployable, when a later run fails for any reason but a mirror rule's refusal: its images are still in the
+registry. A run queued but never started (the worker was down) is answered as `failed: no_result` within about 40
+minutes. Without `RELEASE_SIGNERS`
+nothing is mirrored automatically: each new stable release opens a warning alert ("not auto-mirrored: signature not
+verified"), and "Mirror now" still works.
+
+**By hand, from the host** (a first install before the panel's first check, or when the panel's page is not reachable).
+Poll first, so the panel knows the tag, then mirror it:
 
 ```sh
 cd /opt/control-plane
@@ -785,6 +809,7 @@ If it ends with `CommandError`:
 | `mirrored ...` with a warning "Client <slug>'s images were rebuilt: accept, then deploy vX to its servers again" | the platform rebuilt one client's images under the same version (signed with the release key). The new images are in the registry under `<version>-r<N>` (the version tag is never overwritten); that client's servers keep the old images | an Owner reviews the old and new digests on the release's page (Releases, the release, "Client rebuilds") and accepts the rebuild (a code from the authenticator), then deploys vX to its servers again: a server already on vX is let through the `same_version` pre-check once, its dry-run must say "images will change", and a run ending `updated_images` delivers them. If the dry-run fails `deploy_script_too_old`, or the run ends `rebuild_not_delivered`, this server's deploy.sh is too old to pick up rebuilt images: re-run the v1.3.0 setup. `same_version_check` (exit 11): the signed backend is not the running one, nothing changed; tell the developer. After a `rolled_back` the old images run again; nothing retries it. A newer rebuild replaces a pending one |
 | `refused: rebuild_pending_blocks` (a warning alert) | the platform re-published the release again with one more client changed while another client's rebuild is pending. The release stays mirrored with the images it had; deploys go on | an Owner reviews and accepts the pending rebuild (Releases, the release, "Client rebuilds"); the next mirror run then takes the newer file. Nothing to fix in the registry |
 | `failed: registry_unreadable`, `copy_failed` | skopeo could not read or write: GHCR refused the token (private packages need the GHCR pair), or zot refused the `mirror` login | `docker compose -f deploy/compose.prod.yml logs --tail 50 zot ssh-worker`; if the mirror's login fails, check that the two `REGISTRY_MIRROR_*` lines were made together (`add-mirror-secret.sh`) and `up -d ssh-worker worker` |
+| `refused: signature_not_verified` (the Releases page; a warning alert) | `RELEASE_SIGNERS` is set and the release has no `release.json.sig`: an automatic run or "Mirror now" never mirrors it. (The host command `mirror_release` still does, recording it `unsigned`.) | tell the developer to sign the release; then "Mirror now" |
 | `refused: withdrawn`, `tag_moved` | the release is withdrawn, or its tag moved on GitHub | a release like this is not mirrored; look at it in the panel first |
 | `REFUSED by a mirror rule (critical alert opened): <code>` | `foreign_ref`, `digest_disagrees`, `tag_exists`, `digest_mismatch`, `release_json_changed`, `release_signature_changed`, `rebuild_base_missing`, `rebuild_base_unrecorded`, `rebuild_tag_invalid`, `not_this_release`, `invalid_release_json`: GitHub's `release.json` names an image outside the platform's namespace, the registry already holds that tag with another image, or the file (or, without `RELEASE_SIGNERS`, its signature) changed since the last mirror in a way the panel does not accept | **do not deploy this release.** Nothing was overwritten. Tell the developer; the alert and the audit event name the repository |
 

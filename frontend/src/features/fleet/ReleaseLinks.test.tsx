@@ -18,6 +18,8 @@ const GOOD: Release = {
   id: "r1", tag: "v1.4.0", commit_sha: "a".repeat(40), published_at: "2026-11-01T10:00:00Z", prerelease: false,
   html_url: "https://example.test/releases/tag/v1.4.0", withdrawn: false, integrity_alert: false,
   first_seen_at: "2026-11-01T10:05:00Z", version: 1,
+  mirror_state: "", mirrored_at: null, release_signature: "", mirror_queued_at: null, mirror_started_at: null,
+  mirror_images_done: 0, mirror_images_total: 0, mirror_error: "",
 };
 const NEWER: Release = { ...GOOD, id: "r2", tag: "v1.5.0" };
 const WITHDRAWN: Release = { ...GOOD, id: "r3", tag: "v1.3.0", withdrawn: true };
