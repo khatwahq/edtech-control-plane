@@ -134,9 +134,9 @@ def test_a_newer_version_in_another_currency_without_a_value_makes_the_newest_cu
 
     body = get(reader, client)["balance"]
     assert body["state"] == "upfront_unknown"
-    by_code = {r["currency"]: r for r in body["currencies"]}
-    assert by_code["USD"] == row(None, 400, None, "USD")
-    assert "EGP" not in by_code  # the old value in the old currency is not counted
+    by_currency = {r["currency"]: r for r in body["currencies"]}
+    assert by_currency["USD"] == row(None, 400, None, "USD")
+    assert "EGP" not in by_currency  # the old value in the old currency is not counted
 
 
 def test_a_stated_zero_is_a_value(reader):
