@@ -189,3 +189,31 @@ export function formatRelativeIn(value: string | null | undefined, now: string |
   const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
   return `${future ? "بعد" : "من"} ${count} ${unit}`;
 }
+
+const AR_MONTH = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long", year: "numeric" });
+
+/** `formatMonth` (a month as YYYY-MM) in the panel's language: "ديسمبر 2026" in Arabic (Latin digits), "Dec 2026" in English. */
+export function formatMonthIn(month: string, language: "en" | "ar"): string {
+  if (language !== "ar") return formatMonth(month);
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  return match && index >= 0 && index < 12 ? AR_MONTH.format(new Date(Date.UTC(Number(match[1]), index, 15, 12))) : "—";
+}
+
+const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "numeric", month: "long" });
+const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });
+
+/** `formatDayShort` ("5 Dec", no year) in the panel's language: "5 ديسمبر" in Arabic (Latin digits). */
+export function formatDayShortIn(day: string, language: "en" | "ar"): string {
+  if (language !== "ar") return formatDayShort(day);
+  const parts = dayParts(day);
+  return parts ? AR_DAY_SHORT.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : "—";
+}
+
+/** A month (YYYY-MM) as its name alone: "Dec" in English, "ديسمبر" in Arabic. */
+export function formatMonthNameIn(month: string, language: "en" | "ar"): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  if (!match || index < 0 || index > 11) return "—";
+  return language === "ar" ? AR_MONTH_NAME.format(new Date(Date.UTC(Number(match[1]), index, 15, 12))) : MONTHS[index]!;
+}

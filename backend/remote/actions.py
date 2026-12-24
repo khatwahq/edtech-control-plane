@@ -22,6 +22,8 @@ the result is checked again against the form the server accepts, so a bug in one
   EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
   (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
   answers 126.
+- ``purge-demo dry-run`` and ``purge-demo apply`` (the demo purge inside go-live, deployments.purge; wt contract v1):
+  the literals. On stdin ONE compact JSON line (:func:`purge_demo_stdin`). A dispatcher without them answers 126.
 """
 
 from __future__ import annotations
@@ -55,6 +57,12 @@ FEATURES_STDIN_MAX = 65_536  # the platform's limit for a features file (design/
 FEATURES_ROTATE = "features rotate"
 FEATURES_ROTATE_FORM = re.compile(r"features rotate")  # the second check: exactly the literal, nothing after it
 
+PURGE_DEMO_DRY_RUN = "purge-demo dry-run"
+PURGE_DEMO_APPLY = "purge-demo apply"
+PURGE_DEMO_FORM = re.compile(r"purge-demo (dry-run|apply)")
+PURGE_DEMO_STDIN_MAX = 1024
+PURGE_DEMO_SHA256 = re.compile(r"[0-9a-f]{64}")
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -73,6 +81,8 @@ class RemoteAction(models.TextChoices):
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
     ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
     ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
+    PURGE_DEMO_DRY_RUN = "purge_demo_dry_run"  # go-live: what the demo purge would delete; changes nothing
+    PURGE_DEMO_APPLY = "purge_demo_apply"  # go-live: a database backup, then the demo rows deleted
 
 
 class BootstrapMode(models.TextChoices):
@@ -360,4 +370,25 @@ def endpoints_stdin(registry_host, hooks_base_url) -> bytes:
     line = (body + "\n").encode("ascii")
     if len(line) > ENDPOINTS_STDIN_MAX or not ENDPOINTS_LINE.fullmatch(line.decode("ascii")):
         raise InvalidArgument("endpoints")
+    return line
+
+
+def purge_demo_command(*, apply: bool) -> str:
+    command = PURGE_DEMO_APPLY if apply else PURGE_DEMO_DRY_RUN
+    if not PURGE_DEMO_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def purge_demo_stdin(request_id: str, client_slug: str, expect_sha256: str = "") -> bytes:
+    """The one stdin line of ``purge-demo``: the request, the client the panel believes the server is, and for
+    ``apply`` the digest of the plan its dry run showed. At most 1 KiB."""
+    data = {"schema": "edtech-purge-demo/1", "request_id": request_id, "client": check_slug(client_slug)}
+    if expect_sha256:
+        if not PURGE_DEMO_SHA256.fullmatch(expect_sha256):
+            raise InvalidArgument("digest")
+        data["expect_sha256"] = expect_sha256
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > PURGE_DEMO_STDIN_MAX:
+        raise InvalidArgument("purge request")
     return line

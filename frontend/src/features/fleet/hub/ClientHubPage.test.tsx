@@ -41,6 +41,13 @@ describe("Client hub", () => {
     expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support", "Releases"]);
   });
 
+  it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "finance.view"), serve);
+    expect(await screen.findByRole("tab", { name: "Money" })).toBeVisible();
+    const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "Money", "People & support", "Releases"]);
+  });
+
   it("a tab the person cannot open is not shown, and its data is never asked for", async () => {
     const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view"), serve);
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
