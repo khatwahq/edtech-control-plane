@@ -277,6 +277,8 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+    Amended 2026-12-22 (the owner, via the Supervisor): the trusted device stays 30 days; the idle timeout goes from
+    30 to 60 minutes and the absolute timeout from 12 to 14 hours. These two apply to every session, trusted or not.
 49. **Contabo API, read only** (the owner's decision of 2026-12-18; built 2026-12-22). The panel reads the state and
     specifications of the Contabo instances that carry one configured tag (`CONTABO_TAG`), and links them to its
     servers on reading. A new outbound destination (decision 18): `auth.contabo.com` (the OAuth2 password grant, the
