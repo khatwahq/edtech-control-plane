@@ -851,7 +851,7 @@ _register(
 )
 _register(
     "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",
-    "period", "snapshot_sha256", "report_id", "report_version",
+    "period", "snapshot_sha256", "report_id", "report_version", "confirmed_missing",
 )  # fmt: skip
 _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"

@@ -117,7 +117,10 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   not_a_draft: "This invoice has been issued already: it no longer takes this change.",
   empty_invoice: "This draft has no line, so there is nothing to issue.",
   negative_total: "The draft's total is below zero. Change its adjustments first.",
-  stale_draft: "An adjustment or a service charge on this draft was reversed or is now on another invoice. Rebuild the draft first.",
+  stale_draft: "This draft is out of date: something it is built from has changed. Rebuild it, look at it again, then issue it.",
+  orders_not_reported: "The commission per order is missing: the platform's signed sales totals of the month have not come. Issuing without it needs a confirmation of that reason.",
+  not_reconciled: "The commission per order is missing: the sales events do not match the platform's signed totals. Issuing without it needs a confirmation of that reason.",
+  orders_credited: "A later invoice credits reversed orders of this one. Credit the rest instead, or void that invoice first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
@@ -207,7 +210,7 @@ export const VOID_REASON_TEXT: Record<string, string> = {
   wrong_amount: "Wrong amount",
   other: "Other",
 };
-export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge" };
+export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge", order_credit: "Credit for reversed orders" };
 export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
 export const METHOD_TEXT: Record<string, string> = {
   bank_transfer: "Bank transfer",
