@@ -38,30 +38,26 @@ describe("Client hub: People and support", () => {
   it("lists the contacts on the board's table with real names, roles, phones and emails", async () => {
     await openTab(VIEW);
     const table = within(await screen.findByRole("table", { name: "People on the platform" }));
-    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Person", "Role", "Phone", "Email"]);
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Person", "Role", "WhatsApp", "Last seen"]);
     const row = within(table.getAllByRole("row")[1]!);
     expect(row.getByText("Pat Contact")).toBeVisible();
     expect(row.getByText("PC")).toBeInTheDocument();
     expect(row.getByText("Head teacher")).toBeVisible();
     expect(row.getByText("+15550100200")).toBeVisible();
-    expect(row.getByText("pat@example.test")).toBeVisible();
-    expect(within(table.getAllByRole("row")[2]!).getAllByText("—")).toHaveLength(3); // no role, phone or email
+    expect(row.getByText("Pat Contact").closest("[role=cell]")).toHaveAttribute("title", "pat@example.test");
+    expect(within(table.getAllByRole("row")[2]!).getAllByText("—")).toHaveLength(3); // no role, no phone, last seen not available
   });
 
-  it("shows the support terms from the client; the group link is selectable text, never a link", async () => {
-    await openTab(VIEW);
-    expect(await screen.findByText("Keep updating when support ends")).toBeVisible();
-    expect(screen.getByText("31 Dec 2026")).toBeVisible();
-    const value = screen.getByText(LINK);
-    expect(value.tagName).toBe("CODE");
-    expect(value).toHaveClass("select-all", "font-mono");
-    expect(value.closest("a")).toBeNull();
-  });
-
-  it("draws nothing for the data the API does not have: tickets, last seen, contact the owner, inbox", async () => {
+  it("keeps the board's Last seen, support inbox, ticket list and Contact the owner in place, disabled, never as links", async () => {
     await openTab(VIEW);
     await screen.findByText("Pat Contact");
-    for (const text of [/Last seen/, /ticket/i, /Contact the owner/, /support inbox/i, /Message on WhatsApp/]) expect(screen.queryByText(text)).toBeNull();
+    expect(screen.getByText("Last seen")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Open support inbox/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Message on WhatsApp/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Call/ })).toBeDisabled();
+    expect(screen.getByText("Contact the owner")).toBeVisible();
+    expect(screen.getByText("Replies come back to the Support inbox.")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(document.querySelector('a[href*="whatsapp"], a[href^="tel:"]')).toBeNull();
   });
 
@@ -77,7 +73,6 @@ describe("Client hub: People and support", () => {
     expect(await screen.findByText("No contacts yet")).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByRole("button", { name: /Add person/ })).toBeVisible();
-    expect(screen.getByText("Not set")).toBeVisible();
   });
 
   it("an archived client cannot have its contacts changed", async () => {
