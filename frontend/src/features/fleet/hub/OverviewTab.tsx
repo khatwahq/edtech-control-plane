@@ -1,17 +1,15 @@
 import { StatusBadge } from "@/components/ui/status-badge";
-import { Day } from "@/components/ui/day";
 import { auditReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useAuditEventsQuery } from "@/features/audit/auditApi";
-import { RelativeTime } from "@/components/ui/when";
-import { formatInstantDay } from "@/lib/datetime";
+import { formatExact, formatInstantDayIn, formatDayIn, formatRelativeIn } from "@/lib/datetime";
 import { Mono } from "@/pages/designV2/Board";
 import { useT } from "@/i18n";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, useGetServersQuery } from "../fleetApi";
-import { POLICY_LABELS, STAGE_LABELS, labelOf } from "../labels";
+import { POLICY_LABELS, SERVER_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { activityText } from "./activityText";
 import { Card, NotAvailable, Row, Stat, TextLink } from "./parts";
 
@@ -52,7 +50,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                 {rows.map((row, index) => (
                   <div key={row.id} className={`flex min-h-11 items-center gap-3 ${index ? "border-t border-line" : "border-t border-line"}`}>
                     <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
-                    <StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{row.status}</StatusBadge>
+                    <StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge>
                     <span className="ms-auto text-[12.5px] text-t3">{[row.plan, row.region].filter(Boolean).join(" · ")}</span>
                   </div>
                 ))}
@@ -68,7 +66,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
               <div className="-mt-1.5 flex flex-col">
                 {events.map((event, index) => (
                   <div key={event.seq} className={`flex min-h-[38px] items-center gap-3.5 ${index ? "border-t border-line" : ""}`}>
-                    <span className="w-24 flex-none text-[11.5px] text-t3"><RelativeTime value={event.created_at} now={new Date()} /></span>
+                    <span className="w-24 flex-none text-[11.5px] text-t3"><time dateTime={event.created_at} title={formatExact(event.created_at)}>{formatRelativeIn(event.created_at, new Date(), language)}</time></span>
                     <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language)}</span>
                   </div>
                 ))}
@@ -82,9 +80,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
           <div className="flex flex-col">
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
             <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : na}</Row>
-            <Row label={tx("Support")}><span className="text-[13px] text-t2">{labelOf(POLICY_LABELS, client.support_policy)}</span></Row>
-            <Row label={tx("Support until")}><span className="text-[13px] text-t2"><Day value={client.support_until} /></span></Row>
-            <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDay(client.created_at)}</span></Row>
+            <Row label={tx("Support")}><span className="text-[13px] text-t2">{tx(labelOf(POLICY_LABELS, client.support_policy))}</span></Row>
+            <Row label={tx("Support until")}><span className="text-[13px] text-t2">{client.support_until ? formatDayIn(client.support_until, language) : "—"}</span></Row>
+            <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
           </div>
         </Card>
         <Card title={tx("People")}>

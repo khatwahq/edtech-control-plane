@@ -515,4 +515,11 @@ export const BOARD_AR: Record<string, string> = {
  "Support until": "الدعم لحد",
  "servers": "سيرفرات",
  "Releases": "الإصدارات",
+ "Ready": "جاهز",
+ "Planned": "مخطّط",
+ "Provisioned": "متجهّز",
+ "Maintenance": "صيانة",
+ "Decommissioned": "متوقّف نهائي",
+ "Stop updates when support ends": "وقّف التحديثات لما الدعم يخلص",
+ "Keep updating when support ends": "كمّل التحديثات حتى بعد ما الدعم يخلص",
 };

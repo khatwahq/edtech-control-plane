@@ -159,3 +159,33 @@ export function formatLongDay(day: string, language: "en" | "ar"): string {
   const named = Object.fromEntries(EN_PARTS.formatToParts(at).map((part) => [part.type, part.value]));
   return `${named.weekday} ${named.day} ${named.month} ${named.year}`;
 }
+
+const AR_DAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "numeric", month: "long", year: "numeric" });
+
+/** `formatInstantDay` in the panel's language: "2 ديسمبر 2026" in Arabic (Latin digits, Cairo day), "2 Dec 2026" in English. */
+export function formatInstantDayIn(value: string | null | undefined, language: "en" | "ar"): string {
+  if (language !== "ar") return formatInstantDay(value);
+  const at = value ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? AR_DAY.format(at) : "—";
+}
+
+/** `formatDay` (a Cairo calendar day, YYYY-MM-DD) in the panel's language. */
+export function formatDayIn(day: string | null | undefined, language: "en" | "ar"): string {
+  if (language !== "ar") return formatDay(day);
+  const parts = day ? dayParts(day) : null;
+  return parts ? AR_DAY.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : "—";
+}
+
+/** `formatRelative` in the panel's language; Arabic is Egyptian ("من 14 ساعة", "دلوقتي") with Latin digits. */
+export function formatRelativeIn(value: string | null | undefined, now: string | Date, language: "en" | "ar"): string {
+  if (language !== "ar") return formatRelative(value, now);
+  if (!value) return "أبدًا";
+  const at = new Date(value).getTime();
+  const reference = (now instanceof Date ? now : new Date(now)).getTime();
+  if (Number.isNaN(at) || Number.isNaN(reference)) return "—";
+  const seconds = Math.abs(reference - at) / 1000;
+  const future = at > reference;
+  if (seconds < 60) return "دلوقتي";
+  const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
+  return `${future ? "بعد" : "من"} ${count} ${unit}`;
+}
