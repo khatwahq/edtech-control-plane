@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import hub_students, views
 
 urlpatterns = [
     path("provider/instances/", views.ProviderInstancesView.as_view(), name="provider-instances"),
@@ -12,6 +12,7 @@ urlpatterns = [
     path("servers/<uuid:pk>/report-tokens/revoke/", views.TokenRevokeView.as_view(), name="report-token-revoke"),
     path("business/clients/", views.BusinessClientsView.as_view(), name="business-clients"),
     path("clients/<uuid:pk>/business/", views.ClientBusinessView.as_view(), name="client-business"),
+    path("clients/<uuid:pk>/students/", hub_students.ClientStudentsView.as_view(), name="client-students"),
     path("monitoring/limits/", views.FleetLimitsView.as_view(), name="limits"),
     path("monitoring/limits/<slug:key>/", views.FleetLimitView.as_view(), name="limit"),
     path("servers/<uuid:pk>/limits/", views.ServerLimitsView.as_view(), name="server-limits"),
