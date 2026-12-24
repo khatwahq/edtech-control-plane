@@ -118,10 +118,23 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   not_a_draft: "This invoice has been issued already: it no longer takes this change.",
   empty_invoice: "This draft has no line, so there is nothing to issue.",
   negative_total: "The draft's total is below zero. Change its adjustments first.",
-  stale_draft: "An adjustment or a service charge on this draft was reversed or is now on another invoice. Rebuild the draft first.",
+  stale_draft: "This draft is out of date: something it is built from has changed. Rebuild it, look at it again, then issue it.",
+  orders_not_reported: "The commission per order is missing: the platform's signed sales totals of the month have not come. Issuing without it needs a confirmation of that reason.",
+  not_reconciled: "The commission per order is missing: the sales events do not match the platform's signed totals. Issuing without it needs a confirmation of that reason.",
+  report_missing: "Revenue share is missing: the month's report has not come. Issuing without it needs a confirmation of that reason.",
+  student_count_missing: "Revenue share is missing: the month has no student count. Issuing without it needs a confirmation of that reason.",
+  student_count_source_not_chosen: "Revenue share is missing: the finance settings do not say which student count picks the band. Issuing without it needs a confirmation of that reason.",
+  negotiated_band_without_rate: "Revenue share is missing: the client's band has no rate in the contract. Issuing without it needs a confirmation of that reason.",
+  rate_not_set: "Revenue share is missing: the contract's terms have no rate or amount yet. Issuing without it needs a confirmation of that reason.",
+  model_retired: "Revenue share is missing: the contract still has the retired tiered model. Issuing without it needs a confirmation of that reason.",
+  currency_differs: "Revenue share is missing: part of the month is in another currency than the contract. Issuing without it needs a confirmation of that reason.",
+  orders_credited: "A later invoice credits reversed orders of this one. Credit the rest instead, or void that invoice first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
+  order_credit_open: "This invoice has an open credit for reversed orders. Say whether this credit note is for them.",
+  no_order_credit: "This invoice has no open credit for reversed orders.",
+  credit_exceeds_order_credit: "This is more than the open credit for reversed orders. Write another credit note for the rest.",
   credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
   currency_invoice_exists:
     "This month has an invoice of service charges in the contract's new currency. Issue and void that one first, then build this one.",
@@ -214,7 +227,7 @@ export const VOID_REASON_TEXT: Record<string, string> = {
   wrong_amount: "Wrong amount",
   other: "Other",
 };
-export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge" };
+export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge", order_credit: "Credit for reversed orders" };
 export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
 export const METHOD_TEXT: Record<string, string> = {
   bank_transfer: "Bank transfer",

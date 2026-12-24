@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import FULL_SHARE, LABEL_MAX, NAME_MAX, NOTE_MAX, PURPOSE_MAX, PartnerEntry, Service
+from .models import FULL_SHARE, LABEL_MAX, NAME_MAX, NOTE_MAX, PURPOSE_MAX, Billing, PartnerEntry, Service
 
 
 class Closed(serializers.Serializer):
@@ -43,6 +43,10 @@ class VendorInput(Closed):
     currency = _text(3)
     paid_from = _text(LABEL_MAX)
     service = serializers.ChoiceField(Service.choices, required=False, allow_blank=True, allow_null=True)
+    billing = serializers.ChoiceField(Billing.choices, required=False, allow_blank=True, allow_null=True)
+    due_day = WholeNumber(min_value=1, max_value=31, required=False, allow_null=True)
+    due_month = WholeNumber(min_value=1, max_value=12, required=False, allow_null=True)
+    owner = serializers.UUIDField(required=False, allow_null=True)
     note = _text(NOTE_MAX)
     active = serializers.BooleanField(required=False)
     version = WholeNumber(min_value=1, required=False)

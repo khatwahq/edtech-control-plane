@@ -9,8 +9,9 @@ the order's own amount. Access given without an order has no event. The signed m
 **An order counts** on the Cairo day it was paid, when its amount is above zero and that ``paid`` event is the last one
 held of its order: a reversal held when the count is made takes it out, whenever it was made, and an order paid again
 after a reversal counts once, on the later day. A draft holds the count of the moment it was built (a rebuild counts
-again). A reversal that comes later changes no issued invoice and is **not credited automatically** in the next month: a
-person adds an adjustment. ``adjusted`` events (planned, not in the signed totals) are not read.
+again, and an out-of-date draft is not issued). A reversal that comes after the issue changes no issued invoice: it is
+credited on a later one (``finance.order_credits``). ``adjusted`` events (planned, not in the signed totals) are not
+read.
 
 **No guess.** There is a count only while the events match the month's newest signed totals and the platform finds no
 paid order without its event (else ``not_reconciled``). With ``closed`` (an invoice) those totals must also have been
@@ -53,13 +54,14 @@ def count(report: SalesTotalsReport, first: date, last: date, currency: str) -> 
     # guard: unscoped-ok: system read by the commission calculation; the callers check who may see its result
     held = SalesEvent.objects.filter(client_id=report.client_id, kind__in=sales_reconciliation.KINDS).order_by()
     month = held.filter(kind="paid", seq__lte=report.through_seq, occurred_at__gte=start, occurred_at__lt=end)
-    paid = list(month.values_list("order_ref", "seq", "amount_minor", "currency"))
+    paid = list(month.values_list("order_ref", "seq", "amount_minor", "currency", "pk"))
     # each order's last event, from the first of these on (two flat reads: no join of the events with themselves)
-    oldest = min((seq for _ref, seq, _amount, _currency in paid), default=0)
+    oldest = min((seq for _ref, seq, *_rest in paid), default=0)
     last_seq = dict(held.filter(seq__gte=oldest).values_list("order_ref").annotate(Max("seq"))) if paid else {}
-    counted = undone = zero = 0
+    undone = zero = 0
+    counted = []
     other = False
-    for ref, seq, amount, paid_in in paid:
+    for ref, seq, amount, paid_in, event_id in paid:
         if paid_in != currency:
             other = other or amount > 0
         elif amount <= 0:
@@ -67,5 +69,7 @@ def count(report: SalesTotalsReport, first: date, last: date, currency: str) -> 
         elif last_seq[ref] != seq:
             undone += 1
         else:
-            counted += 1
-    return commission.Orders(count=counted, reversed_count=undone, zero_count=zero, other_currency=other)
+            counted.append(event_id)
+    return commission.Orders(
+        count=len(counted), reversed_count=undone, zero_count=zero, other_currency=other, events=tuple(counted)
+    )

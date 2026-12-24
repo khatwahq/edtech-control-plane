@@ -838,7 +838,7 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 | `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
 | `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 
@@ -1582,9 +1582,9 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 | reverse a service charge (`POST /api/finance/charges/<id>/reverse/`) | `finance.manage` + step-up `finance.invoice` | checked first (403, audited); a reason (400); once (409 `already_reversed`); on no issued invoice (409 `charge_invoiced`) |
 | record a service charge | no route: another app's service calls `finance.charges.record` | that app has checked its own permission, session and step-up; the same source and reference give one charge; audited `finance.charge_recorded` |
 | add an adjustment to a draft (`…/adjustments/`) | `finance.manage` + step-up `finance.invoice` | a whole, signed, non-zero amount and a reason (400); a draft (409 `not_a_draft`); the version |
-| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments and service charges not carried or reversed meanwhile (409 `stale_draft`); the version |
-| void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); the version |
-| issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); the version |
+| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); up to date: its lines are worked out again, and a difference marks the draft and refuses (409 `stale_draft`: rebuild it); revenue share missing for a reason the contract has terms for is confirmed by naming every reason (409 with that reason; design/finance.md §3.3); the version |
+| void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); no later invoice crediting its orders (409 `orders_credited`); the version |
+| issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); with an open order credit, whether the note is for it (409 `order_credit_open`, `credit_exceeds_order_credit`; 400 `no_order_credit`); the version |
 
 - **Immutable once issued** (model and database triggers, finance migration 0009): an issued invoice keeps every
   column but its status (issued → overdue, issued/overdue → void), the void's fields and its version; its lines never
@@ -1636,6 +1636,7 @@ table `finance_proposaldismissal` (finance migration 0013).
 | Action | Who | Server checks |
 | --- | --- | --- |
 | the "invoice overdue" warning (the daily sweep, the day after the due date) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | once per invoice (its dedupe); in-app and email, never Telegram; the client's name and the invoice number, never an amount; links to the client's contracts in Finance (`/finance/contracts/<id>`) |
+| the "service charge waits for a contract" warning (when a charge is recorded or a contract changes, and daily at 06:45) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | one per client; in-app and email, never Telegram; the client's name only, never an amount or what was bought; links to the client's finance page (`/finance/contracts/<id>`); clears by itself |
 | the suspension proposal (the sweep, from `FinanceSettings.overdue_proposal_days`, read at each run) | read and emailed: **Owners only** (audience `owners`): no permission, `alerts.*` and `finance.*` included, reaches it | once per invoice; in-app and email, never Telegram; never an amount; links to `/clients/<id>` (the Clients page with the client's sheet and its Suspend action); audited `finance.suspension_proposal_opened` (ids, number, days) |
 | dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
 
@@ -1675,8 +1676,9 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | Action | Who | Server checks |
 | --- | --- | --- |
 | list or read vendors and categories (`GET /api/finance/vendors/`, `.../expense-categories/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
-| add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); nothing is deleted |
-
+| the subscriptions due within a month, and the next vendor due (`GET /api/finance/vendors/due/`) | the same | expected amounts per currency, never added across two |
+| who a vendor can be given to (`GET /api/finance/vendor-owners/`) | `finance.expenses.manage` | active staff, id and name only |
+| add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); a due day and month only where the way of billing has them (database constraint too); an owner is an active staff member (400 `invalid_owner`); nothing is deleted |
 | list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
 | read the profit and loss (`GET /api/finance/profit-and-loss/`) | `finance.revenue` and `clients.business_metrics` and (`finance.expenses.view` or `finance.expenses.manage`) | checked before the query is read; without any of them 403 and nothing partial (profit with one side gives the other). Totals of the payments received and the expenses only, never a client, a payment or a vendor, so `finance.revenue` still reads no payment by itself (design/profit-and-loss.md) |
 | record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
@@ -1686,7 +1688,15 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
+  migration 0004). Receipts and their withdrawals do too (migration 0008). Each row
+  has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter
+  only moves up by one (migration 0010). Reports are per currency. Beside those
+  totals the report gives one EGP total (`converted`) from the rate stored on each expense; rows without a rate to EGP
+  are left out and counted. The vendors' due cards do the same with the expected amounts.
+- **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
+  info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
+  more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
+  (`finance.expenses.manage` included) and Owners; never to other alert readers, never Telegram, never an amount.
 - **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
   panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
 - **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both

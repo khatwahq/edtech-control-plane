@@ -880,7 +880,7 @@ _register(
 )
 _register(
     "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",
-    "period", "snapshot_sha256", "report_id", "report_version",
+    "period", "snapshot_sha256", "report_id", "report_version", "confirmed_missing",
 )  # fmt: skip
 _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
@@ -1038,7 +1038,7 @@ _register(
     "from_version",
     "pack_count",
 )
-# The Money tab's two numbers (decision 57): which of them changed, never an amount.
+# The Money tab's numbers, the standard plan and the default pack (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 # the providers behind it (decision 57): never a budget's amount, a key or the service's words
 _register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")

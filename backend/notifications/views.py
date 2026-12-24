@@ -30,7 +30,7 @@ from rbac import services as rbac
 from . import serializers as s
 from . import services
 from .exceptions import StaleVersion
-from .models import ALERT_READERS, AUDIENCES, Alert, Notification, Severity, Subject
+from .models import ALERT_READERS, AUDIENCE_READERS, Alert, Notification, Severity, Subject
 from .services import reader_key as _reader_key
 from .services import visible_alerts as _visible
 
@@ -79,7 +79,7 @@ def _with_delivery(user, key: str, alerts: list[Alert]) -> list[dict]:
 class _AlertsView(APIView):
     def get_permissions(self):
         if self.request.method in SAFE_METHODS:
-            return [IsAuthenticated(), HoldsAny(*ALERT_READERS, *AUDIENCES)]
+            return [IsAuthenticated(), HoldsAny(*ALERT_READERS, *AUDIENCE_READERS)]
         return [IsAuthenticated(), HoldsAny("alerts.ack")]
 
     def _alert(self, request, pk, key: str | None = None) -> Alert:

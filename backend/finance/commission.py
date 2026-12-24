@@ -61,6 +61,10 @@ REASONS = {
     ORDERS_NOT_REPORTED: "the platform's signed sales totals of the month are missing",
     NOT_RECONCILED: "the sales events do not match the platform's signed totals",
 }
+# The reasons a person must name before an invoice goes out without that revenue share (``finance.invoices.issue``): the
+# contract has terms, and some of what they are worth is not on the draft. A contract without terms owes none: no
+# question. A new reason is asked about unless it is left out here on purpose.
+TO_CONFIRM = frozenset(REASONS) - {NO_TERMS}
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,7 @@ class Orders:
     reversed_count: int  # above zero, paid on those days and reversed since: not billed
     zero_count: int  # of zero amount: not billed
     other_currency: bool = False  # some order above zero is in another currency
+    events: tuple = ()  # the ids of the ``count`` sales events: what an issued invoice records as billed
 
 
 @dataclass(frozen=True)
@@ -193,7 +198,14 @@ def _per_order(terms: Terms, month: Month, in_month: int) -> Result:
         return Result(None, month.orders_problem)
     if month.orders.other_currency:
         return Result(None, CURRENCY_DIFFERS)
-    amount = terms.per_order_minor * month.orders.count
+    amount, limits = per_order_amount(
+        count=month.orders.count,
+        per_order_minor=terms.per_order_minor,
+        minimum_minor=terms.minimum_minor,
+        cap_minor=terms.cap_minor,
+        days=in_month,
+        month_days=month.month_days,
+    )
     basis = {
         "model": PER_ORDER,
         "order_count": month.orders.count,
@@ -202,12 +214,25 @@ def _per_order(terms: Terms, month: Month, in_month: int) -> Result:
         "zero_count": month.orders.zero_count,
         "days": in_month,
         "month_days": month.month_days,
+        **limits,
     }
-    if terms.minimum_minor is not None:
-        floor = pro_rata(terms.minimum_minor, in_month, month.month_days)
-        basis["minimum_applied"] = floor > amount
+    return Result(amount, "", basis)
+
+
+def per_order_amount(
+    *, count: int, per_order_minor: int, minimum_minor: int | None, cap_minor: int | None, days: int, month_days: int
+) -> tuple[int, dict]:
+    """What ``count`` orders cost for ``days`` of the month, after the minimum (pro rata) and the cap; and which of
+    the two applied, for the basis. Also what a month would have cost with fewer orders (``finance.order_credits``)."""
+    amount, limits = per_order_minor * count, {}
+    if minimum_minor is not None:
+        floor = pro_rata(minimum_minor, days, month_days)
+        limits["minimum_applied"] = floor > amount
         amount = max(floor, amount)
-    return _capped(terms, amount, basis)
+    if cap_minor is not None and amount > cap_minor:
+        limits["cap_applied"] = True
+        amount = cap_minor
+    return amount, limits
 
 
 def _band(terms: Terms, month: Month, base: int, basis: dict) -> Result:

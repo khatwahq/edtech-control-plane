@@ -16,7 +16,7 @@ from core.periods import PERIODS, parse_period
 from expenses.models import VIEW as EXPENSES_VIEW
 from expenses.models import Expense, ExpenseAllocation, Service, Vendor
 from expenses.services import filter_expenses
-from finance.models import CreditNote, Invoice, InvoiceLine, Payment
+from finance.models import SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
 from finance.services import as_they_count, exponent
 from fleet.models import Client, ClientContact
 
@@ -163,7 +163,7 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
         ids = [row.pk for row in invoices] + [note.invoice_id for note in notes]
         hidden = set(
             InvoiceLine.objects.for_user(user, view)
-            .filter(invoice_id__in=ids, kind=InvoiceLine.Kind.COMMISSION)
+            .filter(invoice_id__in=ids, kind__in=SALES_LINES)
             .values_list("invoice_id", flat=True)
         )
 
@@ -331,6 +331,7 @@ def _expense_rows(user, held: dict, filters: dict) -> list[dict]:
         rows.append(
             {
                 "id": str(item.pk),
+                "number": item.number,
                 "kind": item.kind,
                 "reverses_id": str(item.reverses_id) if item.reverses_id else None,
                 "reversed_by_id": str(undone.pk) if undone else None,
@@ -366,6 +367,7 @@ def _allocation_rows(user, held: dict, filters: dict) -> list[dict]:
     return [
         {
             "expense_id": str(line.expense_id),
+            "expense_number": line.expense.number,
             "expense_kind": line.expense.kind,
             "spent_on": line.expense.spent_on,
             **(_client(line.client) if line.client_id else {}),
@@ -457,6 +459,7 @@ EXPENSES = Dataset(
     filters=ExpenseFilters,
     columns=(
         "id",
+        "number",
         "kind",
         "reverses_id",
         "reversed_by_id",
@@ -485,6 +488,7 @@ EXPENSE_ALLOCATIONS = Dataset(
     filters=ExpenseFilters,
     columns=(
         "expense_id",
+        "expense_number",
         "expense_kind",
         "spent_on",
         "client_id",
