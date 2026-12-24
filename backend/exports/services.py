@@ -57,6 +57,12 @@ def _audit(actor, request, attempt: dict, **extra) -> None:
         "filter_stage": filters.get("stage"),
         "filter_kind": filters.get("kind"),
         "filter_include_archived": filters.get("include_archived"),
+        "filter_from": _plain(filters.get("from")),
+        "filter_to": _plain(filters.get("to")),
+        "filter_vendor": _plain(filters.get("vendor")),
+        "filter_category": _plain(filters.get("category")),
+        "filter_service": filters.get("service"),
+        "filter_recurring": filters.get("recurring"),
         "row_count": extra.get("row_count"),
         "sha256": extra.get("sha256"),
     }

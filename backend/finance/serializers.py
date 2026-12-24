@@ -20,6 +20,7 @@ from .models import (
     FinanceSettings,
     Invoice,
     Payment,
+    Service,
 )
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units (design/finance.md §2.2)
@@ -62,6 +63,7 @@ class TermsInput(Closed):
     bands = serializers.ListField(child=serializers.DictField(), required=False, allow_null=True)
     minimum_minor = _minor(required=False, allow_null=True)
     cap_minor = _minor(required=False, allow_null=True)
+    per_order_minor = _minor(required=False, allow_null=True)  # only for per_order (the service checks)
     base = serializers.ChoiceField(CommissionTerms.Base.choices)
     currency = _currency()
 
@@ -124,6 +126,8 @@ class RecordPaymentSerializer(Closed):
     method = serializers.ChoiceField(Payment.Method.choices)
     # optional until the payment form has the field; without it the row is "not classified"
     purpose = serializers.ChoiceField(Payment.Purpose.choices, required=False, allow_null=True)
+    # optional; without it the purpose decides, or it stays "not said" (finance.payment_service)
+    service = serializers.ChoiceField(Service.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
     received_on = serializers.DateField()
@@ -135,6 +139,20 @@ class RecordPaymentSerializer(Closed):
 
 class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
+
+
+class PaymentServiceSerializer(Closed):
+    """``service``: null takes the tag back. ``version``: the payment's ``service_version`` (missing: 428)."""
+
+    service = serializers.ChoiceField(Service.choices, allow_null=True)
+    version = WholeNumber(min_value=0, required=False)
+
+
+class PaymentPurposeSerializer(Closed):
+    """``purpose``: null takes the tag back. ``version``: the payment's ``purpose_version`` (missing: 428)."""
+
+    purpose = serializers.ChoiceField(Payment.Purpose.choices, allow_null=True)
+    version = WholeNumber(min_value=0, required=False)
 
 
 # --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------
@@ -174,9 +192,17 @@ class InvoiceVersionSerializer(Closed):
     version = _version()
 
 
+class IssueSerializer(InvoiceVersionSerializer):
+    # issue without a per-order commission that could not be counted: names the reason the draft gives
+    confirm_missing_commission = serializers.ChoiceField(
+        ["orders_not_reported", "not_reconciled"], required=False, allow_null=True
+    )
+
+
 class AdjustSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=-MAX_MINOR, max_value=MAX_MINOR)  # signed; zero is refused by the service
     reason = serializers.CharField(max_length=REASON_MAX)
+    service = serializers.ChoiceField(Service.choices, required=False)  # lms when not given
 
 
 class VoidSerializer(InvoiceVersionSerializer):
@@ -186,6 +212,12 @@ class VoidSerializer(InvoiceVersionSerializer):
 
 class CreditSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+    reason = serializers.CharField(max_length=REASON_MAX)
+    # asked only while the invoice has an open order credit (409 order_credit_open without it)
+    for_reversed_orders = StrictBoolean(required=False, allow_null=True)
+
+
+class ReverseChargeSerializer(Closed):
     reason = serializers.CharField(max_length=REASON_MAX)
 
 

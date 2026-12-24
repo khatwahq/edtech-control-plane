@@ -14,6 +14,8 @@ The models (``CommissionTerms.Model``):
 - ``hybrid`` (minimum-or-percent): ``max(minimum, base x rate)``; no minimum is a minimum of zero (it is then a
   percent).
 - ``flat``: the minimum is the month's fee; it needs no report.
+- ``per_order`` (§3.5): the contract's fixed amount times the month's paid orders (``Orders``: above zero and not
+  reversed), then the minimum as for ``hybrid``. It replaces the percentage: no rate and no base are read.
 - ``tiered``: retired (§11.1); a stored tiered row gives no line (``model_retired``).
 
 Then the cap, if any: the amount never exceeds it.
@@ -34,6 +36,7 @@ from datetime import date
 from .models import MAX_BASIS_POINTS  # basis points in one (100 %): a unit, never a rate
 
 PERCENT, FLAT, TIERED, HYBRID, STUDENT_BAND = "percent", "flat", "tiered", "hybrid", "student_band"
+PER_ORDER = "per_order"
 
 NO_TERMS = "no_terms"
 RATE_NOT_SET = "rate_not_set"
@@ -43,6 +46,8 @@ COUNT_MISSING = "student_count_missing"
 NEGOTIATED = "negotiated_band_without_rate"
 CURRENCY_DIFFERS = "currency_differs"
 REPORT_MISSING = "report_missing"
+ORDERS_NOT_REPORTED = "orders_not_reported"
+NOT_RECONCILED = "not_reconciled"
 
 REASONS = {
     NO_TERMS: "no commission terms on this contract",
@@ -53,6 +58,8 @@ REASONS = {
     NEGOTIATED: "negotiated band without a contract rate",
     CURRENCY_DIFFERS: "currency differs from the contract",
     REPORT_MISSING: "report missing",
+    ORDERS_NOT_REPORTED: "the platform's signed sales totals of the month are missing",
+    NOT_RECONCILED: "the sales events do not match the platform's signed totals",
 }
 
 
@@ -67,6 +74,18 @@ class Terms:
     cap_minor: int | None = None
     bands: list | None = None
     tiers: list | None = None
+    per_order_minor: int | None = None
+
+
+@dataclass(frozen=True)
+class Orders:
+    """The orders paid on the version's days, in the contract's currency (``finance.orders``)."""
+
+    count: int  # what is billed: above zero and not reversed
+    reversed_count: int  # above zero, paid on those days and reversed since: not billed
+    zero_count: int  # of zero amount: not billed
+    other_currency: bool = False  # some order above zero is in another currency
+    events: tuple = ()  # the ids of the ``count`` sales events: what an issued invoice records as billed
 
 
 @dataclass(frozen=True)
@@ -81,6 +100,8 @@ class Month:
     days: list | None = None  # [{"day": date, "currency": str, "paid_minor": int}, ...]; None: report missing
     student_count: int | None = None
     count_source: str | None = None  # the Settings' student_count_source; None: not chosen
+    orders: Orders | None = None  # only for per_order; None: not known, for the reason ``orders_problem``
+    orders_problem: str = ORDERS_NOT_REPORTED
 
 
 @dataclass(frozen=True)
@@ -142,6 +163,8 @@ def compute(terms: Terms | None, month: Month) -> Result:
             return Result(None, RATE_NOT_SET)
         amount = pro_rata(terms.minimum_minor, in_month, month.month_days)
         return _capped(terms, amount, {"model": FLAT, "days": in_month, "month_days": month.month_days})
+    if terms.model in (PER_ORDER,):
+        return _per_order(terms, month, in_month)
     if terms.model in (STUDENT_BAND,):
         if not terms.bands:
             return Result(None, RATE_NOT_SET)
@@ -162,6 +185,50 @@ def compute(terms: Terms | None, month: Month) -> Result:
         basis["minimum_applied"] = floor > amount
         amount = max(floor, amount)
     return _capped(terms, amount, basis)
+
+
+def _per_order(terms: Terms, month: Month, in_month: int) -> Result:
+    if terms.per_order_minor is None:
+        return Result(None, RATE_NOT_SET)
+    if month.orders is None:
+        return Result(None, month.orders_problem)
+    if month.orders.other_currency:
+        return Result(None, CURRENCY_DIFFERS)
+    amount, limits = per_order_amount(
+        count=month.orders.count,
+        per_order_minor=terms.per_order_minor,
+        minimum_minor=terms.minimum_minor,
+        cap_minor=terms.cap_minor,
+        days=in_month,
+        month_days=month.month_days,
+    )
+    basis = {
+        "model": PER_ORDER,
+        "order_count": month.orders.count,
+        "per_order_minor": terms.per_order_minor,
+        "reversed_count": month.orders.reversed_count,
+        "zero_count": month.orders.zero_count,
+        "days": in_month,
+        "month_days": month.month_days,
+        **limits,
+    }
+    return Result(amount, "", basis)
+
+
+def per_order_amount(
+    *, count: int, per_order_minor: int, minimum_minor: int | None, cap_minor: int | None, days: int, month_days: int
+) -> tuple[int, dict]:
+    """What ``count`` orders cost for ``days`` of the month, after the minimum (pro rata) and the cap; and which of
+    the two applied, for the basis. Also what a month would have cost with fewer orders (``finance.order_credits``)."""
+    amount, limits = per_order_minor * count, {}
+    if minimum_minor is not None:
+        floor = pro_rata(minimum_minor, days, month_days)
+        limits["minimum_applied"] = floor > amount
+        amount = max(floor, amount)
+    if cap_minor is not None and amount > cap_minor:
+        limits["cap_applied"] = True
+        amount = cap_minor
+    return amount, limits
 
 
 def _band(terms: Terms, month: Month, base: int, basis: dict) -> Result:

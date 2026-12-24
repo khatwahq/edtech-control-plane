@@ -77,7 +77,7 @@ the client's finance page, never fixed automatically.
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Invoice` | → Client, → ContractVersion, number (null while `draft`), period_start, period_end, issued_on, due_on, currency, subtotal_minor, tax_minor, total_minor, status (`draft`/`issued`/`paid`/`overdue`/`void`), snapshot (the issued content as JSON), snapshot_sha256, → MonthlyReport (nullable: the exact report version the commission line used), created_by, issued_by, voided_by, void_reason, version | `draft` is editable. **Once issued it is immutable**: a model guard and a database trigger refuse any change to an issued invoice except the status moves below; nothing deletes it |
-| `InvoiceLine` | → Invoice, kind (`base_fee`/`commission`/`adjustment`/`tax`), description (a fixed template per kind, never free text from a platform), quantity, unit_minor, amount_minor, basis (flat JSON: for a commission, the base amount, the rate and the report's id and version) | frozen with the invoice |
+| `InvoiceLine` | → Invoice, kind (`base_fee`/`commission`/`adjustment`/`charge` (§4.6)/`tax`), description (a fixed template per kind, never free text from a platform), quantity, unit_minor, amount_minor, basis (flat JSON: for a commission, the base amount, the rate and the report's id and version) | frozen with the invoice |
 | `CreditNote` | → Invoice, number (own series, §4.2), issued_on, lines, total_minor (> 0), reason (500 characters), issued_by, snapshot, snapshot_sha256 | the only way to reduce an issued invoice. Immutable once issued. The sum of an invoice's credit notes never exceeds its total (database check through a service lock) |
 
 **Status moves** (one service function, like DATA_MODEL.md §2):
@@ -96,6 +96,14 @@ the client's finance page, never fixed automatically.
 | --- | --- | --- |
 | `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
 | `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
+
+**The purpose can be classified or corrected later** without reversing the payment, whose row never changes: an
+append-only `PaymentPurposeTag` per change (finance migration 0025), numbered per payment, the newest counting, an empty
+one taking it back to what the row itself says. A reversal follows its row; a refund is classified by itself. Every read
+uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance, its unclassified rows and the revenue
+share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
+when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
+upfront value (the balance is then above it).
 
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
@@ -131,6 +139,23 @@ by provider from these rows.
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `FxRate` | month, from_currency, to_currency, rate (decimal, 10 significant digits), entered_by, source_note (100 characters) | entered by hand (no rate API: decision 18); unique (month, from, to); a change is a new row with a later `created_at`, the newest wins, every change audited |
+
+### 1.8 The service money is for
+
+The company's services are `lms`, `khatwa_ai` and `vstream`. What the company spends already names one (the expense
+ledger's lines); money in names one too, so that profit can be shown per service.
+
+- **A payment or refund.** The service is said when it is recorded, or later. It is kept beside the payment, never on it:
+  `PaymentServiceTag` (→ Payment, number 1, 2, …, service or empty, tagged_by) is **append-only** (model and triggers,
+  finance migration 0024) and the newest tag counts, so a wrong or missing service is corrected while the payment, its
+  money and the earlier tags stay as they are. An empty tag takes the last one back.
+- **When no tag names a service:** the purposes `upfront` and `revenue_share` are `lms`. Any other payment is **not said**
+  (null): it is shown apart in reports, never counted in a service by a guess.
+- **A reversal** follows the row it cancels, later corrections included, and cannot be tagged. **A refund** names no
+  payment (§1.3), so it is tagged by itself, as it states its own purpose.
+- **An invoice line** derives its service, and nothing stores it: base fee and commission are `lms`, a service charge
+  (§4.6) has its own, an adjustment has the one chosen when it was made (`lms` when none was). An adjustment never
+  changes, so neither does the line's service. The issued snapshot does not carry it and does not change.
 
 ## 2. The signed monthly report
 
@@ -341,6 +366,77 @@ refund reduces the base of the month it was made in (not the month of the sale);
 zero (a negative remainder is carried to the next month's base, at most 3 months, then dropped); the minimum still
 applies. Until the platform reports refunds, the draft shows "refunds not measured".
 
+### 3.5 A fixed amount per paid order (owner, 24 Dec)
+
+An option for an exceptional deal: a contract version's terms may be `model: per_order` with `per_order_minor` (integer
+minor units of the terms' currency) **in place of** a percentage. The default stays a percentage; the Settings' default
+terms never use it (400 `per_order_not_default`), and it takes no rate and no bands (400 `rate_with_per_order`; an amount
+on another model: 400 `amount_not_per_order`; the database checks the same). The month's commission is
+`per_order_minor × orders`, then the minimum (pro rata) and the cap, if the terms have them.
+
+**Which orders count** (`finance.orders`): each order paid on the version's Cairo days, through a gateway or by a manual
+payment the client's staff approved, with an amount above zero and not reversed.
+
+**The source** is the platform's signed sales events, checked against its signed sales totals, **not the monthly report**:
+
+| | Sales events (`edtech-sales/1`) | Monthly report (`edtech-monthly/1`) |
+| --- | --- | --- |
+| Manual payments approved by staff | in it: every change of an order to PAID is one `paid` event | in `paid_count` |
+| Access given without an order (`ADMIN`, `FREE`) | no event | not in `paid_count` |
+| Orders of zero amount | told apart (each event has its amount) | **not told apart**: counted in `paid_count` |
+| Reversals | told apart (a `reversed` event with the order's reference) | **not known** (`refunds` is null) |
+
+**No sure count, no line:** the draft says `orders_not_reported` when no signed totals were made after the month ended
+(also while the sales receiver is off), and `not_reconciled` when the events do not match them or the platform finds a
+paid order without its event. An order above zero in another currency gives `currency_differs`. With one of the first
+two, nothing of the commission is billed, the minimum included, and that month is not billed for it later. So the draft
+is issued only when the request names the reason (`confirm_missing_commission`); else 409 with the reason as its code.
+The confirmation is in the audit event (`confirmed_missing`).
+
+**Reversals.** An order whose reversal is held when the draft is built does not count, whichever month the reversal is
+in. The line's basis keeps `order_count`, `per_order_minor`, `reversed_count`, `zero_count` and the signed totals used
+(`sales_totals_id`, `through_seq`). A reversal after the issue is a credit on a later invoice (§3.6).
+
+The client hub's card shows the same count for the month so far (`per_order_minor`, `order_count`,
+`reversed_order_count`), under the same rule.
+
+### 3.6 An order reversed after it was billed (owner, 24 Dec)
+
+**What was billed is stored, not recounted.** The basis of a line (`sales_totals_id`, `through_seq`) cannot rebuild the
+exact orders: which reversals were held when the draft was built is not in it. So issuing an invoice writes one
+`BilledOrder` for each order a per-order line counted (the line and the signed `paid` event; append-only, with
+triggers). It is beside the invoice: the snapshot and its hash are as before.
+
+**The credit.** When a signed `reversed` event comes after a billed `paid` event, the client's contract draft of a later
+month, in the same currency, gets one `order_credit` line for each billed line. For that billed line:
+
+    credit = what it billed - what it would have billed without its reversed orders - what was credited already
+
+with the terms it was billed under. Under a minimum or over a cap, the credit is therefore only what the month would
+have cost less (it can be nothing), and never more than was billed. An order billed in January, reversed, then paid again
+in February is billed on both invoices and credited once: once in total.
+
+- "Credited already" is read from the credit lines of issued and overdue invoices, so a voided invoice's credits are
+  owed again. An invoice whose orders a later invoice credits is not voided (409 `orders_credited`): credit the rest, or
+  void the later one first.
+- **A credit note on an invoice with an open order credit** says what it is for: `for_reversed_orders`, true or false
+  (without it: 409 `order_credit_open`, with `open_minor`). It is stored on the note and is in its snapshot.
+  - `true`: at most the open credit (409 `credit_exceeds_order_credit`), and it settles that much of it. A draft that
+    already carries the credit is out of date and is not issued before it is rebuilt.
+  - `false`: it is for something else. The order credit stays owed in full.
+  - Not asked when nothing is open; `true` is then refused (400 `no_order_credit`). Such notes, and older ones, hold
+    null, settle nothing, and their snapshots are as before.
+  - Notes of every kind and order credits together never give back more than the invoice charged.
+- **Reversed and paid again inside the days the line billed:** the order still belongs to that month, and no other invoice
+  will bill it, so it is not credited.
+- **Invoices issued before finance migration 0026 get no automatic credit:** the orders they billed were not recorded, and
+  are never guessed.
+- **Never a negative invoice.** The credit takes at most what the rest of the draft adds up to; what is left stays owed
+  for the next one, and the draft says so (`order_credit_carried`). A negative invoice would be a payment to the client
+  that nothing in the panel records, and splitting it keeps every invoice payable and every number explained.
+- **No later contract invoice in that currency** (the contract ended, or changed currency): the credit stays open. The
+  billed invoice's own page shows it (`order_credits.open_minor`), and a person issues a credit note with `for_reversed_orders: true`.
+
 ## 4. Invoices
 
 ### 4.1 Generation
@@ -348,7 +444,8 @@ applies. Until the platform reports refunds, the draft shows "refunds not measur
 - A beat job on the **3rd of each month** (Cairo, after the report is due) makes one **draft** per client with a
   contract version in force during the closed month: the base-fee line (pro rata by days if the version started or
   ended inside the month), the commission line if §3.3 allows it, and a line per open adjustment.
-- **Idempotent:** at most one non-void invoice per (client, period) (a partial unique index); running the job again
+- **Idempotent:** at most one non-void contract invoice per (client, period), and one per (client, period, currency)
+  with the service charges' own (§4.6) (partial unique indexes); running the job again
   rebuilds a draft **only if no person has edited it** (a draft carries `edited_by`/`version`; an edited draft is left
   as it is and marked "newer data available", and a person rebuilds it on purpose), and never touches an issued
   invoice.
@@ -377,6 +474,23 @@ small invoice's amount); `snapshot_sha256` is written into the audit event `fina
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
 name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
+
+**Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
+issued: the draft is marked `newer_data` and the answer is 409 `stale_draft`; a person rebuilds it (its adjustments stay)
+and looks again. For a client without per-order terms this refuses only when, since the draft was built:
+
+- a report of the month was accepted that gives other commission numbers (or the first one came);
+- a service charge in the invoice's currency was recorded, reversed, billed elsewhere or freed by a void;
+- an adjustment of the client in that currency was added on, issued with, or freed by the void of another invoice;
+- a contract version was added, or the contract ended, inside the month;
+- the student count of the month, or its source in the Settings, changed (student bands).
+
+A newer source that says the same is no difference: when only the signed totals or the report version behind a line
+changed (`sales_totals_id`, `through_seq`, `report_id`, `report_version`), the draft takes the newest one and is issued,
+so the snapshot names it. The beat does the same, and does not mark an adjusted draft for that.
+
+Before, such a draft was issued as it was, except when it carried an adjustment or a charge that was no longer open.
+Otherwise the invoice is the same, byte for byte but for its salt.
 
 ### 4.4 How an invoice reaches the client (FQ6, decision 22)
 
@@ -423,6 +537,34 @@ contacts are personal data, decision 20).
 `due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while not paid.
 Recommendation: **14 days** of payment terms, and a suspension proposal after **30 days** overdue (§5). **Answered
 (§11):** both live in panel Settings with the defaults 14 and 30; a contract version may set its own payment terms.
+
+### 4.6 Service charges (extras billed on the next invoice)
+
+When staff approve something extra for a client (first: a pack of Khatwa AI minutes), its price becomes a line of that
+client's next invoice. Nothing is charged automatically: a person still reviews and issues the draft.
+
+- **`ServiceCharge`**: → Client, service (`lms`/`khatwa_ai`/`vstream`), kind (`extra_minutes`), quantity, amount_minor
+  (> 0, the whole price), currency, charged_on (Cairo), source and source_ref (unique together: recording twice returns
+  the first), created_by. **Append-only**, with triggers; undone once by a `ServiceChargeReversal` with a reason. The app
+  that approves the purchase records it (`finance.charges.record`) after its own permission and step-up checks.
+- **Billing.** A draft being built or rebuilt takes every *open* charge in its currency: not reversed, and on no issued
+  or overdue invoice. Which invoice carries a charge is read from the lines, so a void opens its charges again. A draft
+  whose charge was reversed or billed elsewhere meanwhile is not issued (`stale_draft`: rebuild it).
+- **Another currency** (approved by the Supervisor): currencies are never added or converted, so charges in a currency
+  other than the contract's go on a second, `charges_only` invoice of the month. It takes the contract version, period
+  and payment terms of the month. At most one non-void invoice per (client, month, currency), and still one contract
+  invoice per (client, month). A charge already waiting on an earlier month's draft does not start a new second draft.
+- **No contract version in force in the month:** no invoice is made, because an invoice always names the contract it is
+  billed under and takes its terms from it. The charge stays open and is shown as `pending`, `waiting_for: contract`; the
+  first draft of a month with a contract takes it, however old it is.
+- **Contract moved to the charges' currency** after the month's second invoice was made: the contract invoice cannot be
+  built or rebuilt in it (409 `currency_invoice_exists`; the beat marks the draft) until the second is issued and voided.
+- **Reversal** (`finance.manage`, step-up `finance.invoice`): refused while an issued invoice carries the charge (409
+  `charge_invoiced`): void that invoice or issue a credit note.
+- **Overdue and suspension (§4.5, §5) are unchanged and per invoice:** an unpaid second invoice warns, and proposes a
+  suspension after the same number of days, by itself. A client can so have two proposals for one month.
+- **Revenue (§6)** counts it in its own currency. A client's month with revenue in two currencies has no margin
+  (`several_currencies`), as before. It is not part of the client hub's upfront balance.
 
 ## 5. The link to suspension (a proposal only)
 
@@ -536,7 +678,7 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 (client id, contract id, version), `finance.commission_terms_set` (version id, model, `has_rate` true/false),
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
 `finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
-`finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.payment_recorded` (payment id, invoice number or null, method),
+`finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.charge_recorded` / `finance.charge_reversed` (charge id, client id, service, kind; no amount or quantity), `finance.payment_recorded` (payment id, invoice number or null, method),
 `finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
@@ -687,6 +829,7 @@ These replace the recommendations above where they differ. Decision numbers are 
   2. **Flat** monthly fee (FQ1 (2)).
   3. **Minimum-or-percent**, `max(minimum, base × rate)` (FQ1 (4)).
   4. **Percent** (FQ1 (1)) stays as a special case: a minimum of zero.
+  5. **Fixed amount per paid order** (owner, 24 Dec; §3.5): on one contract only, never the default.
   - Marginal tiers by amount (§3.1 C) are not offered. The `tiered` value of `CommissionTerms.model` is replaced by
     `student_band`.
 - **The student count (FQ14 open):**
