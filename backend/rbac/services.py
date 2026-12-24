@@ -39,6 +39,8 @@ from django.utils import timezone
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from core.querysets import ALL, OWN
 
 from . import catalog
@@ -449,7 +451,15 @@ def _announce_dangerous(
     body = f"{actor.email} {what}: {', '.join(keys)}. Effective: {when}."
     if immediate:
         body += f" Reason: {reason}"
-    accounts.notify_owners(f"Dangerous permission granted: {', '.join(keys)}", body)
+    when_ar = "دلوقتي (مالك النظام خلاها فورية)" if immediate else mail_ar.ltr(effective_at.isoformat())
+    body_ar = f"{actor.email} ادّى صلاحيات خطيرة: {', '.join(keys)}\nتبدأ: {when_ar}"
+    if immediate:
+        body_ar += f"\nالسبب: {reason}"
+    accounts.notify_owners(
+        f"Dangerous permission granted: {', '.join(keys)}",
+        body,
+        ar=Ar(f"اتمنحت صلاحيات خطيرة: {', '.join(keys)}", body_ar),
+    )
     if immediate:
         accounts.alert_telegram("critical", f"Dangerous grant made immediate by {actor.email}: {', '.join(keys)}")
 
@@ -926,7 +936,11 @@ def promote_owner_on_host(user: StaffUser) -> list[str]:
 
         def tell():
             accounts.alert_telegram("critical", f"{email} was made an Owner on the host")
-            accounts.notify_owners(f"{email} is now an Owner", "Changed on the host with make_owner.")
+            accounts.notify_owners(
+                f"{email} is now an Owner",
+                "Changed on the host with make_owner.",
+                ar=Ar(f"مالك نظام جديد: {email}", "اتغير من على السيرفر بأمر make_owner."),
+            )
 
         transaction.on_commit(tell)
     return replaced
@@ -965,7 +979,11 @@ def remove_owner_on_host(user: StaffUser, new_role: Role | None) -> None:
             details={"role_after": str(new_role.pk) if new_role else None},
         )
     accounts.alert_telegram("critical", f"Owner {user.email} was moved to another role on the host")
-    accounts.notify_owners(f"{user.email} is no longer an Owner", "Changed on the host with remove_owner.")
+    accounts.notify_owners(
+        f"{user.email} is no longer an Owner",
+        "Changed on the host with remove_owner.",
+        ar=Ar(f"مبقاش مالك نظام: {user.email}", "اتغير من على السيرفر بأمر remove_owner."),
+    )
 
 
 # --- beat -------------------------------------------------------------------------------------------------------------

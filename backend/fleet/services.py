@@ -31,6 +31,8 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 from rbac import services as rbac
@@ -878,6 +880,7 @@ def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, rev
     new_fingerprint, until = server.ssh_host_key_fingerprint, server.host_hold_until
     if reverted:
         subject = f"Server {label}: address and host key reverted"
+        subject_ar = f"رجوع عنوان وبصمة السيرفر: {label}"
         body = (
             f"{who} reverted the address and SSH host key of server {label} to the values in force before the hold. "
             f"The hold has ended. Host key now: {new_fingerprint or '(none)'}."
@@ -885,12 +888,19 @@ def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, rev
     else:
         local = timezone.localtime(until).strftime("%Y-%m-%d %H:%M %Z")
         subject = f"Server {label}: address or host key changed"
+        subject_ar = f"اتغير عنوان أو بصمة السيرفر: {label}"
         body = (
             f"{who} changed the address or SSH host key of server {label}. Host key: {old_fingerprint or '(none)'} -> "
             f"{new_fingerprint or '(none)'}. SSH jobs for this server wait until {local}. If you did not expect this, "
             "revert it in the panel now: any Owner can, during the hold."
         )
-    transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+    # the Arabic says who and what to do; the fingerprints and the times are in the panel
+    ar = Ar(
+        subject_ar,
+        f"{subject_ar}\n\nاللي عمل التغيير: {getattr(actor, 'email', '') or 'النظام'}\n\n"
+        f"{mail_ar.TODO}: لو ما كنتش منتظر ده، رجّع التغيير من اللوحة فورًا؛ أي مالك يقدر.",
+    )
+    transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
 
 
 def _record_host_key_set(request, actor, server: Server, fields: list[str], old_fingerprint: str, *, reverted: bool):
@@ -1624,5 +1634,8 @@ def _chain_one(pk) -> int:
         _record_ssh_event(row)
         if row.owners_subject:
             subject, body = row.owners_subject, row.owners_body
-            transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+            # guard: unscoped-ok: the server's label for the Owners' notice of the ssh-worker's own row
+            label = Server.objects.filter(pk=row.server_ref).values_list("label", flat=True).first() or ""
+            ar = mail_ar.stored(row.action, label)
+            transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
     return 1

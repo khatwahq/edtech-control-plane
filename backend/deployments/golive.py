@@ -32,6 +32,8 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core import mail_ar
+from core.mail_ar import Ar
 from fleet import services as fleet
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
@@ -276,7 +278,13 @@ def finish(purge_id) -> str | None:
             where = f" on server {failed.server.label}" if failed is not None else ""
             subject = f"{client.name} did not go live"
             body = f"Go-live failed{where} ({code}). The client is still in UAT; ask for go-live again."
-            transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+            where_ar = f" على السيرفر {failed.server.label}" if failed is not None else ""
+            ar = Ar(
+                f"{client.name} ما بقاش Live",
+                f"النقل إلى Live فشل{where_ar}. العميل لسه في UAT.\n"
+                "المطلوب: افتح صفحة العميل في اللوحة، شوف السبب، واطلب النقل إلى Live تاني.",
+            )
+            transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
             return run.state
         offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
         GoLive.objects.create(  # guard: unscoped-ok: system write under the locks
@@ -301,5 +309,13 @@ def finish(purge_id) -> str | None:
             body += f" {kept} demo course(s) that real users use were kept."
         if waived:
             body += " WARNING: no recent off-site backup. The Owner's written reason is in the panel."
-        transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+        body_ar = (
+            f"{run.actor.email} نقل العميل {client.name} من UAT إلى Live.\nتوقيع UAT: {mail_ar.ltr(run.signed_off_on)}"
+        )
+        if kept:
+            body_ar += f"\nكورسات تجريبية بيستخدمها ناس حقيقيين واتسابت: {mail_ar.ltr(kept)}"
+        if waived:
+            body_ar += "\nتحذير: مفيش نسخة احتياطية حديثة خارج السيرفر. سبب المالك مكتوب في اللوحة."
+        ar = Ar(f"{client.name} بقى Live", body_ar)
+        transaction.on_commit(lambda: accounts.notify_owners(subject, body, ar=ar))
     return run.state

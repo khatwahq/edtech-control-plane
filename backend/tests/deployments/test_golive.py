@@ -6,6 +6,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from django.core import mail
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
@@ -200,6 +201,31 @@ def test_a_client_goes_live_once_with_its_record_audit_and_notice(
     again = promote(person, clock, world)
     assert (again.status_code, again.json()["code"]) == (409, "already_live")
     assert GoLive.objects.count() == 1
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_go_live_notices_are_sent_in_arabic_once_committed(
+    clock, world, fake, fake_zot, settings, django_capture_on_commit_callbacks, server, purged, fails
+):
+    settings.MAIL_DEFAULT_LANGUAGE = "ar"
+    proven(clock, world, fake)
+    if fails:
+        server.answers["dry-run"] = {"status": "refused", "reason": "unknown_rows", "exit_code": 2}
+    else:
+        server.answers["apply"] = {"status": "applied", "backup": BACKUP, "kept": 3}
+        server.answers["dry-run"] = {"status": "planned", "kept": 3}
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    mail.outbox.clear()
+    purged()  # runs the on_commit callbacks: the real notify_owners, not the `notices` stand-in
+    message = next(m for m in mail.outbox if "Live" in m.subject)
+    assert message.subject.startswith("[لوحة خطوة] ")
+    if fails:
+        assert "ما بقاش Live" in message.subject and "النقل إلى Live فشل" in message.body
+        assert "unknown_rows" not in message.body  # codes stay in the panel
+    else:
+        assert "بقى Live" in message.subject and "UAT" in message.body
+        assert "واتسابت: \u200e3\u200e" in message.body
 
 
 def test_off_site_backup_is_overridden_only_by_an_owner_with_a_reason(

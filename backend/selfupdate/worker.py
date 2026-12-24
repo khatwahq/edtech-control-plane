@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.mail_ar import Ar
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
@@ -180,4 +181,10 @@ def _report(row: UpdateRequest) -> None:
         alerts.open_alert(FAILED, Severity.CRITICAL if row.state != S.REFUSED else Severity.WARNING,
                           subject_type=Subject.PANEL, text=text, dedupe=f"{FAILED}:{row.pk}")  # fmt: skip
     accounts.alert_telegram(Severity.INFO if ok else Severity.WARNING, text)
-    transaction.on_commit(lambda: accounts.notify_owners("Panel update result", text))
+    text_ar = (
+        f"اللوحة اتحدثت إلى {row.to_commit[:12]}."
+        if ok
+        else f"تحديث اللوحة إلى {row.to_commit[:12]} ما اكتملش. افتح صفحة تحديث اللوحة وشوف السبب."
+    )
+    ar = Ar("نتيجة تحديث اللوحة", text_ar)
+    transaction.on_commit(lambda: accounts.notify_owners("Panel update result", text, ar=ar))

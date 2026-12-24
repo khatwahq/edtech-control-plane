@@ -23,6 +23,10 @@ own (``notifications.channel_failing``): it shows in-app and goes out on the oth
 gets through on that channel resolves it. An email to a user who has meanwhile been deactivated or lost the alert
 permissions is cancelled, not sent.
 
+**Language.** Each email row is written in its recipient's display language, Arabic when unset (core/mail_ar.py): the
+Arabic says what happened and what to do, by the alert's kind; the alert's English text stays in the panel.
+Telegram stays in English.
+
 **Not a secret, never personal data.** Texts are the callers'; they name the condition and the server or client only.
 Nothing here logs a body or puts a recipient's address in the database (the row keeps the user's id).
 
@@ -35,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -46,7 +51,8 @@ from django.utils import timezone
 
 from accounts.models import StaffUser
 from audit import services as audit
-from core.email import staff_html
+from core import mail_ar
+from core.email import attach_html, staff_html
 from core.querysets import ALL
 from rbac import services as rbac
 
@@ -78,6 +84,7 @@ SWEEP_LIMIT = 100
 CHANNEL_FAILING = "notifications.channel_failing"
 _KIND = re.compile(KIND_PATTERN)
 _LINK = re.compile(LINK_PATTERN)
+_TAG = re.compile(r"^\[[^\]]*\] ")
 _E = Notification.Error
 FINAL_AT_ONCE = {_E.NOT_CONFIGURED}  # retrying cannot help: fail now (production refuses to start without it)
 
@@ -122,6 +129,18 @@ def _channels(alert: Alert) -> list[str]:
 
 # --- queueing -------------------------------------------------------------------------------------------------------
 
+_SUBJECT_NAMES: dict[str, Callable[[Any], str]] = {}
+
+
+def register_subject_name(subject_type: str, name: Callable[[Any], str]) -> None:
+    """The app that owns a subject says what it is called ("" if it is gone), for the mail's subject line."""
+    _SUBJECT_NAMES[subject_type] = name
+
+
+def _subject_name(alert: Alert) -> str:
+    name = _SUBJECT_NAMES.get(alert.subject_type)
+    return name(alert.subject_id) if name and alert.subject_id else ""
+
 
 def _subject_line(alert: Alert, event: str) -> str:
     label = {"opened": "", "escalated": "now ", "resolved": "resolved: "}[event]
@@ -139,22 +158,51 @@ def _body(alert: Alert, event: str) -> str:
     return "\n".join(lines)[:MAX_BODY]
 
 
+def _arabic_subject_line(alert: Alert, event: str) -> str:
+    what, _ = mail_ar.alert(alert.kind)
+    name = _subject_name(alert)
+    severity = f"[{mail_ar.EVENT[event] if event == 'escalated' else ''}{mail_ar.SEVERITY[alert.severity]}]"
+    resolved = mail_ar.EVENT[event] if event == "resolved" else ""
+    return f"{severity} {resolved}{what}{f' — {name}' if name else ''}"[:200]
+
+
+def _arabic_body(alert: Alert, event: str) -> str:
+    what, do = mail_ar.alert(alert.kind)
+    if event == "resolved":
+        what, do = f"{mail_ar.EVENT[event]}{what}. {mail_ar.RESOLVED}", mail_ar.NOTHING_TO_DO
+    name = _subject_name(alert)
+    lines = [f"{what} — {name}" if name else what, "", f"{mail_ar.TODO}: {do}", ""]
+    lines += [
+        f"الوقت (القاهرة): {mail_ar.ltr(f'{timezone.localtime(alert.opened_at):%Y-%m-%d %H:%M}')}",
+    ]
+    lines += ["", f"{mail_ar.OPEN_IN_PANEL}: {settings.PUBLIC_BASE_URL}{alert.link or '/alerts'}"]
+    return "\n".join(lines)[:MAX_BODY]
+
+
+def _message(alert: Alert, event: str, user: StaffUser | None) -> tuple[str, str]:
+    """(subject, body) for one recipient; None is the Telegram chat."""
+    if user is not None and mail_ar.language(user) == "ar":
+        return _arabic_subject_line(alert, event), _arabic_body(alert, event)
+    return _subject_line(alert, event), _body(alert, event)
+
+
 def _queue(alert: Alert, event: str) -> None:
     rows = []
     for channel in _channels(alert):
         recipients: list[Any] = _readers(alert) if channel == Notification.Channel.EMAIL else [None]
-        rows += [
-            Notification(
-                alert=alert,
-                event=event,
-                severity=alert.severity,
-                channel=channel,
-                recipient=recipient,
-                subject=_subject_line(alert, event),
-                body=_body(alert, event),
+        for recipient in recipients:
+            subject, body = _message(alert, event, recipient)
+            rows.append(
+                Notification(
+                    alert=alert,
+                    event=event,
+                    severity=alert.severity,
+                    channel=channel,
+                    recipient=recipient,
+                    subject=subject,
+                    body=body,
+                )
             )
-            for recipient in recipients
-        ]
     # A row that already exists (the same alert, event, severity, channel and recipient) is skipped: no duplicate.
     created = Notification.objects.bulk_create(rows, ignore_conflicts=True)
     _kick([row.pk for row in created])
@@ -370,6 +418,13 @@ def queue_test_messages(recipient: StaffUser, label: str) -> list[tuple[Notifica
             if existing is not None:
                 rows.append((existing, False))
                 continue
+            subject, text = "Test message", body
+            if user is not None and mail_ar.language(user) == "ar":
+                subject = "رسالة تجربة"
+                text = (
+                    f"رسالة تجربة من لوحة التحكم على {settings.PUBLIC_BASE_URL} ({label}).\n"
+                    "لو وصلتك، يبقى الإرسال شغال. مفيش حاجة مطلوبة."
+                )
             try:
                 with transaction.atomic():
                     # guard: unscoped-ok: host command; a system write of an outbox row
@@ -379,8 +434,8 @@ def queue_test_messages(recipient: StaffUser, label: str) -> list[tuple[Notifica
                         channel=channel,
                         recipient=user,
                         dedupe=dedupe,
-                        subject="Test message",
-                        body=body,
+                        subject=subject,
+                        body=text,
                     )
             except IntegrityError:  # the same label queued at the same moment by another run
                 # guard: unscoped-ok: host command; the row the other run wrote
@@ -450,11 +505,21 @@ def _send(row: Notification) -> None:
             raise ChannelError(exc.code) from None
         return
     # built before the try: a rendering bug is not an SMTP outage (no "email down" alert for it)
+    notice = row.event == Notification.Event.MESSAGE
+    if mail_ar.is_arabic(row.subject):
+        lang, kind = "ar", mail_ar.NOTICE_LABEL if notice else mail_ar.ALERT_KIND_LABEL
+    else:
+        lang, kind = "en", "Staff notice" if notice else "Alert"
     message = EmailMultiAlternatives(
-        f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
+        f"{mail_ar.prefix(lang)} {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
     )
-    kind = "Staff notice" if row.event == Notification.Event.MESSAGE else "Alert"
-    message.attach_alternative(staff_html(row.subject, row.body, kind=kind), "text/html")
+    severity = "info" if row.event == Notification.Event.RESOLVED else row.severity
+    # the "[severity]" tag is for the inbox list; the card shows the severity as its stripe and pill
+    title = _TAG.sub("", row.subject) if lang == "ar" else row.subject
+    if lang == "ar" and row.event != Notification.Event.MESSAGE:
+        kind = f"{kind} · {mail_ar.SEVERITY[severity]}"
+    html = staff_html(title, row.body, lang=lang, kind=kind, severity=severity)
+    attach_html(message, html)
     try:
         message.send()
     except Exception:  # an SMTP outage, a refused address: the error text may quote the server; dropped
@@ -472,7 +537,7 @@ def send_email(address: str, subject: str, text: str, html: str) -> None:
     destination. Plain text with an HTML alternative; no attachment. The address serves this call only: nothing here
     logs or stores it, or the subject or the body. Raises ``MailFailed``."""
     message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [address])
-    message.attach_alternative(html, "text/html")
+    attach_html(message, html)
     try:
         accepted = message.send()
     except Exception:  # refused, unreachable, timed out: the error text may quote the server or the address

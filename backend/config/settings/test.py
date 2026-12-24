@@ -18,4 +18,6 @@ CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"
 # Speed only; tests hold no real passwords. tests/accounts checks that base settings use argon2id.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+# The older tests read English mail; tests/test_email_arabic.py checks the real default (base.py) and the Arabic.
+MAIL_DEFAULT_LANGUAGE = "en"
 CELERY_TASK_ALWAYS_EAGER = True
