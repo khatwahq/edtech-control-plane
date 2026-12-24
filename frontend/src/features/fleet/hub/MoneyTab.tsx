@@ -133,6 +133,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   const balance = owedRow?.balance_minor ?? null;
   const unclassified = owedRow?.unclassified_count
     ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(owedRow.unclassified_count)).replace("{amount}", moneyText(owedRow.unclassified_net_minor ?? 0, owedRow.currency).replaceAll(" ", "\u00a0"))}` : "";
+  const over = owedRow && owedRow.paid_minor < 0 ? ` · ${tx("more was refunded than paid")}` : "";
   const overdue = overdueOf(invoiceRows, currency ?? "");
   const overdueRows = invoiceRows.filter((invoice) => invoice.status === "overdue");
   const share = hub.currentData?.revenue_share;
@@ -155,7 +156,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
       ? <Stat key="paid" label={tx("Paid")} value={loaded(paymentsLoaded, <Amount minor={paid?.minor} currency={currency} {...BIG} />)} tone={settled ? "ok" : undefined}
         sub={!paid ? "…" : `${settled ? tx("Upfront · paid in full")
           : balance !== null && currency ? `${tx("Balance")} ${moneyText(balance, currency)}`
-            : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")}${unclassified}`} />
+            : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")}${unclassified}${over}`} />
       : <Stat key="paid" label={tx("Paid")} value="—" sub={tx("Hidden for your role")} />,
     // 3. what is overdue
     readsFinance

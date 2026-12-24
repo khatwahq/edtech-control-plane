@@ -6,9 +6,9 @@ import { AUDIT_ACTION_AR } from './auditActions';
 const catalog = readFileSync(resolve(import.meta.dirname, '../../../backend/audit/catalog.py'), 'utf8');
 const keys = [...catalog.matchAll(/_register\(\s*"([^"]+)"/g)].map((m) => m[1] as string);
 
-// Keys whose backend PR is not in this branch's catalog yet (CPB #238 and #239). Their Arabic is here ahead of the merge;
+// Keys whose backend PR is not in this branch's catalog yet (CPB #239). Their Arabic is here ahead of the merge;
 // delete an entry once the key is in the catalog (the test then checks it like the rest).
-const PENDING = new Set(['features.powered_by_set', 'client.server_marked_live']);
+const PENDING = new Set(['features.powered_by_set']);
 
 describe('AUDIT_ACTION_AR', () => {
   it('finds the catalog keys', () => {
