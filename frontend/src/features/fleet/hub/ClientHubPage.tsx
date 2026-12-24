@@ -22,12 +22,12 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { useGetClientQuery } from "../fleetApi";
 import { CLIENT_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
-import { Contacts } from "../Contacts";
 import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { FeaturesTab } from "./FeaturesTab";
 import { OverviewTab } from "./OverviewTab";
+import { PeopleTab } from "./PeopleTab";
 import { PlatformTab } from "./PlatformTab";
 
 /** The scheme apart from its slashes: the CDN guard test forbids a written absolute URL in the shipped source. */
@@ -103,11 +103,11 @@ export function ClientHubPage() {
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
-              <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
               {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
+              <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsBusiness && <Link className={TAB_LINK} to={businessPath(client.id)}>{tx("Business")}</Link>}
             </UnderlineTabsList>
           </UnderlineTabs>
@@ -119,7 +119,7 @@ export function ClientHubPage() {
           : tab === "features" ? <FeaturesTab client={client} />
           : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
-          : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
+          : tab === "people" ? <PeopleTab client={client} />
           : <OverviewTab client={client} readsServers={readsServers} />}
       </div>
     </section>
