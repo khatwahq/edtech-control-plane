@@ -7,7 +7,6 @@ import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { clientContractsPath } from "@/features/finance/financeApi";
-import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { useGetOnboardingChecksQuery, useGetOnboardingsQuery } from "@/features/onboarding/onboardingApi";
 import { useGetFleetStatusQuery } from "@/features/status/statusApi";
 import { useBoardText } from "@/pages/designV2/useBoardText";
@@ -52,7 +51,7 @@ function stepPath(step: string, clientId: string, readsFinance: boolean): string
     case "recovery_key":
     case "prepare": return `${hub}?tab=platform`;
     case "team_access": return `${hub}?tab=people`;
-    case "brand": return clientBrandPath(clientId);
+    case "brand": return `${hub}?tab=brand`;
     case "deploy": return `${hub}?tab=deployments`;
     default: return clientSheetPath(clientId);
   }

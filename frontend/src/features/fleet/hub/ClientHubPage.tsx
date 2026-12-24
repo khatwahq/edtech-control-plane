@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
-import { brandEditors, businessReaders, clientFinanceReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
+import { brandEditors, businessReaders, onboardReaders, clientFinanceReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -13,7 +13,6 @@ import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { clientSheetPath } from "../clientPath";
 import { clientContractsPath } from "@/features/finance/financeApi";
-import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
@@ -25,6 +24,7 @@ import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { Contacts } from "../Contacts";
 import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
+import { BrandTab } from "./BrandTab";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { FeaturesTab } from "./FeaturesTab";
 import { OverviewTab } from "./OverviewTab";
@@ -57,11 +57,11 @@ export function ClientHubPage() {
   const readsFeatureFiles = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // signing requests and signed files
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key));
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
-  const editsBrand = brandEditors.some((key) => hasPermission(me, key));
+  const readsBrand = [...onboardReaders, ...brandEditors].some((key) => hasPermission(me, key)); // the data needs clients.onboard, the edit link clients.brand.edit
 
   const wanted = params.get("tab");
   const tab = (wanted === "platform" && readsServers) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
-    || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
+    || (wanted === "brand" && readsBrand) || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container my-5"><Spinner /></section>;
@@ -103,11 +103,11 @@ export function ClientHubPage() {
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
+              {readsBrand && <UnderlineTab value="brand">{tx("Brand & look")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
-              {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
               {readsBusiness && <Link className={TAB_LINK} to={businessPath(client.id)}>{tx("Business")}</Link>}
             </UnderlineTabsList>
           </UnderlineTabs>
@@ -117,6 +117,7 @@ export function ClientHubPage() {
         {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
         {tab === "platform" ? <PlatformTab client={client} />
           : tab === "features" ? <FeaturesTab client={client} />
+          : tab === "brand" ? <BrandTab client={client} />
           : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
