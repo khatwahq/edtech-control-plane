@@ -53,9 +53,11 @@ import json
 import secrets
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import zip_longest
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -73,8 +75,6 @@ from .models import (
     SALES_LINES,
     Adjustment,
     BilledOrder,
-    CommissionTerms,
-    Contract,
     ContractVersion,
     CreditNote,
     DocumentCounter,
@@ -121,22 +121,32 @@ def month_last(period: date) -> date:
 
 def segments(client: Client, period: date) -> list[Segment]:
     """The client's contract versions in force during the month, each with its days in it, in date order."""
-    last = month_last(period)
-    # guard: unscoped-ok: system read of the client's contracts by the service that bills them
-    contracts = list(Contract.objects.filter(client=client))
-    found = []
-    for contract in contracts:
-        # guard: unscoped-ok: the versions of the client's contract, read by the service that bills them
-        versions = list(ContractVersion.objects.filter(contract=contract).order_by("starts_on"))
-        for index, version in enumerate(versions):
-            version.contract = contract
-            successor = versions[index + 1] if index + 1 < len(versions) else None
+    return all_segments([client.pk], [period]).get((client.pk, period), [])
+
+
+def all_segments(client_ids, periods: list[date]) -> dict[tuple, list[Segment]]:
+    """``segments`` of several clients and months in one query, by ``(client id, month)``; none: no key. Each version
+    comes with its contract and its commission terms."""
+    # guard: unscoped-ok: system read of the clients' contracts by the service that bills them
+    rows = ContractVersion.objects.filter(contract__client_id__in=client_ids)
+    rows = rows.select_related("contract", "commission_terms").order_by(
+        "contract__created_at", "contract_id", "starts_on"
+    )
+    contracts: dict = {}
+    for version in rows:
+        contracts.setdefault(version.contract_id, []).append(version)
+    found: dict[tuple, list[Segment]] = {}
+    for versions in contracts.values():
+        for version, successor in zip_longest(versions, versions[1:]):
+            contract = version.contract
             end = successor.starts_on - timedelta(days=1) if successor else contract.ends_on
-            first = max(version.starts_on, period)
-            stop = min(end, last) if end is not None else last
-            if first <= stop:
-                found.append(Segment(version, first, stop))
-    return sorted(found, key=lambda s: s.first)
+            for period in periods:
+                last = month_last(period)
+                first = max(version.starts_on, period)
+                stop = min(end, last) if end is not None else last
+                if first <= stop:
+                    found.setdefault((contract.client_id, period), []).append(Segment(version, first, stop))
+    return {key: sorted(spans, key=lambda s: s.first) for key, spans in found.items()}
 
 
 def accepted_report(client: Client, period: date) -> MonthlyReport | None:
@@ -152,17 +162,25 @@ def report_days(report: MonthlyReport) -> list[dict]:
 def student_count(client: Client, period: date, source: str | None) -> int | None:
     """The chosen count (``students_total`` or ``active_30d``) on the month's last day that has one for the client
     (design/finance.md §11.1), from the agent's daily business numbers; None when no day of the month has it."""
-    if source not in ("students_total", "active_30d"):
-        return None
-    within = {"client": client, "day__gte": period, "day__lte": month_last(period), f"{source}__isnull": False}
+    return student_counts([client.pk], [period], source).get((client.pk, period))
+
+
+def student_counts(client_ids, periods: list[date], source: str | None) -> dict[tuple, int]:
+    """``student_count`` of several clients and months in one query, by ``(client id, month)``; none: no key."""
+    if source not in ("students_total", "active_30d") or not periods:
+        return {}
+    within = {"day__gte": min(periods), "day__lte": month_last(max(periods)), f"{source}__isnull": False}
     # guard: unscoped-ok: system read of one number by the commission calculation; never shown without permission
-    days = BusinessDay.objects.filter(**within)
-    return days.order_by("-day").values_list(source, flat=True).first()
+    days = BusinessDay.objects.filter(client_id__in=client_ids, **within).annotate(month=TruncMonth("day"))
+    days = days.order_by("client_id", "month", "-day").distinct("client_id", "month")
+    wanted = set(periods)
+    return {
+        (pk, month): count for pk, month, count in days.values_list("client_id", "month", source) if month in wanted
+    }
 
 
 def terms_of(version: ContractVersion) -> commission.Terms | None:
-    # guard: unscoped-ok: the commission terms of a version the service bills
-    row = CommissionTerms.objects.filter(contract_version=version).first()
+    row = getattr(version, "commission_terms", None)  # append-only; loaded with the version by ``all_segments``
     if row is None:
         return None
     return commission.Terms(

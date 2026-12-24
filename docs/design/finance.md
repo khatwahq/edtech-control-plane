@@ -72,6 +72,24 @@ never changes a package: choosing and signing a client's package stays with `fea
 (decisions 27, 36). A difference between the contract's package and the client's chosen package is shown as a flag on
 the client's finance page, never fixed automatically.
 
+**The list** (`GET /api/finance/contracts/`, `finance.contract_list`) adds to each contract a `status`, its
+`status_notes` and a flat `current` block. A status is derived on the Cairo day at every read, never stored:
+
+| Status | When (the first that fits) |
+| --- | --- |
+| `ended` | the last day (`ends_on`) is before today |
+| `draft` | no signing date up to today, on the current version or an earlier one; in force all the same: note `in_force_unsigned` |
+| `awaiting_first_payment` | an upfront value above zero, and the client has no standing `upfront` payment (`finance.hub_money`'s reading) |
+| `active` | everything else |
+
+- Notes say what a status could not know: `not_started`, `upfront_unknown`, `payments_hidden`, `unclassified_payments`,
+  `payment_in_other_currency`, `upfront_refunded`, `payment_of_other_contract` (a payment names no contract).
+- `counts`: `all` = `active` + `draft` + `ended`; `awaiting_first_payment` is a part of `active`, as in the board, and is
+  never added. `status=active` returns those rows too. Counts follow the client, search and plan filters, not `status`.
+- `current` is the version in force, else the first to come (once ended, the last). `value_minor` is the upfront value
+  (`value_kind` `upfront`), or the monthly base fee (`base_fee`) when the upfront value is unknown or zero.
+- Parameters: `client`, `status`, `search` (client name), `plan` (one of `plans`), `offset` (pages of 200).
+
 ### 1.2 Invoice and credit note
 
 | Entity | Key fields | Notes |
@@ -104,6 +122,10 @@ uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance
 share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
 when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
 upfront value (the balance is then above it).
+
+`GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
+200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
+(client name). Reversed payments, refunds and reversals stay in it, marked by `reversed_by` and `kind`.
 
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
@@ -697,6 +719,42 @@ margin.
 
 No export, download, copy-all or print button (decision 22); charts are drawn in the page; no number in an alert, an
 email subject, a Telegram message or a log line.
+
+### 6.5 The Finance page's cards and its Revenue tab
+
+`finance/share_overview.py`, read only. The API gives every figure; the page adds, subtracts and divides nothing.
+
+- `GET /api/finance/overview/`: `collected` and `revenue_share` for the current Cairo month.
+- `GET /api/finance/revenue-share/?month=YYYY-MM` (default: the current month; a later one is a 400): `results` per
+  client, `totals` per currency, `clients` (how many are reconciled, need review, are pending or did not report), and
+  `series`: our share in each of the last 12 months, the current one included, whatever month was asked.
+
+**Collected**: payments minus refunds by `received_on`, for any purpose; a reversed row and its reversal are both left
+out, as in the profit and loss. It is compared with **the same days** of the previous month (`compared_with`: its
+`basis`, `from`, `to` and `whole_month`, for the label), because a part of a month against a whole month always looks
+like a fall. `change_bp` is null when the previous figure is zero or below.
+
+**Our share** says its `source` for each client and month:
+
+| `source` | when | from |
+| --- | --- | --- |
+| `billed` | the month's contract invoice is issued or overdue | its commission lines, as issued; `corrected` when an order credit or a credit note came later (not subtracted) |
+| `estimated` | any other month, the current one always | the client hub's own computation (`hub_money.share_of`) on the newest signed totals; the invoice uses the signed monthly report, so it can differ |
+
+A total or a point of the series is `billed` only when all of it is; else it is `estimated` with `billed_minor` and
+`estimated_minor` beside it. A share that is owed but cannot be worked out is null, never zero, and is counted in
+`incomplete_clients` (so is an estimate for a closed month on totals made before the month ended). `base_minor` is the
+sales the share was taken from; `rate_bp` is given only when that one rate explains the whole amount (no minimum or cap
+applied, no fixed fee).
+
+**Reconciliation** (`matched`, `mismatch`, `pending`, `no_report`) compares the **sales events held here with the
+platform's signed totals**. It does not compare the share with the money received: a payment names no month it pays
+for. `gap` is given only for a mismatch: per currency the signed totals minus the events, paid and reversed, and
+`amount_minor`, the two differences added without their signs.
+
+Currencies are never added or converted. **Due and overdue are not here**: they need payments linked to invoices, and
+come with the invoice settlement. Sales figures need `finance.view`, `sales.view` and `clients.business_metrics` (scope
+`all`), else `{"amounts": "hidden"}`; `finance.record_payment` alone opens the collected card only.
 
 ## 7. Permissions, step-up, audit, notifications
 
