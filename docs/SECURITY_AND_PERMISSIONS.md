@@ -1673,7 +1673,8 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | reverse one (`POST /api/finance/expenses/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`) |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Reports are per currency; nothing is converted.
+  migration 0004). Reports are per currency. Beside those totals the report gives one
+  EGP total (`converted`) from the rate stored on each expense; rows without a rate to EGP are left out and counted.
 - **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.vendor_saved`,
   `finance.expense_category_saved` (ids, month, field names; **never an amount, a name, a label or a note**). Reading is
   not audited.
