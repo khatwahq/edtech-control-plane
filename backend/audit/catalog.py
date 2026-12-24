@@ -197,6 +197,7 @@ _register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip
+_register("client.server_marked_live", "A server was marked Live after its demo data removal", "purge_id", "server_id")
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")
@@ -777,15 +778,23 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
-    "client_id", "kind", "reversed_kind", "method", "reason_given",
+    "client_id", "kind", "reversed_kind", "method", "reason_given", "purpose",
+)  # fmt: skip
+_register(
+    "finance.payment_service_tagged", "The service a payment is for was said or corrected", "payment_id", "client_id",
+    "service", "previous_service", "version",
+)  # fmt: skip
+_register(
+    "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
+    "purpose", "previous_purpose", "version",
 )  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
@@ -862,11 +871,16 @@ _register(
     "commission_line", "commission_notes",
 )  # fmt: skip
 _register(
-    "finance.adjustment_added", "Adjustment added to an invoice draft", "adjustment_id", "client_id", "invoice_id"
+    "finance.adjustment_added",
+    "Adjustment added to an invoice draft",
+    "adjustment_id",
+    "client_id",
+    "invoice_id",
+    "service",
 )
 _register(
     "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",
-    "period", "snapshot_sha256", "report_id", "report_version",
+    "period", "snapshot_sha256", "report_id", "report_version", "confirmed_missing",
 )  # fmt: skip
 _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
@@ -876,6 +890,17 @@ _register(
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
+
+# a service charge (design/finance.md §4.6): ids and codes, NEVER its amount, its quantity, the source's reference or
+# the reversal's reason (it stays on its row)
+_register(
+    "finance.charge_recorded", "Service charge recorded for a client's next invoice", "charge_id", "client_id",
+    "service", "kind", "source",
+)  # fmt: skip
+_register(
+    "finance.charge_reversed", "Service charge reversed before it was invoiced", "charge_id", "reversal_id",
+    "client_id", "service", "kind", "reason_given",
+)  # fmt: skip
 
 # --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
 # The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.
@@ -980,6 +1005,8 @@ _register(
     "previous_student_ms",
     "previous_cycle_day",
     "previous_status",
+    "prosody_enabled",
+    "previous_prosody",
 )
 _register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
 _register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")
@@ -1013,6 +1040,9 @@ _register(
 )
 # The Money tab's two numbers (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
+# the providers behind it (decision 57): never a budget's amount, a key or the service's words
+_register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+_register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
@@ -1041,6 +1071,12 @@ _register(
     "filter_stage",
     "filter_kind",
     "filter_include_archived",
+    "filter_from",
+    "filter_to",
+    "filter_vendor",
+    "filter_category",
+    "filter_service",
+    "filter_recurring",
     "row_count",
     "sha256",
 )

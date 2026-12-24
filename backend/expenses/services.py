@@ -85,6 +85,29 @@ def currency(value: str) -> str:
     return value
 
 
+def filter_expenses(rows, *, period=None, vendor=None, category=None, client=None, service="", recurring=None):
+    """``rows`` (an ``Expense`` queryset the caller scoped) narrowed as the expenses page asks. The page and its export
+    (``exports``) both use this, so they always hold the same rows. ``period``: a ``core.periods.Period``."""
+    if period is not None:
+        if period.first is not None:
+            rows = rows.filter(spent_on__gte=period.first)
+        rows = rows.filter(spent_on__lte=period.last)
+    if vendor is not None:
+        rows = rows.filter(vendor_id=vendor)
+    if category is not None:
+        rows = rows.filter(category_id=category)
+    line = {}
+    if client is not None:
+        line["allocations__client_id"] = client
+    if service:
+        line["allocations__service"] = service
+    if line:
+        rows = rows.filter(**line)  # one filter: client and service on the same line
+    if recurring is not None:
+        rows = rows.exclude(cycle="") if recurring else rows.filter(cycle="")
+    return rows.distinct()
+
+
 def name(value) -> str:
     cleaned = text(value, NAME_MAX)
     if not cleaned:
