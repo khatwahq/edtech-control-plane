@@ -221,7 +221,7 @@ def test_the_go_live_notices_are_sent_in_arabic_once_committed(
     message = next(m for m in mail.outbox if "Live" in m.subject)
     assert message.subject.startswith("[لوحة خطوة] ")
     if fails:
-        assert "ما بقاش Live" in message.subject and "مسح البيانات التجريبية فشل" in message.body
+        assert "ما بقاش Live" in message.subject and "النقل إلى Live فشل" in message.body
         assert "unknown_rows" not in message.body  # codes stay in the panel
     else:
         assert "بقى Live" in message.subject and "UAT" in message.body
