@@ -17,7 +17,9 @@ from deployments.models import DemoPurge, DemoPurgeServer, Deployment, GoLive
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
 from remote import purge_jobs, transport
+from tests.fleet.conftest import make_server
 from tests.rbac.conftest import sign_in
+from tests.remote.conftest import PIN, add_key
 
 from .conftest import PERMS, confirm, dry, events, line, result, run
 from .test_live import LIVE_PERMS, dried, go_live, start
@@ -37,17 +39,27 @@ BACKUP = {"id": "db-20261224T080000Z.dump", "stamp": "2026-12-24T08:00:00Z", "by
 
 
 class ClientSide:
-    """The client server's side of ``purge-demo``: what each mode answers, changeable per test."""
+    """The client server's side of ``purge-demo`` and ``set-stage live``: what each mode answers, changeable per test
+    (``by_address``: for one server only), over each server's own stage as deploy.conf holds it (the platform's
+    rules)."""
 
     def __init__(self):
         self.tasks, self.sent = [], []  # queued by the panel; received by the server
-        self.answers = {"dry-run": {"status": "planned"}, "apply": {"status": "applied", "backup": BACKUP}}
+        self.answers = {"dry-run": {"status": "planned"}, "apply": {"status": "applied", "backup": BACKUP}, "stage": {}}
+        self.by_address = {}  # (address, mode) -> answer
+        self.stages, self.unmarked = {}, "uat"  # address -> "uat", "live" or "" (never marked)
 
     def run(self, **kwargs):
-        mode = kwargs["command"].removeprefix("purge-demo ")
+        command, address = kwargs["command"], kwargs["address"]
+        mode = "stage" if command in ("set-stage live",) else command.removeprefix("purge-demo ")
         asked = json.loads(kwargs["stdin"])
         self.sent.append((mode, asked))
-        answer = dict(self.answers[mode])
+        answer = dict(self.by_address.get((address, mode), self.answers[mode]))
+        stage = self.stages.setdefault(address, self.unmarked)
+        if mode == "stage":
+            return self.set_stage(address, stage, asked, answer)
+        if "outcome" not in answer and stage != "uat":
+            answer = {"status": "refused", "reason": "not_uat", "exit_code": 6}
         if "outcome" in answer:
             return answer["outcome"]
         code = answer.get("exit_code", 0)
@@ -57,6 +69,20 @@ class ClientSide:
             "exit_code": code, **answer,
         }  # fmt: skip
         return transport.Outcome(code, ["starting", json.dumps(body)], False, 5)
+
+    def set_stage(self, address, stage, asked, answer):
+        if "outcome" not in answer and "status" not in answer:
+            if stage in ("uat", "live"):
+                self.stages[address] = "live"
+                answer = {"status": "set" if stage == "uat" else "already"}
+            else:
+                answer = {"status": "refused", "reason": "not_uat", "exit_code": 6, "stage": "unset"}
+        if "outcome" in answer:
+            return answer["outcome"]
+        code = answer.get("exit_code", 0)
+        body = {"step": "set_stage", "request_id": asked["request_id"], "stage": "live", "reason": None,
+                "exit_code": code, **answer}  # fmt: skip
+        return transport.Outcome(code, [json.dumps(body)], False, 5)
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +103,9 @@ def purged(server, monkeypatch, django_capture_on_commit_callbacks):
                 if name == purge.SSH_RUN:
                     patched.setattr(transport, "run", server.run)
                     purge_jobs.run(pk)
+                elif name == purge.SSH_LIVE:
+                    patched.setattr(transport, "run", server.run)
+                    purge_jobs.set_live(pk)
                 else:
                     assert name == purge.FINISH
                     golive.finish(pk)
@@ -143,7 +172,13 @@ def test_a_client_goes_live_once_with_its_record_audit_and_notice(
     running = promote(person, clock, world)
     assert (running.status_code, running.json()["code"]) == (409, "golive_running")
     purged()
-    assert [mode for mode, _ in server.sent] == ["dry-run", "apply"]
+    assert [mode for mode, _ in server.sent] == ["dry-run", "apply", "stage"]
+    assert server.sent[2][1] == {
+        "schema": "edtech-set-stage/1", "request_id": server.sent[0][1]["request_id"], "client": "client-a",
+    }  # fmt: skip
+    assert list(server.stages.values()) == ["live"]
+    [marked] = events("client.server_marked_live")
+    assert marked.details["server_id"] == str(world.server.pk)
     assert server.sent[0][1] == {
         "schema": "edtech-purge-demo/1", "request_id": server.sent[1][1]["request_id"], "client": "client-a",
     }  # fmt: skip
@@ -347,10 +382,11 @@ def test_anything_but_the_expected_answer_keeps_the_client_in_uat(
     assert "did not go live" in notices[-1][0]
     if mode == "dry-run":
         assert [sent for sent, _ in server.sent] == ["dry-run"]  # nothing is applied after a bad dry run
-    server.answers = {"dry-run": {"status": "nothing"}, "apply": {}}
+    server.answers = {"dry-run": {"status": "nothing"}, "apply": {}, "stage": {}}
     assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202  # ask again
     purged()
-    assert client_of(world).stage == "live" and server.sent[-1][0] == "dry-run"  # nothing to remove: no apply
+    assert client_of(world).stage == "live"
+    assert [sent for sent, _ in server.sent][-2:] == ["dry-run", "stage"]  # nothing to remove: no apply
 
 
 def test_a_gate_that_closes_during_the_purge_keeps_the_client_in_uat(
@@ -385,6 +421,136 @@ def test_a_row_past_its_deadline_fails_and_the_client_stays_in_uat(
     purged()
     assert_still_uat(world)
     assert DemoPurgeServer.objects.get().failure_code in ("timeout",)  # guard: unscoped-ok: test
+
+
+# --- the server's stage after the purge, and the retry rule ----------------------------------------------------------
+
+
+def stage_line(status="set", **extra):
+    return {"status": status, **extra}
+
+
+@pytest.mark.parametrize(
+    "answer,reason",
+    [
+        ({"outcome": transport.Outcome(126, [], False, 5)}, "scripts_too_old"),
+        ({"outcome": lost()}, "lost"),
+        ({"outcome": transport.Outcome(0, ["no line"], False, 5)}, "no_result_line"),
+        (stage_line(request_id="another"), "no_result_line"),
+        (stage_line("refused", reason="write_failed", exit_code=4, stage="uat"), "write_failed"),
+        (stage_line("set", stage="uat"), "unexpected_result"),
+        (stage_line("done"), "no_result_line"),
+    ],
+)
+def test_a_server_that_does_not_confirm_live_keeps_the_client_in_uat(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, answer, reason
+):
+    proven(clock, world, fake)
+    server.answers["stage"] = answer
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert_still_uat(world)
+    shown = boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_purge"]
+    assert (shown["state"], shown["failure_code"]) == ("failed", reason)
+    assert events("client.demo_purge_applied") and not events("client.server_marked_live")
+    server.answers = {"dry-run": {"status": "nothing"}, "apply": {}, "stage": {}}
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert client_of(world).stage == "live"
+
+
+def test_a_retry_after_the_answer_was_lost_on_a_server_already_live(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged
+):
+    """The server set itself Live and the panel never heard: the retry's purge is refused ``not_uat``, which counts as
+    purged only because an earlier run purged this server; ``set-stage live`` then answers ``already``."""
+    proven(clock, world, fake)
+    server.answers["stage"] = {"outcome": lost()}
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert_still_uat(world)
+    server.stages = dict.fromkeys(server.stages, "live")
+    server.answers["stage"], before = {}, len(server.sent)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert [sent for sent, _ in server.sent[before:]] == ["dry-run", "stage"]  # nothing applied on a live server
+    assert client_of(world).stage == "live"
+    assert len(events("client.demo_purge_dry_run")) == 1 and len(events("client.server_marked_live")) == 1
+
+
+def test_not_uat_on_a_server_never_purged_fails_the_run(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged
+):
+    proven(clock, world, fake)
+    server.unmarked = ""  # prepared before the panel marked servers
+    boss = owner_actor(clock)
+    for _ in range(2):  # and it stays refused when asked again
+        assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+        purged()
+        assert_still_uat(world)
+    assert [sent for sent, _ in server.sent] == ["dry-run", "dry-run"]
+    assert DemoPurge.objects.filter(failure_code="not_uat").count() == 2  # guard: unscoped-ok: test
+
+
+def test_an_unmarked_server_is_never_taken_for_a_live_one(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged
+):
+    """Purged once, then its marker lost: the retry rule passes the purge, and the server refuses to be set Live."""
+    proven(clock, world, fake)
+    server.answers["stage"] = {"outcome": lost()}
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    server.stages, server.answers["stage"] = dict.fromkeys(server.stages, ""), {}
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert_still_uat(world)
+    latest = boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_purge"]
+    assert latest["failure_code"] == "not_uat"
+
+
+SECOND = "198.51.100.77"
+
+
+def second_server(world, monkeypatch) -> Server:
+    """Another server in service of the client, with the first one's proof (the gate itself is tested above)."""
+    first = Server.objects.get(pk=world.server.pk)
+    other = make_server(
+        label="second", status="ready", address=SECOND, client=first.client, ssh_host_key_fingerprint=PIN,
+        installed_release=world.release, installed_recorded_at=timezone.now(),
+    )  # fmt: skip
+    add_key(other)
+    now = timezone.now()
+    BackupRun.objects.create(server=other, kind="offsite", stamp=now, ok=True, reported_at=now)
+    real = golive._proof
+    monkeypatch.setattr(golive, "_proof", lambda client, server: real(client, first))
+    return other
+
+
+@pytest.mark.parametrize("step", ["dry-run", "stage"])
+def test_no_server_is_set_live_before_every_server_is_purged_and_a_partial_run_is_retried(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch, step
+):
+    proven(clock, world, fake)
+    second_server(world, monkeypatch)
+    server.by_address[SECOND, step] = {"outcome": lost()}
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert_still_uat(world)
+    order = [sent for sent, _ in server.sent]
+    if step == "dry-run":
+        assert "stage" not in order  # one server not purged: none is told to go Live
+    else:
+        assert order.index("stage") > max(i for i, sent in enumerate(order) if sent == "apply")
+    assert not DemoPurgeServer.objects.filter(state__in=DemoPurgeServer.ACTIVE).exists()  # guard: unscoped-ok: test
+    server.by_address.clear()
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert client_of(world).stage == "live"
+    assert sorted(server.stages.values()) == ["live", "live"]
 
 
 # --- a reconcile of a deployment that started while the client was UAT ----------------------------------------------

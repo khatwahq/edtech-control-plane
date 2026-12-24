@@ -160,8 +160,11 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "finance.invoice": "Issue, void or adjust an invoice, or issue a credit note",
   "finance.payment": "Record a client's payment or refund, or reverse one",
   "finance.report_resolve": "Choose the right one of two conflicting monthly reports",
+  "finance.expenses": "Record or reverse an expense, or change a vendor or a category",
+  "finance.partners": "Change a partner or the shares, or record a contribution, loan or repayment",
   "finance.fx": "Enter a month's exchange rate",
   "finance.send": "Email an invoice or a credit note to a client contact",
   "releases.accept_rebuild": "Accept a client's rebuilt images for a release",
+  "exports.create": "Export a data file",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

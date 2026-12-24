@@ -144,16 +144,24 @@ def usage(user, server_key: str, server: Server, now: datetime) -> dict | None:
     }
 
 
-def server_view(user, server_key: str, server: Server) -> dict:
+def instance_link(user, server_key: str, server: Server) -> dict:
+    """The instance linked to ``server`` (null while no single one matches), how it matched, and whether it is
+    doubtful."""
     rows = list(ProviderInstance.objects.for_user(user, PERMISSION))
     links, _, doubtful = link(rows, _linkable(user, server_key))
     linked = ((row, links[row.pk][1]) for row in rows if row.pk in links and links[row.pk][0].pk == server.pk)
     found = next(linked, None)
     return {
-        "state": state(user),
         "instance": _data(found[0]) if found else None,
         "matched_by": found[1] if found else None,
         "ambiguous": server.pk in doubtful,
+    }
+
+
+def server_view(user, server_key: str, server: Server) -> dict:
+    return {
+        "state": state(user),
+        **instance_link(user, server_key, server),
         "usage": usage(user, server_key, server, timezone.now()),
     }
 

@@ -32,25 +32,25 @@ addopts = "-ra --strict-markers --ds=config.settings.test"
 # run by tests/guards/test_static_guards.py::test_apps_use_each_other_only_through_services_and_models).
 # ---------------------------------------------------------------------------------------------------------------
 [tool.importlinter]
-root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+root_packages = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "core is the base layer: it imports no other app"
 type = "forbidden"
 source_modules = ["core"]
-forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+forbidden_modules = ["accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 
 [[tool.importlinter.contracts]]
 name = "vault depends on no business app"
 type = "forbidden"
 source_modules = ["vault"]
-forbidden_modules = ["accounts", "rbac", "audit", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+forbidden_modules = ["accounts", "rbac", "audit", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 
 [[tool.importlinter.contracts]]
 name = "apps never import the project package (settings come from django.conf)"
 type = "forbidden"
-source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 forbidden_modules = ["config"]
 
 [[tool.importlinter.contracts]]
@@ -136,7 +136,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "cryptography only in vault.services (AES-GCM), remote.keys (SSH keys), features.signer (the only module with the Ed25519 signing API for features files; decision 36), finance.report_signature (Ed25519 verification of the monthly report, never signing; design/finance.md §2.3) and releases.release_signature (SSHSIG verification of the signed release.json, never signing; P10)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 forbidden_modules = ["cryptography"]
 ignore_imports = [
     "vault.services -> cryptography",
@@ -149,7 +149,7 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "Contabo is called by the worker only (decision 49): only monitoring.provider_sync (from monitoring.tasks) reaches monitoring.contabo, and nothing a request runs reaches either"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "remote", "features", "deployments", "crm", "finance", "onboarding", "monitoring.views", "monitoring.urls", "monitoring.provider", "monitoring.server_identity", "monitoring.services", "monitoring.models"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "monitoring.views", "monitoring.urls", "monitoring.server_page", "monitoring.server_page_views", "monitoring.provider", "monitoring.server_identity", "monitoring.services", "monitoring.models"]
 forbidden_modules = ["monitoring.contabo", "monitoring.provider_sync"]
 
 [[tool.importlinter.contracts]]
@@ -161,34 +161,34 @@ forbidden_modules = ["monitoring"]
 [[tool.importlinter.contracts]]
 name = "no process execution anywhere but skopeo in releases.mirror (decision 34), and SSH only in remote.transport (ARCHITECTURE.md §4, phase 3 PR 3e)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 forbidden_modules = ["subprocess", "pty", "asyncssh", "paramiko"]
 ignore_imports = ["remote.transport -> asyncssh", "releases.mirror -> subprocess"]
 
 [[tool.importlinter.contracts]]
 name = "only remote.services reaches the SSH client (remote.transport): the surface stays deploy, dry_run, bootstrap, install_features, rotate_features (GAP 7), the four prepare steps (GAP 4, 4b) and panel-endpoints show and set (GAP 15)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.registry", "remote.zot", "remote.tasks", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.registry", "remote.zot", "remote.tasks", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 forbidden_modules = ["remote.transport"]
 
 [[tool.importlinter.contracts]]
 name = "only remote.registry reaches the registry's login check (remote.zot; decision 34)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.services", "remote.transport", "remote.tasks", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.keys", "remote.management", "remote.services", "remote.transport", "remote.tasks", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 forbidden_modules = ["remote.zot"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "only releases.mirroring (the mirror rules), the releases tasks and the mirror commands reach the mirror's network and skopeo code (releases.mirror; decision 34)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "notifications", "monitoring", "remote", "features", "crm", "finance", "onboarding", "aireviewer", "releases.services", "releases.views", "releases.serializers", "releases.models", "releases.github", "releases.urls", "releases.management.commands.poll_releases"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "notifications", "monitoring", "remote", "features", "crm", "finance", "expenses", "onboarding", "aireviewer", "releases.services", "releases.views", "releases.serializers", "releases.models", "releases.github", "releases.urls", "releases.management.commands.poll_releases"]
 forbidden_modules = ["releases.mirror"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address), monitoring.contabo (Contabo, read only; decision 49) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and aireviewer.client (the AI Speaking Reviewer's admin API; decision 52) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and cloudflare.api (api.cloudflare.com; decision 50)"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports"]
 forbidden_modules = ["socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc"]
 ignore_imports = [
     "releases.github -> http",
@@ -215,18 +215,20 @@ name = "aireviewer never reaches a server, a signer or a suspension, and no othe
 type = "forbidden"
 source_modules = ["aireviewer"]
 forbidden_modules = ["remote", "deployments", "monitoring", "features.services", "features.signer", "features.suspension", "finance"]
+# one narrow way into finance: an approved request's price becomes a charge a person later invoices (decision 57)
+ignore_imports = ["aireviewer.clients_tab -> finance.services"]
 
 [[tool.importlinter.contracts]]
-name = "only aireviewer.services reaches the AI Speaking Reviewer's network code (aireviewer.client; decision 52)"
+name = "only aireviewer.services, aireviewer.clients_tab, aireviewer.money and aireviewer.providers reach the AI Speaking Reviewer's network code (aireviewer.client; decision 52)"
 type = "forbidden"
-source_modules = ["aireviewer.views", "aireviewer.serializers", "aireviewer.models", "aireviewer.urls"]
+source_modules = ["aireviewer.views", "aireviewer.clients_tab_views", "aireviewer.money_views", "aireviewer.providers_views", "aireviewer.serializers", "aireviewer.models", "aireviewer.urls"]
 forbidden_modules = ["aireviewer.client"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "only the default worker reaches the host's self-update folders (decision 53): nothing a request runs imports selfupdate.worker or selfupdate.spool"
 type = "forbidden"
-source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate.views", "selfupdate.services", "selfupdate.models", "selfupdate.urls"]
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate.views", "selfupdate.services", "selfupdate.models", "selfupdate.urls", "exports"]
 forbidden_modules = ["selfupdate.worker", "selfupdate.spool"]
 
 [[tool.importlinter.contracts]]
@@ -234,4 +236,24 @@ name = "selfupdate reaches no server, signer or network: its only way out is the
 type = "forbidden"
 source_modules = ["selfupdate"]
 forbidden_modules = ["remote", "deployments", "features", "releases", "monitoring", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "expenses is a ledger only: no server, signer, suspension or network; only exports reads it (decision 56), and it never imports exports"
+type = "forbidden"
+source_modules = ["expenses"]
+forbidden_modules = ["exports", "remote", "deployments", "monitoring", "features", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "fleet and finance never import expenses: the ledger points at them, never the reverse"
+type = "forbidden"
+source_modules = ["fleet", "finance"]
+forbidden_modules = ["expenses"]
+
+[[tool.importlinter.contracts]]
+name = "exports only reads and returns a file (decision 56): no network, mail or SSH, no server, signer, KEK or self-update"
+type = "forbidden"
+source_modules = ["exports"]
+forbidden_modules = ["remote", "deployments", "features", "vault", "selfupdate", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
 allow_indirect_imports = true

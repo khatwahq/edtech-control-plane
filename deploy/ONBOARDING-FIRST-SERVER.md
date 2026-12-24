@@ -112,9 +112,13 @@ side into a new empty directory, for example with `git show <tag>:scripts/server
 cd /root/edtech-ops-<tag>            # the directory with the three files
 sha256sum edtech-ops-setup.sh deploy.sh edtech-ops-dispatch   # compare with the same command on your computer
 printf '%s\n' '<the ssh-ed25519 line from a)>' > /root/control-plane-<slug>.pub
-bash edtech-ops-setup.sh --pubkey /root/control-plane-<slug>.pub --app-dir <app-dir> --backup-dir <backup-dir> --from <panel-ip>
-bash edtech-ops-setup.sh --pubkey /root/control-plane-<slug>.pub --app-dir <app-dir> --backup-dir <backup-dir> --from <panel-ip>
+bash edtech-ops-setup.sh --pubkey /root/control-plane-<slug>.pub --app-dir <app-dir> --backup-dir <backup-dir> --from <panel-ip> --stage uat
+bash edtech-ops-setup.sh --pubkey /root/control-plane-<slug>.pub --app-dir <app-dir> --backup-dir <backup-dir> --from <panel-ip> --stage uat
 ```
+
+`--stage uat` marks a server of a client that is not live yet: go-live needs it to remove the demo data. For a live
+client's server write `--stage live` instead. A release whose setup does not know the flag stops with `unknown
+argument`: take a newer release.
 
 **You should see:** the first run lists what it created and reloads sshd after its own `sshd -t` and `sshd -T` checks;
 the second run reports `changed: 0`. Your own login (`deploy`) works exactly as before: check it now from a **second**
