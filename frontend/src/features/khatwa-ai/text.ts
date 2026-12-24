@@ -109,7 +109,7 @@ export const AI_AR: Record<string, string> = {
   "Confirmation with your authenticator is required. Try again and enter a code.": "لازم تأكيد من تطبيق المصادقة. جرّب تاني واكتب الكود.",
   "Someone else changed this meanwhile. It has been reloaded: review it and save again.": "حد تاني غيّر ده في الأثناء. اتحمّل من جديد: راجعه واحفظ تاني.",
   "Someone else already decided this request.": "حد تاني قرر في الطلب ده قبلك.", "This client is already set up.": "العميل ده متجهز قبل كده.",
-  "This request has a price without a currency, so it was not approved. Correct the pack in the AI service first.": "الطلب ده سعره من غير عملة، فمتوافقش عليه. صلّح الباقة في خدمة الـ AI الأول.",
+  "This request has a price without a currency, so it was not approved. Correct the pack in the AI service first.": "الطلب ده سعره من غير عملة، فالموافقة عليه ما تمّتش. صلّح الباقة في خدمة الـ AI الأول.",
   "This client is archived.": "العميل ده متأرشف.", "The AI service could not be reached.": "مقدرناش نوصل لخدمة الـ AI.",
   "The AI service refused these values.": "خدمة الـ AI رفضت القيم دي.",
   "The answer was lost, so the change may or may not have been made. Check before repeating.": "الرد ضاع، فممكن التغيير يكون اتعمل أو لأ. اتأكد قبل ما تكرر.",
