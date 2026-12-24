@@ -971,11 +971,11 @@ def _inventory(server: Server, health: ServerHealth | None, costs: bool) -> dict
         "drift": (health.drift if health else None) or {},
     }
     if costs:
-        data["cost"] = _cost(server)
+        data["cost"] = cost_of(server)
     return data
 
 
-def _cost(server: Server) -> dict | None:
+def cost_of(server: Server) -> dict | None:
     if server.cost_amount is None:
         return None
     monthly = server.cost_amount if server.cost_period == Server.CostPeriod.MONTH else server.cost_amount / 12
@@ -1370,7 +1370,7 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
             "worst": _worst(state, counts["critical"], counts["warning"]),
         }
         if costs:
-            cost = _cost(server)
+            cost = cost_of(server)
             # the cost a month, and the amount as billed each period, so the page can say "billed yearly: USD 540.00"
             row["monthly_cost"] = (
                 {

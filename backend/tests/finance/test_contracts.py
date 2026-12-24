@@ -437,6 +437,7 @@ VERSION_FIELDS = {
     "plan",
     "package",
     "base_fee_minor",
+    "upfront_minor",
     "currency",
     "billing_period",
     "payment_terms_days",

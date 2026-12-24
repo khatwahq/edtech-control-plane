@@ -56,7 +56,7 @@ from releases.models import MirrorState, Release, ReleaseImage
 
 from . import prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
-from .models import Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
+from .models import DemoPurgeServer, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +172,9 @@ def _busy(server: Server, *, exclude=None) -> None:
         _refuse("server_busy")
     # guard: unscoped-ok: whether the server is being prepared (key_left too)
     if ServerPrepare.objects.filter(server=server, state__in=ServerPrepare.ACTIVE).exists():
+        _refuse("server_busy")
+    # guard: unscoped-ok: whether a go-live is removing the server's demo data
+    if DemoPurgeServer.objects.filter(server=server, state__in=DemoPurgeServer.ACTIVE).exists():
         _refuse("server_busy")
     # guard: unscoped-ok: whether the server has another endpoints job
     others = EndpointsJob.objects.filter(server=server, state__in=EndpointsJob.ACTIVE)

@@ -632,3 +632,60 @@ class GoLive(BaseModel):
 
     class Meta:
         ordering = ["-created_at", "id"]
+
+
+class DemoPurge(BaseModel):
+    """One go-live attempt that passed every gate and now removes the demo data from the client's servers
+    (``deployments.purge``). The client goes live only when every server's row is done and the gates pass again."""
+
+    class State(models.TextChoices):
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    state = models.CharField(max_length=7, choices=State.choices, default=State.RUNNING)
+    failure_code = models.CharField(max_length=48, blank=True)
+    signed_off_on = models.DateField()
+    signoff_note = models.CharField(max_length=500)  # never in the audit log
+    override_reason = models.CharField(max_length=500, blank=True)  # never in the audit log
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["client"], condition=Q(state="running"), name="deployments_one_purge")
+        ]
+
+
+class DemoPurgeServer(BaseModel):
+    """The purge on one server: a dry run, then the apply with the dry run's digest. Counts and digests only: the
+    server's result line carries no personal data, and only its checked fields are kept."""
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    purge = models.ForeignKey(DemoPurge, on_delete=models.PROTECT, related_name="servers")
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    state = models.CharField(max_length=7, choices=State.choices, default=State.QUEUED)
+    failure_code = models.CharField(max_length=48, blank=True)
+    plan_sha256 = models.CharField(max_length=64, blank=True)
+    planned = models.JSONField(default=dict)  # model label -> count, from the dry run
+    deleted = models.JSONField(default=dict)  # the same, from the apply
+    kept = models.PositiveIntegerField(default=0)  # demo courses left because real users use them
+    backup_id = models.CharField(max_length=120, blank=True)
+    applied = models.BooleanField(default=False)  # False and done: the server had nothing to remove
+    deadline = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]

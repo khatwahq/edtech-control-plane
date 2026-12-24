@@ -82,7 +82,7 @@ from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, 
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
-from .models import DeployJob, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
+from .models import DemoPurgeServer, DeployJob, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
 
 UAT, LIVE = "deploy.uat", "deploy.live"
 IN_SERVICE = DELIVERY_STATUSES  # provisioned, ready, maintenance (fleet.models: one set, shared with the signer)
@@ -391,9 +391,13 @@ def _check_busy(client: Client, server: Server, *, job=None, deployment=None) ->
 
 
 def endpoints_busy(server: Server) -> bool:
-    """GAP 15: a panel-endpoints job of the server is queued or running (one job per server, both ways)."""
+    """A panel-endpoints job (GAP 15) or a go-live demo purge of the server is queued or running (one job per server,
+    both ways)."""
     # guard: unscoped-ok: a system read for the one-job-per-server rule
-    return EndpointsJob.objects.filter(server=server, state__in=EndpointsJob.ACTIVE).exists()
+    jobs = EndpointsJob.objects.filter(server=server, state__in=EndpointsJob.ACTIVE)
+    # guard: unscoped-ok: the same rule
+    purges = DemoPurgeServer.objects.filter(server=server, state__in=DemoPurgeServer.ACTIVE)
+    return jobs.exists() or purges.exists()
 
 
 def check(
