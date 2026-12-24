@@ -114,6 +114,22 @@ describe("Khatwa AI: clients", () => {
     await waitFor(() => expect(shown).toHaveBeenCalledWith("Request approved. The minutes are in the pool and the price is on the next invoice."));
   });
 
+  it("does not claim an invoice line while the API reports none", async () => {
+    const shown = vi.spyOn(toast, "success");
+    const user = userEvent.setup();
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/approve/": () => Response.json({ invoice_item: null }) }).handler);
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool. Nothing was added to an invoice: add the price yourself."));
+  });
+
+  it("shows a client the service gave no status for as unknown", async () => {
+    const lost = client({ client: ref("c5", "Lost Client"), status: null, pending_requests: null, plan: { kind: "custom", price: null, pool_ms: null } });
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "overview/": () => Response.json({ enabled: true, clients: [lost], totals: TOTALS }) }).handler);
+    await screen.findByRole("table", { name: CLIENTS });
+    expect(rowOf("Lost Client", CLIENTS).getByText("Unknown")).toBeVisible();
+    expect(rowOf("Lost Client", CLIENTS).getByText("—")).toBeVisible();
+  });
+
   it("says when the minutes were added but the price missed the invoice", async () => {
     const shown = vi.spyOn(toast, "error");
     const user = userEvent.setup();

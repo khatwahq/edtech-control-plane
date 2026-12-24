@@ -21,8 +21,8 @@ const CLIENT_COLS = "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_100px_minmax(0,1.3
 function statusOf(row: AiClient): { tone: BadgeTone; label: string } {
   const percent = usedPercent(row.used_ms, row.limit_ms);
   if (row.status === "suspended") return { tone: "neutral", label: "Suspended" };
-  if (row.pending_requests > 0) return { tone: "warn", label: "Request pending" };
-  if (percent === null) return { tone: "neutral", label: "Unknown" };
+  if (row.pending_requests) return { tone: "warn", label: "Request pending" };
+  if (percent === null || row.status === null) return { tone: "neutral", label: "Unknown" };
   if (percent >= 100) return { tone: "bad", label: "Pool used up" };
   if (percent >= 80) return { tone: "warn", label: "Running low" };
   return { tone: "ok", label: "Healthy" };
@@ -57,7 +57,7 @@ export function ClientsTab() {
   return (
     <>
       <Kpis items={[
-        { label: tx("Active clients"), value: totals.active_clients, sub: tx("all on Azure + Claude") },
+        { label: tx("Active clients"), value: totals.active_clients ?? "—", sub: tx("all on Azure + Claude") },
         { label: tx("Minutes used"), value: totals.used_ms === null ? "—" : minutes(totals.used_ms), sub: tx("of {n} in pools this month", { n: totals.pool_ms === null ? "—" : minutes(totals.pool_ms) }) },
         { label: tx("Pending requests"), value: waiting ? waiting.length : "—", sub: waiting?.length ? tx("need your approval") : waiting ? tx("nothing waiting") : "—", tone: waiting?.length ? "warn" : undefined },
         { label: tx("Providers"), value: tx(providersWord(healthy)), sub: "Azure · Claude · DeepSeek", tone: healthy ? "ok" : healthy === false ? "warn" : undefined },
@@ -100,7 +100,8 @@ function RequestRow({ row, manages, tx, language }: { row: AiRequest; manages: b
     else if (decision === "reject") toast.success(tx("Request declined."));
     else if (result.data?.invoice_item === "failed") toast.error(tx("The minutes are in the pool, but the price did not reach the invoice. Add it there yourself."));
     else if (result.data?.invoice_item === "added") toast.success(tx("Request approved. The minutes are in the pool and the price is on the next invoice."));
-    else toast.success(tx("The minutes are in the pool. The pack has no price, so nothing went on the invoice."));
+    else if (result.data?.invoice_item === "no_price") toast.success(tx("The minutes are in the pool. The pack has no price, so nothing went on the invoice."));
+    else toast.success(tx("The minutes are in the pool. Nothing was added to an invoice: add the price yourself."));
   }
 
   return (
