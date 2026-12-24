@@ -164,5 +164,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "finance.fx": "Enter a month's exchange rate",
   "finance.send": "Email an invoice or a credit note to a client contact",
   "releases.accept_rebuild": "Accept a client's rebuilt images for a release",
+  "exports.create": "Export a data file",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

@@ -929,7 +929,7 @@ The pages only shape what a person sees; every rule is the server's, checked on 
 | sends, with a confirmation or an assignment, the version on screen when the person decided | refuses it with 409 if the record changed meanwhile |
 | (PR 2d) shows the release picker for a pin only with `clients.manage` and a release reader, lists only releases that are neither withdrawn nor alerted, and shows an existing pin read-only otherwise | refuses a pin without `clients.manage` (403), answers 404 to a pin set without a release reader, and refuses a bad release (400) whatever the picker listed |
 | (PR 2d) reads client names from `/api/clients/choices/` and `client_name`, never the full client list, on the server pages | gives server readers five client fields and the name on a server, nothing more |
-| offers no export of any kind (a guard test fails on export code) | has no export endpoint |
+| offers no export control yet (a guard test fails on export code) | exports only through `POST /api/exports/` (decision 56, §6.2zh) |
 
 The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to
 `/api/auth/step-up/` in the request body and nowhere else: not into the URL, browser storage or the API cache's state.
@@ -1812,6 +1812,33 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
   event or a log line.
 
 `amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
+
+### 6.2zh Data export (decision 56; `exports/`; no screen)
+
+`GET /api/exports/datasets/` lists what the caller may export. `POST /api/exports/` with
+`{dataset, format: "csv", filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
+filters stay out of URLs and access logs. No table, no migration, no file kept.
+
+| Dataset | Needs | Rows | Filters |
+| --- | --- | --- | --- |
+| `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
+| `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
+
+- **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+  only Owners hold them. Rows come from `for_user` with the read permission.
+- **Step-up**: purpose `exports.create`, single use: one code, one file.
+- **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
+  (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
+  (notes, references, reasons), join links and business numbers are no column.
+- **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
+  sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
+  added up or converted.
+- **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
+- **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
+  throttle): dataset, format, filters as codes and ids, row count, sha256. No value from a row and none of the
+  caller's own text.
+- **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
+  only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
 
 ### 6.3 Default roles at first install (4)
 

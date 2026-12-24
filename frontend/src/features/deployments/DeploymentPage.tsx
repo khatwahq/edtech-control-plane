@@ -425,7 +425,7 @@ export function DeploymentPage() {
   if (isUnclear !== unclear) setUnclear(isUnclear);
 
   return (
-    <section className="container my-5 min-w-0 space-y-4">
+    <section className="container min-w-0 space-y-4">
       <PageHeader title="Deployment" />
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
         <Link to="/deployments" className="hover:text-primary-text hover:underline">Deployments</Link>

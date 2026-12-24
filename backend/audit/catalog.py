@@ -968,3 +968,21 @@ _register("panel.update_expired", "Panel update expired", *_UPDATE)
 _register("panel.update_dispatched", "Panel update handed to the server", *_UPDATE)
 _register("panel.update_finished", "Panel update run by the server", *_UPDATE, "host_result", "dispatcher_sha256")
 _register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE, "host_result", "dispatcher_sha256")
+
+# --- data export (decision 56) ----------------------------------------------------------------------------------------
+# every attempt, refused ones too: the dataset, the filters as codes and ids, the row count and the file's sha256,
+# NEVER a value from a row
+_register(
+    "exports.created",
+    "A data file exported, or an export refused",
+    "dataset",
+    "format",
+    "filter_client",
+    "filter_period",
+    "filter_status",
+    "filter_stage",
+    "filter_kind",
+    "filter_include_archived",
+    "row_count",
+    "sha256",
+)
