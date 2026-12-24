@@ -143,7 +143,7 @@ def student_count(client: Client, period: date, source: str | None) -> int | Non
     return days.order_by("-day").values_list(source, flat=True).first()
 
 
-def _terms(version: ContractVersion) -> commission.Terms | None:
+def terms_of(version: ContractVersion) -> commission.Terms | None:
     # guard: unscoped-ok: the commission terms of a version the service bills
     row = CommissionTerms.objects.filter(contract_version=version).first()
     if row is None:
@@ -216,7 +216,7 @@ def propose(client: Client, period: date) -> Proposal | None:
             student_count=count,
             count_source=source,
         )
-        terms = _terms(version)
+        terms = terms_of(version)
         result = commission.compute(terms, month)
         if result.amount_minor is None:
             notes.append(result.reason)

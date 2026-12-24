@@ -1,4 +1,6 @@
 import type { Severity } from "@/components/ui/severity";
+import { translate, type Language, type MessageKey } from "@/i18n/core";
+import { en } from "@/i18n/en";
 
 /**
  * Every code the deploy engine can answer or record, in plain words: one map, read by the deploy screen only. A test
@@ -48,6 +50,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
   offsite_backup_missing:
     "A server of this client has no successful off-site backup in the last 26 hours. An Owner may go live anyway with a " +
     "written reason.",
+  golive_running: "Go-live is already running for this client: its servers are removing the demo data.",
+  servers_changed: "The client's servers changed while the demo data was being removed. Ask for go-live again.",
   not_requester: "Only the person who requested this deployment may confirm it or start its run.",
   // the release
   release_not_available: "This release is withdrawn, under an integrity alert, a pre-release, or not a plain vX.Y.Z tag.",
@@ -249,6 +253,18 @@ export function describeCode(code: string): string {
     return `Settled by a reconcile re-run: ${Object.hasOwn(MAPPED_STATE_TEXT, rest) ? MAPPED_STATE_TEXT[rest] : rest.replaceAll("_", " ")}.`;
   }
   return `Refused or stopped: ${code.replaceAll("_", " ")}.`;
+}
+
+/**
+ * One plain sentence, in `language`, for a `failure_code` of go-live's demo purge (the go-live answer's `demo_purge`
+ * and each of its servers; backend deployments.purge and golive). The sentences are `purge.code.*` in src/i18n: apart
+ * from the maps above, which speak of a deployment. A server's own reason passes through the backend as it is (any
+ * `[a-z0-9_]{1,40}`), so one with no sentence here reads as the general one, with the code in it.
+ */
+export function describePurgeCode(code: string, language: Language): string {
+  if (!code) return "";
+  const key = `purge.code.${code}`;
+  return Object.hasOwn(en, key) ? translate(language, key as MessageKey) : translate(language, "purge.code.unlisted", { code });
 }
 
 export type StateTone = "waiting" | "running" | "good" | "warning" | "bad" | "neutral";

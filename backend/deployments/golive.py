@@ -6,6 +6,7 @@
 | --- | --- |
 | ``already_live`` | not live with a go-live record already |
 | ``golive_client_not_active`` | the client is active |
+| ``golive_running`` | no go-live of the client is already removing its demo data |
 | ``client_busy`` | no deployment of the client is unfinished, ``unknown`` and ``needs_human`` included: what was asked
 for in UAT never runs on a live client |
 | ``golive_no_server`` | at least one server in service |
@@ -13,6 +14,11 @@ for in UAT never runs on a live client |
 has installed, whose signed ``release.json`` the panel verified, and the server itself said it checked it (P10) |
 | ``offsite_backup_missing`` | every server in service has an ok off-site backup of the last 26 hours. Not a hard block:
 an Owner may go live without it with a written reason (``owner_required`` for anybody else) |
+
+**The demo purge** (``deployments.purge``). Passing the gates does not make the client live: ``go_live`` starts a run in
+which every server in service removes its demo data. ``finish`` (the default worker) then checks the gates again and
+only then writes the record. Any server that did not answer as expected leaves the client in UAT
+(``demo_purge_failed``, with the server's reason); go-live can be asked again.
 """
 
 from __future__ import annotations
@@ -31,15 +37,17 @@ from monitoring.models import BackupRun
 from rbac import services as rbac
 from releases.models import SignatureState
 
-from . import prechecks
+from . import prechecks, purge
 from .exceptions import Conflict, Forbidden, Invalid
-from .models import Deployment, GoLive
+from .models import DemoPurge, DemoPurgeServer, Deployment, GoLive
 from .services import _audited, _lock_client, _require_readers, _session
 
 PERMISSION = PURPOSE = "clients.go_live"
 _MESSAGES = {
     "already_live": "This client is already live.",
     "golive_client_not_active": "Only an active client can go live.",
+    "golive_running": "Go-live is already running for this client: its servers are removing the demo data.",
+    "servers_changed": "The client's servers changed while the demo data was being removed.",
     "client_busy": "A deployment of this client is unfinished or unclear: settle it before the client goes live.",
     "golive_no_server": "The client has no server in service.",
     "golive_server_unproven": "A server has no verified deployment of its installed release with a signed "
@@ -108,6 +116,11 @@ def checklist(client: Client) -> list[dict]:
     ]  # fmt: skip
 
 
+def _running(client: Client) -> bool:
+    # guard: unscoped-ok: whether a go-live of the client is under way (a system read)
+    return DemoPurge.objects.filter(client=client, state=DemoPurge.State.RUNNING).exists()
+
+
 def _entry(state: ServerState) -> dict:
     row = state.deployment
     return {"server": str(state.server.pk), "deployment": str(row.pk), "tag": row.release.tag}
@@ -117,13 +130,31 @@ def _refuse(code: str):
     raise prechecks.CheckRefused(_MESSAGES[code], code)
 
 
+def _gates(client: Client) -> tuple[list[ServerState], bool]:
+    """Every gate but the person's: the servers in service with their proof, and whether an off-site backup is missing.
+    The caller holds the client's lock."""
+    if client.went_live_at is not None:
+        _refuse("already_live")
+    if client.status != Client.Status.ACTIVE:
+        _refuse("golive_client_not_active")
+    if _busy(client):
+        _refuse("client_busy")
+    states = server_states(client, lock=True)
+    if not states:
+        _refuse("golive_no_server")
+    if not all(state.deployment for state in states):
+        _refuse("golive_server_unproven")
+    return states, not all(state.offsite_backup for state in states)
+
+
 @_audited("client.went_live")
 def go_live(
     actor, client: Client, *, confirm_slug: str, signed_off_on, signoff_note: str, override_reason: str = "",
     request=None,
-) -> GoLive:  # fmt: skip
-    """UAT -> Live, once. ``signed_off_on`` and ``signoff_note``: the client's UAT sign-off. ``override_reason``: an
-    Owner's written reason to go live without a recent off-site backup (ignored when there is one)."""
+) -> DemoPurge:  # fmt: skip
+    """Ask for UAT -> Live. ``signed_off_on`` and ``signoff_note``: the client's UAT sign-off. ``override_reason``: an
+    Owner's written reason to go live without a recent off-site backup (ignored when there is one). Starts the demo
+    purge; ``finish`` makes the client live when every server has done it."""
     signoff_note, override_reason = (signoff_note or "").strip(), (override_reason or "").strip()
     errors = {}
     if not signoff_note:
@@ -140,47 +171,127 @@ def go_live(
         client = _lock_client(client.pk)
         if (confirm_slug or "").strip() not in (client.slug,):
             raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
-        if client.went_live_at is not None:
-            _refuse("already_live")
-        if client.status != Client.Status.ACTIVE:
-            _refuse("golive_client_not_active")
-        if _busy(client):
-            _refuse("client_busy")
-        states = server_states(client, lock=True)
-        if not states:
-            _refuse("golive_no_server")
-        if not all(state.deployment for state in states):
-            _refuse("golive_server_unproven")
-        waived = not all(state.offsite_backup for state in states)
+        if _running(client):
+            _refuse("golive_running")
+        states, waived = _gates(client)
         if waived:
             if not override_reason:
                 _refuse("offsite_backup_missing")
             if not rbac.is_owner(actor):
                 raise Forbidden("Only an Owner may go live without an off-site backup.", "owner_required")
+        for state in states:
+            prechecks.check_channel(client, state.server)
+            if purge.server_taken(state.server):
+                prechecks.refuse("server_busy")
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE)
-        offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
         try:
             with transaction.atomic():
-                record = GoLive.objects.create(  # guard: unscoped-ok: system write under the locks
+                run = DemoPurge.objects.create(  # guard: unscoped-ok: system write under the locks
                     client=client, actor=actor, signed_off_on=signed_off_on, signoff_note=signoff_note,
-                    offsite_backup=offsite, override_reason=override_reason if waived else "",
-                    proof=[_entry(state) for state in states],
+                    override_reason=override_reason if waived else "",
                 )  # fmt: skip
         except IntegrityError:
-            raise Conflict(_MESSAGES["already_live"], "already_live") from None
-        fleet.mark_live(client, offsite_backup_waived=waived)
+            raise Conflict(_MESSAGES["golive_running"], "golive_running") from None
+        purge.start(run, [state.server for state in states])
         audit.record(
-            "client.went_live", actor=actor, target_type="client", target_id=client.pk, request=request,
+            "client.golive_requested", actor=actor, target_type="client", target_id=client.pk, request=request,
+            details={"purge_id": str(run.pk), "server_ids": [str(s.server.pk) for s in states],
+                     "reason_given": waived},
+        )  # fmt: skip
+    return run
+
+
+def _counted(counts: dict) -> list[str]:
+    return [f"{label}={n}" for label, n in sorted(counts.items())]  # the audit log holds no mappings
+
+
+def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
+    """One event per server for the dry run and one for the apply: ids, counts, the digest and the backup's id."""
+    for row in rows:
+        base = {"purge_id": str(run.pk), "server_id": str(row.server_id)}
+        if row.plan_sha256 or row.state == DemoPurgeServer.State.DONE:
+            audit.record(
+                "client.demo_purge_dry_run", actor=run.actor, target_type="client", target_id=run.client_id,
+                details={**base, "counts": _counted(row.planned), "kept": row.kept, "plan_sha256": row.plan_sha256},
+            )  # fmt: skip
+        if row.applied:
+            audit.record(
+                "client.demo_purge_applied", actor=run.actor, target_type="client", target_id=run.client_id,
+                details={**base, "counts": _counted(row.deleted), "kept": row.kept, "backup_id": row.backup_id},
+            )  # fmt: skip
+
+
+def _close(run: DemoPurge, state: str, code: str = "") -> None:
+    run.state, run.failure_code, run.finished_at = state, code[:48], timezone.now()
+    run.save()
+
+
+def finish(purge_id) -> str | None:
+    """The default worker, once no server is left to run: the client goes live, or stays in UAT and says why. Once
+    only; None when there is nothing to finish yet (or any more)."""
+    with transaction.atomic(), audit.batch():
+        # guard: unscoped-ok: the run a task names, by id
+        client_id = DemoPurge.objects.filter(pk=purge_id).values_list("client_id", flat=True).first()
+        if client_id is None:
+            return None
+        client = _lock_client(client_id)
+        # guard: unscoped-ok: the run, locked after its client
+        run = DemoPurge.objects.select_for_update(of=("self",)).select_related("actor").get(pk=purge_id)
+        rows = list(run.servers.select_related("server").order_by("server_id"))  # guard: unscoped-ok: the run's rows
+        if run.state != DemoPurge.State.RUNNING or any(row.state in DemoPurgeServer.ACTIVE for row in rows):
+            return None
+        failed = next((row for row in rows if row.state == DemoPurgeServer.State.FAILED), None)
+        code, states, waived = "", [], False
+        if failed is not None:
+            code = failed.failure_code
+        else:
+            try:
+                states, waived = _gates(client)
+                if {state.server.pk for state in states} != {row.server_id for row in rows}:
+                    _refuse("servers_changed")
+                if waived and not (run.override_reason and rbac.is_owner(run.actor)):
+                    _refuse("offsite_backup_missing")
+                if not (run.actor.is_active and PERMISSION in rbac.effective_permissions(run.actor)):
+                    code = "requester_not_allowed"
+            except prechecks.CheckRefused as exc:
+                code = exc.code
+        _audit_servers(run, rows)
+        if code:
+            _close(run, DemoPurge.State.FAILED, code)
+            audit.record(
+                "client.demo_purge_failed", actor=run.actor, target_type="client", target_id=client.pk,
+                outcome=audit.REFUSED,
+                details={"purge_id": str(run.pk), "refusal": "demo_purge_failed", "reason": code,
+                         "server_id": str(failed.server_id) if failed is not None else ""},
+            )  # fmt: skip
+            where = f" on server {failed.server.label}" if failed is not None else ""
+            subject = f"{client.name} did not go live"
+            body = f"Removing the demo data failed{where} ({code}). The client is still in UAT; ask for go-live again."
+            transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+            return run.state
+        offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
+        GoLive.objects.create(  # guard: unscoped-ok: system write under the locks
+            client=client, actor=run.actor, signed_off_on=run.signed_off_on, signoff_note=run.signoff_note,
+            offsite_backup=offsite, override_reason=run.override_reason if waived else "",
+            proof=[_entry(state) for state in states],
+        )  # fmt: skip
+        fleet.mark_live(client, offsite_backup_waived=waived)
+        _close(run, DemoPurge.State.DONE)
+        audit.record(
+            "client.went_live", actor=run.actor, target_type="client", target_id=client.pk,
             details={
-                "gate": "passed", "signed_off_on": signed_off_on.isoformat(), "offsite_backup": str(offsite),
+                "gate": "passed", "signed_off_on": run.signed_off_on.isoformat(), "offsite_backup": str(offsite),
                 "reason_given": waived, "server_ids": [str(s.server.pk) for s in states],
-                "deployment_ids": [str(s.deployment.pk) for s in states],
+                "deployment_ids": [str(s.deployment.pk) for s in states], "purge_id": str(run.pk),
             },
         )  # fmt: skip
         subject = f"{client.name} is now live"
-        body = f"{actor.email} moved the client {client.name} from UAT to Live. UAT sign-off: {signed_off_on}."
+        body = f"{run.actor.email} moved the client {client.name} from UAT to Live. UAT sign-off: {run.signed_off_on}."
+        kept = sum(row.kept for row in rows)
+        if kept:
+            body += f" {kept} demo course(s) that real users use were kept."
         if waived:
             body += " WARNING: no recent off-site backup. The Owner's written reason is in the panel."
         transaction.on_commit(lambda: accounts.notify_owners(subject, body))
-    return record
+    return run.state

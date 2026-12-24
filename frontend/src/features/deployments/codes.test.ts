@@ -2,11 +2,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ar } from "@/i18n/ar";
+import { en } from "@/i18n/en";
 import { FRONTEND_ROOT } from "@/test/files";
 
 import {
   CANCELLABLE_STATES, FINAL_STATES, MAPPED_STATE_TEXT, QUIET_REFUSALS, RECONCILABLE_STATES, REFUSAL_TEXT, REGISTRY_TEXT,
-  RESULT_TEXT, STATE_INFO, STEP_LABELS, STEP_STATUS_TEXT, WARNING_TEXT, describeCode,
+  RESULT_TEXT, STATE_INFO, STEP_LABELS, STEP_STATUS_TEXT, WARNING_TEXT, describeCode, describePurgeCode,
 } from "./codes";
 
 /** A backend file, read from the repository (CI checks out the whole repository; tests run from frontend/). */
@@ -175,5 +177,71 @@ describe("describeCode", () => {
     expect(describeCode("rerun_rolled_back")).toBe("Settled by a reconcile re-run: rolled back.");
     expect(describeCode("a_code_from_later")).toBe("Refused or stopped: a code from later.");
     expect(describeCode("")).toBe("");
+  });
+});
+
+/** The reason codes of the server's purge script (demo purge contract v1). Not in this repository, and open-ended. */
+const SERVER_PURGE_REASONS = [
+  "wrong_client", "bad_request", "unknown_rows", "staff_in_registry", "users_would_change", "plan_changed", "backup_failed",
+  "busy", "deploy_running", "command_missing",
+];
+
+describe("the demo purge's failure codes", () => {
+  const purge = backend("deployments/purge.py");
+  const golive = backend("deployments/golive.py");
+  const purgeJobs = backend("remote/purge_jobs.py");
+  const actions = backend("remote/actions.py");
+
+  /** One top-level function's source. */
+  function body(source: string, name: string): string {
+    const start = source.indexOf(`def ${name}(`);
+    expect(start, name).toBeGreaterThan(-1);
+    const next = source.slice(start).search(/\n\n\n/);
+    return next === -1 ? source.slice(start) : source.slice(start, start + next);
+  }
+
+  const panelCodes = new Set([
+    ...all(purge, /code = "([a-z_]+)"/g),
+    ...all(purge, /return "([a-z_]+)", None/g),
+    ...all(purge, /or "([a-z_]+)"\), None/g),
+    ...all(purge, /return refusal or "([a-z_]+)"/g),
+    ...all(purge, /_end\(row, S\.FAILED, "([a-z_]+)"\)/g),
+    ...all(purge, /reason = "([a-z_]+)"/g),
+    ...all(purgeJobs, /return None, "([a-z_]+)"/g),
+    // what ends a run: the gates and `finish`, not the request's own refusals (golive_running)
+    ...["_gates", "finish"].flatMap((name) => all(body(golive, name), /_refuse\("([a-z_]+)"\)/g)),
+    ...all(body(golive, "finish"), /code = "([a-z_]+)"/g),
+    ...all(body(prechecks, "_check_server"), /refuse\("([a-z_]+)"\)/g),
+    ...["_purge", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
+    // the bootstrap key's expiry is never checked for the purge's edtech-ops key
+    ...all(body(remote, "_target"), /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => code !== "bootstrap_key_expired"),
+    ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g),
+    // `invalid_<what>`: what purge_demo_stdin and its slug check refuse
+    ...["check_slug", "purge_demo_stdin"].flatMap((name) => all(body(actions, name), /InvalidArgument\("([a-z ]+)"\)/g))
+      .map((what) => `invalid_${what.replaceAll(" ", "_")}`),
+  ]);
+  const codes = [...panelCodes, ...SERVER_PURGE_REASONS];
+
+  it("finds them in the backend files", () => {
+    for (const code of [
+      "scripts_too_old", "no_backup_id", "timeout", "aborted", "lost", "unreadable", "unexpected_result", "worker_error",
+      "servers_changed", "requester_not_allowed", "host_hold", "job_not_found", "unreachable", "invalid_purge_request",
+    ]) {
+      expect(panelCodes).toContain(code);
+    }
+  });
+
+  it("each has a sentence in English and in Arabic, and no sentence is left over", () => {
+    expect(missing(codes, (code) => Object.hasOwn(en, `purge.code.${code}`) && Object.hasOwn(ar, `purge.code.${code}`))).toEqual([]);
+    const listed = Object.keys(en).filter((key) => key.startsWith("purge.code.")).map((key) => key.slice("purge.code.".length));
+    expect(listed.sort()).toEqual([...new Set(codes), "unlisted"].sort());
+  });
+
+  it("reads in the asked language, with a general sentence for a server's new reason", () => {
+    expect(describePurgeCode("backup_failed", "en")).toBe("The database backup failed, so nothing was deleted.");
+    expect(describePurgeCode("backup_failed", "ar")).toBe(ar["purge.code.backup_failed"]);
+    expect(describePurgeCode("a_new_reason", "en")).toBe("The demo data removal stopped (a_new_reason).");
+    expect(describePurgeCode("a_new_reason", "ar")).toBe("حذف البيانات التجريبية وقف (a_new_reason).");
+    expect(describePurgeCode("", "ar")).toBe("");
   });
 });

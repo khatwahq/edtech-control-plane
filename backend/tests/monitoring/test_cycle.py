@@ -359,12 +359,12 @@ def test_more_than_48_hours_of_maintenance_in_a_week_warns_and_is_never_muted(ne
     assert alert.severity == "warning" and "60 hours" in alert.text
 
 
-def test_old_samples_are_pruned_after_thirty_days(net, server):
+def test_old_probe_samples_are_kept(net, server):
     net.healthy()
     services.run_cycle(T0 - timedelta(days=31))
     services.run_cycle(T0 - timedelta(days=29))
-    assert services.prune(now=T0) == 1
-    assert ProbeSample.objects.count() == 1  # guard: unscoped-ok: test
+    assert services.prune(now=T0) == 0
+    assert ProbeSample.objects.count() == 2  # guard: unscoped-ok: test
 
 
 def test_the_alert_text_never_holds_a_credential_or_an_address(net, server):
