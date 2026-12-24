@@ -301,9 +301,9 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
         "previous_prosody": before.prosody_enabled,
     }
     _authorise(actor, request, TENANT_PURPOSE, action, link.client_id, details)
-    after = _write(
-        actor, request, action, link.client_id, details, lambda: service.update_tenant(link.remote_id, values)
-    )
+    # the service keeps who switched prosody, by the panel's opaque id
+    body = {**values, "changed_by": str(actor.pk)} if "prosody_enabled" in values else values
+    after = _write(actor, request, action, link.client_id, details, lambda: service.update_tenant(link.remote_id, body))
     _record("aireviewer.tenant_updated", actor, request, link.client_id, {**details, "phase": "done"})
     return link, after
 

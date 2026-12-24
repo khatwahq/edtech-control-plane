@@ -34,7 +34,7 @@ def test_it_is_switched_on_for_one_client_with_a_step_up_and_audited(fake, owner
     owner.step_up(clock, "aireviewer.tenant")
     answer = owner.send("patch", path, {"prosody_enabled": True})
     assert (answer.status_code, answer.json()["tenant"]["prosody_enabled"]) == (200, True)
-    assert fake.writes()[-1][2] == {"prosody_enabled": True}
+    assert fake.writes()[-1][2] == {"prosody_enabled": True, "changed_by": str(owner.user.pk)}
     assert _row(owner, client)["prosody_enabled"] is True
     # guard: unscoped-ok: the test reads the event just written
     event = AuditEvent.objects.filter(action="aireviewer.tenant_updated").order_by("-seq").first()
