@@ -91,7 +91,6 @@ export interface ExpenseFilters extends PeriodParams {
   client?: string;
   service?: Service;
   recurring?: "true" | "false";
-  offset?: number;
 }
 
 export interface ExpenseInput {
@@ -134,7 +133,18 @@ const stale = (error: ApiError | undefined) => !error || error.code === "stale_v
 export const expensesApi = api.injectEndpoints({
   endpoints: (build) => ({
     getExpenses: build.query<Page<Expense>, ExpenseFilters | void>({
-      query: (params) => ({ url: "finance/expenses/", params: params || undefined }),
+      // every page (200 rows each): the totals, the comparison and the profit are sums over the whole period
+      queryFn: async (params, _api, _extra, baseQuery) => {
+        const rows = new Map<string, Expense>(); // by id: a row recorded between two reads moves the pages
+        for (let offset = 0; ; ) {
+          const answer = await baseQuery({ url: "finance/expenses/", params: offset ? { ...params, offset } : params || undefined });
+          if (answer.error) return { error: answer.error };
+          const page = answer.data as Page<Expense>;
+          for (const row of page.results) rows.set(row.id, row);
+          offset += page.results.length;
+          if (!page.more || page.results.length === 0) return { data: { results: [...rows.values()], more: page.more } };
+        }
+      },
       providesTags: ["Expenses"],
       extraOptions: { silent: true },
     }),

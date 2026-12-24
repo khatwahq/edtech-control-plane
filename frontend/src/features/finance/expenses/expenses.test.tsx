@@ -96,6 +96,22 @@ describe("Expenses: the list", () => {
     await waitFor(() => expect(requestsOf(fetch).some((line) => line.includes("/api/finance/expenses/?") && line.includes("period=last_month"))).toBe(true));
   });
 
+  it("reads every page of a long period, and counts them all in the total", async () => {
+    const base = serve().handler;
+    const offsets: string[] = [];
+    renderApp("/finance/expenses", meWith("finance.expenses.view"), async (request, url) => {
+      if (url.pathname !== "/api/finance/expenses/" || url.searchParams.get("period") !== "this_month") return base(request, url);
+      const offset = url.searchParams.get("offset") ?? "0";
+      offsets.push(offset);
+      const row = (id: string, amount_minor: number) => expense({ id, currency: "EGP", fx_rate: null, fx_currency: null, amount_minor, recurring: false, cycle: null });
+      return offset === "0" ? Response.json({ results: [row("p1", 100000), row("p2", 200000)], more: true })
+        : Response.json({ results: [row("p2", 200000), row("p3", 400000)], more: false }); // p2 again: the pages moved
+    });
+    const card = (await screen.findByText("Total spent")).parentElement as HTMLElement;
+    await waitFor(() => expect(card).toHaveTextContent("7,000"));
+    expect(offsets).toEqual(["0", "2"]);
+  });
+
   it("shows a reversed expense as reversed, not counted in the total", async () => {
     renderApp("/finance/expenses", meWith("finance.expenses.view"), serve([expense({ reversed_by: "r1" }), E2]).handler);
     expect(await screen.findByText("Reversed")).toBeVisible();

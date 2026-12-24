@@ -276,7 +276,7 @@ export function ExpensesPage() {
               })}
             </div>
             <div className="mt-1.5 flex items-center gap-3 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">
-              <span>{expensesCount(shown.length, language, tx)}.{reversedCount > 0 ? ` ${tx("A reversed one stays in the list and is not counted.")}` : ""}{data.list.currentData?.more ? ` ${tx("Only the newest 200 are shown.")}` : ""}</span>
+              <span>{expensesCount(shown.length, language, tx)}.{reversedCount > 0 ? ` ${tx("A reversed one stays in the list and is not counted.")}` : ""}</span>
               <span className="ms-auto inline-flex items-baseline gap-2">{tx("Total")}<TotalText rows={kept} total={total ?? null} className="text-[13.5px] font-semibold text-t1" /></span>
             </div>
           </div>

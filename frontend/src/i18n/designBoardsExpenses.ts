@@ -72,7 +72,6 @@ export const EXPENSES_AR: Record<string, string> = {
   "No expenses yet": "مفيش مصروفات لسه",
   "Add what the company pays for: servers, video, AI, domains. The totals and the profit page fill in by themselves.": "ضيف اللي الشركة بتدفعه: سيرفرات، فيديو، AI، دومينات. والإجماليات وصفحة الأرباح بتتملي لوحدها.",
   "Add vendors first": "ضيف مورّدين الأول",
-  "Only the newest 200 are shown.": "بنعرض آخر 200 بس.",
   "Loading expenses…": "بنحمّل المصروفات…",
   "We could not load expenses": "مقدرناش نحمّل المصروفات",
   "Nothing was lost. This is the list from {when}.": "مفيش حاجة ضاعت. دي القايمة من {when}.",
