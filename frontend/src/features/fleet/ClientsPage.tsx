@@ -39,7 +39,7 @@ import {
   BoardSelectionBar, ClientRow, ClientsEmpty, ClientsError, ClientsTableHead, ColumnsMenu, FilterMenu, SearchBox, SkeletonRows,
   SoonButton, StatusTabs, TableFooter, DownloadIcon,
 } from "./ClientsBoard";
-import { COLUMNS, DEFAULT_COLUMNS, useFleetByClient, type ColumnId } from "./clientsBoardData";
+import { COLUMNS, DEFAULT_COLUMNS, useFleetByClient, useLatestRelease, type ColumnId } from "./clientsBoardData";
 import { ClientEditor } from "./ClientForm";
 import { Contacts } from "./Contacts";
 import { NoBusinessSource } from "./NoBusinessSource";
@@ -393,6 +393,7 @@ export function ClientsPage() {
   const clients = useGetClientsQuery({ ...values, page });
   const everyone = useGetClientsQuery({ search: "", stage: "", status: "", support_policy: "", kind: "", page: 1, page_size: 1 }).currentData?.count;
   const fleet = useFleetByClient();
+  const latest = useLatestRelease();
   const opener = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   const set = (next: Partial<Values>) => apply(next);
@@ -451,7 +452,7 @@ export function ClientsPage() {
         {loading ? <SkeletonRows order={order} shown={shown} selectable={selectable} /> : (
           <div role="rowgroup" className="flex flex-col gap-0.5 pt-1">
             {shownRows.map((client) => (
-              <ClientRow key={client.id} client={client} order={order} shown={shown} selectable={selectable} fleet={fleet}
+              <ClientRow key={client.id} client={client} order={order} shown={shown} selectable={selectable} fleet={fleet} latest={latest}
                 selected={Boolean(selection[client.id])}
                 onSelect={(on) => setSelection((current) => ({ ...current, [client.id]: on }))}
                 onQuickView={() => { opener.current = null; setSelected(client.id); }} />

@@ -18,9 +18,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
+import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { useGetHubMoneyQuery } from "@/features/finance/financeApi";
+import { useGetHubMoneyQuery, useGetInvoicesQuery } from "@/features/finance/financeApi";
 import { formatAxis, rateText } from "@/features/finance/format";
 import { useT } from "@/i18n";
 import { formatInstantDayIn } from "@/lib/datetime";
@@ -33,8 +34,9 @@ import { SUSPENSION_STATE_TEXT } from "./suspensionCodes";
 import { useGetSuspensionQuery } from "./suspensionApi";
 import { clientPagePath } from "./clientPath";
 import { type Client, useGetClientsQuery } from "./fleetApi";
+import { nextStepOf, nextStepText } from "./nextStep";
 import { ALL_IDS, DEFAULT_COLUMNS, activeFilters, byId, gridOf, type ColumnId, type Fleet, type FilterDraft } from "./clientsBoardData";
-import { HEALTH_TEXT, STEP_LABELS, healthOf, initialsOf, useNextStep, type Health } from "./hub/hubData";
+import { HEALTH_TEXT, healthOf, initialsOf, useNextStep, type Health } from "./hub/hubData";
 import { CLIENT_STATUS_LABELS, ELIGIBILITY_TEXT, KIND_LABELS, POLICY_LABELS, STAGE_LABELS, labelOf, options } from "./labels";
 
 /* ------------------------------------------------------------------ small pieces */
@@ -311,11 +313,23 @@ function VersionCell({ client, fleet }: { client: Client; fleet: Fleet }) {
   return running ? <Mono className="text-[12px] text-t2">{running}</Mono> : DASH;
 }
 
-function NextStepCell({ client }: { client: Client }) {
+function NextStepCell({ client, latest, fleet }: { client: Client; latest: string | null; fleet: Fleet }) {
   const tx = useBoardText();
-  const { allowed, next, index, checks } = useNextStep(client.id);
-  if (!allowed || !next || !checks) return <span className="min-w-0 truncate text-[12.5px] ar:text-[13px] text-t3">—</span>;
-  const text = `${tx(STEP_LABELS[next.step] ?? next.step)} · ${tx("Step").toLowerCase()} ${index + 1} ${tx("of · rule")} ${checks.length}`;
+  const me = useMe();
+  const onboarding = useNextStep(client.id);
+  const readsInvoices = financeReaders.some((key) => hasPermission(me, key));
+  const invoices = useGetInvoicesQuery({ client: client.id }, { skip: !readsInvoices });
+  const { allowed: readsMoney, money } = useMoney(client.id);
+  const row = money.currentData?.balance.currencies;
+  const cash = readsMoney && row && row.length === 1 && row[0]!.upfront_minor !== null ? { upfront: row[0]!.upfront_minor, paid: row[0]!.paid_minor } : undefined;
+  const step = nextStepOf({
+    status: client.status, stage: client.stage,
+    overdue: invoices.currentData ? invoices.currentData.results.filter((invoice) => invoice.status === "overdue").length : undefined,
+    version: (fleet.byClient.get(client.id) ?? []).find((r) => r.version)?.version ?? client.pinned_release_tag, latest,
+    money: cash,
+    onboarding: onboarding.allowed && onboarding.next && onboarding.checks ? { step: onboarding.next.step, index: onboarding.index, total: onboarding.checks.length } : undefined,
+  });
+  const text = step ? nextStepText(step, tx) : "—";
   return <span title={text} className="min-w-0 truncate text-[12.5px] ar:text-[13px] text-t3">{text}</span>;
 }
 
@@ -418,8 +432,8 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, o
   );
 }
 
-export function ClientRow({ client, order, shown, selectable, selected, onSelect, fleet, onQuickView }: {
-  client: Client; order: ColumnId[]; shown: ColumnId[]; selectable: boolean; selected: boolean; onSelect: (on: boolean) => void; fleet: Fleet;
+export function ClientRow({ client, order, shown, selectable, selected, onSelect, fleet, latest, onQuickView }: {
+  client: Client; order: ColumnId[]; shown: ColumnId[]; selectable: boolean; selected: boolean; onSelect: (on: boolean) => void; fleet: Fleet; latest: string | null;
   onQuickView: (client: Client) => void;
 }) {
   const tx = useBoardText();
@@ -437,7 +451,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
     stage: <div><StageCell client={client} /></div>,
     health: <HealthCell client={client} fleet={fleet} />,
     version: <div><VersionCell client={client} fleet={fleet} /></div>,
-    next: <NextStepCell client={client} />,
+    next: <NextStepCell client={client} latest={latest} fleet={fleet} />,
     balance: <div className="flex w-full min-w-0 items-center justify-end gap-2"><BalanceCell client={client} /></div>,
     support: <div><SupportCell client={client} /></div>,
     updates: <div><UpdatesCell client={client} /></div>,

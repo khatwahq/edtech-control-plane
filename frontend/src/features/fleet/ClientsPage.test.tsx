@@ -103,7 +103,7 @@ describe("Clients page: the client's finance link", () => {
     expect(Boolean(link)).toBe(shown);
     if (link) expect(link).toHaveAttribute("href", "/finance/contracts/c1");
     // the list itself asks each row's money card (balance, support); the client's finance pages are not read
-    expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/") && !line.includes("/hub-money/"))).toEqual([]);
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/") && !line.includes("/hub-money/") && !line.includes("/finance/invoices/"))).toEqual([]);
   });
 });
 

@@ -1,6 +1,8 @@
 import { serverReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { releaseReaders } from "@/components/layout/navigation";
+import { useGetReleasesQuery } from "@/features/releases/releasesApi";
 import { useGetFleetStatusQuery, type FleetRow } from "@/features/status/statusApi";
 
 export type ColumnId = "client" | "stage" | "health" | "version" | "next" | "balance" | "support" | "updates" | "package" | "domain" | "created";
@@ -50,3 +52,13 @@ export function useFleetByClient() {
 }
 export type Fleet = ReturnType<typeof useFleetByClient>;
 
+
+/** The newest published, not withdrawn, not pre-release tag (releases readers); null when unknown. */
+export function useLatestRelease(): string | null {
+  const me = useMe();
+  const allowed = releaseReaders.some((key) => hasPermission(me, key));
+  const rows = useGetReleasesQuery({ search: "", prerelease: "", withdrawn: "", integrity_alert: "", page: 1 }, { skip: !allowed }).currentData?.results;
+  const good = (rows ?? []).filter((release) => !release.withdrawn && !release.prerelease);
+  good.sort((a, b) => (b.published_at ?? b.first_seen_at).localeCompare(a.published_at ?? a.first_seen_at));
+  return good[0]?.tag ?? null;
+}

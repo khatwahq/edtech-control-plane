@@ -825,4 +825,11 @@ export const BOARD_AR: Record<string, string> = {
  "Paid · control": "مدفوع",
  "Suspension pending": "الإيقاف لسه مخلصش",
  "Un-suspension pending": "رجوع الشغل لسه مخلصش",
+ "Resume after payment": "شغّله بعد الدفع",
+ "Collect the first payment": "حصّل أول دفعة",
+ "Go live after payment": "اطلع لايف بعد الدفع",
+ "Update to · rule": "حدّث لـ",
+ "late invoice · rule": "فاتورة متأخرة",
+ "late invoices · rule": "فواتير متأخرة",
+ "step · rule": "خطوة",
 };
