@@ -33,10 +33,10 @@ counted are recorded (``BilledOrder``), and one reversed later is given back on 
 amount with a reason added to a draft, the same way.
 
 **Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed becomes ``overdue``; the API
-exposes ``days_overdue``. Payments carry no invoice link (PR F4), so no invoice is ever marked paid here and the
-sweep cannot tell a paid one: allocation is the owner's to decide (reported with this PR). The same sweep raises the
-"invoice overdue" warning and, from ``FinanceSettings.overdue_proposal_days``, the suspension proposal
-(``finance.overdue``, PR F6); a void or the credit note that covers the rest clears both in its own transaction.
+exposes ``days_overdue``. One with nothing open (``finance.settlement``: paid by allocated payments, or credited) is
+left alone, and is 0 days overdue. The same sweep raises the "invoice overdue" warning and, from
+``FinanceSettings.overdue_proposal_days``, the suspension proposal (``finance.overdue``, PR F6); a void, or the credit
+note or payment allocation that leaves nothing open, clears both in its own transaction.
 
 Audit events carry ids, numbers, hashes, codes and flags: **never an amount** (§7.3).
 
@@ -64,7 +64,7 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly, order_credits, orders, overdue
+from . import commission, finance_settings, monthly, order_credits, orders, overdue, settlement
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -990,8 +990,8 @@ def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirme
 @audit.refusals("finance.invoice_voided", target_type="invoice")
 def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | None, request=None) -> Invoice:
     """Voids an issued or overdue invoice: it keeps its number, shown as void, never reused. An invoice with a credit
-    note is not voided (409 ``has_credit_notes``). Payments carry no invoice link yet (F4), so a paid invoice cannot
-    be told apart here: the person checks the client's payments first."""
+    note is not voided (409 ``has_credit_notes``), nor one a payment is allocated to (409 ``has_payments``): a paid
+    invoice takes a credit note, or the allocation is cancelled first."""
     reason = _reason(reason)
     if reason_code not in Invoice.VoidReason.values:
         raise Invalid("Choose a known reason.", "invalid_reason_code")
@@ -1007,6 +1007,10 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         # guard: unscoped-ok: whether the locked invoice has a credit note
         if CreditNote.objects.filter(invoice=invoice).exists():
             raise Conflict("This invoice has a credit note: credit the rest instead.", "has_credit_notes")
+        if settlement.of(invoice).paid_minor:
+            raise Conflict(
+                "A payment is linked to this invoice: write a credit note, or cancel the link first.", "has_payments"
+            )
         if order_credits.given_back(invoice):
             raise Conflict(
                 "A later invoice credits reversed orders of this one: credit the rest, or void that one first.",
@@ -1126,7 +1130,7 @@ def credit(
         )
         invoice.version += 1
         invoice.save()
-        if overdue.fully_credited(invoice):  # nothing is owed any more: the warning and the proposal resolve
+        if settlement.is_settled(invoice):  # nothing is owed any more: the warning and the proposal resolve
             overdue.clear(invoice)
         audit.record(
             "finance.credit_note_issued",
@@ -1149,26 +1153,33 @@ def credit(
 
 
 def days_overdue(invoice: Invoice, today: date | None = None) -> int:
-    """Days since ``due_on`` for an issued or overdue invoice (overdue from the day after it, §4.5); else 0."""
+    """Days since ``due_on`` for an issued or overdue invoice (overdue from the day after it, §4.5) with something
+    still to pay; else 0. Reads no more when the row comes from ``settlement.with_settlement``."""
     if invoice.status not in LIVE or invoice.due_on is None:
         return 0
-    return max(0, ((today or cairo_today()) - invoice.due_on).days)
+    days = max(0, ((today or cairo_today()) - invoice.due_on).days)
+    if not days:
+        return 0
+    held = settlement.read(invoice) if hasattr(invoice, "open_sum") else settlement.of(invoice)
+    return days if held.open_minor else 0
 
 
 def sweep_overdue(today: date | None = None) -> int:
-    """Daily: every issued invoice whose due date has passed becomes ``overdue`` (the count returned). Then, for every
-    overdue invoice, the day-1 warning and, from ``FinanceSettings.overdue_proposal_days`` (read now), the
-    suspension proposal (``finance.overdue.raise_alerts``): each opened once per invoice, never an amount."""
+    """Daily: every issued invoice with something to pay whose due date has passed becomes ``overdue`` (the count
+    returned). Then, for every such overdue invoice, the day-1 warning and, from
+    ``FinanceSettings.overdue_proposal_days`` (read now), the suspension proposal (``finance.overdue.raise_alerts``):
+    each opened once per invoice, never an amount."""
     today = today or cairo_today()
     proposal_days = finance_settings.current().overdue_proposal_days
     moved = 0
     # guard: unscoped-ok: system sweep by the beat; nothing is shown
-    due = list(Invoice.objects.filter(status__in=LIVE, due_on__lt=today).values_list("pk", flat=True))
+    late = settlement.owing(Invoice.objects.filter(status__in=LIVE, due_on__lt=today))
+    due = list(late.values_list("pk", flat=True))
     for pk in due:
         with transaction.atomic(), audit.batch():
             # guard: unscoped-ok: the invoice the sweep found, locked
             invoice = Invoice.objects.select_for_update().filter(pk=pk, status__in=LIVE).first()
-            if invoice is None:
+            if invoice is None or settlement.is_settled(invoice):  # voided, credited or paid meanwhile
                 continue
             if invoice.status == Status.ISSUED:
                 invoice.status = Status.OVERDUE

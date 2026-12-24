@@ -66,6 +66,22 @@ urlpatterns = [
         payment_views.PaymentPurposeView.as_view(),
         name="finance-payment-purpose",
     ),
+    # which invoices it pays (design/finance.md §1.9): append-only rows, always a person's act
+    path(
+        "finance/payments/<uuid:pk>/allocations/",
+        payment_views.PaymentAllocateView.as_view(),
+        name="finance-payment-allocate",
+    ),
+    path(
+        "finance/allocations/<uuid:pk>/cancel/",
+        payment_views.AllocationCancelView.as_view(),
+        name="finance-allocation-cancel",
+    ),
+    path(
+        "finance/clients/<uuid:pk>/open-invoices/",
+        payment_views.OpenInvoicesView.as_view(),
+        name="finance-client-open-invoices",
+    ),
     # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
     path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),
     path("finance/invoices/", invoice_views.InvoiceListView.as_view(), name="finance-invoices"),

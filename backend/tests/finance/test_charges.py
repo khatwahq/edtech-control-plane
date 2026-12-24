@@ -471,7 +471,7 @@ def test_the_second_invoice_goes_overdue_and_is_proposed_about_by_itself(boss, c
     credit(boss, clock, main, BASE_FEE)  # nothing owed on the contract's invoice
     second.refresh_from_db()
     today["day"] = second.due_on + timedelta(days=30)
-    assert invoices.sweep_overdue() == 2
+    assert invoices.sweep_overdue() == 1  # the credited one is not late (design/finance.md §1.9)
     # guard: unscoped-ok: test
     proposals = Alert.objects.filter(kind=overdue.PROPOSAL_KIND).values_list("dedupe", flat=True)
     assert list(proposals) == [overdue.proposal_dedupe(second.pk)]

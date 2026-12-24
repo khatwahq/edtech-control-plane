@@ -17,7 +17,7 @@ from expenses.models import VIEW as EXPENSES_VIEW
 from expenses.models import Expense, ExpenseAllocation, Service, Vendor
 from expenses.services import filter_expenses
 from finance.models import SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
-from finance.services import as_they_count, exponent
+from finance.services import as_they_are_settled, as_they_count, exponent
 from fleet.models import Client, ClientContact
 
 from .exceptions import TooManyRows
@@ -106,6 +106,15 @@ def _invoiced(invoice: Invoice) -> int:
     return 1 if invoice.status in (Invoice.Status.ISSUED, Invoice.Status.OVERDUE) else 0
 
 
+def _settled(invoice: Invoice, *, hide: bool) -> dict:
+    if hide or invoice.settlement is None:
+        return {}
+    return {
+        "paid_amount": _money(invoice.paid_sum, invoice.currency),
+        "open_amount": _money(invoice.open_sum, invoice.currency),
+    }
+
+
 def _received(payment: Payment) -> int:
     """1 for money in, -1 for money out; a reversal has the other sign of the row it cancels."""
     if payment.kind == Payment.Kind.REVERSAL:
@@ -134,9 +143,13 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
       nothing is invoiced by it, and a void invoice's credit notes are zero with it. (With ``period`` the two can
       differ: here an invoice's own month, there the month it was issued in.)
 
+    ``settlement``, ``paid_amount`` and ``open_amount`` are an issued invoice's (``finance.settlement``), empty for any
+    other row; the two amounts are hidden with the invoice's own.
+
     The two are never added together: an invoice and the payment that settles it are the same money."""
     view = "finance.view"
-    invoices = Invoice.objects.for_user(user, view).select_related("client").order_by("period", "client_id", "id")
+    invoices = as_they_are_settled(Invoice.objects.for_user(user, view)).select_related("client")
+    invoices = invoices.order_by("period", "client_id", "id")
     notes = CreditNote.objects.for_user(user, view).select_related("invoice__client").order_by("issued_on", "number")
     payments = (
         as_they_count(Payment.objects.for_user(user, view))
@@ -191,6 +204,8 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             period=f"{item.period:%Y-%m}",
             date=item.issued_on,
             due_on=item.due_on,
+            settlement=item.settlement,
+            **_settled(item, hide=item.pk in hidden),
         )
         for item in invoices
     ]
@@ -420,6 +435,9 @@ FINANCE = Dataset(
         "net_amount",
         "amount_hidden",
         "related_id",
+        "settlement",
+        "paid_amount",
+        "open_amount",
     ),
     rows=_finance_rows,
 )
