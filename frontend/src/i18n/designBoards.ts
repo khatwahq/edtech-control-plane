@@ -471,4 +471,10 @@ export const BOARD_AR: Record<string, string> = {
  "Type the client's slug exactly to confirm.": "اكتب الـ slug بتاع العميل بالظبط للتأكيد.",
  "Only an Owner may go live without an off-site backup.": "المالك بس يقدر يكمّل من غير نسخة احتياطية خارج السيرفر.",
  "You do not hold the permission to take this client live.": "مش معاك صلاحية إنك تبدأ التشغيل الفعلي للعميل ده.",
+ "Go live started": "بدأنا نشغّل العميل Live",
+ "Go live is already running for this client: its servers are removing the demo data.": "التشغيل Live شغّال بالفعل للعميل ده: السيرفرات بتمسح الداتا التجريبية.",
+ "The last go-live stopped: the demo data could not be removed from a server. The client is still in UAT. You can try again.": "آخر محاولة وقفت: الداتا التجريبية معرفناش نمسحها من سيرفر. العميل لسه في UAT. تقدر تحاول تاني.",
+ "Removing the demo data from the client's servers…": "بنمسح الداتا التجريبية من سيرفرات العميل…",
+ "The client goes live when every server has finished. You can close this window; nothing is lost.": "العميل بيبقى Live لما كل السيرفرات تخلّص. تقدر تقفل الشاشة دي، مفيش حاجة هتضيع.",
+ "Working": "شغّال",
 };

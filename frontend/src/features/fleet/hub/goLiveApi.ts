@@ -8,11 +8,23 @@ export interface GoLiveCheck {
   owner_may_override?: boolean;
 }
 
+/** The latest attempt to remove a server's demo data before going live (backend deployments.purge.data). */
+export interface DemoPurge {
+  /** queued/running while the servers work; done once every server answered; failed: the client stays in UAT. */
+  state: string;
+  failure_code: string;
+  created_at: string;
+  finished_at: string | null;
+  servers: { server: string; label: string; state: string; failure_code: string }[];
+}
+
 export interface GoLiveState {
   stage: "uat" | "live";
   went_live_at: string | null;
   offsite_backup_waived: boolean;
   checklist: GoLiveCheck[];
+  /** The latest demo-data purge of this client's go-live, or null if none was asked. */
+  demo_purge?: DemoPurge | null;
   record: { signed_off_on: string; signoff_note: string; offsite_backup: boolean; override_reason: string; actor: string; created_at: string } | null;
 }
 
