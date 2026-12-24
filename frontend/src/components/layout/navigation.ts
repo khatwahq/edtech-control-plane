@@ -1,6 +1,6 @@
 import {
-  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, CalendarClock, ClipboardList, Contact, GitBranch, Handshake, KeyRound, LayoutDashboard,
-  PackageCheck, Rocket, ScrollText, Server, SlidersHorizontal, Sun, TrendingUp, Users, type LucideIcon,
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard,
+  PackageCheck, Pencil, ScrollText, Server, SlidersHorizontal, Sun, Target, TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
@@ -80,12 +80,12 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "operations",
     labelKey: "nav.group.operations",
     items: [
-      { labelKey: "nav.clients", to: "/clients", icon: Building2, anyPermission: clientReaders },
+      { labelKey: "nav.clients", to: "/clients", icon: Users, anyPermission: clientReaders },
       { labelKey: "nav.onboard", to: "/onboarding", icon: ClipboardList, anyPermission: onboardReaders },
       { labelKey: "nav.servers", to: "/servers", icon: Server, anyPermission: serverReaders },
       { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
-      { labelKey: "nav.deployments", to: "/deployments", icon: Rocket, anyPermission: deployReaders },
+      { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders },
       { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
   },
@@ -93,7 +93,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "business",
     labelKey: "nav.group.business",
     items: [
-      { labelKey: "nav.leads", to: "/crm/leads", icon: Contact, anyPermission: crmReaders },
+      { labelKey: "nav.leads", to: "/crm/leads", icon: Target, anyPermission: crmReaders },
       // its badge counts my due and overdue follow-ups (Sidebar, useFollowUpReminders)
       { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
       { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
@@ -121,6 +121,51 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+/**
+ * The sidebar (Panel v2 shell, board "DS Shell"): Today and the Inbox on top, a "Workspace" and a "Fleet" group, then the
+ * Audit log and Settings at the bottom. It lists the same entries as NAV_GROUPS (which still names the page eyebrows and the
+ * search groups), placed by path; an entry the person may not open is left out, and a group with none is not shown.
+ * `labelKey` and `icon` rename an entry for the sidebar only (Alerts is the Inbox, Contracts is Finance, as the board draws them).
+ */
+export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon }[] }
+
+export const SIDEBAR_SECTIONS: SidebarSection[] = [
+  { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }, { to: "/overview" }] },
+  {
+    id: "workspace",
+    labelKey: "nav.group.workspace",
+    items: [
+      { to: "/clients" }, { to: "/onboarding" }, { to: "/crm/leads" }, { to: FOLLOW_UPS_PATH },
+      { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark }, { to: "/finance/revenue" }, { to: "/business" },
+    ],
+  },
+  {
+    id: "fleet",
+    labelKey: "nav.group.fleet",
+    items: [{ to: "/servers" }, { to: "/fleet/status" }, { to: "/deployments" }, { to: "/releases" }, { to: "/packages" }],
+  },
+];
+
+/** The path of the entry at the bottom of the sidebar above Settings (the audit log has no Settings tab of its own). */
+export const AUDIT_PATH = "/audit";
+
+/** An entry of the sidebar: the catalogue entry of its path, with the sidebar's own label when it has one. */
+export function sidebarItem(to: string, labelKey?: MessageKey, icon?: LucideIcon): NavItem | undefined {
+  const item = NAV_ITEMS.find((candidate) => candidate.to === to);
+  return item && (labelKey || icon) ? { ...item, labelKey: labelKey ?? item.labelKey, icon: icon ?? item.icon } : item;
+}
+
+/** The sections of the sidebar with the entries this user may open; a section with none is dropped. */
+export function visibleSidebar(me: Me): { id: SidebarSection["id"]; labelKey?: MessageKey; items: NavItem[] }[] {
+  return SIDEBAR_SECTIONS
+    .map((section) => ({
+      id: section.id,
+      labelKey: section.labelKey,
+      items: visibleNavItems(me, section.items.flatMap(({ to, labelKey, icon }) => sidebarItem(to, labelKey, icon) ?? [])),
+    }))
+    .filter((section) => section.items.length > 0);
+}
 
 /** Every entry, home first, in sidebar order. */
 export const NAV_ITEMS: NavItem[] = [HOME_ITEM, OVERVIEW_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];

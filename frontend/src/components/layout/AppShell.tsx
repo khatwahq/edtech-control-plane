@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 import { CommandSearch } from "./CommandSearch";
 import { FOLLOW_UPS_PATH, visibleNavItems } from "./navigation";
+import { useNavCounts } from "./useNavCounts";
 import { RailContext } from "./rail";
 import { SidebarContent } from "./Sidebar";
 
@@ -27,7 +28,7 @@ function useAdoptPreferences(me: Me) {
 
 /**
  * The shell (DS v3): the sidebar sits on the warm-grey background, and the page is ONE white floating panel beside it
- * (8 px margin, none on the sidebar side, radius 14, a 1 px line, no top bar). An optional 320 px right rail sits inside the
+ * (8 px margin, none on the sidebar side, radius 14, a 1 px line, 44 px / 36 px of padding, no top bar). An optional 320 px right rail sits inside the
  * panel. Below 1024 px the sidebar is a drawer, opened from the small menu button inside the panel.
  */
 export function AppShell() {
@@ -58,7 +59,9 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const counts = { [FOLLOW_UPS_PATH]: { value: attention, label: tc("nav.followUpsDue", attention) } };
+  const totals = useNavCounts(me);
+  const counts: Record<string, { value: number; label: string } | undefined> = { [FOLLOW_UPS_PATH]: { value: attention, label: tc("nav.followUpsDue", attention) } };
+  for (const [path, value] of Object.entries(totals)) if (value) counts[path] = { value, label: String(value) };
   const openSearch = () => { setDrawer(false); setSearching(true); };
   return (
     <div className="flex min-h-screen bg-canvas text-t1">
@@ -78,12 +81,12 @@ export function AppShell() {
           className="absolute start-3 top-3 z-10 size-9 lg:hidden">
           <Menu aria-hidden="true" className="size-5" strokeWidth={1.75} />
         </Button>
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-5 pb-8 pt-16 outline-none sm:px-8 lg:px-14 lg:py-11">
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-5 pb-8 pt-16 outline-none sm:px-8 lg:px-11 lg:py-9">
           <RailContext.Provider value={rail}>
             <Outlet context={me} />
           </RailContext.Provider>
         </main>
-        <aside ref={setRailNode} aria-label={t("shell.rail")} className={cn("w-[320px] shrink-0 flex-col gap-9 border-s border-line px-7 py-11", railUsers > 0 ? "hidden xl:flex" : "hidden")} />
+        <aside ref={setRailNode} aria-label={t("shell.rail")} className={cn("w-[320px] shrink-0 flex-col gap-9 border-s border-line px-7 py-9", railUsers > 0 ? "hidden xl:flex" : "hidden")} />
       </div>
       <CommandSearch me={me} open={searching} onOpenChange={setSearching} />
     </div>

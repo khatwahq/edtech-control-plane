@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { RightRail } from "@/components/layout/RightRail";
+import { NAV_ITEMS, SETTINGS_PATHS } from "@/components/layout/navigation";
 import { RailContext } from "@/components/layout/rail";
 import { meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -30,51 +31,79 @@ describe("app shell (Design System v3)", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  it("shows the groups with sentence-case labels, always open, and marks the current page", async () => {
+  it("shows the Workspace and Fleet groups with sentence-case labels, always open, and marks the current page", async () => {
     renderApp("/clients", meWith("clients.view", "servers.view"));
-    const operations = within(await screen.findByRole("region", { name: "Operations" }));
-    expect(operations.queryByRole("button")).toBeNull(); // nothing folds: every entry is one click away
-    expect(screen.getByRole("heading", { name: "Operations" })).toHaveClass("font-medium", "text-chip");
-    expect(screen.getByRole("heading", { name: "Operations" }).className).not.toContain("uppercase");
-    expect(operations.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
-    expect(operations.getByRole("link", { name: "Clients" }).firstElementChild).toHaveClass("h-[30px]", "bg-track", "text-t1");
-    expect(operations.getByRole("link", { name: "Servers" })).not.toHaveAttribute("aria-current");
+    const workspace = within(await screen.findByRole("region", { name: "Workspace" }));
+    const fleet = within(screen.getByRole("region", { name: "Fleet" }));
+    expect(workspace.queryByRole("button")).toBeNull(); // nothing folds: every entry is one click away
+    expect(screen.getByRole("heading", { name: "Workspace" })).toHaveClass("font-medium", "text-chip");
+    expect(screen.getByRole("heading", { name: "Workspace" }).className).not.toContain("uppercase");
+    expect(workspace.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
+    expect(workspace.getByRole("link", { name: "Clients" }).firstElementChild).toHaveClass("h-[30px]", "bg-track", "text-t1");
+    expect(fleet.getByRole("link", { name: "Servers" })).not.toHaveAttribute("aria-current");
+    // the Today row sits above the groups, outside both
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Today" })).toHaveAttribute("href", "/");
   });
 
   it.each([
     ["roles.manage", "/roles"],
     ["users.view", "/roles"],
     ["audit.view", "/audit"],
-  ])("links Settings to the first available Admin page for %s", async (permission, target) => {
+  ])("links Settings to the first available Settings page for %s", async (permission, target) => {
     renderApp("/account", meWith(permission));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
-    expect(nav.getByRole("region", { name: "Admin" })).toBeVisible();
+  });
+
+  it("keeps the Audit log one click above Settings, for those who may read it", async () => {
+    renderApp("/account", meWith("audit.view", "roles.manage"));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    const links = nav.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links.slice(-2)).toEqual(["/audit", "/roles"]);
+  });
+
+  it("puts every page a person may open in the sidebar, or behind Settings, with the same permissions as before", async () => {
+    const every = [...new Set(NAV_ITEMS.flatMap((item) => [item.permission, ...(item.anyPermission ?? []), ...(item.allPermissions ?? [])]).filter((key): key is string => Boolean(key)))];
+    renderApp("/account", meWith(...every));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    const hrefs = nav.getAllByRole("link").map((link) => link.getAttribute("href"));
+    // nothing is listed twice and nothing is dropped: what the sidebar does not list is a Settings page
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    for (const item of NAV_ITEMS) expect(hrefs.includes(item.to) || SETTINGS_PATHS.includes(item.to), item.to).toBe(true);
+    expect(hrefs).toEqual(expect.arrayContaining(["/alerts", "/onboarding", "/fleet/status", "/releases", "/packages", "/crm/follow-ups", "/business", "/finance/revenue", "/audit"]));
+    expect(nav.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/alerts");
+    expect(nav.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/finance/contracts");
+  });
+
+  it("shows no entry a person may not open", async () => {
+    renderApp("/account", meWith("clients.view"));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/", "/overview", "/clients"]);
+    expect(nav.queryByRole("region", { name: "Fleet" })).toBeNull();
   });
 
   it.each([
-    // finance.view alone also opens Alerts (Operations): its finance alerts (#86)
-    [["finance.view"], "/finance/settings", ["Operations", "Finance"]],
-    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Business", "Finance", "Admin"]],
-  ])("shows the Finance group to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups) => {
+    // finance.view alone also opens Alerts (the Inbox): its finance alerts (#86)
+    [["finance.view"], "/finance/settings", ["Workspace"], ["/finance/contracts"]],
+    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Workspace"], ["/finance/contracts", "/business"]],
+  ])("shows Finance to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups, links) => {
     renderApp("/account", meWith(...keys));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    const finance = within(nav.getByRole("region", { name: "Finance" }));
-    // no Revenue without finance.revenue AND clients.business_metrics (PR F8)
-    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/finance/contracts", "/finance/settings", "/finance/rates"]);
+    const workspace = within(nav.getByRole("region", { name: "Workspace" }));
+    // no Revenue without finance.revenue AND clients.business_metrics (PR F8); Finance settings and rates are Settings pages
+    expect(workspace.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(links);
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
-    // Finance sits between Business and Admin
     expect(nav.getAllByRole("region").map((region) => within(region).getByRole("heading").textContent)).toEqual(groups);
   });
 
   it.each([
-    [["finance.revenue", "clients.business_metrics"], ["/finance/revenue"]],
-    [["finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"], ["/finance/contracts", "/finance/revenue", "/finance/settings", "/finance/rates"]],
+    [["finance.revenue", "clients.business_metrics"], ["/finance/revenue", "/business"]],
+    [["finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"], ["/finance/contracts", "/finance/revenue", "/business"]],
   ])("shows Revenue only with finance.revenue AND clients.business_metrics (%j)", async (keys, links) => {
     renderApp("/account", meWith(...keys));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    const finance = within(nav.getByRole("region", { name: "Finance" }));
-    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(links);
+    const workspace = within(nav.getByRole("region", { name: "Workspace" }));
+    expect(workspace.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(links);
   });
 
   it.each([["finance.revenue"], ["finance.revenue", "servers.costs"], ["clients.business_metrics", "servers.costs"]])(
@@ -84,18 +113,31 @@ describe("app shell (Design System v3)", () => {
       expect(nav.queryByRole("link", { name: "Revenue" })).toBeNull();
     });
 
-  it("hides the Finance group from everyone without a finance permission", async () => {
+  it("hides Finance from everyone without a finance permission", async () => {
     renderApp("/account", meWith("clients.view", "clients.business_metrics", "servers.costs"));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    expect(nav.queryByRole("region", { name: "Finance" })).toBeNull();
-    expect(nav.getByRole("region", { name: "Business" })).toBeVisible();
+    expect(nav.queryByRole("link", { name: "Finance" })).toBeNull();
+    expect(nav.getByRole("region", { name: "Workspace" })).toBeVisible();
   });
 
-  it("hides Settings when the user cannot open any Admin page", async () => {
+  it("hides Settings when the user cannot open any Settings page", async () => {
     renderApp("/account", meWith("clients.view"));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.queryByRole("link", { name: "Settings" })).toBeNull();
-    expect(nav.queryByRole("region", { name: "Admin" })).toBeNull();
+  });
+
+  it("shows a count beside Inbox, Clients, Leads and Servers only when the server answered one, and never a made-up number", async () => {
+    renderApp("/account", meWith("alerts.view", "clients.view", "crm.view", "servers.view"), (_request, url) => {
+      if (url.pathname === "/api/alerts/") return Response.json({ count: 6, next: null, previous: null, results: [] });
+      if (url.pathname === "/api/clients/") return Response.json({ count: 11, next: null, previous: null, results: [] });
+      if (url.pathname === "/api/crm/prospects/counts/") return Response.json({ stages: {}, open: 16, mine: 0, no_next_step: 0 });
+      return undefined; // the servers list does not answer: no number for Servers
+    });
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(await nav.findByRole("link", { name: "Inbox, 6" })).toHaveAttribute("href", "/alerts");
+    expect(await nav.findByRole("link", { name: "Clients, 11" })).toBeInTheDocument();
+    expect(await nav.findByRole("link", { name: "Leads, 16" })).toBeInTheDocument();
+    expect(nav.getByRole("link", { name: "Servers" })).toBeInTheDocument();
   });
 });
 

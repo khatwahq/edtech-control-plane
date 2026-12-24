@@ -325,13 +325,13 @@ export function ProspectPage() {
   if (prospect.isError) {
     const missing = (prospect.error as Partial<ApiError>).status === 404;
     return (
-      <section className="container my-5">
+      <section className="container">
         <QueryError title={missing ? "This lead does not exist, or it is not yours to see" : "Could not load this lead"}
           error={prospect.error} retry={prospect.refetch} />
       </section>
     );
   }
-  if (!data) return <section className="container my-5"><Spinner /></section>;
+  if (!data) return <section className="container"><Spinner /></section>;
 
   const lost = data.stage === "lost";
   const converted = data.stage === "converted";
@@ -341,7 +341,7 @@ export function ProspectPage() {
   const reason = options?.lost_reasons.find((item) => item.slug === data.lost_reason)?.name ?? data.lost_reason;
   const source = options?.sources.find((item) => item.slug === data.source)?.name ?? data.source;
   return (
-    <section className="container my-5 min-w-0">
+    <section className="container min-w-0">
       <Link to="/crm/leads" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Leads
       </Link>

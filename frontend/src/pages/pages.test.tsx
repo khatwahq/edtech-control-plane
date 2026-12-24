@@ -30,7 +30,7 @@ describe("home page", () => {
     expect(await screen.findByRole("heading", { name: "Welcome, Op Erator" })).toBeVisible();
     expect(screen.getByText(/with the role Support/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Your pages" })).toBeNull(); // the sidebar does that job
-    expect(await offeredPages()).toEqual(["/roles", "/staff", "/audit", "/account"]);
+    expect(await offeredPages()).toEqual(["/audit", "/account"]) // Roles and Staff are Settings pages: the Settings shortcut leads to them;
     expect(screen.queryByRole("list", { name: "Effective permissions" })).toBeNull(); // on My account now
     expect(screen.getByText(/users.manage/).closest("li")).toHaveTextContent("takes effect 4 Dec 2026, 12:00."); // Cairo time
     expect(screen.getByRole("main").textContent).not.toMatch(/\b\d+ (clients|servers|deploys|releases|events)\b/i);

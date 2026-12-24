@@ -38,7 +38,7 @@ describe("My follow-ups: the label", () => {
     expect(link).toHaveAttribute("href", "/crm/follow-ups");
     expect(link).toHaveTextContent(/^My follow-ups/);
     expect(link).not.toHaveClass("capitalize");
-    expect(screen.getByRole("link", { name: "Leads" })).not.toHaveClass("capitalize"); // v3: every entry is in sentence case
+    expect(screen.getByRole("link", { name: /^Leads/ })).not.toHaveClass("capitalize"); // v3: every entry is in sentence case
   });
 });
 

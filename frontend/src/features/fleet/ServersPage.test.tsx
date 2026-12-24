@@ -53,7 +53,7 @@ describe("Servers page: gating", () => {
   it.each(["servers.view", "servers.manage", "servers.set_host_key"])("opens with %s", async (key) => {
     const { fetch } = renderApp("/servers", meWith(key), serve(SERVER));
     expect(await screen.findByRole("button", { name: "web-1" })).toBeVisible();
-    expect(within(screen.getByRole("region", { name: "Operations" })).getByRole("link", { name: "Servers" })).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Fleet" })).getByRole("link", { name: /^Servers/ })).toBeVisible();
     // the client's name comes with the server (client_name), for every server reader; the full client list is never read
     expect(screen.getByRole("row", { name: /web-1/ })).toHaveTextContent("Client A");
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/choices/"));

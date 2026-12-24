@@ -45,11 +45,11 @@ export function UserMenu({ me }: { me: Me }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" aria-label={t("userMenu.open", { name })}
-          className="h-auto w-full justify-start gap-2.5 px-2.5 py-2 text-start font-normal hover:bg-soft">
+          className="h-auto w-full justify-start gap-2.5 border-0 px-2.5 py-2 text-start font-normal hover:bg-soft">
           <Avatar className="size-6 rounded-full">
-            <AvatarFallback className="rounded-full bg-avatar text-[11px] font-semibold text-avatar-foreground">{initials(me)}</AvatarFallback>
+            <AvatarFallback className="rounded-full bg-blue-tint text-[11px] font-semibold text-primary-text">{initials(me)}</AvatarFallback>
           </Avatar>
-          <bdi className="truncate font-sans text-nav font-medium text-t2">{name}</bdi>
+          <bdi className="truncate font-sans text-[13.5px] font-medium text-t2">{name}</bdi>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-[260px] min-w-[260px] rounded-xl border-line-panel bg-surface p-1 shadow-float">

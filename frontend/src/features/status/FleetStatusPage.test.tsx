@@ -213,7 +213,7 @@ describe("Fleet status page", () => {
     expect(await screen.findByText("No server matches these filters")).toBeInTheDocument();
   });
 
-  it("is in the Operations menu for server readers only", async () => {
+  it("is in the Fleet group for server readers only", async () => {
     renderApp("/fleet/status", meWith("servers.view"), serve());
     expect(await screen.findByRole("link", { name: "Fleet status" })).toHaveAttribute("href", "/fleet/status");
   });

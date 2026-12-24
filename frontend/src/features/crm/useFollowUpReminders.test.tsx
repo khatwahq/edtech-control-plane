@@ -43,9 +43,9 @@ afterEach(() => {
 });
 
 describe("the sidebar's My follow-ups", () => {
-  it("sits under Leads in Business with a badge counting my due and overdue follow-ups", async () => {
+  it("sits under Leads in Workspace with a badge counting my due and overdue follow-ups", async () => {
     renderApp("/crm/leads", SALES, crmServer(reminders(3)));
-    const business = within(await screen.findByRole("region", { name: "Business" }));
+    const business = within(await screen.findByRole("region", { name: "Workspace" }));
     const link = await business.findByRole("link", { name: "My follow-ups, 3 due or overdue" });
     expect(link).toHaveAttribute("href", "/crm/follow-ups");
     expect(link).toHaveTextContent("3");
@@ -60,16 +60,16 @@ describe("the sidebar's My follow-ups", () => {
 
   it("is not shown, and nothing is polled, without a CRM reader permission", async () => {
     const { fetch } = renderApp("/", meWith("clients.view"), crmServer());
-    await screen.findByRole("region", { name: "Operations" });
+    await screen.findByRole("navigation", { name: "Main" });
     expect(screen.queryByRole("link", { name: /My follow-ups/ })).toBeNull();
     expect(polls(fetch)).toEqual([]);
   });
 
   it("is the current page on /crm/follow-ups, and Leads is not", async () => {
     renderApp("/crm/follow-ups", SALES, crmServer());
-    const business = within(await screen.findByRole("region", { name: "Business" }));
+    const business = within(await screen.findByRole("region", { name: "Workspace" }));
     expect(await business.findByRole("link", { name: "My follow-ups" })).toHaveAttribute("aria-current", "page");
-    expect(business.getByRole("link", { name: "Leads" })).not.toHaveAttribute("aria-current", "page");
+    expect(business.getByRole("link", { name: /^Leads/ })).not.toHaveAttribute("aria-current", "page");
   });
 
   it("polls once a minute and stops while the tab is unfocused or hidden", async () => {
