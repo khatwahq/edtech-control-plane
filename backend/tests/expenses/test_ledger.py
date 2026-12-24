@@ -216,6 +216,9 @@ def test_the_report_nets_reversals_and_never_adds_currencies(clock, manager, vie
     by_client = viewer.send("get", f"{EXPENSES}?client={client.pk}").json()["results"]
     assert len(by_client) == 1 and len(by_client[0]["allocations"]) == 4
     assert len(viewer.send("get", f"{EXPENSES}?service=lms").json()["results"]) == 1
+    # client and service name the same line
+    assert len(viewer.send("get", f"{EXPENSES}?client={client.pk}&service=lms").json()["results"]) == 1
+    assert viewer.send("get", f"{EXPENSES}?client={client.pk}&service=vstream").json()["results"] == []
 
 
 def test_periods_bound_the_report_and_the_list(clock, manager, vendor):

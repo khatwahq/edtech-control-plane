@@ -108,13 +108,18 @@ def _id(params, name: str) -> uuid.UUID | None:
 
 
 def _filtered(rows, params):
-    for name, lookup in (("vendor", "vendor_id"), ("category", "category_id"), ("client", "allocations__client_id")):
+    for name, lookup in (("vendor", "vendor_id"), ("category", "category_id")):
         if (value := _id(params, name)) is not None:
             rows = rows.filter(**{lookup: value})
+    line = {}
+    if (client := _id(params, "client")) is not None:
+        line["allocations__client_id"] = client
     if service := params.get("service"):
         if service not in Service.values:
             raise ValidationError({"service": [f"One of {', '.join(Service.values)}."]})
-        rows = rows.filter(allocations__service=service)
+        line["allocations__service"] = service
+    if line:
+        rows = rows.filter(**line)  # one filter: client and service on the same line
     if recurring := params.get("recurring"):
         if recurring not in ("true", "false"):
             raise ValidationError({"recurring": ["true or false."]})
