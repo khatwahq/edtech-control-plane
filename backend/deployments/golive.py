@@ -16,9 +16,10 @@ has installed, whose signed ``release.json`` the panel verified, and the server 
 an Owner may go live without it with a written reason (``owner_required`` for anybody else) |
 
 **The demo purge** (``deployments.purge``). Passing the gates does not make the client live: ``go_live`` starts a run in
-which every server in service removes its demo data. ``finish`` (the default worker) then checks the gates again and
-only then writes the record. Any server that did not answer as expected leaves the client in UAT
-(``demo_purge_failed``, with the server's reason); go-live can be asked again.
+which every server in service removes its demo data and is then marked Live on the server itself. ``finish`` (the
+default worker) then checks the gates again and only then, with every server confirmed, writes the record. Any server
+that did not answer as expected leaves the client in UAT (``demo_purge_failed``, with the server's reason); go-live can
+be asked again (``deployments.purge`` has the retry rule).
 """
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
     """One event per server for the dry run and one for the apply: ids, counts, the digest and the backup's id."""
     for row in rows:
         base = {"purge_id": str(run.pk), "server_id": str(row.server_id)}
-        if row.plan_sha256 or row.state == DemoPurgeServer.State.DONE:
+        if row.plan_sha256:  # none: the dry run failed, or a retry found the server Live already
             audit.record(
                 "client.demo_purge_dry_run", actor=run.actor, target_type="client", target_id=run.client_id,
                 details={**base, "counts": _counted(row.planned), "kept": row.kept, "plan_sha256": row.plan_sha256},
@@ -219,6 +220,11 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
             audit.record(
                 "client.demo_purge_applied", actor=run.actor, target_type="client", target_id=run.client_id,
                 details={**base, "counts": _counted(row.deleted), "kept": row.kept, "backup_id": row.backup_id},
+            )  # fmt: skip
+        if row.stage_live:
+            audit.record(
+                "client.server_marked_live", actor=run.actor, target_type="client", target_id=run.client_id,
+                details=base,
             )  # fmt: skip
 
 
@@ -245,6 +251,8 @@ def finish(purge_id) -> str | None:
         code, states, waived = "", [], False
         if failed is not None:
             code = failed.failure_code
+        elif not all(row.stage_live for row in rows):  # never a live client with a server that did not confirm
+            code = "stage_not_live"
         else:
             try:
                 states, waived = _gates(client)
@@ -267,7 +275,7 @@ def finish(purge_id) -> str | None:
             )  # fmt: skip
             where = f" on server {failed.server.label}" if failed is not None else ""
             subject = f"{client.name} did not go live"
-            body = f"Removing the demo data failed{where} ({code}). The client is still in UAT; ask for go-live again."
+            body = f"Go-live failed{where} ({code}). The client is still in UAT; ask for go-live again."
             transaction.on_commit(lambda: accounts.notify_owners(subject, body))
             return run.state
         offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
