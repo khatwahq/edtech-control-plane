@@ -135,8 +135,8 @@ def named(answer: dict, name: str) -> dict:
     return next(row for row in answer["results"] if row["client"]["name"] == name)
 
 
-def point(answer: dict, month: str, code: str = "XXX") -> dict:
-    series = next(row for row in answer["series"] if row["currency"] == code)
+def point(answer: dict, month: str) -> dict:
+    (series,) = answer["series"]
     return next(row for row in series["points"] if row["month"] == month)
 
 
