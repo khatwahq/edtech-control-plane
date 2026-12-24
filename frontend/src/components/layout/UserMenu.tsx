@@ -49,7 +49,7 @@ export function UserMenu({ me }: { me: Me }) {
           <Avatar className="size-6 rounded-full">
             <AvatarFallback className="rounded-full bg-blue-tint text-[11px] font-semibold text-primary-text">{initials(me)}</AvatarFallback>
           </Avatar>
-          <bdi className="truncate font-sans text-[13.5px] font-medium text-t2">{name}</bdi>
+          <bdi className="truncate font-sans text-[13.5px] font-medium text-t2">{name.split(/\s+/)[0]}</bdi>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-[260px] min-w-[260px] rounded-xl border-line-panel bg-surface p-1 shadow-float">

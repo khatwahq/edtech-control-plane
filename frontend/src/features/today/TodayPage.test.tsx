@@ -699,12 +699,14 @@ describe("Today: the fleet (the Servers block)", () => {
 });
 
 describe("Today: the sidebar", () => {
-  it("lists Today first, then the Overview, and the Overview keeps its page", async () => {
+  it("lists Today first; the Overview is not a sidebar entry but keeps its page, in the command search", async () => {
     const { router } = open(FULL);
     const today = await screen.findByRole("link", { name: "Today" });
     expect(today).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/overview");
-    await userEvent.setup().click(screen.getByRole("link", { name: "Overview" }));
+    expect(screen.queryByRole("link", { name: "Overview" })).toBeNull();
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}k{/Control}");
+    await user.click(await screen.findByRole("option", { name: /Overview/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/overview"));
   });
 });

@@ -28,7 +28,7 @@ function useAdoptPreferences(me: Me) {
 
 /**
  * The shell (DS v3): the sidebar sits on the warm-grey background, and the page is ONE white floating panel beside it
- * (8 px margin, none on the sidebar side, radius 14, a 1 px line, 44 px / 36 px of padding, no top bar). An optional 320 px right rail sits inside the
+ * (8 px margin, none on the sidebar side, radius 14, a 1 px line, 40 px / 32 px of padding, no top bar). An optional 320 px right rail sits inside the
  * panel. Below 1024 px the sidebar is a drawer, opened from the small menu button inside the panel.
  */
 export function AppShell() {
@@ -81,7 +81,7 @@ export function AppShell() {
           className="absolute start-3 top-3 z-10 size-9 lg:hidden">
           <Menu aria-hidden="true" className="size-5" strokeWidth={1.75} />
         </Button>
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-5 pb-8 pt-16 outline-none sm:px-8 lg:px-11 lg:py-9">
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-5 pb-8 pt-16 outline-none sm:px-8 lg:px-10 lg:py-8">
           <RailContext.Provider value={rail}>
             <Outlet context={me} />
           </RailContext.Provider>

@@ -213,9 +213,11 @@ describe("Fleet status page", () => {
     expect(await screen.findByText("No server matches these filters")).toBeInTheDocument();
   });
 
-  it("is in the Fleet group for server readers only", async () => {
+  it("is found by the command search for server readers (the sidebar lists Servers and Deployments only)", async () => {
     renderApp("/fleet/status", meWith("servers.view"), serve());
-    expect(await screen.findByRole("link", { name: "Fleet status" })).toHaveAttribute("href", "/fleet/status");
+    await screen.findByRole("navigation", { name: "Main" });
+    await userEvent.setup().keyboard("{Control>}k{/Control}");
+    expect(within(await screen.findByRole("listbox")).getByText("Fleet status")).toBeVisible();
   });
 
   it("is hidden from the menu and closed to users who cannot read servers", async () => {

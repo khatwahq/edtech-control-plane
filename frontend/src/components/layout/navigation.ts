@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
+import { DeploymentsIcon, LeadsIcon } from "./boardIcons";
 import type { MessageKey } from "@/i18n/core";
 import type { Me } from "@/lib/api/api";
 
@@ -123,28 +124,23 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /**
- * The sidebar (Panel v2 shell, board "DS Shell"): Today and the Inbox on top, a "Workspace" and a "Fleet" group, then the
- * Audit log and Settings at the bottom. It lists the same entries as NAV_GROUPS (which still names the page eyebrows and the
- * search groups), placed by path; an entry the person may not open is left out, and a group with none is not shown.
+ * The sidebar (Panel v2 shell, board "DS Shell"): exactly the board's eight entries: Today and the Inbox on top, Clients,
+ * Leads and Finance under "Workspace", Servers and Deployments under "Fleet", and Settings at the bottom. Every other page
+ * (Overview, My follow-ups, Onboard a client, Revenue, Business numbers, Fleet status, Releases, Feature packages, Contracts...)
+ * is not listed: it stays reachable by the same permission through the command search (NAV_GROUPS), and the Admin, finance
+ * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
  * `labelKey` and `icon` rename an entry for the sidebar only (Alerts is the Inbox, Contracts is Finance, as the board draws them).
  */
 export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon }[] }
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
-  { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }, { to: "/overview" }] },
+  { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }] },
   {
     id: "workspace",
     labelKey: "nav.group.workspace",
-    items: [
-      { to: "/clients" }, { to: "/onboarding" }, { to: "/crm/leads" }, { to: FOLLOW_UPS_PATH },
-      { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark }, { to: "/finance/revenue" }, { to: "/business" },
-    ],
+    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark }],
   },
-  {
-    id: "fleet",
-    labelKey: "nav.group.fleet",
-    items: [{ to: "/servers" }, { to: "/fleet/status" }, { to: "/deployments" }, { to: "/releases" }, { to: "/packages" }],
-  },
+  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }] },
 ];
 
 /** The path of the entry at the bottom of the sidebar above Settings (the audit log has no Settings tab of its own). */
@@ -192,7 +188,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
