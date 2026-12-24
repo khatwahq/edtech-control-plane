@@ -28,6 +28,12 @@ urlpatterns = [
         server_page_views.ServerPageMetricsView.as_view(),
         name="server-page-metrics",
     ),
+    path("servers/<uuid:pk>/page/alerts/", server_page_views.ServerPageAlertsView.as_view(), name="server-page-alerts"),
+    path(
+        "servers/<uuid:pk>/page/activity/",
+        server_page_views.ServerPageActivityView.as_view(),
+        name="server-page-activity",
+    ),
     path("servers/<uuid:pk>/status/", views.ServerStatusView.as_view(), name="server-status"),
     path("servers/<uuid:pk>/status/history/", views.ServerHistoryView.as_view(), name="server-status-history"),
     path("servers/<uuid:pk>/status/routes/", views.ServerRoutesView.as_view(), name="server-status-routes"),
