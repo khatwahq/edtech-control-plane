@@ -1830,7 +1830,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
-  amount positive as stored: `kind` gives the direction. The exchange rate and its currency are as entered.
+  amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for adding up. The exchange rate and its currency are as entered.
   **Allocations are a dataset of their own**, so an expense split over three clients has its amount once in `expenses`
   and never beside its lines. All lines of a chosen expense are there (they add up to it), also when the filter names
   one client; a company-wide expense has none (`allocation_count` 0).

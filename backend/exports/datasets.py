@@ -275,10 +275,16 @@ def _expenses(user, filters: dict):
     )
 
 
+def _net(minor: int, expense: Expense) -> Decimal:
+    """The column to add up in a spreadsheet: a reversal's is below zero, so a cancelled expense comes to nothing."""
+    return _money(-minor if expense.kind == Expense.Kind.REVERSAL else minor, expense.currency)
+
+
 def _expense_rows(user, held: dict, filters: dict) -> list[dict]:
-    """One row per expense and one per reversal, each amount once. Amounts are as stored: a reversal's is positive too,
-    and ``kind`` gives the direction. The exchange rate is the one entered; nothing is converted or added up. Which
-    clients and services a row belongs to is the ``expense_allocations`` dataset."""
+    """One row per expense and one per reversal, each amount once. ``amount`` is as stored: a reversal's is positive
+    too, and ``kind`` gives the direction; ``net_amount`` is the one to add up. The exchange rate is the one entered;
+    nothing is converted or added up. Which clients and services a row belongs to is the ``expense_allocations``
+    dataset."""
     found = _capped(
         _expenses(user, filters)
         .select_related("vendor", "category", "reversed_by")
@@ -300,6 +306,7 @@ def _expense_rows(user, held: dict, filters: dict) -> list[dict]:
                 "category_name": item.category.name,
                 "currency": item.currency,
                 "amount": _money(item.amount_minor, item.currency),
+                "net_amount": _net(item.amount_minor, item),
                 "fx_rate": item.fx_rate.normalize() if item.fx_rate is not None else None,
                 "fx_currency": item.fx_currency,
                 "paid_from": item.paid_from,
@@ -330,6 +337,7 @@ def _allocation_rows(user, held: dict, filters: dict) -> list[dict]:
             "service": line.service,
             "currency": line.expense.currency,
             "allocated_amount": _money(line.amount_minor, line.expense.currency),
+            "net_allocated_amount": _net(line.amount_minor, line.expense),
         }
         for line in lines
     ]
@@ -420,6 +428,7 @@ EXPENSES = Dataset(
         "category_name",
         "currency",
         "amount",
+        "net_amount",
         "fx_rate",
         "fx_currency",
         "paid_from",
@@ -445,6 +454,7 @@ EXPENSE_ALLOCATIONS = Dataset(
         "service",
         "currency",
         "allocated_amount",
+        "net_allocated_amount",
     ),
     rows=_allocation_rows,
 )
