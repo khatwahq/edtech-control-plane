@@ -684,6 +684,17 @@ REFERENCE_MAX = 100
 NOTE_MAX = 500
 
 
+class Service(models.TextChoices):
+    """The company's services: money and costs are reported per service (design/finance.md §1.8)."""
+
+    LMS = "lms"
+    KHATWA_AI = "khatwa_ai"
+    VSTREAM = "vstream"
+
+
+SERVICE_VALUES = ["lms", "khatwa_ai", "vstream"]
+
+
 class PaymentChangeError(AppendOnlyError):
     """An attempt to change or delete a payment: a mistake is undone by a reversal row, never by an edit."""
 
@@ -812,6 +823,46 @@ class Payment(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise PaymentChangeError("a payment is never deleted: record a reversal")
+
+
+class PaymentServiceTagQuerySet(PaymentQuerySet):
+    """Append-only and read as payments are."""
+
+
+class PaymentServiceTag(BaseModel):
+    """The service a payment or refund is for, as a person said it: with the payment, or later to correct it. The
+    payment's own row and its money never change. **Append-only** (the model, its queryset and database triggers,
+    migration 0023): the row with the highest ``number`` counts, and an empty ``service`` takes the tag back ("not
+    said"). A reversal has no tag: it follows the row it cancels (``finance.payment_service`` holds the rule)."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="service_tags")
+    number = models.PositiveIntegerField()  # 1, 2, ... per payment: the version a correction names
+    service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
+    tagged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(PaymentServiceTagQuerySet)()
+
+    class Meta:
+        ordering = ["payment_id", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["payment", "number"], name="finance_payment_tag_number"),
+            models.CheckConstraint(condition=Q(number__gt=0), name="finance_payment_tag_number_positive"),
+            models.CheckConstraint(
+                condition=Q(service__in=["", *SERVICE_VALUES]), name="finance_payment_tag_service_known"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.payment_id} {self.number}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PaymentChangeError("a payment's service tag is never changed: add a newer one")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PaymentChangeError("a payment's service tag is never deleted: add a newer one")
 
 
 # --- Settings, invoices and credit notes (design/finance.md §1.2, §4, §11; PR F5a) -----------------------------------
@@ -1077,6 +1128,7 @@ class Adjustment(BaseModel):
     amount_minor = models.BigIntegerField()  # signed, never zero
     currency = models.CharField(max_length=3)
     reason = models.CharField(max_length=REASON_MAX)
+    service = models.CharField(max_length=9, choices=Service.choices, default=Service.LMS)  # chosen when it is made
     invoice = models.ForeignKey(  # the issued invoice that carried it
         Invoice, on_delete=models.PROTECT, null=True, blank=True, related_name="carried_adjustments"
     )
@@ -1090,6 +1142,7 @@ class Adjustment(BaseModel):
             models.CheckConstraint(condition=~Q(amount_minor=0), name="finance_adjustment_not_zero"),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_adjustment_currency_iso"),
             models.CheckConstraint(condition=~Q(reason=""), name="finance_adjustment_reason"),
+            models.CheckConstraint(condition=Q(service__in=SERVICE_VALUES), name="finance_adjustment_service_known"),
         ]
 
     def delete(self, *args, **kwargs):
@@ -1139,10 +1192,7 @@ class ServiceCharge(_ChargeRow):
     ``source`` and ``source_ref`` name what it was recorded for in the app that recorded it, together unique, so
     recording the same thing twice gives one charge (``finance.charges.record``)."""
 
-    class Service(models.TextChoices):
-        LMS = "lms"
-        KHATWA_AI = "khatwa_ai"
-        VSTREAM = "vstream"
+    Service = Service  # the module's: ``ServiceCharge.Service``
 
     class Kind(models.TextChoices):
         EXTRA_MINUTES = "extra_minutes"  # quantity: minutes
@@ -1218,6 +1268,13 @@ class InvoiceLine(BaseModel):
     basis = models.JSONField(default=dict)
     adjustment = models.ForeignKey(Adjustment, on_delete=models.PROTECT, null=True, blank=True, related_name="lines")
     charge = models.ForeignKey(ServiceCharge, on_delete=models.PROTECT, null=True, blank=True, related_name="lines")
+
+    @property
+    def service(self) -> str:
+        """Derived, never stored: the charge's or the adjustment's own service (neither ever changes), and LMS for
+        the contract's base fee and commission."""
+        source = self.charge or self.adjustment
+        return source.service if source is not None else Service.LMS.value
 
     objects = ScopedManager.from_queryset(FinanceQuerySet)()
 

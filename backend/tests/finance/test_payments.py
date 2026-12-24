@@ -199,6 +199,7 @@ def test_recording_needs_a_fresh_step_up_and_is_audited_without_an_amount(clock,
         "kind": "payment",
         "method": "bank_transfer",
         "purpose": None,
+        "service": None,
         "has_reference": True,
         "duplicate_confirmed": False,
         "duplicate_reason": None,
@@ -705,7 +706,7 @@ def test_the_model_refuses_every_change_and_delete(clock, recorder):
         "UPDATE finance_payment SET note = 'changed'",
         "UPDATE finance_payment SET reverses_id = NULL",
         "DELETE FROM finance_payment",
-        "TRUNCATE finance_payment",
+        "TRUNCATE finance_payment CASCADE",
     ],
 )
 def test_the_database_refuses_every_change_whatever_the_client(clock, recorder, sql):

@@ -75,6 +75,7 @@ from .models import (
     Invoice,
     InvoiceLine,
     MonthlyReport,
+    Service,
     ServiceCharge,
 )
 from .serializers import MAX_MINOR
@@ -683,10 +684,15 @@ def rebuild_draft(actor, invoice_id, *, version: int | None, request=None) -> In
 
 
 @audit.refusals("finance.adjustment_added", target_type="invoice")
-def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> Invoice:
+def adjust(
+    actor, invoice_id, *, amount_minor, reason: str, version: int | None, service: str = Service.LMS, request=None
+) -> Invoice:
     """Adds a signed amount, with a reason, to a draft (design/finance.md §4.1): stored as an open adjustment of the
-    client, so a rebuild keeps it. The draft counts as edited: the beat no longer rebuilds it."""
+    client, so a rebuild keeps it. The draft counts as edited: the beat no longer rebuilds it. ``service``: which of
+    the company's services it corrects; fixed with the adjustment, and never written on the invoice."""
     amount = _amount(amount_minor, signed=True)
+    if service not in Service.values:
+        raise Invalid("Choose a known service.", "invalid_service")
     reason = _reason(reason)
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
@@ -698,7 +704,12 @@ def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         _step_up(actor, request)
         # guard: unscoped-ok: system write under the client and invoice locks
         adjustment = Adjustment.objects.create(
-            client=client, amount_minor=amount, currency=invoice.currency, reason=reason, created_by=actor
+            client=client,
+            amount_minor=amount,
+            currency=invoice.currency,
+            reason=reason,
+            service=service,
+            created_by=actor,
         )
         lines = [_as_dict(line) for line in _lines_of(invoice)] + [_adjustment_line(adjustment)]
         _write_lines(invoice, lines)
@@ -712,7 +723,12 @@ def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
             target_type="invoice",
             target_id=invoice.pk,
             request=request,
-            details={"adjustment_id": str(adjustment.pk), "client_id": str(client.pk), "invoice_id": str(invoice.pk)},
+            details={
+                "adjustment_id": str(adjustment.pk),
+                "client_id": str(client.pk),
+                "invoice_id": str(invoice.pk),
+                "service": adjustment.service,
+            },
         )
     return invoice
 

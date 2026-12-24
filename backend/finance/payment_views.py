@@ -5,6 +5,7 @@
 | ``/api/finance/clients/<id>/payments/`` | the client's payments, refunds and reversals | a payment or a refund |
 | ``/api/finance/payments/<id>/`` | one payment | |
 | ``/api/finance/payments/<id>/reverse/`` | | its reversal, once |
+| ``/api/finance/payments/<id>/service/`` | | which service it is for (a correction; the row never changes) |
 
 Reading needs ``finance.view`` or ``finance.record_payment``, through ``for_user``; ``finance.view`` sees a payment's
 amount (§7.1 lists payments among what it reads; no payment is a client's sales figure). Writing needs
@@ -26,7 +27,8 @@ from rbac import services as rbac
 
 from . import payments
 from .models import PAYMENT_READERS, Payment
-from .serializers import RecordPaymentSerializer, ReversePaymentSerializer
+from .payment_service import with_service
+from .serializers import PaymentServiceSerializer, RecordPaymentSerializer, ReversePaymentSerializer
 from .server_costs import exponent
 
 PAGE = 200
@@ -46,7 +48,7 @@ def _reader(user) -> str:
 
 
 def _readable(user):
-    return Payment.objects.for_user(user, _reader(user)).select_related("client", "reversed_by")
+    return with_service(Payment.objects.for_user(user, _reader(user))).select_related("client", "reversed_by")
 
 
 def _reversed_by(row: Payment) -> str | None:
@@ -63,6 +65,9 @@ def _data(row: Payment) -> dict:
         "kind": row.kind,
         "method": row.method,
         "purpose": row.purpose,
+        "service": row.service or None,
+        "service_from": row.service_from or None,  # "tag": a person said it; "purpose": from the purpose
+        "service_version": row.service_version,  # named by the next correction
         "amount_minor": row.amount_minor,
         "currency": row.currency,
         "exponent": exponent(row.currency),
@@ -110,6 +115,7 @@ class ClientPaymentsView(_PaymentView):
             kind=data["kind"],
             method=data["method"],
             purpose=data.get("purpose"),
+            service=data.get("service"),
             amount_minor=data["amount_minor"],
             currency=data["currency"],
             received_on=data["received_on"],
@@ -135,3 +141,15 @@ class PaymentReverseView(_PaymentView):
         reason = serializer.validated_data["reason"]
         reversal = payments.reverse(request.user, pk, reason=reason, request=request._request)
         return Response(_one(request.user, reversal.pk), status=status.HTTP_201_CREATED)
+
+
+class PaymentServiceView(_PaymentView):
+    def post(self, request, pk):
+        payments.may_tag(request.user, request=request._request)
+        serializer = PaymentServiceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        payments.tag_service(
+            request.user, pk, service=data["service"], version=data.get("version"), request=request._request
+        )
+        return Response(_one(request.user, pk))

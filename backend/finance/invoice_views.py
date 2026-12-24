@@ -39,7 +39,7 @@ from rbac import services as rbac
 
 from . import commission, delivery, finance_settings, invoices, overdue
 from .exceptions import StaleVersion
-from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine, InvoiceSend
+from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine, InvoiceSend, Service
 from .serializers import (
     AdjustSerializer,
     BuildDraftSerializer,
@@ -140,6 +140,7 @@ def _line_data(line: InvoiceLine, sales: bool) -> dict:
         "amount_minor": None if hidden else line.amount_minor,
         "basis": None if hidden else line.basis,
         "adjustment": str(line.adjustment_id) if line.adjustment_id else None,
+        "service": line.service,
     }
 
 
@@ -206,7 +207,11 @@ def _readable(user):
         Invoice.objects.for_user(user, reader)
         .select_related("client", "monthly_report")
         .prefetch_related(
-            Prefetch("lines", queryset=InvoiceLine.objects.for_user(user, reader), to_attr="scoped_lines"),
+            Prefetch(
+                "lines",  # a line's service is its charge's or its adjustment's
+                queryset=InvoiceLine.objects.for_user(user, reader).select_related("charge", "adjustment"),
+                to_attr="scoped_lines",
+            ),
             Prefetch("credit_notes", queryset=CreditNote.objects.for_user(user, reader), to_attr="scoped_credit_notes"),
         )
     )
@@ -301,6 +306,7 @@ class InvoiceAdjustView(_InvoiceWrite):
             pk,
             amount_minor=data["amount_minor"],
             reason=data["reason"],
+            service=data.get("service", Service.LMS),
             version=data.get("version"),
             request=request._request,
         )

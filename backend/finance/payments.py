@@ -9,6 +9,9 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
 - **purpose** (owner, 24 Dec): ``upfront``, ``revenue_share``, ``other``, or none ("not classified"), chosen when the
   row is recorded and never changed. Optional while the payment form has no field for it; never guessed. A refund
   names no payment, so it states its own purpose; a reversal copies the purpose of the row it cancels.
+- **service** (``finance.payment_service`` has the rule): ``lms``, ``khatwa_ai``, ``vstream`` or none ("not said"),
+  kept beside the row as a ``PaymentServiceTag``, so ``tag_service`` can correct it later without changing the row or
+  its money: a new tag, the newest counts. The correction names the version it saw (428/409).
 - **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
   (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
   reversals never count.
@@ -40,8 +43,8 @@ from audit import services as audit
 from fleet.models import Client
 from rbac import services as rbac
 
-from .exceptions import Conflict, Forbidden, Invalid, NotFound
-from .models import CURRENCY, NOTE_MAX, RECORD_PAYMENT, REFERENCE_MAX, Payment
+from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
+from .models import CURRENCY, NOTE_MAX, RECORD_PAYMENT, REFERENCE_MAX, Payment, PaymentServiceTag, Service
 from .serializers import MAX_MINOR
 from .server_costs import cairo_today
 
@@ -72,6 +75,11 @@ def may_reverse(actor, *, request=None) -> None:
     _gate(actor)
 
 
+@audit.refusals("finance.payment_service_tagged", target_type="payment")
+def may_tag(actor, *, request=None) -> None:
+    _gate(actor)
+
+
 # --- shared steps ----------------------------------------------------------------------------------------------------
 
 
@@ -86,6 +94,25 @@ def _lock_client(pk) -> Client:
     if client is None:
         raise NotFound("This client does not exist.", "not_found")
     return client
+
+
+def _lock_payment(pk) -> Payment:
+    """The payment named, locked after its client."""
+    # guard: unscoped-ok: the payment the caller named; the caller holds finance.record_payment (scope all)
+    client_id = Payment.objects.filter(pk=pk).values_list("client_id", flat=True).first()
+    if client_id is None:
+        raise NotFound("This payment does not exist.", "not_found")
+    client = _lock_client(client_id)
+    # guard: unscoped-ok: the payment named, locked: a second write on it waits here, then sees this one
+    payment = Payment.objects.select_for_update(no_key=True).get(pk=pk)
+    payment.client = client
+    return payment
+
+
+def _service(value: str | None) -> str:
+    if value is not None and value not in Service.values:
+        raise Invalid("Choose a known service.", "invalid_service")
+    return value or ""
 
 
 def _whole(value) -> int:
@@ -181,13 +208,13 @@ def _possible_duplicate(values: dict, found: list[tuple[str, date]]) -> Conflict
 
 
 @audit.refusals("finance.payment_recorded", target_type="client")
-def _record_payment(actor, client_id, values: dict, *, confirm: bool, reason: str, request=None) -> Payment:
-    return _record(actor, client_id, values, confirm=confirm, reason=reason, request=request)
+def _record_payment(actor, client_id, values: dict, **options) -> Payment:
+    return _record(actor, client_id, values, **options)
 
 
 @audit.refusals("finance.refund_recorded", target_type="client")
-def _record_refund(actor, client_id, values: dict, *, confirm: bool, reason: str, request=None) -> Payment:
-    return _record(actor, client_id, values, confirm=confirm, reason=reason, request=request)
+def _record_refund(actor, client_id, values: dict, **options) -> Payment:
+    return _record(actor, client_id, values, **options)
 
 
 def record(
@@ -200,6 +227,7 @@ def record(
     currency: str,
     received_on,
     purpose: str | None = None,
+    service: str | None = None,
     reference: str | None = None,
     note: str = "",
     confirm_duplicate: bool = False,
@@ -218,6 +246,7 @@ def record(
         reference=reference,
         note=note,
     )
+    said = _service(service)
     reason = duplicate_reason or ""
     if confirm_duplicate is not True and confirm_duplicate is not False:
         raise Invalid("confirm_duplicate is true or false.", "invalid_confirmation")
@@ -228,10 +257,12 @@ def record(
     if confirm_duplicate and reason == Payment.DuplicateReason.OTHER and not values["note"]:
         raise Invalid("Explain the reason in the note.", "note_required")
     writer = _record_refund if kind == Kind.REFUND else _record_payment
-    return writer(actor, client_id, values, confirm=bool(confirm_duplicate), reason=reason, request=request)
+    return writer(
+        actor, client_id, values, service=said, confirm=bool(confirm_duplicate), reason=reason, request=request
+    )
 
 
-def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, request) -> Payment:
+def _record(actor, client_id, values: dict, *, service: str, confirm: bool, reason: str, request) -> Payment:
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
@@ -250,12 +281,16 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, reque
             duplicate_reason=reason if flagged else "",
             **values,
         )
+        if service:
+            # guard: unscoped-ok: system write beside the payment just created
+            PaymentServiceTag.objects.create(payment=payment, number=1, service=service, tagged_by=actor)
         details = {
             "payment_id": str(payment.pk),
             "client_id": str(client.pk),
             "kind": payment.kind,
             "method": payment.method,
             "purpose": payment.purpose,
+            "service": service or None,
             "has_reference": bool(payment.reference),
             "duplicate_confirmed": flagged,
             "duplicate_reason": payment.duplicate_reason or None,
@@ -294,13 +329,8 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
-        # guard: unscoped-ok: the payment the caller named; the caller holds finance.record_payment (scope all)
-        client_id = Payment.objects.filter(pk=payment_id).values_list("client_id", flat=True).first()
-        if client_id is None:
-            raise NotFound("This payment does not exist.", "not_found")
-        client = _lock_client(client_id)
-        # guard: unscoped-ok: the payment named, locked after its client: a second reversal waits here, then sees this
-        original = Payment.objects.select_for_update(no_key=True).get(pk=payment_id)
+        original = _lock_payment(payment_id)
+        client = original.client
         if original.kind == Kind.REVERSAL:
             raise Conflict("A reversal cannot be reversed: record the payment again.", "cannot_reverse_reversal")
         # guard: unscoped-ok: whether the locked payment was reversed already
@@ -343,3 +373,49 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
             },
         )
     return reversal
+
+
+# --- the service it is for -------------------------------------------------------------------------------------------
+
+
+@audit.refusals("finance.payment_service_tagged", target_type="payment")
+def tag_service(actor, payment_id, *, service: str | None, version: int | None, request=None) -> PaymentServiceTag:
+    """Says, or corrects, which service a payment or refund is for, reversed or not: a new tag; the payment's row and
+    the older tags stay as they are. ``service`` None takes the last tag back. ``version``: the number of the newest
+    tag the person saw, 0 when there was none."""
+    wanted = _service(service)
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        payment = _lock_payment(payment_id)
+        if payment.kind == Kind.REVERSAL:
+            raise Conflict("A reversal follows the payment it cancels: change that one.", "cannot_tag_reversal")
+        # guard: unscoped-ok: the locked payment's own tags, read by the service that writes them
+        newest = PaymentServiceTag.objects.filter(payment=payment).order_by("-number").first()
+        number, before = (newest.number, newest.service) if newest is not None else (0, "")
+        if version is None:
+            raise VersionRequired("Name the version of the payment's service you saw.", "version_required")
+        if version != number:
+            error = StaleVersion()
+            error.extra = {"version": number}
+            raise error
+        if wanted == before:
+            raise Conflict("The payment already says this.", "service_unchanged")
+        _step_up(actor, request)
+        # guard: unscoped-ok: system write under the client and payment locks
+        tag = PaymentServiceTag.objects.create(payment=payment, number=number + 1, service=wanted, tagged_by=actor)
+        audit.record(
+            "finance.payment_service_tagged",
+            actor=actor,
+            target_type="payment",
+            target_id=payment.pk,
+            request=request,
+            details={
+                "payment_id": str(payment.pk),
+                "client_id": str(payment.client_id),
+                "service": wanted or None,
+                "previous_service": before or None,
+                "version": tag.number,
+            },
+        )
+    return tag

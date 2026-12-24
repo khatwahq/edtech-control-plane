@@ -132,6 +132,23 @@ by provider from these rows.
 | --- | --- | --- |
 | `FxRate` | month, from_currency, to_currency, rate (decimal, 10 significant digits), entered_by, source_note (100 characters) | entered by hand (no rate API: decision 18); unique (month, from, to); a change is a new row with a later `created_at`, the newest wins, every change audited |
 
+### 1.8 The service money is for
+
+The company's services are `lms`, `khatwa_ai` and `vstream`. What the company spends already names one (the expense
+ledger's lines); money in names one too, so that profit can be shown per service.
+
+- **A payment or refund.** The service is said when it is recorded, or later. It is kept beside the payment, never on it:
+  `PaymentServiceTag` (→ Payment, number 1, 2, …, service or empty, tagged_by) is **append-only** (model and triggers,
+  finance migration 0023) and the newest tag counts, so a wrong or missing service is corrected while the payment, its
+  money and the earlier tags stay as they are. An empty tag takes the last one back.
+- **When no tag names a service:** the purposes `upfront` and `revenue_share` are `lms`. Any other payment is **not said**
+  (null): it is shown apart in reports, never counted in a service by a guess.
+- **A reversal** follows the row it cancels, later corrections included, and cannot be tagged. **A refund** names no
+  payment (§1.3), so it is tagged by itself, as it states its own purpose.
+- **An invoice line** derives its service, and nothing stores it: base fee and commission are `lms`, a service charge
+  (§4.6) has its own, an adjustment has the one chosen when it was made (`lms` when none was). An adjustment never
+  changes, so neither does the line's service. The issued snapshot does not carry it and does not change.
+
 ## 2. The signed monthly report
 
 ### 2.1 How it travels: the agent's channel, a new path

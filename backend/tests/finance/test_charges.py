@@ -496,3 +496,45 @@ def test_revenue_keeps_the_two_currencies_apart(boss, clock):
     reader = sign_in(clock, "finance.revenue@example.test", {"finance.revenue": "all"})
     totals = revenue.revenue_totals(reader.user, [FEBRUARY])
     assert totals.get(platform.client.pk, FEBRUARY) == {"XXX": BASE_FEE, OTHER: PRICE}
+
+
+# --- the service of a line (design/finance.md §1.8) ------------------------------------------------------------------
+
+
+def test_every_line_says_its_service_and_the_snapshot_does_not_change(boss, clock):
+    platform = contracted(boss, clock)
+    kit.report(platform)
+    charge(boss, platform.client)
+    invoices.generate_drafts(PERIOD)
+    invoice = of(platform.client, "XXX")
+    adjust(boss, clock, invoice, -500)  # no service named: LMS
+    boss.step_up(clock, PURPOSE)
+    version = Invoice.objects.get(pk=invoice.pk).version  # guard: unscoped-ok: test
+    body = {"version": version, "amount_minor": 700, "reason": "Hours", "service": "vstream"}
+    assert boss.send("post", path(invoice.pk, "adjustments"), body).status_code == 201
+    assert [e.details["service"] for e in events("finance.adjustment_added")] == ["lms", "vstream"]
+    assert issue(boss, clock, invoice).status_code == 200
+
+    data = read(boss, invoice)
+    assert [(line["kind"], line["service"]) for line in data["lines"]] == [
+        ("base_fee", "lms"),
+        ("commission", "lms"),
+        ("charge", "khatwa_ai"),
+        ("adjustment", "lms"),
+        ("adjustment", "vstream"),
+    ]
+    issued = json.loads(data["snapshot"])["lines"]
+    assert [set(line) for line in issued] == [{"kind", "description", "amount_minor", "basis"}] * 5
+    assert [set(line["basis"]) for line in issued[3:]] == [{"adjustment_id"}] * 2  # as before: no service written
+
+
+def test_an_adjustment_s_service_is_a_known_one_and_never_changes(boss, clock):
+    platform = contracted(boss, clock)
+    invoices.generate_drafts(PERIOD)
+    invoice = of(platform.client, "XXX")
+    boss.step_up(clock, PURPOSE)
+    body = {"version": invoice.version, "amount_minor": 700, "reason": "Hours", "service": "crm"}
+    assert boss.send("post", path(invoice.pk, "adjustments"), body).status_code == 400
+    adjust(boss, clock, invoice, 700)
+    with pytest.raises(DatabaseError, match="never changes"), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("UPDATE finance_adjustment SET service = 'vstream'")

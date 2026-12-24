@@ -55,6 +55,12 @@ urlpatterns = [
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
     ),
+    # which service it is for: a newer tag corrects an older one; the payment itself never changes
+    path(
+        "finance/payments/<uuid:pk>/service/",
+        payment_views.PaymentServiceView.as_view(),
+        name="finance-payment-service",
+    ),
     # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
     path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),
     path("finance/invoices/", invoice_views.InvoiceListView.as_view(), name="finance-invoices"),
