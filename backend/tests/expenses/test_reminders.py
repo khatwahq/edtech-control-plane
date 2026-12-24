@@ -1,5 +1,5 @@
 """Reminders before a vendor's due date: when they open, once for each date, what clears them, the overdue one, who
-gets them, and that they carry no amount and never reach Telegram. Amounts are made up, in ``XXX``."""
+gets it, and that they carry no amount and never reach Telegram. Amounts are made up, in ``XXX``."""
 
 from __future__ import annotations
 
@@ -44,12 +44,18 @@ def spend(actor, clock, vendor, day: str) -> dict:
     return response.json()
 
 
-def shown(state: str = "open") -> list[tuple[str, str, str]]:
-    """(kind, severity, due date) of the open (or all) alerts of this module, oldest first."""
-    rows = Alert.objects.filter(kind__startswith="finance.vendor_").order_by("opened_at")  # guard: unscoped-ok: test
+def shown(state: str = "open") -> list[tuple[str, str]]:
+    """(severity, due date) of the open (or all) reminders, oldest first."""
+    rows = Alert.objects.filter(kind="finance.vendor_due").order_by("opened_at")  # guard: unscoped-ok: test
     if state == "open":
         rows = rows.filter(resolved_at__isnull=True)
-    return [(row.kind.removeprefix("finance.vendor_"), row.severity, row.dedupe.split(":")[2]) for row in rows]
+    return [(row.severity, row.dedupe.split(":")[2]) for row in rows]
+
+
+def messages() -> list[tuple[str, str]]:
+    """(event, severity) of every message queued about them, oldest first."""
+    rows = Notification.objects.filter(alert__kind="finance.vendor_due")  # guard: unscoped-ok: test
+    return list(rows.order_by("created_at").values_list("event", "severity"))
 
 
 def test_it_opens_three_days_before_once_and_clears_when_the_expense_is_recorded(clock, manager, vendor, on):
@@ -57,7 +63,7 @@ def test_it_opens_three_days_before_once_and_clears_when_the_expense_is_recorded
     assert shown() == []
     for day in ("2030-01-25", "2030-01-26", "2030-01-28"):
         on(day)
-        assert shown() == [("due", "info", "2030-01-28")]
+        assert shown() == [("info", "2030-01-28")]
     opened = Notification.objects.filter(event="opened").count()  # guard: unscoped-ok: test
     on("2030-01-28")
     assert Notification.objects.filter(event="opened").count() == opened  # guard: unscoped-ok: test
@@ -65,30 +71,37 @@ def test_it_opens_three_days_before_once_and_clears_when_the_expense_is_recorded
     assert shown() == []  # at once, not at the next run
     on("2030-01-29")
     on("2030-02-02")
-    assert shown() == [] and shown("all") == [("due", "info", "2030-01-28")]
+    assert shown() == [] and shown("all") == [("info", "2030-01-28")]
     on("2030-02-25")
-    assert shown() == [("due", "info", "2030-02-28")]
+    assert shown() == [("info", "2030-02-28")]
 
 
 def test_an_expense_paid_early_opens_nothing_and_an_old_one_clears_nothing(clock, manager, vendor, on):
     on("2030-01-26")
     spend(manager, clock, vendor, "2030-01-05")  # a late payment of December's
-    assert shown() == [("due", "info", "2030-01-28")]
+    assert shown() == [("info", "2030-01-28")]
     other = add_vendor(manager, clock, "Vendor B", category=str(category().pk), billing="postpaid", due_day=28)
     spend(manager, clock, other, "2030-01-20")
     on("2030-01-27")
     assert len(shown()) == 1
 
 
-def test_overdue_replaces_it_after_three_days_once_until_the_next_cycle(clock, manager, vendor, on):
+@pytest.mark.parametrize("missed", [False, True])
+def test_going_overdue_escalates_the_same_alert_once(manager, vendor, on, missed):
     on("2030-01-25")
-    on("2030-01-31")
-    assert shown() == [("due", "info", "2030-01-28")]  # the charge may not be typed in yet
-    for day in ("2030-02-01", "2030-02-02", "2030-02-13"):
-        on(day)
-        assert shown() == [("overdue", "warning", "2030-01-28")]
+    if not missed:
+        on("2030-01-31")
+        assert shown() == [("info", "2030-01-28")]  # the charge may not be typed in yet
+        on("2030-02-01")
+    on("2030-02-05")  # the first run since 25 January when days were missed
+    assert shown("all") == shown() == [("warning", "2030-01-28")]
+    sent = [("opened", "info"), ("escalated", "warning")]
+    assert messages() == sent  # one reader; none says it was resolved
+    on("2030-02-06")
+    on("2030-02-13")
+    assert messages() == sent
     on("2030-02-14")  # 14 days before 28 February: an expense now pays that one
-    assert shown() == [] and len(shown("all")) == 2
+    assert shown() == [] and len(shown("all")) == 1
 
 
 def test_a_late_expense_clears_the_overdue_one_and_its_reversal_brings_it_back(clock, manager, vendor, on):
@@ -98,7 +111,7 @@ def test_a_late_expense_clears_the_overdue_one_and_its_reversal_brings_it_back(c
     assert shown() == []
     write(manager, clock, "post", f"{EXPENSES}{made['id']}/reverse/", {"reason": "Entered twice"})
     on("2030-02-02")
-    assert shown() == [("overdue", "warning", "2030-01-28")]
+    assert shown() == [("warning", "2030-01-28")]
 
 
 def test_a_due_day_entered_after_the_date_makes_nothing_overdue(clock, manager, on):
@@ -121,9 +134,9 @@ def test_a_yearly_vendor_is_reminded_thirty_days_before(clock, manager, on):
     on("2030-11-07")
     assert shown() == []
     on("2030-11-08")
-    assert shown() == [("due", "info", "2030-12-08")]
+    assert shown() == [("info", "2030-12-08")]
     on("2030-12-12")
-    assert shown() == [("overdue", "warning", "2030-12-08")]
+    assert shown() == [("warning", "2030-12-08")]
 
 
 def test_vendors_without_a_due_date_are_never_reminded(clock, manager, on):
@@ -140,16 +153,16 @@ def test_only_expense_readers_and_owners_get_it_by_email_without_an_amount(clock
     spend(manager, clock, vendor, "2029-12-28")
     on("2030-01-25")
     on("2030-02-01")
-    rows = Notification.objects.filter(alert__kind__startswith="finance.vendor_")  # guard: unscoped-ok: test
+    rows = Notification.objects.filter(alert__kind="finance.vendor_due")  # guard: unscoped-ok: test
     readers = {manager.user.email, viewer.user.email, boss.user.email}
     assert set(rows.values_list("recipient__email", flat=True)) == readers
     assert set(rows.values_list("channel", flat=True)) == {"email"}
     texts = str(list(rows.values_list("subject", "body")))
-    assert "Vendor A is due on 2030-01-28." in texts and "Vendor A was due on 2030-01-28" in texts
+    assert "Vendor A is due on 2030-01-28." in texts and "Vendor A was due on 2030-01-28 and no expense" in texts
     assert "7654321" not in texts and "76543" not in texts and "XXX" not in texts
     for actor in (manager, viewer, boss):
         (row,) = actor.send("get", "/api/alerts/?state=open").json()["results"]
-        assert (row["kind"], row["link"]) == ("finance.vendor_overdue", "/finance/vendors")
+        assert (row["kind"], row["severity"], row["link"]) == ("finance.vendor_due", "warning", "/finance/vendors")
         assert actor.send("get", "/api/today/").json()["sections"]["alerts"]["count"] == 1
     outsider = sign_in(clock, "outsider@example.test", {"alerts.view": "all", "finance.view": "all"})
     assert outsider.send("get", "/api/alerts/").json()["results"] == []

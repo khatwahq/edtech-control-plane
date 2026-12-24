@@ -1680,10 +1680,10 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
   migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
-- **Vendor reminders** (daily, 07:00 Cairo): `finance.vendor_due` (info) 3 days before a due date, 30 for a yearly one,
-  and `finance.vendor_overdue` (warning) when nothing of that cycle is recorded 3 days after it. Audience
-  `finance.expenses.view`: in-app and by email to whoever may read expenses (`finance.expenses.manage` included) and
-  Owners; never to other alert readers, never Telegram, never an amount.
+- **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
+  info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
+  more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
+  (`finance.expenses.manage` included) and Owners; never to other alert readers, never Telegram, never an amount.
 - **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
   panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
 - **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both
