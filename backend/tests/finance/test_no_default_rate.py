@@ -22,7 +22,7 @@ from .conftest import add_version, create, events, make_client, terms
 
 pytestmark = pytest.mark.django_db
 
-COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
+COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor", "per_order_minor")
 
 
 def test_no_commission_number_has_a_default_in_the_model_or_the_database():
@@ -68,6 +68,8 @@ def _version(contract_id) -> ContractVersion:
         ),
         ({"model": "student_band", "bands": [], "base": "paid_orders", "currency": "XXX"}, False),
         ({"model": "student_band", "base": "paid_orders", "currency": "XXX"}, False),
+        ({"model": "per_order", "base": "paid_orders", "currency": "XXX"}, False),
+        ({"model": "per_order", "per_order_minor": 4_321, "base": "paid_orders", "currency": "XXX"}, True),
         (terms(), True),
         (
             {

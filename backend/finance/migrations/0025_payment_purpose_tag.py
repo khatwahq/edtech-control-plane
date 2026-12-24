@@ -1,7 +1,7 @@
 # What a payment is for, classified or corrected after it was recorded (design/finance.md §1.3). Additive: a new
 # append-only table beside the payments; no payment row is read or written. In the database too, whatever the client: a
 # tag is never changed, deleted or truncated, names a payment or a refund (never a reversal, which follows its row), and
-# takes the next number of its payment, as the service tags do (migration 0023).
+# takes the next number of its payment, as the service tags do (migration 0024).
 
 import uuid
 
@@ -48,7 +48,7 @@ DROP FUNCTION finance_payment_purpose_tag_refuse_change();
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("finance", "0023_payment_service"),
+        ("finance", "0024_payment_service"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

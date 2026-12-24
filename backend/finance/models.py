@@ -168,6 +168,8 @@ class CommissionTerms(_AppendOnly):
       contract's rate for it, and without one there is no commission line.
     - ``flat``: ``minimum_minor`` is the month's fee.
     - ``hybrid`` (minimum-or-percent): ``max(minimum, base x rate)``; ``percent``: ``base x rate``.
+    - ``per_order``: ``per_order_minor`` for each paid order of the month, in place of a percentage
+      (``finance.orders`` says which orders count); it takes no rate and no bands.
     - ``tiered``: kept readable for the rows stored before PR F5; refused for new terms (``commission_model_retired``).
     """
 
@@ -177,6 +179,7 @@ class CommissionTerms(_AppendOnly):
         TIERED = "tiered"  # retired (design/finance.md §11.1): readable, never written again
         HYBRID = "hybrid"
         STUDENT_BAND = "student_band"
+        PER_ORDER = "per_order"  # an option of one contract, never the Settings' default
 
     class Base(models.TextChoices):
         PAID_ORDERS = "paid_orders"
@@ -190,6 +193,7 @@ class CommissionTerms(_AppendOnly):
     bands = models.JSONField(null=True, blank=True)
     minimum_minor = models.BigIntegerField(null=True, blank=True)
     cap_minor = models.BigIntegerField(null=True, blank=True)
+    per_order_minor = models.BigIntegerField(null=True, blank=True)  # only for the per_order model
     base = models.CharField(max_length=11, choices=Base.choices)
     currency = models.CharField(max_length=3)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
@@ -215,20 +219,34 @@ class CommissionTerms(_AppendOnly):
                 name="finance_terms_cap_not_below_minimum",
             ),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_terms_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(per_order_minor__isnull=True) | Q(per_order_minor__gte=0, model="per_order"),
+                name="finance_terms_per_order_bounds",
+            ),
+            models.CheckConstraint(
+                condition=~Q(model="per_order") | Q(rate_bp__isnull=True, tiers__isnull=True, bands__isnull=True),
+                name="finance_terms_per_order_alone",
+            ),
         ]
 
     @property
     def has_rate(self) -> bool:
         """Every number the model needs is set (design/finance.md §3.3). Nothing else may stand in for one."""
         return terms_have_numbers(
-            self.model, rate_bp=self.rate_bp, minimum_minor=self.minimum_minor, tiers=self.tiers, bands=self.bands
+            self.model,
+            rate_bp=self.rate_bp,
+            minimum_minor=self.minimum_minor,
+            tiers=self.tiers,
+            bands=self.bands,
+            per_order_minor=self.per_order_minor,
         )
 
 
-def terms_have_numbers(model: str | None, *, rate_bp, minimum_minor, tiers, bands) -> bool:
+def terms_have_numbers(model: str | None, *, rate_bp, minimum_minor, tiers, bands, per_order_minor=None) -> bool:
     """Whether commission terms carry the number their model needs: a rate for ``percent`` and ``hybrid``, the fee
     (``minimum_minor``) for ``flat``, at least one band for ``student_band`` (a band's own null rate is decided when
-    the band is picked), a rate or a tier for the retired ``tiered``. Without it there is no commission line."""
+    the band is picked), the amount for ``per_order``, a rate or a tier for the retired ``tiered``.
+    Without it there is no commission line."""
     Model = CommissionTerms.Model
     if model in (Model.PERCENT, Model.HYBRID):
         return rate_bp is not None
@@ -236,6 +254,8 @@ def terms_have_numbers(model: str | None, *, rate_bp, minimum_minor, tiers, band
         return minimum_minor is not None
     if model in (Model.STUDENT_BAND,):
         return bool(bands)
+    if model in (Model.PER_ORDER,):
+        return per_order_minor is not None
     if model in (Model.TIERED,):
         return rate_bp is not None or bool(tiers)
     return False
@@ -858,7 +878,7 @@ class _PaymentTag(BaseModel):
 
 class PaymentServiceTag(_PaymentTag):
     """The service a payment or refund is for: said with the payment, or later to correct it (triggers: migration
-    0023; ``finance.payment_service`` holds the rule). Empty: not said."""
+    0024; ``finance.payment_service`` holds the rule). Empty: not said."""
 
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="service_tags")
     service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
@@ -875,7 +895,7 @@ class PaymentServiceTag(_PaymentTag):
 
 
 class PaymentPurposeTag(_PaymentTag):
-    """What a payment or refund is for, classified or corrected after it was recorded (triggers: migration 0024;
+    """What a payment or refund is for, classified or corrected after it was recorded (triggers: migration 0025;
     ``finance.payment_purpose`` holds the rule). Empty: what the payment's own row says."""
 
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="purpose_tags")

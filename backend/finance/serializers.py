@@ -63,6 +63,7 @@ class TermsInput(Closed):
     bands = serializers.ListField(child=serializers.DictField(), required=False, allow_null=True)
     minimum_minor = _minor(required=False, allow_null=True)
     cap_minor = _minor(required=False, allow_null=True)
+    per_order_minor = _minor(required=False, allow_null=True)  # only for per_order (the service checks)
     base = serializers.ChoiceField(CommissionTerms.Base.choices)
     currency = _currency()
 
