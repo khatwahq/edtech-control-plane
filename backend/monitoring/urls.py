@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import server_page_views, views
+from . import client_health, server_page_views, views
 
 urlpatterns = [
     path("provider/instances/", views.ProviderInstancesView.as_view(), name="provider-instances"),
@@ -16,6 +16,7 @@ urlpatterns = [
     path("monitoring/limits/<slug:key>/", views.FleetLimitView.as_view(), name="limit"),
     path("servers/<uuid:pk>/limits/", views.ServerLimitsView.as_view(), name="server-limits"),
     path("servers/<uuid:pk>/limits/<slug:key>/", views.ServerLimitView.as_view(), name="server-limit"),
+    path("clients/<uuid:pk>/health/", client_health.ClientHealthView.as_view(), name="client-health"),
     path("monitoring/fleet/", views.FleetStatusView.as_view(), name="fleet-status"),
     path("servers/<uuid:pk>/page/", server_page_views.ServerPageView.as_view(), name="server-page"),
     path(

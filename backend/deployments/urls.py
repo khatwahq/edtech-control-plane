@@ -1,12 +1,15 @@
 from django.urls import path
 
-from . import endpoints_views, golive_views, panel_checks_views, prepare_views, server_page, views
+from . import client_last_deploy, endpoints_views, golive_views, panel_checks_views, prepare_views, server_page, views
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
     # the wizard's panel-wide checks (clients.onboard); here because onboarding may not import deployments
     path("onboarding/panel-checks/", panel_checks_views.PanelChecksView.as_view(), name="onboarding-panel-checks"),
     path("clients/<uuid:pk>/deployments/", views.ClientJobsView.as_view(), name="deployments-client"),
+    path(
+        "clients/<uuid:pk>/last-deploy/", client_last_deploy.ClientLastDeployView.as_view(), name="client-last-deploy"
+    ),
     path("deployments/", views.DeploymentListView.as_view(), name="deployments"),
     path("servers/<uuid:pk>/page/deploys/", server_page.ServerDeploysView.as_view(), name="server-page-deploys"),
     path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
