@@ -400,7 +400,8 @@ own list; that number is given in brackets. References in the code and docs use 
     **An approved request is invoiced, never charged by itself:** its price, as the client saw it, becomes one service
     charge in finance (`finance.services.record_charge`, all that `aireviewer` uses of finance), and a person reviews and issues
     the invoice. The service and the panel cannot commit together, so the charge follows the approval; one that failed
-    shows as `missing` on the request and approving again adds it, once, with a new step-up.
+    shows as `missing` on the request and approving again adds it, once, with a new step-up. The request also says when the charge waits for a contract
+    (`waiting_contract`: no invoice can be made yet) and when finance cancelled it (`reversed`).
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

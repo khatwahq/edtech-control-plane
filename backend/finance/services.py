@@ -491,8 +491,8 @@ def record_charge(actor, **charge):
     return charges.record(actor, **charge)
 
 
-def charges_recorded(source: str, refs) -> set[str]:
-    """``finance.charges.recorded``: which of the caller's own references have a charge already."""
+def charges_standing(source: str, refs) -> dict[str, str]:
+    """``finance.charges.standing``: what became of the charges of the caller's own references."""
     from . import charges
 
-    return charges.recorded(source, refs)
+    return charges.standing(source, refs)

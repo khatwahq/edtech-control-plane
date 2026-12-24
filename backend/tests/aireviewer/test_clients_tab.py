@@ -392,4 +392,4 @@ def test_an_approval_says_what_happened_to_the_invoice(fake, operator, clock, li
     priced = {"pack_id": "p1", "price_minor": 3000, "currency": "USD"}
     assert decide("approve") == "no_price"
     assert decide("reject", **priced) is None
-    assert decide("approve", **priced) == "added"
+    assert decide("approve", **priced) == "waiting_contract"  # this client has no contract (test_minutes_charge.py)

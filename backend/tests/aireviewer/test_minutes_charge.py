@@ -4,11 +4,12 @@ client saw, once however often it is approved, and a charge that failed is visib
 from __future__ import annotations
 
 import pytest
+from django.utils import timezone
 
 from aireviewer import clients_tab
 from finance import charges
 from finance import services as finance
-from finance.models import ServiceCharge
+from finance.models import Contract, ContractVersion, ServiceCharge, ServiceChargeReversal
 from tests.aireviewer.conftest import API, make_client
 
 pytestmark = pytest.mark.django_db
@@ -21,7 +22,22 @@ def linked(fake, operator, clock):
     tenant = fake.add_tenant(client.slug)
     operator.step_up(clock, "aireviewer.tenant")
     assert operator.send("post", f"{API}clients/{client.pk}/", {}).status_code == 201
+    _contract(client, operator.user)
     return client, tenant
+
+
+def _contract(client, user) -> None:
+    contract = Contract.objects.create(client=client, number="C-1", created_by=user)
+    ContractVersion.objects.create(
+        contract=contract,
+        version=1,
+        starts_on=timezone.localdate().replace(day=1),
+        plan="Sample",
+        base_fee_minor=100,
+        currency="XXX",
+        billing_period="month",
+        created_by=user,
+    )
 
 
 def _approve(operator, asked):
@@ -103,3 +119,26 @@ def test_a_charge_that_failed_shows_as_missing_and_a_repeat_adds_it_with_a_new_s
 
 def test_only_the_fixed_source_name_is_used():
     assert charges.SOURCE.fullmatch(clients_tab.CHARGE_SOURCE)
+
+
+def test_without_a_contract_the_price_is_kept_and_not_promised_on_an_invoice(fake, operator, clock):
+    client = make_client()
+    tenant = fake.add_tenant(client.slug)
+    operator.step_up(clock, "aireviewer.tenant")
+    assert operator.send("post", f"{API}clients/{client.pk}/", {}).status_code == 201
+    asked = fake.add_request(tenant, **PRICED)
+    operator.step_up(clock, "aireviewer.extra")
+    assert _approve(operator, asked).json()["invoice_item"] == "waiting_contract"
+    assert len(_held()) == 1 and _listed(operator, asked) == "waiting_contract"
+    _contract(client, operator.user)
+    assert _listed(operator, asked) == "added"
+
+
+def test_a_reversed_charge_says_so_and_a_repeat_does_not_charge_again(fake, operator, clock, linked):
+    asked = fake.add_request(linked[1], **PRICED)
+    operator.step_up(clock, "aireviewer.extra")
+    assert _approve(operator, asked).json()["invoice_item"] == "added"
+    ServiceChargeReversal.objects.create(charge=_held()[0], reason="Made up", reversed_by=operator.user)
+    assert _listed(operator, asked) == "reversed"
+    assert _approve(operator, asked).json()["invoice_item"] == "reversed"
+    assert len(_held()) == 1
