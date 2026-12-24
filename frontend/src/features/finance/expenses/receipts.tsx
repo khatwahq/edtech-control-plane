@@ -1,4 +1,4 @@
-import { Download, Upload } from "lucide-react";
+import { ExternalLink, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,9 +9,9 @@ import { formatInstantDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { Mono } from "./bits";
+import { Mono, Soon } from "./bits";
 import { expenseErrorKey } from "./codes";
-import { type Expense, type Receipt, receiptUrl, useAddReceiptMutation, useWithdrawReceiptMutation } from "./expensesApi";
+import { type Expense, type Receipt, useAddReceiptMutation, useWithdrawReceiptMutation } from "./expensesApi";
 import { V2Field, V2Input } from "./fields";
 import { PanelDialog } from "./overlays";
 import { RECEIPT_ACCEPT, fileSize, receiptProblem } from "./receiptFile";
@@ -53,8 +53,8 @@ export function ChosenReceipt({ file, onRemove }: { file: File; onRemove: () => 
 }
 
 /**
- * An expense's receipts: download, add, withdraw. The API keeps no file name and never lets the page show the file, so a
- * row says the type, the size and the day. A withdrawn one stays listed with its reason; nothing is deleted.
+ * An expense's receipts: add, withdraw. The API keeps no file name, so a row says the type, the size and the day. Open is
+ * off: the API gives the file as a download only, and the panel offers no download without the owner's decision (22). A withdrawn one stays listed with its reason; nothing is deleted.
  */
 export function ReceiptsCard({ expense, manages }: { expense: Expense; manages: boolean }) {
   const tx = useBoardText();
@@ -87,7 +87,7 @@ export function ReceiptsCard({ expense, manages }: { expense: Expense; manages: 
             <span className="text-[12px] text-t3">{formatInstantDayShortIn(receipt.added_at, language)}</span>
             <span className="ms-auto flex flex-none gap-1.5">
               {manages && !receipt.withdrawn && <Button variant="ghost" size="compact" onClick={() => setWithdrawing(receipt)}>{tx("Withdraw…")}</Button>}
-              <Button asChild variant="secondary" size="compact"><a href={receiptUrl(expense.id, receipt.id)} download><Download aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Download")}</a></Button>
+              <Soon><Button variant="secondary" size="compact" disabled><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Open")}</Button></Soon>
             </span>
           </div>
           {receipt.withdrawn && <span className="text-[12px] leading-[1.5] text-t3">{tx("Withdrawn")}. {tx("Reason:")} <bdi>{receipt.withdrawn_reason}</bdi></span>}
@@ -115,7 +115,7 @@ function WithdrawDialog({ expenseId, receipt, onClose }: { expenseId: string; re
   }
   return (
     <PanelDialog open onOpenChange={(open) => { if (!open) onClose(); }} title={tx("Withdraw this receipt?")}
-      description={tx("It stays with the expense, marked as withdrawn, and can still be downloaded. You cannot undo this.")}>
+      description={tx("It stays with the expense, marked as withdrawn. You cannot undo this.")}>
       <V2Field label={tx("Why are you withdrawing it?")} required error={problem ? tx(problem) : null} htmlFor="withdraw-reason">
         <V2Input id="withdraw-reason" value={reason} maxLength={300} onChange={(event) => setReason(event.target.value)} />
       </V2Field>

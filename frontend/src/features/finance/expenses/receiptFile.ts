@@ -1,7 +1,7 @@
 import type { Vendor } from "./expensesApi";
 
 /** What the API takes (backend expenses/receipts.py): four types, 5 MB. */
-export const RECEIPT_ACCEPT = "application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp";
+export const RECEIPT_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp";
 const MAX_BYTES = 5 * 1024 * 1024;
 
 /** Why this file cannot be a receipt, before it is sent; null when it looks right. The API decides, by the bytes. */

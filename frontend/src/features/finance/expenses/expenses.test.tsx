@@ -32,7 +32,7 @@ const E1 = expense();
 const E2 = expense({ id: "e2", vendor: { id: "v2", name: "Claude API" }, category: AI, amount_minor: 4000, currency: "USD", note: "Top-up", recurring: false, cycle: null, company_wide: true, allocations: [] });
 
 const RECEIPT: Receipt = { id: "f1", type: "pdf", size: 86016, added_at: "2026-12-06T08:13:00Z", withdrawn: false, withdrawn_reason: "" };
-const PDF = () => new File(["%PDF-1.7 made up"], "contabo-dec.pdf", { type: "application/pdf" });
+const PDF = () => new File(["%PDF-1.7 made up"], "contabo-dec.pdf");
 
 interface Seen { posts: { url: string; method: string; body: Record<string, unknown> }[] }
 
@@ -251,12 +251,11 @@ describe("Expenses: the receipt", () => {
     expect(seen.posts.filter((post) => post.url === "/api/finance/expenses/")).toHaveLength(1);
   });
 
-  it("is downloaded and withdrawn with a reason from the expense's page", async () => {
+  it("is withdrawn with a reason from the expense's page", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve([expense({ receipts: [RECEIPT, { ...RECEIPT, id: "f0", withdrawn: true, withdrawn_reason: "Wrong month" }] })]);
     renderApp("/finance/expenses/e1", meWith("finance.expenses.manage"), handler);
-    expect((await screen.findAllByRole("link", { name: "Download" }))[0]).toHaveAttribute("href", "/api/finance/expenses/e1/receipts/f1/");
-    expect(screen.getByText("Wrong month")).toBeVisible();
+    expect(await screen.findByText("Wrong month")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Withdraw…" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Withdraw this receipt?" }));
     await user.click(dialog.getByRole("button", { name: "Withdraw receipt" }));
@@ -267,9 +266,10 @@ describe("Expenses: the receipt", () => {
     await waitFor(() => expect(seen.posts.at(-1)).toMatchObject({ url: "/api/finance/expenses/e1/receipts/f1/withdraw/", body: { reason: "Wrong file" } }));
   });
 
-  it("only a reader's download is offered without the manage permission", async () => {
+  it("a reader sees that there is a receipt, and can neither add nor withdraw one; opening it waits for the owner's decision", async () => {
     renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve([expense({ receipts: [RECEIPT] })]).handler);
-    expect(await screen.findByRole("link", { name: "Download" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Open" })).toBeDisabled();
+    expect(screen.getByText("84 KB")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Withdraw…" })).toBeNull();
     expect(screen.queryByLabelText("Receipt")).toBeNull();
   });

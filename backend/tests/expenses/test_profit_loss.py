@@ -75,7 +75,10 @@ class Books:
     def spend(self, day: date, amount: int, lines=(), *, currency="EGP", rate=None, to="EGP", **fields) -> Expense:
         """``lines``: ``(service or "", amount)``; a line without a service names the client."""
         # guard: unscoped-ok: test
+        number = f"EXP-{Expense.objects.count() + 1:04d}"
+        # guard: unscoped-ok: test
         row = Expense.objects.create(
+            number=number,
             kind=fields.pop("kind", "expense"),
             spent_on=day,
             vendor=self.vendor,

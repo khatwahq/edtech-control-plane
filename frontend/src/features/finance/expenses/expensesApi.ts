@@ -104,7 +104,6 @@ export interface Receipt {
   id: string; type: "pdf" | "png" | "jpg" | "webp"; size: number; added_at: string;
   withdrawn: boolean; withdrawn_reason: string;
 }
-export const receiptUrl = (expense: string, receipt: string) => `/api/finance/expenses/${encodeURIComponent(expense)}/receipts/${encodeURIComponent(receipt)}/`;
 
 export interface Expense {
   id: string;

@@ -24,6 +24,10 @@ payment terms, or the Settings' value, copied onto the invoice); and the snapsho
 JSON with a random 32-byte salt, whose SHA-256 goes into ``finance.invoice_issued`` in the hash-chained audit log
 (``manage.py finance_verify_invoices`` re-hashes every snapshot against it).
 
+Only an up-to-date draft is issued: the lines are worked out again first (409 ``stale_draft``, and the draft is marked
+``newer_data``). **Order credits** (§3.6; ``finance.order_credits``): the orders an issued per-order commission line
+counted are recorded (``BilledOrder``), and one reversed later is given back on a later month's contract invoice.
+
 **Void** (keeps its number) and **credit notes** (``CN-<year>-0001``; their sum never above the invoice's total):
 ``finance.manage``, step-up, a reason (kept on the row; the audit gets a code or nothing). **Adjustments**: a signed
 amount with a reason added to a draft, the same way.
@@ -60,13 +64,15 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly, orders, overdue
+from . import commission, finance_settings, monthly, order_credits, orders, overdue
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
     REASON_MAX,
+    SALES_LINES,
     Adjustment,
+    BilledOrder,
     CommissionTerms,
     Contract,
     ContractVersion,
@@ -297,9 +303,13 @@ def propose(client: Client, period: date) -> Proposal | None:
                 "description": f"Commission, {span.first:%Y-%m-%d} to {span.last:%Y-%m-%d}",
                 "amount_minor": result.amount_minor,
                 "basis": basis,
+                "orders": counted.events if counted is not None else (),  # recorded as billed when issued
             }
         )
     lines += _extras(client, currency)
+    lines, carried = order_credits.fit(client.pk, currency, period, lines)
+    if carried:
+        notes.append(order_credits.CARRIED)
     return Proposal(
         version=newest,
         currency=currency,
@@ -366,10 +376,31 @@ def _lines_of(invoice: Invoice) -> list[InvoiceLine]:
     return list(InvoiceLine.objects.filter(invoice=invoice).order_by("position"))
 
 
+# Where a commission line's numbers were read, not what they are: the signed totals or the report version.
+PROVENANCE = frozenset({"sales_totals_id", "through_seq", "report_id", "report_version"})
+
+
+def _numbers(basis: dict) -> dict:
+    return {key: value for key, value in basis.items() if key not in PROVENANCE}
+
+
 def _same(invoice: Invoice, proposal: Proposal) -> bool:
-    held = [(line.kind, line.amount_minor, line.basis) for line in _lines_of(invoice)]
-    wanted = [(line["kind"], line["amount_minor"], line["basis"]) for line in proposal.lines]
+    """Every line and note as the draft has them. A newer source that says the same is no difference: ``_refresh``."""
+    held = [(line.kind, line.amount_minor, _numbers(line.basis)) for line in _lines_of(invoice)]
+    wanted = [(line["kind"], line["amount_minor"], _numbers(line["basis"])) for line in proposal.lines]
     return held == wanted and invoice.commission_notes == proposal.notes
+
+
+def _refresh(invoice: Invoice, proposal: Proposal) -> None:
+    """A draft that is the ``_same`` as the proposal names the newest source of its numbers. Nothing a person decides
+    on changes, so its version stays."""
+    for line, wanted in zip(_lines_of(invoice), proposal.lines, strict=True):
+        if line.basis != wanted["basis"]:
+            line.basis = wanted["basis"]
+            line.save(update_fields=["basis", "updated_at"])
+    if invoice.monthly_report != proposal.report:
+        invoice.monthly_report = proposal.report
+        invoice.save()
 
 
 def _write_lines(invoice: Invoice, lines: list[dict]) -> None:
@@ -386,6 +417,7 @@ def _write_lines(invoice: Invoice, lines: list[dict]) -> None:
             basis=line["basis"],
             adjustment=line.get("adjustment"),
             charge=line.get("charge"),
+            corrects=line.get("corrects"),
         )
     total = sum(line["amount_minor"] for line in lines)
     invoice.subtotal_minor = total
@@ -502,6 +534,7 @@ def _settle(client: Client, period: date, held: Invoice | None, proposal: Propos
         _drafted(audit.SYSTEM, None, invoice, rebuilt=False)
         return "created"
     if _same(held, proposal):
+        _refresh(held, proposal)
         return "unchanged"
     if held.edited_at is not None or blocked:
         _mark_newer(held)
@@ -554,7 +587,7 @@ def _require_sales_if_commission(permissions: dict, invoice: Invoice) -> None:
     """Issuing or crediting an invoice that carries a commission line compares against its total, which is hidden
     without ``clients.business_metrics`` (it reveals the commission, so the client's sales). Checked before any such
     comparison: otherwise the refusals (``credit_exceeds_total``, ``negative_total``) would let the total be probed."""
-    if BUSINESS not in permissions and any(line.kind == Kind.COMMISSION for line in _lines_of(invoice)):
+    if BUSINESS not in permissions and any(line.kind in SALES_LINES for line in _lines_of(invoice)):
         raise Forbidden(
             f"This invoice carries a commission line: you also need the {BUSINESS} permission.",
             "business_numbers_hidden",
@@ -722,7 +755,12 @@ def adjust(
             service=service,
             created_by=actor,
         )
-        lines = [_as_dict(line) for line in _lines_of(invoice)] + [_adjustment_line(adjustment)]
+        kept = [line for line in _lines_of(invoice) if line.kind not in (Kind.ORDER_CREDIT,)]
+        lines = [_as_dict(line) for line in kept] + [_adjustment_line(adjustment)]
+        if not invoice.charges_only:  # the adjustment changes how much of an order credit fits
+            lines, carried = order_credits.fit(client.pk, invoice.currency, invoice.period, lines)
+            notes = set(invoice.commission_notes) - {order_credits.CARRIED}
+            invoice.commission_notes = sorted(notes | ({order_credits.CARRIED} if carried else set()))
         _write_lines(invoice, lines)
         invoice.edited_by = actor
         invoice.edited_at = timezone.now()
@@ -832,8 +870,16 @@ def _payment_terms(invoice: Invoice) -> int:
 
 
 @audit.refusals("finance.invoice_issued", target_type="invoice")
-def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
-    """Issues a draft: its number, due date and snapshot. Never by the beat."""
+def issue(
+    actor, invoice_id, *, version: int | None, confirm_missing_commission: tuple[str, ...] = (), request=None
+) -> Invoice:
+    """Issues a draft: its number, due date and snapshot. Never by the beat.
+
+    **Only an up-to-date draft** (design/finance.md §4.3): its lines are worked out again first, and when they differ
+    nothing is issued: the draft is marked ``newer_data`` and the answer is 409 ``stale_draft``, so that a person
+    rebuilds it and looks again. **Revenue share is never left out in silence**: when the contract has commission terms
+    and the draft gives a reason (``commission.TO_CONFIRM``) for which some of it is missing, it is issued only when
+    ``confirm_missing_commission`` names every such reason; else 409 with the first one not named."""
     if not issuing_enabled():
         raise AuditedConflict("Issuing invoices is switched off on this panel.", "issuing_disabled")
     with transaction.atomic(), audit.batch():
@@ -844,58 +890,98 @@ def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
         _check_version(version, invoice.version)
         if invoice.status != Status.DRAFT:
             raise Conflict("This invoice has been issued already.", "not_a_draft")
-        lines = _lines_of(invoice)
-        if not lines:
-            raise Conflict("This draft has no line.", "empty_invoice")
-        if invoice.total_minor < 0:
-            raise Conflict("The total is below zero: change the adjustments first.", "negative_total")
-        carried = [line.adjustment_id for line in lines if line.adjustment_id is not None]
-        # guard: unscoped-ok: the draft's adjustments, locked so two drafts cannot both carry one
-        held = list(Adjustment.objects.select_for_update(of=("self",)).filter(pk__in=carried).select_related("invoice"))
-        if any(row.invoice is not None and row.invoice.status != Status.VOID for row in held):
-            raise Conflict("An adjustment of this draft is on another invoice now: rebuild the draft.", "stale_draft")
-        # a charge is billed and reversed only under its client's lock, held here (a trigger checks both again)
-        charged = {line.charge_id for line in lines if line.charge_id is not None}
-        if charged and open_charges(client).filter(pk__in=charged).count() != len(charged):
-            raise Conflict(
-                "A service charge of this draft was reversed or is on another invoice now: rebuild the draft.",
-                "stale_draft",
-            )
-        _step_up(actor, request)
-        today = cairo_today()
-        invoice.number = next_number(DocumentCounter.Series.INVOICE, today.year)
-        invoice.issued_on = today
-        invoice.payment_terms_days = _payment_terms(invoice)
-        invoice.due_on = today + timedelta(days=invoice.payment_terms_days)
-        invoice.issued_by = actor
-        invoice.issued_at = timezone.now()
-        invoice.snapshot = canonical(_snapshot(invoice, client, lines))
-        invoice.snapshot_sha256 = sha256_hex(invoice.snapshot)
-        invoice.status = Status.ISSUED
-        invoice.newer_data = False
-        invoice.version += 1
-        invoice.save()
-        for row in held:
-            row.invoice = invoice
-            row.save(update_fields=["invoice", "updated_at"])
-        report = invoice.monthly_report
-        audit.record(
-            "finance.invoice_issued",
-            actor=actor,
-            target_type="invoice",
-            target_id=invoice.pk,
-            request=request,
-            details={
-                "invoice_id": str(invoice.pk),
-                "client_id": str(client.pk),
-                "number": invoice.number,
-                "period": f"{invoice.period:%Y-%m}",
-                "snapshot_sha256": invoice.snapshot_sha256,
-                "report_id": str(report.pk) if report is not None else None,
-                "report_version": report.version if report is not None else None,
-            },
+        proposal = _propose_for(client, invoice)
+        stale = proposal is None or not _up_to_date(invoice, proposal)
+        if stale:
+            _mark_newer(invoice)  # kept: the refusal is raised after this transaction
+        else:
+            _refresh(invoice, proposal)
+            _issue(actor, client, invoice, proposal, confirm_missing_commission, request)
+    if stale:
+        raise Conflict(
+            "This draft is out of date: rebuild it, look at it again, then issue it.",
+            "stale_draft",
         )
     return invoice
+
+
+def _up_to_date(invoice: Invoice, proposal: Proposal) -> bool:
+    """What the beat calls ``unchanged``, in the currency the invoice would have now."""
+    return invoice.currency == proposal.currency and _same(invoice, proposal)
+
+
+def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirmed: tuple[str, ...], request) -> None:
+    missing = [code for code in invoice.commission_notes if code in commission.TO_CONFIRM]
+    unnamed = [code for code in missing if code not in confirmed]
+    if unnamed:
+        error = Conflict(
+            "Revenue share is missing from this draft. Name each reason to issue it without: "
+            + "; ".join(commission.REASONS[code] for code in missing)
+            + ".",
+            unnamed[0],
+        )
+        error.extra = {"missing_commission": missing}
+        raise error
+    lines = _lines_of(invoice)
+    if not lines:
+        raise Conflict("This draft has no line.", "empty_invoice")
+    if invoice.total_minor < 0:
+        raise Conflict("The total is below zero: change the adjustments first.", "negative_total")
+    carried = [line.adjustment_id for line in lines if line.adjustment_id is not None]
+    # guard: unscoped-ok: the draft's adjustments, locked so two drafts cannot both carry one
+    held = list(Adjustment.objects.select_for_update(of=("self",)).filter(pk__in=carried).select_related("invoice"))
+    if any(row.invoice is not None and row.invoice.status != Status.VOID for row in held):
+        raise Conflict("An adjustment of this draft is on another invoice now: rebuild the draft.", "stale_draft")
+    # a charge is billed and reversed only under its client's lock, held here (a trigger checks both again)
+    charged = {line.charge_id for line in lines if line.charge_id is not None}
+    if charged and open_charges(client).filter(pk__in=charged).count() != len(charged):
+        raise Conflict(
+            "A service charge of this draft was reversed or is on another invoice now: rebuild the draft.",
+            "stale_draft",
+        )
+    _step_up(actor, request)
+    today = cairo_today()
+    invoice.number = next_number(DocumentCounter.Series.INVOICE, today.year)
+    invoice.issued_on = today
+    invoice.payment_terms_days = _payment_terms(invoice)
+    invoice.due_on = today + timedelta(days=invoice.payment_terms_days)
+    invoice.issued_by = actor
+    invoice.issued_at = timezone.now()
+    invoice.snapshot = canonical(_snapshot(invoice, client, lines))
+    invoice.snapshot_sha256 = sha256_hex(invoice.snapshot)
+    invoice.status = Status.ISSUED
+    invoice.newer_data = False
+    invoice.version += 1
+    invoice.save()
+    for row in held:
+        row.invoice = invoice
+        row.save(update_fields=["invoice", "updated_at"])
+    # the orders each commission line counted; the draft is up to date, so the proposal's lines are its own
+    billed = [
+        BilledOrder(line=line, event_id=event_id)
+        for line, proposed in zip(lines, proposal.lines, strict=True)
+        for event_id in proposed.get("orders", ())
+    ]
+    # guard: unscoped-ok: system write under the client and invoice locks
+    BilledOrder.objects.bulk_create(billed, batch_size=1000)
+    report = invoice.monthly_report
+    audit.record(
+        "finance.invoice_issued",
+        actor=actor,
+        target_type="invoice",
+        target_id=invoice.pk,
+        request=request,
+        details={
+            "invoice_id": str(invoice.pk),
+            "client_id": str(client.pk),
+            "number": invoice.number,
+            "period": f"{invoice.period:%Y-%m}",
+            "snapshot_sha256": invoice.snapshot_sha256,
+            "report_id": str(report.pk) if report is not None else None,
+            "report_version": report.version if report is not None else None,
+            **({"confirmed_missing": missing} if missing else {}),
+        },
+    )
 
 
 # --- void and credit notes ------------------------------------------------------------------------------------------
@@ -921,6 +1007,11 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         # guard: unscoped-ok: whether the locked invoice has a credit note
         if CreditNote.objects.filter(invoice=invoice).exists():
             raise Conflict("This invoice has a credit note: credit the rest instead.", "has_credit_notes")
+        if order_credits.given_back(invoice):
+            raise Conflict(
+                "A later invoice credits reversed orders of this one: credit the rest, or void that one first.",
+                "orders_credited",
+            )
         _step_up(actor, request)
         invoice.status = Status.VOID
         invoice.voided_by = actor
@@ -952,10 +1043,23 @@ def credited(invoice: Invoice) -> int:
 
 
 @audit.refusals("finance.credit_note_issued", target_type="invoice")
-def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> CreditNote:
+def credit(
+    actor,
+    invoice_id,
+    *,
+    amount_minor,
+    reason: str,
+    version: int | None,
+    for_reversed_orders: bool | None = None,
+    request=None,
+) -> CreditNote:
     """Issues a credit note against an issued invoice (the only way to reduce one): its own gapless number, a reason
     and a salted snapshot. The invoice's credit notes never add up to more than its total (409
-    ``credit_exceeds_total``, checked under the invoice's lock)."""
+    ``credit_exceeds_total``, checked under the invoice's lock).
+
+    While the invoice has an **open order credit** (design/finance.md §3.6) the caller says whether the note is for the
+    reversed orders (409 ``order_credit_open`` otherwise): ``True`` takes at most what is open and settles that much of
+    it; ``False`` is about something else and leaves it open."""
     amount = _amount(amount_minor, signed=False)
     reason = _reason(reason)
     if not issuing_enabled():
@@ -968,7 +1072,26 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         _check_version(version, invoice.version)
         if invoice.status not in LIVE:
             raise Conflict("Only an issued invoice takes a credit note.", "not_issued")
-        if credited(invoice) + amount > invoice.total_minor:
+        open_minor = order_credits.open_on(invoice)
+        if open_minor and for_reversed_orders is None:
+            error = Conflict(
+                "This invoice has an open credit for reversed orders: say whether this note is for them.",
+                "order_credit_open",
+            )
+            error.extra = {"open_minor": open_minor}
+            raise error
+        if for_reversed_orders and not open_minor:
+            raise Invalid("This invoice has no open credit for reversed orders.", "no_order_credit")
+        if for_reversed_orders and amount > open_minor:
+            error = Conflict(
+                "This is more than the open credit for reversed orders: write another note for the rest.",
+                "credit_exceeds_order_credit",
+            )
+            error.extra = {"open_minor": open_minor}
+            raise error
+        said = for_reversed_orders if open_minor else None
+        # what later invoices gave back for its orders is no longer there to credit
+        if credited(invoice) + amount > invoice.total_minor or amount > order_credits.creditable(invoice):
             raise Conflict("The credit notes would exceed the invoice's total.", "credit_exceeds_total")
         _step_up(actor, request)
         today = cairo_today()
@@ -984,6 +1107,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
                 "exponent": exponent(invoice.currency),
                 "amount_minor": amount,
                 "reason": reason,
+                **({"for_reversed_orders": said} if said is not None else {}),
                 "salt": _salt(),
             }
         )
@@ -995,6 +1119,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
             amount_minor=amount,
             currency=invoice.currency,
             reason=reason,
+            for_reversed_orders=said,
             snapshot=snapshot,
             snapshot_sha256=sha256_hex(snapshot),
             issued_by=actor,

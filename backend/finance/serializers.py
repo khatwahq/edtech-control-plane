@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from .commission import TO_CONFIRM
 from .models import (
     COMPANY_NAME_MAX,
     CURRENCY,
@@ -192,6 +193,20 @@ class InvoiceVersionSerializer(Closed):
     version = _version()
 
 
+class ReasonCodes(serializers.ListField):
+    """A list of the reasons ``commission.TO_CONFIRM``, or one of them as a plain string."""
+
+    child = serializers.ChoiceField(sorted(TO_CONFIRM))
+
+    def to_internal_value(self, data):
+        return super().to_internal_value([data] if isinstance(data, str) else data)
+
+
+class IssueSerializer(InvoiceVersionSerializer):
+    # issue without revenue share that the draft says is missing: every reason it gives, one code or a list of them
+    confirm_missing_commission = ReasonCodes(required=False, allow_null=True)
+
+
 class AdjustSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=-MAX_MINOR, max_value=MAX_MINOR)  # signed; zero is refused by the service
     reason = serializers.CharField(max_length=REASON_MAX)
@@ -206,6 +221,8 @@ class VoidSerializer(InvoiceVersionSerializer):
 class CreditSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     reason = serializers.CharField(max_length=REASON_MAX)
+    # asked only while the invoice has an open order credit (409 order_credit_open without it)
+    for_reversed_orders = StrictBoolean(required=False, allow_null=True)
 
 
 class ReverseChargeSerializer(Closed):

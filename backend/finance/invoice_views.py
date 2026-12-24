@@ -37,15 +37,25 @@ from rest_framework.views import APIView
 from notifications.models import Alert
 from rbac import services as rbac
 
-from . import commission, delivery, finance_settings, invoices, overdue
+from . import commission, delivery, finance_settings, invoices, order_credits, overdue
 from .exceptions import StaleVersion
-from .models import READERS, CreditNote, FinanceSettings, Invoice, InvoiceLine, InvoiceSend, Service
+from .models import (
+    READERS,
+    SALES_LINES,
+    CreditNote,
+    FinanceSettings,
+    Invoice,
+    InvoiceLine,
+    InvoiceSend,
+    Service,
+)
 from .serializers import (
     AdjustSerializer,
     BuildDraftSerializer,
     CreditSerializer,
     DismissProposalSerializer,
     InvoiceVersionSerializer,
+    IssueSerializer,
     SendSerializer,
     SettingsInput,
     VoidSerializer,
@@ -55,6 +65,7 @@ from .views import COMMISSION_NUMBERS, _is_uuid
 
 BUSINESS = "clients.business_metrics"
 PAGE = 200
+NOTE_TEXT = {**commission.REASONS, **order_credits.NOTES}
 
 
 class _HoldsReader(BasePermission):
@@ -132,7 +143,7 @@ class SettingsView(_View):
 
 
 def _line_data(line: InvoiceLine, sales: bool) -> dict:
-    hidden = line.kind == InvoiceLine.Kind.COMMISSION and not sales
+    hidden = line.kind in SALES_LINES and not sales
     return {
         "position": line.position,
         "kind": line.kind,
@@ -153,13 +164,14 @@ def _credit_data(note: CreditNote, hide_totals: bool) -> dict:
         "amount_minor": None if hide_totals else note.amount_minor,
         "currency": note.currency,
         "reason": note.reason,
+        "for_reversed_orders": note.for_reversed_orders,
         "snapshot_sha256": note.snapshot_sha256,
     }
 
 
 def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
     lines = row.scoped_lines
-    has_commission = any(line.kind == InvoiceLine.Kind.COMMISSION for line in lines)
+    has_commission = any(line.kind in SALES_LINES for line in lines)
     hide_totals = has_commission and not sales
     notes = list(row.commission_notes)
     data = {
@@ -176,7 +188,7 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
         "subtotal_minor": None if hide_totals else row.subtotal_minor,
         "total_minor": None if hide_totals else row.total_minor,
         "commission": ("hidden" if hide_totals else "shown") if has_commission else "none",
-        "commission_notes": [{"code": code, "text": commission.REASONS.get(code, code)} for code in notes],
+        "commission_notes": [{"code": code, "text": NOTE_TEXT.get(code, code)} for code in notes],
         "report": (
             {"id": str(row.monthly_report_id), "version": row.monthly_report.version} if row.monthly_report_id else None
         ),
@@ -198,6 +210,8 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
     if detail:
         # the issued content as issued (seller-side and client names, lines, totals): business numbers
         data["snapshot"] = (row.snapshot or None) if sales else None
+        # an invoice that billed orders by the piece: what later reversals gave back, and what is still open
+        data["order_credits"] = order_credits.summary(row) if sales else None
     return data
 
 
@@ -314,9 +328,16 @@ class InvoiceAdjustView(_InvoiceWrite):
 
 class InvoiceIssueView(_InvoiceWrite):
     gate = staticmethod(invoices.may_issue)
+    serializer = IssueSerializer
 
     def change(self, request, pk, data):
-        invoices.issue(request.user, pk, version=data.get("version"), request=request._request)
+        invoices.issue(
+            request.user,
+            pk,
+            version=data.get("version"),
+            confirm_missing_commission=tuple(data.get("confirm_missing_commission") or ()),
+            request=request._request,
+        )
 
 
 class InvoiceVoidView(_InvoiceWrite):
@@ -345,6 +366,7 @@ class InvoiceCreditView(_InvoiceWrite):
             pk,
             amount_minor=data["amount_minor"],
             reason=data["reason"],
+            for_reversed_orders=data.get("for_reversed_orders"),
             version=data.get("version"),
             request=request._request,
         )
