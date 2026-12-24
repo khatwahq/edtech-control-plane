@@ -20,7 +20,7 @@ export interface AiClient {
   client: AiClientRef;
   /** kind is null when the panel has no plan on record for the client yet. */
   plan: { kind: "standard" | "custom" | null; price: AiMoney | null; pool_ms: number | null };
-  status: "active" | "suspended";
+  status: "active" | "suspended" | null;
   used_ms: number | null;
   /** The pool of the current cycle, approved extra minutes included. */
   limit_ms: number | null;
@@ -28,10 +28,10 @@ export interface AiClient {
   used_bp: number | null;
   /** The day the next cycle starts (YYYY-MM-DD). */
   renews_on: string | null;
-  pending_requests: number;
+  pending_requests: number | null;
 }
 
-export interface AiOverview { enabled: boolean; clients: AiClient[]; totals: { active_clients: number; used_ms: number | null; pool_ms: number | null; pending_requests: number } }
+export interface AiOverview { enabled: boolean; clients: AiClient[]; totals: { active_clients: number | null; used_ms: number | null; pool_ms: number | null; pending_requests: number | null } }
 
 export interface AiRequest {
   id: string;
@@ -46,7 +46,7 @@ export interface AiPack { id: string; duration_ms: number; price: AiMoney | null
 /** The service keeps a client's packs as one list: a change sends the whole list with the list's version. */
 export interface AiPacks { version: number; results: AiPack[] }
 export interface AiPackInput { id?: string; minutes: number; price_micro: number }
-/** What became of the pack's price: on the client's next invoice, no price to add, or not added. */
+/** What became of the pack's price: on the client's next invoice, no price to add, or not added; null while the panel does not bill packs. */
 export interface AiDecision { invoice_item?: "added" | "no_price" | "failed" | null }
 
 export interface AiMoneyRow {
@@ -102,7 +102,7 @@ export interface AiProviders {
   server: { status: "healthy" | "failing" | "unknown"; month_cost_micro: number | null };
 }
 
-const settled = (error: ApiError | undefined) => !error || ["stale_version", "already_decided", "outcome_unknown"].includes(error.code);
+const settled = (error: ApiError | undefined) => !error || ["stale_version", "already_decided", "outcome_unknown", "plan_not_recorded", "cycle_moved"].includes(error.code);
 const id = encodeURIComponent;
 
 export const khatwaAiApi = api.injectEndpoints({
