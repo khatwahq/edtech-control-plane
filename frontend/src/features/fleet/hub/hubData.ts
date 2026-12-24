@@ -52,7 +52,7 @@ export function stepPath(step: string, clientId: string, readsFinance: boolean):
     case "prepare": return `${hub}?tab=platform`;
     case "team_access": return `${hub}?tab=people`;
     case "brand": return `${hub}?tab=brand`;
-    case "deploy": return `${hub}?tab=deployments`;
+    case "deploy": return `${hub}?tab=platform`;
     default: return clientSheetPath(clientId);
   }
 }

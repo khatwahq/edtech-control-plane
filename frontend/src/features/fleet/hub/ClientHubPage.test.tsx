@@ -38,7 +38,7 @@ describe("Client hub", () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage"), serve);
     expect(await screen.findByText("since 2 Dec 2026")).toBeVisible();
     const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support", "Releases"]);
+    expect(tabs).toEqual(["Overview", "Platform", "Features"]);
   });
 
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
@@ -62,6 +62,26 @@ describe("Client hub", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
   });
 
+  it("the header has exactly Open platform and the next step: no Manage client button", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [{ step: "brand", status: "warn" }]));
+    expect(await screen.findByRole("link", { name: /Next step: Brand/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open platform" })).toBeVisible();
+    expect(screen.queryByText("Manage client")).toBeNull();
+  });
+
+  it("Platform carries the servers, then Deployments (with a deploy permission) and the pinned release below", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
+    expect(screen.getByText("Pinned release")).toBeVisible();
+  });
+
+  it("the old ?tab=releases address opens Platform; a deploy reader without servers.view still gets the tab", async () => {
+    renderApp("/clients/c1?tab=releases", meWith("clients.view", "deploy.uat"), serve);
+    expect(await screen.findByText("Pinned release")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("data-state", "active");
+    expect(screen.queryByText("Domain and deploy")).toBeNull();
+  });
+
   it("the People tab lists the contacts; Add person only with clients.manage", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view"), serve);
     expect(await screen.findByText("Pat Contact")).toBeVisible();
@@ -76,10 +96,9 @@ describe("Client hub", () => {
     expect(requestsOf(fetch).filter((line) => /features|deployments/.test(line))).toEqual([]);
   });
 
-  it("a features manager sees the Features tab, a deploy reader the Deployments tab", async () => {
-    renderApp("/clients/c1", meWith("clients.view", "features.manage", "deploy.uat"), serve);
+  it("a features manager sees the Features tab", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "features.manage"), serve);
     expect(await screen.findByRole("tab", { name: "Features" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Deployments" })).toBeVisible();
   });
 
   it("clients.manage sees Add person on the People tab", async () => {
@@ -87,11 +106,10 @@ describe("Client hub", () => {
     expect(await screen.findByRole("button", { name: /Add person/ })).toBeVisible();
   });
 
-  it("Suspend is offered only with clients.suspend; the Releases tab shows the pin", async () => {
+  it("Suspend is offered only with clients.suspend", async () => {
     renderApp("/clients/c1", meWith("clients.view"), serve);
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Suspend/ })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Releases" })).toBeVisible();
   });
 
   it("clients.suspend sees Suspend in the header", async () => {

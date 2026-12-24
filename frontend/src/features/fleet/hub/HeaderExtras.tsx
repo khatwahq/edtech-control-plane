@@ -17,10 +17,10 @@ const HEALTH_TONE: Record<Health, BadgeTone> = { down: "bad", warn: "warn", ok: 
  * drawn without a server reader, while loading, on an error, with no server, or when every server is only in
  * maintenance or unknown.
  */
-export function HealthChip({ clientId }: { clientId: string }) {
+export function HealthChip({ clientId, className }: { clientId: string; className?: string }) {
   const tx = useBoardText();
   const { overall } = useClientHealth(clientId);
-  return overall ? <StatusBadge tone={HEALTH_TONE[overall]} dot>{tx(HEALTH_TEXT[overall])}</StatusBadge> : null;
+  return overall ? <StatusBadge tone={HEALTH_TONE[overall]} dot className={className}>{tx(HEALTH_TEXT[overall])}</StatusBadge> : null;
 }
 
 /** "Next step: …": the first onboarding check that is neither ok nor off. Hidden without onboarding access or a row, and when none is left. */
