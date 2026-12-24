@@ -386,6 +386,7 @@ CELERY_BEAT_SCHEDULE = {
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
+    "deployments-purge-tick": {"task": "deployments.tasks.purge_tick", "schedule": 60},
     "deployments-features-tick": {"task": "deployments.tasks.features_tick", "schedule": 60},
     # finance (design/finance.md §2.5, PR F2): from the 3rd (Cairo), a client whose last month's report has not arrived
     # gets the "monthly report missing" warning, for finance readers and Owners only. Hourly and idempotent.
@@ -419,6 +420,7 @@ CELERY_TASK_ROUTES = {
     "remote.feature_jobs.*": {"queue": SSH_QUEUE},  # features delivery: features install (PR 3h)
     "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
     "remote.endpoint_jobs.*": {"queue": SSH_QUEUE},  # GAP 15: panel-endpoints show and set
+    "remote.purge_jobs.*": {"queue": SSH_QUEUE},  # go-live: the demo purge
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
