@@ -8,8 +8,9 @@
 | ``expense-report/`` | totals by month, category, vendor, client and service | |
 | ``profit-and-loss/`` | money received against expenses, per month and service (``expenses.profit_loss``) | |
 
-``period=`` (``core.periods``): the list's default is everything, the report's is this month. The list also filters
-by ``vendor``, ``category``, ``client``, ``service`` and ``recurring``, and pages with ``offset``. Reading needs
+``period=`` (``core.periods``): the list's default is everything, the report's is this month. Both also filter by
+``vendor``, ``category``, ``client``, ``service``, ``recurring`` and ``paid_from`` (the exact label), and the list
+pages with ``offset``. ``converted`` is the amount in EGP (``reports.in_egp``), or null. Reading needs
 ``finance.expenses.view`` or ``manage``; writing ``manage`` and a fresh step-up. Each expense lists its receipts
 (``receipt_views``)."""
 
@@ -28,7 +29,7 @@ from core.periods import Period, parse_period
 from finance.services import exponent
 
 from . import ledger, profit_loss, reports
-from .models import Expense, ExpenseAllocation, ExpenseReceipt, Service
+from .models import LABEL_MAX, Expense, ExpenseAllocation, ExpenseReceipt, Service
 from .receipt_views import receipt_data
 from .serializers import ExpenseInput, ReverseInput
 from .services import filter_expenses
@@ -87,6 +88,7 @@ def expense_data(row: Expense) -> dict:
         "amount_minor": row.amount_minor,
         "currency": row.currency,
         "exponent": exponent(row.currency),
+        "converted": reports.egp_data(row),
         "fx_rate": format(row.fx_rate.normalize(), "f") if row.fx_rate is not None else None,
         "fx_currency": row.fx_currency or None,
         "paid_from": row.paid_from,
@@ -127,10 +129,14 @@ def _filters(params) -> dict:
     recurring = params.get("recurring")
     if recurring and recurring not in ("true", "false"):
         raise ValidationError({"recurring": ["true or false."]})
+    label = params.get("paid_from", "").strip()
+    if len(label) > LABEL_MAX or "\0" in label:
+        raise ValidationError({"paid_from": ["Give the label of a card or account."]})
     return {
         **{name: query_id(params, name) for name in ("vendor", "category", "client")},
         "service": service,
         "recurring": recurring == "true" if recurring else None,
+        "paid_from": label,
         "period": parse_period(params),
     }
 
@@ -186,9 +192,9 @@ class ExpenseReverseView(ExpensesView):
 
 class ExpenseReportView(ExpensesView):
     def get(self, request):
-        params = request.query_params
-        period = parse_period(params) or parse_period({"period": "this_month"})
-        return Response(reports.report(request.user, reader(request.user), period))
+        filters = _filters(request.query_params)
+        period = filters.pop("period") or parse_period({"period": "this_month"})
+        return Response(reports.report(request.user, reader(request.user), period, **filters))
 
 
 class ProfitAndLossView(APIView):
