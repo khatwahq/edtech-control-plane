@@ -788,7 +788,29 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
 
-# --- expenses: the vendor register and its categories (ids and field names only; never a name, label or note) ---------
+# --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
+_register(
+    "finance.expense_recorded",
+    "Company expense recorded",
+    "expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+)
+_register(
+    "finance.expense_reversed",
+    "Company expense reversed (a reversal row names it)",
+    "expense_id",
+    "reversed_expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+    "reason_given",
+)
 _register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
 _register(
     "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
