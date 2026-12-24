@@ -1,5 +1,5 @@
 import {
-  Ban, CalendarClock, CalendarDays, FileMinus2, FileText, Fingerprint, Hash, Mail, ReceiptText, Send, SlidersHorizontal,
+  Ban, CalendarClock, CalendarDays, FileMinus2, FileText, Fingerprint, Hash, Mail, ReceiptText, RefreshCw, Send, SlidersHorizontal,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -9,6 +9,7 @@ import { DetailItem } from "@/components/crm/DetailTabs";
 import { ViewButton } from "@/components/crm/ViewButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Day } from "@/components/ui/day";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -23,14 +24,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import { formatExact, formatMonth } from "@/lib/datetime";
 import { useNarrow } from "@/lib/useNarrow";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import {
   INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
 } from "./codes";
 import {
-  type Invoice, type InvoiceSend, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
+  type Invoice, type InvoiceSend, type InvoiceStatus, type MissingCommission, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
   useGetInvoiceQuery, useGetInvoiceRecipientsQuery, useGetInvoicesQuery, useIssueInvoiceMutation, useSendInvoiceMutation,
-  useVoidInvoiceMutation,
+  useRebuildInvoiceMutation, useVoidInvoiceMutation,
 } from "./financeApi";
 import { formatMinor, parseAmount, short } from "./format";
 
@@ -257,7 +259,7 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
               {canManage && (
                 <div role="toolbar" aria-label="Invoice actions" className="ms-auto flex flex-wrap gap-2">
                   {invoice.status === "draft" && <AdjustDialog invoice={invoice} />}
-                  {invoice.status === "draft" && !hidden && <IssueDialog invoice={invoice} />}
+                  {invoice.status === "draft" && (invoice.newer_data || !hidden) && <IssueDialog invoice={invoice} />}
                   {live && !hidden && <CreditDialog invoice={invoice} />}
                   {live && !hidden && <SendDialog invoice={invoice} recipients={recipients} />}
                   {live && !invoice.credit_notes.length && <VoidDialog invoice={invoice} />}
@@ -289,12 +291,27 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
             {invoice.status !== "draft" && !invoice.snapshot && !hidden && (
               <p className="text-sm text-muted-foreground">The issued document itself shows with clients.business_metrics.</p>
             )}
+            <OrderCredits invoice={invoice} />
             <CreditNotes invoice={invoice} />
             <Sends invoice={invoice} recipients={recipients.currentData?.results ?? []} />
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** An invoice that billed orders one by one: what was reversed since, what later invoices gave back, what is still owed. */
+function OrderCredits({ invoice }: { invoice: Invoice }) {
+  const tx = useBoardText();
+  const credits = invoice.order_credits;
+  if (!credits?.reversed_count) return null;
+  const text = tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}. Still to credit: {open}.");
+  return (
+    <p className="text-sm text-muted-foreground">
+      {text.replace("{n}", String(credits.reversed_count)).replace("{all}", String(credits.billed_count))
+        .replace("{given}", formatMinor(credits.credited_minor, invoice.currency)).replace("{open}", formatMinor(credits.open_minor, invoice.currency))}
+    </p>
   );
 }
 
@@ -344,6 +361,7 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
+  const tx = useBoardText();
 
   async function run(event: FormEvent) {
     event.preventDefault();
@@ -376,7 +394,7 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
           <DialogDescription asChild><div className="space-y-2">{description}</div></DialogDescription>
           <form onSubmit={run} className="grid gap-4">
             {children?.(shown, fields)}
-            <FormError message={error && !Object.keys(fields).length ? invoiceErrorText(error) : null} />
+            <FormError message={error && !Object.keys(fields).length ? tx(invoiceErrorText(error)) : null} />
             {errorCode(error) === "stale_version" && <p className="text-sm text-muted-foreground">The invoice behind this dialog shows it as it is now.</p>}
             <DialogFooter>
               <Button type="submit" disabled={busy} variant={danger ? "destructive" : "default"}>{label}</Button>
@@ -390,20 +408,73 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
 
 const ASKS_CODE = "It asks for a code from your authenticator.";
 
+const MISSING: readonly string[] = ["orders_not_reported", "not_reconciled"];
+const isMissing = (code: string | undefined | null): code is MissingCommission => Boolean(code) && MISSING.includes(code!);
+
+/**
+ * Issue a draft, or, once it is out of date (`newer_data`, or a 409 `stale_draft`), rebuild it: the dialog stays open and
+ * says why, and after the rebuild it closes so that the person looks at the new lines before issuing. A draft whose
+ * revenue share per order could not be counted is issued without it only after that is confirmed in words.
+ */
 function IssueDialog({ invoice }: { invoice: Invoice }) {
+  const tx = useBoardText();
   const [issue] = useIssueInvoiceMutation();
+  const [rebuild] = useRebuildInvoiceMutation();
+  const [refused, setRefused] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<MissingCommission | null>(null);
+  const month = formatMonth(invoice.period);
+
+  if (invoice.newer_data || refused === "stale_draft") {
+    return (
+      <ActionDialog trigger={tx("Rebuild")} icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />} title={tx("Rebuild the {month} draft?").replace("{month}", month)}
+        label={tx("Rebuild draft")}
+        description={<>
+          <p>{tx("Something this draft is built from has changed: a report, an order that was reversed, a charge, an adjustment or the contract. It cannot be issued as it is.")}</p>
+          <p>{tx("Rebuilding works its lines out again from today's data and keeps its adjustments. Look at the new lines, then issue it.")} {tx(ASKS_CODE)}</p>
+        </>}
+        submit={async () => {
+          const result = await rebuild({ id: invoice.id, version: invoice.version });
+          if (!result.error) {
+            setRefused(null);
+            setConfirmed(null);
+            toast.success(tx("Draft rebuilt. Look at it again before you issue it."));
+          }
+          return result;
+        }} />
+    );
+  }
+
+  const missing = invoice.commission_notes.map((note) => note.code).find(isMissing) ?? (isMissing(refused) ? refused : undefined);
   return (
-    <ActionDialog trigger="Issue" icon={<Send className="h-4 w-4" aria-hidden="true" />} title={`Issue the ${formatMonth(invoice.period)} invoice?`}
-      label="Issue invoice"
+    <ActionDialog trigger={tx("Issue")} icon={<Send className="h-4 w-4" aria-hidden="true" />} title={tx("Issue the {month} invoice?").replace("{month}", month)}
+      label={tx("Issue invoice")}
       description={<>
-        <p>It gets the next invoice number and its due date, and its content is frozen as issued: it never changes after this.</p>
-        <p>{`A mistake later is voided, or reduced with a credit note. ${ASKS_CODE}`}</p>
+        <p>{tx("It gets the next invoice number and its due date, and its content is frozen as issued: it never changes after this.")}</p>
+        <p>{tx("A mistake later is voided, or reduced with a credit note.")} {tx(ASKS_CODE)}</p>
       </>}
-      submit={async () => {
-        const result = await issue({ id: invoice.id, version: invoice.version });
-        if (!result.error) toast.success("Invoice issued.");
-        return result;
-      }} />
+      submit={() => {
+        if (missing && confirmed !== missing) return { errors: { missing: tx("Confirm it, or wait until the revenue share can be counted.") } };
+        return issue({ id: invoice.id, version: invoice.version, ...(missing ? { confirm_missing_commission: missing } : {}) }).then((result) => {
+          const code = errorCode(result.error);
+          setRefused(code ?? null);
+          if (!result.error) toast.success(tx("Invoice issued."));
+          return result;
+        });
+      }}>
+      {(shown) => missing && (
+        <div role="group" aria-label={tx("Revenue share missing")} className="space-y-3 rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
+          <p className="font-medium">
+            {tx(missing === "orders_not_reported" ? "The revenue share per order is not on this draft: the platform's signed sales totals of the month have not come."
+              : "The revenue share per order is not on this draft: the sales events do not match the platform's signed totals.")}
+          </p>
+          <label className="flex items-start gap-2">
+            <Checkbox className="mt-0.5" checked={confirmed === missing} onCheckedChange={(next) => setConfirmed(next === true ? missing : null)} />
+            <span>{tx("Issue it anyway. I understand this month's revenue share will not be billed on this invoice.")}</span>
+          </label>
+          <FormError message={shown.missing} />
+        </div>
+      )}
+    </ActionDialog>
   );
 }
 

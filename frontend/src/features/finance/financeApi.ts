@@ -181,6 +181,8 @@ export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"
  */
 export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
 export type LineKind = "base_fee" | "commission" | "adjustment" | "charge" | "order_credit";
+/** Why a revenue share per order could not be counted: the invoice goes out without it only if a person says so. */
+export type MissingCommission = "orders_not_reported" | "not_reconciled";
 export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
 
 export interface InvoiceLine {
@@ -240,6 +242,8 @@ export interface Invoice {
   snapshot?: string | null;
   /** Only on one invoice's answer: each email of it or of a credit note of it (PR F9), newest first. */
   sends?: InvoiceSend[];
+  /** Only on one invoice's answer, with business metrics: the orders it billed that were reversed later, and their credit. */
+  order_credits?: { billed_count: number; reversed_count: number; credited_minor: number; open_minor: number } | null;
 }
 
 /**
@@ -328,11 +332,14 @@ export interface PaymentInput {
   duplicate_reason?: DuplicateReason;
 }
 
+/** Refusals that say the invoice on the screen is not the one on the server any more. */
+const RELOADS = ["stale_version", "stale_draft", "orders_not_reported", "not_reconciled"];
+
 const invoiceWrite = {
   extraOptions: { silent: true },
   // a stale version reloads the invoice too, so the next try names its new version
   invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
-    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+    error && !RELOADS.includes(error.code) ? [] : ["Invoices", "Alerts"],
 };
 
 const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
@@ -349,8 +356,13 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Invoices"],
       extraOptions: { silent: true },
     }),
-    issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
-      query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
+    issueInvoice: build.mutation<Invoice, { id: string; version: number; confirm_missing_commission?: MissingCommission }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** Builds a draft again from the newest data; its adjustments stay. */
+    rebuildInvoice: build.mutation<Invoice, { id: string; version: number }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}rebuild/`, method: "POST", body }),
       ...invoiceWrite,
     }),
     voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
@@ -443,7 +455,7 @@ export const planApi = api.injectEndpoints({
 export const { useGetClientPlanQuery } = planApi;
 
 export const {
-  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
+  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
   useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 

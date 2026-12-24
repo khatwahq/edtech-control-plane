@@ -312,6 +312,62 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Invoice issued."));
   });
 
+  it("an out-of-date draft is not issued: the dialog says so, rebuilds it, and Issue comes back on the new draft", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({
+      stepped: true,
+      write: (_request, url) => {
+        if (url.pathname.endsWith("/issue/")) {
+          state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 4, newer_data: true } : row));
+          return apiError(409, "stale_draft");
+        }
+        state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 5, newer_data: false } : row));
+        return undefined;
+      },
+    });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" })).getByRole("button", { name: "Issue invoice" }));
+    const again = within(await screen.findByRole("dialog", { name: "Rebuild the Oct 2026 draft?" }));
+    expect(again.getByText(/^This draft is out of date/)).toBeVisible();
+    expect(again.queryByRole("button", { name: "Issue invoice" })).toBeNull();
+    await waitFor(() => expect(screen.getByText("Newer data available")).toBeInTheDocument()); // the reloaded draft, version 4
+    await user.click(again.getByRole("button", { name: "Rebuild draft" }));
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-draft/rebuild/", body: { version: 4 } }]));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Draft rebuilt. Look at it again before you issue it."));
+    expect(await screen.findByRole("button", { name: "Issue" })).toBeVisible();
+  });
+
+  it("a draft without its revenue share is issued only after that is confirmed, naming the reason", async () => {
+    const user = userEvent.setup();
+    const missing = INVOICE({ id: "i-draft", version: 3, commission_notes: [{ code: "not_reconciled", text: "the sales events do not match" }] });
+    const { handler, state } = serve({ stepped: true, invoices: [missing] });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    expect(confirm.getByText("Confirm it, or wait until the revenue share can be counted.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+    await user.click(confirm.getByRole("checkbox", { name: /will not be billed on this invoice/ }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-draft/issue/", body: { version: 3, confirm_missing_commission: "not_reconciled" } }]));
+  });
+
+  it("a missing revenue share the page did not know of yet: the refusal asks for the confirmation", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, write: (_request, _url, body) => (body.confirm_missing_commission ? undefined : apiError(409, "orders_not_reported")) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await user.click(await confirm.findByRole("checkbox", { name: /will not be billed on this invoice/ }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: "orders_not_reported" }]));
+  });
+
   it("a draft whose commission is hidden is not offered Issue, only an adjustment", async () => {
     const commissioned = INVOICE({ id: "i-draft", commission: "shown", lines: [...DRAFT.lines, { position: 2, kind: "commission", description: "Commission", amount_minor: 1, basis: {}, adjustment: null }] });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage"), serve({ invoices: [commissioned], hide: true }).handler);
