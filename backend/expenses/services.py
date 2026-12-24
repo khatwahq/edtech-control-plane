@@ -15,6 +15,7 @@ import re
 from django.db import IntegrityError, transaction
 
 from accounts import services as accounts
+from accounts.models import StaffUser
 from audit import services as audit
 from rbac import services as rbac
 
@@ -26,6 +27,7 @@ from .models import (
     NAME_MAX,
     NOTE_MAX,
     PURPOSE_MAX,
+    Billing,
     ExpenseCategory,
     Service,
     Vendor,
@@ -111,6 +113,36 @@ def active_category(pk) -> ExpenseCategory:
     return category
 
 
+def possible_owners():
+    """The staff a vendor can be given to: active accounts whose invitation was taken up."""
+    # guard: unscoped-ok: staff ids and names, for holders of finance.expenses.manage (scope all) only
+    return StaffUser.objects.filter(is_active=True, activated_at__isnull=False)
+
+
+def _billing_fields(values: dict, current: Vendor | None) -> dict:
+    """``billing`` with its due date, checked together. A due field the new billing has no place for is cleared when
+    the request does not name it, and refused when it does."""
+    if not {"billing", "due_day", "due_month"} & set(values):
+        return {}
+    billing = (values["billing"] or "") if "billing" in values else (current.billing if current else "")
+    if billing and billing not in Billing.values:
+        raise Invalid("Choose how the vendor bills.", "invalid_billing")
+    cleaned = {"billing": billing}
+    for field, used, last in (
+        ("due_day", billing not in ("", Billing.PREPAID), 31),
+        ("due_month", billing == Billing.YEARLY, 12),
+    ):
+        value = values[field] if field in values else getattr(current, field, None) if used else None
+        if value is not None and not used:
+            raise Invalid("This way of billing has no such due date.", f"{field}_not_used")
+        if value is not None and not 1 <= value <= last:
+            raise Invalid(f"From 1 to {last}.", f"invalid_{field}")
+        cleaned[field] = value
+    if billing == Billing.YEARLY and (cleaned["due_day"] is None) != (cleaned["due_month"] is None):
+        raise Invalid("Give the day and the month it renews, or neither.", "incomplete_due_date")
+    return cleaned
+
+
 def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     cleaned = {}
     if "name" in values:
@@ -133,6 +165,16 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
         if service and service not in Service.values:
             raise Invalid("Choose a known service.", "invalid_service")
         cleaned["service"] = service
+    cleaned.update(_billing_fields(values, current))
+    if "owner" in values:
+        pk = values["owner"]
+        # a vendor may keep an owner who was deactivated later; it cannot be given to one
+        if pk is None:
+            cleaned["owner"] = None
+        elif current is None or current.owner_id != pk:
+            cleaned["owner"] = possible_owners().filter(pk=pk).first()
+            if cleaned["owner"] is None:
+                raise Invalid("Choose an active staff member.", "invalid_owner")
     if "note" in values:
         cleaned["note"] = text(values["note"], NOTE_MAX)
     if "active" in values:
