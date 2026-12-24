@@ -13,6 +13,8 @@ export interface FinanceText {
   tx: (en: string, values?: Record<string, string | number>) => string;
   /** "EGP 1,500.00", or "1,500.00 ج.م" in Arabic. */
   money: (minor: number | null | undefined, currency: string | null | undefined) => string;
+  /** The currency on its own, in a label: "EGP", or "ج.م" in Arabic. */
+  unit: (currency: string) => string;
   rate: (bp: number | null | undefined) => string;
   day: (value: string | null | undefined) => string;
   month: (value: string) => string;
@@ -29,6 +31,7 @@ const AR_UNIT: Record<string, string> = { EGP: "ج.م", USD: "دولار", EUR: 
 const ENGLISH: FinanceText = {
   tx: (en, values) => fillText(en, values),
   money: formatMinor,
+  unit: (currency) => currency,
   rate: formatRate,
   day: (value) => formatDayIn(value, "en"),
   month: (value) => formatMonthIn(value, "en"),
@@ -54,6 +57,7 @@ export function useFinanceText(): FinanceText {
     return {
       tx: (en, values) => fillText(words(en), values, (value) => `${AUTO}${value}${END}`),
       money: moneyAr,
+      unit: (currency) => AR_UNIT[currency] ?? currency,
       rate: (bp) => (bp === null || bp === undefined ? "—" : `${LTR}${formatRate(bp)}${END}`),
       day: (value) => formatDayIn(value, "ar"),
       month: (value) => formatMonthIn(value, "ar"),

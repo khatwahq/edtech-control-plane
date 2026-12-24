@@ -564,7 +564,7 @@ function VoidDialog({ invoice }: { invoice: Invoice }) {
 }
 
 function CreditDialog({ invoice }: { invoice: Invoice }) {
-  const { tx, money } = useFinanceText();
+  const { tx, money, unit } = useFinanceText();
   const amount = useAmount();
   // the refusal says it too, when an order was reversed after this page was read
   const [refusedOpen, setRefusedOpen] = useState(0);
@@ -615,7 +615,7 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
             <FormError message={shown.for_reversed_orders ?? fields.for_reversed_orders?.join(" ")} />
           </div>
         )}
-        <Field label={`${tx("Amount")} (${invoice.currency})`}>
+        <Field label={`${tx("Amount")} (${unit(invoice.currency)})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
         <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
@@ -629,7 +629,7 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
 }
 
 function AdjustDialog({ invoice }: { invoice: Invoice }) {
-  const { tx, month } = useFinanceText();
+  const { tx, month, unit } = useFinanceText();
   const [adjust] = useAdjustInvoiceMutation();
   const [direction, setDirection] = useState<"" | "add" | "deduct">("");
   const [text, setText] = useState("");
@@ -663,7 +663,7 @@ function AdjustDialog({ invoice }: { invoice: Invoice }) {
             { value: "deduct", label: tx("Takes off the invoice") },
           ]} />
         <FormError message={shown.direction} />
-        <Field label={`${tx("Amount")} (${invoice.currency})`}>
+        <Field label={`${tx("Amount")} (${unit(invoice.currency)})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
         <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />

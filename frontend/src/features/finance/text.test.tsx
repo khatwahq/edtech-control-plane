@@ -30,11 +30,12 @@ describe("The finance page's words", () => {
   });
 
   it("writes money, rates, days and months in Arabic, and leaves English as it was", () => {
-    const { tx, money, rate, day, month } = arabic();
+    const { tx, money, unit, rate, day, month } = arabic();
     expect(plain(money(800000, "EGP"))).toBe("8,000.00 ج.م");
     expect(plain(money(-30000, "EGP"))).toBe("-300.00 ج.م");
     expect(plain(money(150, "XXX"))).toBe("1.50 XXX");
     expect(money(null, "EGP")).toBe("—");
+    expect([unit("EGP"), unit("XXX"), base.unit("EGP")]).toEqual(["ج.م", "XXX", "EGP"]);
     expect(plain(rate(750))).toBe("7.5 %");
     expect(day("2026-12-20")).toBe("20 ديسمبر 2026");
     expect(month("2026-11")).toBe("نوفمبر 2026");
