@@ -35,31 +35,29 @@ function sizeText(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-/** The card's actions: the board's Request brand files (no backend yet, so disabled with the reason) and, with clients.brand.edit, Edit brand. */
-function FilesActions({ clientId, editsBrand }: { clientId: string; editsBrand: boolean }) {
+/** The board's Request brand files: no backend yet, so it stays in place, disabled, with a short "Soon" hint. */
+function RequestButton() {
   const tx = useBoardText();
   return (
-    <span className="flex items-center gap-2">
-      <Button variant="secondary" size="compact" disabled title={tx("Not available yet")}>
-        <Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}
-      </Button>
-      {editsBrand && (
-        <Button variant="secondary" size="compact" asChild>
-          <Link to={clientBrandPath(clientId)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit brand")}</Link>
-        </Button>
-      )}
-    </span>
+    <Button variant="secondary" size="compact" disabled title={tx("Soon")}>
+      <Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}
+    </Button>
   );
 }
 
 /** The board's top row: Brand and Interface (the Interface view has no data yet, so it is locked) and the one-line description. */
-function ViewRow() {
+function ViewRow({ clientId, editsBrand }: { clientId: string; editsBrand: boolean }) {
   const tx = useBoardText();
   return (
     <div className="mb-5 flex items-center gap-3">
-      <SegmentedControl label={tx("Brand")} value="brand" onValueChange={() => undefined}
-        options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: tx("Interface"), locked: true, lockedReason: tx("Not available yet") }]} />
+      <SegmentedControl label={tx("Brand")} size="sm" value="brand" onValueChange={() => undefined}
+        options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: <span title={tx("Soon")} className="cursor-not-allowed">{tx("Interface")}</span> }]} />
       <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
+      {editsBrand && (
+        <Button variant="secondary" size="compact" asChild className="ms-auto">
+          <Link to={clientBrandPath(clientId)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit brand")}</Link>
+        </Button>
+      )}
     </div>
   );
 }
@@ -68,7 +66,7 @@ function ViewRow() {
 function Swatch({ value, label, disabled, onPick }: { value: string; label: string; disabled: boolean; onPick: (value: string) => void }) {
   const shown = usable(value);
   return (
-    <label className={cn("relative size-8 shrink-0 overflow-hidden rounded-lg bg-soft", shown && "border border-line", !disabled && "cursor-pointer")} style={{ backgroundColor: shown }}>
+    <label className={cn("relative size-8 shrink-0 overflow-hidden rounded-lg border bg-soft", shown ? "border-line" : "border-dashed border-line-panel", !disabled && "cursor-pointer")} style={{ backgroundColor: shown }}>
       <input type="color" aria-label={label} disabled={disabled} className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
         value={shown && shown.length === 7 ? shown : ""} onChange={(event) => onPick(event.target.value)} />
     </label>
@@ -127,7 +125,7 @@ function ColoursCard({ detail, canSave }: { detail: OnboardingDetail; canSave: b
         {field("Accent", "color_accent", accent, setAccent)}
       </div>
       {failure && <div role="alert" className="text-[12px] text-bad ar:text-[12.5px]">{failure}</div>}
-      <div className="text-[12px] text-t3 ar:text-[12.5px]">
+      <div className="mt-3 text-[12px] leading-[1.6] text-t3 ar:text-[12.5px]">
         {editable ? tx("Pick from the colour picker or paste a hex. The panel checks contrast on white and dark before saving.")
           : tx("The colours of a finished brand change through Edit brand.")}
       </div>
@@ -135,56 +133,60 @@ function ColoursCard({ detail, canSave }: { detail: OnboardingDetail; canSave: b
   );
 }
 
-function FileRow({ icon: Icon, name, hint, done, first }: { icon: typeof FolderOpen; name: string; hint: ReactNode; done: boolean; first: boolean }) {
+function FileRow({ icon: Icon, name, hint, state, first, waiting }: {
+  icon: typeof FolderOpen; name: string; hint: ReactNode; state: "done" | "waiting" | "notset"; first: boolean; waiting: string;
+}) {
   const tx = useBoardText();
   return (
-    <div className={cn("flex min-h-[58px] items-center gap-3", !first && "border-t border-line")}>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-soft"><Icon aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t2" /></span>
+    <div className={cn("flex min-h-[44px] items-center gap-3", !first && "border-t border-line")}>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-soft"><Icon aria-hidden="true" strokeWidth={1.75} className="size-4 text-t2" /></span>
       <div className="flex min-w-0 flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{name}</span><span className="truncate text-[12px] text-t3">{hint}</span></div>
       <span className="ms-auto flex items-center gap-2.5">
-        {done ? <StatusBadge tone="ok" dot>{tx("Done")}</StatusBadge> : <StatusBadge tone="warn" dot>{tx("Missing")}</StatusBadge>}
+        {state === "done" ? <StatusBadge tone="ok" dot>{tx("Done")}</StatusBadge>
+          : state === "waiting" ? <StatusBadge tone="warn" dot>{waiting}</StatusBadge>
+          : <StatusBadge>{tx("Not set")}</StatusBadge>}
       </span>
     </div>
   );
 }
 
-function BrandView({ client, detail, canSave, editsBrand }: { client: ClientDetail; detail: OnboardingDetail; canSave: boolean; editsBrand: boolean }) {
+function BrandView({ client, detail, canSave }: { client: ClientDetail; detail: OnboardingDetail; canSave: boolean }) {
   const tx = useBoardText();
   const { logo } = detail.assets;
   const primary = usable(detail.brand.color_primary);
   const accent = usable(detail.brand.color_accent);
   const name = detail.brand.name_primary;
   const coloursDone = Boolean(primary && accent);
+  const fullName = [name, detail.brand.name_accent].filter(Boolean).join(" ");
+  const waiting = `${tx("Waiting for")} ${client.name}`;
   const logoHint = logo.present ? [logo.suffix.replace(/^\./, "").toUpperCase(), sizeText(logo.size)].filter(Boolean).join(" · ") : tx("SVG or PNG.");
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-5">
-        <Card title={tx("Brand files")} action={<FilesActions clientId={client.id} editsBrand={editsBrand} />}>
-          <div className="flex flex-col">
-            <FileRow first icon={FolderOpen} name={tx("Logo")} hint={logoHint} done={logo.present} />
-            <FileRow first={false} icon={Pencil} name={tx("Colours")} hint={tx("Primary and accent.")} done={coloursDone} />
-            <FileRow first={false} icon={Check} name={tx("Platform name")} hint={name || tx("Not set")} done={Boolean(name)} />
-            <FileRow first={false} icon={ExternalLink} name={tx("Domain")} hint={client.domain || tx("Not set")} done={Boolean(client.domain)} />
-          </div>
+        <Card title={tx("Brand files")} action={<RequestButton />}>
+          <FileRow first icon={FolderOpen} name={tx("Logo")} hint={logoHint} state={logo.present ? "done" : "waiting"} waiting={waiting} />
+          <FileRow first={false} icon={Pencil} name={tx("Colours")} hint={tx("Primary and accent.")} state={coloursDone ? "done" : "waiting"} waiting={waiting} />
+          <FileRow first={false} icon={Check} name={tx("Platform name")} hint={fullName || client.name} state={name ? "done" : "waiting"} waiting={waiting} />
+          <FileRow first={false} icon={ExternalLink} name={tx("Domain")} hint={client.domain || tx("Not set")} state={client.domain ? "done" : "notset"} waiting={waiting} />
         </Card>
         <ColoursCard key={detail.version} detail={detail} canSave={canSave} />
       </div>
       <Card title={tx("Preview")}>
-        <div className="flex flex-col gap-3.5 rounded-lg bg-soft p-[18px]">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col gap-3 rounded-[10px] border border-line bg-soft p-[18px]">
+          <div className="flex items-center gap-2.5">
             {logo.present
-              ? <img src={`${assetUrl(detail.id, "logo")}?v=${detail.version}`} alt="" className="size-8 rounded-lg border border-line bg-surface object-contain" />
-              : <span className="size-8 rounded-lg border border-line bg-surface" />}
-            <span className="min-w-0 truncate text-[14px] font-medium text-t1">
+              ? <img src={`${assetUrl(detail.id, "logo")}?v=${detail.version}`} alt="" className="size-7 rounded-[7px] object-contain" />
+              : <span className="size-7 rounded-[7px] border border-dashed border-line-panel" />}
+            <span className="min-w-0 truncate text-[14px] font-semibold text-t1">
               {name || client.name}
               {detail.brand.name_accent && <span style={{ color: accent }}> {detail.brand.name_accent}</span>}
             </span>
           </div>
-          <span className="h-2 w-[182px] rounded-full bg-track" />
-          <span className="h-2 w-[120px] rounded-full bg-track" style={{ backgroundColor: accent }} />
-          <span className={cn("h-8 w-[122px] rounded-lg border border-dashed border-line-panel", primary && "border-solid border-transparent")} style={{ backgroundColor: primary }} />
+          <span className="h-2.5 w-[60%] rounded-[5px] bg-track" />
+          <span className="h-2.5 w-[40%] rounded-[5px] bg-track" style={{ backgroundColor: accent }} />
+          <span className={cn("h-[30px] w-[120px] rounded-[7px] border border-dashed border-line-panel", primary && "border-solid border-transparent")} style={{ backgroundColor: primary }} />
         </div>
-        <div className="text-[12px] text-t3 ar:text-[12.5px]">
+        <div className="mt-2.5 text-[12px] text-t3 ar:text-[12.5px]">
           {logo.present && coloursDone ? tx("A sketch of the login page with this logo and these colours.") : tx("Shows the real login page once the logo and colours arrive.")}
         </div>
       </Card>
@@ -207,7 +209,7 @@ export function BrandTab({ client }: { client: ClientDetail }) {
   const detail = useGetOnboardingQuery(rowId ?? "", { skip: !rowId });
 
   const plain = (sentence: string) => (
-    <><ViewRow /><Card title={tx("Brand files")} action={<FilesActions clientId={client.id} editsBrand={editsBrand} />}><NotAvailable>{sentence}</NotAvailable></Card></>
+    <><ViewRow clientId={client.id} editsBrand={editsBrand} /><Card title={tx("Brand files")} action={<RequestButton />}><NotAvailable>{sentence}</NotAvailable></Card></>
   );
   if (!readsOnboarding) return plain(tx("Brand files are shown to the people who onboard clients."));
   if (list.error) return <QueryError title={tx("The brand could not be loaded")} error={list.error} retry={list.refetch} />;
@@ -215,5 +217,5 @@ export function BrandTab({ client }: { client: ClientDetail }) {
   if (!rowId) return plain(tx("No brand setup has been started for this client."));
   if (detail.error) return <QueryError title={tx("The brand could not be loaded")} error={detail.error} retry={detail.refetch} />;
   if (!detail.currentData) return <Spinner />;
-  return <><ViewRow /><BrandView client={client} detail={detail.currentData} canSave={readsOnboarding} editsBrand={editsBrand} /></>;
+  return <><ViewRow clientId={client.id} editsBrand={editsBrand} /><BrandView client={client} detail={detail.currentData} canSave={readsOnboarding} /></>;
 }
