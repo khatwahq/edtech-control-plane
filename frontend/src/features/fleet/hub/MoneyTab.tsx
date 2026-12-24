@@ -131,7 +131,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   const owedRow = owed?.length === 1 && owed[0]!.currency === currency ? owed[0]! : undefined;
   const balance = owedRow?.balance_minor ?? null;
   const unclassified = owedRow?.unclassified_count
-    ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(owedRow.unclassified_count)).replace("{amount}", moneyText(owedRow.unclassified_net_minor ?? 0, owedRow.currency))}` : "";
+    ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(owedRow.unclassified_count)).replace("{amount}", moneyText(owedRow.unclassified_net_minor ?? 0, owedRow.currency).replaceAll(" ", "\u00a0"))}` : "";
   const overdue = overdueOf(invoiceRows, currency ?? "");
   const overdueRows = invoiceRows.filter((invoice) => invoice.status === "overdue");
   const share = hub.currentData?.revenue_share;

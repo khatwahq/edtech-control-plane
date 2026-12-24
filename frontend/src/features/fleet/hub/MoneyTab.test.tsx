@@ -112,7 +112,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
     // 9,500 came in, of which only 2,000 was for the upfront order and 3,000 has no purpose
     const balance = owed({ paid_minor: 200_000, balance_minor: 2_800_000, unclassified_count: 2, unclassified_net_minor: 300_000 });
     renderApp("/clients/c1?tab=money", ALL, serve({ hub: { ...HUB, balance } }).handler);
-    await waitFor(async () => expect(cellsOf(await stripOf())[1]).toBe("Paid XXX 9,500 Balance XXX 28,000 · 2 not classified (XXX 3,000)"));
+    await waitFor(async () => expect(cellsOf(await stripOf())[1]).toBe("Paid XXX 9,500 Balance XXX 28,000 · 2 not classified (XXX\u00a03,000)"));
   });
 
   it("the board's full overdue sentence, with the real invoice and delay", async () => {
