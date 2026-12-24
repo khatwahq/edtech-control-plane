@@ -51,6 +51,13 @@ def following(vendor: Vendor, due: date) -> date:
     return _due_in(vendor, date(due.year + 1, 1, 1) if vendor.billing == Billing.YEARLY else next_month(first))
 
 
+def previous(vendor: Vendor, due: date) -> date:
+    """The due date before ``due``."""
+    first = due.replace(day=1)
+    yearly = vendor.billing == Billing.YEARLY
+    return _due_in(vendor, date(due.year - 1, 1, 1) if yearly else (first - timedelta(days=1)).replace(day=1))
+
+
 def coming(vendor: Vendor, today: date) -> date:
     """The first due date on or after ``today``, paid or not."""
     due = _due_in(vendor, today.replace(day=1))

@@ -8,7 +8,7 @@
   reversed at most once (409 ``already_reversed``) and a reversal is never reversed. Nothing is edited or deleted.
 
 Lock order (DEVELOPMENT.md): the actor, the vendor (a new expense) or the reversed expense, then the session, the
-step-up, the write and the audit event.
+step-up, the write, the vendor's reminders it clears (``reminders``) and the audit events.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from finance.services import cairo_today
 from fleet.models import Client
 from rbac import services as rbac
 
+from . import reminders
 from .exceptions import Conflict, Invalid, NotFound
 from .models import FX_DIGITS, FX_PLACES, NOTE_MAX, Expense, ExpenseAllocation, Service, Vendor
 from .services import active_category, currency, paid_from, require_manage, step_up, text
@@ -141,7 +142,7 @@ def record(
         "note": text(note, NOTE_MAX),
     }
     values.update(_fx(fx_rate, fx_currency, values["currency"]))
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         require_manage(permissions)
         # guard: unscoped-ok: the vendor named, locked; the caller holds finance.expenses.manage (scope all)
@@ -169,6 +170,7 @@ def record(
         for line in lines:
             # guard: unscoped-ok: the new expense's own lines, in its transaction
             ExpenseAllocation.objects.create(expense=row, **line)
+        reminders.expense_recorded(supplier)
         audit.record(
             "finance.expense_recorded",
             actor=actor,
