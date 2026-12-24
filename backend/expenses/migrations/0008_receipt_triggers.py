@@ -39,6 +39,6 @@ BACKWARD = (
 
 
 class Migration(migrations.Migration):
-    dependencies = [("expenses", "0005_expense_receipts")]
+    dependencies = [("expenses", "0007_expense_receipts")]
 
     operations = [migrations.RunSQL(FORWARD, BACKWARD)]

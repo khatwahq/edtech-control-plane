@@ -808,6 +808,8 @@ Added after review:
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `finance.expenses.view` (the company's expenses, their reports and vendors) | all | |
 | `finance.expenses.manage` (record and reverse expenses; vendors, expense categories; step-up `finance.expenses`; §6.2ze) | all | **yes** |
+| `finance.partners.view` (the partners, their default shares, contributions, loans and balances) | all | |
+| `finance.partners.manage` (partners and shares; record and reverse contributions, loans and repayments; step-up `finance.partners`; §6.2zi) | all | **yes** |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `env_backups.view`, `env_backups.upload`, `env_backups.drill` (sealed env recovery copies; §6.2zd) | all | |
@@ -836,9 +838,9 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 | `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, approve or reject extra minutes; step-up `aireviewer.tenant` / `aireviewer.extra` on every write) | all | **yes** |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even; step-up `aireviewer.tenant` / `aireviewer.extra` on every write) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
-| `aireviewer.costs` (what a client's usage costs us; without it no cost field is returned) | all | |
+| `aireviewer.costs` (what a client's usage costs us, and what the client pays; without it no cost is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -1676,7 +1678,7 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Receipts and their withdrawals do too (migration 0006). Reports are per currency; nothing is converted.
+  migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
 - **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
   panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
 - **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both
@@ -1686,6 +1688,25 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 - **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.expense_receipt_added` (with the type and
   size), `finance.expense_receipt_withdrawn`, `finance.vendor_saved`, `finance.expense_category_saved` (ids, month, field
   names; **never an amount, a name, a label or a note**). Reading and downloading are not audited.
+
+### 6.2zi As built: partners, their shares, contributions and loans (owner, 24 Dec; design/partners.md)
+
+New step-up purpose `finance.partners`. No role holds the permissions at install; Owners do, through the system role.
+These records are **never revenue, an expense or a payment**, and no report or export reads them.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list or read partners, shares, entries and balances (`GET /api/finance/partners/`, `.../partner-shares/`, `.../partner-entries/`, `.../partner-balances/`) | `finance.partners.view` or `finance.partners.manage`, through `for_user` | — |
+| add or change a partner (`POST`, `PATCH .../partners/<id>/`) | `finance.partners.manage` + step-up `finance.partners` | checked first (403, audited); closed input; a change names its version (428, 409 `stale_version`); a name once (409 `name_taken`); 6 or more digits refused (400 `label_has_number`); not switched off while holding a share (409 `partner_has_share`) |
+| record shares from a day (`POST .../partner-shares/`) | the same | names the history's version (428, 409); one line per partner, 0 to 10,000 basis points; a share above zero needs an active partner; any total is stored, and the read says whether it is usable |
+| record a contribution, loan or repayment (`POST .../partner-entries/`) | the same | a day up to today (Cairo); a JSON integer above zero; a note without a long number; a repayment within the partner's loans in that currency on every day, under the partner's lock (409 `repayment_exceeds_loans`) |
+| reverse one (`POST .../partner-entries/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`); not a loan already repaid (409 `loan_already_repaid`) |
+
+- **Append-only.** Shares and entries refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
+  migration 0006); a reversal must copy the row it cancels. Currencies are never added.
+- **Audit**: `finance.partner_saved`, `finance.partner_shares_recorded`, `finance.partner_entry_recorded`,
+  `finance.partner_entry_reversed` (ids, kind, month, a share's start day, field names; **never a name, a share, an
+  amount or a note**). Reading is not audited.
 
 ### 6.2zb As built in GAP 11b (the first gated deploy of a fresh server; design/first-gated-deploy.md)
 

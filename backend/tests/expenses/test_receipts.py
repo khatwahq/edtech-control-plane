@@ -14,7 +14,15 @@ from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from expenses import receipts
-from expenses.models import RECEIPT_MAX_BYTES, ExpenseChangeError, ExpenseReceipt, ExpenseReceiptWithdrawal
+from expenses.models import (
+    RECEIPT_MAX_BYTES,
+    ExpenseChangeError,
+    ExpenseReceipt,
+    ExpenseReceiptWithdrawal,
+    Partner,
+    PartnerEntry,
+)
+from finance.services import cairo_today
 from tests.accounts.conftest import new_client
 
 from .conftest import PURPOSE, add_vendor, category, events, sign_in, write
@@ -175,6 +183,22 @@ def test_a_receipt_is_reached_only_through_its_own_expense(clock, manager, viewe
     assert wrong.status_code == 404
     assert upload(manager, clock, {"id": MISSING}).status_code == 404
     assert viewer.send("get", f"{EXPENSES}{other['id']}/").json()["receipts"] == []
+
+
+def test_a_partner_entry_takes_no_receipt(clock, manager):
+    partner = Partner.objects.create(name="Partner A", created_by=manager.user)  # guard: unscoped-ok: test
+    entry = PartnerEntry.objects.create(  # guard: unscoped-ok: test
+        partner=partner,
+        kind="contribution",
+        happened_on=cairo_today(),
+        amount_minor=100,
+        currency="XXX",
+        recorded_by=manager.user,
+        recorded_at=timezone.now(),
+    )
+    assert upload(manager, clock, {"id": str(entry.pk)}).status_code == 404
+    assert send(manager, f"/api/finance/partner-entries/{entry.pk}/receipts/").status_code == 404
+    assert stored() == 0
 
 
 def test_a_withdrawn_receipt_is_kept_and_marked_once(clock, manager, viewer, expense):
