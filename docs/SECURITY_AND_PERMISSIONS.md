@@ -1570,9 +1570,12 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 | read the Settings (`GET /api/finance/settings/`) | `finance.view` or `finance.manage` | — |
 | change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365. A change that changes nothing spends no step-up |
 | read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`) |
-| build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one invoice per month (409 `draft_exists`, `already_issued`); only a draft is rebuilt (409 `not_a_draft`); the version |
+| build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one contract invoice per month (409 `draft_exists`, `already_issued`) and one invoice per month and currency (409 `currency_invoice_exists`); only a draft is rebuilt (409 `not_a_draft`); the version |
+| read a client's service charges (`GET /api/finance/clients/<id>/charges/`) | `finance.view` or `finance.manage`, through `for_user` | each with its state: `pending`, `invoiced` or `reversed` (design/finance.md §4.6) |
+| reverse a service charge (`POST /api/finance/charges/<id>/reverse/`) | `finance.manage` + step-up `finance.invoice` | checked first (403, audited); a reason (400); once (409 `already_reversed`); on no issued invoice (409 `charge_invoiced`) |
+| record a service charge | no route: another app's service calls `finance.charges.record` | that app has checked its own permission, session and step-up; the same source and reference give one charge; audited `finance.charge_recorded` |
 | add an adjustment to a draft (`…/adjustments/`) | `finance.manage` + step-up `finance.invoice` | a whole, signed, non-zero amount and a reason (400); a draft (409 `not_a_draft`); the version |
-| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments not carried meanwhile (409 `stale_draft`); the version |
+| issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); its adjustments and service charges not carried or reversed meanwhile (409 `stale_draft`); the version |
 | void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); the version |
 | issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); the version |
 
@@ -1585,7 +1588,8 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 - **Audit** (never an amount, a rate or a free text): `finance.settings_changed` (field names), `finance.invoice_drafted`,
   `finance.adjustment_added`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version),
   `finance.invoice_voided` (number, `reason_kind`), `finance.credit_note_issued`, `finance.invoice_overdue` (the daily
-  sweep). `finance.commission_terms_set` gains `from_settings`.
+  sweep), `finance.charge_recorded` and `finance.charge_reversed` (ids, service and kind; the reason stays on the row).
+  `finance.commission_terms_set` gains `from_settings`.
 - **Grants (FQ8).** The four finance permissions are granted like any other through the roles API: an Owner can put
   each into a role and give it (`finance.manage`: step-up and the 24 h wait); a non-Owner cannot grant one they do not
   hold (rule 3). Tested in `tests/finance/test_finance_grants.py`.

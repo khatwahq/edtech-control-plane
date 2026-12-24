@@ -208,7 +208,7 @@ def test_the_beat_defaults_to_the_month_that_just_closed(boss, clock):
 
 
 def test_there_is_no_tax_line_at_all():
-    assert set(InvoiceLine.Kind.values) == {"base_fee", "commission", "adjustment"}
+    assert set(InvoiceLine.Kind.values) == {"base_fee", "commission", "adjustment", "charge"}
     assert not any("tax" in field.name for field in Invoice._meta.get_fields())
 
 

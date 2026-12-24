@@ -812,6 +812,17 @@ _register(
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
 
+# a service charge (design/finance.md §4.6): ids and codes, NEVER its amount, its quantity, the source's reference or
+# the reversal's reason (it stays on its row)
+_register(
+    "finance.charge_recorded", "Service charge recorded for a client's next invoice", "charge_id", "client_id",
+    "service", "kind", "source",
+)  # fmt: skip
+_register(
+    "finance.charge_reversed", "Service charge reversed before it was invoiced", "charge_id", "reversal_id",
+    "client_id", "service", "kind", "reason_given",
+)  # fmt: skip
+
 # --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
 # The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.
 # Recorded as two events, as a deployment is: the record written before the email goes out, then how it went.
