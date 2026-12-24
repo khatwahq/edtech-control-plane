@@ -277,6 +277,8 @@ own list; that number is given in brackets. References in the code and docs use 
     NO step-up grace window: every dangerous action still asks the code every time. The revoke list stays (the person:
     one or all; an admin with `users.manage`: all of a user's), signing out forgets the device, and untrusted sessions
     are unchanged (idle 30 min, absolute 12 h, the lockouts). SECURITY_AND_PERMISSIONS.md §5.1a, §5.1b.
+    Amended 2026-12-22 (the owner, via the Supervisor): the trusted device stays 30 days; the idle timeout goes from
+    30 to 60 minutes and the absolute timeout from 12 to 14 hours. These two apply to every session, trusted or not.
 49. **Contabo API, read only** (the owner's decision of 2026-12-18; built 2026-12-22). The panel reads the state and
     specifications of the Contabo instances that carry one configured tag (`CONTABO_TAG`), and links them to its
     servers on reading. A new outbound destination (decision 18): `auth.contabo.com` (the OAuth2 password grant, the
@@ -321,6 +323,9 @@ own list; that number is given in brackets. References in the code and docs use 
     shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
     and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
     dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
+    Added 2026-12-24: the panel also keeps a usage history per client and cycle (`AiUsageMonth`), because the service
+    answers for the current cycle only. It is recorded when a report is opened and by an hourly host cron that runs in
+    `web` (so the key stays out of the workers), and is never updated or deleted (database triggers).
 53. **Panel self-update, first part: a root dispatcher that only previews** (owner, 2026-12-22: panel self-update
     approved, with a second Owner's approval of every run). The panel will leave one-line requests in a folder of its
     server; a root systemd path unit hands them to a fixed, hand-installed dispatcher (`deploy/host/`) that makes its

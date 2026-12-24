@@ -23,6 +23,8 @@ import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { Contacts } from "../Contacts";
+import { PinSection } from "../ReleaseLinks";
+import { SuspendActions, SuspensionNote } from "../Suspension";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 
@@ -52,11 +54,12 @@ export function ClientHubPage() {
   const managesPackages = hasPermission(me, "features.manage"); // the chosen package: record only, nothing delivered
   const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign"); // signing requests and signed files
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key));
+  const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
   const wanted = params.get("tab");
   const tab = (wanted === "platform" && readsServers) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
-    || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
+    || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container my-5"><Spinner /></section>;
@@ -77,6 +80,7 @@ export function ClientHubPage() {
         }
         actions={
           <>
+            {canSuspend && <SuspendActions client={client} />}
             <Button variant="secondary" asChild><Link to={clientSheetPath(client.id)}>{tx("Manage client")}</Link></Button>
             {client.domain && (
               <Button variant="secondary" asChild>
@@ -94,6 +98,7 @@ export function ClientHubPage() {
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
+              <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
               <UnderlineTab value="people">{tx("People")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
               {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
@@ -103,6 +108,7 @@ export function ClientHubPage() {
         }
       />
       <div className="mt-6">
+        {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
         {tab === "platform" ? <PlatformTab client={client} />
           : tab === "features" ? (
             <div className="flex max-w-3xl flex-col gap-6">
@@ -110,6 +116,7 @@ export function ClientHubPage() {
               <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
             </div>
           ) : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
+          : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : <OverviewTab client={client} readsServers={readsServers} />}
       </div>

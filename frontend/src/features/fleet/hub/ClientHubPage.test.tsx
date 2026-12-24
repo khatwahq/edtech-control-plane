@@ -4,6 +4,7 @@ import { meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "../fleetApi";
+import { activityText } from "./activityText";
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
@@ -70,5 +71,27 @@ describe("Client hub", () => {
   it("clients.manage sees Add contact on the People tab", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
     expect(await screen.findByRole("button", { name: /Add contact/ })).toBeVisible();
+  });
+
+  it("Suspend is offered only with clients.suspend; the Releases tab shows the pin", async () => {
+    renderApp("/clients/c1", meWith("clients.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Suspend/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Releases" })).toBeVisible();
+  });
+
+  it("clients.suspend sees Suspend in the header", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "clients.suspend"), serve);
+    expect(await screen.findByRole("button", { name: /^Suspend/ })).toBeVisible();
+  });
+});
+
+describe("hub activity text", () => {
+  it("English shows the catalog label; Arabic the Egyptian sentence by key; unknown falls back", () => {
+    const event = { action: "clients.created", action_label: "A client was created" };
+    expect(activityText(event, "en")).toBe("A client was created");
+    expect(activityText(event, "ar")).toBe("عميل اتعمل");
+    expect(activityText({ action: "x.unknown_event" }, "ar")).toBe("x.unknown_event");
+    expect(activityText({ action: "x.unknown_event", action_label: "Words" }, "ar")).toBe("Words");
   });
 });

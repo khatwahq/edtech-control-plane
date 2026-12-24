@@ -7,6 +7,8 @@ export interface AuditEvent {
   actor_id: string | null;
   actor_label: string;
   action: string;
+  /** The catalog's English label for the action (backend audit.catalog); absent from an older server. */
+  action_label?: string;
   target_type: string;
   target_id: string;
   outcome: string;

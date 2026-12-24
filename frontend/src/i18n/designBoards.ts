@@ -514,4 +514,5 @@ export const BOARD_AR: Record<string, string> = {
  "Business": "الأعمال",
  "Support until": "الدعم لحد",
  "servers": "سيرفرات",
+ "Releases": "الإصدارات",
 };

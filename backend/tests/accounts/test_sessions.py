@@ -32,18 +32,18 @@ def test_revoked_session_is_refused_on_the_next_request(signed_in):
     assert response.cookies[settings.SESSION_COOKIE_NAME].value == ""  # the stale cookie is cleared
 
 
-def test_idle_timeout_30_minutes(signed_in):
+def test_idle_timeout_60_minutes(signed_in):
     client, *_ = signed_in
-    UserSession.objects.update(last_seen_at=timezone.now() - timedelta(minutes=29))
+    UserSession.objects.update(last_seen_at=timezone.now() - timedelta(minutes=59))
     assert client.get("/api/me/").status_code == 200  # activity keeps it alive
-    UserSession.objects.update(last_seen_at=timezone.now() - timedelta(minutes=30, seconds=1))
+    UserSession.objects.update(last_seen_at=timezone.now() - timedelta(minutes=60, seconds=1))
     assert _expired(client.get("/api/me/"))
     assert UserSession.objects.get().revoked_reason == "idle_timeout"
 
 
-def test_absolute_timeout_12_hours_even_when_active(signed_in):
+def test_absolute_timeout_14_hours_even_when_active(signed_in):
     client, *_ = signed_in
-    UserSession.objects.update(created_at=timezone.now() - timedelta(hours=12, seconds=1), last_seen_at=timezone.now())
+    UserSession.objects.update(created_at=timezone.now() - timedelta(hours=14, seconds=1), last_seen_at=timezone.now())
     assert _expired(client.get("/api/me/"))
     assert UserSession.objects.get().revoked_reason == "absolute_timeout"
 
