@@ -3,7 +3,7 @@ newest expense and estimate, and the two cards. Amounts are made up, in ``XXX`` 
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from django.db import IntegrityError, transaction
@@ -70,6 +70,43 @@ def test_next_due(kind, day, month, paid, today, expected):
     vendor = Vendor(name="V", billing=kind, due_day=day, due_month=month)
     found = billing.next_due(vendor, date.fromisoformat(paid) if paid else None, date.fromisoformat(today))
     assert found == (date.fromisoformat(expected) if expected else None)
+
+
+# due days with a missing one in some month, leap days, and a year's renewal close to either end of the year
+MONTHLY = [(kind, day, None) for kind in ("subscription", "postpaid") for day in (1, 14, 15, 28, 29, 30, 31)]
+YEARLY = [("yearly", day, month) for day, month in ((1, 1), (28, 2), (29, 2), (1, 3), (31, 8), (8, 12), (31, 12))]
+
+
+def after(vendor: Vendor, last_paid: date | None, chosen: date, today: date) -> tuple[date, date]:
+    """The due date once an expense of ``chosen`` is recorded: as the page says it before, as ``next_due`` after."""
+    data = billing.due_data(vendor, Expense(spent_on=last_paid) if last_paid else None, today)
+    said = data["following_due"] if chosen >= data["cycle_starts"] else data["next_due"]
+    return said, billing.next_due(vendor, max(last_paid or chosen, chosen), today)
+
+
+@pytest.fixture
+def light(monkeypatch):
+    monkeypatch.setattr(billing, "_money", lambda row: {})  # these rows are a day only
+
+
+@pytest.mark.parametrize(("kind", "day", "month"), MONTHLY + YEARLY)
+def test_the_two_days_tell_the_due_date_after_an_expense(light, kind, day, month):
+    vendor = Vendor(name="V", billing=kind, due_day=day, due_month=month)
+    # read today, for every day of the past year: an expense's day is never after today
+    for text in ("2031-12-31", "2032-01-01", "2032-01-31", "2032-02-15", "2032-02-28", "2032-02-29", "2032-03-01"):
+        today = date.fromisoformat(text)
+        for paid in (None, today, today - timedelta(days=20), today - timedelta(days=400)):
+            for back in range(367):
+                chosen = today - timedelta(days=back)
+                said, real = after(vendor, paid, chosen, today)
+                assert said == real, (today, paid, chosen)
+    # every day of 26 months as today, the leap day among them: a day to come is read on that day
+    for ahead in range(790):
+        today = date(2031, 1, 1) + timedelta(days=ahead)
+        for paid in (None, today - timedelta(days=1), today - timedelta(days=30)):
+            for chosen in (today, today - timedelta(days=13), today - timedelta(days=14), today - timedelta(days=60)):
+                said, real = after(vendor, paid, chosen, today)
+                assert said == real, (today, paid, chosen)
 
 
 # --- the fields ------------------------------------------------------------------------------------------------------
@@ -165,6 +202,7 @@ def test_the_newest_expense_that_counts_moves_the_due_date_and_gives_the_estimat
     newer = spend(manager, clock, made, "2030-01-19", 7_000, "XTS")
     row = read(manager, made)
     assert row["next_due"] == "2030-02-28"
+    assert (row["cycle_starts"], row["following_due"]) == ("2030-02-14", "2030-03-28")
     money = {"amount_minor": 7_000, "currency": "XTS", "exponent": 2}
     assert row["last_expense"] == {"id": newer["id"], "spent_on": "2030-01-19", **money}
     assert row["expected_amount"] == {**money, "estimated_from": "last_expense"}
@@ -179,7 +217,8 @@ def test_no_estimate_for_what_varies_and_no_due_date_once_switched_off(clock, ma
     row = read(manager, card)
     assert row["next_due"] == "2030-01-22" and row["last_expense"] and row["expected_amount"] is None
     write(manager, clock, "patch", f"{VENDORS}{card['id']}/", {"active": False, "version": 1})
-    assert read(manager, card)["next_due"] is None
+    row = read(manager, card)
+    assert row["next_due"] is row["cycle_starts"] is row["following_due"] is None
     assert manager.send("get", DUE).json()["next_one"] is None
 
 
