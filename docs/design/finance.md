@@ -341,6 +341,39 @@ refund reduces the base of the month it was made in (not the month of the sale);
 zero (a negative remainder is carried to the next month's base, at most 3 months, then dropped); the minimum still
 applies. Until the platform reports refunds, the draft shows "refunds not measured".
 
+### 3.5 A fixed amount per paid order (owner, 24 Dec)
+
+An option for an exceptional deal: a contract version's terms may be `model: per_order` with `per_order_minor` (integer
+minor units of the terms' currency) **in place of** a percentage. The default stays a percentage; the Settings' default
+terms never use it (400 `per_order_not_default`), and it takes no rate and no bands (400 `rate_with_per_order`; an amount
+on another model: 400 `amount_not_per_order`; the database checks the same). The month's commission is
+`per_order_minor × orders`, then the minimum (pro rata) and the cap, if the terms have them.
+
+**Which orders count** (`finance.orders`): each order paid on the version's Cairo days, through a gateway or by a manual
+payment the client's staff approved, with an amount above zero and not reversed.
+
+**The source** is the platform's signed sales events, checked against its signed sales totals, **not the monthly report**:
+
+| | Sales events (`edtech-sales/1`) | Monthly report (`edtech-monthly/1`) |
+| --- | --- | --- |
+| Manual payments approved by staff | in it: every change of an order to PAID is one `paid` event | in `paid_count` |
+| Access given without an order (`ADMIN`, `FREE`) | no event | not in `paid_count` |
+| Orders of zero amount | told apart (each event has its amount) | **not told apart**: counted in `paid_count` |
+| Reversals | told apart (a `reversed` event with the order's reference) | **not known** (`refunds` is null) |
+
+**No sure count, no line:** the draft says `orders_not_reported` when no signed totals were made after the month ended
+(also while the sales receiver is off), and `not_reconciled` when the events do not match them or the platform finds a
+paid order without its event. An order above zero in another currency gives `currency_differs`.
+
+**Reversals.** An order whose reversal is held when the draft is built does not count, whichever month the reversal is
+in. The line's basis keeps `order_count`, `per_order_minor`, `reversed_count`, `zero_count` and the signed totals used
+(`sales_totals_id`, `through_seq`). A draft is not recounted by itself: rebuild it before issuing. **A reversal after the
+issue should be a credit in the next month (owner). That is not automatic yet:** a person adds an adjustment to the next
+draft.
+
+The client hub's card shows the same count for the month so far (`per_order_minor`, `order_count`,
+`reversed_order_count`), under the same rule.
+
 ## 4. Invoices
 
 ### 4.1 Generation
@@ -687,6 +720,7 @@ These replace the recommendations above where they differ. Decision numbers are 
   2. **Flat** monthly fee (FQ1 (2)).
   3. **Minimum-or-percent**, `max(minimum, base × rate)` (FQ1 (4)).
   4. **Percent** (FQ1 (1)) stays as a special case: a minimum of zero.
+  5. **Fixed amount per paid order** (owner, 24 Dec; §3.5): on one contract only, never the default.
   - Marginal tiers by amount (§3.1 C) are not offered. The `tiered` value of `CommissionTerms.model` is replaced by
     `student_band`.
 - **The student count (FQ14 open):**

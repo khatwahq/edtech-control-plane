@@ -239,6 +239,9 @@ refused (409 `support_before_contract`).
 `{from_students, rate_bp|null}`, the first from 1, strictly increasing; a null rate is "negotiated per contract": the
 terms' own `rate_bp` is then the contract's rate). `tiered` stays readable for stored rows and is refused for new terms
 (400 `commission_model_retired`). `flat` uses `minimum_minor` as its fee.
+The model `per_order` with `per_order_minor` (≥ 0, null: not set) is a fixed amount per paid order in place of the rate
+(finance migration 0021; design/finance.md §3.5). Two checks: the amount only with this model, and no rate, tiers or
+bands with it. It is refused as the Settings' default.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |

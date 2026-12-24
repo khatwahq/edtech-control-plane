@@ -719,9 +719,10 @@ def test_proof_finance_rate_guard_catches_bad_examples():
         "minimum_minor = 100000\n"  # 10
         "tiers = [{'from_minor': 0, 'rate_bp': 300}]\n"  # 11
         "rate = getattr(terms, 'rate_bp', 500)\n"  # 12
+        "per_order_minor = 2000\n"  # 13
     )
     lines = sorted({int(v.split(":")[1]) for v in s.scan_finance_literal_rates(bad, Path("finance/bad.py"))})
-    assert lines == list(range(1, 13)), lines
+    assert lines == list(range(1, 14)), lines
     ok = (
         "MAX_BASIS_POINTS = 10_000\n"
         "rate_bp = WholeNumber(min_value=0, max_value=MAX_BASIS_POINTS, required=False, allow_null=True)\n"

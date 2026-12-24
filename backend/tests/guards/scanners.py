@@ -1242,8 +1242,8 @@ def imports_ed25519(source: str) -> bool:
 # --- finance: integers only, and no rate the contract does not carry (design/finance.md §3.3, §9.5) ------------------
 
 FINANCE_ROOT = BACKEND_ROOT / "finance"
-# A name that holds a commission number: a rate, basis points, tiers, a minimum or a cap.
-_RATE_NAME = re.compile(r"rate|(^|_)bp($|_)|commission|tier|minimum|cap_minor", re.I)
+# A name that holds a commission number: a rate, basis points, tiers, a minimum, a cap or an amount per order.
+_RATE_NAME = re.compile(r"rate|(^|_)bp($|_)|commission|tier|minimum|cap_minor|per_order_minor", re.I)
 
 
 def finance_python_files() -> Iterator[Path]:
