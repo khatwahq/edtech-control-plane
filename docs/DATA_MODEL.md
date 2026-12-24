@@ -240,6 +240,8 @@ refused (409 `support_before_contract`).
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `expenses.Vendor` | name (unique, whatever its case), purpose, → ExpenseCategory, currency, paid_from (a label), service, billing (`subscription`/`prepaid`/`postpaid`/`yearly`, empty: not said), due_day (1–31), due_month (1–12, yearly only), → owner (staff, `PROTECT`), note, active, version, created_by | never deleted. Check constraints: no due date for `prepaid` or an empty billing; a yearly one has both parts or neither. The next due date, the newest expense and the expected amount are computed at each read (`expenses.billing`, which has the rules), never stored |
+| `expenses.Expense` | number (`EXP-0043`, unique, given in the order rows are recorded, no gap; a reversal has its own), kind, spent_on, → Vendor, → ExpenseCategory, amount_minor, currency, fx_rate, fx_currency, paid_from, cycle, note, reverses (→ self, once), reason, recorded_by, recorded_at | **append-only** (migration 0004). Migration 0010 numbered the rows recorded before it, by recorded_at |
+| `expenses.ExpenseCounter` | last | one row; only moves up by one (trigger, migration 0010) |
 
 ### Partners as built (app `expenses`; design/partners.md)
 

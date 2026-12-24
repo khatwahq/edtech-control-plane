@@ -6,9 +6,10 @@
   optionally the allocation: lines naming a client and/or a service, which add up exactly to the amount.
 - **reverse**: a ``reversal`` row names the expense, with a reason, and copies it, its day and its lines. A row is
   reversed at most once (409 ``already_reversed``) and a reversal is never reversed. Nothing is edited or deleted.
+- Each row takes the next ``number`` of one gapless series, a reversal its own.
 
 Lock order (DEVELOPMENT.md): the actor, the vendor (a new expense) or the reversed expense, then the session, the
-step-up, the write, the vendor's reminders it clears (``reminders``) and the audit events.
+step-up, the number's counter, the write, the vendor's reminders it clears (``reminders``) and the audit events.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from rbac import services as rbac
 
 from . import reminders
 from .exceptions import Conflict, Invalid, NotFound
-from .models import FX_DIGITS, FX_PLACES, NOTE_MAX, Expense, ExpenseAllocation, Service, Vendor
+from .models import FX_DIGITS, FX_PLACES, NOTE_MAX, Expense, ExpenseAllocation, ExpenseCounter, Service, Vendor
 from .services import active_category, currency, paid_from, require_manage, step_up, text
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units, as finance's (design/finance.md §2.2)
@@ -99,6 +100,17 @@ def _lines(allocations, amount: int) -> list[dict]:
     return lines
 
 
+def _next_number() -> str:
+    """The next number of the ledger, e.g. ``EXP-0043``. The counter stays locked until the caller's transaction ends:
+    a rolled-back write gives its number back, and rows are numbered in the order they are recorded."""
+    ExpenseCounter.objects.get_or_create(pk=1)  # guard: unscoped-ok: system counter
+    # guard: unscoped-ok: the counter, locked in the recording transaction
+    counter = ExpenseCounter.objects.select_for_update().get(pk=1)
+    counter.last += 1
+    counter.save(update_fields=["last"])
+    return f"EXP-{counter.last:04d}"
+
+
 def _audit_details(row: Expense) -> dict:
     return {
         "expense_id": str(row.pk),
@@ -159,6 +171,7 @@ def record(
         step_up(actor, request)
         # guard: unscoped-ok: system write under the vendor lock
         row = Expense.objects.create(
+            number=_next_number(),
             kind=Expense.Kind.EXPENSE,
             vendor=supplier,
             category=group,
@@ -216,6 +229,7 @@ def reverse(actor, expense_id, *, reason: str, request=None) -> Expense:
             with transaction.atomic():
                 # guard: unscoped-ok: system write under the expense lock
                 row = Expense.objects.create(
+                    number=_next_number(),
                     kind=Expense.Kind.REVERSAL,
                     reverses=original,
                     reason=reason,

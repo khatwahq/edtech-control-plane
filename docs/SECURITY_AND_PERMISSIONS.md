@@ -1687,11 +1687,15 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
-- **Vendor reminders** (daily, 07:00 Cairo): `finance.vendor_due` (info) 3 days before a due date, 30 for a yearly one,
-  and `finance.vendor_overdue` (warning) when nothing of that cycle is recorded 3 days after it. Audience
-  `finance.expenses.view`: in-app and by email to whoever may read expenses (`finance.expenses.manage` included) and
-  Owners; never to other alert readers, never Telegram, never an amount.
+  migration 0004). Receipts and their withdrawals do too (migration 0008). Each row
+  has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter
+  only moves up by one (migration 0010). Reports are per currency. Beside those
+  totals the report gives one EGP total (`converted`) from the rate stored on each expense; rows without a rate to EGP
+  are left out and counted. The vendors' due cards do the same with the expected amounts.
+- **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
+  info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
+  more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
+  (`finance.expenses.manage` included) and Owners; never to other alert readers, never Telegram, never an amount.
 - **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
   panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
 - **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both
