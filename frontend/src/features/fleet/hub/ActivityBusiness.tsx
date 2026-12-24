@@ -1,0 +1,182 @@
+import { Check, ChevronRight, Info, TriangleAlert } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { QueryError } from "@/components/ui/query-error";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { type BusinessDay, type BusinessMonth, type Orders, useGetClientBusinessQuery } from "@/features/business/businessApi";
+import { useT } from "@/i18n";
+import { cairoDayOf, formatClock, formatDayShortIn, formatMonthIn, formatRelativeDay } from "@/lib/datetime";
+import { Mono, Money } from "@/pages/designV2/Board";
+import { useBoardText } from "@/pages/designV2/useBoardText";
+
+import type { ClientDetail } from "../fleetApi";
+import { niceMax, orderCount } from "./activityMath";
+import { Card } from "./parts";
+
+type Point = BusinessDay | BusinessMonth;
+type Tx = (en: string) => string;
+
+const count = (value: number | null | undefined) => (value === null || value === undefined ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 1 }));
+const amountText = (value: number | null) => (value === null ? "—" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+/** Five labels along a chart's days (first, last and three between), each point at most once. */
+function labelIndexes(length: number): number[] {
+  if (length <= 5) return Array.from({ length }, (_, index) => index);
+  return [...new Set([0, 1, 2, 3, 4].map((step) => Math.round((step * (length - 1)) / 4)))];
+}
+
+/** One bar chart of the history: a tick column, hairline guides and a bar per day (or month). A value not measured is no bar. */
+function BarCard({ title, points, value, label }: { title: string; points: Point[]; value: (point: Point) => number | null; label: (point: Point) => string }) {
+  const tx = useBoardText();
+  const values = points.map(value);
+  const top = niceMax(Math.max(0, ...values.filter((entry): entry is number => entry !== null)));
+  const axis = [0, top / 2, top];
+  return (
+    <Card title={tx(title)}>
+      <div className="flex gap-2.5">
+        <div className="relative h-[150px] w-[38px] shrink-0">
+          {axis.map((tick, index) => <span key={index} style={{ bottom: `${index * 50}%` }} className="absolute inset-x-0 flex h-0 items-center justify-end"><Mono className="text-[11px] text-t3">{count(tick)}</Mono></span>)}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="relative h-[150px]">
+            {[0, 50, 100].map((at) => <span key={at} style={{ bottom: `${at}%` }} className="absolute inset-x-0 h-px bg-line" />)}
+            <div className="absolute inset-0 flex items-end gap-[3px]">
+              {points.map((point, index) => (
+                <span key={index} title={`${label(point)}: ${count(values[index])}`} style={{ height: `${((values[index] ?? 0) / top) * 100}%` }} className="flex-1 rounded-t-[3px] bg-primary" />
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-between">{labelIndexes(points.length).map((at) => <span key={at} className="text-[11px] text-t3">{label(points[at]!)}</span>)}</div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line px-[18px] py-4">
+      <span className="text-[12.5px] font-medium text-t3 ar:text-[13px]">{label}</span>
+      <Mono className="font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</Mono>
+      {sub && <span className="text-[12px] text-t3 ar:text-[12.5px]">{sub}</span>}
+    </div>
+  );
+}
+
+/** One currency's amount: EGP as the board's Money, any other currency as "USD 18.75". */
+function Earned({ order, tx, main }: { order: Orders; tx: Tx; main: boolean }) {
+  const amount = amountText(order.amount);
+  const money = order.currency === "EGP"
+    ? <Money amount={amount} num={main ? "text-[13px] font-medium text-t2" : "text-[12px] text-t3"} unit={main ? "text-[11px] font-medium text-t2" : "text-[11px] text-t3"} />
+    : <Mono className={main ? "text-[13px] font-medium text-t2" : "text-[12px] text-t3"}>{`${order.currency} ${amount}`}</Mono>;
+  return <span>{money} {tx("earned")}</span>;
+}
+
+/**
+ * The Business view (board "Activity, business numbers"): the latest reported day's counts and totals, then the 30-day
+ * and 12-month history. Counts and sums only, never a student name. Source: GET clients/<id>/business/.
+ */
+export function BusinessView({ client }: { client: ClientDetail }) {
+  const tx = useBoardText();
+  const { language } = useT();
+  const { currentData: data, error, refetch } = useGetClientBusinessQuery(client.id);
+  const [range, setRange] = useState("days");
+  const [more, setMore] = useState(false);
+
+  if (error) return <QueryError title={tx("This client's business numbers could not be loaded")} error={error} retry={refetch} />;
+  if (!data) return <div className="flex justify-center py-10"><Spinner /></div>;
+  const latest = data.latest;
+  const warning = data.source_missing && (
+    <div role="status" className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]">
+      <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
+      <span>{tx("No business source: this client has more than one server in service and none is chosen to count its numbers, so no new numbers are counted.")}</span>
+    </div>
+  );
+  if (!latest) {
+    return (
+      <div className="flex flex-col gap-4">
+        {warning}
+        <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
+          <div className="text-[14px] font-semibold text-t1 ar:text-[15px]">{tx("No business numbers yet")}</div>
+          <div className="mt-1 text-[13px] text-t3 ar:text-[13.5px]">
+            {data.source_set ? tx("The client's server has not reported numbers yet. They appear after its first report.") : tx("No server counts for this client yet. When it has one server in service, that server is chosen.")}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const when = formatRelativeDay(latest.day, data.today);
+  const fresh = when === "today" || when === "yesterday";
+  const sampledDay = cairoDayOf(latest.sampled_at);
+  const updated = `${sampledDay === data.today ? tx("Updated today at") : `${tx("Updated")} ${formatDayShortIn(sampledDay, language)} ${tx("at · rule")}`} ${formatClock(latest.sampled_at)}`;
+  const mainOrder = latest.orders.find((order) => order.currency === "EGP") ?? latest.orders[0];
+  const others = latest.orders.filter((order) => order !== mainOrder);
+
+  const points: Point[] = range === "days" ? data.days : data.months;
+  const label = (point: Point) => ("day" in point ? formatDayShortIn(point.day, language) : formatMonthIn(point.month, language));
+  const chart = (title: string, value: (point: Point) => number | null) => <BarCard key={`${range}-${title}`} title={title} points={points} value={value} label={label} />;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {warning}
+      <div className="flex flex-col gap-[5px]">
+        <span className="text-[19px] font-semibold text-t1">
+          {when === "today" ? tx("Today") : when === "yesterday" ? tx("Yesterday") : null}{fresh && " · "}
+          <span className={fresh ? "font-mono text-[15px] font-normal text-t2 ar:font-sans" : ""}>{formatDayShortIn(latest.day, language)}</span>
+        </span>
+        <span className="flex items-center gap-2 text-[12.5px] text-t3 ar:text-[13px]">
+          {fresh
+            ? <StatusBadge tone="ok" dot className="h-[22px]"><Check aria-hidden="true" strokeWidth={2} className="size-3" />{tx("Reporting normally")}</StatusBadge>
+            : <StatusBadge tone="warn" dot className="h-[22px]">{tx("Report is late")}</StatusBadge>}
+          {updated}
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <Tile label={tx("Orders")} value={count(orderCount(latest.orders))}
+          sub={mainOrder && <span className="flex flex-col gap-[3px]"><Earned order={mainOrder} tx={tx} main />{others.map((order) => <Earned key={order.currency} order={order} tx={tx} main={false} />)}</span>} />
+        <Tile label={tx("New registrations")} value={count(latest.registrations)} />
+        <Tile label={tx("Active students")} value={count(latest.active_7d)} sub={`${count(latest.active_30d)} ${tx("in the last 30 days")}`} />
+        <Tile label={tx("Total students")} value={count(latest.students_total)} />
+        <Tile label={tx("Exam attempts")} value={count(latest.exam_attempts)} />
+        <Tile label={tx("Watch hours")} value={count(latest.watch_hours)} />
+      </div>
+      <div className="flex items-start gap-2.5 rounded-[10px] bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
+        <Info aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0 text-t3" />
+        <span>{tx("No exchange rate is applied. The main figure is in EGP and other currencies show below it as their own amounts. To confirm: the rate source, if a combined total is ever wanted.")}</span>
+      </div>
+      <div className="rounded-xl border border-line">
+        <Button variant="bare" size="bare" type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-2.5 px-4 py-3 text-start">
+          <ChevronRight aria-hidden="true" strokeWidth={1.75} className={`size-3.5 text-t3 ${more ? "rotate-90" : "rtl:rotate-180"}`} />
+          <span className="text-[13.5px] font-medium text-t2">{tx("More numbers")}</span>
+          <span className="ms-auto text-[12px] font-normal text-t3 ar:text-[12.5px]">{tx("Student actions, answers inside videos, and their charts")}</span>
+        </Button>
+        {more && (
+          <div className="flex flex-col gap-4 border-t border-line p-4">
+            <div className="grid grid-cols-3 gap-4">
+              <Tile label={tx("Student actions")} value={count(latest.daily_actions)} />
+              <Tile label={tx("Answers inside videos")} value={count(latest.interactive_answers)} />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              {chart("Student actions", (point) => point.daily_actions)}
+              {chart("Answers inside videos", (point) => point.interactive_answers)}
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-3">
+        <span className="text-[17px] font-semibold text-t1">{tx("History")}</span>
+        <span className="ms-auto"><SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Period")} value={range} onValueChange={setRange} options={[{ value: "days", label: tx("30 days") }, { value: "months", label: tx("12 months") }]} /></span>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        {chart("Orders", (point) => orderCount(point.orders))}
+        {chart("New registrations", (point) => point.registrations)}
+        {chart("Active students (30 days)", (point) => point.active_30d)}
+        {chart("Watch hours", (point) => point.watch_hours)}
+      </div>
+    </div>
+  );
+}
