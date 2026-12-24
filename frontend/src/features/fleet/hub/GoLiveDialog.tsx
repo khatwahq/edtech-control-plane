@@ -16,6 +16,8 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { isOwner } from "../hostRules";
 import { type ClientDetail } from "../fleetApi";
+import { useT } from "@/i18n";
+import { describePurgeCode } from "@/features/deployments/codes";
 import { type DemoPurge, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
 
 /** What each check says, in words (the codes are the backend's `golive.checklist`). */
@@ -45,6 +47,7 @@ const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "que
 
 /** While the servers remove their demo data (go live has started, the client is not live yet). */
 function PurgeProgress({ purge, tx, onClose }: { purge: DemoPurge; tx: (en: string) => string; onClose: () => void }) {
+  const { language } = useT();
   return (
     <div className="flex flex-col gap-4" role="status">
       <div className="flex items-center gap-2.5 text-[13.5px] text-t1"><Spinner />{tx("Removing the demo data from the client's servers…")}</div>
@@ -53,7 +56,7 @@ function PurgeProgress({ purge, tx, onClose }: { purge: DemoPurge; tx: (en: stri
         {purge.servers.map((row, index) => (
           <li key={row.server} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
             <span className="font-mono text-[12.5px] text-t1">{row.label}</span>
-            <span className="ms-auto text-t3">{tx(row.state === "done" ? "Done" : row.state === "failed" ? "Failed" : "Working")}</span>
+            <span className="ms-auto text-t3">{row.failure_code ? describePurgeCode(row.failure_code, language) : tx(row.state === "done" ? "Done" : row.state === "failed" ? "Failed" : "Working")}</span>
           </li>
         ))}
       </ul>
@@ -75,6 +78,7 @@ function refusalText(error: unknown, tx: (en: string) => string): string {
 
 export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
   const tx = useBoardText();
+  const { language } = useT();
   const me = useMe();
   const owner = isOwner(me);
   const [started, setStarted] = useState(false);
@@ -136,7 +140,7 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
             {latest?.state === "failed" && (
               <p role="alert" className="m-0 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
                 {tx("The last go-live stopped: the demo data could not be removed from a server. The client is still in UAT. You can try again.")}
-                {latest.failure_code ? <> <span dir="ltr" className="font-mono text-[12px]">{latest.failure_code}</span></> : null}
+                {latest.failure_code ? <> {describePurgeCode(latest.failure_code, language)}</> : null}
               </p>
             )}
             <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">

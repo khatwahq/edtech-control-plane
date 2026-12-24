@@ -205,14 +205,14 @@ describe("hub error state", () => {
     const user = userEvent.setup();
     renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => {
       if (url.pathname === "/api/clients/c1/go-live/" && request.method === "GET") {
-        return Response.json({ ...STATE(true), demo_purge: { ...RUNNING, state: "failed", failure_code: "purge_refused", finished_at: "2026-12-24T10:03:00Z" } });
+        return Response.json({ ...STATE(true), demo_purge: { ...RUNNING, state: "failed", failure_code: "some_new_reason", finished_at: "2026-12-24T10:03:00Z" } });
       }
       return serve(true)(request, url);
     });
     await user.click(await screen.findByRole("button", { name: "Go live" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(await dialog.findByRole("alert")).toHaveTextContent(/still in UAT/);
-    expect(dialog.getByText("purge_refused")).toBeVisible();
+    expect(dialog.getByRole("alert")).toHaveTextContent("some_new_reason"); // an unlisted code reads as the general sentence with the code in it
     expect(dialog.getByLabelText(/Type the client's slug/)).toBeVisible();
   });
 
