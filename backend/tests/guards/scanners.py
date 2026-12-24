@@ -1147,10 +1147,11 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
 
 # --- 12a. which backend modules may hand out a file (decision 56) -------------------------------------------------
 #
-# A data file leaves the panel through ``exports`` only (its datasets, permissions and audit). Besides it, two named
-# downloads that are no data export: the sealed env copy (decision 51) and the client's own brand zip.
+# A data file leaves the panel through ``exports`` only (its datasets, permissions and audit). Besides it, three named
+# downloads that are no data export: the sealed env copy (decision 51), the client's own brand zip, and one receipt of
+# an expense, the very file a person uploaded.
 
-FILE_ANSWERS = {"exports/views.py", "envbackup/views.py", "onboarding/views.py"}
+FILE_ANSWERS = {"exports/views.py", "envbackup/views.py", "onboarding/views.py", "expenses/receipt_views.py"}
 TABLE_WRITERS = {"exports/csvfile.py", "exports/views.py"}
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)
 _TABLE_FILE = re.compile(
@@ -1267,8 +1268,8 @@ def imports_ed25519(source: str) -> bool:
 # --- finance: integers only, and no rate the contract does not carry (design/finance.md §3.3, §9.5) ------------------
 
 FINANCE_ROOT = BACKEND_ROOT / "finance"
-# A name that holds a commission number: a rate, basis points, tiers, a minimum or a cap.
-_RATE_NAME = re.compile(r"rate|(^|_)bp($|_)|commission|tier|minimum|cap_minor", re.I)
+# A name that holds a commission number: a rate, basis points, tiers, a minimum, a cap or an amount per order.
+_RATE_NAME = re.compile(r"rate|(^|_)bp($|_)|commission|tier|minimum|cap_minor|per_order_minor", re.I)
 
 
 def finance_python_files() -> Iterator[Path]:

@@ -9,7 +9,8 @@
 
 ``period=`` (``core.periods``): the list's default is everything, the report's is this month. The list also filters
 by ``vendor``, ``category``, ``client``, ``service`` and ``recurring``, and pages with ``offset``. Reading needs
-``finance.expenses.view`` or ``manage``; writing ``manage`` and a fresh step-up."""
+``finance.expenses.view`` or ``manage``; writing ``manage`` and a fresh step-up. Each expense lists its receipts
+(``receipt_views``)."""
 
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ from core.periods import Period, parse_period
 from finance.services import exponent
 
 from . import ledger, reports
-from .models import Expense, ExpenseAllocation, Service
+from .models import Expense, ExpenseAllocation, ExpenseReceipt, Service
+from .receipt_views import receipt_data
 from .serializers import ExpenseInput, ReverseInput
 from .services import filter_expenses
 from .views import ExpensesView, category_data, reader
@@ -42,7 +44,12 @@ def _readable(user):
                 "allocations",
                 queryset=ExpenseAllocation.objects.for_user(user, key).select_related("client"),
                 to_attr="scoped_lines",
-            )
+            ),
+            Prefetch(
+                "receipts",  # never their bytes
+                queryset=ExpenseReceipt.objects.for_user(user, key).select_related("withdrawal").defer("content"),
+                to_attr="scoped_receipts",
+            ),
         )
     )
 
@@ -87,6 +94,7 @@ def expense_data(row: Expense) -> dict:
         "reverses": str(row.reverses_id) if row.reverses_id else None,
         "reversed_by": _reversed_by(row),
         "reason": row.reason,
+        "receipts": [receipt_data(receipt) for receipt in row.scoped_receipts],
         "recorded_by": str(row.recorded_by_id),
         "recorded_at": row.recorded_at,
     }

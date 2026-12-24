@@ -25,6 +25,9 @@ export const FINANCE_REFUSAL_TEXT: Record<string, string> = {
   tiers_not_tiered: "Tiers belong only to the retired tiered model.",
   bands_not_student_band: "Bands are only for the student bands model.",
   invalid_bands: "Check the bands: at most 10, the first from 1 student, each from more students than the one before, and each rate at most 100 %.",
+  rate_with_per_order: "A fixed amount per order replaces the rate, so give no rate.",
+  amount_not_per_order: "An amount per order belongs only to the fixed amount per order model.",
+  per_order_not_default: "A fixed amount per order is set on one contract, never as the default.",
   cap_below_minimum: "The cap cannot be below the minimum.",
   no_default_terms: "The finance settings have no default commission terms yet. Set them first, or give this version its own terms.",
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
@@ -109,16 +112,19 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   reason_required: "Give the reason.",
   too_long: "The reason is too long: at most 500 characters.",
   invalid_amount: "Give an amount above zero.",
+  invalid_service: "Choose one of the services: LMS, Khatwa AI or VStream.",
   invalid_reason_code: "Choose why the invoice is void.",
   issuing_disabled: "Issuing invoices is switched off on this panel, so nothing was issued.",
   not_a_draft: "This invoice has been issued already: it no longer takes this change.",
   empty_invoice: "This draft has no line, so there is nothing to issue.",
   negative_total: "The draft's total is below zero. Change its adjustments first.",
-  stale_draft: "An adjustment on this draft is now on another invoice. Rebuild the draft first.",
+  stale_draft: "An adjustment or a service charge on this draft was reversed or is now on another invoice. Rebuild the draft first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
   credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
+  currency_invoice_exists:
+    "This month has an invoice of service charges in the contract's new currency. Issue and void that one first, then build this one.",
   invoice_exists: "This month already has an invoice for the client.",
   draft_exists: "This month already has a draft for the client.",
   already_issued: "This month already has an issued invoice for the client.",
@@ -166,6 +172,13 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
   invalid_kind: "Record a payment or a refund.",
   invalid_method: "Choose how the money came.",
+  invalid_purpose: "Choose what the payment is for.",
+  invalid_service: "Choose one of the services: LMS, Khatwa AI or VStream.",
+  version_required: "This page is out of date. Reload it and try again.",
+  stale_version: "Someone else changed this payment meanwhile, so nothing was saved. Reload it and try again.",
+  service_unchanged: "The payment already has this service.",
+  purpose_unchanged: "The payment is already classified this way.",
+  cannot_tag_reversal: "A reversal follows the payment it cancels. Change that payment instead.",
   invalid_amount: "Give the amount above zero.",
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
   invalid_date: "Choose the day the money was received.",
@@ -201,7 +214,7 @@ export const VOID_REASON_TEXT: Record<string, string> = {
   wrong_amount: "Wrong amount",
   other: "Other",
 };
-export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment" };
+export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge" };
 export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
 export const METHOD_TEXT: Record<string, string> = {
   bank_transfer: "Bank transfer",

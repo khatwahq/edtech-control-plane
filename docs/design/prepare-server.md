@@ -46,7 +46,9 @@ hardening, the env files, nginx sites or the certificate.
   sends them on **stdin** as a tar it builds in memory (no `curl | bash`, nothing fetched on the server): one fixed
   root command unpacks them into `/root/edtech-prepare`, runs `sha256sum -c` on the panel's list (the second end),
   writes nothing else, and runs `bash edtech-ops-setup.sh --pubkey <dir>/edtech-ops.pub --app-dir /opt/edtech/<client
-  slug> --backup-dir /opt/edtech/<client slug>/backups --from <REMOTE_PREPARE_FROM>`, then removes the folder. Only
+  slug> --backup-dir /opt/edtech/<client slug>/backups --from <REMOTE_PREPARE_FROM> --stage uat|live`, then removes the
+  folder. `--stage` is the client's own (`live` for a live client, never `uat`), and is left out for a release whose
+  setup has no such flag. Only
   checked values reach the command (slug pattern; `--from` parsed by `ipaddress`); the command is checked again
   against one fixed pattern. `release-signing.pub`, when the tag commits one, travels with the others, so setup pins
   the release key.
