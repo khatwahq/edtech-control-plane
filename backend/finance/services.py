@@ -45,6 +45,7 @@ from .models import (
     Invoice,
     InvoiceLine,
 )
+from .payment_service import with_service
 from .server_costs import cairo_today, exponent
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -478,3 +479,12 @@ def pin_report_key_from_prepare(server_id, prepare_id, fingerprint: str) -> bool
     server's report-signing key (a public fingerprint). Pins it so the monthly ingest trusts that key on first sight
     (``report_keys.pinned_prepare``). False, pinning nothing, for anything but the exact form."""
     return report_keys.pin_from_prepare(server_id, prepare_id, fingerprint)
+
+
+# --- payments as they count now (exports) ---------------------------------------------------------------------------
+
+
+def as_they_count(payments):
+    """``payments`` (the caller's scoped rows) with ``purpose_now`` and ``service`` ("" when neither the row nor a later
+    tag says one; ``finance.payment_purpose``, ``finance.payment_service``)."""
+    return with_service(payments)

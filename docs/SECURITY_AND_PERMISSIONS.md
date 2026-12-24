@@ -1858,6 +1858,12 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
   (notes, references, reasons), join links and business numbers are no column.
+- **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
+  the direction). `net_amount` is the one to add up, per currency: payments, refunds and reversals give the net cash (a
+  refund is below zero, a reversal has the other sign of the row it cancels); invoices and credit notes give the net
+  invoiced (a credit note is below zero, a draft or void invoice is zero). The two are never added together. An amount
+  that is hidden is empty in both columns. A payment's `purpose` and `service` are the ones that count now
+  (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
   added up or converted.

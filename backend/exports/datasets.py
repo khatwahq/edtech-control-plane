@@ -11,7 +11,7 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from finance.models import CreditNote, Invoice, InvoiceLine, Payment
-from finance.services import exponent
+from finance.services import as_they_count, exponent
 from fleet.models import Client, ClientContact
 
 from .exceptions import TooManyRows
@@ -70,20 +70,45 @@ def _money(minor: int, currency: str) -> Decimal:
     return Decimal(minor).scaleb(-exponent(currency))
 
 
+def _invoiced(invoice: Invoice) -> int:
+    """1 for an invoice that counts as invoiced (issued or overdue), 0 for a draft or a void one."""
+    return 1 if invoice.status in (Invoice.Status.ISSUED, Invoice.Status.OVERDUE) else 0
+
+
+def _received(payment: Payment) -> int:
+    """1 for money in, -1 for money out; a reversal has the other sign of the row it cancels."""
+    if payment.kind == Payment.Kind.REVERSAL:
+        return -_received(payment.reverses)
+    return -1 if payment.kind == Payment.Kind.REFUND else 1
+
+
 def _client(client) -> dict:
     return {"client_id": str(client.pk), "client_slug": client.slug, "client_name": client.name}
 
 
 def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
     """Invoices, then credit notes, then payments, refunds and reversals. ``period`` is an invoice's month, and the
-    month a credit note was issued or a payment received. Amounts are as stored (the record type gives the direction),
-    one row per currency, never added up. An invoice with a commission line, and its credit notes, show no amount
-    without ``clients.business_metrics``, as on the invoice pages."""
+    month a credit note was issued or a payment received. One row per currency, never added up. An invoice with a
+    commission line, and its credit notes, show no amount (neither column) without ``clients.business_metrics``, as on
+    the invoice pages. A payment's ``purpose`` and ``service`` are the ones that count now, later corrections included.
+
+    ``amount`` is as stored: a credit note's, a refund's and a reversal's is positive too, and ``record_type`` gives the
+    direction. ``net_amount`` is the one to add up in a spreadsheet, per currency:
+
+    - **payments, refunds and reversals give the net cash.** A payment is above zero and a refund below; a reversal has
+      the other sign of the row it cancels, so a cancelled payment (below zero) or refund (above) comes to nothing. A
+      reversal is dated the day it was recorded: with ``period``, the row it cancels can be in another file;
+    - **invoices and credit notes give the net invoiced.** An issued or overdue invoice is above zero and a credit note
+      below; a draft or a void invoice is zero, because nothing is invoiced by it.
+
+    The two are never added together: an invoice and the payment that settles it are the same money."""
     view = "finance.view"
     invoices = Invoice.objects.for_user(user, view).select_related("client").order_by("period", "client_id", "id")
     notes = CreditNote.objects.for_user(user, view).select_related("invoice__client").order_by("issued_on", "number")
     payments = (
-        Payment.objects.for_user(user, view).select_related("client").order_by("received_on", "recorded_at", "id")
+        as_they_count(Payment.objects.for_user(user, view))
+        .select_related("client", "reverses")
+        .order_by("received_on", "recorded_at", "id")
     )
     if client := filters.get("client"):
         invoices = invoices.filter(client_id=client)
@@ -107,13 +132,14 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             .values_list("invoice_id", flat=True)
         )
 
-    def row(record_type, pk, client, currency, amount_minor, *, hide=False, **extra) -> dict:
+    def row(record_type, pk, client, currency, amount_minor, sign, *, hide=False, **extra) -> dict:
         return {
             "record_type": record_type,
             "id": str(pk),
             **_client(client),
             "currency": currency,
             "amount": None if hide else _money(amount_minor, currency),
+            "net_amount": None if hide else _money(sign * amount_minor, currency),
             "amount_hidden": hide,
             **extra,
         }
@@ -125,6 +151,7 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             item.client,
             item.currency,
             item.total_minor,
+            _invoiced(item),
             hide=item.pk in hidden,
             number=item.number,
             status=item.status,
@@ -141,6 +168,7 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             note.invoice.client,
             note.currency,
             note.amount_minor,
+            -1,
             hide=note.invoice_id in hidden,
             number=note.number,
             period=f"{note.invoice.period:%Y-%m}",
@@ -156,7 +184,10 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             item.client,
             item.currency,
             item.amount_minor,
+            _received(item),
             method=item.method,
+            purpose=item.purpose_now or None,
+            service=item.service or None,
             date=item.received_on,
             related_id=str(item.reverses_id) if item.reverses_id else None,
         )
@@ -244,11 +275,14 @@ FINANCE = Dataset(
         "number",
         "status",
         "method",
+        "purpose",
+        "service",
         "period",
         "date",
         "due_on",
         "currency",
         "amount",
+        "net_amount",
         "amount_hidden",
         "related_id",
     ),
