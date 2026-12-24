@@ -8,7 +8,7 @@ import { useT, type MessageKey } from "@/i18n";
 import type { Me } from "@/lib/api/api";
 import { cn } from "@/lib/utils";
 
-import { NAV_GROUPS, HOME_ITEM, visibleNavGroups, type NavItem } from "./navigation";
+import { NAV_GROUPS, HOME_ITEM, OVERVIEW_ITEM, visibleNavGroups, type NavItem } from "./navigation";
 
 interface Entry {
   item: Pick<NavItem, "to" | "icon" | "labelKey">;
@@ -29,6 +29,7 @@ export function CommandSearch({ me, open, onOpenChange }: { me: Me; open: boolea
     const groups = visibleNavGroups(me, NAV_GROUPS);
     return [
       { item: HOME_ITEM },
+      { item: OVERVIEW_ITEM },
       ...groups.flatMap((group) => group.items.map((item) => ({ item, group: group.labelKey }))),
     ];
   }, [me]);
