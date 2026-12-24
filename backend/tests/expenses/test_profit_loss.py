@@ -364,3 +364,30 @@ def test_a_rate_converts_between_minor_units(reader, books):
     assert read(reader)["converted"]["total"]["revenue_minor"] == 0  # the rate held is for XTS
     books.rate(date(2026, 11, 1), "0.33", source="JPY")
     assert read(reader)["converted"]["total"]["revenue_minor"] == 16_500
+
+
+# --- what to know before reading it ----------------------------------------------------------------------------------
+
+
+def test_the_answer_says_what_its_figures_are_and_what_is_missing(reader, books):
+    books.pay(date(2026, 10, 5), 5_000, "khatwa_ai")
+    books.pay(date(2026, 11, 5), 5_000, "khatwa_ai")
+    books.pay(date(2026, 11, 5), 900, "lms")
+    books.pay(date(2026, 11, 6), 100)
+    books.spend(date(2026, 11, 7), 40, [("khatwa_ai", 40)], currency="XTS")  # recorded, though it has no rate
+    books.spend(date(2026, 11, 7), 30)  # company-wide: no service's own cost
+
+    body = read(reader)
+
+    assert body["figures_from"] == {"revenue": "money_received", "expenses": "recorded_expenses"}
+    lms, untagged = {"code": "no_expenses_recorded", "service": "lms"}, {"code": "untagged_revenue"}
+    assert body["notes"] == [lms, untagged]  # khatwa_ai has an expense in the period
+    assert month_of(body, "2026-11")["notes"] == [lms, untagged]
+    assert month_of(body, "2026-10")["notes"] == [{"code": "no_expenses_recorded", "service": "khatwa_ai"}]
+    assert month_of(body, "2026-09")["notes"] == []
+
+
+def test_a_service_with_only_refunds_or_costs_needs_no_note(reader, books):
+    books.pay(date(2026, 11, 5), 100, "lms", kind="refund")
+    books.spend(date(2026, 11, 7), 30, [("vstream", 30)])
+    assert read(reader)["notes"] == []
