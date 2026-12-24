@@ -1149,8 +1149,8 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
 #
 # A data file leaves the panel through ``exports`` only (its datasets, permissions and audit). Besides it, three named
 # downloads that are no data export: the sealed env copy (decision 51), the client's own brand zip, and one receipt of
-# an expense, the very file a person uploaded. And one mail part: ``core/email.py`` attaches the Khatwa wordmark, a fixed
-# picture from the code, inline in the staff mail; it holds no data and answers no request.
+# an expense, the very file a person uploaded. And one mail part: ``core/email.py`` attaches the Khatwa wordmark, a
+# fixed picture from the code, inline in the staff mail; it holds no data and answers no request.
 
 FILE_ANSWERS = {
     "exports/views.py",
