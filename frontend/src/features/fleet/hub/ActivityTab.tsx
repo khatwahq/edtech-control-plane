@@ -18,7 +18,7 @@ export function ActivityTab({ client }: { client: ClientDetail }) {
   const [params, setParams] = useSearchParams();
   const view = (params.get("view") === "business" && access.business) || !access.changes ? "business" : "changes";
   const choose = (value: string) => setParams(value === "business" ? { tab: "activity", view: "business" } : { tab: "activity" }, { replace: true });
-  const hint = view === "business" ? "How the client business is doing. Counts and totals only, never student names." : "Everything that changed for this client.";
+  const hint = view === "business" ? "How the client business is doing. Counts and totals only, never student names." : "What changed on this client's own record, payments and settings. Servers and deployments are not listed here yet.";
   return (
     <div className="flex flex-col gap-6 leading-[1.3]">
       {access.changes && access.business && (

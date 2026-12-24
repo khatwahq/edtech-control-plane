@@ -112,7 +112,10 @@ export function BusinessView({ client }: { client: ClientDetail }) {
   const when = formatRelativeDay(latest.day, data.today);
   const fresh = when === "today" || when === "yesterday";
   const sampledDay = cairoDayOf(latest.sampled_at);
-  const updated = `${sampledDay === data.today ? tx("Updated today at") : `${tx("Updated")} ${formatDayShortIn(sampledDay, language)} ${tx("at · rule")}`} ${formatClock(latest.sampled_at)}`;
+  const time = formatClock(latest.sampled_at);
+  const updated = sampledDay === data.today
+    ? tx("Updated today at {time}").replace("{time}", time)
+    : tx("Updated {day} at {time}").replace("{day}", formatDayShortIn(sampledDay, language)).replace("{time}", time);
   const mainOrder = latest.orders.find((order) => order.currency === "EGP") ?? latest.orders[0];
   const others = latest.orders.filter((order) => order !== mainOrder);
 
