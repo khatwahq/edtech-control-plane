@@ -38,14 +38,14 @@ describe("Client hub", () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage"), serve);
     expect(await screen.findByText("since 2 Dec 2026")).toBeVisible();
     const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Overview", "Platform", "Features"]);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support"]);
   });
 
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "finance.view"), serve);
     expect(await screen.findByRole("tab", { name: "Money" })).toBeVisible();
     const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Overview", "Platform", "Features", "Money", "People & support", "Releases"]);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "Money", "People & support"]);
   });
 
   it("a tab the person cannot open is not shown, and its data is never asked for", async () => {
@@ -94,6 +94,18 @@ describe("Client hub", () => {
     expect(screen.queryByRole("tab", { name: "Features" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Deployments" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => /features|deployments/.test(line))).toEqual([]);
+  });
+
+  it("the tabs follow the board's order, each behind its own permission", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "clients.onboard", "finance.view", "audit.view"), serve);
+    await screen.findByRole("tab", { name: "Platform" });
+    const names = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, "").trim());
+    expect(names.slice(0, 3)).toEqual(["Overview", "Platform", "Features"]);
+    expect(names.indexOf("Brand & look")).toBeGreaterThan(2);
+    expect(names.indexOf("Money")).toBeGreaterThan(names.indexOf("Brand & look"));
+    expect(names.indexOf("People & support")).toBeGreaterThan(names.indexOf("Money"));
+    expect(names).not.toContain("Deployments");
+    expect(names).not.toContain("Releases");
   });
 
   it("a features manager sees the Features tab", async () => {

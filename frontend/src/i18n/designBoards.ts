@@ -764,10 +764,7 @@ export const BOARD_AR: Record<string, string> = {
  "Could not reach the server.": "مقدرناش نوصل للسيرفر.",
  "Something went wrong.": "حصلت مشكلة.",
  "Someone else changed this meanwhile. It has been reloaded with your changes kept: review them and save again.": "حد تاني غيّر ده في الأثناء. اتحمّل من جديد وتعديلاتك لسه موجودة: راجعها واحفظ تاني.",
- "It no longer exists. Reload the page.": "مبقاش موجود. حمّل الصفحة تاني.",
  "It is archived. Restore it first.": "متأرشف. رجّعه الأول.",
- "You don't have permission to do this.": "معندكش صلاحية تعمل ده.",
- "Too many requests. Wait a little and try again.": "طلبات كتير أوي. استنى شوية وجرّب تاني.",
  "This page is out of date. Reload it and try again.": "الصفحة دي قديمة. حمّلها تاني وجرّب.",
  "Your session has ended. Sign in again.": "الجلسة خلصت. سجّل دخول تاني.",
 };

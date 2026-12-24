@@ -17,7 +17,7 @@ const CLIENT: ClientDetail = {
 };
 const SERVER = { id: "s1", label: "client-a-1", status: "ready", plan: "Cloud VPS 10", region: "EU", client: "c1", client_name: "Client A" };
 const TLS = { key: "tls", name: "TLS certificate", value: "64 days left", detail: "", source: "probe", checked_at: "2026-12-24T05:00:00Z", fresh: true, limits: null, badge: "healthy", number: 64.4 };
-const deployment = (id: string, state: string, started: string | null, extra: Record<string, unknown> = {}) => ({ id, tag: "v1.3.1", state, started_at: started, finished_at: started, ...extra });
+const deployment = (id: string, state: string, started: string | null, extra: Record<string, unknown> = {}) => ({ id, tag: "v1.3.1", state, started_at: started, finished_at: started, requested_by: "ops@khatwa.test", ...extra });
 
 interface World { tls?: unknown; deploys?: unknown }
 const FAIL = Symbol("fail");
