@@ -74,6 +74,7 @@ _ERRORS = {
     **{
         kind: (ServiceFailed, f"ai_reviewer_{kind}", message)
         for kind, message in (
+            (service.TOO_SOON, "The AI Speaking Reviewer was asked again too soon. Wait a minute."),
             (service.NETWORK, "The AI Speaking Reviewer could not be reached."),
             (service.UNAUTHORIZED, "The AI Speaking Reviewer refused the panel's credential."),
             (service.BAD_RESPONSE, "The AI Speaking Reviewer gave an answer the panel does not understand."),
@@ -374,18 +375,29 @@ def decide_extra(
         raise Conflict(f"This request was already {row.status}.", "already_decided")
     if decision == "approve":
         _panel_client(link.client_id, writable=True)
+    body = {"decided_by": str(actor.pk)}
+    if decision == "approve":
+        with _reading():  # the minutes go into the cycle the panel saw, or nowhere: the service refuses if it moved
+            body["expected_cycle_start"] = service.standing(link.remote_id).cycle_start.isoformat()
     action = "aireviewer.extra_decided"
     details = {"remote_ref": link.remote_id, "request_ref": row.id, "decision": decision, "duration_ms": row.ms}
     _authorise(actor, request, EXTRA_PURPOSE, action, link.client_id, details)
     try:
         decided = _write(
-            actor, request, action, link.client_id, details, lambda: service.decide_extra_request(row.id, decision)
+            actor,
+            request,
+            action,
+            link.client_id,
+            details,
+            lambda: service.decide_extra_request(row.id, decision, body),
         )
     except Conflict as exc:
         # guard: not-a-secret: compares an API error code to a fixed literal
         if exc.code != "remote_conflict":
             raise
-        row = _find_request(request_id)  # someone else decided it between the read and the call
+        row = _find_request(request_id)  # someone else decided it, or the cycle moved, between the read and the call
+        if row.status == "pending":
+            raise Conflict("The client's month changed meanwhile. Reload and decide again.", "cycle_moved") from None
         if row.status != wanted:
             raise Conflict(f"This request was already {row.status}.", "already_decided") from None
         return row, link, True
