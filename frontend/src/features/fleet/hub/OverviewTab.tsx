@@ -19,7 +19,15 @@ import { SERVER_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { activityText } from "./activityText";
 import { HEALTH_TEXT, ROLE_BOARD_TEXT, healthOf, initialsOf, ownerOf, useClientHealth } from "./hubData";
 import { BalanceStat, NextStepBanner, StudentsStat, SupportStat } from "./OverviewData";
+import { inForce, shareText } from "./money";
 import { Card, NotAvailable, Row, Stat, TextLink } from "./parts";
+
+/** A package the panel knows by name shows its Arabic label; any other keeps the name as stored. */
+const KNOWN_PACKAGES: Record<string, string> = { "lifetime deal": "Lifetime deal", lifetime: "Lifetime deal" };
+function packageLabel(name: string, tx: (en: string) => string): string {
+  const key = name.trim().toLowerCase();
+  return Object.hasOwn(KNOWN_PACKAGES, key) ? tx(KNOWN_PACKAGES[key]!) : name;
+}
 
 const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived: "" };
 
@@ -41,7 +49,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
   const health = useClientHealth(client.id);
   const readsPlan = financeReaders.some((key) => hasPermission(me, key));
   const plan = useGetClientPlanQuery(client.id, { skip: !readsPlan });
-  const packageName = plan.currentData?.results.find((version) => version.in_force)?.package;
+  const version = inForce(plan.currentData?.results);
+  const packageName = version?.package ?? undefined;
+  const share = version ? shareText(version, language) : null;
   const rows = servers.currentData?.results ?? [];
   const live = rows.filter((row) => row.status === "ready" || row.status === "maintenance");
   const events = audit.currentData?.results ?? [];
@@ -122,12 +132,14 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
         <Card title={tx("Details")}>
           <div className="flex flex-col">
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
-            <Row label={tx("Package")}>{packageName ? <StatusBadge>{packageName}</StatusBadge> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Package")}>{packageName ? <StatusBadge>{packageLabel(packageName, tx)}</StatusBadge> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Owner")}>{owner ? <span className="text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             {/* the group's join link is a credential: selectable text, never a link */}
             <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <span title={client.support_whatsapp_url} className="inline-flex min-w-0 max-w-full"><Mono className="max-w-full truncate text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Mono></span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
+            {/* the owner-approved extra row: the board has four KPI cards, so the contract's commission is shown here */}
+            <Row label={tx("Revenue share")}>{share ? <bdi dir="ltr" className="text-[12.5px] text-t3">{share}</bdi> : <span className="text-[12.5px] text-t3">—</span>}</Row>
           </div>
         </Card>
         <Card title={tx("People")}>

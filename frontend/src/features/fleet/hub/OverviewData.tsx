@@ -1,35 +1,28 @@
 import { ArrowRight, Phone } from "lucide-react";
 import { Link } from "react-router";
 
-import { businessReaders, clientFinanceReaders, financeReaders, paymentReaders } from "@/components/layout/navigation";
+import { businessReaders, clientFinanceReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useGetClientBusinessQuery } from "@/features/business/businessApi";
-import {
-  type PlanVersion, useGetClientPaymentsQuery, useGetClientPlanQuery,
-} from "@/features/finance/financeApi";
-import { formatAxis, rateText } from "@/features/finance/format";
+import { useGetHubMoneyQuery } from "@/features/finance/financeApi";
+import { formatAxis } from "@/features/finance/format";
 import { formatDayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 import { Mono, Money } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { STEP_LABELS, paidMinor, stepPath, useNextStep } from "./hubData";
+import { STEP_LABELS, stepPath, useNextStep } from "./hubData";
+import { amountLabel } from "./money";
 import { Stat } from "./parts";
 
 /** The loading value of a KPI: a quiet bar where the number will be. */
 const pending = <Skeleton aria-label="…" className="my-0.5 h-6 w-20" />;
 const dash = <span className="text-t3">—</span>;
-
-/** An amount in words for a sub line: "EGP 30,000", and in Arabic "30,000 ج.م" like the big amounts. */
-function amountLabel(minor: number, currency: string, language: "en" | "ar"): string {
-  const text = formatAxis(minor, currency);
-  return language === "ar" && currency === "EGP" ? `${text.replace(/^EGP /, "")} ج.م` : text;
-}
 
 /** An amount as the board draws it: "EGP 30,000" in English, "30,000 ج.م" in Arabic; any other currency keeps its code. */
 function MoneyValue({ minor, currency }: { minor: number; currency: string }) {
@@ -38,65 +31,32 @@ function MoneyValue({ minor, currency }: { minor: number; currency: string }) {
   return <Mono className="font-sans">{`${currency} ${digits}`}</Mono>;
 }
 
-function useMoneyAccess() {
-  const me = useMe();
-  return {
-    reads: financeReaders.some((key) => hasPermission(me, key)),
-    readsPayments: paymentReaders.some((key) => hasPermission(me, key)),
-    readsAny: clientFinanceReaders.some((key) => hasPermission(me, key)),
-  };
-}
-
-/** The contract version in force, which both money KPIs read. Null: none (or not loaded). */
-function inForce(results: PlanVersion[] | undefined): PlanVersion | null {
-  return results?.find((version) => version.in_force) ?? null;
-}
-
-/** The commission as short text for a sub line: "5%", "4.5–7%" over bands, a flat model's monthly fee; null when hidden or unset. */
-function shareText(version: PlanVersion, language: "en" | "ar"): string | null {
-  const terms = version.commission_terms;
-  if (!terms) return null;
-  if (terms.model === "flat") return terms.minimum_minor == null ? null : amountLabel(terms.minimum_minor, terms.currency || version.currency, language);
-  const rates = terms.model === "student_band" ? (terms.bands ?? []).flatMap((band) => (band.rate_bp === null ? [] : [band.rate_bp])) : terms.rate_bp == null ? [] : [terms.rate_bp];
-  if (rates.length === 0) return null;
-  const low = Math.min(...rates);
-  const high = Math.max(...rates);
-  return low === high ? `${rateText(low)}%` : `${rateText(low)}–${rateText(high)}%`;
-}
-
 const NO_ROLE = "Not available for your role";
 
 /**
- * Balance («المتبقي»): the in-force contract's upfront (its base fee) less what was paid. The board has four KPI cards, so
- * the owner-approved Revenue share is the end of this card's sub line, not a card of its own. The card always keeps its
- * place; without both finance readers it says so.
+ * Balance («المتبقي»): the contracts' upfront value (the contract version's upfront, never the monthly base fee) less what
+ * was paid, from the server's hub-money answer. One short line below, like the board's. The revenue share is not here: it
+ * is the last row of the Details card. The card always keeps its place; without finance.view it says so.
  */
 export function BalanceStat({ clientId }: { clientId: string }) {
   const tx = useBoardText();
   const { language } = useT();
-  const access = useMoneyAccess();
-  const allowed = access.reads && access.readsPayments;
-  const plan = useGetClientPlanQuery(clientId, { skip: !allowed });
-  const payments = useGetClientPaymentsQuery(clientId, { skip: !allowed });
+  const me = useMe();
+  const allowed = hasPermission(me, "finance.view");
+  const money = useGetHubMoneyQuery(clientId, { skip: !allowed });
   const label = tx("Balance");
   if (!allowed) return <Stat label={label} value={dash} sub={tx(NO_ROLE)} />;
-  const failed = plan.isError ? plan : payments.isError ? payments : undefined;
-  if (failed) return <Stat label={label} value={dash} sub={<QueryError compact title={tx("Could not load")} error={failed.error} retry={failed.refetch} />} />;
-  if (!plan.currentData || !payments.currentData) return <Stat label={label} value={pending} sub={<Skeleton aria-hidden className="h-3.5 w-24" />} />;
-  const version = inForce(plan.currentData.results);
-  if (!version) return <Stat label={label} value={dash} sub={tx("No contract in force")} />;
-  const share = shareText(version, language);
-  // one line like the board's: the share follows the text, and its name is on hover
-  const withShare = (text: string) => (share ? <><span className="min-w-0 truncate">{text}</span><span className="flex-none whitespace-pre">{" · "}<bdi dir="ltr">{share}</bdi></span></> : text);
-  const subTitle = share ? `${tx("Revenue share")} ${share}` : undefined;
-  if (version.base_fee_minor === null) return <Stat label={label} value={dash} sub={withShare(tx("No upfront fee"))} subTitle={subTitle} />;
-  const paid = paidMinor(payments.currentData.results, payments.currentData.more, version.currency);
-  if (paid === null) return <Stat label={label} value={dash} sub={tx("Not available yet")} />;
-  if (paid === "mixed") return <Stat label={label} value={dash} sub={tx("Payments in more than one currency")} />;
-  const left = version.base_fee_minor - paid;
+  if (money.isError) return <Stat label={label} value={dash} sub={<QueryError compact title={tx("Could not load")} error={money.error} retry={money.refetch} />} />;
+  if (!money.currentData) return <Stat label={label} value={pending} sub={<Skeleton aria-hidden className="h-3.5 w-24" />} />;
+  const { state, currencies } = money.currentData.balance;
+  if (state === "no_contract") return <Stat label={label} value={dash} sub={tx("No contract in force")} />;
+  if (currencies.length > 1) return <Stat label={label} value={dash} sub={tx("Payments in more than one currency")} />;
+  const row = currencies[0];
+  if (!row || row.upfront_minor === null || row.balance_minor === null) return <Stat label={label} value={dash} sub={tx("No upfront fee")} />;
+  const left = row.balance_minor;
   return (
-    <Stat label={label} value={<MoneyValue minor={Math.max(0, left)} currency={version.currency} />} tone={left <= 0 ? "ok" : undefined}
-      sub={withShare(left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${amountLabel(-left, version.currency, language)}` : `${tx("Upfront")} ${amountLabel(version.base_fee_minor, version.currency, language)}`)} subTitle={subTitle} />
+    <Stat label={label} value={<MoneyValue minor={Math.max(0, left)} currency={row.currency} />} tone={left <= 0 ? "ok" : undefined}
+      sub={left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${amountLabel(-left, row.currency, language)}` : `${tx("Upfront")} ${amountLabel(row.upfront_minor, row.currency, language)}`} />
   );
 }
 

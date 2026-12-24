@@ -39,7 +39,7 @@ describe("Overview Details, People and Recent activity", () => {
     expect(row("WhatsApp")).toHaveTextContent("chat.whatsapp.com/ABC123");
     expect(within(row("WhatsApp")).queryByRole("link")).toBeNull();
     const labels = [...document.querySelectorAll("span.w-\\[120px\\]")].map((el) => el.textContent);
-    expect(labels).toEqual(["Stage", "Package", "Domain", "Owner", "WhatsApp", "Client since"]);
+    expect(labels).toEqual(["Stage", "Package", "Domain", "Owner", "WhatsApp", "Client since", "Revenue share"]);
   });
 
   it("Owner and WhatsApp keep their rows with a dash without data", async () => {
