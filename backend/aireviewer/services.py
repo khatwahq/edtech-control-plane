@@ -276,7 +276,11 @@ def link_client(actor, client_id, *, values: dict, request=None) -> tuple[AiTena
 
 @audit.refusals("aireviewer.tenant_updated", target_type="client")
 def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTenant, service.Tenant]:
-    """Changes the monthly pool, the default student allowance, the cycle day or active/suspended."""
+    """Changes the monthly pool, the default student allowance, the cycle day, active/suspended, or prosody.
+
+    Prosody (intonation and rhythm, scored too) costs us more for each hour of audio. The service charges it in its own
+    ledger, so the cost report already holds it and nothing here adds it. A service that does not know the setting
+    would ignore it: that is refused before anything is sent, never shown as saved."""
     _require(actor, MANAGE)
     _require_enabled()
     if not values:
@@ -284,6 +288,8 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
     link = _link(actor, MANAGE, client_id)
     with _reading():
         before = service.get_tenant(link.remote_id)
+    if "prosody_enabled" in values and before.prosody_enabled is None:
+        raise Conflict("The AI server does not have this option yet. Update it first.", "prosody_not_supported")
     action = "aireviewer.tenant_updated"
     details = {
         **values,
@@ -292,6 +298,7 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
         "previous_student_ms": before.default_student_ms,
         "previous_cycle_day": before.cycle_day,
         "previous_status": before.status,
+        "previous_prosody": before.prosody_enabled,
     }
     _authorise(actor, request, TENANT_PURPOSE, action, link.client_id, details)
     after = _write(

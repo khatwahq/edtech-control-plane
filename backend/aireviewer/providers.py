@@ -148,7 +148,10 @@ def overview(actor) -> dict:
     healthy = healthy and costs.error is None
     check_budgets_quietly(costs)
 
-    may_see = COSTS in rbac.effective_permissions(actor)
+    held = rbac.effective_permissions(actor)
+    may_see = COSTS in held
+    # the service's rates: also for who may switch a client's prosody on, who has to see what it adds
+    may_see_rates = may_see or MANAGE in held
     budgets = AiProviderBudget.objects.for_user(actor, VIEW)
     providers = []
     for name in service.PROVIDER_IDS:
@@ -164,6 +167,9 @@ def overview(actor) -> dict:
                 "region": row.region if row else None,
                 "model": row.model if row else None,
                 "prosody": row.prosody if row else None,
+                "prosody_locales": list(row.prosody_locales) if row and row.prosody_locales is not None else None,
+                "price_micro_per_hour": row.price_micro_per_hour if row and may_see_rates else None,
+                "prosody_extra_micro_per_hour": row.prosody_extra_micro_per_hour if row and may_see_rates else None,
                 "key": {"configured": row.configured if row else None, "last4": row.key_last4 if row else None},
                 "budget_micro": amount if may_see else None,
                 "month_cost_micro": costs.exact(name) if may_see else None,
