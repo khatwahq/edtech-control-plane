@@ -97,6 +97,14 @@ the client's finance page, never fixed automatically.
 | `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
 | `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
 
+**The purpose can be classified or corrected later** without reversing the payment, whose row never changes: an
+append-only `PaymentPurposeTag` per change (finance migration 0024), numbered per payment, the newest counting, an empty
+one taking it back to what the row itself says. A reversal follows its row; a refund is classified by itself. Every read
+uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance, its unclassified rows and the revenue
+share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
+when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
+upfront value (the balance is then above it).
+
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
 

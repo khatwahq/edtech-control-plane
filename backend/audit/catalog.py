@@ -791,6 +791,10 @@ _register(
     "finance.payment_service_tagged", "The service a payment is for was said or corrected", "payment_id", "client_id",
     "service", "previous_service", "version",
 )  # fmt: skip
+_register(
+    "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
+    "purpose", "previous_purpose", "version",
+)  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
 _register(
