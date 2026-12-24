@@ -8,7 +8,7 @@ opens ``/api/deployments/<id>/`` with its parsed steps. Codes only: no reason, o
 from __future__ import annotations
 
 from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,6 +16,7 @@ from fleet.models import CLIENT_READERS, SERVER_READERS, Client, Server
 from rbac import services as rbac
 
 from .models import DEPLOY_READERS, Deployment
+from .views import _Holds
 
 PAGE = 20
 S = Deployment.State
@@ -29,15 +30,6 @@ OUTCOMES = {
     S.VERIFYING: "running",
     S.RECONCILED: "reconciled",
 }  # every other state of a started run (unknown, needs_human, degraded) needs a person: "attention"
-
-
-class _Holds(BasePermission):
-    def __init__(self, *keys: str):
-        self.keys = keys
-
-    def has_permission(self, request, view):
-        held = rbac.effective_permissions(request.user)
-        return any(key in held for key in self.keys)
 
 
 def _key(user, keys) -> str:

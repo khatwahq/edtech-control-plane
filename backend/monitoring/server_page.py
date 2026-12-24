@@ -95,10 +95,11 @@ def _resources(health: ServerHealth | None, now: datetime) -> dict:
 
 
 def _forecast(user, key: str, server: Server, current: float | None, now: datetime) -> dict:
-    """When the fullest mount passes ``FORECAST_PCT``: a straight line through the daily means of the last 30 days."""
+    """When the fullest mount passes ``FORECAST_PCT``: a straight line through the daily means of the last 30 days,
+    today included."""
     today = now.astimezone(UTC).date()
     rows = MetricDay.objects.for_user(user, key).filter(
-        server=server, day__gte=today - timedelta(days=FORECAST_BASIS_DAYS), day__lte=today
+        server=server, day__gt=today - timedelta(days=FORECAST_BASIS_DAYS), day__lte=today
     )
     points = []
     for day, stats in rows.order_by("day").values_list("day", "stats"):

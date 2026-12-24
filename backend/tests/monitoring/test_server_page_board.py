@@ -7,6 +7,8 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from audit import services as audit
 from monitoring import status
@@ -86,6 +88,12 @@ def test_the_storage_forecast(clock, server, values, status_code, left):
     days(server, values)
     forecast = read(reader(clock), server)["resources"]["disk"]["forecast"]
     assert (forecast["status"], forecast["days"], forecast["basis_days"]) == (status_code, left, len(values))
+
+
+def test_the_forecast_window_is_30_days_today_included(clock, server):
+    days(server, [50] * 35)  # ages 1..35
+    MetricDay.objects.create(server=server, day=NOW.date(), samples=1, stats={"disk_pct_max": [50, 50, 50]})
+    assert read(reader(clock), server)["resources"]["disk"]["forecast"]["basis_days"] == 30
 
 
 def alert(server, kind="health.down"):
@@ -178,3 +186,30 @@ def test_response_time_series_and_dump_backups(clock, server):
     data = read(actor, server, "page/backups/?kind=dump")
     assert sorted(r["kind"] for r in data["results"]) == ["nightly", "predeploy"]
     assert data["retention_days"] is None and data["results"][0]["trigger"] is None
+
+
+# --- no N+1 ----------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["page/alerts/", "page/activity/"])
+def test_the_query_count_does_not_grow_with_the_rows(clock, server, path):
+    actor = reader(clock, **{"alerts.view": "all", "audit.view": "all"})
+
+    def add(n):
+        notifications.open_alert(
+            "health.down", "warning", subject_type="server", subject_id=server.pk, text="x", dedupe=f"n1:{n}"
+        )
+        audit.record("servers.restored", actor=actor.user, target_type="server", target_id=server.pk)
+        at = NOW - timedelta(hours=n)
+        BackupRun.objects.create(server=server, kind="nightly", stamp=at, ok=True, reported_at=at)
+
+    add(0)
+    read(actor, server, path)  # warm: session and permission caches
+    with CaptureQueriesContext(connection) as small:
+        first = read(actor, server, path)
+    for n in range(1, 8):
+        add(n)
+    with CaptureQueriesContext(connection) as large:
+        second = read(actor, server, path)
+    assert len(second["results"]) > len(first["results"])
+    assert len(large) == len(small)
