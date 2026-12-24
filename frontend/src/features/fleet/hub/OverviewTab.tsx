@@ -85,7 +85,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
               {rows.map((row) => {
                 const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state);
                 return (
-                  <div key={row.id} className="flex min-h-11 items-center gap-3 border-t border-line">
+                  <div key={row.id} className="flex min-h-[45px] items-center gap-3 border-t border-line">
                     <span className={row.status === "ready" ? "size-[7px] flex-none rounded-full bg-success" : "box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3"} />
                     <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
                     <StatusBadge>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge>
@@ -96,7 +96,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
               })}
               {/* the board's empty slot: no second server yet, with the Create server button in place */}
               {rows.length < 2 && (
-                <div className="flex min-h-[50px] items-center gap-3 border-t border-line">
+                <div className="flex min-h-[51px] items-center gap-3 border-t border-line">
                   <span className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3" />
                   <span className="text-[13px] text-t3">{tx("Production · not created")}</span>
                   <span className="ms-auto">
@@ -118,8 +118,8 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
               <NotAvailable>{audit.isLoading ? "…" : tx("Nothing yet")}</NotAvailable>
             ) : (
               <div className="-mt-1.5 flex flex-col">
-                {events.map((event, index) => (
-                  <div key={event.seq} className={`flex min-h-[38px] items-center gap-3.5 ${index ? "border-t border-line" : ""}`}>
+                {events.map((event) => (
+                  <div key={event.seq} className={`flex min-h-[39px] items-center gap-3.5 border-t border-line`}>
                     <span className="font-mono text-[11.5px] text-t3"><time dateTime={event.created_at} title={formatExact(event.created_at)}>{formatFeedTimeIn(event.created_at, new Date(), language)}</time></span>
                     <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language)}</span>
                   </div>

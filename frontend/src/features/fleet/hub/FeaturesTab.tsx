@@ -246,12 +246,12 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                 />
               </FormField>
             </div>
-            <div className="flex flex-col">
+            <div className="flex flex-col gap-3.5">
               {modules.map((feature, index) => {
                 const on = features.includes(feature.key);
                 const extra = on && anchor !== undefined && !anchor.includes(feature.key);
                 return (
-                  <div key={feature.key} className={cn("flex min-h-[58px] items-center gap-3", index > 0 && "border-t border-line")}>
+                  <div key={feature.key} className={cn("flex items-center gap-3", index > 0 ? "min-h-[45px] border-t border-line" : "min-h-[44px]")}>
                     <Switch checked={on} disabled={!canEdit} onCheckedChange={(next) => toggle(feature.key, next)} aria-label={tx(feature.label)} />
                     <div className="flex flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx(feature.label)}</span>

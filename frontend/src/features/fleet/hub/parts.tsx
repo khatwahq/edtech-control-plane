@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 export function Card({ title, action, children }: { title: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
-      <div className="flex items-center gap-2.5">
+      <div className={cn("flex items-center gap-2.5", action && "min-h-[21px]")}>
         <h2 className="m-0 text-[14px] font-semibold text-t1 ar:text-[14.5px]">{title}</h2>
-        {action && <span className="ms-auto">{action}</span>}
+        {action && <span className="ms-auto flex">{action}</span>}
       </div>
       {children}
     </section>
@@ -28,7 +28,7 @@ export function TextLink({ to, children }: { to: string; children: ReactNode }) 
 /** One label and value row of a details card. */
 export function Row({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("flex min-h-[38px] items-center gap-3", !first && "min-h-[39px] border-t border-line")}>
+    <div className={cn("flex items-center gap-3", first ? "min-h-[38px]" : "min-h-[39px] border-t border-line")}>
       <span className="w-[120px] flex-none text-[12.5px] text-t3">{label}</span>
       <span className="inline-flex min-w-0 items-center">{children}</span>
     </div>

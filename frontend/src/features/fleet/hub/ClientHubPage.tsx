@@ -47,6 +47,9 @@ const BADGE = "h-[22px]";
  */
 const TAB_HEADER_ACTIONS: Partial<Record<string, (client: ClientDetail) => ReactNode>> = { money: (client) => <MoneyActions client={client} /> };
 
+/** The boards set `line-height: normal` on their root; the tabs that copy them do the same so text boxes match to the pixel. */
+const BOARD_LEADING = "[line-height:normal]";
+
 /**
  * A client's own page, `/clients/<id>` (panel v2): the header, then Overview and Platform here, and the tabs whose pages
  * already exist (Brand, Business) as links to them. A tab the person cannot open is not shown; every section
@@ -132,16 +135,16 @@ export function ClientHubPage() {
         {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
         {tab === "platform" ? (
           <div className="flex flex-col gap-5">
-            {readsServers && <PlatformTab client={client} />}
+            {readsServers && <div className={BOARD_LEADING}><PlatformTab client={client} /></div>}
             {readsDeployments && <div className="max-w-4xl"><ClientDeployments client={client} /></div>}
             <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           </div>
-        ) : tab === "features" ? <FeaturesTab client={client} />
-          : tab === "brand" ? <BrandTab client={client} />
+        ) : tab === "features" ? <div className={BOARD_LEADING}><FeaturesTab client={client} /></div>
+          : tab === "brand" ? <div className={BOARD_LEADING}><BrandTab client={client} /></div>
           : tab === "money" ? <MoneyTab client={client} />
           : tab === "people" ? <PeopleTab client={client} />
           : tab === "activity" ? <ActivityTab key={client.id} client={client} />
-          : <OverviewTab client={client} readsServers={readsServers} />}
+          : <div className={BOARD_LEADING}><OverviewTab client={client} readsServers={readsServers} /></div>}
       </div>
     </section>
   );

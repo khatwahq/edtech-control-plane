@@ -10,6 +10,7 @@ import { useMe } from "@/features/auth/useMe";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
 import { STATE_INFO } from "@/features/deployments/codes";
 import { useGetServerStatusQuery } from "@/features/status/statusApi";
+import { HEALTH_TEXT, healthOf, useClientHealth } from "./hubData";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
@@ -67,8 +68,9 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
   const certServer = rows.find((row) => row.status === "ready") ?? rows[0];
   const readsStatus = serverReaders.some((key) => hasPermission(me, key));
   const releaseOf = (id: string) => running.currentData?.results.find((entry) => entry.server.id === id)?.release?.tag;
-  const head = (label: string) => <div className="text-[12px] font-medium text-t3 ar:text-[12.5px]">{label}</div>;
-  const COLS = "grid grid-cols-[minmax(0,1.4fr)_110px_minmax(0,1.3fr)_90px] gap-x-4";
+  const head = (label: string) => <div className="text-[12px] font-medium leading-4 text-t3 ar:text-[12.5px]">{label}</div>;
+  const health = useClientHealth(client.id);
+  const COLS = "grid grid-cols-[minmax(0,1.5fr)_100px_110px_112px_minmax(0,1.3fr)_70px_40px] gap-x-4";
   return (
     <div className="flex flex-col gap-5">
       <Card title={tx("Servers")} action={
@@ -80,15 +82,19 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
           <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>
         ) : (
           <div className="rounded-xl border border-line px-1.5 pt-1.5">
-            <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}</div>
+            <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Provider"))}{head(tx("Health"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
               <div key={row.id} className={`${COLS} h-12 items-center rounded-[10px] px-4`}>
                 <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
+                <span className="truncate text-[12.5px] capitalize text-t2">{row.provider}</span>
+                {(() => { const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state); return state ? <div className="flex items-center gap-[7px] text-[12.5px] text-t2"><span className={state === "ok" ? "size-[7px] rounded-full bg-success" : "size-[7px] rounded-full bg-warning"} />{tx(HEALTH_TEXT[state])}</div> : <span className="text-t3">—</span>; })()}
                 <div><StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge></div>
                 <span className="text-[12.5px] text-t3">{[row.plan, row.region].filter(Boolean).join(" · ")}</span>
                 <div>{releaseOf(row.id) ? <Mono className="text-[12px] text-t3">{releaseOf(row.id)}</Mono> : <span className="text-t3">—</span>}</div>
+                <span />
               </div>
             ))}
+            {rows.length < 2 && <div className="flex h-[53px] items-center gap-3 border-t border-dashed border-line-panel px-4"><span className="text-[13px] text-t3">{tx("Production · not created yet")}</span></div>}
           </div>
         )}
       </Card>

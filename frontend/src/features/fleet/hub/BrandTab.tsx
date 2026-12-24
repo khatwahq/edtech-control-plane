@@ -49,8 +49,8 @@ function RequestButton() {
 function ViewRow({ clientId, editsBrand }: { clientId: string; editsBrand: boolean }) {
   const tx = useBoardText();
   return (
-    <div className="mb-5 flex items-center gap-3">
-      <SegmentedControl label={tx("Brand")} size="sm" value="brand" onValueChange={() => undefined}
+    <div className="mb-6 flex items-center gap-3">
+      <SegmentedControl label={tx("Brand")} className="[&>button]:h-[22px]" value="brand" onValueChange={() => undefined}
         options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: <span title={tx("Soon")} className="cursor-not-allowed">{tx("Interface")}</span> }]} />
       <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
       {editsBrand && (
@@ -138,7 +138,7 @@ function FileRow({ icon: Icon, name, hint, state, first, waiting }: {
 }) {
   const tx = useBoardText();
   return (
-    <div className={cn("flex min-h-[44px] items-center gap-3", !first && "border-t border-line")}>
+    <div className={cn("flex items-center gap-3", first ? "min-h-[44px]" : "min-h-[45px] border-t border-line")}>
       <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-soft"><Icon aria-hidden="true" strokeWidth={1.75} className="size-4 text-t2" /></span>
       <div className="flex min-w-0 flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{name}</span><span className="truncate text-[12px] text-t3">{hint}</span></div>
       <span className="ms-auto flex items-center gap-2.5">
@@ -175,8 +175,8 @@ function BrandView({ client, detail, canSave }: { client: ClientDetail; detail: 
         <div className="flex flex-col gap-3 rounded-[10px] border border-line bg-soft p-[18px]">
           <div className="flex items-center gap-2.5">
             {logo.present
-              ? <img src={`${assetUrl(detail.id, "logo")}?v=${detail.version}`} alt="" className="size-7 rounded-[7px] object-contain" />
-              : <span className="size-7 rounded-[7px] border border-dashed border-line-panel" />}
+              ? <img src={`${assetUrl(detail.id, "logo")}?v=${detail.version}`} alt="" className="size-[29px] rounded-[7px] object-contain" />
+              : <span className="size-[29px] rounded-[7px] border border-dashed border-line-panel" />}
             <span className="min-w-0 truncate text-[14px] font-semibold text-t1">
               {name || client.name}
               {detail.brand.name_accent && <span style={{ color: accent }}> {detail.brand.name_accent}</span>}
@@ -184,7 +184,7 @@ function BrandView({ client, detail, canSave }: { client: ClientDetail; detail: 
           </div>
           <span className="h-2.5 w-[60%] rounded-[5px] bg-track" />
           <span className="h-2.5 w-[40%] rounded-[5px] bg-track" style={{ backgroundColor: accent }} />
-          <span className={cn("h-[30px] w-[120px] rounded-[7px] border border-dashed border-line-panel", primary && "border-solid border-transparent")} style={{ backgroundColor: primary }} />
+          <span className={cn("h-8 w-[122px] rounded-[7px] border border-dashed border-line-panel", primary && "border-solid border-transparent")} style={{ backgroundColor: primary }} />
         </div>
         <div className="mt-2.5 text-[12px] text-t3 ar:text-[12.5px]">
           {logo.present && coloursDone ? tx("A sketch of the login page with this logo and these colours.") : tx("Shows the real login page once the logo and colours arrive.")}
