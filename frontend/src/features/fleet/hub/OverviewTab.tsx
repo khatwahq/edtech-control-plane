@@ -5,7 +5,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useAuditEventsQuery } from "@/features/audit/auditApi";
 import { useGetClientPlanQuery } from "@/features/finance/financeApi";
-import { formatExact, formatInstantDayIn, formatDayIn, formatRelativeIn } from "@/lib/datetime";
+import { formatExact, formatFeedTimeIn, formatInstantDayIn, formatDayIn } from "@/lib/datetime";
 import { Mono } from "@/pages/designV2/Board";
 import { useT } from "@/i18n";
 import { useBoardText } from "@/pages/designV2/useBoardText";
@@ -13,7 +13,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { type ClientDetail, useGetServersQuery } from "../fleetApi";
 import { POLICY_LABELS, SERVER_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { activityText } from "./activityText";
-import { HEALTH_TEXT, healthOf, useClientHealth } from "./hubData";
+import { HEALTH_TEXT, ROLE_BOARD_TEXT, healthOf, initialsOf, ownerOf, useClientHealth } from "./hubData";
 import { BalanceStat, NextStepBanner, RevenueShareStat, StudentsStat } from "./OverviewData";
 import { Card, NotAvailable, Row, Stat, TextLink } from "./parts";
 
@@ -41,6 +41,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
   const rows = servers.currentData?.results ?? [];
   const live = rows.filter((row) => row.status === "ready" || row.status === "maintenance");
   const events = audit.currentData?.results ?? [];
+  const owner = ownerOf(client.contacts);
   const na = <NotAvailable>{tx("Not available yet")}</NotAvailable>;
 
   return (
@@ -92,7 +93,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
               <div className="-mt-1.5 flex flex-col">
                 {events.map((event, index) => (
                   <div key={event.seq} className={`flex min-h-[38px] items-center gap-3.5 ${index ? "border-t border-line" : ""}`}>
-                    <span className="w-24 flex-none text-[11.5px] text-t3"><time dateTime={event.created_at} title={formatExact(event.created_at)}>{formatRelativeIn(event.created_at, new Date(), language)}</time></span>
+                    <span className="font-mono text-[11.5px] text-t3"><time dateTime={event.created_at} title={formatExact(event.created_at)}>{formatFeedTimeIn(event.created_at, new Date(), language)}</time></span>
                     <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language)}</span>
                   </div>
                 ))}
@@ -107,16 +108,19 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
             {packageName && <Row label={tx("Package")}><StatusBadge>{packageName}</StatusBadge></Row>}
             <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : na}</Row>
+            <Row label={tx("Owner")}>{owner ? <span className="text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">{tx("Not set")}</span>}</Row>
+            {/* the group's join link is a credential: selectable text, never a link */}
+            <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <Mono className="whitespace-normal break-all text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Mono> : <span className="text-[12.5px] text-t3">{tx("Not set")}</span>}</Row>
+            <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
             <Row label={tx("Support")}><span className="text-[13px] text-t2">{tx(labelOf(POLICY_LABELS, client.support_policy))}</span></Row>
             <Row label={tx("Support until")}><span className="text-[13px] text-t2">{client.support_until ? formatDayIn(client.support_until, language) : "—"}</span></Row>
-            <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
           </div>
         </Card>
         <Card title={tx("People")}>
           {client.contacts.length === 0 ? <NotAvailable>{tx("No contacts yet")}</NotAvailable> : client.contacts.map((contact) => (
             <div key={contact.id} className="flex items-center gap-2.5">
-              <span className="flex size-[26px] items-center justify-center rounded-full bg-track text-[10.5px] font-semibold text-t2">{contact.name.slice(0, 1).toUpperCase()}</span>
-              <div className="flex flex-col"><span className="text-[13.5px] text-t1">{contact.name}</span><span className="text-[12px] text-t3">{contact.role_label}</span></div>
+              <span className="flex size-[26px] items-center justify-center rounded-full bg-track text-[10.5px] font-semibold text-t2">{initialsOf(contact.name)}</span>
+              <div className="flex flex-col"><span className="text-[13.5px] text-t1">{contact.name}</span><span className="text-[12px] text-t3">{Object.hasOwn(ROLE_BOARD_TEXT, contact.role_label) ? tx(ROLE_BOARD_TEXT[contact.role_label]!) : contact.role_label}</span></div>
             </div>
           ))}
         </Card>

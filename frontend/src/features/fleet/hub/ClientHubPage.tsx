@@ -26,6 +26,7 @@ import { BrandTab } from "./BrandTab";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { ActivityTab } from "./ActivityTab";
 import { useActivityAccess } from "./activityAccess";
+import { initialsOf } from "./hubData";
 import { FeaturesTab } from "./FeaturesTab";
 import { MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
@@ -35,11 +36,6 @@ import { PlatformTab } from "./PlatformTab";
 /** The scheme apart from its slashes: the CDN guard test forbids a written absolute URL in the shipped source. */
 const SCHEME = "https:";
 const TAB_LINK = "-mb-px me-[22px] inline-flex h-10 items-center gap-[7px] border-b-2 border-transparent px-0.5 text-[13.5px] ar:text-[14px] font-medium text-t3 hover:text-t1";
-
-function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase();
-}
 
 /**
  * A client's own page, `/clients/<id>` (panel v2): the header, then Overview and Platform here, and the tabs whose pages

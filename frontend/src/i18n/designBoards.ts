@@ -721,4 +721,7 @@ export const BOARD_AR: Record<string, string> = {
  "The client's server has not reported numbers yet. They appear after its first report.": "سيرفر العميل لسه ماعتش أرقام. هتظهر بعد أول تقرير منه.",
  "No server counts for this client yet. When it has one server in service, that server is chosen.": "لسه مفيش سيرفر بيعدّ أرقام العميل ده. أول ما يبقى عنده سيرفر واحد شغّال، هيتختار هو.",
  "No business source: this client has more than one server in service and none is chosen to count its numbers, so no new numbers are counted.": "مفيش مصدر للأرقام: العميل ده عنده أكتر من سيرفر شغّال ومفيش واحد منهم متختار يعدّ أرقامه، فمفيش أرقام جديدة بتتعدّ.",
+ "Waiting on · rule": "مستني",
+ "Blocked on · rule": "واقف على",
+ "are done · rule": "خلصوا",
 };

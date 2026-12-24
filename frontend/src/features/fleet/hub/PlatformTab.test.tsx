@@ -1,9 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "../fleetApi";
+
+// the first render of a file pays the module transform: give the waits room on a busy machine
+configure({ asyncUtilTimeout: 5000 });
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",

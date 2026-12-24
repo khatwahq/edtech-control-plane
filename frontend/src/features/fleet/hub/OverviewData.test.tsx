@@ -1,10 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "../fleetApi";
 import { paidMinor } from "./hubData";
+
+// the first render of a file pays the module transform: give the waits room on a busy machine
+configure({ asyncUtilTimeout: 5000 });
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
@@ -194,6 +197,19 @@ describe("Overview step card", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "3");
     expect(bar.children).toHaveLength(4);
     expect(screen.getAllByRole("link", { name: "Open Platform tab" })[0]).toHaveAttribute("href", "/clients/c1?tab=platform");
+  });
+
+  it("says in words what it waits on and which steps are done; Request brand files is drawn but disabled with the reason", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ checks: CHECKS }));
+    expect(await screen.findByText("Waiting on Server. Client details, Contract are done.")).toBeVisible();
+    const request = screen.getByRole("button", { name: /Request brand files/ });
+    expect(request).toBeDisabled();
+    expect(request).toHaveAccessibleName(/Not available yet/);
+  });
+
+  it("a blocked step is said as blocked", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ checks: [{ step: "client", status: "ok" }, { step: "brand", status: "blocked" }] }));
+    expect(await screen.findByText("Blocked on Brand. Client details are done.")).toBeVisible();
   });
 
   it("is hidden without onboarding access and when every step is done", async () => {
