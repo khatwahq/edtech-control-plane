@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { RightRail } from "@/components/layout/RightRail";
+import { NAV_ITEMS, SETTINGS_PATHS } from "@/components/layout/navigation";
 import { RailContext } from "@/components/layout/rail";
 import { meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -23,58 +24,102 @@ describe("app shell (Design System v3)", () => {
     for (const header of screen.queryAllByRole("banner")) expect(header.closest("main")).not.toBeNull();
     const panel = screen.getByRole("main").parentElement!;
     expect(panel).toHaveClass("rounded-2xl", "border-line-panel", "bg-surface", "lg:ms-0", "m-2");
+    // the board's page container: 40 px beside and 32 px above and below the content
+    expect(screen.getByRole("main")).toHaveClass("lg:px-10", "lg:py-8");
     expect(nav.closest("aside")).toHaveClass("w-[232px]");
     expect(nav.closest("aside")!.className).not.toMatch(/\bbg-/); // the sidebar has no fill
     expect(within(nav).getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/clients");
-    expect(within(nav).getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/audit");
+    expect(within(nav).queryByRole("link", { name: "Audit log" })).toBeNull(); // the board's sidebar has no Audit log: it is a Settings page
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  it("shows the groups with sentence-case labels, always open, and marks the current page", async () => {
+  it("shows the Workspace and Fleet groups with sentence-case labels, always open, and marks the current page", async () => {
     renderApp("/clients", meWith("clients.view", "servers.view"));
-    const operations = within(await screen.findByRole("region", { name: "Operations" }));
-    expect(operations.queryByRole("button")).toBeNull(); // nothing folds: every entry is one click away
-    expect(screen.getByRole("heading", { name: "Operations" })).toHaveClass("font-medium", "text-chip");
-    expect(screen.getByRole("heading", { name: "Operations" }).className).not.toContain("uppercase");
-    expect(operations.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
-    expect(operations.getByRole("link", { name: "Clients" }).firstElementChild).toHaveClass("h-[30px]", "bg-track", "text-t1");
-    expect(operations.getByRole("link", { name: "Servers" })).not.toHaveAttribute("aria-current");
+    const workspace = within(await screen.findByRole("region", { name: "Workspace" }));
+    const fleet = within(screen.getByRole("region", { name: "Fleet" }));
+    expect(workspace.queryByRole("button")).toBeNull(); // nothing folds: every entry is one click away
+    expect(screen.getByRole("heading", { name: "Workspace" })).toHaveClass("font-medium", "text-[11.5px]");
+    expect(screen.getByRole("heading", { name: "Workspace" }).className).not.toContain("uppercase");
+    expect(workspace.getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
+    expect(workspace.getByRole("link", { name: "Clients" }).firstElementChild).toHaveClass("h-[30px]", "bg-track", "text-t1");
+    expect(fleet.getByRole("link", { name: "Servers" })).not.toHaveAttribute("aria-current");
+    // the Today row sits above the groups, outside both
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Today" })).toHaveAttribute("href", "/");
   });
 
   it.each([
     ["roles.manage", "/roles"],
     ["users.view", "/roles"],
     ["audit.view", "/audit"],
-  ])("links Settings to the first available Admin page for %s", async (permission, target) => {
+  ])("links Settings to the first available Settings page for %s", async (permission, target) => {
     renderApp("/account", meWith(permission));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
-    expect(nav.getByRole("region", { name: "Admin" })).toBeVisible();
+  });
+
+  it("lists exactly the board's eight entries, in the board's order, for someone who may open everything", async () => {
+    const every = [...new Set(NAV_ITEMS.flatMap((item) => [item.permission, ...(item.anyPermission ?? []), ...(item.allPermissions ?? [])]).filter((key): key is string => Boolean(key)))];
+    renderApp("/account", meWith(...every));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
+      ["/", "/alerts", "/clients", "/crm/leads", "/finance/contracts", "/servers", "/deployments", "/roles"],
+    );
+    expect(nav.getAllByRole("region").map((region) => within(region).getByRole("heading").textContent)).toEqual(["Workspace", "Fleet"]);
+  });
+
+  it("puts the Audit log in the Settings pages, for those who may read it", async () => {
+    renderApp("/account", meWith("audit.view"));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/audit");
+  });
+
+  it("keeps every page a person may open reachable: in the sidebar, behind Settings, or in the command search", async () => {
+    const every = [...new Set(NAV_ITEMS.flatMap((item) => [item.permission, ...(item.anyPermission ?? []), ...(item.allPermissions ?? [])]).filter((key): key is string => Boolean(key)))];
+    const { router } = renderApp("/account", meWith(...every));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    const hrefs = nav.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(new Set(hrefs).size).toBe(hrefs.length); // nothing is listed twice
+    const searchOnly = NAV_ITEMS.filter((item) => !hrefs.includes(item.to) && !SETTINGS_PATHS.includes(item.to)).map((item) => item.to);
+    expect(searchOnly).toEqual(expect.arrayContaining(["/overview", "/onboarding", "/fleet/status", "/releases", "/packages", "/crm/follow-ups", "/business", "/finance/revenue"]));
+    expect(nav.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/alerts");
+    expect(nav.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/finance/contracts");
+    // the command search lists each of them
+    await userEvent.setup().keyboard("{Control>}k{/Control}");
+    const results = within(await screen.findByRole("listbox"));
+    for (const name of ["Overview", "Onboard a client", "My follow-ups", "Business numbers", "Revenue", "Fleet status", "Releases", "Feature packages"]) expect(results.getByText(name), name).toBeVisible();
+    expect(router.state.location.pathname).toBe("/account");
+  });
+
+  it("shows no entry a person may not open", async () => {
+    renderApp("/account", meWith("clients.view"));
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/", "/clients"]);
+    expect(nav.queryByRole("region", { name: "Fleet" })).toBeNull();
   });
 
   it.each([
-    // finance.view alone also opens Alerts (Operations): its finance alerts (#86)
-    [["finance.view"], "/finance/settings", ["Operations", "Finance"]],
-    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Business", "Finance", "Admin"]],
-  ])("shows the Finance group to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups) => {
+    // finance.view alone also opens Alerts (the Inbox): its finance alerts (#86)
+    [["finance.view"], "/finance/settings", ["Workspace"], ["/finance/contracts"]],
+    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Workspace"], ["/finance/contracts"]],
+  ])("shows Finance to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups, links) => {
     renderApp("/account", meWith(...keys));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    const finance = within(nav.getByRole("region", { name: "Finance" }));
-    // no Revenue without finance.revenue AND clients.business_metrics (PR F8)
-    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/finance/contracts", "/finance/settings", "/finance/rates"]);
+    const workspace = within(nav.getByRole("region", { name: "Workspace" }));
+    // no Revenue without finance.revenue AND clients.business_metrics (PR F8); Finance settings and rates are Settings pages
+    expect(workspace.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(links);
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
-    // Finance sits between Business and Admin
     expect(nav.getAllByRole("region").map((region) => within(region).getByRole("heading").textContent)).toEqual(groups);
   });
 
   it.each([
-    [["finance.revenue", "clients.business_metrics"], ["/finance/revenue"]],
-    [["finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"], ["/finance/contracts", "/finance/revenue", "/finance/settings", "/finance/rates"]],
-  ])("shows Revenue only with finance.revenue AND clients.business_metrics (%j)", async (keys, links) => {
+    [["finance.revenue", "clients.business_metrics"], true],
+    [["finance.revenue", "servers.costs"], false],
+  ])("offers Revenue in the command search only with finance.revenue AND clients.business_metrics (%j)", async (keys, offered) => {
     renderApp("/account", meWith(...keys));
-    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    const finance = within(nav.getByRole("region", { name: "Finance" }));
-    expect(finance.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(links);
+    await screen.findByRole("navigation", { name: "Main" });
+    await userEvent.setup().keyboard("{Control>}k{/Control}");
+    const results = await screen.findByRole("listbox");
+    expect(within(results).queryByText("Revenue") !== null).toBe(offered);
   });
 
   it.each([["finance.revenue"], ["finance.revenue", "servers.costs"], ["clients.business_metrics", "servers.costs"]])(
@@ -84,18 +129,31 @@ describe("app shell (Design System v3)", () => {
       expect(nav.queryByRole("link", { name: "Revenue" })).toBeNull();
     });
 
-  it("hides the Finance group from everyone without a finance permission", async () => {
+  it("hides Finance from everyone without a finance permission", async () => {
     renderApp("/account", meWith("clients.view", "clients.business_metrics", "servers.costs"));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    expect(nav.queryByRole("region", { name: "Finance" })).toBeNull();
-    expect(nav.getByRole("region", { name: "Business" })).toBeVisible();
+    expect(nav.queryByRole("link", { name: "Finance" })).toBeNull();
+    expect(nav.getByRole("region", { name: "Workspace" })).toBeVisible();
   });
 
-  it("hides Settings when the user cannot open any Admin page", async () => {
+  it("hides Settings when the user cannot open any Settings page", async () => {
     renderApp("/account", meWith("clients.view"));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.queryByRole("link", { name: "Settings" })).toBeNull();
-    expect(nav.queryByRole("region", { name: "Admin" })).toBeNull();
+  });
+
+  it("shows a count beside Inbox, Clients, Leads and Servers only when the server answered one, and never a made-up number", async () => {
+    renderApp("/account", meWith("alerts.view", "clients.view", "crm.view", "servers.view"), (_request, url) => {
+      if (url.pathname === "/api/alerts/") return Response.json({ count: 6, next: null, previous: null, results: [] });
+      if (url.pathname === "/api/clients/") return Response.json({ count: 11, next: null, previous: null, results: [] });
+      if (url.pathname === "/api/crm/prospects/counts/") return Response.json({ stages: {}, open: 16, mine: 0, no_next_step: 0 });
+      return undefined; // the servers list does not answer: no number for Servers
+    });
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    expect(await nav.findByRole("link", { name: "Inbox, 6" })).toHaveAttribute("href", "/alerts");
+    expect(await nav.findByRole("link", { name: "Clients, 11" })).toBeInTheDocument();
+    expect(await nav.findByRole("link", { name: "Leads, 16" })).toBeInTheDocument();
+    expect(nav.getByRole("link", { name: "Servers" })).toBeInTheDocument();
   });
 });
 
@@ -174,7 +232,7 @@ describe("the user menu at the bottom of the sidebar", () => {
 
   it("goes back to the browser's language when the shell goes away (signing out)", async () => {
     const { unmount } = (() => { renderApp("/account", { ...meWith(), language: "ar" }); return { unmount: () => undefined }; })();
-    expect(await screen.findByRole("link", { name: "نظرة عامة" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "اليوم" })).toBeInTheDocument();
     unmount();
   });
 });
@@ -196,7 +254,7 @@ describe("⌘K search", () => {
 
     await user.keyboard("{Control>}k{/Control}");
     expect(await screen.findByRole("combobox", { name: "Search" })).toHaveValue("");
-    await user.keyboard("{ArrowDown}{Enter}"); // Overview is first, so one step down is Clients
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}"); // Today, then Overview, then Clients
     await waitFor(() => expect(router.state.location.pathname).toBe("/clients"));
   });
 

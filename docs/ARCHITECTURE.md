@@ -48,6 +48,7 @@ so code review stays mandatory.
 | `audit` | `AuditEvent` (append-only, hash-chained), `audit.record()`, the off-host shipper | nothing else writes the table |
 | `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money |
 | `finance` (replaces the planned `commercial`; design/finance.md) | `Contract`, `ContractVersion` and `CommissionTerms` (append-only, PR F1); later the monthly report, invoices, payments (manual), server cost history and the revenue dashboard (PRs F2 to F8). Writes only its own tables and, through `fleet.services`, the client's mirrored contract dates. `SupportPeriod` stays with `fleet` (`support_until`, `support_policy`) | gateways (decision 5); any outbound call (decision 18); suspending a client (it only proposes one: it never imports `features`, `remote` or `deployments`, import-linter) |
+| `expenses` | `Vendor`, `ExpenseCategory`, `Expense` and `ExpenseAllocation`; and, never part of a report, `Partner`, `PartnerShare` and `PartnerEntry` (design/partners.md) | revenue and payments (`finance`, which never imports it); any network or server |
 | `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
@@ -192,7 +193,7 @@ audit event**, whatever the result.
 
 **AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
 outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
-the panel stores only the client-to-tenant link. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
+the panel stores only the client-to-tenant link and the usage history it has read (append-only, `AiUsageMonth`). Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
 
 ## 6. Notifications
 

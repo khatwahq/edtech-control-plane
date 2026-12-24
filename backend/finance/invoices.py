@@ -4,9 +4,18 @@
 month that just closed (``generate_drafts``); a ``finance.manage`` holder builds or rebuilds one on purpose, with a
 fresh step-up (``finance.invoice``). Lines: the base fee of each version in force (pro rata by days), its commission
 when ``finance.commission`` gives one (else the reason is kept on the draft), and the client's open adjustments. No
-tax line (§11.3). At most one invoice that is not void per (client, month): a partial unique index. The beat rebuilds
-a draft only if no person adjusted it; an adjusted draft whose lines would change is marked ``newer_data`` instead.
-An issued invoice is never rebuilt.
+tax line (§11.3). At most one contract invoice that is not void per (client, month): a partial unique index. The beat
+rebuilds a draft only if no person adjusted it; an adjusted draft whose lines would change is marked ``newer_data``
+instead. An issued invoice is never rebuilt.
+
+**Service charges** (§4.6; ``finance.charges`` records them). A draft being built or rebuilt takes every open charge
+of the client (not reversed, on no issued or overdue invoice) in its own currency, whatever day it was recorded.
+Charges in a currency that is not the contract's go on a second, ``charges_only`` invoice of the month in that
+currency: nothing is added or converted across currencies, and at most one invoice that is not void exists per
+(client, month, currency). It has the contract version and payment terms of the month's contract invoice, and is
+issued, voided, credited, swept and proposed about like any other. A month with no contract version in force gives no
+invoice: the charges stay open, shown as pending, until a month with one is built. A client with no charge is billed
+exactly as if none of this existed.
 
 **Issue** (``finance.manage``, step-up ``finance.invoice``): refused while ``FINANCE_ISSUING_ENABLED`` is off (409
 ``issuing_disabled``). Gives the next gapless number of the year (``INV-<year>-0001``) from a counter row locked in
@@ -51,7 +60,7 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly, overdue
+from . import commission, finance_settings, monthly, orders, overdue
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -66,6 +75,8 @@ from .models import (
     Invoice,
     InvoiceLine,
     MonthlyReport,
+    Service,
+    ServiceCharge,
 )
 from .serializers import MAX_MINOR
 from .server_costs import cairo_today, exponent
@@ -156,6 +167,7 @@ def terms_of(version: ContractVersion) -> commission.Terms | None:
         cap_minor=row.cap_minor,
         bands=row.bands,
         tiers=row.tiers,
+        per_order_minor=row.per_order_minor,
     )
 
 
@@ -171,6 +183,50 @@ class Proposal:
     lines: list[dict]
     notes: list[str]
     report: MonthlyReport | None
+    charges_only: bool = False
+
+
+def open_charges(client: Client):
+    """The client's service charges the next draft may carry: not reversed, and on no issued or overdue invoice (a
+    void invoice's are open again)."""
+    # guard: unscoped-ok: which charges an issued invoice carries, read by the service that bills them
+    billed = InvoiceLine.objects.filter(charge__client=client, invoice__status__in=LIVE).values("charge_id")
+    # guard: unscoped-ok: the client's charges not yet carried by an issued invoice, read by the service
+    rows = ServiceCharge.objects.filter(client=client, reversal__isnull=True).exclude(pk__in=billed)
+    return rows.order_by("created_at", "id")
+
+
+_CHARGE_TEXT = {ServiceCharge.Kind.EXTRA_MINUTES: "{service}: {quantity:,} extra minutes, {day:%Y-%m-%d}"}
+_SERVICE_TEXT = {
+    ServiceCharge.Service.LMS: "LMS",
+    ServiceCharge.Service.KHATWA_AI: "Khatwa AI",
+    ServiceCharge.Service.VSTREAM: "vStream",
+}
+
+
+def _charge_line(charge: ServiceCharge) -> dict:
+    return {
+        "kind": Kind.CHARGE,
+        "description": _CHARGE_TEXT[charge.kind].format(
+            service=_SERVICE_TEXT[charge.service], quantity=charge.quantity, day=charge.charged_on
+        ),
+        "amount_minor": charge.amount_minor,
+        "basis": {
+            "charge_id": str(charge.pk),
+            "service": charge.service,
+            "charge_kind": charge.kind,
+            "quantity": charge.quantity,
+            "charged_on": charge.charged_on.isoformat(),
+        },
+        "charge": charge,
+    }
+
+
+def _extras(client: Client, currency: str) -> list[dict]:
+    """The lines any draft in ``currency`` ends with: the open service charges, then the open adjustments (last, where
+    ``adjust`` puts a new one)."""
+    lines = [_charge_line(charge) for charge in open_charges(client).filter(currency=currency)]
+    return lines + [_adjustment_line(adjustment) for adjustment in _open_adjustments(client, currency)]
 
 
 def _open_adjustments(client: Client, currency: str) -> list[Adjustment]:
@@ -207,6 +263,13 @@ def propose(client: Client, period: date) -> Proposal | None:
                     "basis": {"version_id": str(version.pk), "days": span.days, "month_days": month_days},
                 }
             )
+        terms = terms_of(version)
+        counted, uncounted, totals = None, "", None
+        if terms is not None and terms.model in (commission.PER_ORDER,):
+            totals = orders.current_totals(client.pk, period)
+            uncounted = orders.problem_of(totals, closed=True)
+            if not uncounted:
+                counted = orders.count(totals, span.first, span.last, terms.currency)
         month = commission.Month(
             first=span.first,
             last=span.last,
@@ -215,14 +278,17 @@ def propose(client: Client, period: date) -> Proposal | None:
             days=days,
             student_count=count,
             count_source=source,
+            orders=counted,
+            orders_problem=uncounted,
         )
-        terms = terms_of(version)
         result = commission.compute(terms, month)
         if result.amount_minor is None:
             notes.append(result.reason)
             continue
         basis = {"version_id": str(version.pk), **result.basis}
-        if terms.model not in (commission.FLAT,) and report is not None:
+        if counted is not None:  # the signed totals the orders were checked against, not the monthly report
+            basis.update({"sales_totals_id": str(totals.pk), "through_seq": totals.through_seq})
+        elif terms.model not in (commission.FLAT,) and report is not None:
             basis.update({"report_id": str(report.pk), "report_version": report.version})
             used_report = True
         lines.append(
@@ -233,8 +299,7 @@ def propose(client: Client, period: date) -> Proposal | None:
                 "basis": basis,
             }
         )
-    for adjustment in _open_adjustments(client, currency):
-        lines.append(_adjustment_line(adjustment))
+    lines += _extras(client, currency)
     return Proposal(
         version=newest,
         currency=currency,
@@ -244,6 +309,46 @@ def propose(client: Client, period: date) -> Proposal | None:
         notes=sorted(set(notes)),
         report=report if used_report else None,
     )
+
+
+def propose_charges(client: Client, period: date, currency: str) -> Proposal | None:
+    """What the month's ``charges_only`` draft in ``currency`` holds now (no line, once its charges are reversed or on
+    another invoice), or None when no contract version was in force in the month."""
+    spans = segments(client, period)
+    if not spans:
+        return None
+    return Proposal(
+        version=spans[-1].version,
+        currency=currency,
+        first=spans[0].first,
+        last=spans[-1].last,
+        lines=_extras(client, currency),
+        notes=[],
+        report=None,
+        charges_only=True,
+    )
+
+
+def _propose_for(client: Client, invoice: Invoice) -> Proposal | None:
+    if invoice.charges_only:
+        return propose_charges(client, invoice.period, invoice.currency)
+    return propose(client, invoice.period)
+
+
+def _missing_charge_drafts(client: Client, period: date) -> list[Proposal]:
+    """The ``charges_only`` drafts the month still needs: one per currency, other than the contract's, with an open
+    charge that no draft carries yet (a charge waiting on an earlier month's draft does not start another every
+    month) and no invoice of the month in it."""
+    spans = segments(client, period)
+    if not spans:
+        return []
+    # guard: unscoped-ok: which charges a draft already carries, read by the service that bills them
+    drafted = InvoiceLine.objects.filter(charge__client=client, invoice__status=Status.DRAFT).values("charge_id")
+    waiting = set(open_charges(client).exclude(pk__in=drafted).values_list("currency", flat=True))
+    # guard: unscoped-ok: the currencies the client's month is already invoiced in
+    held = Invoice.objects.filter(client=client, period=period).exclude(status=Status.VOID)
+    waiting -= {spans[-1].version.currency, *held.values_list("currency", flat=True)}
+    return [propose_charges(client, period, currency) for currency in sorted(waiting)]
 
 
 def _adjustment_line(adjustment: Adjustment) -> dict:
@@ -280,6 +385,7 @@ def _write_lines(invoice: Invoice, lines: list[dict]) -> None:
             amount_minor=line["amount_minor"],
             basis=line["basis"],
             adjustment=line.get("adjustment"),
+            charge=line.get("charge"),
         )
     total = sum(line["amount_minor"] for line in lines)
     invoice.subtotal_minor = total
@@ -289,6 +395,7 @@ def _write_lines(invoice: Invoice, lines: list[dict]) -> None:
 def _apply(invoice: Invoice, proposal: Proposal) -> None:
     invoice.contract_version = proposal.version
     invoice.currency = proposal.currency
+    invoice.charges_only = proposal.charges_only
     invoice.period_start = proposal.first
     invoice.period_end = proposal.last
     invoice.monthly_report = proposal.report
@@ -306,8 +413,33 @@ def _lock_client(pk) -> Client:
 
 
 def _held(client: Client, period: date) -> Invoice | None:
+    """The month's contract invoice that is not void (its ``charges_only`` ones are apart)."""
     # guard: unscoped-ok: the client's invoice of the month that is not void, locked after the client
-    return Invoice.objects.select_for_update().filter(client=client, period=period).exclude(status=Status.VOID).first()
+    rows = Invoice.objects.select_for_update().filter(client=client, period=period, charges_only=False)
+    return rows.exclude(status=Status.VOID).first()
+
+
+def _held_charges(client: Client, period: date) -> list[Invoice]:
+    # guard: unscoped-ok: the client's charges_only invoices of the month that are not void, locked after the client
+    rows = Invoice.objects.select_for_update().filter(client=client, period=period, charges_only=True)
+    return list(rows.exclude(status=Status.VOID).order_by("id"))
+
+
+def _in_the_way(client: Client, period: date, proposal: Proposal) -> Invoice | None:
+    """A ``charges_only`` invoice of the month in the currency the contract invoice would now have: only when the
+    contract's currency changed after that invoice was made. One of the two must be voided first."""
+    return next((row for row in _held_charges(client, period) if row.currency == proposal.currency), None)
+
+
+def _refuse_if_in_the_way(client: Client, period: date, proposal: Proposal) -> None:
+    other = _in_the_way(client, period, proposal)
+    if other is not None:
+        error = Conflict(
+            "This month has an invoice of service charges in the contract's new currency: issue and void it first.",
+            "currency_invoice_exists",
+        )
+        error.extra = {"invoice": str(other.pk)}
+        raise error
 
 
 def _drafted(actor, request, invoice: Invoice, *, rebuilt: bool) -> None:
@@ -343,37 +475,55 @@ def _create(client: Client, period: date, proposal: Proposal) -> Invoice:
 
 def _rebuild(invoice: Invoice, proposal: Proposal) -> None:
     _apply(invoice, proposal)
+    invoice.save()  # its currency first: a trigger compares each charge line with it
     _write_lines(invoice, proposal.lines)
     invoice.version += 1
     invoice.save()
 
 
-def build_for_system(client_id, period: date) -> str:
-    """The beat's step for one client: ``created``, ``rebuilt``, ``marked`` (an adjusted draft that would change),
-    ``unchanged``, ``issued`` (left alone) or ``none`` (no contract version in the month)."""
+def _mark_newer(invoice: Invoice) -> None:
+    if not invoice.newer_data:
+        invoice.newer_data = True
+        invoice.version += 1
+        invoice.save()
+
+
+def _settle(client: Client, period: date, held: Invoice | None, proposal: Proposal | None) -> str:
+    """The beat's step for one invoice of the month: what the draft held (or none) becomes."""
+    if held is not None and held.status != Status.DRAFT:
+        return "issued"
+    if proposal is None:
+        return "none"
+    blocked = not proposal.charges_only and _in_the_way(client, period, proposal) is not None
+    if held is None:
+        if blocked:
+            return "blocked"
+        invoice = _create(client, period, proposal)
+        _drafted(audit.SYSTEM, None, invoice, rebuilt=False)
+        return "created"
+    if _same(held, proposal):
+        return "unchanged"
+    if held.edited_at is not None or blocked:
+        _mark_newer(held)
+        return "marked"
+    _rebuild(held, proposal)
+    _drafted(audit.SYSTEM, None, held, rebuilt=True)
+    return "rebuilt"
+
+
+def build_for_system(client_id, period: date) -> list[str]:
+    """The beat's step for one client, an outcome per invoice of the month: the contract invoice's first, then its
+    ``charges_only`` ones'. ``created``, ``rebuilt``, ``marked`` (an adjusted draft that would change), ``unchanged``,
+    ``issued`` (left alone), ``none`` (no contract version in the month) or ``blocked`` (``_in_the_way``)."""
     with transaction.atomic(), audit.batch():
         client = _lock_client(client_id)
         proposal = propose(client, period)
-        held = _held(client, period)
-        if held is not None and held.status != Status.DRAFT:
-            return "issued"
-        if proposal is None:
-            return "none"
-        if held is None:
-            invoice = _create(client, period, proposal)
-            _drafted(audit.SYSTEM, None, invoice, rebuilt=False)
-            return "created"
-        if _same(held, proposal):
-            return "unchanged"
-        if held.edited_at is not None:
-            if not held.newer_data:
-                held.newer_data = True
-                held.version += 1
-                held.save()
-            return "marked"
-        _rebuild(held, proposal)
-        _drafted(audit.SYSTEM, None, held, rebuilt=True)
-        return "rebuilt"
+        outcomes = [_settle(client, period, _held(client, period), proposal)]
+        for held in _held_charges(client, period):
+            outcomes.append(_settle(client, period, held, _propose_for(client, held)))
+        for missing in _missing_charge_drafts(client, period):
+            outcomes.append(_settle(client, period, None, missing))
+        return outcomes
 
 
 def generate_drafts(period: date | None = None) -> dict[str, int]:
@@ -382,8 +532,8 @@ def generate_drafts(period: date | None = None) -> dict[str, int]:
     period = period or monthly.previous_month(monthly.month_start(cairo_today()))
     counts: dict[str, int] = {}
     for client in monthly.expected_clients(period):
-        outcome = build_for_system(client.pk, period)
-        counts[outcome] = counts.get(outcome, 0) + 1
+        for outcome in build_for_system(client.pk, period):
+            counts[outcome] = counts.get(outcome, 0) + 1
     return counts
 
 
@@ -485,8 +635,10 @@ def _amount(value, *, signed: bool) -> int:
 
 @audit.refusals("finance.invoice_drafted", target_type="invoice")
 def build_draft(actor, *, client_id, period: date, request=None) -> Invoice:
-    """The month's draft for a client, built now. A month that already has an invoice: 409 (``draft_exists``, rebuild
-    it instead; ``already_issued``)."""
+    """The month's draft for a client, built now, with a draft for each other currency its open service charges are in
+    (§4.6). Returned: the contract invoice's draft, or, when the month already has that invoice, the first
+    ``charges_only`` draft built. A month that already has every invoice it needs: 409 (``draft_exists``, rebuild it
+    instead; ``already_issued``)."""
     if not isinstance(period, date) or period.day != 1:
         raise Invalid("Give a month.", "invalid_period")
     if period >= monthly.month_start(cairo_today()):
@@ -496,18 +648,25 @@ def build_draft(actor, *, client_id, period: date, request=None) -> Invoice:
         _require(permissions)
         client = _lock_client(client_id)
         held = _held(client, period)
-        if held is not None:
+        missing = _missing_charge_drafts(client, period)
+        if held is not None and not missing:
             code = "draft_exists" if held.status == Status.DRAFT else "already_issued"
             error = Conflict("This month already has an invoice.", code)
             error.extra = {"invoice": str(held.pk)}
             raise error
-        proposal = propose(client, period)
-        if proposal is None:
-            raise Conflict("No contract version was in force in this month.", "no_contract")
+        if held is None:
+            proposal = propose(client, period)
+            if proposal is None:
+                raise Conflict("No contract version was in force in this month.", "no_contract")
+            _refuse_if_in_the_way(client, period, proposal)
+            missing.insert(0, proposal)
         _step_up(actor, request)
-        invoice = _create(client, period, proposal)
-        _drafted(actor, request, invoice, rebuilt=False)
-    return invoice
+        built = []
+        for proposal in missing:
+            invoice = _create(client, period, proposal)
+            _drafted(actor, request, invoice, rebuilt=False)
+            built.append(invoice)
+    return built[0]
 
 
 @audit.refusals("finance.invoice_drafted", target_type="invoice")
@@ -521,9 +680,11 @@ def rebuild_draft(actor, invoice_id, *, version: int | None, request=None) -> In
         _check_version(version, invoice.version)
         if invoice.status != Status.DRAFT:
             raise Conflict("Only a draft is rebuilt.", "not_a_draft")
-        proposal = propose(client, invoice.period)
+        proposal = _propose_for(client, invoice)
         if proposal is None:
             raise Conflict("No contract version was in force in this month.", "no_contract")
+        if not invoice.charges_only:
+            _refuse_if_in_the_way(client, invoice.period, proposal)
         _step_up(actor, request)
         _rebuild(invoice, proposal)
         _drafted(actor, request, invoice, rebuilt=True)
@@ -534,10 +695,15 @@ def rebuild_draft(actor, invoice_id, *, version: int | None, request=None) -> In
 
 
 @audit.refusals("finance.adjustment_added", target_type="invoice")
-def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> Invoice:
+def adjust(
+    actor, invoice_id, *, amount_minor, reason: str, version: int | None, service: str = Service.LMS, request=None
+) -> Invoice:
     """Adds a signed amount, with a reason, to a draft (design/finance.md §4.1): stored as an open adjustment of the
-    client, so a rebuild keeps it. The draft counts as edited: the beat no longer rebuilds it."""
+    client, so a rebuild keeps it. The draft counts as edited: the beat no longer rebuilds it. ``service``: which of
+    the company's services it corrects; fixed with the adjustment, and never written on the invoice."""
     amount = _amount(amount_minor, signed=True)
+    if service not in Service.values:
+        raise Invalid("Choose a known service.", "invalid_service")
     reason = _reason(reason)
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
@@ -549,7 +715,12 @@ def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         _step_up(actor, request)
         # guard: unscoped-ok: system write under the client and invoice locks
         adjustment = Adjustment.objects.create(
-            client=client, amount_minor=amount, currency=invoice.currency, reason=reason, created_by=actor
+            client=client,
+            amount_minor=amount,
+            currency=invoice.currency,
+            reason=reason,
+            service=service,
+            created_by=actor,
         )
         lines = [_as_dict(line) for line in _lines_of(invoice)] + [_adjustment_line(adjustment)]
         _write_lines(invoice, lines)
@@ -563,7 +734,12 @@ def adjust(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
             target_type="invoice",
             target_id=invoice.pk,
             request=request,
-            details={"adjustment_id": str(adjustment.pk), "client_id": str(client.pk), "invoice_id": str(invoice.pk)},
+            details={
+                "adjustment_id": str(adjustment.pk),
+                "client_id": str(client.pk),
+                "invoice_id": str(invoice.pk),
+                "service": adjustment.service,
+            },
         )
     return invoice
 
@@ -575,6 +751,7 @@ def _as_dict(line: InvoiceLine) -> dict:
         "amount_minor": line.amount_minor,
         "basis": line.basis,
         "adjustment": line.adjustment,
+        "charge": line.charge,
     }
 
 
@@ -677,6 +854,13 @@ def issue(actor, invoice_id, *, version: int | None, request=None) -> Invoice:
         held = list(Adjustment.objects.select_for_update(of=("self",)).filter(pk__in=carried).select_related("invoice"))
         if any(row.invoice is not None and row.invoice.status != Status.VOID for row in held):
             raise Conflict("An adjustment of this draft is on another invoice now: rebuild the draft.", "stale_draft")
+        # a charge is billed and reversed only under its client's lock, held here (a trigger checks both again)
+        charged = {line.charge_id for line in lines if line.charge_id is not None}
+        if charged and open_charges(client).filter(pk__in=charged).count() != len(charged):
+            raise Conflict(
+                "A service charge of this draft was reversed or is on another invoice now: rebuild the draft.",
+                "stale_draft",
+            )
         _step_up(actor, request)
         today = cairo_today()
         invoice.number = next_number(DocumentCounter.Series.INVOICE, today.year)
