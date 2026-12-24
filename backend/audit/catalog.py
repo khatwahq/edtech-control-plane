@@ -981,6 +981,8 @@ _register(
     "previous_student_ms",
     "previous_cycle_day",
     "previous_status",
+    "prosody_enabled",
+    "previous_prosody",
 )
 _register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
 _register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")

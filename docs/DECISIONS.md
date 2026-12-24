@@ -403,6 +403,10 @@ own list; that number is given in brackets. References in the code and docs use 
     amounts; it clears when the budget is raised above the cost or removed, or the month ends, and is not raised again
     that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
     cleared.
+    **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
+    `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
+    charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
+    service's figure, and a service that does not know the option is refused, never shown as saved.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

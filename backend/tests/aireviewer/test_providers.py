@@ -116,6 +116,9 @@ def test_the_tab_shows_what_the_service_says_and_the_months_cost(fake, operator)
         "region": "sampleregion",
         "model": None,
         "prosody": False,
+        "prosody_locales": None,  # this service does not say
+        "price_micro_per_hour": None,
+        "prosody_extra_micro_per_hour": None,
         "key": {"configured": True, "last4": "3f9a"},
         "budget_micro": 149,
         "month_cost_micro": 150,
