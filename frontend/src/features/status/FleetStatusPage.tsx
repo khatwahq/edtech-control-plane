@@ -87,7 +87,7 @@ export function FleetStatusPage() {
   const problems = summary ? summary.by_state.down + summary.by_state.silent + summary.by_state.degraded : undefined;
 
   return (
-    <section className="container my-5 min-w-0 space-y-5">
+    <section className="container min-w-0 space-y-5">
       <PageHeader title="Fleet status" />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <InfoCard tone="primary" icon={<ServerIcon className="h-5 w-5" />} name="Servers watched" value={summary?.servers}

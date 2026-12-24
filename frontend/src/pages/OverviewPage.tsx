@@ -143,7 +143,7 @@ export function OverviewPage() {
   const anyData = readsClients || readsServers || readsReleases || readsAudit;
 
   return (
-    <div className="container my-5">
+    <div className="container">
       <header className="mb-5">
         <h1 className="text-2xl font-semibold">Welcome, {me.name || me.email}</h1>
         <p className="text-sm text-gray-700">

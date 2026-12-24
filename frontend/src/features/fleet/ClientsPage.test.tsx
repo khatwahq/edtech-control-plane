@@ -55,12 +55,12 @@ describe("Clients page: gating", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
   });
 
-  it("clients.view: the link sits under Operations, the list shows, nothing to change", async () => {
+  it("clients.view: the link sits under Workspace, the list shows, nothing to change", async () => {
     renderApp("/clients", VIEW, serve());
     expect(await screen.findByRole("button", { name: "Client A" })).toBeVisible();
-    const operations = within(screen.getByRole("region", { name: "Operations" }));
-    expect(operations.getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/clients");
-    expect(screen.queryByRole("heading", { name: "Business" })).toBeNull(); // empty group: not shown
+    const operations = within(screen.getByRole("region", { name: "Workspace" }));
+    expect(operations.getByRole("link", { name: /^Clients/ })).toHaveAttribute("href", "/clients");
+    expect(screen.queryByRole("heading", { name: "Fleet" })).toBeNull(); // empty group: not shown
     expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull(); // nothing in it for this user
     expect(screen.queryByRole("button", { name: "Create client" })).toBeNull();
   });

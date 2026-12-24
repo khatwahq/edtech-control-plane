@@ -8,8 +8,8 @@ raised, messages for the new severity). Severity never goes down while the alert
 **Channels.** In-app: the alert rows (``GET /api/alerts/``). Email: every alert, to each active staff user who may
 read alerts. Telegram: critical alerts only, to the one configured chat. A resolve message goes on the same channels.
 An alert with an **audience** (a permission, ``models.AUDIENCES``; design/finance.md §7.4) is shown in-app and emailed
-only to the holders of that permission and to Owners, never to the other alert readers, and never sent to Telegram:
-the chat is shared and no permission can narrow it (whether finance alerts may go there is FQ11, the owner's).
+only to its holders (``models.AUDIENCE_HOLDERS``) and to Owners, never to the other alert readers, and never sent to
+Telegram: the chat is shared and no permission can narrow it (whether finance alerts may go there is FQ11, the owner's).
 An alert for **Owners** (``models.OWNERS``, the suspension proposal; design/finance.md §5) is shown and emailed to
 Owners only: no permission reaches it, and it is never sent to Telegram.
 Each message is a ``Notification`` outbox row written in the transaction that opened, escalated or resolved the alert,
@@ -55,7 +55,8 @@ from .exceptions import Conflict, Forbidden, NotFound, StaleVersion, VersionRequ
 from .models import (
     ALERT_READERS,
     ALL_AUDIENCES,
-    AUDIENCES,
+    AUDIENCE_HOLDERS,
+    AUDIENCE_READERS,
     KIND_PATTERN,
     LINK_PATTERN,
     MAX_BODY,
@@ -100,7 +101,9 @@ def may_receive(user, alert: Alert) -> bool:
     if alert.audience == OWNERS:
         return rbac.is_owner(user)
     if alert.audience:
-        return rbac.is_owner(user) or rbac.has_permission(user, alert.audience, ALL)
+        return rbac.is_owner(user) or any(
+            rbac.has_permission(user, key, ALL) for key in AUDIENCE_HOLDERS[alert.audience]
+        )
     return can_read_alerts(user)
 
 
@@ -566,7 +569,11 @@ def deliver_due(limit: int = SWEEP_LIMIT) -> int:
 
 def reader_key(user) -> str:
     held = rbac.effective_permissions(user)
-    return next((key for key in (*ALERT_READERS, *AUDIENCES) if key in held), ALERT_READERS[0])
+    return next((key for key in (*ALERT_READERS, *AUDIENCE_READERS) if key in held), ALERT_READERS[0])
+
+
+def _audiences(held) -> list[str]:
+    return [audience for audience, keys in AUDIENCE_HOLDERS.items() if any(key in held for key in keys)]
 
 
 def visible_alerts(user, key: str):
@@ -574,7 +581,7 @@ def visible_alerts(user, key: str):
     those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
     permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold."""
     held = rbac.effective_permissions(user)
-    audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else [a for a in AUDIENCES if a in held]
+    audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else _audiences(held)
     rows = Alert.objects.for_user(user, key)
     if key in ALERT_READERS:
         return rows.filter(Q(audience="") | Q(audience__in=audiences))
@@ -584,7 +591,7 @@ def visible_alerts(user, key: str):
 def today_alerts(user, held, limit: int) -> dict | None:
     """The "Today" page's alerts section (``GET /api/today/``): the open (not acknowledged, not resolved) alerts the
     caller may see, critical first, with the count per severity; ``None`` without an alert or audience permission."""
-    if not any(key in held for key in (*ALERT_READERS, *AUDIENCES)):
+    if not any(key in held for key in (*ALERT_READERS, *AUDIENCE_READERS)):
         return None
     rows = visible_alerts(user, reader_key(user)).filter(resolved_at__isnull=True, acknowledged_at__isnull=True)
     rank = Case(

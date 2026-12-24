@@ -137,20 +137,25 @@ New app `monitoring` (proposed name). Wide rows, one per server per minute, so 5
 | Table | What | Kept |
 | --- | --- | --- |
 | `ServerHealth` | one row per server: overall state, since, last probe result per kind, last live report at, the current values the pages show | always (current state) |
-| `ProbeSample` | per server per minute: the three probe results (ok, status, ms, error code) | **raw 30 days** |
-| `ReportSample` | per server per accepted report: sample time (§5.4), received at, stream and sequence, the host/db/app/jobs/security numbers as typed columns; containers as a small capped JSON list validated by the schema | **raw 48 h** (the 24 h charts) |
-| `RouteStatHour` | per server per hour per route template (top 50) | 30 days |
-| `MetricHour` | per server per hour: min/mean/max of each numeric column, sums of counters | **13 months** (7 d and 30 d charts, a year back) |
+| `ProbeSample` | per server per minute: the three probe results (ok, status, ms, error code) | all (no deletion) |
+| `ReportSample` | per server per accepted report: sample time (§5.4), received at, stream and sequence, the host/db/app/jobs/security numbers as typed columns; containers as a small capped JSON list validated by the schema | all (the 24 h charts read the last day) |
+| `RouteStatHour` | per server per hour per route template (top 50) | all |
+| `MetricHour` | per server per hour: min/mean/max of each numeric column, sums of counters | all (7 d and 30 d charts) |
 | `MetricDay` | per server per day: the same at day level | for the life of the client |
 | `Outage` | per server: start, end, which probe, cause (`down`, `silent`, `deploy`) | for the life of the client |
 | `UptimeDay` | per server per day: uptime % from the probe | for the life of the client |
 | `BusinessDay` | per **client** per day: the business counts of §2.2, from the client's business source server only (§7.3) | for the life of the client |
-| `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | 13 months |
+| `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | all |
 | `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | revoked rows 1 year |
 | `MaintenanceWindow` | per server: start, planned end, actual end, reason, by whom | for the life of the client |
 
 **ServerHealth states, one list used everywhere** (the pages' badges are the same list): `unknown` (no probe or
 report yet), `ok`, `degraded`, `down`, `silent` (probe ok, agent silent), `maintenance`.
+
+**Owner's rule, 24 Dec:** measured and reported data is kept. The nightly delete covers only revoked report tokens; a
+retention for any other table needs the Supervisor's OK. The sizes below are what the first design assumed with
+deletion; without it the samples grow by roughly 20 to 25 GB a year for each 25 servers (estimate from these row
+sizes), so the panel database's disk and backup size need watching.
 
 Charts read: 24 h from `ReportSample` (1,440 points), 7 d and 30 d from `MetricHour` (168 and 720 points). Rollups
 run in the worker every hour and nightly; deletes run nightly in batches (or by daily partitions if needed later).
@@ -612,5 +617,5 @@ A5 and by the next bootstrap or deploy; any copy an operator kept by hand is des
 5. **Alert limits:** a new `monitoring.limits` permission, not Owner-only.
 6. **Money and business numbers:** their own permissions (`servers.costs`, `clients.business_metrics`), keeping
    decision 21's split.
-7. **Retention:** as designed (raw 48 h, hourly 13 months, daily for the client's life).
+7. **Retention:** replaced by the owner's rule of 24 Dec: nothing measured or reported is deleted (§4).
 8. **The detailed health check:** retired with its token; stored `HEALTH_TOKEN` values are deleted (§10).

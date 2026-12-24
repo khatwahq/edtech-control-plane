@@ -8,7 +8,12 @@ margin or provider value at all, so the answer has no such field (not hidden in 
 would give the cost, §6.2). The costs added are those of the servers ``cost_scope`` gives, no other (no server label
 is shown, only clients and providers).
 
-**The window.** The last 12 closed Cairo months, oldest first (the current month is open and never shown).
+**The window.** Without ``period``: the last 12 closed Cairo months, oldest first (the current month is open and not
+shown). With ``period`` (``core.periods``): revenue is that of the invoices and credit notes issued on the period's days
+(the current month included when the period reaches it). Cost and margin exist only for a **complete** month (closed,
+and wholly inside the period: cost is stored per month); any other month says ``complete: false`` with ``cost`` and
+``margin`` null, and the cost totals leave it out. The month series holds the newest ``MAX_MONTHS`` months
+(``series_truncated``); the totals are of the whole period.
 
 **Revenue** of a client and month, per currency (§6.1, and the rule the code fixes):
 
@@ -44,12 +49,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
-from django.db.models import Sum
+from django.db.models import Min, Sum
 from django.db.models.functions import TruncMonth
 
+from core.periods import MAX_MONTHS, Period, months_between, next_month
 from fleet.models import Client
 from rbac import services as rbac
 
@@ -106,9 +112,27 @@ class Totals:
         return {owner for owner, _month in self.rows}
 
 
-def revenue_totals(user, months: list[date]) -> Totals:
-    """Issued invoices minus credit notes, per client, month (of issue) and currency, summed in the database."""
-    start, end = months[0], shift(months[-1], 1)
+def earliest_day(user, scope) -> date | None:
+    """The first day ``lifetime`` has something to show: an issued invoice, a credit note or (with a cost scope) a
+    month of cost."""
+    found = [
+        Invoice.objects.for_user(user, REVENUE).filter(status__in=LIVE).aggregate(day=Min("issued_on"))["day"],
+        CreditNote.objects.for_user(user, REVENUE)
+        .filter(invoice__status__in=LIVE)
+        .aggregate(day=Min("issued_on"))["day"],
+    ]
+    if scope is not None:
+        key, servers = scope
+        rows = ServerCostMonth.objects.for_user(user, key).filter(server__in=servers)
+        found.append(rows.aggregate(day=Min("month"))["day"])
+    return min((day for day in found if day is not None), default=None)
+
+
+def revenue_totals(user, months: list[date], days: tuple[date, date] | None = None) -> Totals:
+    """Issued invoices minus credit notes, per client, month (of issue) and currency, summed in the database. ``days``
+    (first and last, both included) narrows the whole months to the days of a period."""
+    first, last = days or (months[0], shift(months[-1], 1) - timedelta(days=1))
+    start, end = first, last + timedelta(days=1)
     totals = Totals.empty()
     invoices = (
         Invoice.objects.for_user(user, REVENUE)
@@ -138,6 +162,8 @@ def cost_totals(user, scope, months: list[date], by: str) -> Totals:
     or ``provider``), month and currency, summed in the database."""
     key, servers = scope
     totals = Totals.empty()
+    if not months:
+        return totals
     rows = (
         ServerCostMonth.objects.for_user(user, key)
         .filter(month__gte=months[0], month__lte=months[-1], server__in=servers)
@@ -220,15 +246,32 @@ def _sum(rows: list[dict[str, int]]) -> dict[str, int]:
     return dict(total)
 
 
-def dashboard(user, *, last_closed: date | None = None) -> dict:
+def dashboard(user, *, last_closed: date | None = None, period: Period | None = None) -> dict:
     """The page's answer (``may_read`` first). Without a cost scope (``may_read``) no key named cost, margin or
     provider is built anywhere in it."""
     scope = may_read(user)
     costs = scope is not None
-    months = window(last_closed)
-    revenue = revenue_totals(user, months)
-    cost = cost_totals(user, scope, months, "client_id") if costs else Totals.empty()
-    known = rates(user, months) if costs else {}
+    if period is None:
+        months = whole = window(last_closed)
+        days = None
+    else:
+        closed = last_closed or last_closed_month()
+        first = period.since(earliest_day(user, scope))
+        days = (first, period.last)
+        months = months_between(first, period.last)
+        # a month of cost is counted whole or not at all; lifetime's first month starts at the first thing held
+        whole = [
+            m
+            for m in months
+            if m <= closed
+            and (period.first is None or m >= period.first)
+            and next_month(m) - timedelta(days=1) <= period.last
+        ]
+    complete = set(whole)
+    shown = months[-MAX_MONTHS:]
+    revenue = revenue_totals(user, months, days)
+    cost = cost_totals(user, scope, whole, "client_id") if costs else Totals.empty()
+    known = rates(user, whole) if costs and whole else {}
     owners = revenue.owners() | cost.owners()
     names = {
         client["pk"]: client["name"]
@@ -238,11 +281,15 @@ def dashboard(user, *, last_closed: date | None = None) -> dict:
     rows = []
     for owner in sorted(owners, key=lambda o: (o is None, names.get(o, "").casefold(), str(o))):
         cells = []
-        for month in months:
+        for month in shown:
             cell: dict = {"month": f"{month:%Y-%m}", "revenue": _amounts(revenue.get(owner, month))}
-            if costs:
+            if period is not None:
+                cell["complete"] = month in complete
+            if costs and month in complete:
                 cell["cost"] = _amounts(cost.get(owner, month))
                 cell["margin"] = margin(month, revenue.get(owner, month), cost.get(owner, month), known)
+            elif costs:
+                cell["cost"] = cell["margin"] = None
             cells.append(cell)
         row: dict = {
             "client": {"id": str(owner), "name": names.get(owner, "")} if owner is not None else None,
@@ -254,11 +301,11 @@ def dashboard(user, *, last_closed: date | None = None) -> dict:
         rows.append(row)
     fleet: dict = {
         "revenue": [
-            {"month": f"{m:%Y-%m}", "amounts": _amounts(_sum([revenue.get(o, m) for o in owners]))} for m in months
+            {"month": f"{m:%Y-%m}", "amounts": _amounts(_sum([revenue.get(o, m) for o in owners]))} for m in shown
         ]
     }
     answer: dict = {
-        "months": [f"{m:%Y-%m}" for m in months],
+        "months": [f"{m:%Y-%m}" for m in shown],
         "columns": ["revenue", "cost", "margin"] if costs else ["revenue"],
         "payments_linked": False,  # paid / outstanding: not available until payments are linked to invoices
         "clients": rows,
@@ -266,15 +313,24 @@ def dashboard(user, *, last_closed: date | None = None) -> dict:
     }
     if costs:
         fleet["cost"] = [
-            {"month": f"{m:%Y-%m}", "amounts": _amounts(_sum([cost.get(o, m) for o in owners]))} for m in months
+            {"month": f"{m:%Y-%m}", "amounts": _amounts(_sum([cost.get(o, m) for o in owners]))}
+            for m in shown
+            if m in complete
         ]
-        providers = cost_totals(user, scope, months, "provider")
+        providers = cost_totals(user, scope, whole, "provider")
         answer["providers"] = [
             {
                 "provider": provider or "",
-                "months": [{"month": f"{m:%Y-%m}", "amounts": _amounts(providers.get(provider, m))} for m in months],
+                "months": [
+                    {"month": f"{m:%Y-%m}", "amounts": _amounts(providers.get(provider, m))}
+                    for m in shown
+                    if m in complete
+                ],
                 "total": _amounts(_sum([providers.get(provider, m) for m in months])),
             }
             for provider in sorted(providers.owners(), key=lambda p: (p or "").casefold())
         ]
+    if period is not None:
+        answer["period"] = period.data(days[0])
+        answer["series_truncated"] = len(shown) < len(months)
     return answer
