@@ -10,7 +10,7 @@ from aireviewer import clients_tab
 from finance import charges
 from finance import services as finance
 from finance.models import Contract, ContractVersion, ServiceCharge, ServiceChargeReversal
-from tests.aireviewer.conftest import API, make_client
+from tests.aireviewer.conftest import API, NOW, make_client
 
 pytestmark = pytest.mark.django_db
 PRICED = {"pack_id": "p1", "price_minor": 15_000, "currency": "USD", "ms": 5_000 * 60_000}
@@ -142,3 +142,25 @@ def test_a_reversed_charge_says_so_and_a_repeat_does_not_charge_again(fake, oper
     assert _listed(operator, asked) == "reversed"
     assert _approve(operator, asked).json()["invoice_item"] == "reversed"
     assert len(_held()) == 1
+
+
+def test_a_price_without_a_currency_is_refused_before_the_minutes_are_given(fake, operator, clock, linked):
+    asked = fake.add_request(linked[1], **{**PRICED, "currency": None})
+    fake.calls.clear()
+    operator.step_up(clock, "aireviewer.extra")
+    answer = _approve(operator, asked)
+    assert (answer.status_code, answer.json()["code"]) == (409, "price_unclear")
+    assert fake.writes() == [] and _held() == []
+    # one approved elsewhere: never charged in a guessed currency, and it says that the charge is not there
+    decided = fake.add_request(linked[1], **{**PRICED, "currency": None, "status": "approved", "decided_at": NOW})
+    operator.step_up(clock, "aireviewer.extra")
+    assert _approve(operator, decided).status_code == 400
+    assert _held() == [] and _listed(operator, decided) == "missing"
+
+
+@pytest.mark.parametrize(("ms", "minutes"), [(30_000, 1), (60_000, 1), (60_001, 2)])
+def test_a_part_of_a_minute_is_rounded_up(fake, operator, clock, linked, ms, minutes):
+    asked = fake.add_request(linked[1], **{**PRICED, "ms": ms})
+    operator.step_up(clock, "aireviewer.extra")
+    assert _approve(operator, asked).json()["invoice_item"] == "added"
+    assert _held()[0].quantity == minutes

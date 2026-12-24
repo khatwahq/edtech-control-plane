@@ -378,9 +378,9 @@ def add_to_next_invoice(actor, link: AiTenant, row: service.ExtraRequest, *, alr
                 client=link.client,
                 service="khatwa_ai",
                 kind="extra_minutes",
-                quantity=row.ms // MS_PER_MINUTE,
+                quantity=-(-row.ms // MS_PER_MINUTE),  # whole minutes, a part of one rounded up
                 amount_minor=row.price_minor,
-                currency=row.currency or "USD",
+                currency=row.currency,  # finance refuses a charge without one; approving checks it first
                 source=CHARGE_SOURCE,
                 source_ref=str(row.id),
                 request=request,

@@ -375,6 +375,8 @@ def decide_extra(
         raise Conflict(f"This request was already {row.status}.", "already_decided")
     if decision == "approve":
         _panel_client(link.client_id, writable=True)
+        if row.price_minor and row.currency is None:  # before the minutes are given: nobody guesses a currency
+            raise Conflict("This request has a price without a currency. It cannot be approved.", "price_unclear")
     body = {"decided_by": str(actor.pk)}
     if decision == "approve":
         with _reading():  # the minutes go into the cycle the panel saw, or nowhere: the service refuses if it moved
