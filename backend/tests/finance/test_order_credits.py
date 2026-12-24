@@ -12,7 +12,7 @@ import pytest
 from django.db import DatabaseError, close_old_connections, connection, transaction
 
 from finance import invoices, order_credits
-from finance.models import BilledOrder, Invoice, InvoiceChangeError, InvoiceLine, MonthlyReport
+from finance.models import BilledOrder, CreditNote, Invoice, InvoiceChangeError, InvoiceLine, MonthlyReport
 
 from . import test_invoices as kit
 from .conftest import add_version, create, events, first_version, sign_in, terms
@@ -104,6 +104,7 @@ def test_an_order_reversed_after_its_invoice_is_credited_once_on_the_next(boss, 
         "billed_count": 3,
         "reversed_count": 1,
         "credited_minor": FEE,
+        "credit_notes_minor": 0,
         "open_minor": 0,
     }
 
@@ -224,12 +225,169 @@ def test_a_voided_invoice_frees_its_credits(boss, clock, platform, billed):
 def test_credit_notes_and_order_credits_together_never_exceed_the_invoice(boss, clock, platform, billed):
     january = billed(2, base_fee=None)
     hold(platform, back(3, 1), back(4, 2), event(5, occurred_at=FEB), event(6, occurred_at=FEB))
-    assert credit(boss, clock, january, FEE + 11).status_code == 201
+    assert credit(boss, clock, january, FEE + 11, for_reversed_orders=False).status_code == 201
     february = month_draft(platform, FEBRUARY)
     assert line_of(february).amount_minor == -(FEE - 11)
     assert issue(boss, clock, february).status_code == 200
     over = credit(boss, clock, january, 1)
     assert over.status_code == 409 and over.json()["code"] == "credit_exceeds_total"
+
+
+# --- a credit note while a credit is open ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def owing(boss, clock, platform, billed):
+    """January: 5 orders billed, 4 reversed; February's invoice had room for 3 of them. One fee is still open."""
+    january = billed(5, base_fee=3 * FEE)
+    hold(platform, *(back(5 + n, n) for n in (1, 2, 3, 4)))
+    february = month_draft(platform, FEBRUARY)
+    assert issue(boss, clock, february).status_code == 200
+    assert credits_of(boss, january) == (3 * FEE, 0, FEE)
+    return january
+
+
+def credits_of(actor, invoice) -> tuple[int, int, int]:
+    """Credited by later invoices, by notes for the orders, and still open."""
+    seen = read(actor, invoice)["order_credits"]
+    return seen["credited_minor"], seen["credit_notes_minor"], seen["open_minor"]
+
+
+def test_a_note_must_say_whether_it_is_for_the_reversed_orders(boss, clock, owing):
+    for said in ({}, {"for_reversed_orders": None}):
+        asked = credit(boss, clock, owing, FEE, **said)
+        assert asked.status_code == 409 and asked.json()["code"] == "order_credit_open"
+        assert asked.json()["open_minor"] == FEE
+    assert credit(boss, clock, owing, FEE, for_reversed_orders="yes").status_code == 400
+    assert not events("finance.credit_note_issued")
+
+
+def test_a_note_for_exactly_the_open_credit_settles_it(boss, clock, platform, owing):
+    """QA's case: 4 orders reversed give back 4 fees in all, never 5."""
+    done = credit(boss, clock, owing, FEE, for_reversed_orders=True)
+    assert done.status_code == 201, done.content
+    note = CreditNote.objects.get()  # guard: unscoped-ok: test
+    assert note.for_reversed_orders is True and json.loads(note.snapshot)["for_reversed_orders"] is True
+    assert done.json()["credit_notes"][0]["for_reversed_orders"] is True
+    assert str(FEE) not in str(events("finance.credit_note_issued")[-1].details)
+    assert credits_of(boss, owing) == (3 * FEE, FEE, 0)
+    assert lines(month_draft(platform, MARCH)) == [("base_fee", 3 * FEE), ("commission", 0)]
+    assert invoices.verify_issued() == invoices.Verified(3, [])
+
+
+def test_a_note_for_a_part_leaves_the_rest_to_the_next_invoice(boss, clock, platform, owing):
+    assert credit(boss, clock, owing, 11, for_reversed_orders=True).status_code == 201
+    assert credits_of(boss, owing) == (3 * FEE, 11, FEE - 11)
+    assert line_of(month_draft(platform, MARCH)).amount_minor == -(FEE - 11)
+
+
+def test_a_note_for_more_than_the_open_credit_is_refused(boss, clock, owing):
+    over = credit(boss, clock, owing, FEE + 1, for_reversed_orders=True)
+    assert over.status_code == 409 and over.json()["code"] == "credit_exceeds_order_credit"
+    assert credits_of(boss, owing) == (3 * FEE, 0, FEE)
+
+
+def test_a_note_for_something_else_leaves_the_credit_in_full(boss, clock, platform, owing):
+    assert credit(boss, clock, owing, FEE, for_reversed_orders=False).status_code == 201
+    assert credits_of(boss, owing) == (3 * FEE, 0, FEE)
+    note = CreditNote.objects.get()  # guard: unscoped-ok: test
+    assert note.for_reversed_orders is False and json.loads(note.snapshot)["for_reversed_orders"] is False
+    assert line_of(month_draft(platform, MARCH)).amount_minor == -FEE
+
+
+def test_without_an_open_credit_a_note_is_not_asked_and_cannot_claim_one(boss, clock, platform, billed):
+    january = billed(2)
+    refused = credit(boss, clock, january, 5, for_reversed_orders=True)
+    assert refused.status_code == 400 and refused.json()["code"] == "no_order_credit"
+    assert credit(boss, clock, january, 5).status_code == 201
+    assert credit(boss, clock, january, 6, for_reversed_orders=False).status_code == 201
+    # as a note written before the question: null, and no trace of it in the snapshot
+    for note in CreditNote.objects.all():  # guard: unscoped-ok: test
+        assert note.for_reversed_orders is None and "for_reversed_orders" not in json.loads(note.snapshot)
+    # such notes settle nothing: they only take room from what the invoice can still give back
+    hold(platform, back(3, 1), back(4, 2))
+    assert credits_of(boss, january) == (0, 0, 2 * FEE)
+
+
+def test_older_notes_count_only_against_the_room_left(boss, clock, platform, billed):
+    january = billed(2, base_fee=None)  # 2 fees in all
+    assert credit(boss, clock, january, FEE + 11).status_code == 201
+    hold(platform, back(3, 1), back(4, 2))
+    assert credits_of(boss, january) == (0, 0, FEE - 11)
+
+
+def test_a_draft_built_before_the_note_goes_stale(boss, clock, platform, owing):
+    march = month_draft(platform, MARCH)
+    assert line_of(march).amount_minor == -FEE
+    assert credit(boss, clock, owing, FEE, for_reversed_orders=True).status_code == 201
+    refused_as_stale(boss, clock, march)
+    assert lines(march) == [("base_fee", 3 * FEE), ("commission", 0)]
+    assert issue(boss, clock, march).status_code == 200
+    assert credits_of(boss, owing) == (3 * FEE, FEE, 0)
+
+
+def test_after_a_note_the_invoice_is_not_voided_and_a_void_later_one_frees_only_its_own_credit(boss, clock, owing):
+    assert credit(boss, clock, owing, 11, for_reversed_orders=True).status_code == 201
+    refused = void(boss, clock, owing)
+    assert refused.status_code == 409 and refused.json()["code"] == "has_credit_notes"
+    february = of(owing.client, "XXX", FEBRUARY)
+    assert void(boss, clock, february).status_code == 200
+    assert credits_of(boss, owing) == (0, 11, 4 * FEE - 11)  # the note still counts
+
+
+def test_a_note_in_one_currency_leaves_the_other_currencys_credit(boss, clock, platform, owing):
+    contract = boss.get(f"/api/finance/contracts/?client={platform.client.pk}").json()["results"][0]
+    moved = {**FIXED, "currency": "XTS"}
+    version = {"starts_on": "2027-03-01", "currency": "XTS", "commission_terms": moved}
+    assert add_version(boss, clock, contract, **version).status_code == 200
+    hold(platform, event(10, occurred_at=MAR, currency="XTS"))
+    snapshot(platform, MARCH, generated_at=AFTER[MARCH])
+    invoices.generate_drafts(MARCH)
+    march = of(platform.client, "XTS", MARCH)
+    assert issue(boss, clock, march).status_code == 200
+    hold(platform, event(11, occurred_at=MAR, currency="XTS", kind="reversed", order_ref="ORD-10"))
+    assert credits_of(boss, march) == (0, 0, FEE)
+
+    assert credit(boss, clock, owing, FEE, for_reversed_orders=True).status_code == 201
+
+    assert credits_of(boss, owing) == (3 * FEE, FEE, 0) and credits_of(boss, march) == (0, 0, FEE)
+    assert credit(boss, clock, march, 7, for_reversed_orders=True).json()["credit_notes"][0]["currency"] == "XTS"
+    assert credits_of(boss, march) == (0, 7, FEE - 7)
+
+
+# --- reversed and paid again inside the billed days ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("again", "open_fees"),
+    [
+        ({"occurred_at": "2027-01-31T21:59:59+00:00"}, 0),  # the month's last second in Cairo: January's still
+        ({"occurred_at": "2027-01-31T22:00:00+00:00"}, 1),  # February: billed there, so January's is credited
+        ({"occurred_at": "2027-01-20T09:00:00+00:00", "amount_minor": 0}, 1),
+        ({"occurred_at": "2027-01-20T09:00:00+00:00", "currency": "XTS"}, 1),
+    ],
+)
+def test_an_order_paid_again_inside_the_billed_days_is_not_credited(boss, clock, platform, billed, again, open_fees):
+    january = billed(1)
+    hold(platform, back(2, 1, "2027-01-15T09:00:00+00:00"), event(3, order_ref="ORD-1", **again))
+    assert credits_of(boss, january) == (0, 0, open_fees * FEE)
+
+
+def test_paid_again_in_the_month_and_then_reversed_for_good_is_credited(boss, clock, platform, billed):
+    january = billed(1)
+    inside = "2027-01-20T09:00:00+00:00"
+    hold(platform, back(2, 1, JAN), event(3, occurred_at=inside, order_ref="ORD-1"), back(4, 1))
+    assert credits_of(boss, january) == (0, 0, FEE)
+
+
+def test_paid_again_outside_the_versions_days_is_credited(boss, clock, platform):
+    made = create(boss, clock, platform.client, commission=FIXED)
+    assert add_version(boss, clock, made, starts_on="2027-01-16", commission_terms=FIXED).status_code == 200
+    hold(platform, event(1, occurred_at=JAN))
+    assert issue(boss, clock, month_draft(platform, PERIOD)).status_code == 200
+    # paid again on the second version's days: neither line billed it there, but the first did not either
+    hold(platform, back(2, 1, JAN), event(3, occurred_at="2027-01-20T09:00:00+00:00", order_ref="ORD-1"))
+    assert credits_of(boss, of(platform.client, "XXX")) == (0, 0, FEE)
 
 
 def test_credits_go_only_to_a_later_contract_invoice_in_the_same_currency(boss, clock, platform, billed):
@@ -424,29 +582,23 @@ def test_a_missing_per_order_commission_needs_its_reason_confirmed(boss, clock, 
 
     done = boss.send("post", path(draft.pk, "issue"), {"version": draft.version, "confirm_missing_commission": reason})
     assert done.status_code == 200, done.content
-    assert events("finance.invoice_issued")[-1].details["confirmed_missing"] == reason
+    assert events("finance.invoice_issued")[-1].details["confirmed_missing"] == [reason]
     assert lines(draft) == [("base_fee", BASE_FEE)]
-
-
-def test_a_percentage_without_its_report_is_issued_as_before(boss, clock):
-    percent = kit.contracted(boss, clock)
-    invoices.generate_drafts(PERIOD)
-    draft = of(percent.client, "XXX")
-    assert draft.commission_notes == ["report_missing"] and issue(boss, clock, draft).status_code == 200
-    assert "confirmed_missing" not in events("finance.invoice_issued")[-1].details
 
 
 # --- two people at once ----------------------------------------------------------------------------------------------
 
 
 def at_once(*posts) -> list:
-    """Each ``(actor, invoice, version)`` posts its issue from a thread of its own, at the same moment."""
+    """Each ``(actor, invoice, version)`` posts its issue from a thread of its own, at the same moment; with a fourth
+    item, that body to the invoice's credit notes instead."""
     start, answers = threading.Barrier(len(posts)), [None] * len(posts)
 
-    def run(index, actor, invoice, version):
+    def run(index, actor, invoice, version, note=None):
+        action = "issue" if note is None else "credit-notes"
         try:
             start.wait(timeout=20)
-            answers[index] = actor.send("post", path(invoice.pk, "issue"), {"version": version})
+            answers[index] = actor.send("post", path(invoice.pk, action), {"version": version, **(note or {})})
         finally:
             close_old_connections()
             connection.close()
@@ -487,3 +639,21 @@ def test_two_people_issuing_at_once_bill_and_credit_once(boss, clock, platform, 
     assert order_credits.given_back(january) == FEE
     # guard: unscoped-ok: test
     assert BilledOrder.objects.count() == 3 and Invoice.objects.filter(status="issued").count() == 3
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_a_note_and_the_draft_carrying_the_credit_never_both_give_it_back(boss, clock, platform, owing):
+    second = sign_in(
+        clock,
+        "finance.second@example.test",
+        {"finance.manage": "all", "finance.view": "all", "clients.business_metrics": "all"},
+    )
+    march = month_draft(platform, MARCH)
+    owing.refresh_from_db()
+    for actor in (boss, second):
+        actor.step_up(clock, PURPOSE)
+    note = {"amount_minor": FEE, "reason": "Four orders reversed", "for_reversed_orders": True}
+    both = at_once((boss, owing, owing.version, note), (second, march, march.version))
+    assert both in ([(200, None), (400, "no_order_credit")], [(201, None), (409, "stale_draft")])
+    credited, by_notes, still_open = credits_of(boss, owing)
+    assert credited + by_notes == 4 * FEE and still_open == 0

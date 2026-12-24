@@ -10,10 +10,15 @@ event that was billed is credited; an order paid again later is a new payment, b
     the line's amount - what the line would have been without its reversed orders - what was credited already
 
 with the line's own terms (append-only: the amount per order, the minimum, the cap and the days). So orders under a
-minimum or over a cap give back only what the month would have cost less, and a line never gives back more than
-it billed. "Credited already" is read from the ``order_credit`` lines of issued and overdue invoices, never stored: a
-credit is given once, and a voided invoice's credits are owed again. Credit notes, and adjustments that lowered the
-billed invoice, count too: an invoice never gives back more than was charged on it.
+minimum or over a cap give back only what the month would have cost less, and a line never gives back more than it
+billed. "Credited already" is read from the ``order_credit`` lines of issued and overdue invoices, never stored: a
+credit is given once, and a voided invoice's credits are owed again. A **credit note** on the billed invoice says
+whether it is for its reversed orders (``CreditNote.for_reversed_orders``, asked while a credit is open): one that is
+counts as credited already. Any other note, and one from before the question (null), does not; it only leaves less
+room: with adjustments that lowered the invoice, an invoice never gives back more than was charged on it.
+
+**Reversed and paid again inside the same billed days:** the order still belongs to that month and is not credited
+(``_paid_again``): no other invoice will bill it.
 
 **Where.** On the contract draft of a later month, in the billed invoice's currency: one line for each billed line,
 oldest first, before the adjustments. **No invoice goes below zero because of a credit**: the lines take at most what
@@ -25,12 +30,12 @@ invoice (``summary``): a person issues a credit note.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
-from django.db.models import Max
+from django.db.models import Max, Sum
 
-from . import commission
-from .models import BilledOrder, CommissionTerms, CreditNote, Invoice, InvoiceLine, SalesEvent
+from . import commission, sales_reconciliation
+from .models import BilledOrder, CommissionTerms, ContractVersion, CreditNote, Invoice, InvoiceLine, SalesEvent
 
 LIVE = (Invoice.Status.ISSUED, Invoice.Status.OVERDUE)
 CARRIED = "order_credit_carried"
@@ -61,11 +66,47 @@ def _reversed_by_line(client_id, **billed_on) -> dict:
         return {}
     last = undone.filter(order_ref__in={ref for _line, ref, _seq in rows})
     last = dict(last.values_list("order_ref").annotate(Max("seq")))
+    undone_rows = [(line_id, ref) for line_id, ref, seq in rows if last[ref] > seq]
+    kept = _paid_again(client_id, last, undone_rows)
     counts: dict = {}
-    for line_id, ref, seq in rows:
-        if last[ref] > seq:
+    for line_id, ref in undone_rows:
+        if (line_id, ref) not in kept:
             counts[line_id] = counts.get(line_id, 0) + 1
     return counts
+
+
+def _paid_again(client_id, last_reversed: dict, rows: list[tuple]) -> set[tuple]:
+    """Of these ``(line id, order)``, the ones whose order's last event is a new payment, above zero and in the
+    invoice's currency, on one of the days the line billed."""
+    # guard: unscoped-ok: system read by the billing service
+    held = SalesEvent.objects.filter(client_id=client_id, order_ref__in={ref for _line, ref in rows}, kind="paid")
+    latest: dict = {}
+    for event in held.order_by("seq"):
+        if event.seq > last_reversed[event.order_ref]:
+            latest[event.order_ref] = event
+    if not latest:
+        return set()
+    # guard: unscoped-ok: the billed lines the caller found
+    lines = InvoiceLine.objects.filter(pk__in={line for line, _ref in rows}).select_related("invoice")
+    days = {line.pk: (_billed_days(line), line.invoice.currency) for line in lines}
+    kept = set()
+    for line_id, ref in rows:
+        event = latest.get(ref)
+        if event is None:
+            continue
+        (first, end), currency = days[line_id]
+        day = event.occurred_at.astimezone(sales_reconciliation.CAIRO).date()
+        if first <= day <= end and event.amount_minor > 0 and event.currency == currency:
+            kept.add((line_id, ref))
+    return kept
+
+
+def _billed_days(line: InvoiceLine) -> tuple[date, date]:
+    """The first and last Cairo day the line billed: its contract version's days in the month."""
+    # guard: unscoped-ok: the append-only version the line was billed under
+    starts_on = ContractVersion.objects.values_list("starts_on", flat=True).get(pk=line.basis["version_id"])
+    first = max(starts_on, line.invoice.period)
+    return first, first + timedelta(days=line.basis["days"] - 1)
 
 
 def _reduction(line: InvoiceLine, reversed_count: int) -> int:
@@ -94,6 +135,18 @@ def given_back(invoice: Invoice) -> int:
     return -sum(line.amount_minor for line in _given(corrects__invoice=invoice))
 
 
+def noted(invoice: Invoice) -> int:
+    """What credit notes on this invoice gave back for its reversed orders."""
+    # guard: unscoped-ok: the credit notes of the invoice the service bills
+    notes = CreditNote.objects.filter(invoice=invoice, for_reversed_orders=True)
+    return int(notes.aggregate(total=Sum("amount_minor"))["total"] or 0)
+
+
+def open_on(invoice: Invoice) -> int:
+    """What is still to give back for the orders this invoice billed."""
+    return sum(row.amount_minor for row in owed(invoice.client_id, line__invoice=invoice))
+
+
 def _charged(invoice: Invoice) -> int:
     """What the invoice charged for its own month: its total without the credits it carries for earlier ones."""
     # guard: unscoped-ok: the credit lines of the invoice the service bills
@@ -116,12 +169,17 @@ def owed(client_id, **billed_on) -> list[Owed]:
     # guard: unscoped-ok: the billed lines found above
     lines = InvoiceLine.objects.filter(pk__in=counts).select_related("invoice")
     room: dict = {}
+    settled: dict = {}  # credit notes name the invoice, not a line: they settle its lines in order
     found = []
     for line in lines.order_by("invoice__period", "invoice__issued_at", "position"):
         given = _given(corrects=line)
-        room.setdefault(line.invoice_id, creditable(line.invoice))
-        due = _reduction(line, counts[line.pk]) + sum(row.amount_minor for row in given)
-        due = min(max(due, 0), room[line.invoice_id])
+        if line.invoice_id not in room:
+            room[line.invoice_id] = creditable(line.invoice)
+            settled[line.invoice_id] = noted(line.invoice)
+        due = max(_reduction(line, counts[line.pk]) + sum(row.amount_minor for row in given), 0)
+        by_notes = min(due, settled[line.invoice_id])
+        settled[line.invoice_id] -= by_notes
+        due = min(due - by_notes, room[line.invoice_id])
         room[line.invoice_id] -= due
         if due:
             covered = max((row.basis["reversed_count"] for row in given), default=0)
@@ -171,7 +229,7 @@ def _line(row: Owed, taken: int) -> dict:
 
 def summary(invoice: Invoice) -> dict | None:
     """For the billed invoice's own page: its orders, how many are reversed, what was credited on later invoices and
-    what is still open. None when it billed no orders by the piece, or is not in force."""
+    by credit notes for them, and what is still open. None when it billed no orders by the piece, or is not in force."""
     if invoice.status not in LIVE:
         return None
     # guard: unscoped-ok: a count on an invoice the caller may read; shown only with clients.business_metrics
@@ -182,5 +240,6 @@ def summary(invoice: Invoice) -> dict | None:
         "billed_count": billed,
         "reversed_count": sum(_reversed_by_line(invoice.client_id, line__invoice=invoice).values()),
         "credited_minor": given_back(invoice),
-        "open_minor": sum(row.amount_minor for row in owed(invoice.client_id, line__invoice=invoice)),
+        "credit_notes_minor": noted(invoice),
+        "open_minor": open_on(invoice),
     }

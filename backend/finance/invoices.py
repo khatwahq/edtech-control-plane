@@ -871,14 +871,15 @@ def _payment_terms(invoice: Invoice) -> int:
 
 @audit.refusals("finance.invoice_issued", target_type="invoice")
 def issue(
-    actor, invoice_id, *, version: int | None, confirm_missing_commission: str | None = None, request=None
+    actor, invoice_id, *, version: int | None, confirm_missing_commission: tuple[str, ...] = (), request=None
 ) -> Invoice:
     """Issues a draft: its number, due date and snapshot. Never by the beat.
 
     **Only an up-to-date draft** (design/finance.md §4.3): its lines are worked out again first, and when they differ
     nothing is issued: the draft is marked ``newer_data`` and the answer is 409 ``stale_draft``, so that a person
-    rebuilds it and looks again. **A per-order commission that could not be counted** (``orders_not_reported``,
-    ``not_reconciled``) is left out only when ``confirm_missing_commission`` names that reason; else 409 with it."""
+    rebuilds it and looks again. **Revenue share is never left out in silence**: when the contract has commission terms
+    and the draft gives a reason (``commission.TO_CONFIRM``) for which some of it is missing, it is issued only when
+    ``confirm_missing_commission`` names every such reason; else 409 with the first one not named."""
     if not issuing_enabled():
         raise AuditedConflict("Issuing invoices is switched off on this panel.", "issuing_disabled")
     with transaction.atomic(), audit.batch():
@@ -909,16 +910,18 @@ def _up_to_date(invoice: Invoice, proposal: Proposal) -> bool:
     return invoice.currency == proposal.currency and _same(invoice, proposal)
 
 
-# why a per-order commission could not be counted: the invoice may go out without it only if a person says so
-UNCOUNTED = (commission.ORDERS_NOT_REPORTED, commission.NOT_RECONCILED)
-
-
-def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirmed: str | None, request) -> None:
-    missing = [code for code in invoice.commission_notes if code in UNCOUNTED]
-    if missing and confirmed not in missing:
-        raise Conflict(
-            "The commission per order is missing from this draft: confirm the reason to issue it without.", missing[0]
+def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirmed: tuple[str, ...], request) -> None:
+    missing = [code for code in invoice.commission_notes if code in commission.TO_CONFIRM]
+    unnamed = [code for code in missing if code not in confirmed]
+    if unnamed:
+        error = Conflict(
+            "Revenue share is missing from this draft. Name each reason to issue it without: "
+            + "; ".join(commission.REASONS[code] for code in missing)
+            + ".",
+            unnamed[0],
         )
+        error.extra = {"missing_commission": missing}
+        raise error
     lines = _lines_of(invoice)
     if not lines:
         raise Conflict("This draft has no line.", "empty_invoice")
@@ -976,7 +979,7 @@ def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirme
             "snapshot_sha256": invoice.snapshot_sha256,
             "report_id": str(report.pk) if report is not None else None,
             "report_version": report.version if report is not None else None,
-            **({"confirmed_missing": missing[0]} if missing else {}),
+            **({"confirmed_missing": missing} if missing else {}),
         },
     )
 
@@ -1040,10 +1043,23 @@ def credited(invoice: Invoice) -> int:
 
 
 @audit.refusals("finance.credit_note_issued", target_type="invoice")
-def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None, request=None) -> CreditNote:
+def credit(
+    actor,
+    invoice_id,
+    *,
+    amount_minor,
+    reason: str,
+    version: int | None,
+    for_reversed_orders: bool | None = None,
+    request=None,
+) -> CreditNote:
     """Issues a credit note against an issued invoice (the only way to reduce one): its own gapless number, a reason
     and a salted snapshot. The invoice's credit notes never add up to more than its total (409
-    ``credit_exceeds_total``, checked under the invoice's lock)."""
+    ``credit_exceeds_total``, checked under the invoice's lock).
+
+    While the invoice has an **open order credit** (design/finance.md §3.6) the caller says whether the note is for the
+    reversed orders (409 ``order_credit_open`` otherwise): ``True`` takes at most what is open and settles that much of
+    it; ``False`` is about something else and leaves it open."""
     amount = _amount(amount_minor, signed=False)
     reason = _reason(reason)
     if not issuing_enabled():
@@ -1056,6 +1072,24 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
         _check_version(version, invoice.version)
         if invoice.status not in LIVE:
             raise Conflict("Only an issued invoice takes a credit note.", "not_issued")
+        open_minor = order_credits.open_on(invoice)
+        if open_minor and for_reversed_orders is None:
+            error = Conflict(
+                "This invoice has an open credit for reversed orders: say whether this note is for them.",
+                "order_credit_open",
+            )
+            error.extra = {"open_minor": open_minor}
+            raise error
+        if for_reversed_orders and not open_minor:
+            raise Invalid("This invoice has no open credit for reversed orders.", "no_order_credit")
+        if for_reversed_orders and amount > open_minor:
+            error = Conflict(
+                "This is more than the open credit for reversed orders: write another note for the rest.",
+                "credit_exceeds_order_credit",
+            )
+            error.extra = {"open_minor": open_minor}
+            raise error
+        said = for_reversed_orders if open_minor else None
         # what later invoices gave back for its orders is no longer there to credit
         if credited(invoice) + amount > invoice.total_minor or amount > order_credits.creditable(invoice):
             raise Conflict("The credit notes would exceed the invoice's total.", "credit_exceeds_total")
@@ -1073,6 +1107,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
                 "exponent": exponent(invoice.currency),
                 "amount_minor": amount,
                 "reason": reason,
+                **({"for_reversed_orders": said} if said is not None else {}),
                 "salt": _salt(),
             }
         )
@@ -1084,6 +1119,7 @@ def credit(actor, invoice_id, *, amount_minor, reason: str, version: int | None,
             amount_minor=amount,
             currency=invoice.currency,
             reason=reason,
+            for_reversed_orders=said,
             snapshot=snapshot,
             snapshot_sha256=sha256_hex(snapshot),
             issued_by=actor,

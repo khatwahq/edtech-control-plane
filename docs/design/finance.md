@@ -359,6 +359,22 @@ The commission is computed only when the version in force has `CommissionTerms` 
 is set. Otherwise the draft has no commission line and says why ("no commission terms on this contract"). There is no
 default in code, settings, fixtures or migrations; a guard test fails on a literal rate in `finance/` outside tests.
 
+**Never in silence.** A draft whose contract has terms but which misses some revenue share is issued only when the
+request names every reason, in `confirm_missing_commission` (one code, or a list). Else 409: the code is the first reason
+not named, and `missing_commission` lists them all. The names are in the audit event (`confirmed_missing`).
+
+| Reason | Asked | Why |
+| --- | --- | --- |
+| `no_terms` | no | the contract has no commission terms: nothing is missing |
+| `rate_not_set` | yes | the terms were recorded without their number |
+| `model_retired` | yes | the stored model is no longer computed |
+| `student_count_source_not_chosen`, `student_count_missing`, `negotiated_band_without_rate` | yes | the band or its rate is unknown |
+| `report_missing` | yes | no accepted report; a minimum is not billed either |
+| `currency_differs` | yes | sales, terms or a part of the month are in another currency |
+| `orders_not_reported`, `not_reconciled` | yes | the orders cannot be counted (§3.5) |
+
+`order_credit_carried` (§3.6) is not a missing share: not asked.
+
 ### 3.4 Refunds (FQ3)
 
 The platform has none today (§0). When it adds them, the report's `refunds` list carries them. Recommendation: a
@@ -389,9 +405,8 @@ payment the client's staff approved, with an amount above zero and not reversed.
 **No sure count, no line:** the draft says `orders_not_reported` when no signed totals were made after the month ended
 (also while the sales receiver is off), and `not_reconciled` when the events do not match them or the platform finds a
 paid order without its event. An order above zero in another currency gives `currency_differs`. With one of the first
-two, nothing of the commission is billed, the minimum included, and that month is not billed for it later. So the draft
-is issued only when the request names the reason (`confirm_missing_commission`); else 409 with the reason as its code.
-The confirmation is in the audit event (`confirmed_missing`).
+two, nothing of the commission is billed, the minimum included, and that month is not billed for it later. The draft is
+issued only when a person names the reason (§3.3).
 
 **Reversals.** An order whose reversal is held when the draft is built does not count, whichever month the reversal is
 in. The line's basis keeps `order_count`, `per_order_minor`, `reversed_count`, `zero_count` and the signed totals used
@@ -419,13 +434,23 @@ in February is billed on both invoices and credited once: once in total.
 - "Credited already" is read from the credit lines of issued and overdue invoices, so a voided invoice's credits are
   owed again. An invoice whose orders a later invoice credits is not voided (409 `orders_credited`): credit the rest, or
   void the later one first.
-- Credit notes and order credits together never give back more than the invoice charged. A credit note does not say what
-  it is for, so do not write one for reversed orders that a later invoice will credit.
+- **A credit note on an invoice with an open order credit** says what it is for: `for_reversed_orders`, true or false
+  (without it: 409 `order_credit_open`, with `open_minor`). It is stored on the note and is in its snapshot.
+  - `true`: at most the open credit (409 `credit_exceeds_order_credit`), and it settles that much of it. A draft that
+    already carries the credit is out of date and is not issued before it is rebuilt.
+  - `false`: it is for something else. The order credit stays owed in full.
+  - Not asked when nothing is open; `true` is then refused (400 `no_order_credit`). Such notes, and older ones, hold
+    null, settle nothing, and their snapshots are as before.
+  - Notes of every kind and order credits together never give back more than the invoice charged.
+- **Reversed and paid again inside the days the line billed:** the order still belongs to that month, and no other invoice
+  will bill it, so it is not credited.
+- **Invoices issued before finance migration 0026 get no automatic credit:** the orders they billed were not recorded, and
+  are never guessed.
 - **Never a negative invoice.** The credit takes at most what the rest of the draft adds up to; what is left stays owed
   for the next one, and the draft says so (`order_credit_carried`). A negative invoice would be a payment to the client
   that nothing in the panel records, and splitting it keeps every invoice payable and every number explained.
 - **No later contract invoice in that currency** (the contract ended, or changed currency): the credit stays open. The
-  billed invoice's own page shows it (`order_credits.open_minor`), and a person issues a credit note.
+  billed invoice's own page shows it (`order_credits.open_minor`), and a person issues a credit note with `for_reversed_orders: true`.
 
 ## 4. Invoices
 
@@ -546,7 +571,10 @@ client's next invoice. Nothing is charged automatically: a person still reviews 
   invoice per (client, month). A charge already waiting on an earlier month's draft does not start a new second draft.
 - **No contract version in force in the month:** no invoice is made, because an invoice always names the contract it is
   billed under and takes its terms from it. The charge stays open and is shown as `pending`, `waiting_for: contract`; the
-  first draft of a month with a contract takes it, however old it is.
+  first draft of a month with a contract takes it, however old it is. Finance readers and Owners get one alert per client
+  meanwhile (`finance.charge_waiting`: in-app and email, no amount, linked to the client's finance page). It opens when
+  such a charge is recorded, when a contract ends, or at the daily check; it clears when a coming invoice can carry the
+  charge or the charge is reversed.
 - **Contract moved to the charges' currency** after the month's second invoice was made: the contract invoice cannot be
   built or rebuilt in it (409 `currency_invoice_exists`; the beat marks the draft) until the second is issued and voided.
 - **Reversal** (`finance.manage`, step-up `finance.invoice`): refused while an issued invoice carries the charge (409

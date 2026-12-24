@@ -15,7 +15,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 
 from accounts.services import STEP_UP_PURPOSES
-from finance import finance_settings, invoice_views, invoices
+from finance import commission, finance_settings, invoice_views, invoices
 from finance.models import (
     Adjustment,
     Contract,
@@ -131,8 +131,10 @@ def read(actor, invoice: Invoice) -> dict:
 
 def issue(actor, clock, invoice: Invoice):
     actor.step_up(clock, PURPOSE)
-    version = Invoice.objects.get(pk=invoice.pk).version  # guard: unscoped-ok: test
-    return actor.send("post", path(invoice.pk, "issue"), {"version": version})
+    row = Invoice.objects.get(pk=invoice.pk)  # guard: unscoped-ok: test
+    # names whatever revenue share is missing (tests/finance/test_missing_share.py has the question itself)
+    named = [code for code in row.commission_notes if code in commission.TO_CONFIRM]
+    return actor.send("post", path(invoice.pk, "issue"), {"version": row.version, "confirm_missing_commission": named})
 
 
 def issued(actor, clock, platform: Platform) -> Invoice:
@@ -573,11 +575,11 @@ def test_a_draft_is_not_voided(boss, clock):
     assert response.status_code == 409 and response.json()["code"] == "not_issued"
 
 
-def credit(actor, clock, invoice: Invoice, amount: int, reason: str = "Goodwill"):
+def credit(actor, clock, invoice: Invoice, amount: int, reason: str = "Goodwill", **said):
     actor.step_up(clock, PURPOSE)
     version = Invoice.objects.get(pk=invoice.pk).version  # guard: unscoped-ok: test
     return actor.send(
-        "post", path(invoice.pk, "credit-notes"), {"version": version, "amount_minor": amount, "reason": reason}
+        "post", path(invoice.pk, "credit-notes"), {"version": version, "amount_minor": amount, "reason": reason, **said}
     )
 
 

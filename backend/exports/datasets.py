@@ -329,6 +329,7 @@ def _expense_rows(user, held: dict, filters: dict) -> list[dict]:
         rows.append(
             {
                 "id": str(item.pk),
+                "number": item.number,
                 "kind": item.kind,
                 "reverses_id": str(item.reverses_id) if item.reverses_id else None,
                 "reversed_by_id": str(undone.pk) if undone else None,
@@ -364,6 +365,7 @@ def _allocation_rows(user, held: dict, filters: dict) -> list[dict]:
     return [
         {
             "expense_id": str(line.expense_id),
+            "expense_number": line.expense.number,
             "expense_kind": line.expense.kind,
             "spent_on": line.expense.spent_on,
             **(_client(line.client) if line.client_id else {}),
@@ -454,6 +456,7 @@ EXPENSES = Dataset(
     filters=ExpenseFilters,
     columns=(
         "id",
+        "number",
         "kind",
         "reverses_id",
         "reversed_by_id",
@@ -482,6 +485,7 @@ EXPENSE_ALLOCATIONS = Dataset(
     filters=ExpenseFilters,
     columns=(
         "expense_id",
+        "expense_number",
         "expense_kind",
         "spent_on",
         "client_id",
