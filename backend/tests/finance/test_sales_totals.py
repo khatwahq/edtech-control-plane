@@ -306,3 +306,17 @@ def test_reading_needs_sales_view_and_amounts_also_business_metrics(client, cloc
     finance = sign_in(clock, "finance@example.test", {"finance.view": "all", "clients.business_metrics": "all"})
     assert finance.get(path).status_code == 403
     assert both.get(f"/api/finance/sales-reconciliation/?client={platform.client.pk}&period=x").status_code == 400
+
+
+def test_a_reporting_period_gives_every_month_it_touches(client, clock, platform):
+    sales(client, platform)
+    post(client, platform, report(platform))
+    post(client, platform, report(platform, period=months_ago(13), through_seq=0, currencies=[]))
+    reader = sign_in(clock, "both@example.test", {"sales.view": "all", "clients.business_metrics": "all"})
+    base = f"/api/finance/sales-reconciliation/?client={platform.client.pk}"
+    body = reader.get(f"{base}&period=lifetime").json()
+    assert [r["period"] for r in body["results"]] == [month(), months_ago(13)]
+    assert body["period"]["from"] == f"{months_ago(13)}-01" and body["series_truncated"] is False
+    body = reader.get(f"{base}&period=this_month").json()
+    assert [r["period"] for r in body["results"]] == [month()] and body["period"]["name"] == "this_month"
+    assert "period" not in reader.get(base).json()
