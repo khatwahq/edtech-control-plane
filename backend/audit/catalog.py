@@ -179,7 +179,23 @@ _register("clients.archived", "Client archived")
 _register("clients.restored", "Client restored from the archive")
 _register(
     "client.went_live", "Client moved from UAT to Live (typed, step-up)", "gate", "signed_off_on", "offsite_backup",
-    "reason_given", "server_ids", "deployment_ids",
+    "reason_given", "server_ids", "deployment_ids", "purge_id",
+)  # fmt: skip
+_register(
+    "client.golive_requested", "Go-live asked for: the demo data purge started (typed, step-up)", "purge_id",
+    "server_ids", "reason_given",
+)  # fmt: skip
+_register(
+    "client.demo_purge_dry_run", "Demo data purge planned on a server", "purge_id", "server_id", "counts", "kept",
+    "plan_sha256",
+)  # fmt: skip
+_register(
+    "client.demo_purge_applied", "Demo data removed from a server after a database backup", "purge_id", "server_id",
+    "counts", "kept", "backup_id",
+)  # fmt: skip
+_register(
+    "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
+    "reason",
 )  # fmt: skip
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
@@ -225,7 +241,7 @@ _register(
 _register("server.ssh_key_destroyed", "Server SSH key destroyed", "credential_id", "kind", "fingerprint", "reason")
 _register(
     "remote.command_run",
-    "Fixed command run on a server over SSH (deploy, dry-run, features install or panel-endpoints show/set)",
+    "Fixed command run on a server over SSH (deploy, dry-run, features, endpoints or demo purge)",
     "command",
     "version",
     "exit_status",

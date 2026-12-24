@@ -55,14 +55,12 @@ from notifications.models import RANK, Alert, Severity, Subject
 from . import probes, rules
 from .models import (
     NUMBER_COLUMNS,
-    BackupRun,
     MetricDay,
     MetricHour,
     Outage,
     ProbeSample,
     ReportSample,
     ReportToken,
-    RouteStatHour,
     ServerHealth,
     State,
     UptimeDay,
@@ -76,7 +74,6 @@ TLS_EVERY = timedelta(hours=24)
 TLS_WARNING_DAYS, TLS_CRITICAL_DAYS = 14, 3
 RENEWAL_WARNING_DAYS, RENEWAL_CRITICAL_DAYS = 14, 3
 MAINTENANCE_EXCESS_HOURS = 48
-SAMPLES_KEPT = timedelta(days=30)
 POOL = 32
 CYCLE_BUDGET = timedelta(seconds=45)  # every probe ends within 10 s; this bounds a cycle however many servers
 TLS_JOB = "tls"
@@ -124,8 +121,8 @@ MUTED_IN_MAINTENANCE = frozenset({DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, SILENT})
 SILENT_STATE, SILENT_WARNING, SILENT_CRITICAL = timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60)
 ROTATION_WARNING, ROTATION_LIMIT = timedelta(hours=24), timedelta(days=7)
 WRONG_SOURCE_QUIET = timedelta(hours=1)
-REPORTS_KEPT, ROUTES_KEPT, HOURS_KEPT = timedelta(hours=48), timedelta(days=30), timedelta(days=395)
-BACKUPS_KEPT, REVOKED_TOKENS_KEPT = timedelta(days=395), timedelta(days=365)
+ROLLUP_CATCH_UP = timedelta(hours=48)  # the furthest back an hourly rollup goes after the worker was off
+REVOKED_TOKENS_KEPT = timedelta(days=365)
 LABELS = {probes.API: "the API health check", probes.SITE: "the website", probes.DASHBOARD: "the dashboard"}
 
 
@@ -550,28 +547,19 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
 
 
 def prune(now: datetime | None = None, batch: int = 10_000) -> int:
-    """Daily retention (design/observability.md §4), in batches: probe samples 30 days, report samples 48 h, route
-    statistics 30 days, hourly metrics and backup runs 13 months, revoked report tokens a year. Returns how many rows
-    were deleted."""
+    """Daily cleanup, in batches: revoked report tokens a year after they ended. Returns how many rows were deleted.
+
+    Nothing that was measured or reported is deleted here (owner's rule, 24 Dec): probe and report samples, route
+    statistics, hourly metrics and backup runs are kept. A retention for them needs the Supervisor's OK first."""
     now = now or timezone.now()
-    tables = [
-        (ProbeSample, "at", SAMPLES_KEPT, {}),
-        (ReportSample, "sampled_at", REPORTS_KEPT, {}),
-        (RouteStatHour, "hour", ROUTES_KEPT, {}),
-        (MetricHour, "hour", HOURS_KEPT, {}),
-        (BackupRun, "stamp", BACKUPS_KEPT, {}),
-        (ReportToken, "revoked_at", REVOKED_TOKENS_KEPT, {"revoked_at__isnull": False}),
-    ]
     deleted = 0
-    for model, field, kept, extra in tables:
-        while True:
-            # guard: unscoped-ok: system retention sweep
-            old = model.objects.filter(**{f"{field}__lt": now - kept}, **extra)
-            ids = list(old.values_list("pk", flat=True)[:batch])
-            if not ids:
-                break
-            deleted += model.objects.filter(pk__in=ids).delete()[0]  # guard: unscoped-ok: system retention sweep
-    return deleted
+    while True:
+        # guard: unscoped-ok: system retention sweep
+        old = ReportToken.objects.filter(revoked_at__isnull=False, revoked_at__lt=now - REVOKED_TOKENS_KEPT)
+        ids = list(old.values_list("pk", flat=True)[:batch])
+        if not ids:
+            return deleted
+        deleted += ReportToken.objects.filter(pk__in=ids).delete()[0]  # guard: unscoped-ok: system retention sweep
 
 
 # --- the agent's silence and the token sweeps (O2) ----------------------------------------------------------------
@@ -687,7 +675,7 @@ def rollup(now: datetime | None = None, hours: int = 3) -> int:
     # guard: unscoped-ok: system read of the newest hour summarised
     last = MetricHour.objects.order_by("-hour").values_list("hour", flat=True).first()
     if last is not None and last < start:
-        start = max(last, now.replace(minute=0, second=0, microsecond=0) - REPORTS_KEPT)
+        start = max(last, now.replace(minute=0, second=0, microsecond=0) - ROLLUP_CATCH_UP)
     aggregates = {"n": Count("id")}
     for column in NUMBER_COLUMNS:
         aggregates |= {f"{column}__min": Min(column), f"{column}__avg": Avg(column), f"{column}__max": Max(column)}

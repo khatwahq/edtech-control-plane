@@ -148,6 +148,7 @@ def _contracts_data(user, contracts: list[Contract]) -> list[dict]:
                     "plan": row.plan,
                     "package": str(row.package_id) if row.package_id else None,
                     "base_fee_minor": row.base_fee_minor,
+                    "upfront_minor": row.upfront_minor,
                     "currency": row.currency,
                     "billing_period": row.billing_period,
                     "payment_terms_days": row.payment_terms_days,
