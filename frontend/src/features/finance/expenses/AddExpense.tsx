@@ -232,7 +232,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
 
       <div className="grid grid-cols-2 gap-3.5">
         <V2Field label={tx("Date")} required>
-          <DatePicker aria-label={tx("Date")} value={spentOn} display={(day) => formatDayIn(day, language)} onChange={(day) => day && setSpentOn(day)} className="h-8 rounded-md border-line-panel px-2.5 text-[13.5px] text-t1 shadow-none" />
+          <DatePicker aria-label={tx("Date")} value={spentOn} display={(day) => formatDayIn(day, language)} onChange={(day) => day && setSpentOn(day)} className="h-8 flex-row-reverse justify-between rounded-md border-line-panel px-2.5 text-[13.5px] text-t1 shadow-none [&_svg]:size-3.5 [&_svg]:text-t3" />
         </V2Field>
         <V2Field label={tx("Category")} required error={errors.category ? tx(errors.category) : null}>
           <V2Select label={tx("Category")} value={categoryId} onValueChange={setCategoryId} invalid={Boolean(errors.category)} placeholder={tx("Choose")}
@@ -240,7 +240,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
         </V2Field>
       </div>
 
-      <div className="grid grid-cols-2 items-end gap-3.5">
+      <div className="grid grid-cols-2 items-start gap-3.5">
         <V2Field label={tx("Amount")} required error={errors.amount ? tx(errors.amount) : null} htmlFor="expense-amount">
           <V2Input id="expense-amount" mono inputMode="decimal" dir="ltr" placeholder="0.00" value={amount} aria-invalid={Boolean(errors.amount) || undefined}
             onChange={(event) => setAmount(event.target.value)} />

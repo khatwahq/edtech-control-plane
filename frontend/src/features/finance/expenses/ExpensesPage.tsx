@@ -26,7 +26,12 @@ import { REVERSED_AR, percentText, rangeText, expensesCount, serviceName } from 
 import { EXPENSES_PATH, VENDORS_PATH } from "./paths";
 
 /** The columns of the board's table: date, vendor, category, description, client or service, card, amount, repeats, receipt, menu. */
-const COLS = "grid grid-cols-[78px_minmax(0,1.1fr)_116px_minmax(0,1.35fr)_minmax(0,1.15fr)_92px_104px_84px_20px_26px] gap-x-3";
+const COLS = "grid gap-x-2.5 grid-cols-[62px_minmax(0,1.4fr)_114px_minmax(0,1fr)_100px_78px_18px_24px] min-[1180px]:grid-cols-[62px_minmax(0,1.4fr)_114px_minmax(0,1fr)_90px_100px_78px_18px_24px] min-[1400px]:gap-x-3 min-[1400px]:grid-cols-[78px_minmax(0,1.1fr)_116px_minmax(0,1.35fr)_minmax(0,1.15fr)_92px_104px_84px_20px_26px]";
+/** The board is drawn at 1440. On a narrower window the description moves under the vendor's name, then the card is left out; on a phone the table scrolls in its own box. */
+const WIDE = "max-[1399px]:hidden";
+const CARD = "max-[1179px]:hidden";
+const SCROLL = "overflow-x-auto";
+const TABLE = "min-w-[660px]";
 const ALL = "__all__";
 
 
@@ -174,13 +179,13 @@ export function ExpensesPage() {
   return (
     <div className="flex flex-col gap-6 [line-height:normal]">
       {header}
-      <div className="flex items-center gap-3">
-        <PeriodFilter variant="segmented" value={period.choice} onChange={period.setChoice} />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="max-w-full overflow-x-auto"><PeriodFilter variant="segmented" value={period.choice} onChange={period.setChoice} /></div>
         <span className="ms-auto text-[12.5px] text-t3">{dayRange}</span>
       </div>
 
       {loading && <LoadingLine>{tx("Loading expenses…")}</LoadingLine>}
-      {!ledgerEmpty && <div className="grid grid-cols-4 gap-4">
+      {!ledgerEmpty && <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 min-[1180px]:grid-cols-4">
         {loading || (!total && !data.report.isError) ? [0, 1, 2, 3].map((i) => <KpiSkeleton key={i} />) : (
           <>
             <Kpi label={tx("Total spent")} sub={data.report.isError ? tx("We could not load this.") : [reversedCount > 0
@@ -198,10 +203,10 @@ export function ExpensesPage() {
             ) : "—"}>
               {biggest ? (language === "ar" && biggest.category.name_ar ? biggest.category.name_ar : biggest.category.name) : <span className="text-t3">—</span>}
             </Kpi>
-            <Kpi label={tx(period.params.period === "this_month" ? "Compared with last month" : "Compared with the earlier period")} sub={difference !== null && before ? (
+            <Kpi label={tx(period.params.period === "this_month" ? "Compared with last month" : period.params.period === "this_year" ? "Compared with last year" : "Compared with the earlier period")} sub={difference !== null && before ? (
               language === "ar"
                 ? <>{tx(difference >= 0 ? "More by" : "Less by")} <Amount minor={Math.abs(difference)} currency={HOME} className="text-[12.5px]" /> {period.params.period === "this_month" ? tx("from the same days in {month}").replace("{month}", formatMonthNameIn(before.from.slice(0, 7), language)) : rangeText(before.from, before.to, language, tx)}</>
-                : <><Amount minor={Math.abs(difference)} currency={HOME} className="text-[12.5px]" /> {tx(difference >= 0 ? "more than {range}" : "less than {range}").replace("{range}", rangeText(before.from, before.to, language, tx, false))}</>
+                : <><Amount minor={Math.abs(difference)} currency={HOME} className="text-[12.5px]" /> {tx(difference >= 0 ? "more than {range}" : "less than {range}").replace("{range}", rangeText(before.from, before.to, language, tx, before.from.slice(0, 4) !== range?.from.slice(0, 4)))}</>
             ) : "—"}>
               {percent !== null ? <Mono className="font-sans">{`${percent >= 0 ? "+" : ""}${percent}%`}</Mono> : <span className="text-t3">—</span>}
             </Kpi>
@@ -209,7 +214,7 @@ export function ExpensesPage() {
         )}
       </div>}
 
-      {!loading && !ledgerEmpty && <div className="grid grid-cols-5 gap-2">
+      {!loading && !ledgerEmpty && <div className="grid grid-cols-2 gap-2 min-[760px]:grid-cols-3 min-[1180px]:grid-cols-5">
         <FilterSelect label={tx("Category")} value={filters.category} onChange={set("category")} options={categoryOptions} />
         <FilterSelect label={tx("Vendor")} value={filters.vendor} onChange={set("vendor")} options={vendorOptions} />
         {readsClients ? <FilterSelect label={tx("Client")} value={filters.client} onChange={set("client")} options={clientOptions} />
@@ -218,6 +223,7 @@ export function ExpensesPage() {
         <FilterSelect label={tx("Paid from")} value={filters.paidFrom} onChange={set("paidFrom")} options={paidFrom.map((label) => ({ value: label, label }))} />
       </div>}
 
+      {!failed && data.report.isError && <ErrorBanner title={tx("We could not load the totals")} since={null} retrying onRetry={() => void data.report.refetch()} />}
       {failed && <ErrorBanner title={tx("We could not load expenses")} since={data.list.fulfilledTimeStamp ? new Date(data.list.fulfilledTimeStamp).toISOString() : null} retrying onRetry={() => void data.list.refetch()} />}
       {loading ? <LoadingTable />
         : empty ? (
@@ -233,10 +239,10 @@ export function ExpensesPage() {
             </EmptyBlock>
           )
         ) : (
-          <div className={cn("rounded-xl border border-line px-1.5 pt-1.5", failed && "opacity-55")}>
+          <div className={cn(SCROLL, "rounded-xl border border-line px-1.5 pt-1.5", failed && "opacity-55")}><div className={TABLE}>
             <div role="row" className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Date")}<Chevrons /></span>
-              <span>{tx("Vendor")}</span><span>{tx("Category")}</span><span>{tx("Description")}</span><span>{tx("Client or service")}</span><span>{tx("Paid from")}</span>
+              <span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE}>{tx("Description")}</span><span>{tx("Client or service")}</span><span className={CARD}>{tx("Paid from")}</span>
               <span className="text-end">{tx("Amount")}</span><span>{tx("Repeats")}</span><span /><span />
             </div>
             <div className="flex flex-col gap-0.5 pt-1">
@@ -251,11 +257,11 @@ export function ExpensesPage() {
                     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) navigate(`${EXPENSES_PATH}/${row.id}`); }}
                     className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-[10px] px-3.5 outline-none hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
                     <DateText className="text-[12.5px] text-t2 ar:text-[13px]">{formatDayShortIn(row.spent_on, language)}</DateText>
-                    <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span></div>
+                    <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span>{row.note && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{row.note}</span>}</span></div>
                     <div><CategoryPill category={row.category} /></div>
-                    <span className={cn("truncate text-[12.5px] ar:text-[13px]", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
+                    <span className={cn(WIDE, "truncate text-[12.5px] ar:text-[13px]", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
                     <div className="flex min-w-0 flex-col items-start gap-px">{clientOrService(row, tx)}</div>
-                    <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]">{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
+                    <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
                     <div className="flex flex-col items-end gap-0.5">
                       <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName={cn("text-[12px]", reversed && "line-through text-t3")} />
                       {egp && <Amount minor={egp.amount_minor} currency={egp.currency} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
@@ -273,7 +279,7 @@ export function ExpensesPage() {
               <span>{expensesCount(shown.length, language, tx)}.{reversedCount > 0 ? ` ${tx("A reversed one stays in the list and is not counted.")}` : ""}</span>
               <span className="ms-auto inline-flex items-baseline gap-2">{tx("Total")}<TotalText total={total} className="text-[13.5px] font-semibold text-t1" /></span>
             </div>
-          </div>
+          </div></div>
         )}
       {adding && <AddExpenseSheet open onOpenChange={setAdding} />}
       {reversing && <ReverseDialog expense={reversing} open onOpenChange={(open) => { if (!open) setReversing(null); }} />}
@@ -296,18 +302,18 @@ export function LoadingTable() {
   const tx = useBoardText();
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-xl border border-line px-1.5 pt-1.5" aria-hidden="true">
+      <div className={cn(SCROLL, "rounded-xl border border-line px-1.5 pt-1.5")} aria-hidden="true"><div className={TABLE}>
         <div className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
-          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span /><span /><span /><span className="text-end">{tx("Amount")}</span><span /><span /><span />
+          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE} /><span /><span className={CARD} /><span className="text-end">{tx("Amount")}</span><span /><span /><span />
         </div>
         {[44, 56, 42, 60, 48].map((width, index) => (
           <div key={index} className={cn(COLS, "h-[54px] items-center px-3.5", index > 0 && "border-t border-line")}>
             <Bar className="h-3 w-11" />
             <div className="flex items-center gap-2.5"><span className="size-[26px] flex-none rounded-full bg-track" /><Bar className="h-3" style={{ width: `${width}%` }} /></div>
-            <Bar className="h-[18px] w-[76px]" /><Bar className="h-3 w-3/4" /><Bar className="h-3 w-3/5" /><Bar className="h-3 w-12" /><Bar className="ms-auto h-3 w-20" /><span /><span /><span />
+            <Bar className="h-[18px] w-[76px]" /><Bar className={cn(WIDE, "h-3 w-3/4")} /><Bar className="h-3 w-3/5" /><Bar className={cn(CARD, "h-3 w-12")} /><Bar className="ms-auto h-3 w-20" /><span /><span /><span />
           </div>
         ))}
-      </div>
+      </div></div>
     </div>
   );
 }

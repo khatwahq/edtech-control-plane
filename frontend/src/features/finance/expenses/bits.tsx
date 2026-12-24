@@ -86,14 +86,14 @@ export function RepeatPill({ cycle }: { cycle: "monthly" | "yearly" }) {
 
 
 
-const TAB = "-mb-px me-[22px] inline-flex h-[42px] items-center border-b-2 text-[13.5px] ar:text-[14px] ";
+const TAB = "-mb-px me-[22px] inline-flex shrink-0 whitespace-nowrap h-[42px] items-center border-b-2 text-[13.5px] ar:text-[14px] ";
 
 /** The Finance tab bar of the board: Contracts, Payments, Invoices, Revenue, Expenses, Vendors, Profit and loss. */
 export function FinanceTabs({ current }: { current: "contracts" | "revenue" | "expenses" | "vendors" | "profit" }) {
   const tabs = useFinanceTabs();
   const tx = useBoardText();
   return (
-    <nav aria-label={tx("Finance")} className="flex border-b border-line">
+    <nav aria-label={tx("Finance")} className="flex border-b border-line max-[899px]:overflow-x-auto max-[899px]:overflow-y-hidden">
       {tabs.map((tab) => {
         if (!tab.to) {
           return (
@@ -134,7 +134,7 @@ export function FinanceHeader({ current, crumbs, title, actions }: {
             </span>
           ))}
         </nav>
-        <div className="flex items-center gap-3.5">
+        <div className="flex flex-wrap items-center gap-3.5">
           <h1 className="m-0 text-[28px] ar:text-[26px] font-semibold leading-[1.3] en:tracking-[-0.03em] text-t1">{title}</h1>
           {actions && <span className="ms-auto flex gap-2">{actions}</span>}
         </div>

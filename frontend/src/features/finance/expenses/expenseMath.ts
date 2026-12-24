@@ -44,16 +44,33 @@ export function initials(name: string): string {
   return name.trim().replace(/\s+/g, "").slice(0, 2).toUpperCase();
 }
 
-/** The period to compare a shown one with: the same days of the month before for this month, else the span just before. */
+const pad = (n: number) => String(n).padStart(2, "0");
+const parts = (day: string) => [Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8, 10))] as const;
+const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+/** A day, `months` calendar months earlier; the 31st of a shorter month is its last day. */
+function monthsBefore(day: string, months: number): string {
+  const [year, month, date] = parts(day);
+  const at = year * 12 + (month - 1) - months;
+  const [y, m] = [Math.floor(at / 12), (at % 12) + 1];
+  return `${y}-${pad(m)}-${pad(Math.min(date, lastDay(y, m)))}`;
+}
+
+/**
+ * The period to compare a shown one with. This month and this year, still running: the same days of the month or the year
+ * before. Whole calendar months (last month, or the same days picked by hand): as many whole months just before, so no day
+ * is left out when the months differ in length. Any other span: the same number of days just before.
+ */
 export function comparisonSpan(name: string, from: string, to: string): { from: string; to: string } | null {
   if (name === "lifetime") return null;
-  if (name === "this_month") {
-    const year = Number(from.slice(0, 4));
-    const month = Number(from.slice(5, 7));
-    const [py, pm] = month === 1 ? [year - 1, 12] : [year, month - 1];
-    const last = new Date(Date.UTC(py, pm, 0)).getUTCDate();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return { from: `${py}-${pad(pm)}-01`, to: `${py}-${pad(pm)}-${pad(Math.min(Number(to.slice(8, 10)), last))}` };
+  if (name === "this_month") return { from: monthsBefore(from, 1), to: monthsBefore(to, 1) };
+  if (name === "this_year") return { from: monthsBefore(from, 12), to: monthsBefore(to, 12) };
+  const [fromYear, fromMonth, fromDate] = parts(from);
+  const [toYear, toMonth, toDate] = parts(to);
+  if (fromDate === 1 && toDate === lastDay(toYear, toMonth)) {
+    const months = (toYear - fromYear) * 12 + (toMonth - fromMonth) + 1;
+    const [year, month] = parts(monthsBefore(`${toYear}-${pad(toMonth)}-01`, months));
+    return { from: monthsBefore(from, months), to: `${year}-${pad(month)}-${pad(lastDay(year, month))}` };
   }
   return previousSpan(from, to);
 }

@@ -395,9 +395,9 @@ describe("Expense detail", () => {
 describe("Vendors", () => {
   it("lists vendors with how each bills, when it is due and who owns it, the soonest due first", async () => {
     renderApp("/finance/vendors", meWith("finance.expenses.view"), serve().handler);
-    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    const row = (await screen.findAllByText("Client servers"))[0]!.closest("[role=row]") as HTMLElement;
     for (const text of ["Subscription", "5th", "Sample Owner", "5 Jan"]) expect(within(row).getByText(text)).toBeVisible();
-    expect(within(screen.getByText("AI text").closest("[role=row]") as HTMLElement).getByText("When it runs low")).toBeVisible();
+    expect(within(screen.getAllByText("AI text")[0]!.closest("[role=row]") as HTMLElement).getByText("When it runs low")).toBeVisible();
     expect(screen.getByRole("button", { name: "Add vendor" })).toBeDisabled();
     expect(screen.queryByRole("radiogroup", { name: "Period" })).toBeNull(); // the board has no period row here
   });
@@ -424,7 +424,7 @@ describe("Vendors", () => {
 
   it("shows what each vendor took this month as the API gives it, and an amount without a rate in its own currency", async () => {
     renderApp("/finance/vendors", meWith("finance.expenses.view"), serve([E1, expense({ id: "e5", amount_minor: 700, fx_rate: null, fx_currency: null, converted: null })]).handler);
-    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    const row = (await screen.findAllByText("Client servers"))[0]!.closest("[role=row]") as HTMLElement;
     expect(await within(row).findByText("EGP 889")).toBeVisible();
     expect(within(row).getByText("EUR 7.00")).toBeVisible();
     expect(screen.getByText("Spent this month").parentElement).toHaveTextContent("EGP 4,000With 1 vendors · 1 with no exchange rate, so not counted");
@@ -433,10 +433,10 @@ describe("Vendors", () => {
   it("filters by how a vendor bills", async () => {
     const user = userEvent.setup();
     renderApp("/finance/vendors", meWith("finance.expenses.view"), serve().handler);
-    await screen.findByText("Client servers");
+    await screen.findAllByText("Client servers");
     await user.click(screen.getByRole("radio", { name: /Prepaid wallet/ }));
     expect(screen.queryByText("Client servers")).toBeNull();
-    expect(screen.getByText("AI text")).toBeVisible();
+    expect(screen.getAllByText("AI text")[0]).toBeVisible();
   });
 
   it("adds a yearly vendor with its due date and owner, after a step-up", async () => {
@@ -466,7 +466,7 @@ describe("Vendors", () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
     renderApp("/finance/vendors", meWith("finance.expenses.manage"), handler);
-    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    const row = (await screen.findAllByText("Client servers"))[0]!.closest("[role=row]") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Edit vendor" }));
     const form = within(await screen.findByRole("region", { name: "Edit vendor: Contabo" }));
@@ -481,7 +481,7 @@ describe("Vendors", () => {
     const user = userEvent.setup();
     renderApp("/finance/vendors", meWith("finance.expenses.manage"), serve().handler);
     for (const purpose of ["Client servers", "AI text"]) {
-      const row = (await screen.findByText(purpose)).closest("[role=row]") as HTMLElement;
+      const row = (await screen.findAllByText(purpose))[0]!.closest("[role=row]") as HTMLElement;
       await user.click(within(row).getByRole("button", { name: "Actions" }));
       await user.click(await screen.findByRole("menuitem", { name: "Edit vendor" }));
     }
@@ -496,7 +496,7 @@ describe("Vendors", () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
     renderApp("/finance/vendors", meWith("finance.expenses.manage"), handler);
-    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    const row = (await screen.findAllByText("Client servers"))[0]!.closest("[role=row]") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Actions" }));
     expect(screen.queryByRole("menuitem", { name: /delete/i })).toBeNull();
     await user.click(await screen.findByRole("menuitem", { name: "Switch off" }));

@@ -142,16 +142,16 @@ export function ProfitLossPage() {
     <div className="flex flex-col gap-6 [line-height:normal]">
       <FinanceHeader current="profit" crumbs={[{ label: tx("Profit and loss") }]} title={tx("Profit and loss")}
         actions={<Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>} />
-      <div className="flex items-center gap-3">
-        <PeriodSegments value={choice} custom={custom} options={CHOICES.map((value) => ({ value, label: tx(LABEL[value]) }))}
-          onSelect={select} onCustom={(from, to) => { setCustom({ from, to }); setChoice("custom"); const params = paramsOf("custom", { from, to }); if (params) setApplied(params); }} />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="max-w-full overflow-x-auto"><PeriodSegments value={choice} custom={custom} options={CHOICES.map((value) => ({ value, label: tx(LABEL[value]) }))}
+          onSelect={select} onCustom={(from, to) => { setCustom({ from, to }); setChoice("custom"); const params = paramsOf("custom", { from, to }); if (params) setApplied(params); }}/></div>
         <span className="ms-auto text-[12.5px] text-t3">{range}</span>
       </div>
 
       {report.isError && <ErrorBanner title={tx("We could not load profit and loss")} since={null} retrying onRetry={() => void report.refetch()} />}
       {!report.isError && !data ? (
         <div className="flex flex-col gap-4"><LoadingLine>{tx("Loading profit and loss…")}</LoadingLine>
-          <div className="grid grid-cols-4 gap-4" aria-hidden="true">{[0, 1, 2, 3].map((i) => <div key={i} className="flex flex-col gap-[7px] rounded-xl border border-line px-[18px] py-4"><Bar className="h-2.5 w-[70%]" /><Bar className="h-5 w-[90%]" /><Bar className="h-2.5 w-1/2" /></div>)}</div></div>
+          <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 min-[1180px]:grid-cols-4" aria-hidden="true">{[0, 1, 2, 3].map((i) => <div key={i} className="flex flex-col gap-[7px] rounded-xl border border-line px-[18px] py-4"><Bar className="h-2.5 w-[70%]" /><Bar className="h-5 w-[90%]" /><Bar className="h-2.5 w-1/2" /></div>)}</div></div>
       ) : !data || !total ? null : noData ? (
         <EmptyBlock icon={TrendingUp} title={tx("Not enough to compare yet")} text={tx("This page needs one payment from a client or one expense. After that it fills in by itself.")} />
       ) : (
@@ -162,7 +162,7 @@ export function ProfitLossPage() {
               <span>{tx("Not counted here, because there is no exchange rate:")} {left.map((row) => `${tx(row.side)} ${formatMonthIn(row.month, language)}: ${amountText(row.amount_minor, row.currency, language)}`).join(" · ")}</span>
             </div>
           )}
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 min-[1180px]:grid-cols-4">
             <Kpi label={tx("Revenue")} sub={tx("Money received, minus refunds")}><Amount minor={total.revenue_minor} currency={HOME} /></Kpi>
             <Kpi label={tx("Expenses")} sub={tx("Reversed expenses not counted")}><Amount minor={total.expenses_minor} currency={HOME} /></Kpi>
             <Kpi label={tx("Profit")} sub={total.margin_bps === null ? "—" : tx("{p}% of revenue").replace("{p}%", percent(total.margin_bps))}><Amount minor={total.profit_minor} currency={HOME} /></Kpi>
@@ -174,19 +174,19 @@ export function ProfitLossPage() {
             </Kpi>
           </div>
 
-          <section className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
-            <div className="flex items-center gap-2.5"><h2 className="m-0 text-[14px] font-semibold text-t1">{tx("Revenue and expenses per month, in thousands of pounds")}</h2><span className="ms-auto"><Legend /></span></div>
+          <section className="flex min-w-0 overflow-x-auto flex-col gap-3.5 rounded-xl border border-line p-[18px]">
+            <div className="flex flex-wrap items-center gap-2.5"><h2 className="m-0 text-[14px] font-semibold text-t1">{tx("Revenue and expenses per month, in thousands of pounds")}</h2><span className="ms-auto"><Legend /></span></div>
             <Bars months={names} revenue={months.map((row) => row.revenue_minor)} expenses={months.map((row) => row.expenses_minor)} height={220} />
           </section>
 
           <div className="flex flex-col gap-6">
-            <div className="flex items-baseline gap-3"><h2 className="m-0 text-[15px] ar:text-[16px] font-semibold text-t1">{tx("By service")}</h2><span className="text-[12.5px] text-t3">{tx("In thousands of pounds. Each chart has its own scale.")}</span><span className="ms-auto"><Legend /></span></div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="flex flex-wrap items-baseline gap-3"><h2 className="m-0 text-[15px] ar:text-[16px] font-semibold text-t1">{tx("By service")}</h2><span className="text-[12.5px] text-t3">{tx("In thousands of pounds. Each chart has its own scale.")}</span><span className="ms-auto"><Legend /></span></div>
+            <div className="grid grid-cols-1 gap-4 min-[900px]:grid-cols-3">
               {SERVICES.map((service) => {
                 const sum = total.services[service];
                 const uncosted = report.currentData?.notes.some((note) => note.code === "no_expenses_recorded" && note.service === service);
                 return (
-                  <section key={service} className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
+                  <section key={service} className="flex min-w-0 overflow-x-auto flex-col gap-3.5 rounded-xl border border-line p-[18px]">
                     <h3 className="m-0 text-[14px] font-semibold text-t1">{serviceName(service, tx)}</h3>
                     <Bars small months={names} revenue={months.map((row) => row.services[service].revenue_minor)} expenses={months.map((row) => row.services[service].expenses_minor)} height={110} />
                     <div className="flex items-center border-t border-line pt-3.5">
@@ -200,7 +200,7 @@ export function ProfitLossPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-line px-1.5 pt-1.5">
+          <div className="overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5"><div className="min-w-[900px]">
             <div role="row" className={cn(cols, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Month")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></span>
               {heads.map((name) => <span key={name} className="text-end">{tx(name)}</span>)}
@@ -217,7 +217,7 @@ export function ProfitLossPage() {
               </div>
             </div>
             <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.")} {tx("Revenue is counted when the money arrives, so it differs from the Revenue page, which counts invoices when they are issued. Khatwa AI's costs are only the ones recorded as expenses: the server and model costs under Khatwa AI, Money are not in its profit.")}{untagged && ` ${tx("“No service” is money received with no service named on it: the columns add up to the profit only with it.")}`}</p>
-          </div>
+          </div></div>
         </>
       )}
     </div>

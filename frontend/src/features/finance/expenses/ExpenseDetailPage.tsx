@@ -49,7 +49,7 @@ function Event({ icon: Icon, title, when, detail, last }: { icon: typeof Plus; t
         {!last && <span aria-hidden="true" className="w-px flex-1 bg-line" />}
       </div>
       <div className={cn("flex flex-1 flex-col gap-[3px] pt-[5px]", !last && "pb-5")}>
-        <div className="flex items-baseline gap-3"><span className="text-[13.5px] leading-[1.55] text-t1">{title}</span><span className="ms-auto"><DateText className="text-[12px] text-t3 ar:text-[12.5px]">{when}</DateText></span></div>
+        <div className="flex flex-wrap items-baseline gap-x-3"><span className="text-[13.5px] leading-[1.55] text-t1">{title}</span><span className="ms-auto"><DateText className="text-[12px] text-t3 ar:text-[12.5px]">{when}</DateText></span></div>
         <span className="text-[12.5px] leading-[1.55] text-t3">{detail}</span>
       </div>
     </div>
@@ -84,14 +84,14 @@ export function ExpenseDetailPage() {
         <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] text-t3">
           <span>{tx("Finance")}</span><Chevron /><Link to={EXPENSES_PATH} className="hover:text-t1">{tx("Expenses")}</Link><Chevron /><Mono className="text-[12px] text-t2">{expense.number}</Mono>
         </nav>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <VendorAvatar name={expense.vendor.name} size={44} />
           <div className="flex flex-col items-start gap-1.5">
-            <div className="flex items-baseline gap-3">
+            <div className="flex flex-wrap items-baseline gap-x-3">
               <h1 className="m-0 text-[24px] font-semibold leading-[1.3] en:tracking-[-0.025em] text-t1">{expense.vendor.name}</h1>
               <Amount minor={expense.amount_minor} currency={expense.currency} className={cn("text-[24px] font-sans font-semibold tracking-[-0.03em]", struck)} unitClassName={cn("text-[20.6px] font-semibold", struck)} />
             </div>
-            <div className="flex items-center gap-2 [&>*]:leading-[normal]">
+            <div className="flex flex-wrap items-center gap-2 [&>*]:leading-[normal]">
               <StatusBadge tone={reversed || isReversal ? "neutral" : "ok"} dot className="h-5">{isReversal ? tx("Reversal") : reversed ? (language === "ar" ? REVERSED_AR : tx("Reversed")) : tx("Counted")}</StatusBadge>
               <CategoryPill category={expense.category} />
               <span className="text-[12.5px] text-t3">{formatDayIn(expense.spent_on, language)}</span>
@@ -120,7 +120,7 @@ export function ExpenseDetailPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)_440px] items-start gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 min-[1180px]:grid-cols-[minmax(0,1fr)_360px] min-[1400px]:grid-cols-[minmax(0,1fr)_440px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={tx("Details")}>
             <div className="flex flex-col">
