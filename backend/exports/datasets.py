@@ -1,0 +1,283 @@
+"""The datasets that can be exported: their columns (listed here, nothing else is written), filters, permissions and
+rows. Every row comes from ``for_user`` with the read permission of the matching page, and what that page hides is
+empty here too. Free text a person typed (notes, references, reasons) and join links are no column."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+
+from rest_framework import serializers
+
+from finance.models import CreditNote, Invoice, InvoiceLine, Payment
+from finance.services import exponent
+from fleet.models import Client, ClientContact
+
+from .exceptions import TooManyRows
+
+MAX_ROWS = 10_000
+BUSINESS = "clients.business_metrics"  # a client's sales figures (decision 33 (3))
+MASK = "\u2022"
+
+
+class _Filters(serializers.Serializer):
+    """Codes and ids only, so that they can be audited as they are; an unknown filter is refused, never ignored (the
+    caller would get more rows than asked for)."""
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError("Unknown filter.")
+        return attrs
+
+
+class FinanceFilters(_Filters):
+    client = serializers.UUIDField(required=False)
+    period = serializers.RegexField(r"^(19|20)\d{2}-(0[1-9]|1[0-2])\Z", required=False)
+
+
+class ClientFilters(_Filters):
+    client = serializers.UUIDField(required=False)
+    status = serializers.ChoiceField(choices=Client.Status.values, required=False)
+    stage = serializers.ChoiceField(choices=Client.Stage.values, required=False)
+    kind = serializers.ChoiceField(choices=Client.Kind.values, required=False)
+    include_archived = serializers.BooleanField(required=False)
+
+
+@dataclass(frozen=True)
+class Dataset:
+    key: str
+    permission: str
+    readers: tuple[str, ...]  # one of these is needed too: the read permissions of the matching page
+    filters: type[_Filters]
+    columns: tuple[str, ...]
+    rows: Callable[[object, dict, dict], list[dict]]  # (user, permissions held, filters)
+
+
+def _capped(queryset, taken: int = 0) -> list:
+    """The rows, or a refusal when the file would pass ``MAX_ROWS``: a file is never cut short."""
+    found = list(queryset[: MAX_ROWS - taken + 1])
+    if len(found) > MAX_ROWS - taken:
+        raise TooManyRows(f"More than {MAX_ROWS} rows. Narrow the filters.", "too_many_rows")
+    return found
+
+
+# --- finance ----------------------------------------------------------------------------------------------------------
+
+
+def _money(minor: int, currency: str) -> Decimal:
+    return Decimal(minor).scaleb(-exponent(currency))
+
+
+def _client(client) -> dict:
+    return {"client_id": str(client.pk), "client_slug": client.slug, "client_name": client.name}
+
+
+def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
+    """Invoices, then credit notes, then payments, refunds and reversals. ``period`` is an invoice's month, and the
+    month a credit note was issued or a payment received. Amounts are as stored (the record type gives the direction),
+    one row per currency, never added up. An invoice with a commission line, and its credit notes, show no amount
+    without ``clients.business_metrics``, as on the invoice pages."""
+    view = "finance.view"
+    invoices = Invoice.objects.for_user(user, view).select_related("client").order_by("period", "client_id", "id")
+    notes = CreditNote.objects.for_user(user, view).select_related("invoice__client").order_by("issued_on", "number")
+    payments = (
+        Payment.objects.for_user(user, view).select_related("client").order_by("received_on", "recorded_at", "id")
+    )
+    if client := filters.get("client"):
+        invoices = invoices.filter(client_id=client)
+        notes = notes.filter(invoice__client_id=client)
+        payments = payments.filter(client_id=client)
+    if period := filters.get("period"):
+        year, month = (int(part) for part in period.split("-"))
+        invoices = invoices.filter(period__year=year, period__month=month)
+        notes = notes.filter(issued_on__year=year, issued_on__month=month)
+        payments = payments.filter(received_on__year=year, received_on__month=month)
+    invoices = _capped(invoices)
+    notes = _capped(notes, len(invoices))
+    payments = _capped(payments, len(invoices) + len(notes))
+
+    hidden: set = set()  # the invoices whose totals reveal a client's sales
+    if BUSINESS not in held:
+        ids = [row.pk for row in invoices] + [note.invoice_id for note in notes]
+        hidden = set(
+            InvoiceLine.objects.for_user(user, view)
+            .filter(invoice_id__in=ids, kind=InvoiceLine.Kind.COMMISSION)
+            .values_list("invoice_id", flat=True)
+        )
+
+    def row(record_type, pk, client, currency, amount_minor, *, hide=False, **extra) -> dict:
+        return {
+            "record_type": record_type,
+            "id": str(pk),
+            **_client(client),
+            "currency": currency,
+            "amount": None if hide else _money(amount_minor, currency),
+            "amount_hidden": hide,
+            **extra,
+        }
+
+    rows = [
+        row(
+            "invoice",
+            item.pk,
+            item.client,
+            item.currency,
+            item.total_minor,
+            hide=item.pk in hidden,
+            number=item.number,
+            status=item.status,
+            period=f"{item.period:%Y-%m}",
+            date=item.issued_on,
+            due_on=item.due_on,
+        )
+        for item in invoices
+    ]
+    rows += [
+        row(
+            "credit_note",
+            note.pk,
+            note.invoice.client,
+            note.currency,
+            note.amount_minor,
+            hide=note.invoice_id in hidden,
+            number=note.number,
+            period=f"{note.invoice.period:%Y-%m}",
+            date=note.issued_on,
+            related_id=str(note.invoice_id),
+        )
+        for note in notes
+    ]
+    rows += [
+        row(
+            item.kind,
+            item.pk,
+            item.client,
+            item.currency,
+            item.amount_minor,
+            method=item.method,
+            date=item.received_on,
+            related_id=str(item.reverses_id) if item.reverses_id else None,
+        )
+        for item in payments
+    ]
+    return rows
+
+
+# --- clients ----------------------------------------------------------------------------------------------------------
+
+
+def mask_email(value: str) -> str:
+    """The first character and the shape only, as the panel masks a contact: ``a•••@•••``."""
+    return value[0] + MASK * 3 + "@" + MASK * 3 if value else ""
+
+
+def mask_phone(value: str) -> str:
+    """The last two digits only."""
+    if not value:
+        return ""
+    digits = "".join(char for char in value if char.isdigit())
+    return f"{MASK * 4} {digits[-2:]}" if len(digits) > 4 else MASK * 4
+
+
+def _client_rows(user, held: dict, filters: dict) -> list[dict]:
+    """One row per contact, and one for a client without contacts. Archived clients only when asked for, as on the
+    clients page."""
+    reader = next(key for key in CLIENTS.readers if key in held)
+    clients = Client.objects.for_user(user, reader).order_by("name", "id")
+    if client := filters.get("client"):
+        clients = clients.filter(pk=client)
+    for name in ("status", "stage", "kind"):
+        if value := filters.get(name):
+            clients = clients.filter(**{name: value})
+    if not filters.get("status") and not filters.get("include_archived"):
+        clients = clients.exclude(status=Client.Status.ARCHIVED)
+    clients = _capped(clients)
+    contacts: dict = {}
+    for contact in _capped(
+        ClientContact.objects.for_user(user, reader)
+        .filter(client_id__in=[item.pk for item in clients])
+        .order_by("name", "id")
+    ):
+        contacts.setdefault(contact.client_id, []).append(contact)
+
+    rows: list[dict] = []
+    for item in clients:
+        base = {
+            **_client(item),
+            "kind": item.kind,
+            "stage": item.stage,
+            "status": item.status,
+            "domain": item.domain,
+            "support_policy": item.support_policy,
+            "support_until": item.support_until,
+            "contract_start": item.contract_start,
+            "contract_end": item.contract_end,
+        }
+        for contact in contacts.get(item.pk) or [None]:
+            row = dict(base)
+            if contact is not None:
+                row.update(
+                    contact_name=contact.name,
+                    contact_role=contact.role_label,
+                    contact_email_masked=mask_email(contact.email),
+                    contact_phone_masked=mask_phone(contact.phone),
+                )
+            rows.append(row)
+            if len(rows) > MAX_ROWS:
+                raise TooManyRows(f"More than {MAX_ROWS} rows. Narrow the filters.", "too_many_rows")
+    return rows
+
+
+FINANCE = Dataset(
+    key="finance",
+    permission="finance.export",
+    readers=("finance.view",),  # finance.manage alone does not read payments
+    filters=FinanceFilters,
+    columns=(
+        "record_type",
+        "id",
+        "client_id",
+        "client_slug",
+        "client_name",
+        "number",
+        "status",
+        "method",
+        "period",
+        "date",
+        "due_on",
+        "currency",
+        "amount",
+        "amount_hidden",
+        "related_id",
+    ),
+    rows=_finance_rows,
+)
+
+CLIENTS = Dataset(
+    key="clients",
+    permission="clients.export",
+    readers=("clients.view", "clients.manage"),
+    filters=ClientFilters,
+    columns=(
+        "client_id",
+        "client_slug",
+        "client_name",
+        "kind",
+        "stage",
+        "status",
+        "domain",
+        "support_policy",
+        "support_until",
+        "contract_start",
+        "contract_end",
+        "contact_name",
+        "contact_role",
+        "contact_email_masked",
+        "contact_phone_masked",
+    ),
+    rows=_client_rows,
+)
+
+DATASETS = {dataset.key: dataset for dataset in (FINANCE, CLIENTS)}

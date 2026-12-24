@@ -42,6 +42,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.periods import MAX_MONTHS, PERIODS, month_of, parse_period
 from fleet.models import Client
 from rbac import services as rbac
 
@@ -698,7 +699,10 @@ class SalesEventListView(APIView):
 class SalesReconciliationView(APIView):
     """``GET /api/finance/sales-reconciliation/?client=<id>[&period=YYYY-MM]``: per Cairo month and currency, the stored
     events against the platform's signed totals and approved orders (``finance.sales_reconciliation``), newest month
-    first. Counts with ``sales.view``; amounts also need ``clients.business_metrics``. Read only."""
+    first. Counts with ``sales.view``; amounts also need ``clients.business_metrics``. Read only.
+
+    ``period`` is one month (``YYYY-MM``) or a reporting period (``core.periods``): then every month the period touches,
+    each month whole (totals are signed per month), at most ``MAX_MONTHS``. Without it: the newest 14 months."""
 
     http_method_names = ["get", "head", "options"]
 
@@ -711,16 +715,25 @@ class SalesReconciliationView(APIView):
             raise ValidationError({"client": ["Give a client id."]})
         rows = SalesTotalsReport.objects.for_user(request.user, SALES_VIEW).filter(client_id=client)
         period = request.query_params.get("period")
-        if period is not None:
+        window, limit = None, 14
+        if period in PERIODS:
+            window, limit = parse_period(request.query_params), MAX_MONTHS
+            if window.first is not None:
+                rows = rows.filter(period__gte=month_of(window.first))
+            rows = rows.filter(period__lte=month_of(window.last))
+        elif period is not None:
             start = sales_totals.period_start(period)
             if start is None:
-                raise ValidationError({"period": ["Give a month as YYYY-MM."]})
+                raise ValidationError({"period": ["Give a month as YYYY-MM, or a period."]})
             rows = rows.filter(period=start)
         amounts = BUSINESS in rbac.effective_permissions(request.user)
-        current = rows.order_by("-period", "-received_at", "-generated_at").distinct("period")[:14]
-        return Response(
-            {
-                "amounts": "shown" if amounts else "hidden",
-                "results": [sales_reconciliation.data(report, amounts) for report in current],
-            }
-        )
+        current = list(rows.order_by("-period", "-received_at", "-generated_at").distinct("period")[: limit + 1])
+        answer = {
+            "amounts": "shown" if amounts else "hidden",
+            "results": [sales_reconciliation.data(report, amounts) for report in current[:limit]],
+        }
+        if window is not None:
+            earliest = current[limit - 1].period if len(current) > limit else (current[-1].period if current else None)
+            answer["period"] = window.data(window.since(earliest))
+            answer["series_truncated"] = len(current) > limit
+        return Response(answer)

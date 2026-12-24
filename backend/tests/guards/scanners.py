@@ -533,6 +533,7 @@ APPS = {
     "envbackup",
     "aireviewer",
     "cloudflare",
+    "exports",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -1142,6 +1143,29 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
     names = sorted({name for key in sections for name in manifest.get(key, {})})
     found = [name for name in names if name in _EXPORT_LIBRARIES]
     return [f"{rel}: depends on {name}: the panel offers no export of any kind" for name in found]
+
+
+# --- 12a. which backend modules may hand out a file (decision 56) -------------------------------------------------
+#
+# A data file leaves the panel through ``exports`` only (its datasets, permissions and audit). Besides it, two named
+# downloads that are no data export: the sealed env copy (decision 51) and the client's own brand zip.
+
+FILE_ANSWERS = {"exports/views.py", "envbackup/views.py", "onboarding/views.py"}
+TABLE_WRITERS = {"exports/csvfile.py", "exports/views.py"}
+_FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)
+_TABLE_FILE = re.compile(
+    r"^\s*(?:import|from)\s+(?:csv|openpyxl|xlsxwriter|xlwt)\b|text/csv|application/vnd\.(?:ms-excel|openxmlformats)"
+)
+
+
+def scan_backend_exports(text: str, rel: str) -> list[str]:
+    violations = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if rel not in FILE_ANSWERS and _FILE_ANSWER.search(line):
+            violations.append(f"{rel}:{lineno}: a file answer: data leaves through exports only (decision 56)")
+        if rel not in TABLE_WRITERS and _TABLE_FILE.search(line):
+            violations.append(f"{rel}:{lineno}: a CSV or spreadsheet: data leaves through exports only (decision 56)")
+    return violations
 
 
 # --- 12b. how monitoring.probes connects (decision 18) ----------------------------------------------------------------

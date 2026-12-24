@@ -44,11 +44,11 @@ describe("Leads list: gating (decision 21)", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/crm"))).toEqual([]);
   });
 
-  it("crm.view: the link sits under Business; the list shows, with nothing to change", async () => {
+  it("crm.view: the link sits under Workspace; the list shows, with nothing to change", async () => {
     renderApp("/crm/leads", READER, crmServer());
     expect(await screen.findByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
-    const business = within(screen.getByRole("region", { name: "Business" }));
-    expect(business.getByRole("link", { name: "Leads" })).toHaveAttribute("href", "/crm/leads");
+    const business = within(screen.getByRole("region", { name: "Workspace" }));
+    expect(business.getByRole("link", { name: /^Leads/ })).toHaveAttribute("href", "/crm/leads");
     expect(screen.queryByRole("button", { name: "New lead" })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Select Sample Prospect 1" })).toBeNull();
   });

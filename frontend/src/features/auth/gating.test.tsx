@@ -6,7 +6,6 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
 import { SidebarContent } from "@/components/layout/Sidebar";
-import type { NavGroup } from "@/components/layout/navigation";
 import { api, type Me } from "@/lib/api/api";
 
 import { hasPermission } from "./permissions";
@@ -79,10 +78,11 @@ describe("protected layout", () => {
   it.each([
     ["/staff", "Staff"],
     ["/roles", "Roles"],
-  ])("hides the nav link and denies direct access to %s without a read permission", async (path, label) => {
+  ])("hides the Settings link and denies direct access to %s without a read permission", async (path, label) => {
     renderAt(path, 200, ME);
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(screen.queryByRole("link", { name: label })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
   it.each([
@@ -94,7 +94,9 @@ describe("protected layout", () => {
   ])("opens %s and shows its %s link with %s", async (path, label, permission) => {
     renderAt(path, 200, { ...ME, permissions: { [permission]: "all" } });
     expect(await screen.findByRole("heading", { name: label })).toBeVisible();
-    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: label })).toHaveAttribute("href", path);
+    // Roles and Staff are Settings pages: Settings in the sidebar leads to them, and the Settings menu lists them
+    expect(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("link", { name: label })).toHaveAttribute("href", path);
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/roles");
   });
 
   it("shows not found inside the shell", async () => {
@@ -137,21 +139,15 @@ describe("permissions", () => {
     expect(screen.getByText("servers page")).toBeInTheDocument();
   });
 
-  it("the sidebar lists only permitted entries, by group, and hides a group with nothing to open", async () => {
-    const { LayoutDashboard } = await import("lucide-react");
-    const groups: NavGroup[] = [
-      { id: "operations", labelKey: "nav.group.operations", items: [{ labelKey: "nav.servers", to: "/servers", icon: LayoutDashboard, permission: "servers.view" }] },
-      { id: "business", labelKey: "nav.group.business", items: [] },
-      { id: "admin", labelKey: "nav.group.admin", items: [{ labelKey: "nav.audit", to: "/audit", icon: LayoutDashboard, permission: "audit.view" }] },
-    ];
+  it("the sidebar lists only permitted entries, by group, and hides a group with nothing to open", () => {
     const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: (getDefault) => getDefault().concat(api.middleware) });
-    const router = createMemoryRouter([{ path: "*", element: <Provider store={store}><SidebarContent me={ME} groups={groups} onSearch={() => undefined} /></Provider> }]);
+    const router = createMemoryRouter([{ path: "*", element: <Provider store={store}><SidebarContent me={ME} onSearch={() => undefined} /></Provider> }]);
     render(<RouterProvider router={router} />);
-    expect(screen.getByText("Overview")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Operations" })).toBeInTheDocument();
+    expect(screen.getByText("Today")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Fleet" })).toBeInTheDocument();
     expect(screen.getByText("Servers")).toBeInTheDocument();
     expect(screen.queryByText("Audit log")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Business" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Workspace" })).toBeNull();
+    expect(screen.queryByText("Inbox")).toBeNull();
   });
 });
