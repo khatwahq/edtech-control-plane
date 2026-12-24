@@ -166,5 +166,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "aireviewer.key": "Issue or revoke a client's AI Speaking Reviewer key",
   "aireviewer.extra": "Approve or decline a client's extra AI minutes",
   "releases.accept_rebuild": "Accept a client's rebuilt images for a release",
+  "exports.create": "Export a data file",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };

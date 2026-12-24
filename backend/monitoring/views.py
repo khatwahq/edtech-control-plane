@@ -41,6 +41,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.periods import parse_period
 from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server, business_source_missing
 from rbac import services as rbac
 
@@ -160,7 +161,8 @@ class ClientBusinessView(_BusinessView):
         if client is None:
             raise NotFound
         days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client=client)
-        data = business.overview(days, timezone.localdate())
+        today = timezone.localdate()
+        data = business.overview(days, today, parse_period(request.query_params, today))
         data["client"] = {"id": str(client.pk), "name": client.name, "status": client.status}
         data["source_set"] = client.business_source_id is not None
         data["source_missing"] = business_source_missing(client)  # the "no business source" warning

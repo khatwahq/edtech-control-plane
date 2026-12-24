@@ -112,6 +112,9 @@ def test_catalog_is_exactly_what_is_built():
     added here by its PR."""
     catalog = _project_catalog()
     assert catalog.keys() == {
+        # decision 56: one export permission per data type
+        "clients.export",
+        "finance.export",
         "users.view",
         "users.manage",
         "roles.manage",
@@ -580,6 +583,32 @@ def test_proof_export_guard_catches_bad_example():
     assert len(there) == len(found)
     deps = s.scan_frontend_export_dependencies('{"dependencies": {"react": "19.0.0", "xlsx": "0.18.5"}}')
     assert deps == ["frontend/package.json: depends on xlsx: the panel offers no export of any kind"]
+
+
+# 13b. only the named backend modules hand out a file (decision 56) ----------------------------------------------
+
+
+def test_only_the_named_backend_modules_hand_out_a_file():
+    violations: list[str] = []
+    scanned = set()
+    for path in s.network_scan_files():  # every backend module but the tests
+        rel = str(path.relative_to(s.BACKEND_ROOT))
+        scanned.add(rel)
+        violations += s.scan_backend_exports(_read(path), rel)
+    assert violations == []
+    assert scanned >= s.FILE_ANSWERS | s.TABLE_WRITERS  # no stale name in the lists
+
+
+def test_proof_backend_export_guard_catches_bad_example():
+    bad = """import csv
+from openpyxl import Workbook
+response = HttpResponse(rows, content_type="text/csv")
+response["Content-Disposition"] = "attachment"
+return FileResponse(handle, as_attachment=True)
+"""
+    found = s.scan_backend_exports(bad, "finance/views.py")
+    assert [line.split(":")[1] for line in found] == ["1", "2", "3", "4", "5"]
+    assert s.scan_backend_exports(bad, "exports/views.py") == []
 
 
 # 12b. the probe connects only to the checked target, verified, with no credential (decision 18) -----------------
