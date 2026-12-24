@@ -310,11 +310,11 @@ function OrderCredits({ invoice }: { invoice: Invoice }) {
   const tx = useBoardText();
   const credits = invoice.order_credits;
   if (!credits?.reversed_count) return null;
-  const text = `${tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.")}${credits.open_minor > 0 ? ` ${tx(OPEN_CREDIT)}` : ""}`;
+  const text = `${tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.")}${credits.credit_notes_minor ? ` ${tx("Credited by credit notes: {notes}.")}` : ""}${credits.open_minor > 0 ? ` ${tx(OPEN_CREDIT)}` : ""}`;
   return (
     <p className="text-sm text-muted-foreground">
       {text.replace("{n}", String(credits.reversed_count)).replace("{all}", String(credits.billed_count))
-        .replace("{given}", formatMinor(credits.credited_minor, invoice.currency)).replace("{open}", formatMinor(credits.open_minor, invoice.currency))}
+        .replace("{given}", formatMinor(credits.credited_minor, invoice.currency)).replace("{notes}", formatMinor(credits.credit_notes_minor ?? 0, invoice.currency)).replace("{open}", formatMinor(credits.open_minor, invoice.currency))}
     </p>
   );
 }

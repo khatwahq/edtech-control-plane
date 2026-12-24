@@ -241,7 +241,7 @@ export interface Invoice {
   /** Only on one invoice's answer: each email of it or of a credit note of it (PR F9), newest first. */
   sends?: InvoiceSend[];
   /** Only on one invoice's answer, with business metrics: the orders it billed that were reversed later, and their credit. */
-  order_credits?: { billed_count: number; reversed_count: number; credited_minor: number; open_minor: number } | null;
+  order_credits?: { billed_count: number; reversed_count: number; credited_minor: number; /** given back by credit notes for the reversed orders */ credit_notes_minor?: number; open_minor: number } | null;
 }
 
 /**
@@ -331,7 +331,7 @@ export interface PaymentInput {
 }
 
 /** Refusals that say the invoice on the screen is not the one on the server any more. */
-const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open"].includes(error.code) || Boolean(error.missing_commission);
+const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open", "no_order_credit", "credit_exceeds_order_credit"].includes(error.code) || Boolean(error.missing_commission);
 
 const invoiceWrite = {
   extraOptions: { silent: true },

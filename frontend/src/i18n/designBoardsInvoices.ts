@@ -41,6 +41,7 @@ export const INVOICES_AR: Record<string, string> = {
     "نسبة الإيراد على كل أوردر ناقصة: أحداث البيع مش مطابقة للإجمالي الموقّع. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.":
     "{n} من {all} أوردر اتحسبوا هنا اترجعوا بعد كده. اتخصم في فواتير بعدها: {given}.",
+  "Credited by credit notes: {notes}.": "واتخصم بإشعارات دائن: {notes}.",
   "{open} more comes off the client's next invoice by itself.": "لسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
   "Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.":
     "في أوردرات من الفاتورة دي اترجعت، و{open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
@@ -50,8 +51,9 @@ export const INVOICES_AR: Record<string, string> = {
   "Something else: that automatic credit stays": "حاجة تانية: الخصم التلقائي يفضل زي ما هو",
   "Choose what this credit note is for.": "اختار إشعار الدائن ده بتاع إيه.",
   "For the reversed orders, give at most {open}.": "للأوردرات اللي اترجعت، أقصى مبلغ {open}.",
-  "Orders of this invoice were reversed, and their credit comes off the next invoice by itself. Say whether this credit note is for those orders.":
-    "في أوردرات من الفاتورة دي اترجعت، وخصمها هينزل لوحده من الفاتورة الجاية. حدد إشعار الدائن ده بتاعها ولا لأ.",
+  "This invoice has an open credit for reversed orders. Say whether this credit note is for them.": "الفاتورة دي ليها خصم مفتوح لأوردرات اترجعت. حدد إشعار الدائن ده بتاعها ولا لأ.",
+  "This invoice has no open credit for reversed orders.": "الفاتورة دي مالهاش خصم مفتوح لأوردرات اترجعت.",
+  "This is more than the open credit for reversed orders. Write another credit note for the rest.": "ده أكبر من الخصم المفتوح للأوردرات اللي اترجعت. اعمل إشعار دائن تاني بالباقي.",
   "Revenue share is missing: the month's report has not come. Issuing without it needs a confirmation of that reason.":
     "نسبة الإيراد ناقصة: تقرير الشهر لسه ما وصلش. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "Revenue share is missing: the month has no student count. Issuing without it needs a confirmation of that reason.":

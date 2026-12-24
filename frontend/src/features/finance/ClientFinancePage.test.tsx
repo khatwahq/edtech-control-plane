@@ -427,9 +427,9 @@ describe("A client's finance page: invoices", () => {
   });
 
   it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
-    const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, open_minor: 500 } };
+    const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, credit_notes_minor: 300, open_minor: 500 } };
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
-    expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. XXX 5.00 more comes off the client's next invoice by itself.")).toBeVisible();
+    expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. Credited by credit notes: XXX 3.00. XXX 5.00 more comes off the client's next invoice by itself.")).toBeVisible();
   });
 
   it("a draft whose commission is hidden is not offered Issue, only an adjustment", async () => {
