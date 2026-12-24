@@ -44,7 +44,8 @@ function serve(client: ClientDetail, state: Suspension, overrides: (request: Req
 }
 
 async function openClient(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
   return within(await screen.findByRole("dialog", { name: "Client A" }));
 }
 
@@ -54,20 +55,20 @@ const OWNER = { ...meWith("clients.view", "clients.suspend", "features.sign"), r
 describe("Suspending a client", () => {
   it("the clients list shows Suspension pending, not Suspended, until the file is installed (Supervisor 22:35)", async () => {
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, HELD));
-    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest("[role=row]") as HTMLElement;
     await waitFor(() => expect(within(row).getByText("Suspension pending")).toBeInTheDocument());
-    expect(within(row).queryByText("Suspended")).toBeNull();
+    expect(within(row).queryByText("Stopped")).toBeNull();
   });
 
   it("the clients list shows Suspended once done, and the plain status for a client never suspended", async () => {
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, { ...SENT, state: "suspended" }));
-    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
-    expect(await within(row).findByText("Suspended")).toBeInTheDocument();
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest("[role=row]") as HTMLElement;
+    expect(await within(row).findByText("Stopped")).toBeInTheDocument(); // the board's word for a suspended client
   });
 
   it("the clients list shows Un-suspension pending while the un-suspend is not installed", async () => {
     renderApp("/clients", meWith("clients.view"), serve(CLIENT, { ...HELD, status: "active", state: "unsuspension_pending" }));
-    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest("[role=row]") as HTMLElement;
     await waitFor(() => expect(within(row).getByText("Un-suspension pending")).toBeInTheDocument());
   });
 

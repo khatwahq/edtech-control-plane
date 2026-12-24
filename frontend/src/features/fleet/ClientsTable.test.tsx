@@ -28,45 +28,46 @@ function serve(override: (request: Request, url: URL) => Promise<Response | unde
   };
 }
 
-const names = () => within(screen.getByRole("table", { name: "Clients" })).getAllByRole("button", { name: /^(Alpha|Beta|Gamma)$/ }).map((b) => b.textContent);
+const names = () => within(screen.getByRole("table", { name: "Clients" })).getAllByRole("link", { name: /^(Alpha|Beta|Gamma)$/ }).map((b) => b.textContent);
 
 describe("Clients table", () => {
-  it("sorts by name, both ways, and says so to assistive technology", async () => {
+  it("sorts by the Client column (name), both ways, and says so to assistive technology", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.view"), serve());
-    await screen.findByRole("button", { name: "Alpha" });
+    await screen.findByRole("link", { name: "Alpha" });
     expect(names()).toEqual(["Beta", "Alpha", "Gamma"]); // the server's order
-    await user.click(screen.getByRole("button", { name: "Sort by Name" }));
+    await user.click(screen.getByRole("button", { name: "Sort by Client" }));
     expect(names()).toEqual(["Alpha", "Beta", "Gamma"]);
-    expect(screen.getByRole("columnheader", { name: /Name/ })).toHaveAttribute("aria-sort", "ascending");
-    await user.click(screen.getByRole("button", { name: "Sort by Name" }));
+    expect(screen.getByRole("columnheader", { name: /Client/ })).toHaveAttribute("aria-sort", "ascending");
+    await user.click(screen.getByRole("button", { name: "Sort by Client" }));
     expect(names()).toEqual(["Gamma", "Beta", "Alpha"]);
   });
 
-  it("hides and shows a column from the Columns menu, in memory only", async () => {
+  it("hides, shows and reorders columns from the Columns menu, in memory only; Client is locked", async () => {
     const user = userEvent.setup();
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     renderApp("/clients", meWith("clients.view"), serve());
-    await screen.findByRole("button", { name: "Alpha" });
-    expect(screen.getByRole("columnheader", { name: /Support policy/ })).toBeInTheDocument();
-    // The menu is modal (the page behind is hidden from assistive technology while it is open): close it to look.
-    const toggle = async () => {
-      await user.click(screen.getByRole("button", { name: "Columns" }));
-      await user.click(await screen.findByRole("menuitemcheckbox", { name: "Support policy" }));
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    };
-    await toggle();
-    expect(screen.queryByRole("columnheader", { name: /Support policy/ })).toBeNull();
-    expect(screen.getByRole("columnheader", { name: /Kind/ })).toBeInTheDocument(); // the others stay
-    await toggle();
-    expect(screen.getByRole("columnheader", { name: /Support policy/ })).toBeInTheDocument();
+    await screen.findByRole("link", { name: "Alpha" });
+    expect(screen.getByRole("columnheader", { name: /Support/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Columns" }));
+    const menu = within(await screen.findByRole("dialog", { name: "Columns" }));
+    expect(menu.getByText("8 of 11 shown")).toBeInTheDocument();
+    expect(menu.getByRole("checkbox", { name: "Client" })).toBeDisabled();
+    expect(menu.getByRole("checkbox", { name: "Package" })).not.toBeChecked(); // no data yet: in place, Soon
+    await user.click(menu.getByRole("checkbox", { name: "Support policy" }));
+    expect(screen.queryByRole("columnheader", { name: /Support/ })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: /Stage/ })).toBeInTheDocument(); // the others stay
+    await user.click(menu.getByRole("checkbox", { name: "Domain" }));
+    expect(screen.getByRole("columnheader", { name: /Domain/ })).toBeInTheDocument();
+    await user.click(menu.getByRole("button", { name: "Reset" }));
+    expect(screen.getByRole("columnheader", { name: /Support/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Domain/ })).toBeNull();
     expect(setItem).not.toHaveBeenCalled();
   });
 
   it("clients.view: no selection and no bulk action", async () => {
     renderApp("/clients", meWith("clients.view"), serve());
-    await screen.findByRole("button", { name: "Alpha" });
+    await screen.findByRole("link", { name: "Alpha" });
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("region", { name: "Selected rows" })).toBeNull();
   });
@@ -80,11 +81,11 @@ describe("Clients table", () => {
       archived.push([match[1]!, await request.json()]);
       return match[1] === "c3" ? apiError(409, "stale_version", { version: 8, current: { ...ROWS[2], version: 8 } }) : Response.json({});
     }));
-    await screen.findByRole("button", { name: "Alpha" });
+    await screen.findByRole("link", { name: "Alpha" });
     await user.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
     await user.click(screen.getByRole("checkbox", { name: "Select Gamma" }));
     const bar = within(screen.getByRole("region", { name: "Selected rows" }));
-    expect(bar.getByText("2 clients selected")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Selected rows" })).toHaveTextContent(/2\s*selected/);
     await user.click(bar.getByRole("button", { name: "Archive 2" }));
     const confirm = within(await screen.findByRole("alertdialog", { name: "Archive 2 clients?" }));
     expect(requestsOf(fetch).some((line) => line.includes("/archive/"))).toBe(false);
@@ -97,21 +98,58 @@ describe("Clients table", () => {
   it("selects all rows on the page, and the archived tab offers Restore instead", async () => {
     const user = userEvent.setup();
     renderApp("/clients?status=archived", meWith("clients.manage"), serve());
-    await screen.findByRole("button", { name: "Alpha" });
+    await screen.findByRole("link", { name: "Alpha" });
     await user.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
     const bar = within(screen.getByRole("region", { name: "Selected rows" }));
-    expect(bar.getByText("3 clients selected")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Selected rows" })).toHaveTextContent(/3\s*selected/);
     expect(bar.getByRole("button", { name: "Restore 3" })).toBeInTheDocument();
     expect(bar.queryByRole("button", { name: /Archive/ })).toBeNull();
-    await user.click(bar.getByRole("button", { name: /^Clear the selection/ }));
+    await user.click(bar.getByRole("button", { name: /^Clear selection/ }));
     expect(screen.queryByRole("region", { name: "Selected rows" })).toBeNull();
   });
 
-  it("offers no export, download or copy-all anywhere on the page (decision 29)", async () => {
+  it("Export and Send reminder have no backend: in place, disabled, never doing anything (decision 29)", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.manage"), serve());
-    await screen.findByRole("button", { name: "Alpha" });
+    await screen.findByRole("link", { name: "Alpha" });
     await user.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
-    expect(document.body.textContent).not.toMatch(/export|download|excel|csv|copy all/i);
+    const bar = within(screen.getByRole("region", { name: "Selected rows" }));
+    for (const button of [bar.getByRole("button", { name: "Export" }), bar.getByRole("button", { name: "Send reminder" }), screen.getAllByRole("button", { name: "Export" })[0]!]) {
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      await user.click(button);
+    }
+    expect(document.body.textContent).not.toMatch(/download|excel|csv|copy all/i);
+  });
+
+  it("fills the board's slots with real data: health and version from the fleet, balance and support from the money card, next step from onboarding", async () => {
+    renderApp("/clients", meWith("clients.view", "servers.view", "finance.view", "clients.onboard"), serve((_request, url) => {
+      if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [{ id: "s1", label: "x", client_id: "c1", state: "degraded", version: "v1.3.0" }], summary: {}, providers: [], clients: [], now: "2026-12-24T09:00:00Z" });
+      if (url.pathname === "/api/finance/clients/c1/hub-money/") return Response.json({ balance: { state: "ok", currencies: [{ currency: "EGP", exponent: 2, upfront_minor: 100, paid_minor: 0, balance_minor: 620000 }] }, revenue_share: { amounts: "shown", model: "rate", rate_bp: 800 } });
+      return undefined;
+    }));
+    const row = ((await screen.findByRole("link", { name: "Beta" })).closest("[role=row]")) as HTMLElement;
+    expect(await within(row).findByText("Warning")).toBeInTheDocument();
+    expect(within(row).getByText("v1.3.0")).toBeInTheDocument();
+    expect(await within(row).findByText("EGP 6,200")).toBeInTheDocument();
+    expect(within(row).getByText("Share 8%")).toBeInTheDocument();
+    expect(within(row).getByText("Allowed")).toBeInTheDocument();
+  });
+
+  it("an empty list says so in place, with the way to the first client; a search that matches nothing offers Clear filters", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/clients?search=zzz", meWith("clients.manage", "crm.view"), serve((_request, url) =>
+      url.pathname === "/api/clients/" ? Response.json(page([])) : undefined));
+    expect(await screen.findByText("No client matches")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(await screen.findByText("No clients yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open leads" })).toHaveAttribute("href", "/crm/leads");
+  });
+
+  it("a failing list shows the board's error card with Try again", async () => {
+    renderApp("/clients", meWith("clients.view"), serve((_request, url) =>
+      url.pathname === "/api/clients/" ? apiError(500, "server_error") : undefined));
+    expect(await screen.findByText("We could not load clients")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

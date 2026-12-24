@@ -15,7 +15,7 @@ import { type Client, useArchiveClientMutation } from "./fleetApi";
  * version shown in the list when the person confirmed. A client changed meanwhile is refused by the server (409) and
  * left as it is: never retried on a newer version the person did not see. Nothing is exported or downloaded.
  */
-export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; restore: boolean; onDone: () => void }) {
+export function BulkArchive({ clients, restore, onDone, label }: { clients: Client[]; restore: boolean; onDone: () => void; /** The Clients list's selection bar: a 24 px board button with this word (the dialog is unchanged). */ label?: string }) {
   const [archive] = useArchiveClientMutation();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,10 +45,14 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!busy) { setFailures([]); setOpen(next); } }}>
       <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="lg" className="hover:bg-gray-50/15 hover:text-white space-x-2">
-          {restore ? <ArchiveRestore className="w-4 h-4" aria-hidden="true" /> : <Archive className="w-4 h-4" aria-hidden="true" />}
-          <span>{verb} {count}</span>
-        </Button>
+        {label ? (
+          <Button variant="secondary" size="compact" aria-label={`${verb} ${count}`}>{label}</Button>
+        ) : (
+          <Button variant="ghost" size="lg" className="hover:bg-gray-50/15 hover:text-white space-x-2">
+            {restore ? <ArchiveRestore className="w-4 h-4" aria-hidden="true" /> : <Archive className="w-4 h-4" aria-hidden="true" />}
+            <span>{verb} {count}</span>
+          </Button>
+        )}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle>{verb} {count} {count === 1 ? "client" : "clients"}?</AlertDialogTitle>
