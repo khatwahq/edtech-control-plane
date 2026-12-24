@@ -37,11 +37,11 @@ describe("finance codes in plain words", () => {
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(FINANCE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
-  it("names every commission model and student count, and offers no retired model for new terms", () => {
+  it("names every commission model and student count, and offers no retired or API-only model for new terms", () => {
     const models = choices(MODELS, /class Model\(models\.TextChoices\):\n\s+PERCENT/);
-    expect(models).toEqual(expect.arrayContaining(["percent", "flat", "tiered", "hybrid", "student_band"]));
+    expect(models).toEqual(expect.arrayContaining(["percent", "flat", "tiered", "hybrid", "student_band", "per_order"]));
     expect(models.filter((model) => !Object.hasOwn(MODEL_TEXT, model))).toEqual([]);
-    expect([...NEW_MODELS].sort()).toEqual(models.filter((model) => model !== "tiered").sort());
+    expect([...NEW_MODELS].sort()).toEqual(models.filter((model) => !["tiered", "per_order"].includes(model)).sort());
     const sources = choices(MODELS, /class CountSource\(/);
     expect(sources).toEqual(["active_30d", "students_total"]);
     expect(sources.filter((source) => !Object.hasOwn(COUNT_SOURCE_TEXT, source))).toEqual([]);

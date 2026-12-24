@@ -48,7 +48,7 @@ DROP FUNCTION finance_payment_tag_refuse_change();
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("finance", "0022_service_charge_triggers"),
+        ("finance", "0023_commission_per_order"),
         ("fleet", "0012_client_offsite_backup_waived"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

@@ -25,6 +25,9 @@ as the invoice's is; reversed sales are shown beside it. When one contract versi
 base is the signed total. Otherwise sales must be split by day, which only the events held can do: they are used only
 while they match the signed totals, else there is no amount (``not_reconciled``).
 
+A **fixed amount per order** (``per_order``) reads no base: ``order_count`` is the orders paid so far this month on the
+version's days, above zero and not reversed (``finance.orders``, as on the invoice). It always needs matched events.
+
 ``received`` beside it is what the client paid towards revenue share in the month: ``revenue_share`` payments minus
 refunds **received** (``received_on``, a Cairo day) in the current Cairo month, per currency. A payment names no month
 it pays for, so this is money in during the month (often settling an earlier month), never subtracted from the amount.
@@ -39,12 +42,12 @@ from django.db.models.functions import TruncDate
 
 from fleet.models import Client
 
-from . import commission, finance_settings, invoices, sales_reconciliation
+from . import commission, finance_settings, invoices, orders, sales_reconciliation
 from .models import SALES_VIEW, VIEW, Contract, ContractVersion, Payment, SalesEvent, SalesTotalsReport
 from .payment_purpose import with_purpose
 from .server_costs import cairo_today, exponent
 
-NOT_RECONCILED = "not_reconciled"
+NOT_RECONCILED = commission.NOT_RECONCILED
 NO_CONTRACT = "no_contract"
 UNKNOWN = "upfront_unknown"
 UNCLASSIFIED = "unclassified_payments"
@@ -183,6 +186,9 @@ def revenue_share(user, client_id) -> dict:
         "received": _received(user, client_id, period),
         "model": None,
         "rate_bp": None,
+        "per_order_minor": None,
+        "order_count": None,
+        "reversed_order_count": None,
         "currency": None,
         "exponent": None,
         "due_minor": None,
@@ -209,12 +215,18 @@ def revenue_share(user, client_id) -> dict:
     count = invoices.student_count(client, period, source)
 
     reasons: list[str] = []
-    due, rate_bp, model = None, None, None
+    due, rate_bp, model, per_order = None, None, None, None
+    order_count, reversed_count = None, None
     for span in spans:
         if span.version.currency != currency:  # as the invoice: two currencies are never added
             reasons.append(commission.CURRENCY_DIFFERS)
             continue
         terms = invoices.terms_of(span.version)
+        counted, uncounted = None, ""
+        if terms is not None and terms.model in (commission.PER_ORDER,):
+            uncounted = orders.problem_of(report, closed=False, status=reconciliation)
+            if not uncounted:
+                counted = orders.count(report, span.first, span.last, terms.currency)
         month = commission.Month(
             first=span.first,
             last=span.last,
@@ -223,19 +235,28 @@ def revenue_share(user, client_id) -> dict:
             days=days,
             student_count=count,
             count_source=source,
+            orders=counted,
+            orders_problem=uncounted,
         )
         result = commission.compute(terms, month)
         if terms is not None:
             model, rate_bp = terms.model, result.basis.get("rate_bp", terms.rate_bp)
+            per_order = terms.per_order_minor
         if result.amount_minor is None:
             missing = result.reason == commission.REPORT_MISSING and split_unknown
             reasons.append(NOT_RECONCILED if missing else result.reason)
             continue
         due = (due or 0) + result.amount_minor
+        if counted is not None:
+            order_count = (order_count or 0) + counted.count
+            reversed_count = (reversed_count or 0) + counted.reversed_count
     return {
         **answer,
         "model": model,
         "rate_bp": rate_bp,
+        "per_order_minor": per_order,
+        "order_count": order_count,
+        "reversed_order_count": reversed_count,
         "currency": currency,
         "exponent": exponent(currency),
         "due_minor": due,
