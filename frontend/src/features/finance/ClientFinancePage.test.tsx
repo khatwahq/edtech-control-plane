@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -448,29 +448,21 @@ describe("A client's finance page: invoices", () => {
       write: () => {
         calls += 1;
         if (calls === 1) {
-          state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 4 } : row));
+          state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 4, period: "2026-11" } : row));
           return apiError(409, "stale_version", { version: 4 });
         }
         return undefined;
       },
     });
-    const { fetch, store } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
     const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
     await user.click(await detail.findByRole("button", { name: "Issue" }));
     const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
     expect(await confirm.findByText(/Someone else changed this invoice meanwhile/)).toBeVisible();
-    await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/invoices/i-draft/").length).toBeGreaterThan(1));
-    // The reloaded invoice must be in the cache (not only fetched) before the next try: a click while the reload is
-    // still in flight would send version 3 (the CI flake of 15 Dec).
-    const cachedVersion = () =>
-      Object.values((store.getState() as { api: { queries: Record<string, { endpointName?: string; data?: unknown }> } }).api.queries)
-        .filter((query) => query.endpointName === "getInvoice")
-        .map((query) => (query.data as Invoice | undefined)?.version);
-    await waitFor(() => expect(cachedVersion()).toContain(4));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // The dialog itself shows the reloaded invoice (its month is in the title) before the next try: the version it sends
+    // comes from the same render, so a click after this cannot name the old one.
+    expect(await screen.findByRole("dialog", { name: "Issue the Nov 2026 invoice?" })).toBeVisible();
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
     await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 4 }]));
   });
@@ -562,7 +554,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { fetch } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
     const { detail, dialog } = await openSend(user);
     expect(dialog.getByText(/no attachment and no link/)).toBeVisible();
-    const to = dialog.getByRole("combobox", { name: "To" });
+    const to = await dialog.findByRole("combobox", { name: "To" });
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     expect(dialog.getByText("Choose who receives it.")).toBeVisible();
     expect(state.writes).toEqual([]);
@@ -583,14 +575,14 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { handler, state } = serve({ stepped: true });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
     let { dialog } = await openSend(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Document" }), "Credit note CN-2026-0001");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "Document" }), "Credit note CN-2026-0001");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     expect(dialog.getByText("Credit note CN-2026-0001 goes to Made-up Owner, o•••@•••.")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     await waitFor(() => expect(state.writes).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Email invoice INV-2026-0007" })).toBeNull());
     ({ dialog } = await openSend(user));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     await confirmStepUp(user, /Email an invoice/);
     await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([
@@ -605,7 +597,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { handler, state } = serve({ stepped: true, outcome: "failed" });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-overdue", meWith(...SENDER), handler);
     const { detail, dialog } = await openSend(user, "i-overdue", "INV-2026-0005");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     expect(await dialog.findByText(FAILED_TEXT)).toBeVisible();
     expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
@@ -641,7 +633,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { handler } = serve({ write: (_request, url) => (url.pathname.endsWith("/send/") ? apiError(409, "company_name_missing") : undefined) });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
     const { dialog } = await openSend(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     expect(await dialog.findByText("Set the company name in the finance settings first: the email names who it is from.")).toBeVisible();
   });
