@@ -80,9 +80,10 @@ function PurposeCell({ row, canRecord }: { row: Payment; canRecord: boolean }) {
 
 const SERVICE_OPTIONS = Object.entries(SERVICE_TEXT).map(([value, label]) => ({ value, label }));
 
-/** A refund counts against a service only if it names it: the newest payment of the same kind of money suggests one. */
+/** A refund counts against a service only if it names it: the newest payment of the same kind of money suggests its own, if it has one. */
 function suggestedFor(rows: Payment[], purpose: Draft["purpose"]): Payment | undefined {
-  return rows.find((row) => row.kind === "payment" && !row.reversed_by && row.purpose === purpose && row.service !== null);
+  const newest = rows.find((row) => row.kind === "payment" && !row.reversed_by && row.purpose === purpose);
+  return newest?.service ? newest : undefined;
 }
 
 const AMOUNT_HEAD = <TableHead className={`text-right ${PHONE_CELL}`}>Amount</TableHead>;
@@ -366,30 +367,41 @@ function ClassifyDialog({ payment }: { payment: Payment }) {
 
 function ClassifyForm({ payment, done }: { payment: Payment; done: () => void }) {
   const said = payment.service_from === "tag" && payment.service ? payment.service : "auto";
-  const [purpose, setPurpose] = useState<"" | PaymentPurpose>(payment.purpose ?? "");
-  const [service, setService] = useState<"auto" | PaymentService>(said);
+  // only what this person picked: an untouched field follows the saved row, also when someone else corrects it meanwhile
+  const [picked, setPicked] = useState<{ purpose?: PaymentPurpose; service?: "auto" | PaymentService }>({});
+  const purpose = picked.purpose ?? payment.purpose ?? "";
+  // money newly said to be "other" has no service to follow from: it is asked for, never assumed
+  const asks = purpose === "other" && payment.purpose !== "other" && said === "auto" && !picked.service;
+  const service = picked.service ?? said;
   const [shown, setShown] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [tagPurpose, purposing] = useTagPaymentPurposeMutation();
   const [tagService, servicing] = useTagPaymentServiceMutation();
   const busy = purposing.isLoading || servicing.isLoading;
 
+  /** Someone else's change: the choices are dropped, so saving again never puts back what they corrected. */
+  function refuse(refusal: unknown) {
+    if ((refusal as ApiError).code === "stale_version") setPicked({});
+    setError(refusal);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError(null);
     if (!purpose) return setShown("Choose what the money is for.");
+    if (asks) return setShown("Choose the service, or that it is for none.");
     if (purpose === payment.purpose && service === said) return setShown("Nothing is changed.");
     setShown("");
     if (purpose !== payment.purpose) {
       const result = await tagPurpose({ id: payment.id, purpose, version: payment.purpose_version });
-      if (result.error) return setError(result.error);
+      if (result.error) return refuse(result.error);
     }
     if (service !== said) {
       const result = await tagService({ id: payment.id, service: service === "auto" ? null : service, version: payment.service_version });
       if (result.error) {
         if (purpose !== payment.purpose) setShown("What it is for was saved. The service was not:");
-        return setError(result.error);
+        return refuse(result.error);
       }
     }
     toast.success("Classification saved.");
@@ -398,12 +410,13 @@ function ClassifyForm({ payment, done }: { payment: Payment; done: () => void })
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <LabeledSelect label="What it is for" value={purpose} onValueChange={(next) => setPurpose(next as PaymentPurpose)} hint="Only upfront order money changes the client's balance."
+      <LabeledSelect label="What it is for" value={purpose} onValueChange={(next) => setPicked((current) => ({ ...current, purpose: next as PaymentPurpose }))} hint="Only upfront order money changes the client's balance."
         options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
-      <LabeledSelect label="Service" value={service} onValueChange={(next) => setService(next as "auto" | PaymentService)}
-        options={[{ value: "auto", label: purpose === "upfront" || purpose === "revenue_share" ? "LMS (from what it is for)" : "No single service" }, ...SERVICE_OPTIONS]} />
+      <LabeledSelect label="Service" value={asks ? "" : service} onValueChange={(next) => setPicked((current) => ({ ...current, service: next as "auto" | PaymentService }))}
+        options={[...(asks ? [{ value: "", label: "Choose", disabled: true }] : []), { value: "auto", label: purpose === "upfront" || purpose === "revenue_share" ? "LMS (from what it is for)" : "No single service" }, ...SERVICE_OPTIONS]} />
       <FormError message={shown || null} />
       <FormError message={error ? paymentErrorText(error) : null} />
+      {(error as ApiError | null)?.code === "stale_version" && <p className="text-sm text-muted-foreground">The form now shows the payment as it is saved. Choose again if it still needs a change.</p>}
       <DialogFooter><Button type="submit" disabled={busy}>Save</Button></DialogFooter>
     </form>
   );
