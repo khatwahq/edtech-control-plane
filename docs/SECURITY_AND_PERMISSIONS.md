@@ -40,7 +40,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 - **Edge** (`deploy/edge/Caddyfile`, `deploy/compose.prod.yml`, added before the first deployment). Caddy, pinned by
   digest and running as an unprivileged user with every capability dropped, is the only container that publishes ports:
   80 and 443, TCP, IPv4 (the panel's DNS has an A record and no AAAA). It gets the certificate for `PANEL_DOMAIN`
-  automatically, redirects HTTP to HTTPS (308), refuses request bodies above 1 MB (413), and routes `/api/*` to
+  automatically, redirects HTTP to HTTPS (308), refuses request bodies above 1 MB (413; 6 MB on an expense's receipt upload), and routes `/api/*` to
   gunicorn and everything else to the SPA image. Its admin API is off; it speaks HTTP/1.1 and HTTP/2 only (no QUIC, so
   no UDP port).
   - **What is exposed**: ports 80 and 443 of the edge, and SSH (ufw allows 22, 80, 443 and denies the rest; fail2ban
@@ -1679,11 +1679,10 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
   migration 0004). Receipts and their withdrawals do too (migration 0006). Reports are per currency; nothing is converted.
 - **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
   panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
-- **Body size.** Every proxy in front refuses bodies above 1 MB today, so a receipt above that is a 413 there until the
-  upload route alone (`/api/finance/expenses/<id>/receipts/`) is given 6 MB: in `deploy/edge/Caddyfile`,
-  `deploy/edge/Caddyfile.proxy` and the host's nginx site (`deploy/nginx/panel.conf.template`). In Caddy the 1 MB rule
-  must then exclude that route (two rules on one request: the smaller wins). Django needs no change:
-  its 2.5 MB limit does not count files, and a larger file waits in the container's 64 MB `/tmp`.
+- **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both
+  Caddyfiles and the host's nginx site; every other route keeps its limit (`deploy/smoke/smoke-edge-proxy.sh` checks
+  both). An nginx site rendered before this needs one edit (`deploy/RUNBOOK-shared-server.md`, "Receipts above 1 MB").
+  Django needs no change: its 2.5 MB limit does not count files, and a larger file waits in the container's 64 MB `/tmp`.
 - **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.expense_receipt_added` (with the type and
   size), `finance.expense_receipt_withdrawn`, `finance.vendor_saved`, `finance.expense_category_saved` (ids, month, field
   names; **never an amount, a name, a label or a note**). Reading and downloading are not audited.

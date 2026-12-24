@@ -7,8 +7,8 @@
 | ``receipts/<id>/withdraw/`` | | mark it withdrawn, with a reason |
 
 The file is never shown in the page: it is an attachment under a name the panel makes, not sniffed, not stored by the
-browser or a proxy, and sandboxed. The proxies in front must let a body of 6 MB reach the first route
-(docs/SECURITY_AND_PERMISSIONS.md §6.2ze)."""
+browser or a proxy, and sandboxed. The proxies in front let a body of 6 MB reach the first route
+only (deploy/edge, deploy/nginx; docs/SECURITY_AND_PERMISSIONS.md §6.2ze)."""
 
 from __future__ import annotations
 

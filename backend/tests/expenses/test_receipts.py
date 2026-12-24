@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from expenses import receipts
 from expenses.models import RECEIPT_MAX_BYTES, ExpenseChangeError, ExpenseReceipt, ExpenseReceiptWithdrawal
+from tests.accounts.conftest import new_client
 
 from .conftest import PURPOSE, add_vendor, category, events, sign_in, write
 from .test_ledger import EXPENSES, MISSING, reverse, spend
@@ -156,6 +157,13 @@ def test_permissions_and_step_up(clock, manager, viewer, expense):
     assert send(manager, path_of(expense), PNG, "a.png", "image/png").json()["code"] == "step_up_required"
     assert manager.send("post", withdraw, {"reason": "x"}).json()["code"] == "step_up_required"
     assert stored() == 1
+
+
+def test_an_anonymous_upload_is_a_403_as_the_runbook_check_expects(expense):
+    response = new_client(enforce_csrf_checks=True).post(
+        path_of(expense), b"\0" * 100, content_type="application/octet-stream"
+    )
+    assert response.status_code == 403 and response.json()["code"] == "csrf_failed"
 
 
 def test_a_receipt_is_reached_only_through_its_own_expense(clock, manager, viewer, expense):
