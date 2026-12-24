@@ -99,7 +99,8 @@ REFERENCE_CYCLES = ("", "monthly", "yearly")
 
 
 class ExpenseChangeError(Exception):
-    """An attempt to change or delete an expense: a mistake is undone by a reversal row, never by an edit."""
+    """An attempt to change or delete an expense, a line or a receipt: a mistake is undone by a new row (a reversal, a
+    withdrawal), never by an edit."""
 
 
 class LedgerQuerySet(ExpenseQuerySet):
@@ -222,3 +223,58 @@ class ExpenseAllocation(_LedgerRow):
 
     def __str__(self) -> str:
         return f"{self.expense_id} {self.client_id} {self.service}"
+
+
+RECEIPT_MAX_BYTES = 5 * 1024 * 1024
+
+
+class ExpenseReceipt(_LedgerRow):
+    """The proof of an expense: a PDF or a photo, kept **in the database**, so it is private, in the panel's encrypted
+    backups and served only by the permission-checked download. Never changed, replaced or deleted (the model, its
+    queryset and the triggers of migration 0006); a wrong one is marked by an ``ExpenseReceiptWithdrawal``.
+
+    ``file_type`` is what the bytes say (``expenses.receipts``). The name of the uploaded file is not kept."""
+
+    class FileType(models.TextChoices):
+        PDF = "pdf"
+        PNG = "png"
+        JPG = "jpg"
+        WEBP = "webp"
+
+    expense = models.ForeignKey(Expense, on_delete=models.PROTECT, related_name="receipts")
+    file_type = models.CharField(max_length=4, choices=FileType.choices)
+    content = models.BinaryField(editable=False)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["expense_id", "added_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(file_type__in=["pdf", "png", "jpg", "webp"]), name="expenses_receipt_type_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(size__gte=1, size__lte=5 * 1024 * 1024), name="expenses_receipt_size_bounded"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.expense_id} {self.pk}"
+
+
+class ExpenseReceiptWithdrawal(_LedgerRow):
+    """Says that a receipt no longer counts, and why. The receipt and its file stay. Once, and never taken back."""
+
+    receipt = models.OneToOneField(ExpenseReceipt, on_delete=models.PROTECT, related_name="withdrawal")
+    reason = models.CharField(max_length=NOTE_MAX)
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    withdrawn_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["withdrawn_at", "id"]
+        constraints = [models.CheckConstraint(condition=~Q(reason=""), name="expenses_receipt_withdrawal_reason")]
+
+    def __str__(self) -> str:
+        return f"{self.receipt_id}"
