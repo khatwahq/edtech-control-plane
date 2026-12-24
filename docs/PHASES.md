@@ -320,7 +320,7 @@ Left:
   until a confirmed revoke of the client's account (its next deploy) or a person resolves it after checking the
   registry. To close it from the sweep, the sweep would need a confirmation it can make without the password (for
   example, Zot reporting that it reloaded htpasswd) and an outbox row for the default worker.
-- **The session check uses the idle timeout too** (30 minutes): a run that waits longer in the ssh queue behind
+- **The session check uses the idle timeout too** (60 minutes): a run that waits longer in the ssh queue behind
   other deploys is refused unless the person's session stayed in use (the 3g screen should keep polling the
   deployment while it waits).
 
@@ -1334,7 +1334,7 @@ Acceptance of **phase 1, PR 3**, before the first scoped model:
   (all four matched); the `image digests` guard now requires a digest on every image.
 Acceptance of **phase 1, PR 2**:
 
-- The absolute session timeout (12 h) and the idle timeout (30 min), enforced server-side; `SESSION_COOKIE_AGE` is only
+- The absolute session timeout (14 h) and the idle timeout (60 min), enforced server-side; `SESSION_COOKIE_AGE` is only
   the cookie lifetime and is renewed on each session save.
 - The endpoint guard does not trust any 401/403 by itself: every view or action whose permissions are not the standard
   deny-by-default set (login, CSRF, recovery, and later the signed webhooks) is on the allowlist with a written reason,

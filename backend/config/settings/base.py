@@ -184,8 +184,8 @@ if not 1 <= ENV_BACKUP_DRILL_DAYS <= 366:
     raise ImproperlyConfigured("ENV_BACKUP_DRILL_DAYS must be between 1 and 366")
 
 ACCOUNTS = {
-    "SESSION_IDLE_SECONDS": 30 * 60,
-    "SESSION_ABSOLUTE_SECONDS": 12 * 60 * 60,
+    "SESSION_IDLE_SECONDS": 60 * 60,  # 60 min idle (the owner, 22 Dec 2026)
+    "SESSION_ABSOLUTE_SECONDS": 14 * 60 * 60,  # 14 h absolute (the owner, 22 Dec 2026)
     "MFA_PENDING_SECONDS": 5 * 60,
     "ENROLMENT_SECONDS": 15 * 60,
     "STEP_UP_SECONDS": 5 * 60,
@@ -247,8 +247,8 @@ SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
 # Cookie lifetime only, NOT an absolute timeout: Django renews the expiry whenever the session is saved. The absolute
-# 12 h and the 30 min idle timeout (SECURITY_AND_PERMISSIONS.md §5.1) are enforced server-side by accounts (PR 2).
-SESSION_COOKIE_AGE = 12 * 60 * 60
+# 14 h and the 60 min idle timeout (SECURITY_AND_PERMISSIONS.md §5.1) are enforced server-side by accounts (PR 2).
+SESSION_COOKIE_AGE = 14 * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 CSRF_COOKIE_NAME = "__Host-cp_csrftoken"
 CSRF_COOKIE_SECURE = True
@@ -338,7 +338,7 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=5, minute=0),
     },
     # the monitoring base (observability O1): the outside probe of every watched server, the end of expired
-    # maintenance windows, and the daily prune of probe samples past 30 days.
+    # maintenance windows, and the daily cleanup of old revoked report tokens.
     "monitoring-probe-cycle": {"task": "monitoring.tasks.probe_cycle", "schedule": 60},
     "fleet-maintenance-expiry": {"task": "fleet.tasks.end_expired_maintenance", "schedule": 60},
     # O5 follow-up: a client with exactly one server in service and no business source gets it (also the backfill
@@ -386,6 +386,7 @@ CELERY_BEAT_SCHEDULE = {
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
+    "deployments-purge-tick": {"task": "deployments.tasks.purge_tick", "schedule": 60},
     "deployments-features-tick": {"task": "deployments.tasks.features_tick", "schedule": 60},
     # finance (design/finance.md §2.5, PR F2): from the 3rd (Cairo), a client whose last month's report has not arrived
     # gets the "monthly report missing" warning, for finance readers and Owners only. Hourly and idempotent.
@@ -419,6 +420,7 @@ CELERY_TASK_ROUTES = {
     "remote.feature_jobs.*": {"queue": SSH_QUEUE},  # features delivery: features install (PR 3h)
     "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
     "remote.endpoint_jobs.*": {"queue": SSH_QUEUE},  # GAP 15: panel-endpoints show and set
+    "remote.purge_jobs.*": {"queue": SSH_QUEUE},  # go-live: the demo purge
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},

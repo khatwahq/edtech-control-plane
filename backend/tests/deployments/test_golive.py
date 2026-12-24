@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -10,9 +11,11 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit.models import AuditEvent
-from deployments.models import Deployment, GoLive
+from deployments import golive, prechecks, purge
+from deployments.models import DemoPurge, DemoPurgeServer, Deployment, GoLive
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
+from remote import purge_jobs, transport
 from tests.rbac.conftest import sign_in
 
 from .conftest import PERMS, confirm, dry, events, line, result, run
@@ -26,6 +29,58 @@ def notices(monkeypatch):
     sent = []
     monkeypatch.setattr(accounts, "notify_owners", lambda subject, body, **kwargs: sent.append((subject, body)))
     return sent
+
+
+DIGEST = "d" * 64
+BACKUP = {"id": "db-20261224T080000Z.dump", "stamp": "2026-12-24T08:00:00Z", "bytes": 1024, "sha256": "b" * 64}
+
+
+class ClientSide:
+    """The client server's side of ``purge-demo``: what each mode answers, changeable per test."""
+
+    def __init__(self):
+        self.tasks, self.sent = [], []  # queued by the panel; received by the server
+        self.answers = {"dry-run": {"status": "planned"}, "apply": {"status": "applied", "backup": BACKUP}}
+
+    def run(self, **kwargs):
+        mode = kwargs["command"].removeprefix("purge-demo ")
+        asked = json.loads(kwargs["stdin"])
+        self.sent.append((mode, asked))
+        answer = dict(self.answers[mode])
+        if "outcome" in answer:
+            return answer["outcome"]
+        code = answer.get("exit_code", 0)
+        body = {
+            "step": "purge_demo", "mode": mode, "status": "planned", "request_id": asked["request_id"],
+            "plan_sha256": DIGEST, "counts": {"accounts.user": 12}, "kept": 0, "backup": None, "reason": None,
+            "exit_code": code, **answer,
+        }  # fmt: skip
+        return transport.Outcome(code, ["starting", json.dumps(body)], False, 5)
+
+
+@pytest.fixture(autouse=True)
+def server(monkeypatch, fake):
+    side = ClientSide()
+    monkeypatch.setattr(purge, "_send", lambda name, pk: side.tasks.append((name, str(pk))))
+    return side
+
+
+@pytest.fixture
+def purged(server, monkeypatch, django_capture_on_commit_callbacks):
+    """Plays the two workers until nothing is queued: the ssh-worker's purge rows, then the default worker's finish."""
+
+    def play():
+        while server.tasks:
+            name, pk = server.tasks.pop(0)
+            with django_capture_on_commit_callbacks(execute=True), monkeypatch.context() as patched:
+                if name == purge.SSH_RUN:
+                    patched.setattr(transport, "run", server.run)
+                    purge_jobs.run(pk)
+                else:
+                    assert name == purge.FINISH
+                    golive.finish(pk)
+
+    return play
 
 
 def proven(clock, world, fake, *, offsite=True) -> Deployment:
@@ -58,7 +113,10 @@ def promote(actor, clock, world, *, step_up=True, capture=None, **changes):
         "signoff_note": "The teacher signed off by message.",
         **changes,
     }
-    return actor.send("post", f"/api/clients/{world.client.pk}/go-live/", body)
+    if capture is None:
+        return actor.send("post", f"/api/clients/{world.client.pk}/go-live/", body)
+    with capture(execute=True):
+        return actor.send("post", f"/api/clients/{world.client.pk}/go-live/", body)
 
 
 def client_of(world) -> Client:
@@ -73,19 +131,34 @@ def assert_still_uat(world):
 
 
 def test_a_client_goes_live_once_with_its_record_audit_and_notice(
-    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged
 ):
     proof = proven(clock, world, fake)
     person = sign_in(clock, "golive@example.test", GO_PERMS)
-    with django_capture_on_commit_callbacks(execute=True):
-        response = promote(person, clock, world)
-    assert response.status_code == 200, response.content
-    assert response.json()["record"]["offsite_backup"] == "ok"
+    response = promote(person, clock, world, capture=django_capture_on_commit_callbacks)
+    assert response.status_code == 202, response.content
+    assert response.json()["record"] is None and response.json()["demo_purge"]["state"] == "running"
+    assert_still_uat(world)  # asked is not live
+    running = promote(person, clock, world)
+    assert (running.status_code, running.json()["code"]) == (409, "golive_running")
+    purged()
+    assert [mode for mode, _ in server.sent] == ["dry-run", "apply"]
+    assert server.sent[0][1] == {
+        "schema": "edtech-purge-demo/1", "request_id": server.sent[1][1]["request_id"], "client": "client-a",
+    }  # fmt: skip
+    assert server.sent[1][1]["expect_sha256"] in (DIGEST,)
+    shown = person.get(f"/api/clients/{world.client.pk}/go-live/").json()
+    assert shown["record"]["offsite_backup"] == "ok" and shown["demo_purge"]["state"] == "done"
+    assert shown["demo_purge"]["servers"][0]["backup_id"] == BACKUP["id"]
+    [dry_event] = events("client.demo_purge_dry_run")
+    [applied] = events("client.demo_purge_applied")
+    assert dry_event.details["counts"] == ["accounts.user=12"]
+    assert applied.details["backup_id"] == BACKUP["id"]
     client = client_of(world)
     assert client.stage == "live" and client.went_live_at is not None and not client.offsite_backup_waived
     record = GoLive.objects.get(client=client)
     assert record.proof == [{"server": str(world.server.pk), "deployment": str(proof.pk), "tag": "v1.1.0"}]
-    [event] = events("client.went_live")
+    [event] = [e for e in events("client.went_live") if e.outcome == "success"]  # the second ask was refused
     assert event.details["gate"] == "passed" and event.details["deployment_ids"] == [str(proof.pk)]
     assert event.details["reason_given"] is False and "signed off by message" not in str(event.details)
     assert len(notices) == 1 and "now live" in notices[0][0]
@@ -95,7 +168,7 @@ def test_a_client_goes_live_once_with_its_record_audit_and_notice(
 
 
 def test_off_site_backup_is_overridden_only_by_an_owner_with_a_reason(
-    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, purged
 ):
     proven(clock, world, fake, offsite=False)
     person = sign_in(clock, "golive@example.test", GO_PERMS)
@@ -104,11 +177,13 @@ def test_off_site_backup_is_overridden_only_by_an_owner_with_a_reason(
     refused = promote(person, clock, world, override_reason="not set up yet")
     assert (refused.status_code, refused.json()["code"]) == (403, "owner_required")
     assert_still_uat(world)
-    with django_capture_on_commit_callbacks(execute=True):
-        response = promote(owner_actor(clock), clock, world, override_reason="storage is not bought yet")
-    assert response.status_code == 200, response.content
+    boss = owner_actor(clock)
+    reason = "storage is not bought yet"
+    response = promote(boss, clock, world, override_reason=reason, capture=django_capture_on_commit_callbacks)
+    assert response.status_code == 202, response.content
+    purged()
     assert client_of(world).offsite_backup_waived is True
-    assert response.json()["record"]["override_reason"] == "storage is not bought yet"
+    assert boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["record"]["override_reason"] == reason
     event = next(e for e in events("client.went_live") if e.outcome == "success")
     assert (event.details["offsite_backup"], event.details["reason_given"]) == ("waived", True)
     assert not AuditEvent.objects.filter(details__icontains="storage is not bought").exists()
@@ -185,9 +260,13 @@ def test_no_api_write_makes_a_client_live(clock, world):
         "TRUNCATE deployments_golive",
     ],
 )
-def test_the_go_live_record_is_append_only_in_the_database(clock, world, fake, fake_zot, statement):
+def test_the_go_live_record_is_append_only_in_the_database(
+    clock, world, fake, fake_zot, statement, django_capture_on_commit_callbacks, purged
+):
     proven(clock, world, fake)
-    assert promote(owner_actor(clock), clock, world).status_code == 200
+    response = promote(owner_actor(clock), clock, world, capture=django_capture_on_commit_callbacks)
+    assert response.status_code == 202
+    purged()
     with pytest.raises(DatabaseError, match="append-only"), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")  # else TRUNCATE stops at the pending key checks
         cursor.execute(statement)
@@ -195,12 +274,91 @@ def test_the_go_live_record_is_append_only_in_the_database(clock, world, fake, f
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_a_transactional_test_can_still_flush_the_go_live_record(clock, world, fake, fake_zot):
+def test_a_transactional_test_can_still_flush_the_go_live_record(clock, world, fake, fake_zot, purged):
     """tests/conftest.py disables the triggers around the test database's flush only; this test's own flush (at its
     end) would fail on the TRUNCATE trigger otherwise."""
     proven(clock, world, fake)
-    assert promote(owner_actor(clock), clock, world).status_code == 200
+    assert promote(owner_actor(clock), clock, world).status_code == 202
+    purged()
     assert GoLive.objects.count() == 1
+
+
+# --- the demo purge --------------------------------------------------------------------------------------------------
+
+
+def lost():
+    return transport.Outcome(None, [], True, 5)
+
+
+@pytest.mark.parametrize(
+    "mode,answer,reason",
+    [
+        ("dry-run", {"outcome": transport.Outcome(126, [], False, 5)}, "scripts_too_old"),
+        ("dry-run", {"outcome": transport.Outcome(0, ["no line"], False, 5)}, "no_result_line"),
+        ("dry-run", {"status": "refused", "reason": "unknown_rows", "exit_code": 2}, "unknown_rows"),
+        ("dry-run", {"request_id": "another"}, "no_result_line"),
+        ("dry-run", {"plan_sha256": "short"}, "no_result_line"),
+        ("dry-run", {"counts": {"name@example.test": 1}}, "no_result_line"),
+        ("apply", {"outcome": lost()}, "lost"),
+        ("apply", {"status": "refused", "reason": "plan_changed", "exit_code": 2}, "plan_changed"),
+        ("apply", {"status": "failed", "reason": "backup_failed", "exit_code": 1}, "backup_failed"),
+        ("apply", {"status": "applied", "backup": None}, "no_backup_id"),
+    ],
+)
+def test_anything_but_the_expected_answer_keeps_the_client_in_uat(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, mode, answer, reason
+):
+    proven(clock, world, fake)
+    server.answers[mode] = answer
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert_still_uat(world)
+    shown = boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_purge"]
+    assert (shown["state"], shown["failure_code"]) == ("failed", reason)
+    [event] = events("client.demo_purge_failed")
+    assert (event.details["refusal"], event.details["reason"]) == ("demo_purge_failed", reason)
+    assert "did not go live" in notices[-1][0]
+    if mode == "dry-run":
+        assert [sent for sent, _ in server.sent] == ["dry-run"]  # nothing is applied after a bad dry run
+    server.answers = {"dry-run": {"status": "nothing"}, "apply": {}}
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202  # ask again
+    purged()
+    assert client_of(world).stage == "live" and server.sent[-1][0] == "dry-run"  # nothing to remove: no apply
+
+
+def test_a_gate_that_closes_during_the_purge_keeps_the_client_in_uat(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, purged
+):
+    proven(clock, world, fake)
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    Client.objects.filter(pk=world.client.pk).update(status="suspended")
+    purged()
+    assert_still_uat(world)
+    assert DemoPurge.objects.get().failure_code in ("golive_client_not_active",)  # guard: unscoped-ok: test
+    assert events("client.demo_purge_applied")  # what the server did is still on record
+
+
+def test_no_other_job_runs_on_a_server_while_it_purges(
+    clock, world, fake, fake_zot, django_capture_on_commit_callbacks
+):
+    proven(clock, world, fake)
+    assert promote(owner_actor(clock), clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    assert prechecks.endpoints_busy(Server.objects.get(pk=world.server.pk))
+
+
+def test_a_row_past_its_deadline_fails_and_the_client_stays_in_uat(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged
+):
+    proven(clock, world, fake)
+    assert promote(owner_actor(clock), clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    server.tasks.clear()  # the ssh-worker never took it
+    with django_capture_on_commit_callbacks(execute=True):
+        assert purge.tick(timezone.now() + purge.QUEUE_LIMIT + timedelta(minutes=1)) == 1
+    purged()
+    assert_still_uat(world)
+    assert DemoPurgeServer.objects.get().failure_code in ("timeout",)  # guard: unscoped-ok: test
 
 
 # --- a reconcile of a deployment that started while the client was UAT ----------------------------------------------

@@ -4,7 +4,7 @@ alerts). Arguments are ids only; no results. The ssh-worker's tasks are ``remote
 
 from celery import shared_task
 
-from . import delivery, endpoints, provisioning, services
+from . import delivery, endpoints, golive, provisioning, purge, services
 
 
 @shared_task(ignore_result=True)
@@ -52,3 +52,14 @@ def prepare_tick() -> None:
 def endpoints_tick() -> None:
     """Beat, every minute (GAP 15): a panel-endpoints job past its deadline ends ``timeout``."""
     endpoints.tick()
+
+
+@shared_task(ignore_result=True)
+def finish_golive(purge_id: str) -> None:
+    """Sent when the last server of a demo purge is done: the client goes live, or stays in UAT and says why."""
+    golive.finish(purge_id)
+
+
+@shared_task(ignore_result=True)
+def purge_tick() -> None:
+    purge.tick()

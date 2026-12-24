@@ -146,7 +146,9 @@ def test_a_difference_alerts_without_an_amount_and_a_matching_report_clears_it(c
     assert post(client, platform, report(platform, currencies=rows, generated_at=now_stamp(-60))).status_code == 204
     assert status() == "mismatch"
     alert = Alert.objects.get(kind="finance.sales_mismatch")  # guard: unscoped-ok: test
-    assert "62" not in alert.text and alert.audience == "finance.view"
+    # The client's name ends in a session-wide counter (tests/fleet/conftest.py make_client: "Client D862"), which can
+    # itself contain "62" depending on how many tests ran before. Take the name out so only an amount could match.
+    assert "62" not in alert.text.replace(platform.client.name, "") and alert.audience == "finance.view"
     assert post(client, platform, report(platform)).status_code == 204
     assert open_alerts("finance.sales_mismatch") == 0
 
