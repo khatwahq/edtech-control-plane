@@ -18,7 +18,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useT } from "@/i18n";
 import { cairoToday, formatDay } from "@/lib/datetime";
+import { useNarrow } from "@/lib/useNarrow";
 
 import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
@@ -27,7 +29,8 @@ import {
   type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
-import { CURRENCY_RE, formatMinor, parseAmount } from "./format";
+import { CURRENCY_RE, parseAmount } from "./format";
+import { useFinanceText } from "./text";
 
 const KIND_BADGE: Record<PaymentKind, "success" | "orange" | "secondary"> = { payment: "success", refund: "orange", reversal: "secondary" };
 
@@ -40,30 +43,37 @@ function RowLink({ to, children }: { to: string; children: ReactNode }) {
   return <a href={`#${rowId(to)}`} className="text-primary-text hover:underline">{children}</a>;
 }
 
+/** A sentence with a day in it, kept as a <time>. */
+function WithDay({ text, day }: { text: string; day: string }) {
+  const [before, after] = text.split("{day}");
+  return <>{before}<Day value={day} />{after}</>;
+}
+
 /** What the API says about a row beyond its money: the confirmed duplicate and its reason, the reversal links. */
 function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
+  const { tx } = useFinanceText();
   const reversal = row.reversed_by ? byId.get(row.reversed_by) : undefined;
   const original = row.reverses ? byId.get(row.reverses) : undefined;
   return (
     <div className="flex flex-col items-start gap-1 text-sm">
       {row.duplicate_confirmed && (
         <span className="flex flex-wrap items-center gap-2">
-          <Badge variant="orange">Duplicate confirmed</Badge>
-          <span>{labelOf(DUPLICATE_REASON_TEXT, row.duplicate_reason)}</span>
+          <Badge variant="orange">{tx("Duplicate confirmed")}</Badge>
+          <span>{tx(labelOf(DUPLICATE_REASON_TEXT, row.duplicate_reason))}</span>
         </span>
       )}
       {row.reversed_by && (
         <span className="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">Reversed</Badge>
-          <RowLink to={row.reversed_by}>{reversal ? <>by the reversal of <Day value={reversal.received_on} /></> : "by a reversal"}</RowLink>
+          <Badge variant="secondary">{tx("Reversed")}</Badge>
+          <RowLink to={row.reversed_by}>{reversal ? <WithDay text={tx("by the reversal of {day}")} day={reversal.received_on} /> : tx("by a reversal")}</RowLink>
         </span>
       )}
       {row.reverses && (
         <RowLink to={row.reverses}>
-          {original ? <>Reverses the {labelOf(PAYMENT_KIND_TEXT, original.kind).toLowerCase()} of <Day value={original.received_on} /></> : "Reverses an earlier row"}
+          {original ? <WithDay text={tx(original.kind === "refund" ? "Reverses the refund of {day}" : "Reverses the payment of {day}")} day={original.received_on} /> : tx("Reverses an earlier row")}
         </RowLink>
       )}
-      {row.kind === "reversal" && row.reason && <span className="break-words text-muted-foreground">{`Reason: ${row.reason}`}</span>}
+      {row.kind === "reversal" && row.reason && <span className="break-words text-muted-foreground">{tx("Reason: {reason}", { reason: row.reason })}</span>}
       {row.note && <span className="line-clamp-2 break-words text-muted-foreground">{row.note}</span>}
     </div>
   );
@@ -71,12 +81,34 @@ function Marks({ row, byId }: { row: Payment; byId: Map<string, Payment> }) {
 
 /** What the money is for and its service, as they count today, and the way to correct them. */
 function PurposeCell({ row, canRecord }: { row: Payment; canRecord: boolean }) {
+  const { tx } = useFinanceText();
   return (
     <div className="flex flex-col items-start gap-1">
-      {row.purpose ? <span>{labelOf(PURPOSE_TEXT, row.purpose)}</span> : <Badge variant="orange">Not classified</Badge>}
-      {row.purpose && <span className="text-sm text-muted-foreground">{row.service ? labelOf(SERVICE_TEXT, row.service) : "No service"}</span>}
+      {row.purpose ? <span>{tx(labelOf(PURPOSE_TEXT, row.purpose))}</span> : <Badge variant="orange">{tx("Not classified")}</Badge>}
+      {row.purpose && <span className="text-sm text-muted-foreground">{row.service ? labelOf(SERVICE_TEXT, row.service) : tx("No service")}</span>}
       {canRecord && row.kind !== "reversal" && !row.reversed_by && <ClassifyDialog payment={row} />}
     </div>
+  );
+}
+
+/** One payment on a phone: everything the table's row says, and its Reverse button, without a sideways scroll. */
+function PaymentCard({ row, byId, canRecord }: { row: Payment; byId: Map<string, Payment>; canRecord: boolean }) {
+  const { tx, money } = useFinanceText();
+  return (
+    <li id={rowId(row.id)} className="space-y-3 rounded-lg border border-border p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-base font-semibold tabular-nums">{money(row.amount_minor, row.currency)}</span>
+        <Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{tx(labelOf(PAYMENT_KIND_TEXT, row.kind))}</Badge>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 [&_dt]:text-muted-foreground">
+        <dt>{tx("Received on")}</dt><dd><Day value={row.received_on} /></dd>
+        <dt>{tx("Purpose")}</dt><dd><PurposeCell row={row} canRecord={canRecord} /></dd>
+        <dt>{tx("Method")}</dt><dd>{tx(labelOf(METHOD_TEXT, row.method))}</dd>
+        <dt>{tx("Reference")}</dt><dd className="break-all"><bdi dir="ltr">{row.reference ?? "—"}</bdi></dd>
+      </dl>
+      <Marks row={row} byId={byId} />
+      {canRecord && row.kind !== "reversal" && !row.reversed_by && <ReverseDialog payment={row} />}
+    </li>
   );
 }
 
@@ -88,8 +120,6 @@ function suggestedFor(rows: Payment[], purpose: Draft["purpose"]): Payment | und
   return newest?.service ? newest : undefined;
 }
 
-const AMOUNT_HEAD = <TableHead className={`text-right ${PHONE_CELL}`}>Amount</TableHead>;
-
 /**
  * The Payments tab of a client's finance page (the Deal CRM's lead tabs; the list as the CRM's reservation fees
  * table): every payment, refund and reversal as the API gives it, newest first. A payment carries no invoice link
@@ -97,38 +127,49 @@ const AMOUNT_HEAD = <TableHead className={`text-right ${PHONE_CELL}`}>Amount</Ta
  * fresh code (step-up finance.payment).
  */
 export function PaymentsTab({ clientId, canRecord, currency }: { clientId: string; canRecord: boolean; currency: string }) {
+  const { tx, money } = useFinanceText();
   const payments = useGetClientPaymentsQuery(clientId);
-  // On a phone the Amount is the 2nd column (after the date), so it shows without scrolling; on a desktop it keeps its place.
+  // the Amount is the 2nd column, after the date, so it shows without scrolling at every width
   const rows = payments.currentData?.results ?? [];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const fallback = rows[0]?.currency ?? currency;
+  const narrow = useNarrow();
 
   let body: ReactNode;
-  if (payments.error) body = <QueryError title="Could not load this client's payments" error={payments.error} retry={payments.refetch} />;
+  if (payments.error) body = <QueryError title={tx("Could not load this client's payments")} error={payments.error} retry={payments.refetch} />;
   else if (!payments.currentData) body = <Spinner />;
   else if (!rows.length) {
-    body = <EmptyState icon={Banknote} title="No payment yet"
-      description={canRecord ? "Record money received from the client with Record payment." : "Payments appear here once someone with finance.record_payment records them."} />;
+    body = <EmptyState icon={Banknote} title={tx("No payment yet")}
+      description={tx(canRecord ? "Record money received from the client with Record payment." : "Payments appear here once someone with finance.record_payment records them.")} />;
+  } else if (narrow) {
+    body = (
+      <>
+        <ul aria-label={tx("Payments · section")} className="space-y-3">
+          {rows.map((row) => <PaymentCard key={row.id} row={row} byId={byId} canRecord={canRecord} />)}
+        </ul>
+        {payments.currentData.more && <p className="mt-3 text-sm text-muted-foreground">{tx("The newest 200 rows are shown.")}</p>}
+      </>
+    );
   } else {
     body = (
       <div className="overflow-x-auto">
-        <Table aria-label="Payments" className="[&_td]:px-3 [&_th]:px-3">
+        <Table aria-label={tx("Payments · section")} className="[&_td]:px-3 [&_th]:px-3">
           <TableHeader>
             <TableRow>
-              <TableHead className={PHONE_CELL}>Received on</TableHead>{AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Purpose</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
-              <TableHead>Details</TableHead>
-              {canRecord && <TableHead className={ACTION_CELL}><span className="sr-only">Actions</span></TableHead>}
+              <TableHead className={PHONE_CELL}>{tx("Received on")}</TableHead><TableHead className={`text-end ${PHONE_CELL}`}>{tx("Amount")}</TableHead><TableHead>{tx("Kind")}</TableHead><TableHead>{tx("Purpose")}</TableHead><TableHead>{tx("Method")}</TableHead><TableHead>{tx("Reference")}</TableHead>
+              <TableHead>{tx("Details")}</TableHead>
+              {canRecord && <TableHead className={ACTION_CELL}><span className="sr-only">{tx("Actions")}</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id} id={rowId(row.id)}>
                 <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
-                <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>
-                <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
+                <TableCell className={`whitespace-nowrap text-end tabular-nums ${PHONE_CELL}`}>{money(row.amount_minor, row.currency)}</TableCell>
+                <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{tx(labelOf(PAYMENT_KIND_TEXT, row.kind))}</Badge></TableCell>
                 <TableCell className="whitespace-nowrap"><PurposeCell row={row} canRecord={canRecord} /></TableCell>
-                <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
-                <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
+                <TableCell className="whitespace-nowrap">{tx(labelOf(METHOD_TEXT, row.method))}</TableCell>
+                <TableCell className="break-all"><bdi dir="ltr">{row.reference ?? "—"}</bdi></TableCell>
                 <TableCell className="min-w-44"><Marks row={row} byId={byId} /></TableCell>
                 {canRecord && (
                   <TableCell className={ACTION_CELL}>
@@ -139,7 +180,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
             ))}
           </TableBody>
         </Table>
-        {payments.currentData.more && <p className="mt-3 text-sm text-muted-foreground">The newest 200 rows are shown.</p>}
+        {payments.currentData.more && <p className="mt-3 text-sm text-muted-foreground">{tx("The newest 200 rows are shown.")}</p>}
       </div>
     );
   }
@@ -179,18 +220,18 @@ function warningText(error: unknown): string {
  * single use. Changing the money's details takes the warning away, so a confirmation never covers other values.
  */
 function RecordPaymentDialog({ clientId, currency, rows }: { clientId: string; currency: string; rows: Payment[] }) {
+  const { tx } = useFinanceText();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="lg"><CirclePlus className="mr-2 h-4 w-4" aria-hidden="true" /><span>Record payment</span></Button>
+        <Button type="button" size="lg"><CirclePlus className="me-2 h-4 w-4" aria-hidden="true" /><span>{tx("Record payment")}</span></Button>
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Record payment</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{tx("Record payment")}</DialogTitle></DialogHeader>
           <DialogDescription>
-            Money received from the client, or returned to it. A recorded row is never edited: a mistake is reversed. Saving
-            asks for a code from your authenticator.
+            {tx("Money received from the client, or returned to it. A recorded row is never edited: a mistake is reversed. Saving asks for a code from your authenticator.")}
           </DialogDescription>
           <RecordForm clientId={clientId} currency={currency} rows={rows} done={() => setOpen(false)} />
         </DialogContent>
@@ -200,6 +241,8 @@ function RecordPaymentDialog({ clientId, currency, rows }: { clientId: string; c
 }
 
 function RecordForm({ clientId, currency, rows, done }: { clientId: string; currency: string; rows: Payment[]; done: () => void }) {
+  const { tx, day } = useFinanceText();
+  const { language } = useT();
   const [draft, setDraft] = useState<Draft>({ kind: "", purpose: "", service: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
@@ -270,72 +313,71 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
       setError(result.error);
       return;
     }
-    toast.success(draft.kind === "refund" ? "Refund recorded." : "Payment recorded.");
+    toast.success(tx(draft.kind === "refund" ? "Refund recorded." : "Payment recorded."));
     done();
   }
 
-  const errorFor = (name: string) => <FormError message={shown[name] ?? fields[name]?.join(" ")} />;
+  const errorFor = (name: string) => <FormError message={shown[name] ? tx(shown[name]) : fields[name]?.join(" ")} />;
   const matches = warning?.payments?.length ?? 0;
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <LabeledSelect label="Kind" value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })}
-        options={[{ value: "", label: "Choose", disabled: true }, { value: "payment", label: "Payment received" }, { value: "refund", label: "Refund paid out" }]} />
+      <LabeledSelect label={tx("Kind")} value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })}
+        options={[{ value: "", label: tx("Choose"), disabled: true }, { value: "payment", label: tx("Payment received") }, { value: "refund", label: tx("Refund paid out") }]} />
       {errorFor("kind")}
-      <LabeledSelect label="What it is for" value={draft.purpose} onValueChange={(purpose) => set({ purpose: purpose as PaymentPurpose })}
-        options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
-      <p className="text-sm text-muted-foreground">Only upfront order money changes the client's balance.</p>
+      <LabeledSelect label={tx("What it is for")} value={draft.purpose} onValueChange={(purpose) => set({ purpose: purpose as PaymentPurpose })}
+        options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
+      <p className="text-sm text-muted-foreground">{tx("Only upfront order money changes the client's balance.")}</p>
       {errorFor("purpose")}
       {asksService && (
         <>
-          <LabeledSelect label="Service" value={service} onValueChange={(next) => set({ service: next as Draft["service"] })}
-            hint={suggested && !draft.service ? `Taken from the payment of ${formatDay(suggested.received_on)}. Change it if the refund is for something else.` : undefined}
-            options={[{ value: "", label: "Choose", disabled: true }, ...SERVICE_OPTIONS, { value: "none", label: "No single service" }]} />
+          <LabeledSelect label={tx("Service")} value={service} onValueChange={(next) => set({ service: next as Draft["service"] })}
+            hint={suggested && !draft.service ? tx("Taken from the payment of {day}. Change it if the refund is for something else.", { day: day(suggested.received_on) }) : undefined}
+            options={[{ value: "", label: tx("Choose"), disabled: true }, ...SERVICE_OPTIONS, { value: "none", label: tx("No single service") }]} />
           {errorFor("service")}
         </>
       )}
-      <LabeledSelect label="Method" value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })}
-        options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label }))]} />
+      <LabeledSelect label={tx("Method")} value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })}
+        options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
       {errorFor("method")}
-      <Field label="Currency" hint="Its three-letter code, in capitals.">
+      <Field label={tx("Currency")} hint={tx("Its three-letter code, in capitals.")}>
         <Input maxLength={3} autoCapitalize="characters" value={draft.currency} onChange={(event) => set({ currency: event.target.value.toUpperCase() })} />
       </Field>
       {errorFor("currency")}
-      <Field label="Amount">
+      <Field label={tx("Amount")}>
         <Input inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
       </Field>
       {errorFor("amount_minor")}
-      <Field label="Received on">
-        <DatePicker value={draft.received_on} onChange={(received_on) => set({ received_on })} />
+      <Field label={tx("Received on")}>
+        <DatePicker placeholder={tx("Pick a date")} value={draft.received_on} onChange={(received_on) => set({ received_on })} />
       </Field>
       {errorFor("received_on")}
-      <Field label="Reference" hint="The bank or transfer reference, if there is one.">
+      <Field label={tx("Reference")} hint={tx("The bank or transfer reference, if there is one.")}>
         <Input maxLength={100} value={draft.reference} onChange={(event) => set({ reference: event.target.value })} />
       </Field>
       {errorFor("reference")}
-      <Field label="Note">
+      <Field label={tx("Note")}>
         <Textarea maxLength={500} value={draft.note} onChange={(event) => set({ note: event.target.value })} />
       </Field>
       {errorFor("note")}
       {warning && (
-        <div role="alert" aria-label="Possible duplicate" className="rounded-lg border border-orange-300 bg-orange-50 p-4 space-y-3">
+        <div role="alert" aria-label={tx("Possible duplicate")} className="rounded-lg border border-orange-300 bg-orange-50 p-4 space-y-3">
           <p className="flex items-start gap-2 text-sm font-medium">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" aria-hidden="true" />
-            <span>{warningText(warning)}</span>
+            <span>{language === "ar" ? tx(paymentErrorText(warning)) : warningText(warning)}</span>
           </p>
           {matches > 0 && (
             <p className="text-sm text-muted-foreground">
-              {matches === 1 ? "1 earlier row matches." : `${matches} earlier rows match.`} Nothing was recorded. Check the
-              list; if this is a separate one, say why and record it anyway.
+              {matches === 1 ? tx("1 earlier row matches.") : tx("{count} earlier rows match.", { count: matches })} {tx("Nothing was recorded. Check the list; if this is a separate one, say why and record it anyway.")}
             </p>
           )}
-          <LabeledSelect label="Why it is not a duplicate" value={reason} onValueChange={(value) => setReason(value as DuplicateReason)}
-            options={[{ value: "", label: "Choose a reason", disabled: true }, ...Object.entries(DUPLICATE_REASON_TEXT).map(([value, label]) => ({ value, label }))]} />
+          <LabeledSelect label={tx("Why it is not a duplicate")} value={reason} onValueChange={(value) => setReason(value as DuplicateReason)}
+            options={[{ value: "", label: tx("Choose a reason"), disabled: true }, ...Object.entries(DUPLICATE_REASON_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
           {errorFor("duplicate_reason")}
         </div>
       )}
-      <FormError message={error && !Object.keys(fields).length ? paymentErrorText(error) : null} />
+      <FormError message={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={recording.isLoading}>{warning ? "Record anyway" : "Record"}</Button>
+        <Button type="submit" disabled={recording.isLoading}>{tx(warning ? "Record anyway" : "Record")}</Button>
       </DialogFooter>
     </form>
   );
@@ -346,17 +388,19 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
  * record with its own version, so changing both asks for two codes: a code is single use.
  */
 function ClassifyDialog({ payment }: { payment: Payment }) {
+  const { tx, money } = useFinanceText();
+  const { language } = useT();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="ghost" className="-ml-2 h-7 gap-1.5 px-2 text-primary-text"><Tag className="h-3.5 w-3.5" aria-hidden="true" />{payment.purpose ? "Change" : "Classify"}</Button>
+        <Button type="button" size="sm" variant="ghost" className="-ms-2 h-7 gap-1.5 px-2 text-primary-text"><Tag className="h-3.5 w-3.5" aria-hidden="true" />{tx(payment.purpose ? "Change" : "Classify")}</Button>
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader><DialogTitle>{`Classify the ${labelOf(PAYMENT_KIND_TEXT, payment.kind).toLowerCase()}`}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Classify the refund" : "Classify the payment")}</DialogTitle></DialogHeader>
           <DialogDescription>
-            {`${formatMinor(payment.amount_minor, payment.currency)}, ${formatDay(payment.received_on)}. The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.`}
+            {money(payment.amount_minor, payment.currency)}{language === "ar" ? "، " : ", "}<Day value={payment.received_on} />{". "}{tx("The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.")}
           </DialogDescription>
           <ClassifyForm payment={payment} done={() => setOpen(false)} />
         </DialogContent>
@@ -366,6 +410,7 @@ function ClassifyDialog({ payment }: { payment: Payment }) {
 }
 
 function ClassifyForm({ payment, done }: { payment: Payment; done: () => void }) {
+  const { tx } = useFinanceText();
   const said = payment.service_from === "tag" && payment.service ? payment.service : "auto";
   // only what this person picked: an untouched field follows the saved row, also when someone else corrects it meanwhile
   const [picked, setPicked] = useState<{ purpose?: PaymentPurpose; service?: "auto" | PaymentService }>({});
@@ -404,32 +449,32 @@ function ClassifyForm({ payment, done }: { payment: Payment; done: () => void })
         return refuse(result.error);
       }
     }
-    toast.success("Classification saved.");
+    toast.success(tx("Classification saved."));
     done();
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <LabeledSelect label="What it is for" value={purpose} onValueChange={(next) => setPicked((current) => ({ ...current, purpose: next as PaymentPurpose }))} hint="Only upfront order money changes the client's balance."
-        options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
-      <LabeledSelect label="Service" value={asks ? "" : service} onValueChange={(next) => setPicked((current) => ({ ...current, service: next as "auto" | PaymentService }))}
-        options={[...(asks ? [{ value: "", label: "Choose", disabled: true }] : []), { value: "auto", label: purpose === "upfront" || purpose === "revenue_share" ? "LMS (from what it is for)" : "No single service" }, ...SERVICE_OPTIONS]} />
-      <FormError message={shown || null} />
-      <FormError message={error ? paymentErrorText(error) : null} />
-      {(error as ApiError | null)?.code === "stale_version" && <p className="text-sm text-muted-foreground">The form now shows the payment as it is saved. Choose again if it still needs a change.</p>}
-      <DialogFooter><Button type="submit" disabled={busy}>Save</Button></DialogFooter>
+      <LabeledSelect label={tx("What it is for")} value={purpose} onValueChange={(next) => setPicked((current) => ({ ...current, purpose: next as PaymentPurpose }))} hint={tx("Only upfront order money changes the client's balance.")}
+        options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
+      <LabeledSelect label={tx("Service")} value={asks ? "" : service} onValueChange={(next) => setPicked((current) => ({ ...current, service: next as "auto" | PaymentService }))}
+        options={[...(asks ? [{ value: "", label: tx("Choose"), disabled: true }] : []), { value: "auto", label: purpose === "upfront" || purpose === "revenue_share" ? tx("LMS (from what it is for)") : tx("No single service") }, ...SERVICE_OPTIONS]} />
+      <FormError message={shown ? tx(shown) : null} />
+      <FormError message={error ? tx(paymentErrorText(error)) : null} />
+      {(error as ApiError | null)?.code === "stale_version" && <p className="text-sm text-muted-foreground">{tx("The form now shows the payment as it is saved. Choose again if it still needs a change.")}</p>}
+      <DialogFooter><Button type="submit" disabled={busy}>{tx("Save")}</Button></DialogFooter>
     </form>
   );
 }
 
 /** Reverse a payment or a refund (finance.record_payment, a fresh code): a reversal row cancels it; nothing is deleted. */
 function ReverseDialog({ payment }: { payment: Payment }) {
+  const { tx, day } = useFinanceText();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [shown, setShown] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [reverse, reversing] = useReversePaymentMutation();
-  const what = labelOf(PAYMENT_KIND_TEXT, payment.kind).toLowerCase();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -445,29 +490,29 @@ function ReverseDialog({ payment }: { payment: Payment }) {
       setError(result.error);
       return;
     }
-    toast.success(payment.kind === "refund" ? "Refund reversed." : "Payment reversed.");
+    toast.success(tx(payment.kind === "refund" ? "Refund reversed." : "Payment reversed."));
     setOpen(false);
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setShown(""); setOpen(next); }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="gap-2"><Undo2 className="h-4 w-4" aria-hidden="true" />Reverse</Button>
+        <Button type="button" size="sm" variant="outline" className="gap-2"><Undo2 className="h-4 w-4" aria-hidden="true" />{tx("Reverse")}</Button>
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader><DialogTitle>{`Reverse the ${what} of ${formatDay(payment.received_on)}?`}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Reverse the refund of {day}?" : "Reverse the payment of {day}?", { day: day(payment.received_on) })}</DialogTitle></DialogHeader>
           <DialogDescription>
-            {`A reversal row of the same amount, method and currency, dated today, cancels this ${what}. Nothing is deleted, and a reversal cannot itself be reversed: a mistake is recorded again. It asks for a code from your authenticator.`}
+            {tx(payment.kind === "refund" ? "A reversal row of the same amount, method and currency, dated today, cancels this refund." : "A reversal row of the same amount, method and currency, dated today, cancels this payment.")} {tx("Nothing is deleted, and a reversal cannot itself be reversed: a mistake is recorded again. It asks for a code from your authenticator.")}
           </DialogDescription>
           <form onSubmit={submit} className="grid gap-4">
-            <Field label="Reason">
+            <Field label={tx("Reason")}>
               <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
             </Field>
-            <FormError message={shown || null} />
-            <FormError message={error ? paymentErrorText(error) : null} />
+            <FormError message={shown ? tx(shown) : null} />
+            <FormError message={error ? tx(paymentErrorText(error)) : null} />
             <DialogFooter>
-              <Button type="submit" variant="destructive" disabled={reversing.isLoading}>Reverse</Button>
+              <Button type="submit" variant="destructive" disabled={reversing.isLoading}>{tx("Reverse")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -426,6 +426,24 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(state.writes.at(-1)?.body).toMatchObject({ amount_minor: 600, for_reversed_orders: false }));
   });
 
+  it("keeps that question, and the answer given, when the next refusal is about something else", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({
+      stepped: true,
+      write: (_request, _url, body) => ("for_reversed_orders" in body ? apiError(400, "too_long") : apiError(409, "order_credit_open", { open_minor: 500 })),
+    });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    await user.click(await screen.findByRole("button", { name: "Credit note" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "This credit note is for" }), "Something else: that automatic credit stays");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    expect(await dialog.findByText("The reason is too long: at most 500 characters.")).toBeVisible();
+    expect(dialog.getByRole("combobox", { name: "This credit note is for" })).toHaveTextContent("Something else: that automatic credit stays");
+  });
+
   it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
     const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, credit_notes_minor: 300, open_minor: 500 } };
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
@@ -688,6 +706,30 @@ describe("A client's finance page: payments", () => {
     ]);
     expect(screen.getByRole("link", { name: "Reverses the payment of 20 Nov 2026" })).toHaveAttribute("href", "#payment-p-wrong");
     expect(screen.getByRole("link", { name: "by the reversal of 25 Nov 2026" })).toHaveAttribute("href", "#payment-p-rev");
+  });
+
+  it("is in Arabic: the table, and classifying a payment", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=payments", { ...meWith("finance.view", "finance.record_payment"), language: "ar" }, serve().handler);
+    const table = within(await screen.findByRole("table", { name: "المدفوعات" }));
+    for (const name of ["يوم الاستلام", "المبلغ", "النوع", "الغرض", "الطريقة", "المرجع", "التفاصيل"]) expect(table.getByRole("columnheader", { name })).toBeVisible();
+    expect(table.getByRole("link", { name: /إلغاء لدفعة 20 نوفمبر 2026/ })).toBeVisible();
+    await user.click(table.getByRole("button", { name: "صنّفها" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "صنّف الدفعة" }));
+    await user.click(dialog.getByRole("button", { name: "احفظ" }));
+    expect(await dialog.findByText("اختار الفلوس دي عشان إيه.")).toBeVisible();
+  });
+
+  it("is in Arabic around it too: the title, the tabs from the right, months, dates and money", async () => {
+    renderApp("/finance/contracts/c1?tab=invoices", { ...meWith("finance.view", "clients.business_metrics"), language: "ar" }, serve().handler);
+    const table = await screen.findByRole("table", { name: "الفواتير" });
+    const row = within(table).getByTitle("INV-2026-0007").closest("tr")!;
+    const plain = row.textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of ["سبتمبر 2026", "3 أكتوبر 2026", "17 ديسمبر 2026", "صادرة", "1,750.50 XXX", "عرض"]) expect(plain).toContain(text);
+    expect(screen.getByRole("heading", { name: /: المالية$/ })).toBeVisible();
+    const tabs = screen.getByRole("tablist", { name: "أقسام المالية" });
+    expect(tabs.closest("[dir]")).toHaveAttribute("dir", "rtl");
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["العقد", "الباقة", "الحركات", "الفواتير", "المدفوعات"]);
   });
 
   it("records a payment in whole minor units after a fresh code", async () => {
@@ -957,12 +999,16 @@ describe("A client's finance page: on a phone", () => {
     expect(total).toHaveClass("whitespace-nowrap", "max-[479px]:px-2");
   });
 
-  it("puts the payments' Amount second", async () => {
+  it("shows each payment as a card with its amount, purpose and Reverse button, without a table to scroll", async () => {
     phone();
-    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
-    await screen.findByRole("table", { name: "Payments" });
-    expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Purpose", "Method", "Reference", "Details"]);
-    expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentUpfront orderLMSBank transferTRX9ab");
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), serve().handler);
+    const cards = await screen.findByRole("list", { name: "Payments" });
+    expect(screen.queryByRole("table", { name: "Payments" })).toBeNull();
+    const card = within(cards).getByText("TRX9ab").closest("li")!;
+    expect(card).toHaveTextContent("Received on1 Nov 2026");
+    expect(card).toHaveTextContent("PurposeUpfront order");
+    expect(card).toHaveTextContent("XXX 1,500.00");
+    expect(within(card).getByRole("button", { name: "Reverse" })).toBeVisible();
   });
 
   it("keeps the desktop order of the invoices, and shows a payment's amount beside its day at every width", async () => {

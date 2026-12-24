@@ -22,11 +22,11 @@ import { PHONE_CELL, PHONE_LABEL } from "@/components/crm/stickyColumn";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
-import { formatExact, formatMonth } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatExactIn } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
 import { FINANCE_SETTINGS_PATH } from "@/components/layout/navigation";
 import { useNarrow } from "@/lib/useNarrow";
-import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import {
   INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
@@ -36,22 +36,27 @@ import {
   useGetInvoiceQuery, useGetInvoiceRecipientsQuery, useGetInvoicesQuery, useIssueInvoiceMutation, useSendInvoiceMutation,
   useRebuildInvoiceMutation, useVoidInvoiceMutation,
 } from "./financeApi";
-import { formatMinor, parseAmount, short } from "./format";
+import { parseAmount, short } from "./format";
+import { type FinanceText, useFinanceText } from "./text";
 
 const STATUS_BADGE: Record<InvoiceStatus, "secondary" | "silver" | "destructive" | "outline"> = {
   draft: "secondary", issued: "silver", overdue: "destructive", void: "outline",
 };
 
 export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  return <Badge variant={STATUS_BADGE[status] ?? "outline"}>{labelOf(INVOICE_STATUS_TEXT, status)}</Badge>;
+  const { tx } = useFinanceText();
+  return <Badge variant={STATUS_BADGE[status] ?? "outline"}>{tx(labelOf(INVOICE_STATUS_TEXT, status))}</Badge>;
 }
 
 const HIDDEN = "Hidden: commission";
 
+/** An invoice's small tables on a phone: less padding and words that wrap, so the Amount shows without a sideways scroll. */
+const PHONE_TABLE = "max-[479px]:[&_td]:px-1.5 max-[479px]:[&_th]:px-1.5 max-[479px]:w-full! max-[479px]:[&_td:not(.tabular-nums)]:whitespace-normal";
+
 /** An amount as the API gave it: null is a value the reader may not see (the commission's), never computed here. */
-function amount(minor: number | null, currency: string, hidden: boolean): string {
-  if (minor === null) return hidden ? HIDDEN : "—";
-  return formatMinor(minor, currency);
+function useAmount() {
+  const { tx, money } = useFinanceText();
+  return (minor: number | null, currency: string, hidden: boolean) => (minor === null && hidden ? tx(HIDDEN) : money(minor, currency));
 }
 
 function numberText(invoice: Pick<Invoice, "number">): string {
@@ -65,8 +70,10 @@ function numberText(invoice: Pick<Invoice, "number">): string {
  * is kept in the address (`?tab=invoices&invoice=<id>`).
  */
 export function InvoicesTab({ clientId, canManage }: { clientId: string; canManage: boolean }) {
+  const { tx, month } = useFinanceText();
   // On a phone the Total is the 2nd column (after the number), so it shows without scrolling; on a desktop it keeps its place.
   const narrow = useNarrow();
+  const amount = useAmount();
   const invoices = useGetInvoicesQuery({ client: clientId });
   const [params, setParams] = useSearchParams();
   const open = params.get("invoice");
@@ -81,28 +88,28 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
     });
 
   let body: ReactNode;
-  if (invoices.error) body = <QueryError title="Could not load this client's invoices" error={invoices.error} retry={invoices.refetch} />;
+  if (invoices.error) body = <QueryError title={tx("Could not load this client's invoices")} error={invoices.error} retry={invoices.refetch} />;
   else if (!invoices.currentData) body = <Spinner />;
   else if (!rows.length) {
-    body = <EmptyState icon={ReceiptText} title="No invoice yet" description="A draft appears here once the month's invoice is built (on the 3rd)." />;
+    body = <EmptyState icon={ReceiptText} title={tx("No invoice yet")} description={tx("A draft appears here once the month's invoice is built (on the 3rd).")} />;
   } else {
     body = (
       <div className="overflow-x-auto">
-        <Table aria-label="Invoices">
+        <Table aria-label={tx("Invoices")}>
           <TableHeader>
             <TableRow>
-              <TableHead className={PHONE_CELL}>Number</TableHead>{narrow && <TableHead className={PHONE_CELL}>Total</TableHead>}
-              <TableHead>Month</TableHead><TableHead>Issued on</TableHead><TableHead>Due on</TableHead>
-              <TableHead>Status</TableHead>{!narrow && <TableHead>Total</TableHead>}<TableHead>Days overdue</TableHead>
-              <TableHead><span className="sr-only">Open</span></TableHead>
+              <TableHead className={PHONE_CELL}>{tx("Number")}</TableHead>{narrow && <TableHead className={PHONE_CELL}>{tx("Total")}</TableHead>}
+              <TableHead>{tx("Month")}</TableHead><TableHead>{tx("Issued on")}</TableHead><TableHead>{tx("Due on")}</TableHead>
+              <TableHead>{tx("Status")}</TableHead>{!narrow && <TableHead>{tx("Total")}</TableHead>}<TableHead>{tx("Days overdue")}</TableHead>
+              <TableHead><span className="sr-only">{tx("Open")}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((invoice) => (
               <TableRow key={invoice.id}>
-                <TableCell className={`whitespace-nowrap font-medium ${PHONE_CELL}`}><span className={PHONE_LABEL} title={numberText(invoice)}>{numberText(invoice)}</span></TableCell>
+                <TableCell className={`whitespace-nowrap font-medium ${PHONE_CELL}`}><span className={PHONE_LABEL} title={tx(numberText(invoice))}>{tx(numberText(invoice))}</span></TableCell>
                 {narrow && <TableCell className={`whitespace-nowrap tabular-nums ${PHONE_CELL}`}>{amount(invoice.total_minor, invoice.currency, invoice.commission === "hidden")}</TableCell>}
-                <TableCell className="whitespace-nowrap">{formatMonth(invoice.period)}</TableCell>
+                <TableCell className="whitespace-nowrap">{month(invoice.period)}</TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={invoice.issued_on} /></TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={invoice.due_on} /></TableCell>
                 <TableCell><InvoiceStatusBadge status={invoice.status} /></TableCell>
@@ -113,7 +120,7 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
             ))}
           </TableBody>
         </Table>
-        {invoices.currentData.more && <p className="mt-3 text-sm text-muted-foreground">The newest 200 invoices are shown.</p>}
+        {invoices.currentData.more && <p className="mt-3 text-sm text-muted-foreground">{tx("The newest 200 invoices are shown.")}</p>}
       </div>
     );
   }
@@ -154,37 +161,38 @@ function whole(value: unknown): number | null {
 }
 
 /** The invoice as issued: the snapshot, never the live rows, so a later change to the client does not change it. */
-function IssuedDocument({ text, sha }: { text: string; sha: string | null }) {
-  const doc = readSnapshot(text);
-  if (!doc) return <FormError message="The issued content could not be read. Nothing has changed on the server." />;
+function IssuedDocument({ content, sha }: { content: string; sha: string | null }) {
+  const { tx, money, month } = useFinanceText();
+  const doc = readSnapshot(content);
+  if (!doc) return <FormError message={tx("The issued content could not be read. Nothing has changed on the server.")} />;
   const currency = typeof doc.currency === "string" ? doc.currency : "";
   return (
     <section aria-labelledby="issued-doc" className="rounded-lg border border-gray-200 p-4 space-y-3">
       <div className="flex flex-wrap items-baseline gap-2">
-        <h3 id="issued-doc" className="text-base font-medium">As issued</h3>
-        {sha && <span className="text-xs text-muted-foreground">{`SHA-256 ${short(sha)}…, recorded in the audit log`}</span>}
+        <h3 id="issued-doc" className="text-base font-medium">{tx("As issued")}</h3>
+        {sha && <span className="text-xs text-muted-foreground">{tx("SHA-256 {hash}…, recorded in the audit log", { hash: short(sha) })}</span>}
       </div>
-      <ul className="grid grid-cols-1 gap-2 md:grid-cols-2" aria-label="Issued details">
-        <DetailItem icon={Hash} label="Number">{doc.number ?? "—"}</DetailItem>
-        <DetailItem icon={FileText} label="Client">{doc.client?.name ?? "—"}</DetailItem>
-        <DetailItem icon={CalendarDays} label="Issued on"><Day value={doc.issued_on ?? null} /></DetailItem>
-        <DetailItem icon={CalendarClock} label="Due on"><Day value={doc.due_on ?? null} /></DetailItem>
-        <DetailItem icon={CalendarDays} label="Month">{doc.period ? formatMonth(doc.period) : "—"}</DetailItem>
-        <DetailItem icon={FileText} label="Contract version">{doc.contract?.version ? `v${doc.contract.version}` : "—"}</DetailItem>
+      <ul className="grid grid-cols-1 gap-2 md:grid-cols-2" aria-label={tx("Issued details")}>
+        <DetailItem icon={Hash} label={tx("Number")}>{doc.number ?? "—"}</DetailItem>
+        <DetailItem icon={FileText} label={tx("Client")}>{doc.client?.name ?? "—"}</DetailItem>
+        <DetailItem icon={CalendarDays} label={tx("Issued on")}><Day value={doc.issued_on ?? null} /></DetailItem>
+        <DetailItem icon={CalendarClock} label={tx("Due on")}><Day value={doc.due_on ?? null} /></DetailItem>
+        <DetailItem icon={CalendarDays} label={tx("Month")}>{doc.period ? month(doc.period) : "—"}</DetailItem>
+        <DetailItem icon={FileText} label={tx("Contract version")}>{doc.contract?.version ? `v${doc.contract.version}` : "—"}</DetailItem>
       </ul>
-      <Table aria-label="Issued lines">
-        <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+      <Table aria-label={tx("Issued lines")} className={PHONE_TABLE}>
+        <TableHeader><TableRow><TableHead>{tx("Line")}</TableHead><TableHead>{tx("Description")}</TableHead><TableHead className="text-end">{tx("Amount")}</TableHead></TableRow></TableHeader>
         <TableBody>
           {(Array.isArray(doc.lines) ? doc.lines : []).map((line, index) => (
             <TableRow key={index}>
-              <TableCell className="whitespace-nowrap">{labelOf(LINE_KIND_TEXT, line.kind)}</TableCell>
-              <TableCell>{line.description ?? "—"}</TableCell>
-              <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(whole(line.amount_minor), currency)}</TableCell>
+              <TableCell className="whitespace-nowrap">{tx(labelOf(LINE_KIND_TEXT, line.kind))}</TableCell>
+              <TableCell><span dir="auto">{line.description ?? "—"}</span></TableCell>
+              <TableCell className="whitespace-nowrap text-end tabular-nums">{money(whole(line.amount_minor), currency)}</TableCell>
             </TableRow>
           ))}
           <TableRow>
-            <TableCell colSpan={2} className="font-medium">Total</TableCell>
-            <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{formatMinor(whole(doc.total_minor), currency)}</TableCell>
+            <TableCell colSpan={2} className="font-medium">{tx("Total")}</TableCell>
+            <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">{money(whole(doc.total_minor), currency)}</TableCell>
           </TableRow>
         </TableBody>
       </Table>
@@ -194,33 +202,35 @@ function IssuedDocument({ text, sha }: { text: string; sha: string | null }) {
 
 /** The invoice's own lines (a draft's, or an issued one's read without the business numbers): commission hidden. */
 function Lines({ invoice }: { invoice: Invoice }) {
+  const { tx, money } = useFinanceText();
   const hidden = invoice.commission === "hidden";
+  const amount = useAmount();
   return (
     <section aria-labelledby="invoice-lines" className="space-y-2">
-      <h3 id="invoice-lines" className="text-base font-medium">{invoice.status === "draft" ? "Lines" : "Lines (frozen at issue)"}</h3>
+      <h3 id="invoice-lines" className="text-base font-medium">{tx(invoice.status === "draft" ? "Lines" : "Lines (frozen at issue)")}</h3>
       {invoice.lines.length ? (
-        <Table aria-label="Lines">
-          <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+        <Table aria-label={tx("Lines")} className={PHONE_TABLE}>
+          <TableHeader><TableRow><TableHead>{tx("Line")}</TableHead><TableHead>{tx("Description")}</TableHead><TableHead className="text-end">{tx("Amount")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {invoice.lines.map((line) => (
               <TableRow key={line.position}>
-                <TableCell className="whitespace-nowrap">{labelOf(LINE_KIND_TEXT, line.kind)}</TableCell>
-                <TableCell>{line.description}</TableCell>
-                <TableCell className="whitespace-nowrap text-right tabular-nums">
-                  {line.amount_minor === null ? "Hidden" : formatMinor(line.amount_minor, invoice.currency)}
+                <TableCell className="whitespace-nowrap">{tx(labelOf(LINE_KIND_TEXT, line.kind))}</TableCell>
+                <TableCell><span dir="auto">{line.description}</span></TableCell>
+                <TableCell className="whitespace-nowrap text-end tabular-nums">
+                  {line.amount_minor === null ? tx("Hidden") : money(line.amount_minor, invoice.currency)}
                 </TableCell>
               </TableRow>
             ))}
             <TableRow>
-              <TableCell colSpan={2} className="font-medium">Total</TableCell>
-              <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
+              <TableCell colSpan={2} className="font-medium">{tx("Total")}</TableCell>
+              <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
             </TableRow>
           </TableBody>
         </Table>
-      ) : <p className="text-sm text-muted-foreground">No line.</p>}
+      ) : <p className="text-sm text-muted-foreground">{tx("No line.")}</p>}
       {hidden && (
         <p className="text-sm text-muted-foreground">
-          Commission: hidden. The commission line and the total show the client's sales, which need clients.business_metrics.
+          {tx("Commission: hidden. The commission line and the total show the client's sales, which need clients.business_metrics.")}
         </p>
       )}
     </section>
@@ -234,6 +244,7 @@ function Lines({ invoice }: { invoice: Invoice }) {
  * clients.business_metrics (it would compare against the hidden total).
  */
 function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolean; close: () => void }) {
+  const { tx, month } = useFinanceText();
   const query = useGetInvoiceQuery(id);
   const invoice = query.currentData;
   const hidden = invoice?.commission === "hidden";
@@ -244,22 +255,22 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
     <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
       <DialogContent className="sm:max-w-[860px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{invoice ? `Invoice ${numberText(invoice)}, ${formatMonth(invoice.period)}` : "Invoice"}</DialogTitle>
+          <DialogTitle>{invoice ? tx("Invoice {number}, {month}", { number: tx(numberText(invoice)), month: month(invoice.period) }) : tx("Invoice")}</DialogTitle>
           <DialogDescription>
             {invoice?.status === "draft"
-              ? "A draft can change until it is issued. Issuing gives it its number and freezes it."
-              : "An issued invoice never changes: a mistake is voided, or reduced with a credit note."}
+              ? tx("A draft can change until it is issued. Issuing gives it its number and freezes it.")
+              : tx("An issued invoice never changes: a mistake is voided, or reduced with a credit note.")}
           </DialogDescription>
         </DialogHeader>
         {query.error ? (
-          <QueryError title="Could not load this invoice" error={query.error} retry={query.refetch} />
+          <QueryError title={tx("Could not load this invoice")} error={query.error} retry={query.refetch} />
         ) : !invoice ? <Spinner /> : (
           <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap items-center gap-2">
               <InvoiceStatusBadge status={invoice.status} />
-              {invoice.newer_data && <Badge variant="orange">Newer data available</Badge>}
+              {invoice.newer_data && <Badge variant="orange">{tx("Newer data available")}</Badge>}
               {canManage && (
-                <div role="toolbar" aria-label="Invoice actions" className="ms-auto flex flex-wrap gap-2">
+                <div role="toolbar" aria-label={tx("Invoice actions")} className="ms-auto flex flex-wrap gap-2">
                   {invoice.status === "draft" && <AdjustDialog invoice={invoice} />}
                   {invoice.status === "draft" && (invoice.newer_data || !hidden) && <IssueDialog invoice={invoice} />}
                   {live && !hidden && <CreditDialog invoice={invoice} />}
@@ -269,29 +280,29 @@ function InvoiceDetail({ id, canManage, close }: { id: string; canManage: boolea
               )}
             </div>
             {canManage && live && !hidden && recipients.currentData?.results.length === 0 && (
-              <p className="text-sm text-muted-foreground">{NO_RECIPIENT}</p>
+              <p className="text-sm text-muted-foreground">{tx(NO_RECIPIENT)}</p>
             )}
-            <ul aria-label="Invoice details" className="grid grid-cols-1 gap-2 md:grid-cols-2">
-              <DetailItem icon={CalendarDays} label="Days billed"><Day value={invoice.period_start} /> – <Day value={invoice.period_end} /></DetailItem>
-              <DetailItem icon={CalendarDays} label="Issued on"><Day value={invoice.issued_on} /></DetailItem>
-              <DetailItem icon={CalendarClock} label="Due on"><Day value={invoice.due_on} /></DetailItem>
-              <DetailItem icon={CalendarClock} label="Payment terms">{invoice.payment_terms_days === null ? "—" : `${invoice.payment_terms_days} days`}</DetailItem>
-              {invoice.status === "overdue" && <DetailItem icon={CalendarClock} label="Days overdue">{invoice.days_overdue}</DetailItem>}
-              {invoice.snapshot_sha256 && <DetailItem icon={Fingerprint} label="Snapshot SHA-256">{`${short(invoice.snapshot_sha256)}…`}</DetailItem>}
+            <ul aria-label={tx("Invoice details")} className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              <DetailItem icon={CalendarDays} label={tx("Days billed")}><Day value={invoice.period_start} /> – <Day value={invoice.period_end} /></DetailItem>
+              <DetailItem icon={CalendarDays} label={tx("Issued on")}><Day value={invoice.issued_on} /></DetailItem>
+              <DetailItem icon={CalendarClock} label={tx("Due on")}><Day value={invoice.due_on} /></DetailItem>
+              <DetailItem icon={CalendarClock} label={tx("Payment terms")}>{invoice.payment_terms_days === null ? "—" : tx("{n} days", { n: invoice.payment_terms_days })}</DetailItem>
+              {invoice.status === "overdue" && <DetailItem icon={CalendarClock} label={tx("Days overdue")}>{invoice.days_overdue}</DetailItem>}
+              {invoice.snapshot_sha256 && <DetailItem icon={Fingerprint} label={tx("Snapshot SHA-256")}><bdi dir="ltr">{`${short(invoice.snapshot_sha256)}…`}</bdi></DetailItem>}
               {invoice.status === "void" && (
-                <DetailItem icon={Ban} label="Void">
-                  {labelOf(VOID_REASON_TEXT, invoice.void_reason_code)}{invoice.void_reason ? `: ${invoice.void_reason}` : ""}
+                <DetailItem icon={Ban} label={tx("Void")}>
+                  {tx(labelOf(VOID_REASON_TEXT, invoice.void_reason_code))}{invoice.void_reason ? `: ${invoice.void_reason}` : ""}
                 </DetailItem>
               )}
             </ul>
             {invoice.commission_notes.length > 0 && (
-              <ul aria-label="Commission notes" className="list-disc ps-5 text-sm text-muted-foreground">
-                {invoice.commission_notes.map((note) => <li key={note.code}>{note.text}</li>)}
+              <ul aria-label={tx("Commission notes")} className="list-disc ps-5 text-sm text-muted-foreground">
+                {invoice.commission_notes.map((note) => <li key={note.code}>{Object.hasOwn(MISSING, note.code) && tx(MISSING[note.code]!.why) !== MISSING[note.code]!.why ? tx(MISSING[note.code]!.why) : note.text}</li>)}
               </ul>
             )}
-            {invoice.snapshot ? <IssuedDocument text={invoice.snapshot} sha={invoice.snapshot_sha256} /> : <Lines invoice={invoice} />}
+            {invoice.snapshot ? <IssuedDocument content={invoice.snapshot} sha={invoice.snapshot_sha256} /> : <Lines invoice={invoice} />}
             {invoice.status !== "draft" && !invoice.snapshot && !hidden && (
-              <p className="text-sm text-muted-foreground">The issued document itself shows with clients.business_metrics.</p>
+              <p className="text-sm text-muted-foreground">{tx("The issued document itself shows with clients.business_metrics.")}</p>
             )}
             <OrderCredits invoice={invoice} />
             <CreditNotes invoice={invoice} />
@@ -307,26 +318,31 @@ const OPEN_CREDIT = "{open} more comes off the client's next invoice by itself."
 
 /** An invoice that billed orders one by one: what was reversed since, what later invoices gave back, what is still owed. */
 function OrderCredits({ invoice }: { invoice: Invoice }) {
-  const tx = useBoardText();
+  const { tx, money } = useFinanceText();
   const credits = invoice.order_credits;
   if (!credits?.reversed_count) return null;
-  const text = `${tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.")}${credits.credit_notes_minor ? ` ${tx("Credited by credit notes: {notes}.")}` : ""}${credits.open_minor > 0 ? ` ${tx(OPEN_CREDIT)}` : ""}`;
+  const values = {
+    n: credits.reversed_count, all: credits.billed_count, given: money(credits.credited_minor, invoice.currency),
+    notes: money(credits.credit_notes_minor ?? 0, invoice.currency), open: money(credits.open_minor, invoice.currency),
+  };
+  const sentence = `${tx("{n} of the {all} orders billed here were reversed later. Credited on later invoices: {given}.", values)}${credits.credit_notes_minor ? ` ${tx("Credited by credit notes: {notes}.", values)}` : ""}${credits.open_minor > 0 ? ` ${tx(OPEN_CREDIT, values)}` : ""}`;
   return (
     <p className="text-sm text-muted-foreground">
-      {text.replace("{n}", String(credits.reversed_count)).replace("{all}", String(credits.billed_count))
-        .replace("{given}", formatMinor(credits.credited_minor, invoice.currency)).replace("{notes}", formatMinor(credits.credit_notes_minor ?? 0, invoice.currency)).replace("{open}", formatMinor(credits.open_minor, invoice.currency))}
+      {sentence}
     </p>
   );
 }
 
 function CreditNotes({ invoice }: { invoice: Invoice }) {
+  const { tx } = useFinanceText();
+  const amount = useAmount();
   if (!invoice.credit_notes.length) return null;
   const hidden = invoice.commission === "hidden";
   return (
     <section aria-labelledby="credit-notes" className="space-y-2">
-      <h3 id="credit-notes" className="text-base font-medium">Credit notes</h3>
-      <Table aria-label="Credit notes">
-        <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Issued on</TableHead><TableHead>Amount</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
+      <h3 id="credit-notes" className="text-base font-medium">{tx("Credit notes")}</h3>
+      <Table aria-label={tx("Credit notes")} className={PHONE_TABLE}>
+        <TableHeader><TableRow><TableHead>{tx("Number")}</TableHead><TableHead>{tx("Issued on")}</TableHead><TableHead>{tx("Amount")}</TableHead><TableHead>{tx("Reason")}</TableHead></TableRow></TableHeader>
         <TableBody>
           {invoice.credit_notes.map((note) => (
             <TableRow key={note.id}>
@@ -360,12 +376,12 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
   /** Reads the form: a field's message stops it there; otherwise the request's result. */
   submit: () => { errors: Record<string, string> } | Promise<{ error?: unknown }>;
 }) {
+  const { tx } = useFinanceText();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
-  const tx = useBoardText();
 
   async function run(event: FormEvent) {
     event.preventDefault();
@@ -394,12 +410,12 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+          <DialogHeader className="px-6 sm:px-0"><DialogTitle>{title}</DialogTitle></DialogHeader>
           <DialogDescription asChild><div className="space-y-2">{description}</div></DialogDescription>
           <form onSubmit={run} className="grid gap-4">
             {children?.(shown, fields)}
             <FormError message={error && !Object.keys(fields).length ? tx(invoiceErrorText(error)) : null} />
-            {errorCode(error) === "stale_version" && <p className="text-sm text-muted-foreground">The invoice behind this dialog shows it as it is now.</p>}
+            {errorCode(error) === "stale_version" && <p className="text-sm text-muted-foreground">{tx("The invoice behind this dialog shows it as it is now.")}</p>}
             <DialogFooter>
               <Button type="submit" disabled={busy} variant={danger ? "destructive" : "default"}>{label}</Button>
             </DialogFooter>
@@ -439,17 +455,17 @@ function missingReasons(invoice: Invoice, refused: ApiError | null): string[] {
  * revenue share per order could not be counted is issued without it only after that is confirmed in words.
  */
 function IssueDialog({ invoice }: { invoice: Invoice }) {
-  const tx = useBoardText();
+  const { tx, month } = useFinanceText();
   const [issue] = useIssueInvoiceMutation();
   const [rebuild] = useRebuildInvoiceMutation();
   const [refused, setRefused] = useState<ApiError | null>(null);
   // the reasons that were confirmed: a new reason asks again
   const [confirmed, setConfirmed] = useState("");
-  const month = formatMonth(invoice.period);
+  const period = month(invoice.period);
 
   if (invoice.newer_data || refused?.code === "stale_draft") {
     return (
-      <ActionDialog trigger={tx("Rebuild")} icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />} title={tx("Rebuild the {month} draft?").replace("{month}", month)}
+      <ActionDialog trigger={tx("Rebuild")} icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />} title={tx("Rebuild the {month} draft?", { month: period })}
         label={tx("Rebuild draft")}
         description={<>
           <p>{tx("Something this draft is built from has changed: a report, an order that was reversed, a charge, an adjustment or the contract. It cannot be issued as it is.")}</p>
@@ -471,7 +487,7 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
   const asked = missing.join(" ");
   const fixes = [...new Set(missing.map((code) => MISSING[code]?.fix))].filter((fix) => fix !== undefined);
   return (
-    <ActionDialog trigger={tx("Issue")} icon={<Send className="h-4 w-4" aria-hidden="true" />} title={tx("Issue the {month} invoice?").replace("{month}", month)}
+    <ActionDialog trigger={tx("Issue")} icon={<Send className="h-4 w-4" aria-hidden="true" />} title={tx("Issue the {month} invoice?", { month: period })}
       label={tx("Issue invoice")}
       description={<>
         <p>{tx("It gets the next invoice number and its due date, and its content is frozen as issued: it never changes after this.")}</p>
@@ -513,31 +529,32 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
 }
 
 function VoidDialog({ invoice }: { invoice: Invoice }) {
+  const { tx } = useFinanceText();
   const [voidInvoice] = useVoidInvoiceMutation();
   const [code, setCode] = useState<VoidReason | "">("");
   const [reason, setReason] = useState("");
   return (
-    <ActionDialog trigger="Void" danger icon={<Ban className="h-4 w-4" aria-hidden="true" />} title={`Void invoice ${numberText(invoice)}?`}
-      label="Void invoice"
+    <ActionDialog trigger={tx("Void · control")} danger icon={<Ban className="h-4 w-4" aria-hidden="true" />} title={tx("Void invoice {number}?", { number: tx(numberText(invoice)) })}
+      label={tx("Void invoice")}
       description={<>
-        <p>It keeps its number, shown as void, and the number is never used again. Its overdue alerts close.</p>
-        <p>{`Check the client's payments first: a paid invoice is credited and refunded instead. ${ASKS_CODE}`}</p>
+        <p>{tx("It keeps its number, shown as void, and the number is never used again. Its overdue alerts close.")}</p>
+        <p>{tx("Check the client's payments first: a paid invoice is credited and refunded instead.")} {tx(ASKS_CODE)}</p>
       </>}
       submit={() => {
         const errors: Record<string, string> = {};
-        if (!code) errors.reason_code = "Choose why the invoice is void.";
-        if (!reason.trim()) errors.reason = "Give the reason.";
+        if (!code) errors.reason_code = tx("Choose why the invoice is void.");
+        if (!reason.trim()) errors.reason = tx("Give the reason.");
         if (Object.keys(errors).length || !code) return { errors };
         return voidInvoice({ id: invoice.id, version: invoice.version, reason_code: code, reason: reason.trim() }).then((result) => {
-          if (!result.error) toast.success("Invoice voided.");
+          if (!result.error) toast.success(tx("Invoice voided."));
           return result;
         });
       }}>
       {(shown, fields) => <>
-        <LabeledSelect label="Why" value={code} onValueChange={(value) => setCode(value as VoidReason)}
-          options={[{ value: "", label: "Choose a reason", disabled: true }, ...Object.entries(VOID_REASON_TEXT).map(([value, label]) => ({ value, label }))]} />
+        <LabeledSelect label={tx("Why")} value={code} onValueChange={(value) => setCode(value as VoidReason)}
+          options={[{ value: "", label: tx("Choose a reason"), disabled: true }, ...Object.entries(VOID_REASON_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
         <FormError message={shown.reason_code ?? fields.reason_code?.join(" ")} />
-        <Field label="Reason, in words" hint="Kept on the invoice; not written to the audit log.">
+        <Field label={tx("Reason, in words")} hint={tx("Kept on the invoice; not written to the audit log.")}>
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <FormError message={shown.reason ?? fields.reason?.join(" ")} />
@@ -547,7 +564,8 @@ function VoidDialog({ invoice }: { invoice: Invoice }) {
 }
 
 function CreditDialog({ invoice }: { invoice: Invoice }) {
-  const tx = useBoardText();
+  const { tx, money, unit } = useFinanceText();
+  const amount = useAmount();
   // the refusal says it too, when an order was reversed after this page was read
   const [refusedOpen, setRefusedOpen] = useState(0);
   const open = invoice.order_credits?.open_minor || refusedOpen;
@@ -556,10 +574,10 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
   return (
-    <ActionDialog trigger={tx("Credit note")} icon={<FileMinus2 className="h-4 w-4" aria-hidden="true" />} title={tx("Credit note on invoice {number}").replace("{number}", numberText(invoice))}
+    <ActionDialog trigger={tx("Credit note")} icon={<FileMinus2 className="h-4 w-4" aria-hidden="true" />} title={tx("Credit note on invoice {number}", { number: tx(numberText(invoice)) })}
       label={tx("Issue credit note")}
       description={<>
-        <p>{tx("A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total ({total}).").replace("{total}", amount(invoice.total_minor, invoice.currency, false))}</p>
+        <p>{tx("A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total ({total}).", { total: amount(invoice.total_minor, invoice.currency, false) })}</p>
         <p>{tx(ASKS_CODE)}</p>
       </>}
       submit={() => {
@@ -569,14 +587,17 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
         else if (!parsed.minor) errors.amount_minor = tx("Give an amount above zero.");
         if (open > 0 && !forOrders) errors.for_reversed_orders = tx("Choose what this credit note is for.");
         if (open > 0 && forOrders === "yes" && parsed.minor && parsed.minor > open) {
-          errors.amount_minor = tx("For the reversed orders, give at most {open}.").replace("{open}", formatMinor(open, invoice.currency));
+          errors.amount_minor = tx("For the reversed orders, give at most {open}.", { open: money(open, invoice.currency) });
         }
         if (!reason.trim()) errors.reason = tx("Give the reason.");
         if (Object.keys(errors).length || !parsed.minor) return { errors };
         return credit({
           id: invoice.id, version: invoice.version, amount_minor: parsed.minor, reason: reason.trim(), ...(open > 0 ? { for_reversed_orders: forOrders === "yes" } : {}),
         }).then((result) => {
-          setRefusedOpen((result.error as ApiError | undefined)?.open_minor ?? 0);
+          // only an answer about this credit changes the question: an unrelated refusal leaves it, and what was chosen, as it is
+          const refusal = result.error as ApiError | undefined;
+          if (refusal?.open_minor !== undefined) setRefusedOpen(refusal.open_minor);
+          else if (refusal?.code === "no_order_credit") setRefusedOpen(0);
           if (!result.error) toast.success(tx("Credit note issued."));
           return result;
         });
@@ -584,7 +605,7 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
       {(shown, fields) => <>
         {open > 0 && (
           <div className="space-y-3 rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
-            <p>{tx("Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.").replace("{open}", formatMinor(open, invoice.currency))}</p>
+            <p>{tx("Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.", { open: money(open, invoice.currency) })}</p>
             <LabeledSelect label={tx("This credit note is for")} value={forOrders} onValueChange={(value) => setForOrders(value as "yes" | "no")}
               options={[
                 { value: "", label: tx("Choose"), disabled: true },
@@ -594,7 +615,7 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
             <FormError message={shown.for_reversed_orders ?? fields.for_reversed_orders?.join(" ")} />
           </div>
         )}
-        <Field label={`${tx("Amount")} (${invoice.currency})`}>
+        <Field label={`${tx("Amount")} (${unit(invoice.currency)})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
         <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
@@ -608,44 +629,45 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
 }
 
 function AdjustDialog({ invoice }: { invoice: Invoice }) {
+  const { tx, month, unit } = useFinanceText();
   const [adjust] = useAdjustInvoiceMutation();
   const [direction, setDirection] = useState<"" | "add" | "deduct">("");
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
   return (
-    <ActionDialog trigger="Adjustment" icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
-      title={`Adjust the ${formatMonth(invoice.period)} draft`} label="Add adjustment"
+    <ActionDialog trigger={tx("Adjustment")} icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+      title={tx("Adjust the {month} draft", { month: month(invoice.period) })} label={tx("Add adjustment")}
       description={<>
-        <p>An amount added to or taken off this draft, with its reason: for example a report corrected after an earlier invoice.</p>
-        <p>{`The draft then counts as edited, so the monthly job no longer rebuilds it. ${ASKS_CODE}`}</p>
+        <p>{tx("An amount added to or taken off this draft, with its reason: for example a report corrected after an earlier invoice.")}</p>
+        <p>{tx("The draft then counts as edited, so the monthly job no longer rebuilds it.")} {tx(ASKS_CODE)}</p>
       </>}
       submit={() => {
         const errors: Record<string, string> = {};
-        if (!direction) errors.direction = "Choose whether it adds to or takes off the invoice.";
+        if (!direction) errors.direction = tx("Choose whether it adds to or takes off the invoice.");
         const parsed = parseAmount(text, invoice.currency);
-        if (parsed.error) errors.amount_minor = parsed.error;
-        else if (!parsed.minor) errors.amount_minor = "Give an amount above zero.";
-        if (!reason.trim()) errors.reason = "Give the reason.";
+        if (parsed.error) errors.amount_minor = tx(parsed.error);
+        else if (!parsed.minor) errors.amount_minor = tx("Give an amount above zero.");
+        if (!reason.trim()) errors.reason = tx("Give the reason.");
         if (Object.keys(errors).length || !parsed.minor) return { errors };
         const signed = direction === "deduct" ? -parsed.minor : parsed.minor;
         return adjust({ id: invoice.id, version: invoice.version, amount_minor: signed, reason: reason.trim() }).then((result) => {
-          if (!result.error) toast.success("Adjustment added.");
+          if (!result.error) toast.success(tx("Adjustment added."));
           return result;
         });
       }}>
       {(shown, fields) => <>
-        <LabeledSelect label="Direction" value={direction} onValueChange={(value) => setDirection(value as "add" | "deduct")}
+        <LabeledSelect label={tx("Direction")} value={direction} onValueChange={(value) => setDirection(value as "add" | "deduct")}
           options={[
-            { value: "", label: "Choose", disabled: true },
-            { value: "add", label: "Adds to the invoice" },
-            { value: "deduct", label: "Takes off the invoice" },
+            { value: "", label: tx("Choose"), disabled: true },
+            { value: "add", label: tx("Adds to the invoice") },
+            { value: "deduct", label: tx("Takes off the invoice") },
           ]} />
         <FormError message={shown.direction} />
-        <Field label={`Amount (${invoice.currency})`}>
+        <Field label={`${tx("Amount")} (${unit(invoice.currency)})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
         <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
-        <Field label="Reason">
+        <Field label={tx("Reason")}>
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <FormError message={shown.reason ?? fields.reason?.join(" ")} />
@@ -670,10 +692,10 @@ function recipientLabel(contact: Recipient): string {
 }
 
 /** The document an email carried: the invoice, or one of its credit notes. */
-function documentName(invoice: Invoice, creditNote: string | null): string {
-  if (!creditNote) return `Invoice ${numberText(invoice)}`;
+function documentName(invoice: Invoice, creditNote: string | null, tx: FinanceText["tx"]): string {
+  if (!creditNote) return tx("Invoice {number}", { number: tx(numberText(invoice)) });
   const note = invoice.credit_notes.find((row) => row.id === creditNote);
-  return note ? `Credit note ${note.number}` : "A credit note";
+  return note ? tx("Credit note {number}", { number: note.number }) : tx("A credit note");
 }
 
 /**
@@ -681,6 +703,8 @@ function documentName(invoice: Invoice, creditNote: string | null): string {
  * from the sender's own list of the client's contacts; the address is never shown (only masked, in the dialog).
  */
 function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipient[] }) {
+  const { tx } = useFinanceText();
+  const { language } = useT();
   const sends = invoice.sends ?? [];
   if (!sends.length) return null;
   const names = new Map(recipients.map((contact) => [contact.id, contact.name]));
@@ -688,27 +712,27 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
   const unknown = sends.find((send) => send.outcome === "sending" && send.message);
   return (
     <section aria-labelledby="invoice-sends" className="space-y-2">
-      <h3 id="invoice-sends" className="text-base font-medium">Emails</h3>
-      <Table aria-label="Emails">
+      <h3 id="invoice-sends" className="text-base font-medium">{tx("Emails")}</h3>
+      <Table aria-label={tx("Emails")}>
           <TableHeader>
-            <TableRow><TableHead>Sent at</TableHead><TableHead>Document</TableHead><TableHead>To</TableHead><TableHead>By</TableHead><TableHead>Result</TableHead></TableRow>
+            <TableRow><TableHead>{tx("Sent at")}</TableHead><TableHead>{tx("Document")}</TableHead><TableHead>{tx("To")}</TableHead><TableHead>{tx("By")}</TableHead><TableHead>{tx("Result")}</TableHead></TableRow>
           </TableHeader>
           <TableBody>
             {sends.map((send) => (
               <TableRow key={send.id}>
-                <TableCell className="whitespace-nowrap">{formatExact(send.sent_at)}</TableCell>
-                <TableCell className="whitespace-nowrap">{documentName(invoice, send.credit_note)}</TableCell>
-                <TableCell>{names.get(send.contact) ?? "A client contact"}</TableCell>
+                <TableCell className="whitespace-nowrap">{formatExactIn(send.sent_at, language)}</TableCell>
+                <TableCell className="whitespace-nowrap">{documentName(invoice, send.credit_note, tx)}</TableCell>
+                <TableCell>{names.get(send.contact) ?? tx("A client contact")}</TableCell>
                 <TableCell>{send.sent_by ?? "—"}</TableCell>
                 <TableCell>
-                  <Badge variant={OUTCOME_BADGE[send.outcome] ?? "outline"}>{outcomeText(send)}</Badge>
+                  <Badge variant={OUTCOME_BADGE[send.outcome] ?? "outline"}>{tx(outcomeText(send))}</Badge>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      {failed && <p className="text-sm text-muted-foreground">{`Not sent: ${failed.message}`}</p>}
-      {unknown && <p className="text-sm text-muted-foreground">{unknown.message}</p>}
+      {failed && <p className="text-sm text-muted-foreground">{tx("Not sent: {reason}", { reason: tx(failed.message!) })}</p>}
+      {unknown && <p className="text-sm text-muted-foreground">{tx(unknown.message!)}</p>}
     </section>
   );
 }
@@ -720,6 +744,7 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
  * or could not be reached still gives a record, "Not sent", and the dialog stays open saying so.
  */
 function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { currentData?: { results: Recipient[] }; error?: unknown } }) {
+  const { tx } = useFinanceText();
   const [send] = useSendInvoiceMutation();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -731,7 +756,7 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
   const list = recipients.currentData?.results;
   const chosen = list?.find((row) => row.id === contact);
   const creditNote = noteId || null;
-  const what = documentName(invoice, creditNote);
+  const what = documentName(invoice, creditNote, tx);
 
   async function run(event: FormEvent) {
     event.preventDefault();
@@ -739,7 +764,7 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
     setError(null);
     setFailed(null);
     if (!chosen) {
-      setShown("Choose who receives it.");
+      setShown(tx("Choose who receives it."));
       return;
     }
     setShown(null);
@@ -751,10 +776,10 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
       return;
     }
     if (result.data.outcome === "failed") {
-      setFailed(result.data.message ?? "The email was not sent.");
+      setFailed(tx(result.data.message ?? "The email was not sent."));
       return;
     }
-    toast.success("Email sent.");
+    toast.success(tx("Email sent."));
     setOpen(false);
   }
 
@@ -765,39 +790,39 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
     }}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="outline" className="gap-2" disabled={list?.length === 0}>
-          <Mail className="h-4 w-4" aria-hidden="true" />Send
+          <Mail className="h-4 w-4" aria-hidden="true" />{tx("Send")}
         </Button>
       </DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader><DialogTitle>{`Email invoice ${numberText(invoice)}`}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{tx("Email invoice {number}", { number: tx(numberText(invoice)) })}</DialogTitle></DialogHeader>
           <DialogDescription asChild>
             <div className="space-y-2">
-              <p>The email's body is the document as issued, with no attachment and no link. Sending again is allowed: each email is recorded.</p>
-              <p>{ASKS_CODE}</p>
+              <p>{tx("The email's body is the document as issued, with no attachment and no link. Sending again is allowed: each email is recorded.")}</p>
+              <p>{tx(ASKS_CODE)}</p>
             </div>
           </DialogDescription>
           <form onSubmit={run} className="grid gap-4">
             {recipients.error ? (
-              <FormError message={sendErrorText(recipients.error)} />
-            ) : !list ? <Spinner /> : !list.length ? <p className="text-sm text-muted-foreground">{NO_RECIPIENT}</p> : <>
+              <FormError message={tx(sendErrorText(recipients.error))} />
+            ) : !list ? <Spinner /> : !list.length ? <p className="text-sm text-muted-foreground">{tx(NO_RECIPIENT)}</p> : <>
               {invoice.credit_notes.length > 0 && (
-                <LabeledSelect label="Document" value={noteId} onValueChange={setNoteId}
+                <LabeledSelect label={tx("Document")} value={noteId} onValueChange={setNoteId}
                   options={[
-                    { value: "", label: `Invoice ${numberText(invoice)}` },
-                    ...invoice.credit_notes.map((note) => ({ value: note.id, label: `Credit note ${note.number}` })),
+                    { value: "", label: tx("Invoice {number}", { number: tx(numberText(invoice)) }) },
+                    ...invoice.credit_notes.map((note) => ({ value: note.id, label: tx("Credit note {number}", { number: note.number }) })),
                   ]} />
               )}
-              <LabeledSelect label="To" value={contact} onValueChange={setContact}
-                hint="The client's contacts that have an email address."
-                options={[{ value: "", label: "Choose a contact", disabled: true }, ...list.map((row) => ({ value: row.id, label: recipientLabel(row) }))]} />
+              <LabeledSelect label={tx("To")} value={contact} onValueChange={setContact}
+                hint={tx("The client's contacts that have an email address.")}
+                options={[{ value: "", label: tx("Choose a contact"), disabled: true }, ...list.map((row) => ({ value: row.id, label: recipientLabel(row) }))]} />
               <FormError message={shown} />
-              {chosen && <p className="text-sm">{`${what} goes to ${chosen.name}, ${chosen.email}.`}</p>}
+              {chosen && <p className="text-sm">{tx("{document} goes to {name}, {email}.", { document: what, name: chosen.name, email: chosen.email })}</p>}
             </>}
-            <FormError message={error ? sendErrorText(error) : failed} />
+            <FormError message={error ? tx(sendErrorText(error)) : failed} />
             <DialogFooter>
               <Button type="submit" disabled={busy || !list?.length} className="gap-2">
-                <Send className="h-4 w-4" aria-hidden="true" />{failed ? "Try again" : "Send email"}
+                <Send className="h-4 w-4" aria-hidden="true" />{tx(failed ? "Try again" : "Send email")}
               </Button>
             </DialogFooter>
           </form>
