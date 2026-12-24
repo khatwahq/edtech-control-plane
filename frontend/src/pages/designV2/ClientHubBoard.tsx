@@ -14,12 +14,12 @@ import { Money, Mono } from "./Board";
 import { SidebarFrame } from "./ShellBoard";
 import { useBoardText } from "./useBoardText";
 
-type Tx = (en: string) => string;
+export type Tx = (en: string) => string;
 
 const TABS: [string, number | undefined][] = [["Overview", undefined], ["Platform", undefined], ["Features", undefined], ["Brand & look", undefined], ["Money", 3], ["People & support", undefined], ["Activity", undefined]];
 
 /** A card of the client hub: a hairline box, radius 12, a 14 px title and an optional action on the end. */
-function Card({ title, action, children }: { title: ReactNode; action?: ReactNode; children: ReactNode }) {
+export function Card({ title, action, children }: { title: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
       <div className="flex items-center gap-2.5"><span className="text-[14px] font-semibold text-t1 ar:text-[15px]">{title}</span>{action && <span className="ms-auto">{action}</span>}</div>
@@ -28,12 +28,12 @@ function Card({ title, action, children }: { title: ReactNode; action?: ReactNod
   );
 }
 
-function TextLink({ children }: { children: ReactNode }) {
+export function TextLink({ children }: { children: ReactNode }) {
   return <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-primary-text"><ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3 rtl:rotate-180" />{children}</span>;
 }
 
 /** One label and value row of a details card. */
-function Row({ label, first, children, width = 120, tall }: { label: string; first?: boolean; children: ReactNode; width?: number; tall?: boolean }) {
+export function Row({ label, first, children, width = 120, tall }: { label: string; first?: boolean; children: ReactNode; width?: number; tall?: boolean }) {
   return (
     <div className={cn("flex items-center gap-3 min-h-[38px]", tall && "min-h-[44px]", !first && "border-t border-line")}>
       <span style={{ width, flex: `0 0 ${width}px` }} className="text-[12.5px] text-t3 ar:text-[13px]">{label}</span>
@@ -43,14 +43,14 @@ function Row({ label, first, children, width = 120, tall }: { label: string; fir
 }
 
 /** The whole screen: the sidebar on Paper and the white panel with the client header. */
-function HubScreen({ tx, height, tab, overlay, children }: { tx: Tx; height: number; tab: string; overlay?: ReactNode; children: ReactNode }) {
+export function HubScreen({ tx, height, tab, overlay, actions, children }: { tx: Tx; height: number; tab: string; overlay?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <div style={{ height }} className="relative flex w-[1440px] bg-canvas text-t1 antialiased [line-height:normal]">
       <SidebarFrame height={height} tx={tx} noToday />
       <div className="relative m-2 ms-0 box-border min-w-0 flex-1 overflow-hidden rounded-[14px] border border-line-panel bg-surface px-10 pb-10 pt-[34px]">
         <DetailHeader crumbs={[{ label: tx("Clients") }, { label: "Bluebird Tutors" }]} avatar="BT" title="Bluebird Tutors"
           meta={<><StatusBadge tone="blue" dot>UAT</StatusBadge><StatusBadge tone="ok" dot>{tx("Healthy")}</StatusBadge><Mono className="text-[12px] text-t3">v1.3.1</Mono><span className="text-t3">·</span><span className="text-[12.5px] text-t3">{tx("since 2 Dec")}</span></>}
-          actions={<><Button variant="secondary"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}</Button><Button>{tx("Next step: add brand")}</Button></>}
+          actions={actions ?? <><Button variant="secondary"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}</Button><Button>{tx("Next step: add brand")}</Button></>}
           tabs={<UnderlineTabs value={tab}><UnderlineTabsList>
             {TABS.map(([name, count]) => <UnderlineTab key={name} value={name} count={count}>{tx(name)}</UnderlineTab>)}
           </UnderlineTabsList></UnderlineTabs>} />
@@ -61,12 +61,12 @@ function HubScreen({ tx, height, tab, overlay, children }: { tx: Tx; height: num
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub: string; tone?: "ok" }) {
+export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub: string; tone?: "ok" | "bad" }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
       <span className="text-[12.5px] font-medium text-t3">{label}</span>
       <span className="whitespace-nowrap text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</span>
-      <span className={cn("text-[12.5px]", tone === "ok" ? "text-ok-text" : "text-t3")}>{sub}</span>
+      <span className={cn("text-[12.5px]", tone === "ok" ? "text-ok-text" : tone === "bad" ? "text-bad" : "text-t3")}>{sub}</span>
     </div>
   );
 }
@@ -74,7 +74,7 @@ function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; su
 export function OverviewScreen({ tx }: { tx: Tx }) {
   const stat = (n: string) => <Mono className="text-[26px] font-semibold tracking-[-0.03em] font-sans">{n}</Mono>;
   const ActivityRow = ({ time, text, first }: { time: string; text: string; first?: boolean }) => (
-    <div className={cn("flex min-h-[38px] items-center gap-3.5", !first && "border-t border-line")}><Mono className="text-[11.5px] text-t3">{time}</Mono><span className="text-[13px] text-t2">{text}</span></div>
+    <div className={cn("flex min-h-[38px] items-center gap-3.5", !first && "border-t border-line")}><span className="font-mono text-[11.5px] text-t3">{time}</span><span className="text-[13px] text-t2">{text}</span></div>
   );
   return (
     <HubScreen tx={tx} height={942 + 8} tab="Overview">
@@ -135,7 +135,7 @@ export function OverviewScreen({ tx }: { tx: Tx }) {
               <Row label={tx("Domain")}><Mono className="text-[12px] text-t3">bluebird.example</Mono></Row>
               <Row label={tx("Owner")}><span className="text-[13.5px] text-t1">Sample Owner 01</span></Row>
               <Row label={tx("WhatsApp")}><Mono className="text-[12px] text-t3">+20 100 000 0000</Mono></Row>
-              <Row label={tx("Client since")}><Mono className="text-[12px] text-t3">{tx("2 Dec 2026")}</Mono></Row>
+              <Row label={tx("Client since")}><span className="font-mono text-[12px] text-t3">{tx("2 Dec 2026")}</span></Row>
             </div>
           </Card>
           <Card title={tx("People")}>

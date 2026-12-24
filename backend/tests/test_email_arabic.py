@@ -63,7 +63,7 @@ def test_a_persons_own_language_wins_over_the_default(db, arabic, chosen, lang):
     html = message.alternatives[0][0]
     assert f'<html lang="{lang}"' in html
     if lang == "ar":
-        assert message.subject == "[Control Plane] تسجيل دخول جديد" and message.body == "نص عربي."
+        assert message.subject == "[لوحة خطوة] تسجيل دخول جديد" and message.body == "نص عربي."
         assert 'dir="rtl"' in html and "إشعار للفريق" in html and "Staff notice".upper() not in html
     else:
         assert message.subject == "[Control Plane] New sign-in" and message.body == "English body."
@@ -104,8 +104,22 @@ def test_an_unknown_kind_still_gets_an_arabic_line():
     assert mail_ar.alert("something.new") == mail_ar.UNKNOWN_ALERT
 
 
-def test_the_invoice_is_arabic_and_right_to_left(arabic):
+def test_a_client_document_stays_in_english_while_staff_mail_is_arabic(arabic, settings):
     from finance import delivery
+
+    base = (BACKEND / "config" / "settings" / "base.py").read_text()
+    assert 'CLIENT_MAIL_LANGUAGE = "en"' in base and settings.CLIENT_MAIL_LANGUAGE == "en"
+    note = (
+        '{"number":"CN-1","currency":"EGP","exponent":2,"issued_on":"2026-12-01","invoice":{"number":"INV-1"},'
+        '"client":{"name":"Example"},"reason":"Correction","amount_minor":100}'
+    )
+    assert delivery.render_credit_note(note, "Seller").subject == "Credit note CN-1 from Seller"
+
+
+def test_the_invoice_is_arabic_and_right_to_left_when_client_mail_is(arabic, settings):
+    from finance import delivery
+
+    settings.CLIENT_MAIL_LANGUAGE = "ar"
 
     snapshot = (
         '{"number":"INV-1","currency":"EGP","exponent":2,"due_on":"2026-12-10","issued_on":"2026-12-01",'

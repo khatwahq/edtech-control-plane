@@ -1,0 +1,49 @@
+import { screen, within } from "@testing-library/react";
+
+import { meWith, page, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import type { ClientDetail } from "../fleetApi";
+
+const CLIENT: ClientDetail = {
+  id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: null, contract_end: null, notes: "", domain: "a.example.test", version: 1,
+  pinned_release: null, pinned_release_tag: "v1.3.1", pin_attention: null,
+  update_eligibility: { allowed: true, reason: "support_active" },
+  created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z",
+  contacts: [{ id: "p1", name: "Pat Contact", email: "pat@example.test", phone: "", role_label: "Owner" }],
+};
+const SERVER = { id: "s1", label: "client-a-staging-1", status: "ready", plan: "Cloud VPS 10", region: "EU", client: "c1", client_name: "Client A" };
+
+function serve(request: Request, url: URL) {
+  if (url.pathname === "/api/clients/c1/" && request.method === "GET") return Response.json(CLIENT);
+  if (url.pathname === "/api/servers/") return Response.json(page([SERVER]));
+  if (url.pathname === "/api/clients/c1/running/") return Response.json({ results: [{ server: { id: "s1", label: "x" }, release: { id: "r1", tag: "v1.3.1" }, recorded_at: null, attention: null }] });
+  if (url.pathname === "/api/audit/") return Response.json({ next: null, previous: null, results: [] });
+  return undefined;
+}
+
+describe("Client hub", () => {
+  it("/clients/<id> shows the hub: header, Overview and (with servers.view) Platform", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    const tabs = within(screen.getByRole("tablist", { name: "Client sections" }));
+    expect(tabs.getByRole("tab", { name: "Overview" })).toBeVisible();
+    expect(tabs.getByRole("tab", { name: "Platform" })).toBeVisible();
+    expect(await screen.findAllByText("Not available yet")).not.toHaveLength(0);
+  });
+
+  it("a tab the person cannot open is not shown, and its data is never asked for", async () => {
+    const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Platform" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Money" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/servers") || line.includes("/api/audit"))).toEqual([]);
+  });
+
+  it("without a clients permission: no access and no client data", async () => {
+    const { fetch } = renderApp("/clients/c1", meWith("servers.view"), serve);
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
+  });
+});

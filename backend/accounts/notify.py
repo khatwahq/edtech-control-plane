@@ -45,7 +45,9 @@ def email_user(
         kind = mail_ar.NOTICE_LABEL
         expires_in = mail_ar.EXPIRES.get(expires_in, expires_in)
     try:
-        message = EmailMultiAlternatives(f"[Control Plane] {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email])
+        message = EmailMultiAlternatives(
+            f"{mail_ar.prefix(lang)} {subject}", body, settings.DEFAULT_FROM_EMAIL, [user.email]
+        )
         html = staff_html(
             subject,
             body,

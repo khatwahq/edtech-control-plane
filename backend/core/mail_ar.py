@@ -22,6 +22,11 @@ _ARABIC = re.compile("[\u0600-\u06ff]")
 EXPIRES = {"30 minutes": "30 دقيقة"}
 
 
+def prefix(lang: str) -> str:
+    """The tag that starts a staff mail's subject."""
+    return "[لوحة خطوة]" if lang == "ar" else "[Control Plane]"
+
+
 def is_arabic(text: str) -> bool:
     return bool(_ARABIC.search(text))
 

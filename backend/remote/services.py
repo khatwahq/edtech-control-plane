@@ -54,7 +54,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from deployments.models import EndpointsJob, ServerPrepareFile
+from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepareFile
 from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
@@ -77,6 +77,8 @@ __all__ = [
     "prepare_baseline",
     "prepare_close",
     "prepare_scan",
+    "purge_demo_apply",
+    "purge_demo_dry_run",
     "rotate_features",
 ]
 
@@ -96,6 +98,8 @@ TIMEOUTS = {
     # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
     RemoteAction.ENDPOINTS_SHOW: 60,
     RemoteAction.ENDPOINTS_UPDATE: 5 * 60,
+    RemoteAction.PURGE_DEMO_DRY_RUN: 3 * 60,
+    RemoteAction.PURGE_DEMO_APPLY: 20 * 60,  # a database backup first
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -327,7 +331,7 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
     return result
 
 
-# --- the surface: exactly these ten ---------------------------------------------------------------------------------
+# --- the surface: exactly these twelve --------------------------------------------------------------------------------
 
 
 def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
@@ -739,3 +743,43 @@ def endpoints_update(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outco
         raise
     _record_command(server_id, action, "", result=result)
     return result
+
+
+# --- the demo purge inside go-live (deployments.purge) -----------------------------------------------------------
+
+
+def _purge(server_id, row_id, *, apply: bool) -> transport.Outcome:
+    action = RemoteAction.PURGE_DEMO_APPLY if apply else RemoteAction.PURGE_DEMO_DRY_RUN
+    try:
+        _require_ssh_worker()
+        # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+        row = DemoPurgeServer.objects.filter(pk=row_id, server_id=server_id).first()
+        if row is None or (apply and not row.plan_sha256):  # an apply without its dry run is no job
+            raise RemoteRefused("job_not_found")
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        try:
+            stdin = actions.purge_demo_stdin(str(row.pk), target.slug, row.plan_sha256 if apply else "")
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER,
+            command=actions.purge_demo_command(apply=apply), stdin=stdin,
+        )  # fmt: skip
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result
+
+
+def purge_demo_dry_run(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> purge-demo dry-run`` with ONE line on stdin (``actions.purge_demo_stdin``): what the
+    purge would delete; nothing changes. ``row_id`` names the panel's record of the purge on this server (checked), and
+    is the request id."""
+    return _purge(server_id, row_id, apply=False)
+
+
+def purge_demo_apply(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> purge-demo apply``: the server backs its database up, then deletes. The digest sent is
+    the one the row holds from its own dry run; refused (``job_not_found``) without one."""
+    return _purge(server_id, row_id, apply=True)

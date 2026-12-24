@@ -132,8 +132,8 @@ def _text(title: str, facts: list[tuple[str, str]], rows: list[tuple[str, str]],
 
 def render_invoice(snapshot_text: str, company: str) -> Email:
     """The invoice's email from its issued snapshot (``edtech-invoice/1``) and the seller's name. Nothing live. In the
-    mail's default language (Arabic); a line's description stays as it was issued."""
-    lang = settings.MAIL_DEFAULT_LANGUAGE
+    client mail's language; a line's description stays as it was issued."""
+    lang = settings.CLIENT_MAIL_LANGUAGE
     ar = lang == "ar"
     doc = json.loads(snapshot_text)
     number, currency, places = doc["number"], doc["currency"], doc["exponent"]
@@ -191,7 +191,7 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
 
 def render_credit_note(snapshot_text: str, company: str) -> Email:
     """A credit note's email from its issued snapshot (``edtech-credit-note/1``) and the seller's name."""
-    lang = settings.MAIL_DEFAULT_LANGUAGE
+    lang = settings.CLIENT_MAIL_LANGUAGE
     ar = lang == "ar"
     doc = json.loads(snapshot_text)
     number, against = doc["number"], doc["invoice"]["number"]

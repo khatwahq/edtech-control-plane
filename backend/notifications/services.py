@@ -502,14 +502,14 @@ def _send(row: Notification) -> None:
             raise ChannelError(exc.code) from None
         return
     # built before the try: a rendering bug is not an SMTP outage (no "email down" alert for it)
-    message = EmailMultiAlternatives(
-        f"[Control Plane] {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
-    )
     notice = row.event == Notification.Event.MESSAGE
     if mail_ar.is_arabic(row.subject):
         lang, kind = "ar", mail_ar.NOTICE_LABEL if notice else mail_ar.ALERT_KIND_LABEL
     else:
         lang, kind = "en", "Staff notice" if notice else "Alert"
+    message = EmailMultiAlternatives(
+        f"{mail_ar.prefix(lang)} {row.subject}", row.body, settings.DEFAULT_FROM_EMAIL, [row.recipient.email]
+    )
     severity = "info" if row.event == Notification.Event.RESOLVED else row.severity
     # the "[severity]" tag is for the inbox list; the card shows the severity as its stripe and pill
     title = _TAG.sub("", row.subject) if lang == "ar" else row.subject
