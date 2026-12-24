@@ -94,7 +94,8 @@ own list; that number is given in brackets. References in the code and docs use 
     is for the person's convenience; the server decides every request. Business teams never reach technical functions:
     servers, host keys, releases and, later, deployments have their own permissions, which business roles do not hold.
     Roles are customised by the Owner (decision 8).
-22. **No data export of any kind** (owner's decision 29). The panel offers no CSV, Excel or PDF export, no download, no
+22. **No data export of any kind** (owner's decision 29). *Replaced by decision 56: export is allowed, through the server
+    only. The text below still holds for the frontend until export screens are built.* The panel offers no CSV, Excel or PDF export, no download, no
     "copy all", no file built in the browser and no print used as an export. A guard test fails on such code in the
     frontend. The recovery codes' "download once" was removed under this rule (PR 2c); they are written down by hand.
     An exception needs the owner's written decision and a named exception in the guard.
@@ -363,6 +364,14 @@ own list; that number is given in brackets. References in the code and docs use 
     off-site backup is deferred), audited and kept as a warning on the client. **Decision 39 stands:** no release has to be verified on an internal client first. The "UAT" of
     `uat → live` is the client's own stage and sign-off, and the PHASES.md gate's refusal tests are a one-off acceptance
     of the platform's deploy.sh, not a per-release staging step.
+56. **Data export is allowed** (the owner's decision; replaces decision 22). CSV first (Excel later). A separate
+    permission per type of data (`finance.export`, `clients.export`, more with their datasets), and **every export is
+    written to the audit log**. As built, with the strictest defaults while the owner's questions are open: the export
+    permissions are dangerous and held by Owners only at install; a fresh step-up for every file; an export permission
+    widens nothing the person may already read (the page's read permissions, scope and hidden amounts apply); contact
+    phones and emails are always masked; at most 10,000 rows a file, refused above that and never cut short; a text
+    cell that starts like a formula is escaped; refused attempts are audited too; no file is kept on the server. No
+    export button yet (screens need the owner's approval). SECURITY_AND_PERMISSIONS.md §6.2zh.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
