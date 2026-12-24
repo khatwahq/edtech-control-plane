@@ -1,15 +1,24 @@
-"""Totals of the ledger over a period, by month, category, vendor, client and service. Every total is **per
-currency**: two currencies are never added or converted. A reversal subtracts what it cancels. Sums run in the
+"""Totals of the ledger over a period, by month, category, vendor, client and service. Every one is **per
+currency**: two currencies are never added. A reversal subtracts what it cancels. Sums run in the
 database on integer minor units. A row that nets to zero is left out.
 
 ``by_client`` and ``by_service`` cover the whole total: what no allocation line gives to a client (or a service) is
-the row with ``null``."""
+the row with ``null``.
+
+``converted`` stands beside those totals, never instead of them: one EGP total made only of the rate stored on each
+expense (the rate on the payment day), so it never moves when a rate is entered later.
+
+- a row in EGP counts as it is; a row whose stored rate is to EGP is multiplied by it and rounded once, to the minor
+  unit, ``ROUND_HALF_UP`` (on the amount, before the sign);
+- any other row (no rate, or a rate to another currency) is **left out**: counted, and totalled per currency;
+- a reversal carries the rate of the row it cancels, so the two net to exactly zero. Both are rows, and both count."""
 
 from __future__ import annotations
 
 from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
-from django.db.models import BigIntegerField, Case, F, Min, Sum, When
+from django.db.models import BigIntegerField, Case, F, Min, Q, Sum, When
 from django.db.models.functions import TruncMonth
 
 from core.periods import MAX_MONTHS, Period
@@ -17,6 +26,9 @@ from finance.services import exponent
 from fleet.models import Client
 
 from .models import Expense, ExpenseAllocation, ExpenseCategory, Vendor
+
+CONVERTED = "EGP"
+BASIS = "stored_rate_on_payment_day"
 
 
 def _signed(amount: str, kind: str):
@@ -60,6 +72,40 @@ def _allocated(lines, field: str, totals: dict[str, int]) -> dict[tuple, int]:
     return grouped
 
 
+def in_egp(row: Expense) -> int | None:
+    """The row's amount in EGP minor units, before the sign, by the rule above: rounded once, and None when it has no
+    rate to EGP. Every conversion of an expense goes through here."""
+    if row.currency == CONVERTED:
+        return row.amount_minor
+    if row.fx_rate is None or row.fx_currency != CONVERTED:
+        return None
+    with localcontext() as context:
+        context.prec = 60  # exact for any amount times any stored rate
+        exact = Decimal(row.amount_minor) * row.fx_rate * Decimal(10) ** (exponent(CONVERTED) - exponent(row.currency))
+        return int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _converted(rows) -> dict:
+    rated = Q(fx_currency=CONVERTED, fx_rate__isnull=False)
+    own = rows.filter(currency=CONVERTED)
+    with_rate = rows.exclude(currency=CONVERTED).filter(rated)
+    without = rows.exclude(currency=CONVERTED).exclude(rated)
+    total, count = sum(_grouped(own).values()), own.count()
+    found = with_rate.order_by().only("kind", "currency", "amount_minor", "fx_rate", "fx_currency")
+    for row in found.iterator():
+        value = in_egp(row)
+        total += -value if row.kind == Expense.Kind.REVERSAL else value
+        count += 1
+    left_out = sorted((key[0], amount) for key, amount in _grouped(without).items())
+    return {
+        **_money(CONVERTED, total),
+        "basis": BASIS,
+        "rows_converted": count,
+        "rows_without_rate": without.count(),
+        "totals_without_rate": [_money(currency, amount) for currency, amount in left_out if amount],
+    }
+
+
 def report(user, permission: str, period: Period) -> dict:
     ledger = Expense.objects.for_user(user, permission)
     # guard: unscoped-ok: the earliest day of the rows this reader may list
@@ -91,6 +137,7 @@ def report(user, permission: str, period: Period) -> dict:
     return {
         "period": period.data(first),
         "totals": [_money(currency, amount) for currency, amount in sorted(totals.items()) if amount],
+        "converted": _converted(rows),
         "by_month": [
             {"month": f"{month:%Y-%m}", **_money(currency, amount)}
             for (month, currency), amount in sorted(months.items())

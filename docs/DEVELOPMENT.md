@@ -124,6 +124,8 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   is converted through the conversion service into the seed's client `sample-client-06` (PR C6).
 - The onboarding part starts a wizard for Sample Client 03 and finishes its Brand step with a logo and favicon.
   The draft's legal name, `Sample Brand Demo LLC`, is its ownership mark.
+- The expenses part adds eight made-up vendors (every way of billing, with due days) and their expenses, two for a
+  vendor with a due date. A vendor's note is its mark; amounts and exchange rates are invented.
 - For a look at the Alerts page as someone other than the Owner: `demo-seed-staff3@example.test` (role
   `Sample Finance`, with `finance.view`) and `demo-seed-staff4@example.test` (`Sample Support`, without it) are
   invited, not activated. Open their invitation link from the backend's console mail and set them up yourself.
@@ -427,6 +429,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    row; the prospect services read those rows without a lock, so the two never wait on each other.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
+   The triggers of finance migration 0028 lock, inside a write on an `Invoice` or `CreditNote` row and after it, the
+   commission `InvoiceLine` rows of the invoice it credits, by ascending id (`FOR NO KEY UPDATE`). A service that
+   writes them holds the client's row already, so it never waits there; the lock is for a writer that skips the client.
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
    poll waits on the unique index and then compares instead of duplicating), then the one `ReleasePollState` row.
    The network call of a poll runs with no transaction open; the cooldown claim is its own short transaction.
@@ -460,7 +465,7 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    server's client, status or archive takes the client row first.
 2f. **expenses rows**: the vendor or category, or the reversed expense; for the partners, `Partner` rows by ascending
    id (a new share locks all of them, an entry or its reversal the one it names). A partner entry is only inserted and
-   read, never locked.
+   read, never locked. A new expense and the daily reminders take the vendor first, then its alerts (step 2d).
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
