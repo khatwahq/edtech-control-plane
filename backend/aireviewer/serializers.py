@@ -27,6 +27,15 @@ class WholeNumber(serializers.IntegerField):
         return super().to_internal_value(data)
 
 
+class YesNo(serializers.BooleanField):
+    """A JSON boolean: "true", 1 and the like are refused."""
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
+
+
 def _minutes():
     return WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False)
 
@@ -48,6 +57,7 @@ class UpdateSerializer(Closed):
     default_student_minutes = _minutes()
     cycle_day = _cycle_day()
     status = serializers.ChoiceField(choices=("active", "suspended"), required=False)
+    prosody_enabled = YesNo(required=False)
 
 
 class KeySerializer(Closed):

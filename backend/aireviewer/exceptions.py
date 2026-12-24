@@ -32,3 +32,26 @@ class ServiceFailed(AiReviewerError):
     """The service could not be used: 502. Never 401 or 403, which the panel's own session means."""
 
     status_code = status.HTTP_502_BAD_GATEWAY
+
+
+class VersionRequired(AiReviewerError):
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+
+
+class StaleVersion(Conflict):
+    """Changed after the version the write names: nothing was changed. The answer carries the current ``version``."""
+
+    def __init__(self, version: int):
+        super().__init__("Changed by someone else meanwhile: reload, review and save again.", "stale_version")
+        self.extra = {"version": version}
+
+
+class TooSoon(exceptions.Throttled):
+    """A provider was tested less than a minute ago: 429 ``throttled`` with ``Retry-After`` and ``retry_after``, the
+    API's shape for every 429."""
+
+    code = "throttled"
+
+    def __init__(self, wait_seconds: int):
+        super().__init__(wait=wait_seconds, detail="This connection was tested less than a minute ago. Wait a minute.")
+        self.extra = {"reason": "cooldown", "retry_after": wait_seconds}

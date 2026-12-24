@@ -595,6 +595,8 @@ docker compose -f deploy/compose.prod.yml exec -T backend python manage.py airev
 ```
 
 **You should see:** `ai usage snapshot: <n> recorded, <n> unchanged, 0 failed`. Recorded usage is never deleted.
+The same command then checks the AI providers' monthly budgets (an Inbox warning to Owners, nothing is stopped). A line
+`ai budget check: failed (<code>)` is about that check only: the usage was recorded, and the next hour tries again.
 
 ## 17. After one week of working HTTPS: raise HSTS
 
@@ -613,6 +615,9 @@ for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transpor
 `includeSubDomains` and `preload` are never turned on (SECURITY_AND_PERMISSIONS.md §2, "Edge").
 
 ## 18. Updating to a new commit
+
+**Receipts above 1 MB:** nothing to do on this kind of server: the edge's own configuration allows them, on the receipt
+upload only, once updated. Behind a host nginx, see `deploy/RUNBOOK-shared-server.md`, "Receipts above 1 MB".
 
 **Once, for the first update that contains phase 3 PR 3e (the SSH channel).** That version adds `SSH_KEK` to
 `deploy/.env` (`generate-secrets.sh` makes it on a new install). On an existing install, add it before the update;

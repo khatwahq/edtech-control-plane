@@ -163,3 +163,13 @@ def test_the_audit_names_what_changed_and_no_amount_and_the_row_is_kept(fake, op
     for statement in ("UPDATE aireviewer_aisettings SET standard_price_micro = 1", "DELETE FROM aireviewer_aisettings"):
         with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(statement)
+
+
+def test_the_packs_answer_while_the_service_is_off(clock, viewer, monkeypatch):
+    """A reader gets ``enabled: false``; whoever may not read gets 403, on or off."""
+    monkeypatch.setenv("AI_REVIEWER_BASE_URL", "")
+    path = f"{API}clients/{make_client().pk}/packs/"
+    body = viewer.get(path).json()
+    assert (body["enabled"], body["results"], body["default"]["price"]) == (False, [], None)
+    manager = sign_in(clock, "speaking.manager@example.test", {"aireviewer.manage": "all"})
+    assert manager.get(path).status_code == 403

@@ -208,7 +208,7 @@ def test_the_beat_defaults_to_the_month_that_just_closed(boss, clock):
 
 
 def test_there_is_no_tax_line_at_all():
-    assert set(InvoiceLine.Kind.values) == {"base_fee", "commission", "adjustment"}
+    assert set(InvoiceLine.Kind.values) == {"base_fee", "commission", "adjustment", "charge", "order_credit"}
     assert not any("tax" in field.name for field in Invoice._meta.get_fields())
 
 
@@ -334,7 +334,7 @@ def test_an_adjustment_is_a_signed_line_audited_without_its_amount(boss, clock):
     assert lines(invoice) == [("base_fee", BASE_FEE), ("adjustment", -2_345)]
     assert invoice.total_minor == BASE_FEE - 2_345 and invoice.edited_at is not None
     (event,) = [e for e in events("finance.adjustment_added") if e.outcome == "success"]
-    assert set(event.details) == {"adjustment_id", "client_id", "invoice_id"}
+    assert set(event.details) == {"adjustment_id", "client_id", "invoice_id", "service"}
     assert no_amount_in(event.details, 2_345) and "corrected" not in json.dumps(event.details)
     assert Adjustment.objects.get().reason == "Report corrected after invoicing"  # guard: unscoped-ok: test
 
@@ -674,7 +674,7 @@ def test_the_database_refuses_every_change_to_issued_documents_whatever_the_clie
             "amount_minor, basis) VALUES (gen_random_uuid(), now(), now(), %s, 9, 'base_fee', 'x', 1, '{}')",
             [pk],
         ),
-        ("TRUNCATE finance_invoiceline", []),
+        ("TRUNCATE finance_invoiceline CASCADE", []),  # CASCADE: a billed order references it
         ("UPDATE finance_creditnote SET amount_minor = 1", []),
         ("DELETE FROM finance_creditnote", []),
         ("TRUNCATE finance_creditnote CASCADE", []),  # CASCADE: a send record (PR F9) references it
