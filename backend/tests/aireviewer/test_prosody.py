@@ -87,3 +87,19 @@ def test_the_extra_cost_comes_from_the_service_and_is_not_for_a_plain_reader(fak
     plain = viewer.get(f"{API}providers/").json()["providers"][0]
     assert (plain["price_micro_per_hour"], plain["prosody_extra_micro_per_hour"]) == (None, None)
     assert seen["prosody_locales"] == plain["prosody_locales"] == ["en-US"]
+
+
+def test_an_answer_that_did_not_switch_is_not_taken_as_done(fake, owner, clock, linked, monkeypatch):
+    client, tenant = linked
+    original = fake.route
+
+    def ignores_the_change(method, p, query, body):
+        return (200, tenant) if method == "PATCH" else original(method, p, query, body)
+
+    monkeypatch.setattr(fake, "route", ignores_the_change)
+    owner.step_up(clock, "aireviewer.tenant")
+    answer = owner.send("patch", f"{API}clients/{client.pk}/", {"prosody_enabled": True})
+    assert (answer.status_code, answer.json()["code"]) == (502, "outcome_unknown")
+    # guard: unscoped-ok: the test reads the event just written
+    event = AuditEvent.objects.filter(action="aireviewer.tenant_updated").order_by("-seq").first()
+    assert (event.outcome, event.details["phase"]) == ("refused", "failed")

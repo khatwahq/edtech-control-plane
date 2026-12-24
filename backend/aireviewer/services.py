@@ -303,7 +303,14 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
     _authorise(actor, request, TENANT_PURPOSE, action, link.client_id, details)
     # the service keeps who switched prosody, by the panel's opaque id
     body = {**values, "changed_by": str(actor.pk)} if "prosody_enabled" in values else values
-    after = _write(actor, request, action, link.client_id, details, lambda: service.update_tenant(link.remote_id, body))
+
+    def change() -> service.Tenant:
+        after = service.update_tenant(link.remote_id, body)
+        if "prosody_enabled" in values and after.prosody_enabled is not values["prosody_enabled"]:
+            raise service.ServiceError(service.BAD_RESPONSE)  # it said yes and holds something else: not done
+        return after
+
+    after = _write(actor, request, action, link.client_id, details, change)
     _record("aireviewer.tenant_updated", actor, request, link.client_id, {**details, "phase": "done"})
     return link, after
 
