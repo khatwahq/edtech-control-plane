@@ -60,7 +60,7 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly, overdue
+from . import commission, finance_settings, monthly, orders, overdue
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -167,6 +167,7 @@ def terms_of(version: ContractVersion) -> commission.Terms | None:
         cap_minor=row.cap_minor,
         bands=row.bands,
         tiers=row.tiers,
+        per_order_minor=row.per_order_minor,
     )
 
 
@@ -262,6 +263,13 @@ def propose(client: Client, period: date) -> Proposal | None:
                     "basis": {"version_id": str(version.pk), "days": span.days, "month_days": month_days},
                 }
             )
+        terms = terms_of(version)
+        counted, uncounted, totals = None, "", None
+        if terms is not None and terms.model in (commission.PER_ORDER,):
+            totals = orders.current_totals(client.pk, period)
+            uncounted = orders.problem_of(totals, closed=True)
+            if not uncounted:
+                counted = orders.count(totals, span.first, span.last, terms.currency)
         month = commission.Month(
             first=span.first,
             last=span.last,
@@ -270,14 +278,17 @@ def propose(client: Client, period: date) -> Proposal | None:
             days=days,
             student_count=count,
             count_source=source,
+            orders=counted,
+            orders_problem=uncounted,
         )
-        terms = terms_of(version)
         result = commission.compute(terms, month)
         if result.amount_minor is None:
             notes.append(result.reason)
             continue
         basis = {"version_id": str(version.pk), **result.basis}
-        if terms.model not in (commission.FLAT,) and report is not None:
+        if counted is not None:  # the signed totals the orders were checked against, not the monthly report
+            basis.update({"sales_totals_id": str(totals.pk), "through_seq": totals.through_seq})
+        elif terms.model not in (commission.FLAT,) and report is not None:
             basis.update({"report_id": str(report.pk), "report_version": report.version})
             used_report = True
         lines.append(

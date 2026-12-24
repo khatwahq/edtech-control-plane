@@ -112,10 +112,14 @@ export const MODEL_TEXT: Record<string, string> = {
   flat: "Flat monthly fee",
   hybrid: "Minimum or percent",
   percent: "Percent of sales",
+  per_order: "Fixed amount per order",
   tiered: "Tiered (retired)",
 };
 
-/** The models a new default or new terms may use, in the owner's order; tiered is retired (commission_model_retired). */
+/**
+ * The models the terms form offers, in the owner's order; tiered is retired (commission_model_retired). per_order is set
+ * through the API only until the form has its amount field, and it is never a default (per_order_not_default).
+ */
 export const NEW_MODELS = ["student_band", "flat", "hybrid", "percent"] as const;
 
 /** What each model takes, in words (a hint under the model). */
@@ -124,6 +128,7 @@ export const MODEL_HINT: Record<string, string> = {
   flat: "A fixed fee each month, whatever the sales.",
   hybrid: "The larger of the minimum and the month's paid orders times the rate.",
   percent: "The month's paid orders times the rate.",
+  per_order: "A fixed amount for each paid order, in place of a percentage.",
   tiered: "Retired: kept readable for old contracts; new terms cannot use it.",
 };
 
