@@ -155,7 +155,7 @@ def check_model(model) -> None:
     """The tiered model is retired (design/finance.md §11.1): stored rows stay readable, new terms never use it."""
     if model in (CommissionTerms.Model.TIERED,):
         raise Invalid(
-            "The tiered model is retired: choose student bands, flat, minimum-or-percent or percent.",
+            "The tiered model is retired: choose another model.",
             "commission_model_retired",
         )
 
@@ -169,6 +169,11 @@ def _check_terms(terms: dict | None) -> dict | None:
     if terms.get("tiers") is not None:
         raise Invalid("Tiers are only for the retired tiered model.", "tiers_not_tiered")
     check_bands(terms.get("model"), terms.get("bands"))
+    if terms.get("model") in (CommissionTerms.Model.PER_ORDER,):
+        if terms.get("rate_bp") is not None:
+            raise Invalid("A fixed amount per order replaces the rate: give no rate.", "rate_with_per_order")
+    elif terms.get("per_order_minor") is not None:
+        raise Invalid("An amount per order is only for the per-order model.", "amount_not_per_order")
     minimum, cap = terms.get("minimum_minor"), terms.get("cap_minor")
     if minimum is not None and cap is not None and cap < minimum:
         raise Invalid("The cap cannot be below the minimum.", "cap_below_minimum")

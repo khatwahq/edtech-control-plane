@@ -232,7 +232,7 @@ refused (409 `support_before_contract`).
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `finance.Payment` | → Client (`PROTECT`), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`, nullable: not classified; finance migration 0020; a reversal carries its row's, enforced by the insert trigger), amount_minor (> 0), currency, received_on (a Cairo day, not in the future; a reversal's: the day it was recorded), reference (100 characters, empty: none), note (500 characters), reverses (→ Payment, one-to-one), reason (a reversal's, 500 characters), duplicate_confirmed, duplicate_reason (`separate_payment`/`other`), recorded_by, recorded_at | **immutable from creation** (model, queryset, triggers refusing UPDATE, DELETE and TRUNCATE; finance migration 0007). A reference is not unique: a repeated one (same kind, compared after NFKC, whitespace removal and casefold) is a warning the person confirms with a reason (decision 45; migration 0012 dropped the unique constraint). A reversal names the row it cancels, with a reason and no reference, and copies its amount, currency and method (an insert trigger); a row is reversed at most once and a reversal never. Recorded against a client only: no invoice link until F5, and one payment will pay one invoice (no allocation table). No receipt file |
-| `finance.PaymentServiceTag` | → Payment (`PROTECT`), number (1, 2, … per payment), service (`lms`/`khatwa_ai`/`vstream`, empty: taken back), tagged_by | which service a payment or refund is for; the highest number counts (design/finance.md §1.8). **Append-only** (model, queryset and triggers, finance migration 0023); none on a reversal, which follows its row |
+| `finance.PaymentServiceTag` | → Payment (`PROTECT`), number (1, 2, … per payment), service (`lms`/`khatwa_ai`/`vstream`, empty: taken back), tagged_by | which service a payment or refund is for; the highest number counts (design/finance.md §1.8). **Append-only** (model, queryset and triggers, finance migration 0024); none on a reversal, which follows its row |
 
 ### Partners as built (app `expenses`; design/partners.md)
 
@@ -250,6 +250,9 @@ Never revenue, an expense or a payment: no report or export reads these tables.
 `{from_students, rate_bp|null}`, the first from 1, strictly increasing; a null rate is "negotiated per contract": the
 terms' own `rate_bp` is then the contract's rate). `tiered` stays readable for stored rows and is refused for new terms
 (400 `commission_model_retired`). `flat` uses `minimum_minor` as its fee.
+The model `per_order` with `per_order_minor` (≥ 0, null: not set) is a fixed amount per paid order in place of the rate
+(finance migration 0023; design/finance.md §3.5). Two checks: the amount only with this model, and no rate, tiers or
+bands with it. It is refused as the Settings' default.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
