@@ -23,7 +23,7 @@ What this note keeps from earlier decisions:
 
 - **Payments are recorded by hand** (decision 5). No gateway, no card data, no outbound call to a bank or a payment
   provider.
-- **No export** (decision 22): no CSV, no PDF built by the panel, no download, no "copy all", no print used as an
+- **No export** (decision 22, replaced by decision 56: server-side CSV exists, no screen does): no CSV, no PDF built by the panel, no download, no "copy all", no print used as an
   export. How an invoice reaches the client is therefore an owner question (§4.4, FQ6).
 - **No new outbound destination** (decision 18). The monthly report is pushed by the platform to the panel's existing
   `hooks` host, like the agent's report (decision 33): it is inbound. No currency-rate API is called (§6.3).

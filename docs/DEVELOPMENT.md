@@ -333,6 +333,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | image digests | a Dockerfile `FROM` (other than an earlier stage or `scratch`) or a compose/workflow `image:` (`.yml` or `.yaml`, block or flow style) that is not `<image>:<tag>@sha256:<64 hex>`, including an image named through a build argument; the scan must find the backend and SPA Dockerfiles, the dev compose file and the CI workflow |
 | browser storage | `localStorage`, `sessionStorage`, `indexedDB`, an `Authorization` header or a bearer token in `frontend/src` (ESLint enforces the same) |
 | no data export | in `frontend/src`: a `Blob`, `URL.createObjectURL`, a `download` attribute, a save-file call (`saveAs`, `showSaveFilePicker`), `window.print`, the clipboard API, a `data:` URL file, a CSV/Excel/PDF MIME type, or an import of a CSV, spreadsheet or PDF library; in `frontend/package.json`: a dependency on such a library. There is no exception (the recovery codes are written down by hand since PR 2c); a test pins the empty exception list |
+| backend file answers | a `Content-Disposition`, `FileResponse` or `as_attachment` outside `exports/views.py`, `envbackup/views.py` and `onboarding/views.py`; a CSV or spreadsheet library or MIME type outside `exports` (decision 56) |
 | app boundaries | an app importing another app's modules other than `services`/`models` (`core` excepted); the guard's app list must equal the project's own `INSTALLED_APPS` |
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
@@ -457,6 +458,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    reads the client row without a lock. The business-source sweep (`fleet.services.settle_business_sources`) locks
    one `Client` row per transaction (step 2b) and reads its servers without a lock: every write that changes a
    server's client, status or archive takes the client row first.
+2f. **expenses rows**: the vendor or category, or the reversed expense; for the partners, `Partner` rows by ascending
+   id (a new share locks all of them, an entry or its reversal the one it names). A partner entry is only inserted and
+   read, never locked.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
@@ -640,7 +644,8 @@ value, the trusted proxies of every hop, and the tests that pin them (`tests/tes
   owner's screenshot approval): the edit form still offers the two fields for a planned server to `servers.manage`,
   and the API now refuses them there (403 `host_key_permission_required`); no page shows the hold or offers the
   revert yet.
-- **No data export** (the owner's rule): the panel offers no CSV, Excel or PDF, no download, print or "copy all", and
+- **No export in the frontend yet** (decision 56 allows export through the server, `POST /api/exports/`; no screen
+  calls it, and a first one needs a named exception in the guard): the panel offers no CSV, Excel or PDF, no download, print or "copy all", and
   builds no file in the browser. The company's records (client contacts above all) stay in the panel, where every
   read is permission-checked and every change audited; a file leaves that control for good. The guard "no data
   export" enforces it, with no exception: since PR 2c even the recovery codes are written down by hand (§5.2 of

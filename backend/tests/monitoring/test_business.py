@@ -15,6 +15,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from core.periods import parse_period
 from fleet.models import Client, Server
 from monitoring import business, ingest, tokens
 from monitoring.models import BusinessDay, ReportSample, ServerHealth
@@ -448,3 +449,45 @@ def test_the_source_must_be_a_usable_server_of_the_client(manager, owner_client)
     assert manager.send("post", "/api/clients/00000000-0000-4000-8000-000000000000/business-source/",
                         {"server": str(retired.pk), "version": 1}).status_code == 404  # fmt: skip
     assert events("client.business_source_changed") == []
+
+
+# --- ?period= ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_period_sums_in_the_database_and_lifetime_reaches_the_first_day(owner_client, source, clock):
+    for day, students, regs, orders in (
+        (date(2024, 5, 3), 10, 1, [{"currency": "EUR", "count": 1, "amount": 5.0}]),
+        (date(2027, 1, 31), 90, 3, [{"currency": "EUR", "count": None, "amount": None}]),
+        (date(2027, 2, 1), 100, 5, [{"currency": "EUR", "count": 2, "amount": 20.5}]),
+        (date(2027, 2, 2), 110, None, [{"currency": "EUR", "count": 1, "amount": 1.25},
+                                       {"currency": "EGP", "count": 3, "amount": 300.0}]),
+    ):  # fmt: skip
+        BusinessDay.objects.create(  # guard: unscoped-ok: test setup
+            client=owner_client, day=day, server=source.server, sampled_at=T0, students_total=students,
+            registrations=regs, watch_hours=1.5, orders=orders,
+        )  # fmt: skip
+    days = BusinessDay.objects.filter(client=owner_client)  # guard: unscoped-ok: test
+    today = date(2027, 2, 2)
+    data = business.overview(days, today, parse_period({"period": "lifetime"}, today))
+    assert data["period"] == {"name": "lifetime", "from": "2024-05-03", "to": "2027-02-02"}
+    assert data["days"] == [] and data["series_truncated"] is False
+    assert [data["months"][0]["month"], data["months"][-1]["month"]] == ["2024-05", "2027-02"]
+    assert len(data["months"]) == 34 and data["months"][1]["days"] == 0
+    feb = data["months"][-1]
+    assert (feb["days"], feb["students_total"], feb["registrations"], feb["watch_hours"]) == (2, 110, 5, 3.0)
+    assert feb["orders"] == [
+        {"currency": "EGP", "count": 3, "amount": 300.0},
+        {"currency": "EUR", "count": 3, "amount": 21.75},
+    ]
+    assert data["months"][-2]["orders"] == [{"currency": "EUR", "count": None, "amount": None}]
+    # the same months as the default answer works out row by row
+    assert data["months"][-12:] == business.overview(days, today)["months"]
+    short = business.overview(
+        days, today, parse_period({"period": "custom", "from": "2027-02-01", "to": "2027-02-01"}, today)
+    )
+    assert [d["day"] for d in short["days"]] == ["2027-02-01"] and short["months"][0]["registrations"] == 5
+
+    reader = sign_in(clock, "business@example.test", {"clients.business_metrics": "all"})
+    url = f"/api/clients/{owner_client.pk}/business/"
+    assert reader.get(f"{url}?period=7d").json()["period"]["name"] == "7d"
+    assert reader.get(f"{url}?period=week").status_code == 400

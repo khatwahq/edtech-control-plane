@@ -10,12 +10,14 @@ def _clear_cache():
 
 
 # The audit tables, finance's contract, monthly report, payment, invoice, dismissal and sales event tables, crm's
-# activities, a server's cost history, the sealed env backups and the go-live record refuse TRUNCATE (audit migration
-# 0002, finance migrations 0002, 0004, 0007, 0009, 0013, 0014 (exchange rates), 0017 (sales events), 0018 (sales
-# totals) and 0022 (service charges), crm migration 0004, fleet migration 0008, envbackup migration 0002, deployments
-# migration 0014). A transactional test ends with Django's flush, which truncates every table: in the TEST database
-# only, flush disables those triggers around its TRUNCATE and puts the genesis chain head back.
-# Production code never flushes, and nothing outside tests changes the triggers.
+# activities, a server's cost history, the sealed env backups and the go-live record refuse TRUNCATE (audit
+# migration 0002, finance migrations 0002, 0004, 0007, 0009, 0013, 0014 (exchange rates), 0017 (sales events),
+# 0018 (sales totals) and 0022 (service charges), aireviewer migrations 0003 (usage history) and 0005 (plans,
+# settings, budgets), crm migration 0004, fleet migration 0008, envbackup migration 0002, deployments migration 0014,
+# expenses migrations 0004 and 0006). A transactional test
+# ends with Django's flush, which truncates every table: in the TEST database only, flush disables those triggers
+# around its TRUNCATE and puts the genesis chain head back. Production code never flushes, and nothing outside tests
+# changes the triggers.
 _AUDIT_TABLES = ("audit_auditevent", "audit_auditchainhead")
 _PROTECTED_TABLES = (
     *_AUDIT_TABLES,
@@ -39,6 +41,14 @@ _PROTECTED_TABLES = (
     "finance_salestotalsreport",
     "finance_servicecharge",
     "finance_servicechargereversal",
+    "expenses_expense",
+    "expenses_expenseallocation",
+    "expenses_partnershare",
+    "expenses_partnerentry",
+    "aireviewer_aiusagemonth",
+    "aireviewer_aiplan",
+    "aireviewer_aisettings",
+    "aireviewer_aiproviderbudget",
     "crm_prospectactivity",
     "fleet_servercostchange",
     "envbackup_sealedcopy",

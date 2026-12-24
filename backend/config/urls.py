@@ -20,11 +20,13 @@ urlpatterns = [
     path("api/", include("deployments.urls")),
     path("api/", include("crm.urls")),
     path("api/", include("finance.urls")),
+    path("api/", include("expenses.urls")),
     path("api/", include("onboarding.urls")),
     path("api/", include("envbackup.urls")),
     path("api/", include("aireviewer.urls")),
     path("api/", include("cloudflare.urls")),
     path("api/", include("selfupdate.urls")),
+    path("api/", include("exports.urls")),
     # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
     # the signed monthly report (design/finance.md §2.1): the same host, token and source rule, its own path

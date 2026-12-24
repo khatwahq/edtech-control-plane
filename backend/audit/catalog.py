@@ -788,6 +788,56 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given", "purpose",
 )  # fmt: skip
 
+# --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
+_register(
+    "finance.expense_recorded",
+    "Company expense recorded",
+    "expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+)
+_register(
+    "finance.expense_reversed",
+    "Company expense reversed (a reversal row names it)",
+    "expense_id",
+    "reversed_expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+    "reason_given",
+)
+_register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
+_register(
+    "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
+)
+
+# --- expenses: the partners (ids, field names, kinds, days; never an amount, a share, a name or a text) ---------------
+_register("finance.partner_saved", "Partner added or changed", "partner_id", "created", "fields")
+_register("finance.partner_shares_recorded", "Partners' default shares recorded", "partner_ids", "starts_on")
+_register(
+    "finance.partner_entry_recorded",
+    "Partner contribution, loan or repayment recorded",
+    "entry_id",
+    "partner_id",
+    "kind",
+    "month",
+)
+_register(
+    "finance.partner_entry_reversed",
+    "Partner contribution, loan or repayment reversed (a reversal row names it)",
+    "entry_id",
+    "reversed_entry_id",
+    "partner_id",
+    "kind",
+    "month",
+    "reason_given",
+)
+
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
 # adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.
@@ -938,6 +988,27 @@ _register(
     "decision",
     "duration_ms",
 )
+# A plan or a list of packs carries prices: the event says that it changed, never an amount.
+_register(
+    "aireviewer.plan_recorded",
+    "AI Speaking Reviewer subscription recorded",
+    "phase",
+    "remote_ref",
+    "kind",
+    "pool_minutes",
+    "starts_on",
+    "minutes_set",
+)
+_register(
+    "aireviewer.packs_replaced",
+    "Extra-minute packs of a client changed",
+    "phase",
+    "remote_ref",
+    "from_version",
+    "pack_count",
+)
+# The Money tab's two numbers (decision 57): which of them changed, never an amount.
+_register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
@@ -951,3 +1022,21 @@ _register("panel.update_expired", "Panel update expired", *_UPDATE)
 _register("panel.update_dispatched", "Panel update handed to the server", *_UPDATE)
 _register("panel.update_finished", "Panel update run by the server", *_UPDATE, "host_result", "dispatcher_sha256")
 _register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE, "host_result", "dispatcher_sha256")
+
+# --- data export (decision 56) ----------------------------------------------------------------------------------------
+# every attempt, refused ones too: the dataset, the filters as codes and ids, the row count and the file's sha256,
+# NEVER a value from a row
+_register(
+    "exports.created",
+    "A data file exported, or an export refused",
+    "dataset",
+    "format",
+    "filter_client",
+    "filter_period",
+    "filter_status",
+    "filter_stage",
+    "filter_kind",
+    "filter_include_archived",
+    "row_count",
+    "sha256",
+)

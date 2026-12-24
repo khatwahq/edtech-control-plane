@@ -19,7 +19,7 @@ export function SidebarRow({ icon: Icon, label, active, hover, count, className 
 }) {
   return (
     <span className={cn(
-      "flex h-[30px] items-center gap-2.5 rounded-md px-2.5 text-nav font-medium transition-colors",
+      "flex h-[30px] items-center gap-2.5 rounded-md px-2.5 text-nav font-medium leading-[normal] transition-colors",
       active ? "bg-track text-t1" : hover ? "bg-soft text-t2" : "text-t2 hover:bg-soft hover:text-t1",
       className,
     )}>
