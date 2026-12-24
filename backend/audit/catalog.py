@@ -368,6 +368,13 @@ _register(
     "package_version",
     "reason_given",
 )
+# The client's "Powered by Khatwa" switch (on the client; the signer writes it into the next file only when it is off).
+_register(
+    "features.powered_by_set",
+    "Client's Powered by Khatwa signature switched",
+    "powered_by_khatwa",
+    "reason_given",
+)
 _register("features.sign_cancelled", "Features signing request cancelled (Owner)", "request_id", "kind")
 _register(
     "features.file_signed",
@@ -385,6 +392,7 @@ _register(
     "risky",
     "support_whatsapp",
     "support_whatsapp_changed",
+    "powered_by_khatwa",
     "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
