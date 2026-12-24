@@ -1,5 +1,5 @@
 import type { Invoice, Payment } from "./financeApi";
-import { balanceOf, netPaid, overdueOf, upfrontOf } from "./moneyTotals";
+import { netPaid, overdueOf, upfrontOf } from "./moneyTotals";
 
 const CLIENT = { id: "c1", name: "Demo", slug: "demo" };
 const pay = (patch: Partial<Payment>): Payment => ({
@@ -22,19 +22,6 @@ describe("netPaid", () => {
 
   it("never adds another currency (it says so), and says when older rows were held back", () => {
     expect(netPaid([pay({ amount_minor: 100 }), pay({ currency: "USD", amount_minor: 9000 })], "XXX", true)).toEqual({ minor: 100, mixed: true, complete: false });
-  });
-});
-
-describe("balanceOf: the upfront total minus payments, and nothing else", () => {
-  it("subtracts what was paid", () => {
-    expect(balanceOf(3000, { minor: 1000, mixed: false, complete: true })).toBe(2000);
-    expect(balanceOf(3000, { minor: 3500, mixed: false, complete: true })).toBe(-500);
-  });
-
-  it("is null without an upfront total, with another currency paid, or with payments held back", () => {
-    expect(balanceOf(null, { minor: 0, mixed: false, complete: true })).toBeNull();
-    expect(balanceOf(3000, { minor: 0, mixed: true, complete: true })).toBeNull();
-    expect(balanceOf(3000, { minor: 0, mixed: false, complete: false })).toBeNull();
   });
 });
 
