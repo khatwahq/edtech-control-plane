@@ -19,7 +19,7 @@ import { clientSheetPath } from "../clientPath";
  * silent beats degraded beats ok. Nothing is drawn without a server reader, while loading, on an error, with no server,
  * or when every server is only in maintenance or unknown.
  */
-export function HealthChip({ clientId }: { clientId: string }) {
+export function HealthChip({ clientId, className }: { clientId: string; className?: string }) {
   const tx = useBoardText();
   const me = useMe();
   const allowed = serverReaders.some((key) => hasPermission(me, key));
@@ -30,7 +30,7 @@ export function HealthChip({ clientId }: { clientId: string }) {
     : states.includes("degraded") ? { tone: "warn", text: tx("Warning") }
     : states.includes("ok") ? { tone: "ok", text: tx("Healthy") }
     : null;
-  return shown ? <StatusBadge tone={shown.tone} dot>{shown.text}</StatusBadge> : null;
+  return shown ? <StatusBadge tone={shown.tone} dot className={className}>{shown.text}</StatusBadge> : null;
 }
 
 const STEP_LABELS: Record<string, string> = {
@@ -51,9 +51,9 @@ function stepPath(step: string, clientId: string, readsFinance: boolean): string
     case "domain":
     case "recovery_key":
     case "prepare": return `${hub}?tab=platform`;
-    case "team_access": return `${hub}?tab=people`;
+    case "team_access": return clientSheetPath(clientId);
     case "brand": return clientBrandPath(clientId);
-    case "deploy": return `${hub}?tab=deployments`;
+    case "deploy": return `${hub}?tab=platform`;
     default: return clientSheetPath(clientId);
   }
 }

@@ -43,7 +43,7 @@ export function DetailHeader({ crumbs, avatar, title, meta, actions, tabs, class
 }) {
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] text-t3">
+      <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] leading-[normal] text-t3">
         {crumbs.map((crumb, index) => (
           <span key={crumb.label} className="flex items-center gap-1.5">
             {index > 0 && <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-3 rtl:rotate-180" />}
@@ -55,7 +55,7 @@ export function DetailHeader({ crumbs, avatar, title, meta, actions, tabs, class
         <span className="flex size-11 items-center justify-center rounded-xl bg-track text-[15px] font-semibold text-t2">{avatar}</span>
         <div className="flex flex-col gap-[7px]">
           <h1 className="m-0 text-[24px] font-semibold leading-[1.3] en:tracking-[-0.025em] text-t1">{title}</h1>
-          <div className="flex items-center gap-2">{meta}</div>
+          <div className="flex items-center gap-2 [&>*]:leading-[normal]">{meta}</div>
         </div>
         {actions && <div className="ms-auto flex gap-2">{actions}</div>}
       </div>
