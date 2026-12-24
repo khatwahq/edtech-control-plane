@@ -1,8 +1,11 @@
 import * as React from "react";
+import { arEG } from "date-fns/locale/ar-EG";
 import { ChevronLeftIcon, ChevronRightIcon } from "@radix-ui/react-icons";
 import { type ChevronProps, type DayButtonProps, DayPicker, type DropdownProps } from "react-day-picker";
 
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n";
+import { formatWeekdayNarrowAr } from "@/lib/datetime";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
@@ -55,12 +58,17 @@ function NavButton({ className, ...props }: React.ButtonHTMLAttributes<HTMLButto
 }
 
 function Chevron({ orientation }: ChevronProps) {
-  return orientation === "left" ? <ChevronLeftIcon className="h-4 w-4" /> : <ChevronRightIcon className="h-4 w-4" />;
+  return orientation === "left" ? <ChevronLeftIcon className="h-4 w-4 rtl:rotate-180" /> : <ChevronRightIcon className="h-4 w-4 rtl:rotate-180" />;
 }
 
 function Calendar({ className, classNames, showOutsideDays = true, ...props }: CalendarProps) {
+  const { language, dir } = useT();
   return (
     <DayPicker
+      locale={language === "ar" ? arEG : undefined}
+      dir={dir}
+      numerals="latn"
+      formatters={language === "ar" ? { formatWeekdayName: formatWeekdayNarrowAr } : undefined}
       showOutsideDays={showOutsideDays}
       captionLayout="dropdown"
       startMonth={new Date(1960, 0)}
