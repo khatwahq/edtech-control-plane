@@ -64,6 +64,7 @@ def _line(line, prices: bool) -> dict:
             "pool_ms": line.tenant.pool_ms if line.tenant else None,  # the minutes in force, as the service has them
         },
         "status": line.tenant.status if line.tenant else None,
+        "prosody_enabled": line.tenant.prosody_enabled if line.tenant else None,  # null: the service has no such option
         "used_ms": line.use.used_ms if line.use else None,
         "limit_ms": line.use.limit_ms if line.use else None,
         "used_bp": line.use.used_bp if line.use else None,
@@ -161,7 +162,9 @@ class ExtraRequestListView(_View):
             return Response({"enabled": False, "results": []})
         prices = clients_tab.may_see_prices(request.user)
         rows = clients_tab.extra_requests(request.user, request.query_params.get("status"))
-        return Response({"enabled": True, "results": [_extra(*row, prices) for row in rows]})
+        items = clients_tab.on_invoice([row for row, _, _ in rows])
+        results = [{**_extra(*row, prices), "invoice_item": items[row[0].id]} for row in rows]
+        return Response({"enabled": True, "results": results})
 
 
 class ExtraRequestDecisionView(_View):

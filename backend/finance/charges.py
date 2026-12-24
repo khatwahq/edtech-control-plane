@@ -141,6 +141,38 @@ def record(
     return charge, True
 
 
+ADDED, WAITING, UNDONE = "added", "waiting_contract", "reversed"
+
+
+def standing(source: str, refs) -> dict[str, str]:
+    """What became of the charges of this ``source``, by reference; a reference without a charge is not in it.
+    ``added``: on an invoice or for the next one. ``waiting_contract``: kept, but no coming invoice can carry it until
+    the client has a contract in force. ``reversed``: a person cancelled it, and it is never recorded again. Never an
+    amount: the caller shows it to people who may see the thing charged for."""
+    # guard: unscoped-ok: the state of the caller's own references, nothing else of the charge
+    rows = ServiceCharge.objects.filter(source=source, source_ref__in=[str(ref) for ref in refs])
+    rows = list(rows.select_related("client", "reversal"))
+    # guard: unscoped-ok: which of them an invoice that is not void carries
+    lines = InvoiceLine.objects.filter(charge__in=rows).exclude(invoice__status=Invoice.Status.VOID)
+    held = set(lines.values_list("charge_id", flat=True))
+    today = cairo_today()
+    billable: dict[tuple, bool] = {}
+    found = {}
+    for row in rows:
+        if getattr(row, "reversal", None) is not None:
+            found[row.source_ref] = UNDONE
+            continue
+        if row.pk not in held:
+            key = (row.client_id, row.currency)
+            if key not in billable:
+                billable[key] = _billable(row.client, row.currency, today)
+            if not billable[key]:
+                found[row.source_ref] = WAITING
+                continue
+        found[row.source_ref] = ADDED
+    return found
+
+
 # --- reverse ---------------------------------------------------------------------------------------------------------
 
 

@@ -720,7 +720,8 @@ class PaymentChangeError(AppendOnlyError):
 
 
 class PaymentQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(PAYMENT_READERS)
+    # and finance.revenue, for the profit and loss totals only: the payment routes read with PAYMENT_READERS
+    scope_permissions = frozenset((*PAYMENT_READERS, REVENUE))
 
     def update(self, **kwargs):
         raise PaymentChangeError("payments are never changed: record a reversal")

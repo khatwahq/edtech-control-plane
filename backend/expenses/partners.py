@@ -117,12 +117,14 @@ def create(actor, values: dict, *, request=None) -> Partner:
 
 
 def _has_share(partner: Partner) -> bool:
-    """Whether the partner has a share above zero today or from a later day."""
+    """Whether the partner has a share above zero today or from a later day. Of one day's rows only the last recorded
+    counts, as in :func:`shares_on`: a share corrected to zero is no share."""
     today = cairo_today()
     # guard: unscoped-ok: the locked partner's own rows
     rows = PartnerShare.objects.filter(partner=partner)
     current = rows.filter(starts_on__lte=today).order_by("-starts_on", "-recorded_at").first()
-    return bool(current and current.share_bps) or rows.filter(starts_on__gt=today, share_bps__gt=0).exists()
+    later = rows.filter(starts_on__gt=today).order_by("starts_on", "-recorded_at", "id").distinct("starts_on")
+    return bool(current and current.share_bps) or any(row.share_bps for row in later)
 
 
 @audit.refusals("finance.partner_saved", target_type="partner")

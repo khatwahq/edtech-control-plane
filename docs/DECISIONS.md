@@ -375,6 +375,8 @@ own list; that number is given in brackets. References in the code and docs use 
     phones and emails are always masked; at most 10,000 rows a file, refused above that and never cut short; a text
     cell that starts like a formula is escaped; refused attempts are audited too; no file is kept on the server. No
     export button yet (screens need the owner's approval). SECURITY_AND_PERMISSIONS.md §6.2zh.
+    Added 2026-12-24: expenses, their allocations and vendors, under `finance.export` with `finance.expenses.view`.
+    Allocations are a separate file, so that no expense's amount is counted twice. Profit and loss waits for its backend.
 57. **The Khatwa AI management screen** (the owner's priority of 2026-12-24; extends decision 52). The service still holds
     minutes, packs, requests and usage. The panel adds, append-only (a change is a new row, so an earlier month keeps
     the value of its day): what a client pays a month (`AiPlan`), the service's own server cost and the GPU break-even
@@ -397,6 +399,21 @@ own list; that number is given in brackets. References in the code and docs use 
     and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
     invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
     test's own cost is not in the report.
+    **An approved request is invoiced, never charged by itself:** its price, as the client saw it, becomes one service
+    charge in finance (`finance.services.record_charge`, all that `aireviewer` uses of finance), and a person reviews and issues
+    the invoice. The service and the panel cannot commit together, so the charge follows the approval; one that failed
+    shows as `missing` on the request and approving again adds it, once, with a new step-up. The request also says when the charge waits for a contract
+    (`waiting_contract`: no invoice can be made yet) and when finance cancelled it (`reversed`).
+    As built, the Providers tab (`aireviewer/providers.py`): the panel compares each provider's cost of the calendar
+    month (Cairo) with its budget after each read of the providers and in the hourly usage command, both in `web` (the
+    admin key stays out of the workers). Passing it raises one warning to the Owners per provider and month, without
+    amounts; it clears when the budget is raised above the cost or removed, or the month ends, and is not raised again
+    that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
+    cleared.
+    **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
+    `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
+    charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
+    service's figure, and a service that does not know the option is refused, never shown as saved.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
