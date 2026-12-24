@@ -414,6 +414,26 @@ export const planApi = api.injectEndpoints({
 
 export const { useGetClientPlanQuery } = planApi;
 
+/** The client hub's balance (backend finance/hub_money.py): per currency the contracts' upfront value, what was paid, and what is left. */
+export interface HubBalance {
+  /** "ok", "no_contract", or "upfront_unknown": a contract states no upfront value, so its currency has no balance. */
+  state: "ok" | "no_contract" | "upfront_unknown";
+  currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null }[];
+}
+
+export const hubMoneyApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getHubBalance: build.query<HubBalance, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/hub-money/`,
+      transformResponse: (body: { balance: HubBalance }) => body.balance,
+      providesTags: ["Contracts", "Payments"],
+      extraOptions: { silent: true },
+    }),
+  }),
+});
+
+export const { useGetHubBalanceQuery } = hubMoneyApi;
+
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
   useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,

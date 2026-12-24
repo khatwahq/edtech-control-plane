@@ -157,4 +157,15 @@ describe("hub activity text", () => {
     expect(activityText({ action: "x.unknown_event" }, "ar")).toBe("x.unknown_event");
     expect(activityText({ action: "x.unknown_event", action_label: "Words" }, "ar")).toBe("Words");
   });
+  it("a deployment event is Egyptian Arabic by key, never the English label", () => {
+    expect(activityText({ action: "deployment.verified", action_label: "Deployment verified against the reported version" }, "ar")).toBe("deploy اتأكّد على الإصدار اللي السيرفر بلّغ بيه");
+  });
+  it("a client edit names what changed (field names only, known ones, never a value)", () => {
+    const event = { action: "clients.updated", action_label: "Client edited", details: { fields: ["domain", "notes", "unknown_field", 5], support_whatsapp: "set" } };
+    expect(activityText(event, "en")).toBe("Client edited: Domain, Notes");
+    expect(activityText(event, "ar")).toBe("عميل اتعدّل: الدومين، الملاحظات");
+    expect(activityText({ ...event, details: null }, "ar")).toBe("عميل اتعدّل");
+    expect(activityText({ ...event, details: { fields: "domain" } }, "en")).toBe("Client edited");
+    expect(activityText({ action: "clients.created", action_label: "x", details: { fields: ["domain"] } }, "en")).toBe("x");
+  });
 });

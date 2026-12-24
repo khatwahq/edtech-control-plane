@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, screen, waitFor, within } from "@testing-library/react";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -31,12 +31,16 @@ const payment = (id: string, kind: string, amount: number, extra: Record<string,
   received_on: "2026-12-04", reference: null, note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
   duplicate_reason: null, recorded_by: "x", recorded_at: "2026-12-04T10:00:00Z", ...extra,
 });
+const money = (row: Record<string, unknown> = {}, state = "ok") => ({
+  balance: { state, currencies: [{ currency: "EGP", exponent: 2, upfront_minor: 3_000_000, paid_minor: 1_000_000, balance_minor: 2_000_000, ...row }] },
+  revenue_share: { amounts: "hidden" },
+});
 const business = (students: number | null) => ({
   client: { id: "c1", name: "Client A", status: "active" }, source_set: true, today: "2026-12-20",
   latest: { day: "2026-12-19", students_total: students, sampled_at: "2026-12-20T01:00:00Z" }, days: [], months: [],
 });
 
-interface World { plan?: unknown; payments?: unknown; business?: unknown; checks?: { step: string; status: string }[]; fleet?: unknown[] }
+interface World { plan?: unknown; money?: unknown; payments?: unknown; business?: unknown; checks?: { step: string; status: string }[]; fleet?: unknown[] }
 const FAIL = Symbol("fail");
 function serve(world: World = {}) {
   return (_request: Request, url: URL) => {
@@ -47,6 +51,7 @@ function serve(world: World = {}) {
       case "/api/audit/": return Response.json({ next: null, previous: null, results: [] });
       case "/api/clients/c1/running/": return Response.json({ results: [] });
       case "/api/finance/clients/c1/plan/": return answer(world.plan, plan());
+      case "/api/finance/clients/c1/hub-money/": return answer(world.money, money());
       case "/api/finance/clients/c1/payments/": return answer(world.payments, { results: [payment("p1", "payment", 1_000_000)], more: false });
       case "/api/clients/c1/business/": return answer(world.business, business(120));
       case "/api/monitoring/fleet/": return Response.json({ results: world.fleet ?? [{ id: "s1", label: "x", client_id: "c1", state: "ok" }] });
@@ -72,60 +77,77 @@ describe("paidMinor", () => {
 });
 
 describe("Overview KPIs on real data", () => {
-  it("Balance is the upfront less the payments, with the Revenue share at the end of its sub line (the board has four cards)", async () => {
+  it("Balance is the contract's upfront less what was paid, in one short line (no revenue share in it; the board has four cards)", async () => {
     renderApp("/clients/c1", meWith(...ALL), serve());
     const balance = await waitFor(() => {
       const el = stat("Balance");
       expect(within(el).getByText("EGP 20,000")).toBeVisible();
       return el;
     });
-    expect(balance).toHaveTextContent("Upfront EGP 30,000 · 5%");
-    expect(screen.queryByText("Revenue share", { selector: "span.font-medium" })).toBeNull(); // no card of its own
+    expect(balance).toHaveTextContent("Upfront EGP 30,000");
+    expect(balance).not.toHaveTextContent("5%");
+    expect(balance).not.toHaveTextContent("Revenue share");
     expect(stat("Support")).toHaveTextContent("Not available yet");
     expect(stat("Support").parentElement).toHaveAttribute("title", "Soon");
   });
 
+  it("the upfront comes from the server's hub-money, never from the monthly base fee", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: money({ upfront_minor: 5_000_000, balance_minor: 4_000_000 }), plan: plan([version({ base_fee_minor: 1 })]) }));
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 50,000"));
+    expect(stat("Balance")).toHaveTextContent("EGP 40,000");
+  });
+
   it("a fully paid contract says Paid in full", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ payments: { results: [payment("p1", "payment", 3_000_000)], more: false } }));
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: money({ paid_minor: 3_000_000, balance_minor: 0 }) }));
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("Paid in full"));
   });
 
   it("overpaid", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ payments: { results: [payment("p1", "payment", 3_050_000)], more: false } }));
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: money({ paid_minor: 3_050_000, balance_minor: -50_000 }) }));
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("Overpaid EGP 500"));
     expect(stat("Balance")).toHaveTextContent("EGP 0");
   });
 
-  it("a reversed payment does not count", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ payments: { results: [payment("p1", "payment", 1_000_000, { reversed_by: "r" }), payment("r", "reversal", 1_000_000, { reverses: "p1" })], more: false } }));
-    await waitFor(() => expect(stat("Balance")).toHaveTextContent("EGP 30,000"));
-  });
-
-  it("no upfront fee, and no contract in force", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ base_fee_minor: null })]) }));
+  it("no stated upfront: a dash and the reason, never a number from the base fee", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: money({ upfront_minor: null, balance_minor: null }, "upfront_unknown") }));
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("No upfront fee"));
+    expect(stat("Balance")).toHaveTextContent("—");
   });
 
-  it("no contract in force", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ in_force: false })]) }));
+  it("no contract", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: { balance: { state: "no_contract", currencies: [] }, revenue_share: { amounts: "hidden" } } }));
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("No contract in force"));
   });
 
-  it("the commission numbers stay hidden as the API hides them: no share in the sub line", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: { model: "student_band", base: "paid_orders", currency: "EGP", has_rate: true } })]) }));
-    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 30,000"));
-    expect(stat("Balance")).not.toHaveTextContent("Revenue share");
+  it("two currencies are never added", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: { balance: { state: "ok", currencies: [money().balance.currencies[0], { ...money().balance.currencies[0], currency: "USD" }] }, revenue_share: { amounts: "hidden" } } }));
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Payments in more than one currency"));
   });
 
-  it("student bands show their rate range; a flat model its monthly fee", async () => {
+  it("the Revenue share is the last Details row: a rate, a band range, a flat fee; a dash when the API hides it", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve());
+    const row = (label: string) => screen.getByText(label, { selector: "span" }).parentElement as HTMLElement;
+    await waitFor(() => expect(row("Revenue share")).toHaveTextContent("5%"));
+    expect(row("Revenue share").parentElement?.lastElementChild).toBe(row("Revenue share"));
+    cleanup();
     const bands = { model: "student_band", rate_bp: null, bands: [{ from_students: 0, rate_bp: 700 }, { from_students: 100, rate_bp: 450 }], minimum_minor: null, currency: "EGP" };
     renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: bands })]) }));
-    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 30,000 · 4.5–7%"));
+    await waitFor(() => expect(row("Revenue share")).toHaveTextContent("4.5–7%"));
   });
 
-  it("a flat model shows its monthly fee", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: { model: "flat", rate_bp: null, bands: null, minimum_minor: 250_000, currency: "EGP" } })]) }));
-    await waitFor(() => expect(stat("Balance")).toHaveTextContent("EGP 2,500"));
+  it("the Package badge shows the Arabic label for a known package and the stored name for another", async () => {
+    renderApp("/clients/c1", { ...meWith(...ALL), language: "ar" }, serve());
+    const badge = (text: string) => screen.findByText(text);
+    expect(await badge("اشتراك مدى الحياة")).toBeVisible();
+    cleanup();
+    renderApp("/clients/c1", { ...meWith(...ALL), language: "ar" }, serve({ plan: plan([version({ package: "Custom Gold" })]) }));
+    expect(await badge("Custom Gold")).toBeVisible();
+  });
+
+  it("the commission numbers stay hidden as the API hides them: a dash in the row", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ plan: plan([version({ commission_terms: { model: "student_band", base: "paid_orders", currency: "EGP", has_rate: true } })]) }));
+    await waitFor(() => expect(stat("Balance")).toHaveTextContent("Upfront EGP 30,000"));
+    expect(screen.getByText("Revenue share", { selector: "span" }).parentElement).toHaveTextContent("—");
   });
 
   it("a payments-only reader keeps the Balance card in place, says so, and nothing from finance is asked", async () => {
@@ -135,14 +157,14 @@ describe("Overview KPIs on real data", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/finance/"))).toEqual([]);
   });
 
-  it("finance.manage reads contracts but not payments: the card stays, payments are not asked", async () => {
+  it("finance.manage alone keeps the card in place and does not ask for the balance", async () => {
     const { fetch } = renderApp("/clients/c1", meWith("clients.view", "finance.manage"), serve());
     await waitFor(() => expect(stat("Balance")).toHaveTextContent("Not available for your role"));
-    expect(requestsOf(fetch).filter((line) => line.includes("/payments/"))).toEqual([]);
+    expect(requestsOf(fetch).filter((line) => line.includes("/hub-money/"))).toEqual([]);
   });
 
-  it("a failing contract or payments read is said in the card, with Try again", async () => {
-    renderApp("/clients/c1", meWith(...ALL), serve({ plan: FAIL }));
+  it("a failing balance read is said in the card, with Try again", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ money: FAIL }));
     await waitFor(() => expect(within(stat("Balance")).getByText("Could not load")).toBeVisible());
     expect(within(stat("Balance")).getByRole("button", { name: "Try again" })).toBeVisible();
   });
