@@ -927,6 +927,25 @@ _register(
     "decision",
     "duration_ms",
 )
+# A plan or a list of packs carries prices: the event says that it changed, never an amount.
+_register(
+    "aireviewer.plan_recorded",
+    "AI Speaking Reviewer subscription recorded",
+    "phase",
+    "remote_ref",
+    "kind",
+    "pool_minutes",
+    "starts_on",
+    "minutes_set",
+)
+_register(
+    "aireviewer.packs_replaced",
+    "Extra-minute packs of a client changed",
+    "phase",
+    "remote_ref",
+    "from_version",
+    "pack_count",
+)
 # The Money tab's two numbers (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 

@@ -196,6 +196,9 @@ def test_a_client_without_a_plan_is_unknown_and_the_total_says_so(fake, operator
     assert _some(row, "plan_revenue", "packs_revenue", "revenue", "profit") == (None, 5 * USD, None, None)
     assert row["margin_bp"] is None and row["cost_micro"] == 0
     assert _some(body["totals"], "plan_revenue", "packs_revenue", "revenue") == (690 * USD, 35 * USD, 725 * USD)
+    totals = body["totals"]
+    assert (totals["cost_micro"], totals["profit_micro"], totals["margin_bp"]) == (226 * USD, None, None)
+    assert body["clients"][0]["profit_micro"] == 359 * USD  # the others keep theirs
     assert body["incomplete"] == ["no_plan"]
 
 
@@ -269,7 +272,8 @@ def test_usage_of_a_tenant_linked_to_nobody_is_in_the_total(fake, operator, exam
     body = _read(operator)
     assert len(body["clients"]) == 2 and body["incomplete"] == ["unlinked_usage"]
     assert _some(body["unlinked"], "azure", "server", "cost", "revenue") == (5 * USD, 20 * USD, 25 * USD, None)
-    assert _some(body["totals"], "azure", "server", "cost") == (176 * USD, 40 * USD, 231 * USD)
+    assert _some(body["totals"], "azure", "server", "cost", "profit") == (176 * USD, 40 * USD, 231 * USD, 489 * USD)
+    assert body["totals"]["margin_bp"] == 6792  # a cost without a payer: the total stays known
 
 
 def test_lifetime_starts_with_the_earliest_record_and_asks_the_service_twice(fake, operator, example):

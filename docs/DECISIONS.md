@@ -383,9 +383,17 @@ own list; that number is given in brackets. References in the code and docs use 
     guessed. **No provider key ever reaches the panel:** it shows "configured" and at most the last four characters,
     and an answer with more than four is refused. An approval carries the person's opaque id and the cycle it was read
     in, so minutes never land in a month nobody looked at.
-    The Money tab (`aireviewer.money`): plan revenue and the server's cost accrue by day, rounded once per calendar
-    month; the server's cost is split by minutes used, in whole parts that add up. A total adds what is known and
-    names what is missing (`incomplete`). The server's cost is unknown for a period with any day before it was typed,
+    As built, the Clients tab (`aireviewer/clients_tab.py`): **who sees a price.** What a client pays (plan, pack) is
+    shown to `aireviewer.costs` and to `aireviewer.manage`, because whoever edits a price must see it; to anyone else
+    it is null. What the usage costs us stays with `aireviewer.costs` alone. A new plan sets the client's minutes on the
+    service first and is recorded only after the service said yes; a lost answer records nothing and says the outcome is
+    unknown. A plan that starts before the one in force corrects an earlier month and leaves today's minutes. Approving
+    a priced request does not reach an invoice yet (`clients_tab.add_to_next_invoice` is the hook).
+    As built, the Money tab (`aireviewer/money.py`): plan revenue and the server's cost accrue by day, rounded once
+    per calendar month; the server's cost is split by minutes used, in whole parts that add up. A total adds what is
+    known and names what is missing (`incomplete`); while a client has no recorded plan, the total profit and margin are unknown,
+    because its costs are in and its fee is not. Usage of a tenant linked to no client is a cost without a payer: it is
+    in the totals and leaves them known. The server's cost is unknown for a period with any day before it was typed,
     and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
     invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
     test's own cost is not in the report.

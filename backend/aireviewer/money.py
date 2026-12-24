@@ -7,11 +7,13 @@ null, never 0**: a row whose part is unknown has no sum, and the totals add what
 **Revenue** = the plan's price accrued by day (price / days of that calendar month, by the plan in force that day) +
 the extra requests approved in the period (by the Cairo day of the decision). A month still running therefore shows
 part of the fee, a finished month exactly the whole of it. Days before a client's first plan earn nothing; a client
-with no plan at all has an unknown plan revenue.
+with no plan at all has an unknown plan revenue: the total revenue is then that of the others, and the total profit and
+margin are null, because that client's costs are in and its fee is not.
 
 **Cost** = the providers' cost as the service reports it + the service's own server, accrued by day like a plan and
 split by the minutes used. If the server's cost is unknown for any day of the period it is unknown for the period.
-Usage of tenants linked to no client is a real cost: it has its own row (``unlinked``) and is in the totals.
+Usage of tenants linked to no client is a real cost without a payer: it has its own row (``unlinked``), is in the
+totals and leaves their profit known.
 
 The Azure figure is the service's **estimate** (a fixed price per hour of audio), not Azure's invoice, and what the
 connection test costs is not in the report. An attempt charged before the service kept the parts is ``unsplit``: its
@@ -47,7 +49,7 @@ SETTINGS_LOCK = 734_571  # pg advisory lock: one change of the settings at a tim
 
 # why a total is not the whole story
 COSTS_UNAVAILABLE = "costs_unavailable"  # the service is older than its cost report
-NO_PLAN = "no_plan"  # a client without a recorded plan: its plan revenue is in no total
+NO_PLAN = "no_plan"  # a client without a recorded plan: its plan revenue is in no total, and the total profit is null
 SERVER_COST_UNKNOWN = "server_cost_unknown"  # for at least one day of the period
 SPLIT_UNKNOWN = "provider_split_unknown"  # a cost with no provider named: in the cost, not in azure or llm
 UNLINKED_USAGE = "unlinked_usage"  # usage or requests of a tenant linked to no client: in the totals, in no client
@@ -162,9 +164,10 @@ def money_row(plan: int | None, packs: int, costs: list | None, server: int | No
     return row
 
 
-def money_totals(rows: list[dict], *, costs_available: bool, server: int | None) -> dict:
+def money_totals(rows: list[dict], *, costs_available: bool, server: int | None, plans_known: bool) -> dict:
     """The rows added up, each column over the rows that know it. ``server``: the whole server cost of the period,
-    also when no minute was used and so no row carries it (``server_unassigned_micro``)."""
+    also when no minute was used and so no row carries it (``server_unassigned_micro``). ``plans_known``: every
+    client has a recorded plan; else the total has costs whose revenue nobody knows, and no profit."""
 
     def column(name: str) -> int | None:
         return known_total([row[name] for row in rows])
@@ -185,7 +188,7 @@ def money_totals(rows: list[dict], *, costs_available: bool, server: int | None)
     total["server_micro"] = server if known else None
     total["server_unassigned_micro"] = server - sum(row["server_micro"] for row in rows) if known else None
     total["cost_micro"] = total["provider_micro"] + server if known else None
-    total["profit_micro"] = _less(total["revenue_micro"], total["cost_micro"])
+    total["profit_micro"] = _less(total["revenue_micro"], total["cost_micro"]) if plans_known else None
     total["margin_bp"] = margin_bp(total["profit_micro"], total["revenue_micro"])
     return total
 
@@ -283,10 +286,13 @@ def report(actor, period: Period) -> dict:
         )
         for pk, share in zip(ids, shares, strict=True)
     }
-    totals = money_totals(list(rows.values()), costs_available=costs is not None, server=server)
+    plans_known = all(pk in plans for pk in clients)
+    totals = money_totals(
+        list(rows.values()), costs_available=costs is not None, server=server, plans_known=plans_known
+    )
     reasons = {
         COSTS_UNAVAILABLE: costs is None,
-        NO_PLAN: any(pk not in plans for pk in clients),
+        NO_PLAN: not plans_known,
         SERVER_COST_UNKNOWN: server is None,
         SPLIT_UNKNOWN: bool(totals["unsplit_micro"]),
         UNLINKED_USAGE: None in rows,

@@ -17,16 +17,14 @@ from rest_framework.views import APIView
 from core.periods import parse_period
 
 from . import money, services
-from .serializers import MAX_MINUTES, Closed, WholeNumber
+from .serializers import MAX_MINUTES, MAX_PRICE_MICRO, Closed, WholeNumber
 from .views import COST_CURRENCY, COST_EXPONENT, _valid
-
-MAX_MONTH_MICRO = 1_000_000_000_000  # a million dollars a month: more is a slip of the hand
 
 
 class SettingsSerializer(Closed):
     version = WholeNumber(min_value=0)
     break_even_minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False)
-    server_month_micro = WholeNumber(min_value=0, max_value=MAX_MONTH_MICRO, required=False, allow_null=True)
+    server_month_micro = WholeNumber(min_value=0, max_value=MAX_PRICE_MICRO, required=False, allow_null=True)
     starts_on = serializers.DateField(required=False)
 
 
