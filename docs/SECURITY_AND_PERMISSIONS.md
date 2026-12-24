@@ -808,6 +808,8 @@ Added after review:
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
 | `finance.expenses.view` (the company's expenses, their reports and vendors) | all | |
 | `finance.expenses.manage` (record and reverse expenses; vendors, expense categories; step-up `finance.expenses`; §6.2ze) | all | **yes** |
+| `finance.partners.view` (the partners, their default shares, contributions, loans and balances) | all | |
+| `finance.partners.manage` (partners and shares; record and reverse contributions, loans and repayments; step-up `finance.partners`; §6.2zi) | all | **yes** |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `env_backups.view`, `env_backups.upload`, `env_backups.drill` (sealed env recovery copies; §6.2zd) | all | |
@@ -1677,6 +1679,25 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 - **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.vendor_saved`,
   `finance.expense_category_saved` (ids, month, field names; **never an amount, a name, a label or a note**). Reading is
   not audited.
+
+### 6.2zi As built: partners, their shares, contributions and loans (owner, 24 Dec; design/partners.md)
+
+New step-up purpose `finance.partners`. No role holds the permissions at install; Owners do, through the system role.
+These records are **never revenue, an expense or a payment**, and no report or export reads them.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list or read partners, shares, entries and balances (`GET /api/finance/partners/`, `.../partner-shares/`, `.../partner-entries/`, `.../partner-balances/`) | `finance.partners.view` or `finance.partners.manage`, through `for_user` | — |
+| add or change a partner (`POST`, `PATCH .../partners/<id>/`) | `finance.partners.manage` + step-up `finance.partners` | checked first (403, audited); closed input; a change names its version (428, 409 `stale_version`); a name once (409 `name_taken`); 6 or more digits refused (400 `label_has_number`); not switched off while holding a share (409 `partner_has_share`) |
+| record shares from a day (`POST .../partner-shares/`) | the same | names the history's version (428, 409); one line per partner, 0 to 10,000 basis points; a share above zero needs an active partner; any total is stored, and the read says whether it is usable |
+| record a contribution, loan or repayment (`POST .../partner-entries/`) | the same | a day up to today (Cairo); a JSON integer above zero; a note without a long number; a repayment within the partner's loans in that currency on every day, under the partner's lock (409 `repayment_exceeds_loans`) |
+| reverse one (`POST .../partner-entries/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`); not a loan already repaid (409 `loan_already_repaid`) |
+
+- **Append-only.** Shares and entries refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
+  migration 0006); a reversal must copy the row it cancels. Currencies are never added.
+- **Audit**: `finance.partner_saved`, `finance.partner_shares_recorded`, `finance.partner_entry_recorded`,
+  `finance.partner_entry_reversed` (ids, kind, month, a share's start day, field names; **never a name, a share, an
+  amount or a note**). Reading is not audited.
 
 ### 6.2zb As built in GAP 11b (the first gated deploy of a fresh server; design/first-gated-deploy.md)
 
