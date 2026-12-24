@@ -726,4 +726,5 @@ export const BOARD_AR: Record<string, string> = {
  "Blocked on · rule": "واقف على",
  "are done · rule": "خلصوا",
  "Nothing left to pay": "مفيش متبقي",
+ "Not available for your role": "مش متاح لدورك",
 };

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { ArrowRight, Phone } from "lucide-react";
 import { Link } from "react-router";
 
@@ -12,7 +11,7 @@ import { useGetClientBusinessQuery } from "@/features/business/businessApi";
 import {
   type PlanVersion, useGetClientPaymentsQuery, useGetClientPlanQuery,
 } from "@/features/finance/financeApi";
-import { MODEL_TEXT, formatAxis, rateText } from "@/features/finance/format";
+import { formatAxis, rateText } from "@/features/finance/format";
 import { formatDayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
@@ -53,9 +52,24 @@ function inForce(results: PlanVersion[] | undefined): PlanVersion | null {
   return results?.find((version) => version.in_force) ?? null;
 }
 
+/** The commission as short text for a sub line: "5%", "4.5–7%" over bands, a flat model's monthly fee; null when hidden or unset. */
+function shareText(version: PlanVersion, language: "en" | "ar"): string | null {
+  const terms = version.commission_terms;
+  if (!terms) return null;
+  if (terms.model === "flat") return terms.minimum_minor == null ? null : amountLabel(terms.minimum_minor, terms.currency || version.currency, language);
+  const rates = terms.model === "student_band" ? (terms.bands ?? []).flatMap((band) => (band.rate_bp === null ? [] : [band.rate_bp])) : terms.rate_bp == null ? [] : [terms.rate_bp];
+  if (rates.length === 0) return null;
+  const low = Math.min(...rates);
+  const high = Math.max(...rates);
+  return low === high ? `${rateText(low)}%` : `${rateText(low)}–${rateText(high)}%`;
+}
+
+const NO_ROLE = "Not available for your role";
+
 /**
- * Balance («المتبقي»): the in-force contract's upfront (its base fee) less what was paid. Revenue share is its own card next
- * to it (owner decision), so nothing here includes a commission. Hidden without both finance readers.
+ * Balance («المتبقي»): the in-force contract's upfront (its base fee) less what was paid. The board has four KPI cards, so
+ * the owner-approved Revenue share is the end of this card's sub line, not a card of its own. The card always keeps its
+ * place; without both finance readers it says so.
  */
 export function BalanceStat({ clientId }: { clientId: string }) {
   const tx = useBoardText();
@@ -64,50 +78,26 @@ export function BalanceStat({ clientId }: { clientId: string }) {
   const allowed = access.reads && access.readsPayments;
   const plan = useGetClientPlanQuery(clientId, { skip: !allowed });
   const payments = useGetClientPaymentsQuery(clientId, { skip: !allowed });
-  if (!allowed) return null;
   const label = tx("Balance");
+  if (!allowed) return <Stat label={label} value={dash} sub={tx(NO_ROLE)} />;
   const failed = plan.isError ? plan : payments.isError ? payments : undefined;
   if (failed) return <Stat label={label} value={dash} sub={<QueryError compact title={tx("Could not load")} error={failed.error} retry={failed.refetch} />} />;
   if (!plan.currentData || !payments.currentData) return <Stat label={label} value={pending} sub={<Skeleton aria-hidden className="h-3.5 w-24" />} />;
   const version = inForce(plan.currentData.results);
   if (!version) return <Stat label={label} value={dash} sub={tx("No contract in force")} />;
-  if (version.base_fee_minor === null) return <Stat label={label} value={dash} sub={tx("No upfront fee")} />;
+  const share = shareText(version, language);
+  // one line like the board's: the share follows the text, and its name is on hover
+  const withShare = (text: string) => (share ? <><span className="min-w-0 truncate">{text}</span><span className="flex-none whitespace-pre">{" · "}<bdi dir="ltr">{share}</bdi></span></> : text);
+  const subTitle = share ? `${tx("Revenue share")} ${share}` : undefined;
+  if (version.base_fee_minor === null) return <Stat label={label} value={dash} sub={withShare(tx("No upfront fee"))} subTitle={subTitle} />;
   const paid = paidMinor(payments.currentData.results, payments.currentData.more, version.currency);
   if (paid === null) return <Stat label={label} value={dash} sub={tx("Not available yet")} />;
   if (paid === "mixed") return <Stat label={label} value={dash} sub={tx("Payments in more than one currency")} />;
   const left = version.base_fee_minor - paid;
   return (
     <Stat label={label} value={<MoneyValue minor={Math.max(0, left)} currency={version.currency} />} tone={left <= 0 ? "ok" : undefined}
-      sub={left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${amountLabel(-left, version.currency, language)}` : `${tx("Upfront")} ${amountLabel(version.base_fee_minor, version.currency, language)}`} />
+      sub={withShare(left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${amountLabel(-left, version.currency, language)}` : `${tx("Upfront")} ${amountLabel(version.base_fee_minor, version.currency, language)}`)} subTitle={subTitle} />
   );
-}
-
-/** The commission rate of a version as one value: "5 %", "4–7 %" over bands, the monthly fee of a flat model, "—" when hidden or unset. */
-function shareValue(version: PlanVersion): ReactNode {
-  const terms = version.commission_terms;
-  if (!terms) return dash;
-  if (terms.model === "flat") return terms.minimum_minor == null ? dash : <MoneyValue minor={terms.minimum_minor} currency={terms.currency || version.currency} />;
-  const rates = terms.model === "student_band" ? (terms.bands ?? []).flatMap((band) => (band.rate_bp === null ? [] : [band.rate_bp])) : terms.rate_bp == null ? [] : [terms.rate_bp];
-  if (rates.length === 0) return dash;
-  const low = Math.min(...rates);
-  const high = Math.max(...rates);
-  return <Mono className="font-sans">{low === high ? `${rateText(low)}%` : `${rateText(low)}–${rateText(high)}%`}</Mono>;
-}
-
-/** Revenue share: the commission terms of the contract in force (model under it; the numbers only with clients.business_metrics, as the API gives them). */
-export function RevenueShareStat({ clientId }: { clientId: string }) {
-  const tx = useBoardText();
-  const { reads } = useMoneyAccess();
-  const plan = useGetClientPlanQuery(clientId, { skip: !reads });
-  if (!reads) return null;
-  const label = tx("Revenue share");
-  if (plan.isError) return <Stat label={label} value={dash} sub={<QueryError compact title={tx("Could not load")} error={plan.error} retry={plan.refetch} />} />;
-  if (!plan.currentData) return <Stat label={label} value={pending} sub={<Skeleton aria-hidden className="h-3.5 w-24" />} />;
-  const version = inForce(plan.currentData.results);
-  if (!version) return <Stat label={label} value={dash} sub={tx("No contract in force")} />;
-  const terms = version.commission_terms;
-  if (!terms) return <Stat label={label} value={dash} sub={tx("No commission")} />;
-  return <Stat label={label} value={shareValue(version)} sub={tx(MODEL_TEXT[terms.model] ?? terms.model)} />;
 }
 
 /** Students: the total from the client's latest business numbers (clients.business_metrics); hidden without it. */
@@ -117,8 +107,8 @@ export function StudentsStat({ clientId }: { clientId: string }) {
   const me = useMe();
   const allowed = businessReaders.some((key) => hasPermission(me, key));
   const business = useGetClientBusinessQuery(clientId, { skip: !allowed });
-  if (!allowed) return null;
   const label = tx("Students");
+  if (!allowed) return <Stat label={label} value={dash} sub={tx(NO_ROLE)} />;
   if (business.isError) return <Stat label={label} value={dash} sub={<QueryError compact title={tx("Could not load")} error={business.error} retry={business.refetch} />} />;
   if (!business.currentData) return <Stat label={label} value={pending} sub={<Skeleton aria-hidden className="h-3.5 w-24" />} />;
   const latest = business.currentData.latest;
@@ -160,7 +150,7 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
         <span className="text-[14.5px] font-semibold text-t1 ar:text-[15px]">{title}</span>
         <span className="ms-auto flex gap-2">
           {/* no backend sends brand-file requests yet: drawn as the board has it, but disabled and says why */}
-          <Button variant="secondary" size="compact" disabled title={tx("Not available yet")} aria-label={`${tx("Request brand files")} · ${tx("Not available yet")}`}>
+          <Button variant="secondary" size="compact" disabled title={tx("Soon")} aria-label={`${tx("Request brand files")} · ${tx("Soon")}`}>
             <Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}
           </Button>
           <Button variant="secondary" size="compact" asChild>
@@ -179,4 +169,10 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
       <div className="text-[13px] leading-[1.6] text-t2 ar:text-[13.5px]">{sentence}</div>
     </section>
   );
+}
+
+/** Support: the board's card, in place and not working yet (no ticket data in the API): a dash and "Soon" on hover. */
+export function SupportStat() {
+  const tx = useBoardText();
+  return <div title={tx("Soon")} className="flex min-w-0 flex-1"><Stat label={tx("Support")} value={dash} sub={tx("Not available yet")} /></div>;
 }
