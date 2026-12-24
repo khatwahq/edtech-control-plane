@@ -1678,7 +1678,7 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | the subscriptions due within a month, and the next vendor due (`GET /api/finance/vendors/due/`) | the same | expected amounts per currency, never added across two |
 | who a vendor can be given to (`GET /api/finance/vendor-owners/`) | `finance.expenses.manage` | active staff, id and name only |
 | add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); a due day and month only where the way of billing has them (database constraint too); an owner is an active staff member (400 `invalid_owner`); nothing is deleted |
-| list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
+| list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the same filters on both: `period`, `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` (the exact label) |
 | read the profit and loss (`GET /api/finance/profit-and-loss/`) | `finance.revenue` and `clients.business_metrics` and (`finance.expenses.view` or `finance.expenses.manage`) | checked before the query is read; without any of them 403 and nothing partial (profit with one side gives the other). Totals of the payments received and the expenses only, never a client, a payment or a vendor, so `finance.revenue` still reads no payment by itself (design/profit-and-loss.md) |
 | record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
 | reverse one (`POST /api/finance/expenses/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`) |
@@ -1691,7 +1691,10 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
   has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter
   only moves up by one (migration 0010). Reports are per currency. Beside those
   totals the report gives one EGP total (`converted`) from the rate stored on each expense; rows without a rate to EGP
-  are left out and counted. The vendors' due cards do the same with the expected amounts.
+  are left out and counted. The vendors' due cards do the same with the expected amounts. Each expense and each group
+  by category or vendor has its own `converted`, and `recurring` is the monthly cost in EGP; the rules are in
+  `expenses/reports.py`. A report filtered by client or service counts **whole expenses**, as the list does, not the
+  part allocated to it (`by_client` and `by_service` give the parts).
 - **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
   info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
   more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
@@ -1870,7 +1873,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | --- | --- | --- | --- |
 | `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
-| `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring` |
+| `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
 | `vendors` | the same | the register, switched-off vendors too (`active`) | none |
 
@@ -1897,7 +1900,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   added up or converted.
 - **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
 - **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
-  throttle): dataset, format, filters as codes and ids, row count, sha256. No value from a row and none of the
+  throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given), row count, sha256. No value from a row and none of the
   caller's own text.
 - **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
   only it and two named downloads (the sealed env copy, the brand zip) answer with a file.

@@ -1077,6 +1077,7 @@ _register(
     "filter_category",
     "filter_service",
     "filter_recurring",
+    "filter_paid_from",
     "row_count",
     "sha256",
 )
