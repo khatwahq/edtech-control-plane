@@ -40,7 +40,7 @@ rights, the per-server report tokens (stored as hashes, decision 33), client per
 - **Edge** (`deploy/edge/Caddyfile`, `deploy/compose.prod.yml`, added before the first deployment). Caddy, pinned by
   digest and running as an unprivileged user with every capability dropped, is the only container that publishes ports:
   80 and 443, TCP, IPv4 (the panel's DNS has an A record and no AAAA). It gets the certificate for `PANEL_DOMAIN`
-  automatically, redirects HTTP to HTTPS (308), refuses request bodies above 1 MB (413), and routes `/api/*` to
+  automatically, redirects HTTP to HTTPS (308), refuses request bodies above 1 MB (413; 6 MB on an expense's receipt upload), and routes `/api/*` to
   gunicorn and everything else to the SPA image. Its admin API is off; it speaks HTTP/1.1 and HTTP/2 only (no QUIC, so
   no UDP port).
   - **What is exposed**: ports 80 and 443 of the edge, and SSH (ufw allows 22, 80, 443 and denies the rest; fail2ban
@@ -1673,12 +1673,21 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
 | record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
 | reverse one (`POST /api/finance/expenses/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`) |
+| add a receipt (`POST /api/finance/expenses/<id>/receipts/`, multipart, one `file`) | the same | checked first (403, audited); the type from the file's own bytes: PDF, PNG, JPG or WebP (400 `receipt_type`), the same as its name and declared type (400 `receipt_mismatch`), with no mark of a second format (400 `receipt_mixed`); 5 MB at most (400 `receipt_too_big`); not on a reversal; 5 that count and 20 in all for each expense (409 `too_many_receipts`) |
+| mark a receipt withdrawn (`POST .../receipts/<id>/withdraw/`) | the same | a reason; once (409 `already_withdrawn`); the receipt and its file are kept |
+| download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
-  migration 0004). Reports are per currency; nothing is converted.
-- **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.vendor_saved`,
-  `finance.expense_category_saved` (ids, month, field names; **never an amount, a name, a label or a note**). Reading is
-  not audited.
+  migration 0004). Receipts and their withdrawals do too (migration 0008). Reports are per currency; nothing is converted.
+- **Receipts are in the database**, so the panel's encrypted backup holds them and no file or public address exists. The
+  panel never opens, renders or converts one: it looks only for format marks. The uploaded file's name is not kept.
+- **Body size.** The upload route alone (`POST /api/finance/expenses/<uuid>/receipts/`) takes a body of 6 MB, in both
+  Caddyfiles and the host's nginx site; every other route keeps its limit (`deploy/smoke/smoke-edge-proxy.sh` checks
+  both). An nginx site rendered before this needs one edit (`deploy/RUNBOOK-shared-server.md`, "Receipts above 1 MB").
+  Django needs no change: its 2.5 MB limit does not count files, and a larger file waits in the container's 64 MB `/tmp`.
+- **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.expense_receipt_added` (with the type and
+  size), `finance.expense_receipt_withdrawn`, `finance.vendor_saved`, `finance.expense_category_saved` (ids, month, field
+  names; **never an amount, a name, a label or a note**). Reading and downloading are not audited.
 
 ### 6.2zi As built: partners, their shares, contributions and loans (owner, 24 Dec; design/partners.md)
 

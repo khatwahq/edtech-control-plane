@@ -614,6 +614,9 @@ for u in / /api/health/; do curl -sSI "https://$D$u" | grep -i '^strict-transpor
 
 ## 18. Updating to a new commit
 
+**Receipts above 1 MB:** nothing to do on this kind of server: the edge's own configuration allows them, on the receipt
+upload only, once updated. Behind a host nginx, see `deploy/RUNBOOK-shared-server.md`, "Receipts above 1 MB".
+
 **Once, for the first update that contains phase 3 PR 3e (the SSH channel).** That version adds `SSH_KEK` to
 `deploy/.env` (`generate-secrets.sh` makes it on a new install). On an existing install, add it before the update;
 the value is never shown:
