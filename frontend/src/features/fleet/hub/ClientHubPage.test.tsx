@@ -38,7 +38,7 @@ describe("Client hub", () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage"), serve);
     expect(await screen.findByText("since 2 Dec 2026")).toBeVisible();
     const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Overview", "Platform", "Features", "Releases", "People & support"]);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support", "Releases"]);
   });
 
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
