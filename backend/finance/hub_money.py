@@ -56,10 +56,19 @@ UNCLASSIFIED = "unclassified_payments"
 REFUND_WITHOUT_PAYMENT = "refund_without_payment"
 
 
-def _standing(user, client_id):
-    """The client's payments and refunds that count, with their ``purpose_now``: not reversed (a reversal row itself
+@dataclass(frozen=True)
+class Reading:
+    """One client's balance, with what ``finance.contract_list`` derives a contract's status from (one rule, here)."""
+
+    balance: dict
+    upfront_payments: frozenset[str]  # the currencies of its standing ``upfront`` payments (refunds are not payments)
+    contracts_valued: dict[str, int]  # per currency: its contracts whose upfront value is above zero or unknown
+
+
+def _standing(user, client_ids):
+    """The clients' payments and refunds that count, with their ``purpose_now``: not reversed (a reversal row itself
     never counts)."""
-    return with_purpose(counting(Payment.objects.for_user(user, VIEW).filter(client_id=client_id)))
+    return with_purpose(counting(Payment.objects.for_user(user, VIEW).filter(client_id__in=client_ids)))
 
 
 def counting(rows):
@@ -68,47 +77,80 @@ def counting(rows):
 
 
 def net_by_currency(rows) -> dict[str, tuple[int, int]]:
-    """Per currency: (payments minus refunds, the number of rows)."""
+    """Per currency, over every client in ``rows``: (payments minus refunds, the number of rows)."""
     found: dict[str, tuple[int, int]] = {}
-    for row in rows.values("currency", "kind").annotate(total=Sum("amount_minor"), n=Count("pk")).order_by():
-        sign = -1 if row["kind"] == Payment.Kind.REFUND else 1
-        net, count = found.get(row["currency"], (0, 0))
-        found[row["currency"]] = (net + sign * int(row["total"]), count + row["n"])
+    for client in _nets(rows).values():
+        for currency, (net, rows_held, _) in client.items():
+            total, count = found.get(currency, (0, 0))
+            found[currency] = (total + net, count + rows_held)
     return found
 
 
-def balance(user, client_id) -> dict:
-    """The caller holds ``finance.view`` (scope all); every row is read through ``for_user``."""
-    contracts = list(Contract.objects.for_user(user, VIEW).filter(client_id=client_id).values_list("pk", flat=True))
-    versions = ContractVersion.objects.for_user(user, VIEW).filter(contract_id__in=contracts)
-    newest: dict = {}
-    stated: dict = {}
-    for row in versions.order_by("version"):
-        newest[row.contract_id] = row
-        if row.upfront_minor is not None:
-            stated[row.contract_id] = row
-    upfront: dict[str, int] = defaultdict(int)
-    unknown: set[str] = set()
-    for pk, latest in newest.items():
-        value = stated.get(pk)
-        if value is None:
-            unknown.add(latest.currency)  # no version ever stated a value
-        elif value.currency != latest.currency:
-            # a newer version moved the contract to another currency without stating a value: the old value in the old
-            # currency no longer describes it, so the newest currency is unknown (never a carried-over amount)
-            unknown.add(latest.currency)
-        else:
-            upfront[value.currency] += value.upfront_minor
+def _nets(rows) -> dict:
+    """Per client, per currency: (payments minus refunds, the number of rows, the number of payments among them)."""
+    found: dict = defaultdict(dict)
+    counted = rows.values("client_id", "currency", "kind").annotate(total=Sum("amount_minor"), n=Count("pk"))
+    for row in counted.order_by():
+        refund = row["kind"] == Payment.Kind.REFUND
+        client = found[row["client_id"]]
+        net, count, payments = client.get(row["currency"], (0, 0, 0))
+        amount = -int(row["total"]) if refund else int(row["total"])
+        client[row["currency"]] = (net + amount, count + row["n"], payments + (0 if refund else row["n"]))
+    return found
 
-    standing = _standing(user, client_id)
-    paid = net_by_currency(standing.filter(purpose_now=Payment.Purpose.UPFRONT))
-    unclassified = net_by_currency(standing.filter(purpose_now=""))
+
+def upfront_value(versions: list[ContractVersion]) -> tuple[str, int | None]:
+    """(currency, upfront value or None when unknown) of a contract, from all its versions, oldest first."""
+    latest = versions[-1]
+    stated = next((row for row in reversed(versions) if row.upfront_minor is not None), None)
+    # no version ever stated a value; or a newer version moved the contract to another currency without stating one: the
+    # old value in the old currency no longer describes it, so the newest currency is unknown (never carried over)
+    if stated is None or stated.currency != latest.currency:
+        return latest.currency, None
+    return stated.currency, stated.upfront_minor
+
+
+def readings(user, client_ids) -> dict:
+    """A ``Reading`` per client id, in a fixed number of queries. The caller holds ``finance.view`` (scope all); every
+    row is read through ``for_user``."""
+    client_ids = list(client_ids)
+    contracts = dict(
+        Contract.objects.for_user(user, VIEW).filter(client_id__in=client_ids).values_list("pk", "client_id")
+    )
+    versions: dict = defaultdict(list)
+    rows = ContractVersion.objects.for_user(user, VIEW).filter(contract__client_id__in=client_ids)
+    for row in rows.order_by("version"):
+        versions[row.contract_id].append(row)
+    values: dict = defaultdict(list)
+    for pk, client_id in contracts.items():
+        if versions[pk]:
+            values[client_id].append(upfront_value(versions[pk]))
+    standing = _standing(user, client_ids)
+    paid = _nets(standing.filter(purpose_now=Payment.Purpose.UPFRONT))
+    unclassified = _nets(standing.filter(purpose_now=""))
+    held = set(contracts.values())
+    return {
+        pk: _reading(pk in held, values.get(pk, []), paid.get(pk, {}), unclassified.get(pk, {})) for pk in client_ids
+    }
+
+
+def _reading(has_contract: bool, values: list, paid: dict, unclassified: dict) -> Reading:
+    upfront: dict[str, int] = defaultdict(int)
+    valued: dict[str, int] = defaultdict(int)
+    unknown: set[str] = set()
+    for currency, value in values:
+        if value is None:
+            unknown.add(currency)
+        else:
+            upfront[currency] += value
+        if value != 0:
+            valued[currency] += 1
 
     currencies = []
     for currency in sorted(set(upfront) | unknown | set(paid) | set(unclassified)):
         value = None if currency in unknown else upfront.get(currency)
-        net = paid.get(currency, (0, 0))[0]
-        other_net, other_count = unclassified.get(currency, (0, 0))
+        net = paid.get(currency, (0, 0, 0))[0]
+        other_net, other_count, _ = unclassified.get(currency, (0, 0, 0))
         currencies.append(
             {
                 "currency": currency,
@@ -120,13 +162,22 @@ def balance(user, client_id) -> dict:
                 "unclassified_net_minor": other_net,
             }
         )
-    if not contracts:
+    if not has_contract:
         state = NO_CONTRACT
     elif unknown:
         state = UNKNOWN
     else:
         state = "ok"
-    return {"state": state, "currencies": currencies}
+    return Reading(
+        balance={"state": state, "currencies": currencies},
+        upfront_payments=frozenset(currency for currency, (_, _, payments) in paid.items() if payments),
+        contracts_valued=dict(valued),
+    )
+
+
+def balance(user, client_id) -> dict:
+    """The hub's balance of one client (``readings``)."""
+    return readings(user, [client_id])[client_id].balance
 
 
 def balance_notes(found: dict) -> list[str]:
@@ -157,7 +208,7 @@ def _event_days(report: SalesTotalsReport) -> list[dict]:
 
 def _received(user, client_id, period) -> list[dict]:
     """``revenue_share`` payments net of refunds received in the month, per currency."""
-    rows = _standing(user, client_id).filter(
+    rows = _standing(user, [client_id]).filter(
         purpose_now=Payment.Purpose.REVENUE_SHARE, received_on__range=(period, invoices.month_last(period))
     )
     return [

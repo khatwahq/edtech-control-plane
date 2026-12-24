@@ -451,6 +451,7 @@ VERSION_FIELDS = {
     "created_at",
     "commission_terms",
 }
+LIST_FIELDS = {"status", "status_notes", "current"}  # the list's own (finance.contract_list; test_contract_list)
 NUMBERS = {"rate_bp", "tiers", "bands", "minimum_minor", "cap_minor", "per_order_minor"}
 TERMS_FIELDS = {"model", "base", "currency", "has_rate", *NUMBERS}
 
@@ -464,7 +465,7 @@ def test_answers_carry_contract_terms_only_never_a_sales_figure(manager, clock):
     )
     answers = [actor.get(CONTRACTS).json()["results"] for actor in (plain, business)]
     for (contract,) in answers:
-        assert set(contract) == CONTRACT_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
+        assert set(contract) == CONTRACT_FIELDS | LIST_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
         (version,) = contract["versions"]
         assert set(version) == VERSION_FIELDS
     assert answers[1][0]["commission"] == "shown"

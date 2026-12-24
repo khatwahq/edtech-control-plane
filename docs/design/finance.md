@@ -72,6 +72,24 @@ never changes a package: choosing and signing a client's package stays with `fea
 (decisions 27, 36). A difference between the contract's package and the client's chosen package is shown as a flag on
 the client's finance page, never fixed automatically.
 
+**The list** (`GET /api/finance/contracts/`, `finance.contract_list`) adds to each contract a `status`, its
+`status_notes` and a flat `current` block. A status is derived on the Cairo day at every read, never stored:
+
+| Status | When (the first that fits) |
+| --- | --- |
+| `ended` | the last day (`ends_on`) is before today |
+| `draft` | no signing date up to today, on the current version or an earlier one; in force all the same: note `in_force_unsigned` |
+| `awaiting_first_payment` | an upfront value above zero, and the client has no standing `upfront` payment (`finance.hub_money`'s reading) |
+| `active` | everything else |
+
+- Notes say what a status could not know: `not_started`, `upfront_unknown`, `payments_hidden`, `unclassified_payments`,
+  `payment_in_other_currency`, `upfront_refunded`, `payment_of_other_contract` (a payment names no contract).
+- `counts`: `all` = `active` + `draft` + `ended`; `awaiting_first_payment` is a part of `active`, as in the board, and is
+  never added. `status=active` returns those rows too. Counts follow the client, search and plan filters, not `status`.
+- `current` is the version in force, else the first to come (once ended, the last). `value_minor` is the upfront value
+  (`value_kind` `upfront`), or the monthly base fee (`base_fee`) when the upfront value is unknown or zero.
+- Parameters: `client`, `status`, `search` (client name), `plan` (one of `plans`), `offset` (pages of 200).
+
 ### 1.2 Invoice and credit note
 
 | Entity | Key fields | Notes |
@@ -104,6 +122,10 @@ uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance
 share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
 when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
 upfront value (the balance is then above it).
+
+`GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
+200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
+(client name). Reversed payments, refunds and reversals stay in it, marked by `reversed_by` and `kind`.
 
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.

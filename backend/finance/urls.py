@@ -5,6 +5,7 @@ from . import (
     cost_views,
     hub_money_views,
     invoice_views,
+    payment_list,
     payment_views,
     revenue_views,
     share_overview_views,
@@ -51,6 +52,7 @@ urlpatterns = [
         payment_views.ClientPaymentsView.as_view(),
         name="finance-client-payments",
     ),
+    path("finance/payments/", payment_list.PaymentListView.as_view(), name="finance-payments"),  # over all clients
     # service charges (design/finance.md §4.6): recorded by other apps, billed on the next invoice, reversed once
     path("finance/clients/<uuid:pk>/charges/", charge_views.ClientChargesView.as_view(), name="finance-client-charges"),
     path("finance/charges/<uuid:pk>/reverse/", charge_views.ChargeReverseView.as_view(), name="finance-charge-reverse"),
