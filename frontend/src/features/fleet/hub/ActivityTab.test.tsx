@@ -95,6 +95,22 @@ describe("Client hub Activity tab", () => {
     expect(await screen.findByText("Nothing has changed for this client yet.")).toBeVisible();
   });
 
+  it("keeps the board's area chips and search in place, disabled with the tooltip Soon (the audit API has no area or text filter)", async () => {
+    renderApp("/clients/c1?tab=activity", AUDITOR, serve());
+    expect(await screen.findByText("Client details changed")).toBeVisible();
+    const chips = screen.getByRole("radiogroup", { name: "Filter" });
+    expect(within(chips).getAllByRole("radio").map((chip) => chip.textContent)).toEqual(["All", "Money", "Platform", "People"]);
+    expect(chips.closest("fieldset")).toBeDisabled();
+    expect(chips.closest("[title]")).toHaveAttribute("title", "Soon");
+    expect(screen.getByRole("textbox", { name: "Search activity" })).toBeDisabled();
+  });
+
+  it("the filter row is there while loading and when nothing changed", async () => {
+    renderApp("/clients/c1?tab=activity", AUDITOR, serve({ audit: () => Response.json({ next: null, previous: null, results: [] }) }));
+    expect(await screen.findByText("Nothing has changed for this client yet.")).toBeVisible();
+    expect(screen.getByRole("radiogroup", { name: "Filter" })).toBeVisible();
+  });
+
   it("a failed read shows the error with Try again", async () => {
     renderApp("/clients/c1?tab=activity", AUDITOR, serve({ audit: () => apiError(500, "server_error") }));
     expect(await screen.findByText("Activity could not be loaded")).toBeVisible();
