@@ -157,6 +157,8 @@ def test_catalog_is_exactly_what_is_built():
         "finance.manage",
         "finance.record_payment",
         "finance.revenue",
+        "finance.expenses.view",
+        "finance.expenses.manage",
         "sales.view",
         "aireviewer.view",
         "aireviewer.manage",

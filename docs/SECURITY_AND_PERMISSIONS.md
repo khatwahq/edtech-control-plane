@@ -806,6 +806,8 @@ Added after review:
 | `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
+| `finance.expenses.view` (the company's expenses and vendors) | all | |
+| `finance.expenses.manage` (vendors, expense categories; step-up `finance.expenses`; §6.2ze) | all | **yes** |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `env_backups.view`, `env_backups.upload`, `env_backups.drill` (sealed env recovery copies; §6.2zd) | all | |
@@ -1656,6 +1658,18 @@ No new env key. `finance.revenue` is no longer reserved. New step-up purpose `fi
 - **Audit**: `finance.fx_rate_set` (the rate's id, the id it replaced, the month and the two currencies; **never the
   rate**). Reading the dashboard is not audited.
 - **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
+
+### 6.2ze As built: expenses, the vendor register and categories (owner, 24 Dec)
+
+New step-up purpose `finance.expenses`. No role holds the permissions at install; Owners do, through the system role.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list or read vendors and categories (`GET /api/finance/vendors/`, `.../expense-categories/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
+| add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); nothing is deleted |
+
+- **Audit**: `finance.vendor_saved`, `finance.expense_category_saved` (ids, whether new, the field names; **never a
+  name, a label or a note**). Reading is not audited.
 
 ### 6.2zb As built in GAP 11b (the first gated deploy of a fresh server; design/first-gated-deploy.md)
 

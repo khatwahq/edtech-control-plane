@@ -528,6 +528,7 @@ APPS = {
     "deployments",
     "crm",
     "finance",
+    "expenses",
     "onboarding",
     "envbackup",
     "aireviewer",

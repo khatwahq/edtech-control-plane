@@ -20,6 +20,7 @@ urlpatterns = [
     path("api/", include("deployments.urls")),
     path("api/", include("crm.urls")),
     path("api/", include("finance.urls")),
+    path("api/", include("expenses.urls")),
     path("api/", include("onboarding.urls")),
     path("api/", include("envbackup.urls")),
     path("api/", include("aireviewer.urls")),
