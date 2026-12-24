@@ -200,7 +200,7 @@ class Expense(_LedgerRow):
     reused.
 
     ``amount_minor``: integer minor units of ``currency``, above zero; the kind gives the direction. ``fx_rate``: how
-    many ``fx_currency`` one unit of ``currency`` bought on the day, as entered; only the report's EGP total uses it.
+    many ``fx_currency`` one unit of ``currency`` bought on the day, as entered; only ``reports.in_egp`` uses it.
     ``cycle``: empty for a one-off; nothing creates the next charge."""
 
     class Kind(models.TextChoices):
