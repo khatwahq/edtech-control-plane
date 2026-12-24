@@ -76,6 +76,7 @@ def test_expenses_and_reversals_are_rows_of_their_own(clock, exporter, ledger):
     split, undone, old = (rows[ledger[name]["id"]] for name in ("split", "undone", "old"))
     assert (split["kind"], split["reversed_by_id"], split["reverses_id"]) == ("expense", undone["id"], "")
     assert (undone["kind"], undone["reverses_id"], undone["amount"]) == ("reversal", split["id"], "900.01")
+    assert undone["number"].startswith("EXP-") and undone["number"] != split["number"]  # each row has its own
     assert (split["net_amount"], undone["net_amount"]) == ("900.01", "-900.01")  # a plain sum nets to zero
     assert (split["amount"], split["currency"], split["fx_rate"], split["fx_currency"]) == (
         "900.01",
@@ -96,6 +97,7 @@ def test_allocations_add_up_and_never_repeat_the_amount(clock, exporter, ledger)
     for made in (ledger["split"], ledger["undone"]):
         lines = [row for row in rows if row["expense_id"] == made["id"]]
         assert {row["expense_kind"] for row in lines} == {made["kind"]}
+        assert {row["expense_number"] for row in lines} == {made["number"]}
         assert sum(Decimal(row["allocated_amount"]) for row in lines) == Decimal("900.01")
         assert {(row["client_name"], row["service"]) for row in lines} == {("Client A", "lms"), ("Client B", "")}
     assert sum(Decimal(row["net_allocated_amount"]) for row in rows) == 0  # the expense and its reversal
