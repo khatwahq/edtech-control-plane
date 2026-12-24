@@ -1071,6 +1071,12 @@ _register(
     "filter_stage",
     "filter_kind",
     "filter_include_archived",
+    "filter_from",
+    "filter_to",
+    "filter_vendor",
+    "filter_category",
+    "filter_service",
+    "filter_recurring",
     "row_count",
     "sha256",
 )

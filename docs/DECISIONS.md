@@ -375,6 +375,8 @@ own list; that number is given in brackets. References in the code and docs use 
     phones and emails are always masked; at most 10,000 rows a file, refused above that and never cut short; a text
     cell that starts like a formula is escaped; refused attempts are audited too; no file is kept on the server. No
     export button yet (screens need the owner's approval). SECURITY_AND_PERMISSIONS.md §6.2zh.
+    Added 2026-12-24: expenses, their allocations and vendors, under `finance.export` with `finance.expenses.view`.
+    Allocations are a separate file, so that no expense's amount is counted twice. Profit and loss waits for its backend.
 57. **The Khatwa AI management screen** (the owner's priority of 2026-12-24; extends decision 52). The service still holds
     minutes, packs, requests and usage. The panel adds, append-only (a change is a new row, so an earlier month keeps
     the value of its day): what a client pays a month (`AiPlan`), the service's own server cost and the GPU break-even

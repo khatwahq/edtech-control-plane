@@ -235,10 +235,10 @@ forbidden_modules = ["remote", "deployments", "features", "releases", "monitorin
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "expenses is a ledger only: no server, signer, suspension or network, and no other app uses it"
+name = "expenses is a ledger only: no server, signer, suspension or network; only exports reads it (decision 56), and it never imports exports"
 type = "forbidden"
 source_modules = ["expenses"]
-forbidden_modules = ["remote", "deployments", "monitoring", "features", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+forbidden_modules = ["exports", "remote", "deployments", "monitoring", "features", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

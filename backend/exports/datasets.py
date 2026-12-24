@@ -1,6 +1,7 @@
 """The datasets that can be exported: their columns (listed here, nothing else is written), filters, permissions and
 rows. Every row comes from ``for_user`` with the read permission of the matching page, and what that page hides is
-empty here too. Free text a person typed (notes, references, reasons) and join links are no column."""
+empty here too. Free text a person typed (notes, references, reasons, a vendor's purpose) and join links are no
+column."""
 
 from __future__ import annotations
 
@@ -8,8 +9,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
+from django.utils import timezone
 from rest_framework import serializers
 
+from core.periods import PERIODS, parse_period
+from expenses.models import VIEW as EXPENSES_VIEW
+from expenses.models import Expense, ExpenseAllocation, Service, Vendor
+from expenses.services import filter_expenses
 from finance.models import CreditNote, Invoice, InvoiceLine, Payment
 from finance.services import as_they_count, exponent
 from fleet.models import Client, ClientContact
@@ -43,6 +49,31 @@ class ClientFilters(_Filters):
     stage = serializers.ChoiceField(choices=Client.Stage.values, required=False)
     kind = serializers.ChoiceField(choices=Client.Kind.values, required=False)
     include_archived = serializers.BooleanField(required=False)
+
+
+class ExpenseFilters(_Filters):
+    """The filters of the expenses page (``GET /api/finance/expenses/``), with the same meaning."""
+
+    period = serializers.ChoiceField(choices=PERIODS, required=False)
+    to = serializers.DateField(required=False)
+    vendor = serializers.UUIDField(required=False)
+    category = serializers.UUIDField(required=False)
+    client = serializers.UUIDField(required=False)
+    service = serializers.ChoiceField(choices=Service.values, required=False)
+    recurring = serializers.BooleanField(required=False)
+
+    def get_fields(self):
+        return {**super().get_fields(), "from": serializers.DateField(required=False)}  # a Python keyword
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        given = {name: str(attrs[name]) for name in ("period", "from", "to") if name in attrs}
+        parse_period(given)  # refuses what the page refuses
+        return attrs
+
+
+class NoFilters(_Filters):
+    pass
 
 
 @dataclass(frozen=True)
@@ -263,6 +294,106 @@ def _client_rows(user, held: dict, filters: dict) -> list[dict]:
     return rows
 
 
+# --- expenses ---------------------------------------------------------------------------------------------------------
+
+
+def _expenses(user, filters: dict):
+    """The rows the expenses page lists for these filters."""
+    given = {name: str(filters[name]) for name in ("period", "from", "to") if name in filters}
+    names = ("vendor", "category", "client", "service", "recurring")
+    return filter_expenses(
+        Expense.objects.for_user(user, EXPENSES_VIEW),
+        period=parse_period(given),
+        **{name: filters[name] for name in names if name in filters},
+    )
+
+
+def _net(minor: int, expense: Expense) -> Decimal:
+    """The column to add up in a spreadsheet: a reversal's is below zero, so a cancelled expense comes to nothing."""
+    return _money(-minor if expense.kind == Expense.Kind.REVERSAL else minor, expense.currency)
+
+
+def _expense_rows(user, held: dict, filters: dict) -> list[dict]:
+    """One row per expense and one per reversal, each amount once. ``amount`` is as stored: a reversal's is positive
+    too, and ``kind`` gives the direction; ``net_amount`` is the one to add up. The exchange rate is the one entered;
+    nothing is converted or added up. Which clients and services a row belongs to is the ``expense_allocations``
+    dataset."""
+    found = _capped(
+        _expenses(user, filters)
+        .select_related("vendor", "category", "reversed_by")
+        .order_by("-spent_on", "-recorded_at", "id")
+    )
+    rows = []
+    for item in found:
+        undone = getattr(item, "reversed_by", None)  # no such row: an AttributeError
+        rows.append(
+            {
+                "id": str(item.pk),
+                "kind": item.kind,
+                "reverses_id": str(item.reverses_id) if item.reverses_id else None,
+                "reversed_by_id": str(undone.pk) if undone else None,
+                "spent_on": item.spent_on,
+                "vendor_id": str(item.vendor_id),
+                "vendor_name": item.vendor.name,
+                "category_id": str(item.category_id),
+                "category_name": item.category.name,
+                "currency": item.currency,
+                "amount": _money(item.amount_minor, item.currency),
+                "net_amount": _net(item.amount_minor, item),
+                "fx_rate": item.fx_rate.normalize() if item.fx_rate is not None else None,
+                "fx_currency": item.fx_currency,
+                "paid_from": item.paid_from,
+                "cycle": item.cycle,
+                "allocation_count": item.allocation_count,
+                "recorded_at": timezone.localtime(item.recorded_at).isoformat(timespec="seconds"),
+            }
+        )
+    return rows
+
+
+def _allocation_rows(user, held: dict, filters: dict) -> list[dict]:
+    """One row per allocation line of the expenses that ``expenses`` holds for the same filters: **every** line of such
+    an expense, so that they add up to its amount. The column is ``allocated_amount`` and the expense's own amount is
+    not repeated. A company-wide expense has no line, so no row here."""
+    lines = _capped(
+        ExpenseAllocation.objects.for_user(user, EXPENSES_VIEW)
+        .filter(expense__in=_expenses(user, filters).order_by().values("pk"))
+        .select_related("expense", "client")
+        .order_by("-expense__spent_on", "-expense__recorded_at", "expense_id", "created_at", "id")
+    )
+    return [
+        {
+            "expense_id": str(line.expense_id),
+            "expense_kind": line.expense.kind,
+            "spent_on": line.expense.spent_on,
+            **(_client(line.client) if line.client_id else {}),
+            "service": line.service,
+            "currency": line.expense.currency,
+            "allocated_amount": _money(line.amount_minor, line.expense.currency),
+            "net_allocated_amount": _net(line.amount_minor, line.expense),
+        }
+        for line in lines
+    ]
+
+
+def _vendor_rows(user, held: dict, filters: dict) -> list[dict]:
+    """The whole register, vendors that are switched off included (``active`` says which)."""
+    found = _capped(Vendor.objects.for_user(user, EXPENSES_VIEW).select_related("category").order_by("name", "id"))
+    return [
+        {
+            "id": str(item.pk),
+            "name": item.name,
+            "active": item.active,
+            "category_id": str(item.category_id) if item.category_id else None,
+            "category_name": item.category.name if item.category_id else None,
+            "currency": item.currency,
+            "paid_from": item.paid_from,
+            "service": item.service,
+        }
+        for item in found
+    ]
+
+
 FINANCE = Dataset(
     key="finance",
     permission="finance.export",
@@ -316,4 +447,61 @@ CLIENTS = Dataset(
     rows=_client_rows,
 )
 
-DATASETS = {dataset.key: dataset for dataset in (FINANCE, CLIENTS)}
+EXPENSES = Dataset(
+    key="expenses",
+    permission="finance.export",
+    readers=(EXPENSES_VIEW,),
+    filters=ExpenseFilters,
+    columns=(
+        "id",
+        "kind",
+        "reverses_id",
+        "reversed_by_id",
+        "spent_on",
+        "vendor_id",
+        "vendor_name",
+        "category_id",
+        "category_name",
+        "currency",
+        "amount",
+        "net_amount",
+        "fx_rate",
+        "fx_currency",
+        "paid_from",
+        "cycle",
+        "allocation_count",
+        "recorded_at",
+    ),
+    rows=_expense_rows,
+)
+
+EXPENSE_ALLOCATIONS = Dataset(
+    key="expense_allocations",
+    permission="finance.export",
+    readers=(EXPENSES_VIEW,),
+    filters=ExpenseFilters,
+    columns=(
+        "expense_id",
+        "expense_kind",
+        "spent_on",
+        "client_id",
+        "client_slug",
+        "client_name",
+        "service",
+        "currency",
+        "allocated_amount",
+        "net_allocated_amount",
+    ),
+    rows=_allocation_rows,
+)
+
+VENDORS = Dataset(
+    key="vendors",
+    permission="finance.export",
+    readers=(EXPENSES_VIEW,),
+    filters=NoFilters,
+    columns=("id", "name", "active", "category_id", "category_name", "currency", "paid_from", "service"),
+    rows=_vendor_rows,
+)
+
+DATASETS = {dataset.key: dataset for dataset in (FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS)}
