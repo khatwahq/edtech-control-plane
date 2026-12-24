@@ -224,7 +224,18 @@ def test_anonymous_is_refused(client):
 
 @pytest.mark.parametrize(
     ("body", "content_type"),
-    [("{bad", "application/json"), ("dataset=finance", "text/plain"), ("[1", "application/json; charset=utf-8")],
+    [
+        ("{bad", "application/json"),
+        ("[1", "application/json; charset=utf-8"),
+        ("dataset=finance", "text/plain"),
+        ("dataset=finance&format=csv", "application/x-www-form-urlencoded"),
+        (
+            '--b\r\nContent-Disposition: form-data; name="dataset"\r\n\r\nfinance\r\n--b--\r\n',
+            "multipart/form-data; boundary=b",
+        ),
+        ("<dataset/>", "application/xml"),
+        (b"\xff\xfe", "application/json"),
+    ],
 )
 def test_a_body_that_is_not_json_is_refused_and_audited_like_any_bad_request(clock, body, content_type):
     """As a browser sends it: the CSRF check runs, and reads the body before the view does."""
@@ -239,4 +250,4 @@ def test_a_body_that_is_not_json_is_refused_and_audited_like_any_bad_request(clo
     answer = actor.client.post(URL, body, content_type=content_type, headers={"X-CSRFToken": token})
     assert (answer.status_code, answer.json()["code"]) == (400, "invalid_request")
     assert len(events()) == before + 1
-    assert body not in str(events()[-1].details)
+    assert str(body) not in str(events()[-1].details)
