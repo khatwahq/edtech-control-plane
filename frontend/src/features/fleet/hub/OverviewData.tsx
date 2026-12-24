@@ -56,7 +56,7 @@ export function BalanceStat({ clientId }: { clientId: string }) {
   const left = row.balance_minor;
   // payments with no purpose are never taken off the balance: said beside it, so nobody trusts it blindly
   const unclassified = row.unclassified_count
-    ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(row.unclassified_count)).replace("{amount}", amountLabel(row.unclassified_net_minor ?? 0, row.currency, language))}` : "";
+    ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(row.unclassified_count)).replace("{amount}", amountLabel(row.unclassified_net_minor ?? 0, row.currency, language).replaceAll(" ", "\u00a0"))}` : "";
   return (
     <Stat label={label} value={<MoneyValue minor={Math.max(0, left)} currency={row.currency} />} tone={left <= 0 ? "ok" : undefined}
       sub={`${left === 0 ? tx("Paid in full") : left < 0 ? `${tx("Overpaid")} ${amountLabel(-left, row.currency, language)}` : `${tx("Upfront")} ${amountLabel(row.upfront_minor, row.currency, language)}`}${unclassified}`} />
