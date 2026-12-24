@@ -16,7 +16,7 @@ import {
 import { MODEL_TEXT, formatAxis, modelUses, rateText } from "@/features/finance/format";
 import { InvoiceDetail } from "@/features/finance/Invoices";
 import { RecordPaymentDialog } from "@/features/finance/Payments";
-import { balanceOf, netPaid, overdueOf, upfrontOf } from "@/features/finance/moneyTotals";
+import { netPaid, overdueOf, upfrontOf } from "@/features/finance/moneyTotals";
 import { cairoToday, formatDayIn, formatDayShortIn, formatMonthNameIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -127,7 +127,12 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
 
   const upfront = currency ? upfrontOf(contractRows, currency) : null;
   const paid = currency && payments.currentData ? netPaid(paymentRows, currency, payments.currentData.more) : null;
-  const balance = paid ? balanceOf(upfront, paid) : null;
+  // the balance is the server's: only upfront payments reduce it, which the payment rows alone must not decide here
+  const owed = hub.currentData?.balance.currencies;
+  const owedRow = owed?.length === 1 && owed[0]!.currency === currency ? owed[0]! : undefined;
+  const balance = owedRow?.balance_minor ?? null;
+  const unclassified = owedRow?.unclassified_count
+    ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(owedRow.unclassified_count)).replace("{amount}", moneyText(owedRow.unclassified_net_minor ?? 0, owedRow.currency).replaceAll(" ", "\u00a0"))}` : "";
   const overdue = overdueOf(invoiceRows, currency ?? "");
   const overdueRows = invoiceRows.filter((invoice) => invoice.status === "overdue");
   const share = hub.currentData?.revenue_share;
@@ -148,9 +153,9 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
     // 2. what was paid, and what is left of the upfront value
     readsPayments
       ? <Stat key="paid" label={tx("Paid")} value={loaded(paymentsLoaded, <Amount minor={paid?.minor} currency={currency} {...BIG} />)} tone={settled ? "ok" : undefined}
-        sub={!paid ? "…" : settled ? tx("Upfront · paid in full")
+        sub={!paid ? "…" : `${settled ? tx("Upfront · paid in full")
           : balance !== null && currency ? `${tx("Balance")} ${moneyText(balance, currency)}`
-            : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")} />
+            : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")}${unclassified}`} />
       : <Stat key="paid" label={tx("Paid")} value="—" sub={tx("Hidden for your role")} />,
     // 3. what is overdue
     readsFinance

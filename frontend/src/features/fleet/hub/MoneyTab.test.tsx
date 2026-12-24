@@ -75,8 +75,9 @@ function serve({ hub, contracts = [contract()], invoices = INVOICES, payments = 
   };
   return { handler, writes };
 }
+const owed = (row: Record<string, unknown> = {}) => ({ state: "ok", currencies: [{ currency: "XXX", exponent: 2, upfront_minor: 3_000_000, paid_minor: 950_000, balance_minor: 2_050_000, unclassified_count: 0, unclassified_net_minor: 0, ...row }] });
 const HUB = {
-  balance: { state: "ok", currencies: [] },
+  balance: owed(),
   revenue_share: { amounts: "shown", period: "2026-12", reconciliation: "matched", received_at: null, model: "percent", rate_bp: 800, currency: "XXX", exponent: 2, due_minor: 230_000, reasons: [], sales: [] },
 };
 const ALL = meWith("sales.view", "clients.view", "finance.view", "finance.manage", "finance.record_payment", "clients.business_metrics");
@@ -105,6 +106,13 @@ describe("Client hub: Money tab, laid out as the board", () => {
       "Overdue XXX 1,850 1 invoice · 13 days",
       "Support share · Dec XXX 2,300 On paid sales",
     ]);
+  });
+
+  it("the balance is the server's, so a revenue share payment does not reduce it, and unclassified payments are said beside it", async () => {
+    // 9,500 came in, of which only 2,000 was for the upfront order and 3,000 has no purpose
+    const balance = owed({ paid_minor: 200_000, balance_minor: 2_800_000, unclassified_count: 2, unclassified_net_minor: 300_000 });
+    renderApp("/clients/c1?tab=money", ALL, serve({ hub: { ...HUB, balance } }).handler);
+    await waitFor(async () => expect(cellsOf(await stripOf())[1]).toBe("Paid XXX 9,500 Balance XXX 28,000 · 2 not classified (XXX\u00a03,000)"));
   });
 
   it("the board's full overdue sentence, with the real invoice and delay", async () => {
@@ -141,7 +149,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
   });
 
   it("while the contract is paid in full an issued invoice is neutral (Issued), not Open: payments are not linked to invoices yet", async () => {
-    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ amount_minor: 3_000_000 })] }).handler);
+    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ amount_minor: 3_000_000 })], hub: { ...HUB, balance: owed({ paid_minor: 3_000_000, balance_minor: 0 }) } }).handler);
     await screen.findByText("INV-0014");
     const row = (name: string) => screen.getByText(name).parentElement!;
     await waitFor(() => expect(text(row("INV-0014"))).toContain("Issued"));
@@ -170,7 +178,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
 
   it("EGP is written as the board does", async () => {
     const egp = { ...contract(), versions: [{ ...contract().versions[0]!, currency: "EGP" }] };
-    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [egp], payments: [payment({ currency: "EGP", amount_minor: 3_000_000 })], invoices: [] }).handler);
+    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [egp], payments: [payment({ currency: "EGP", amount_minor: 3_000_000 })], invoices: [], hub: { ...HUB, balance: owed({ currency: "EGP", paid_minor: 3_000_000, balance_minor: 0 }) } }).handler);
     const strip = await stripOf();
     await waitFor(() => expect(cellsOf(strip)[1]).toBe("Paid EGP 30,000 Upfront · paid in full"));
     expect(cellsOf(strip)[0]).toBe("Contract value EGP 30,000 Lifetime Standard");
@@ -179,7 +187,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
 
   it("an upfront value nobody stated is unknown, never the base fee, and the balance is unknown with it", async () => {
     const none = { ...contract(), versions: [{ ...contract().versions[0]!, upfront_minor: null }] };
-    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [none] }).handler);
+    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [none], hub: { ...HUB, balance: owed({ upfront_minor: null, balance_minor: null }) } }).handler);
     const strip = await stripOf();
     await waitFor(() => expect(cellsOf(strip)[0]).toBe("Contract value — Upfront not recorded"));
     expect(cellsOf(strip)[1]).toBe("Paid XXX 9,500 Payments minus refunds");
@@ -205,7 +213,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
   });
 
   it("a balance it cannot tell honestly shows why: another currency, or payments held back", async () => {
-    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ currency: "USD" })] }).handler);
+    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ currency: "USD" })], hub: { ...HUB, balance: { state: "ok", currencies: [...owed().currencies, ...owed({ currency: "USD" }).currencies] } } }).handler);
     await waitFor(async () => expect(cellsOf(await stripOf())[1]).toBe("Paid XXX 0 Other currencies left out"));
   });
 

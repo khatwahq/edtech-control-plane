@@ -494,6 +494,7 @@ export const BOARD_AR: Record<string, string> = {
  "Paid": "المدفوع",
  "Paid · state": "مدفوعة",
  "Upfront · paid in full": "المقدم · مدفوع بالكامل",
+  "{n} not classified ({amount})": "{n} من غير تصنيف ({amount})",
  "Overdue": "متأخر",
  "Overdue · state": "متأخرة",
  "1 invoice · 13 days": "فاتورة واحدة · 13 يوم",

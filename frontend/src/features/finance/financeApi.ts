@@ -422,7 +422,9 @@ export const { useGetClientPlanQuery } = planApi;
  * `amounts: "hidden"`. `due_minor` is null when no amount can be told (`reasons` says why); unknown is never zero.
  */
 export interface HubMoney {
-  balance: { state: string; currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null }[] };
+  balance: { state: string; currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null;
+    /** payments whose purpose nobody gave: never taken off the balance, so it may be too high */
+    unclassified_count?: number; unclassified_net_minor?: number }[] };
   revenue_share: { amounts: "hidden" } | {
     amounts: "shown"; period: string; reconciliation: string; received_at: string | null; model: string | null; rate_bp: number | null;
     currency: string | null; exponent: number | null; due_minor: number | null; reasons: string[];
