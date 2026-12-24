@@ -36,6 +36,7 @@ export const AI_AR: Record<string, string> = {
   "Clients: subscription, pool and usage": "العملاء: الاشتراك والرصيد والاستخدام", "Add client": "ضيف عميل",
   "Subscription": "الاشتراك", "Pool (min)": "الرصيد (دقيقة)", "Used this month": "المستخدم الشهر ده", "Renews": "التجديد", "Status": "الحالة",
   "Teacher": "مدرس", "No plan yet": "مفيش اشتراك لسه", "Custom": "مخصص", "/ mo": "/ شهر", "day {n}": "يوم {n}",
+  "Already approved, price not invoiced yet": "اتوافق عليها، والسعر لسه ما نزلش في فاتورة",
   "Request pending": "طلب مستني", "Healthy": "سليم", "Running low": "الرصيد قرب يخلص", "Pool used up": "الرصيد خلص", "Suspended": "موقوف",
   "No client uses the AI Speaking Reviewer yet.": "مفيش عميل بيستخدم AI Speaking Reviewer لسه.",
   // add a client
@@ -108,6 +109,7 @@ export const AI_AR: Record<string, string> = {
   "Confirmation with your authenticator is required. Try again and enter a code.": "لازم تأكيد من تطبيق المصادقة. جرّب تاني واكتب الكود.",
   "Someone else changed this meanwhile. It has been reloaded: review it and save again.": "حد تاني غيّر ده في الأثناء. اتحمّل من جديد: راجعه واحفظ تاني.",
   "Someone else already decided this request.": "حد تاني قرر في الطلب ده قبلك.", "This client is already set up.": "العميل ده متجهز قبل كده.",
+  "This request has a price without a currency, so it was not approved. Correct the pack in the AI service first.": "الطلب ده سعره من غير عملة، فمتوافقش عليه. صلّح الباقة في خدمة الـ AI الأول.",
   "This client is archived.": "العميل ده متأرشف.", "The AI service could not be reached.": "مقدرناش نوصل لخدمة الـ AI.",
   "The AI service refused these values.": "خدمة الـ AI رفضت القيم دي.",
   "The answer was lost, so the change may or may not have been made. Check before repeating.": "الرد ضاع، فممكن التغيير يكون اتعمل أو لأ. اتأكد قبل ما تكرر.",
@@ -140,6 +142,7 @@ const REFUSALS: Record<string, string> = {
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
   stale_version: "Someone else changed this meanwhile. It has been reloaded: review it and save again.",
   already_decided: "Someone else already decided this request.",
+  price_unclear: "This request has a price without a currency, so it was not approved. Correct the pack in the AI service first.",
   already_linked: "This client is already set up.",
   client_archived: "This client is archived.",
   ai_reviewer_off: "The panel is not connected to the AI service.",
