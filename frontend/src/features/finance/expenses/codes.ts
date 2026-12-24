@@ -43,6 +43,16 @@ export const EXPENSE_REFUSAL_TEXT: Record<string, string> = {
   unknown_vendor: "This vendor does not exist. Reload the page.",
   stale_version: "Someone else changed this meanwhile. It has been reloaded: review it and save again.",
   version_required: "This page is out of date. Reload it and try again.",
+  file_required: "Choose one file.",
+  receipt_empty: "This file is empty.",
+  receipt_too_big: "This file is too big. A receipt can be up to 5 MB.",
+  receipt_type: "Use a PDF, PNG, JPG or WebP file.",
+  receipt_mismatch: "The file is not the type its name says. Export it again.",
+  receipt_mixed: "This file holds more than one format. Export it again.",
+  receipt_repeated: "This file is already a receipt of this expense.",
+  receipt_on_reversal: "A receipt goes with the expense, not with its reversal.",
+  too_many_receipts: "This expense cannot take more receipts.",
+  already_withdrawn: "This receipt has already been withdrawn.",
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
 };
 

@@ -1,10 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { Expense, ExpenseCategory, ProfitAndLoss, ProfitFigures, Vendor, VendorsDue } from "./expensesApi";
+import type { Expense, ExpenseCategory, ProfitAndLoss, ProfitFigures, Receipt, Vendor, VendorsDue } from "./expensesApi";
+import { dueAfter, receiptProblem } from "./receiptFile";
 
 // Made-up ledger: vendors, categories and amounts are test data.
 const SERVERS: ExpenseCategory = { id: "k1", slug: "servers", name: "Servers", name_ar: "سيرفرات", active: true, version: 1 };
@@ -29,9 +31,12 @@ function expense(over: Partial<Expense> = {}): Expense {
 const E1 = expense();
 const E2 = expense({ id: "e2", vendor: { id: "v2", name: "Claude API" }, category: AI, amount_minor: 4000, currency: "USD", note: "Top-up", recurring: false, cycle: null, company_wide: true, allocations: [] });
 
+const RECEIPT: Receipt = { id: "f1", type: "pdf", size: 86016, added_at: "2026-12-06T08:13:00Z", withdrawn: false, withdrawn_reason: "" };
+const PDF = () => new File(["%PDF-1.7 made up"], "contabo-dec.pdf", { type: "application/pdf" });
+
 interface Seen { posts: { url: string; method: string; body: Record<string, unknown> }[] }
 
-function serve(rows: Expense[] = [E1, E2], seen: Seen = { posts: [] }) {
+function serve(rows: Expense[] = [E1, E2], seen: Seen = { posts: [] }, receiptAnswer?: () => Response) {
   let proven = false;
   const handler = async (request: Request, url: URL) => {
     const path = url.pathname;
@@ -39,6 +44,10 @@ function serve(rows: Expense[] = [E1, E2], seen: Seen = { posts: [] }) {
     if (request.method !== "GET" && path.startsWith("/api/finance/")) {
       if (!proven) return apiError(403, "step_up_required", { purpose: "finance.expenses" });
       proven = false;
+      if (path.endsWith("/receipts/")) {
+        seen.posts.push({ url: path, method: request.method, body: {} }); // jsdom's FormData cannot be read back from a Request
+        return receiptAnswer ? receiptAnswer() : Response.json(RECEIPT, { status: 201 });
+      }
       const body = (await request.clone().json()) as Record<string, unknown>;
       seen.posts.push({ url: path, method: request.method, body });
       if (path.endsWith("/reverse/")) return Response.json({ ...expense({ id: "r1", kind: "reversal", reverses: "e1", reason: String(body.reason) }) }, { status: 201 });
@@ -200,14 +209,91 @@ describe("Expenses: add", () => {
   });
 });
 
+describe("Expenses: the receipt", () => {
+  async function fill(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("button", { name: "Add expense" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add expense" }));
+    await user.click(sheet.getByRole("combobox", { name: /^Vendor/ }));
+    await user.click(within(await screen.findByRole("option", { name: /Contabo/ })).getByRole("button"));
+    await user.type(sheet.getByLabelText(/Amount/), "8.99");
+    return sheet;
+  }
+
+  it("goes up after the expense is saved, and the reminder names the vendor's own next date", async () => {
+    const user = userEvent.setup();
+    const { handler, seen } = serve();
+    renderApp("/finance/expenses", meWith("finance.expenses.manage"), handler);
+    const sheet = await fill(user);
+    await user.click(sheet.getByRole("switch", { name: "It repeats" }));
+    expect(sheet.getByText(/We will remind you before 5 (Jan|Feb)/)).toBeVisible();
+    await user.upload(sheet.getByLabelText("Receipt"), PDF());
+    expect(sheet.getByText("contabo-dec.pdf")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Save expense" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(seen.posts).toHaveLength(1));
+    await confirmStepUp(user);
+    await waitFor(() => expect(seen.posts.map((post) => post.url)).toEqual(["/api/finance/expenses/", "/api/finance/expenses/new/receipts/"]));
+  });
+
+  it("a refused file never records the expense twice: the form closes and says what happened", async () => {
+    const user = userEvent.setup();
+    const warning = vi.spyOn(toast, "warning");
+    const { handler, seen } = serve([E1, E2], { posts: [] }, () => apiError(400, "receipt_mixed"));
+    renderApp("/finance/expenses", meWith("finance.expenses.manage"), handler);
+    const sheet = await fill(user);
+    await user.upload(sheet.getByLabelText("Receipt"), PDF());
+    await user.click(sheet.getByRole("button", { name: "Save expense" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(seen.posts).toHaveLength(1));
+    await confirmStepUp(user);
+    await waitFor(() => expect(warning).toHaveBeenCalledWith("The expense is saved, but the receipt is not attached", expect.objectContaining({ description: expect.stringContaining("more than one format") as string })));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add expense" })).toBeNull());
+    expect(seen.posts.filter((post) => post.url === "/api/finance/expenses/")).toHaveLength(1);
+  });
+
+  it("is downloaded and withdrawn with a reason from the expense's page", async () => {
+    const user = userEvent.setup();
+    const { handler, seen } = serve([expense({ receipts: [RECEIPT, { ...RECEIPT, id: "f0", withdrawn: true, withdrawn_reason: "Wrong month" }] })]);
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.manage"), handler);
+    expect((await screen.findAllByRole("link", { name: "Download" }))[0]).toHaveAttribute("href", "/api/finance/expenses/e1/receipts/f1/");
+    expect(screen.getByText("Wrong month")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Withdraw…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Withdraw this receipt?" }));
+    await user.click(dialog.getByRole("button", { name: "Withdraw receipt" }));
+    expect(await dialog.findByText("Say why you are withdrawing it.")).toBeVisible();
+    await user.type(dialog.getByLabelText(/Why are you withdrawing it/), "Wrong file");
+    await user.click(dialog.getByRole("button", { name: "Withdraw receipt" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(seen.posts.at(-1)).toMatchObject({ url: "/api/finance/expenses/e1/receipts/f1/withdraw/", body: { reason: "Wrong file" } }));
+  });
+
+  it("only a reader's download is offered without the manage permission", async () => {
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve([expense({ receipts: [RECEIPT] })]).handler);
+    expect(await screen.findByRole("link", { name: "Download" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Withdraw…" })).toBeNull();
+    expect(screen.queryByLabelText("Receipt")).toBeNull();
+  });
+
+  it("refuses a wrong file before it is sent, and counts due dates as the API does", () => {
+    expect(receiptProblem(new File(["x"], "notes.docx"))).toBe("Use a PDF, PNG, JPG or WebP file.");
+    expect(receiptProblem(new File([], "a.pdf"))).toBe("This file is empty.");
+    expect(receiptProblem(PDF())).toBeNull();
+    expect(dueAfter(VENDOR, "2026-12-21")).toBe("2027-01-05"); // 15 days before: pays the date already past
+    expect(dueAfter(VENDOR, "2026-12-22")).toBe("2027-02-05");
+    expect(dueAfter({ ...VENDOR, due_day: 31, next_due: "2027-01-31" }, "2027-01-20")).toBe("2027-02-28");
+    expect(dueAfter({ ...VENDOR, billing: "yearly", due_month: 3, next_due: "2027-03-05" }, "2027-01-10")).toBe("2028-03-05");
+    expect(dueAfter(VENDOR2, "2026-12-22")).toBeNull();
+  });
+});
+
 describe("Expense detail", () => {
-  it("shows what was recorded, where it is counted, and a disabled receipt", async () => {
+  it("shows what was recorded, where it is counted, and that it has no receipt", async () => {
     renderApp("/finance/expenses/e1", meWith("finance.expenses.manage"), serve().handler);
     expect(await screen.findByRole("heading", { name: "Contabo" })).toBeVisible();
     expect(screen.getByText("Bluebird Tutors")).toBeVisible();
     expect(screen.getByText("Staging server")).toBeVisible();
     expect(screen.getByText(/cannot be edited/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
+    expect(screen.getByText("No receipt attached")).toBeVisible();
     expect(screen.getByRole("button", { name: "Reverse…" })).toBeEnabled();
   });
 

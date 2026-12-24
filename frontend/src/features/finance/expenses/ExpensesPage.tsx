@@ -269,7 +269,9 @@ export function ExpensesPage() {
                       {egp !== null && <Amount minor={egp} currency={HOME} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
                     </div>
                     <div>{reversed ? <ReversedPill /> : row.cycle ? <RepeatPill cycle={row.cycle} /> : null}</div>
-                    <Soon><span className="flex text-t3 opacity-55" title={tx("Soon")}><FileBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-[15px]" /></span></Soon>
+                    <span className="flex">{row.receipts?.some((receipt) => !receipt.withdrawn)
+                      ? <FileBoardIcon role="img" aria-label={tx("Has a receipt")} strokeWidth={1.75} className="size-[15px] text-t2" />
+                      : <FileBoardIcon role="img" aria-label={tx("No receipt attached")} strokeWidth={1.75} className="size-[15px] text-t3 opacity-40" />}</span>
                     <div className="flex justify-end"><RowMenu row={row} canReverse={access.manages} onView={() => navigate(`${EXPENSES_PATH}/${row.id}`)} onReverse={() => setReversing(row)} /></div>
                   </div>
                 );

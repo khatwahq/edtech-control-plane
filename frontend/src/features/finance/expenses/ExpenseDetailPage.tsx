@@ -1,4 +1,4 @@
-import { ExternalLink, Lock, Plus } from "lucide-react";
+import { Lock, Plus } from "lucide-react";
 
 import { UndoBoardIcon as Undo2 } from "@/components/layout/boardIcons";
 import { type ReactNode, useState } from "react";
@@ -14,10 +14,11 @@ import { formatDayIn, formatFeedTimeIn, formatInstantDayShortIn } from "@/lib/da
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { Amount, CategoryPill, DateText, FinanceHeader, Mono, PaidFrom, Soon, VendorAvatar } from "./bits";
+import { Amount, CategoryPill, DateText, FinanceHeader, Mono, PaidFrom, VendorAvatar } from "./bits";
 import { HOME, converted, currencyWord } from "./expenseMath";
 import { useGetExpenseQuery } from "./expensesApi";
 import { ReverseDialog } from "./ReverseExpense";
+import { ReceiptsCard } from "./receipts";
 import { useExpenseAccess } from "./useExpenseData";
 import { REVERSED_AR, amountText, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
@@ -151,15 +152,7 @@ export function ExpenseDetailPage() {
         </div>
         <div className="flex flex-col gap-5">
           <Card title={tx("Receipt")}>
-            <div className="flex h-[150px] items-end justify-center overflow-hidden rounded-lg bg-soft">
-              <div className="box-border flex h-32 w-[170px] flex-col gap-[9px] rounded-t-md border border-b-0 border-line-panel bg-raised p-4" aria-hidden="true">
-                <span className="h-2.5 w-[44%] rounded-[3px] bg-track" /><span className="h-[7px] w-[70%] rounded-[3px] bg-track" /><span className="h-[7px] w-full rounded-[3px] bg-track" /><span className="h-[7px] w-full rounded-[3px] bg-track" /><span className="h-[7px] w-[56%] rounded-[3px] bg-track" />
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[12.5px] text-t3">{tx("No receipt attached")}</span>
-              <Soon><Button variant="secondary" size="compact" disabled className="ms-auto"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" />{language === "ar" ? "افتح" : tx("Open")}</Button></Soon>
-            </div>
+            <ReceiptsCard expense={expense} manages={access.manages} />
           </Card>
           <Card title={tx("What happened")}>
             <div className="flex flex-col">

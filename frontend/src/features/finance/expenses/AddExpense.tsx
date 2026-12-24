@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Lock, Plus, Upload } from "lucide-react";
+import { Check, ChevronDown, Lock, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -21,9 +21,11 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { Amount, Mono, Soon, VendorAvatar } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { HOME, amountDigits, currencyWord } from "./expenseMath";
-import { type ExpenseInput, type Service, SERVICES, type Vendor, useCreateVendorMutation, useGetExpenseCategoriesQuery, useGetVendorsQuery, useRecordExpenseMutation } from "./expensesApi";
+import { type ExpenseInput, type Service, SERVICES, type Vendor, useAddReceiptMutation, useCreateVendorMutation, useGetExpenseCategoriesQuery, useGetVendorsQuery, useRecordExpenseMutation } from "./expensesApi";
 import { FIELD, V2Field, V2Input, V2Select } from "./fields";
 import { PanelSheet } from "./overlays";
+import { ChosenReceipt, ReceiptDrop } from "./receipts";
+import { dueAfter } from "./receiptFile";
 import { useClientOptions } from "./useExpenseData";
 import { poundsOf, categoryName, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
@@ -46,6 +48,7 @@ function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, er
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLDivElement>(null);
   const typed = query.trim();
   const matches = typed ? vendors.filter((vendor) => vendor.name.toLowerCase().includes(typed.toLowerCase())) : vendors;
   const exact = vendors.some((vendor) => vendor.name.toLowerCase() === typed.toLowerCase());
@@ -53,17 +56,20 @@ function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, er
     <V2Field label={tx("Vendor")} required error={error} htmlFor="expense-vendor">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
-          <div className={cn(FIELD, open && "border-primary shadow-field-focus", invalid && "border-bad")}>
+          <div ref={field} className={cn(FIELD, open && "border-primary shadow-field-focus", invalid && "border-bad")}>
             {value && !open && <VendorAvatar name={value.name} size={22} />}
             <input id="expense-vendor" role="combobox" aria-expanded={open} aria-controls="expense-vendors" aria-autocomplete="list"
               className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-t1 outline-none placeholder:text-t3"
               placeholder={tx("Choose a vendor")} value={open ? query : value?.name ?? ""}
-              onFocus={() => { setQuery(""); setOpen(true); }} onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
+              onFocus={() => { setQuery(""); setOpen(true); }} onClick={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
               onKeyDown={(event) => { if (event.key === "Enter" && matches[0] && !(canCreate && typed && !exact && !matches.length)) { event.preventDefault(); onPick(matches[0]); setOpen(false); } }} />
             <ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-3.5 flex-none text-t3" />
           </div>
         </PopoverAnchor>
-        <PopoverContent align="start" onOpenAutoFocus={(event) => event.preventDefault()} className="w-[var(--radix-popover-trigger-width)] rounded-xl border-line-panel bg-raised p-1.5 shadow-float">
+        <PopoverContent align="start" onOpenAutoFocus={(event) => event.preventDefault()}
+          // the field itself is part of the list: a click or the focus on it is not "outside", which would close the list again
+          onInteractOutside={(event) => { if (field.current?.contains(event.target as Node)) event.preventDefault(); }}
+          className="w-[var(--radix-popover-trigger-width)] rounded-xl border-line-panel bg-raised p-1.5 shadow-float">
           <ul id="expense-vendors" role="listbox" aria-label={tx("Vendor")} className="m-0 flex max-h-64 list-none flex-col gap-px overflow-y-auto p-0">
             {matches.map((vendor) => (
               <li key={vendor.id} role="option" aria-selected={vendor.id === value?.id}>
@@ -124,6 +130,9 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [note, setNote] = useState("");
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [receiptProblem, setReceiptProblem] = useState<string | null>(null);
+  const [addReceipt, attaching] = useAddReceiptMutation();
 
   const list = useMemo(() => vendors.currentData?.results ?? [], [vendors.currentData]);
   const picked = useRef(false);
@@ -180,6 +189,18 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     const result = await record(body);
     if ("error" in result) { setFailure(tx(expenseErrorKey(result.error))); return; }
     const saved = result.data;
+    // the expense is recorded now whatever happens to the file: saving again would record it twice
+    const attached = receipt ? await addReceipt({ id: saved.id, file: receipt }) : null;
+    const refused = attached && "error" in attached ? tx(expenseErrorKey(attached.error)) : null;
+    if (refused !== null) {
+      toast.warning(tx("The expense is saved, but the receipt is not attached"), {
+        duration: 15_000,
+        description: `${refused} ${tx("Attach it from the expense's own page.")}`,
+        action: { label: tx("View · section"), onClick: () => navigate(`${EXPENSES_PATH}/${saved.id}`) },
+      });
+      onOpenChange(false);
+      return;
+    }
     toast.success(tx("Expense saved"), {
       description: `${vendor!.name}, ${amountDigits(pounds ?? parsed.minor!, pounds ? HOME : currency)} ${currencyWord(pounds ? HOME : currency, language)}. ${tx("Counted in {month}.").replace("{month}", formatMonthNameIn(spentOn.slice(0, 7), language))}`,
       action: { label: tx("View · section"), onClick: () => navigate(`${EXPENSES_PATH}/${saved.id}`) },
@@ -188,6 +209,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   }
 
   const errors = problems;
+  const nextDue = vendor ? dueAfter(vendor, spentOn) : null;
   return (
     <PanelSheet open={open} onOpenChange={onOpenChange} title={tx("Add expense")} description={tx("Record money the company paid. A saved expense cannot be edited.")}
       footer={(
@@ -196,7 +218,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
           <p className="m-0 flex items-start gap-2.5 text-[12.5px] leading-[1.6] text-t2"><Lock aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3 flex-none text-t3" />{tx("After you save, this expense cannot be edited. If something is wrong, you reverse it and add a new one.")}</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="large" onClick={() => onOpenChange(false)}>{tx("Cancel")}</Button>
-            <Button size="large" loading={saving.isLoading} onClick={() => void submit()}>{tx("Save expense")}</Button>
+            <Button size="large" loading={saving.isLoading || attaching.isLoading} onClick={() => void submit()}>{tx("Save expense")}</Button>
           </div>
         </div>
       )}>
@@ -232,12 +254,12 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
         <div className="flex flex-col gap-1.5">
           <span className="text-[12.5px] font-medium text-t2">{tx("Exchange rate on {day}").replace("{day}", formatDayShortIn(spentOn, language))}</span>
           <div className="flex items-center gap-2.5">
-            <span className="flex items-center gap-2 text-[13.5px] text-t2"><Mono>{`1 ${currency} =`}</Mono></span>
+            <span className="flex items-center gap-2 text-[13.5px] text-t2">{language === "ar" ? <bdi>{`1 ${currencyWord(currency, language)} =`}</bdi> : <Mono>{`1 ${currency} =`}</Mono>}</span>
             <div className={cn(FIELD, "w-[124px] flex-none", errors.rate && "border-bad")}>
               <input aria-label={tx("Exchange rate")} dir="ltr" inputMode="decimal" placeholder="0.00" value={rate}
                 onChange={(event) => { setRate(event.target.value); setRateTyped(true); }}
                 className="min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[13.5px] tabular-nums text-t1 outline-none placeholder:text-t3" />
-              <span className="text-[12.5px] text-t3">{HOME}</span>
+              <span className="text-[12.5px] text-t3">{currencyWord(HOME, language)}</span>
             </div>
             {automatic && !rateTyped && <span className="inline-flex h-5 items-center rounded-sm border border-blue-tint-edge bg-blue-tint px-[7px] text-[11.5px] font-medium text-primary-text">{tx("Automatic")}</span>}
             <span className="ms-auto">{pounds !== null ? <Amount minor={pounds} currency={HOME} whole={false} className="text-[15px] font-semibold text-t1" /> : null}</span>
@@ -282,17 +304,16 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
       <div className="flex flex-col gap-3 rounded-xl bg-soft px-3.5 py-3">
         <div className="flex items-center"><span className="text-[13px] font-medium text-t1">{tx("It repeats")}</span><Switch className="ms-auto" aria-label={tx("It repeats")} checked={repeats} onCheckedChange={setRepeats} /></div>
         {repeats && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SegmentedControl label={tx("It repeats")} value={cycle} onValueChange={(next) => setCycle(next as typeof cycle)} className="self-start"
-            options={[{ value: "monthly", label: tx("Monthly") }, { value: "yearly", label: tx("Yearly") }]} />
+            options={[{ value: "monthly", label: language === "ar" ? "كل شهر" : tx("Monthly") }, { value: "yearly", label: language === "ar" ? "كل سنة" : tx("Yearly") }]} />
+          {vendor && <span className="text-[12.5px] leading-[1.5] text-t3">{nextDue ? tx("We will remind you before {day}.").replace("{day}", formatDayShortIn(nextDue, language)) : tx("No reminder: this vendor has no due day. Set it in Vendors.")}</span>}
+          </div>
         )}
       </div>
 
-      <V2Field label={tx("Receipt")}>
-        <Soon>
-          <div aria-disabled="true" className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-dashed border-line-panel px-4 py-5 text-[12.5px] text-t3 opacity-70">
-            <Upload aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Drop the receipt here or")} <span className="font-medium text-primary-text">{tx("choose a file")}</span>
-          </div>
-        </Soon>
+      <V2Field label={tx("Receipt")} hint={receipt ? tx("You will confirm twice: once for the expense, once for the receipt.") : undefined} error={receiptProblem ? tx(receiptProblem) : null}>
+        {receipt ? <ChosenReceipt file={receipt} onRemove={() => setReceipt(null)} /> : <ReceiptDrop onFile={setReceipt} onProblem={setReceiptProblem} />}
       </V2Field>
 
       <V2Field label={tx("Note")} hint={tx("Shown in the list as the description.")} htmlFor="expense-note">

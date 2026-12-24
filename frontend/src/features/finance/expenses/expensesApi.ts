@@ -99,6 +99,13 @@ export interface AllocationLine {
   amount_minor: number;
 }
 
+/** Proof kept with an expense. The API stores no file name and serves the file as a download only. */
+export interface Receipt {
+  id: string; type: "pdf" | "png" | "jpg" | "webp"; size: number; added_at: string;
+  withdrawn: boolean; withdrawn_reason: string;
+}
+export const receiptUrl = (expense: string, receipt: string) => `/api/finance/expenses/${encodeURIComponent(expense)}/receipts/${encodeURIComponent(receipt)}/`;
+
 export interface Expense {
   id: string;
   /** The number people use for it ("EXP-0043"). */
@@ -122,6 +129,7 @@ export interface Expense {
   reverses: string | null;
   reversed_by: string | null;
   reason: string;
+  receipts?: Receipt[];
   recorded_by: string;
   recorded_at: string;
 }
@@ -235,6 +243,20 @@ export const expensesApi = api.injectEndpoints({
       // already reversed by someone else: reloaded too, so the list shows the reversal
       invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Expenses"]),
     }),
+    addReceipt: build.mutation<Receipt, { id: string; file: File }>({
+      query: ({ id, file }) => {
+        const body = new FormData();
+        body.append("file", file);
+        return { url: `finance/expenses/${encodeURIComponent(id)}/receipts/`, method: "POST", body };
+      },
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "receipt_repeated" && error.code !== "too_many_receipts" ? [] : ["Expenses"]),
+    }),
+    withdrawReceipt: build.mutation<Receipt, { id: string; receipt: string; reason: string }>({
+      query: ({ id, receipt, reason }) => ({ url: `finance/expenses/${encodeURIComponent(id)}/receipts/${encodeURIComponent(receipt)}/withdraw/`, method: "POST", body: { reason } }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "already_withdrawn" ? [] : ["Expenses"]),
+    }),
     getVendors: build.query<Page<Vendor>, { active?: boolean } | void>({
       query: (params) => ({ url: "finance/vendors/", params: params || undefined }),
       providesTags: ["ExpenseVendors", "Expenses"], // an expense moves the vendor's next due day
@@ -279,7 +301,7 @@ export const expensesApi = api.injectEndpoints({
 });
 
 export const {
-  useGetExpensesQuery, useGetExpenseQuery, useGetExpenseReportQuery, useGetProfitAndLossQuery, useRecordExpenseMutation, useReverseExpenseMutation,
+  useGetExpensesQuery, useGetExpenseQuery, useGetExpenseReportQuery, useGetProfitAndLossQuery, useRecordExpenseMutation, useReverseExpenseMutation, useAddReceiptMutation, useWithdrawReceiptMutation,
   useGetVendorsQuery, useGetVendorsDueQuery, useGetVendorOwnersQuery, useCreateVendorMutation, useUpdateVendorMutation,
   useGetExpenseCategoriesQuery, useCreateExpenseCategoryMutation, useUpdateExpenseCategoryMutation,
 } = expensesApi;
