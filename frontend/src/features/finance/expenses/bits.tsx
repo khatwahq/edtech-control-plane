@@ -129,3 +129,10 @@ export function FinanceHeader({ current, crumbs, title, actions }: {
     </>
   );
 }
+
+/** "Visa ·· 4417": the card's name, then the label's own number part in mono (a label never holds a whole number). */
+export function PaidFrom({ label }: { label: string }) {
+  const match = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(label);
+  if (!match) return <>{label}</>;
+  return <>{match[1]}<Mono className="text-[12px] text-t3">{match[2]}</Mono></>;
+}

@@ -154,7 +154,7 @@ export const EXPENSES_AR: Record<string, string> = {
   "Due day": "يوم الدفع",
   "Currency": "العملة",
   "Card": "الكارت",
-  "Owner": "المسؤول",
+  "Owner · section": "المسؤول",
   "Next due": "الدفعة الجاية",
   "{n} vendors. Amounts are in pounds at the rate of each payment day.": "{n} مورّدين. المبالغ بالجنيه بسعر يوم كل دفعة.",
   "Switched off": "موقوف",

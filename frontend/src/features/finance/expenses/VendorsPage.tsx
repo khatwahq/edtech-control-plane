@@ -13,7 +13,7 @@ import { toast } from "sonner";
 
 import { Amount, FinanceHeader, Mono, Soon, VendorAvatar } from "./bits";
 import { expenseErrorKey } from "./codes";
-import { HOME, totalIn, perCurrency } from "./expenseMath";
+import { HOME, currencyWord, totalIn, perCurrency } from "./expenseMath";
 import { type Vendor, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
 import { EmptyBlock, ErrorBanner, LoadingLine, Bar } from "./states";
 import { Users } from "lucide-react";
@@ -115,7 +115,7 @@ export function VendorsPage() {
       ) : (
         <div className={cn("rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")}>
           <div role="row" className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
-            <span>{tx("Name")}</span><span>{tx("What it is for")}</span><span>{tx("Billing")}</span><span>{tx("Due day")}</span><span>{tx("Currency")}</span><span>{tx("Card")}</span><span>{tx("Owner")}</span>
+            <span>{tx("Name")}</span><span>{tx("What it is for")}</span><span>{tx("Billing")}</span><span>{tx("Due day")}</span><span>{tx("Currency")}</span><span>{tx("Card")}</span><span>{tx("Owner · section")}</span>
             <span className="font-semibold text-t2">{tx("Next due")}</span><span className="text-end">{tx("This month")}</span><span />
           </div>
           <div className="flex flex-col gap-0.5 pt-1">
@@ -129,7 +129,7 @@ export function VendorsPage() {
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
                   <span className="truncate text-[12.5px] text-t2">{vendor.purpose || "—"}</span>
                   <span className="text-t3">—</span><span className="text-t3">—</span>
-                  <Mono className="text-[12.5px] text-t2">{vendor.currency || "—"}</Mono>
+                  <Mono className="text-[12.5px] text-t2">{vendor.currency ? (language === "ar" ? currencyWord(vendor.currency, language) : vendor.currency) : "—"}</Mono>
                   <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2">{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
                   <span className="text-t3">—</span><span className="text-t3">—</span>
                   <div className="flex items-center justify-end gap-2">

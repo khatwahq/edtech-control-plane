@@ -58,9 +58,8 @@ export function PanelDialog({ open, onOpenChange, title, description, children, 
   );
 }
 
-/** Opening a drawer puts the cursor in its first field, never on the close button. */
+/** Opening a drawer keeps the cursor off its first field (a vendor list would pop open) and off the close button: it rests on the panel. */
 function focusFirstField(event: Event) {
-  const box = event.currentTarget as HTMLElement | null;
-  const field = box?.querySelector<HTMLElement>("input:not([disabled]), button[role=combobox]:not([disabled])");
-  if (field) { event.preventDefault(); field.focus(); }
+  event.preventDefault();
+  (event.currentTarget as HTMLElement | null)?.focus();
 }

@@ -16,7 +16,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { AddExpenseSheet } from "./AddExpense";
 import { FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
-import { Amount, CategoryPill, FinanceHeader, RepeatPill, Soon, VendorAvatar, Mono } from "./bits";
+import { Amount, CategoryPill, FinanceHeader, PaidFrom, RepeatPill, Soon, VendorAvatar, Mono } from "./bits";
 import { ReverseDialog } from "./ReverseExpense";
 import { HOME, converted } from "./expenseMath";
 import { type Expense, type Service, SERVICES, useGetExpensesQuery } from "./expensesApi";
@@ -294,13 +294,6 @@ function Chevrons() {
 function ReversedPill() {
   const tx = useBoardText();
   return <span className="inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2"><UndoBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-[11px]" />{tx("Reversed")}</span>;
-}
-
-/** "Visa ·· 4417": the card's name, then the label's own number part in mono (a label never holds a whole number). */
-function PaidFrom({ label }: { label: string }) {
-  const match = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(label);
-  if (!match) return <>{label}</>;
-  return <>{match[1]}<Mono className="text-[12px] text-t3">{match[2]}</Mono></>;
 }
 
 /** The loading state: the table keeps its shape with grey bars where the rows go. */

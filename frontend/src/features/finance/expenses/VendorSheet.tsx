@@ -79,7 +79,7 @@ export function VendorSheet({ open, onOpenChange, vendor }: { open: boolean; onO
             : <V2Select label={tx("Card")} value={card} placeholder={tx("Choose")} onValueChange={(next) => { if (next === NEW_CARD) { setNewCard(true); setCard(""); } else setCard(next); }}
               options={[...cards.map((label) => ({ value: label, label })), { value: NEW_CARD, label: tx("Another card or account…") }]} />}
         </V2Field>
-        <V2Field label={tx("Owner")}><Soon><div className={cn(FIELD, "opacity-55")}>{tx("Choose")}</div></Soon></V2Field>
+        <V2Field label={tx("Owner · section")}><Soon><div className={cn(FIELD, "opacity-55")}>{tx("Choose")}</div></Soon></V2Field>
       </div>
     </PanelSheet>
   );

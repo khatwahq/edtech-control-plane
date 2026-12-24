@@ -82,7 +82,7 @@ function Bars({ months, revenue, expenses, height, small, showRevenue = true }: 
             </div>
           </div>
           <div className={cn("flex", small ? "gap-3" : "gap-10")}>
-            {months.map((month) => <span key={month} className={cn("flex-1 text-center text-t3", small ? "text-[11px]" : "text-[12.5px]")}>{formatMonthNameIn(month, language)}</span>)}
+            {months.map((month) => <span key={month} className={cn("flex-1 text-center text-t3", small ? "text-[11px]" : "text-[12.5px]")}>{small && language === "ar" ? String(Number(month.slice(5, 7))) : formatMonthNameIn(month, language)}</span>)}
           </div>
         </div>
       </div>
@@ -154,7 +154,7 @@ export function ProfitLossPage() {
   const first = model.series[0]?.month;
   const last = model.series.at(-1)?.month;
   const finished = last !== monthNow;
-  const range = first && last ? `${tx("{a} to {b}").replace("{a}", formatMonthLongIn(first, language)).replace("{b}", formatMonthIn(last, language))}.${!finished ? ` ${tx("{month} is not finished yet.").replace("{month}", formatMonthLongIn(last, language))}` : ""}` : "";
+  const range = first && last ? `${tx("{a} to {b}").replace("{a}", formatMonthNameIn(first, language)).replace("{b}", formatMonthIn(last, language))}.${!finished ? ` ${tx("{month} is not finished yet.").replace("{month}", formatMonthLongIn(last, language))}` : ""}` : "";
   const hidden = <span className="text-[16px] font-medium text-t3">{tx("Hidden for your role")}</span>;
   const margin = (r: number | null, p: number | null) => (r && p !== null ? `${Math.round((p / r) * 100)}%` : "—");
 
@@ -186,7 +186,9 @@ export function ProfitLossPage() {
             <Kpi label={tx("Expenses")} sub={model.reversed ? tx("Reversed expenses not counted") : tx("Expenses counted")}>{access.reads ? <Amount minor={model.expenses} currency={HOME} /> : hidden}</Kpi>
             <Kpi label={tx("Profit")} sub={profit !== null && model.revenue ? tx("{p}% of revenue").replace("{p}", margin(model.revenue, profit).replace("%", "")) : "—"}>{profit !== null ? <Amount minor={profit} currency={HOME} className={cn(profit < 0 && "text-bad")} /> : <span className="text-t3">—</span>}</Kpi>
             <Kpi label={tx("{month} so far").replace("{month}", formatMonthLongIn(monthNow, language))}
-              sub={nowRow && nowRow.revenue !== null ? <><Amount minor={nowRow.revenue} currency={HOME} className="text-[12.5px]" /> {tx("in,")} <Amount minor={nowRow.expenses} currency={HOME} className="text-[12.5px]" /> {tx("out")}</> : nowRow ? <><Amount minor={nowRow.expenses} currency={HOME} className="text-[12.5px]" /> {tx("out")}</> : "—"}>
+              sub={nowRow && nowRow.revenue !== null ? (language === "ar"
+                ? <>{tx("in,")} <Amount minor={nowRow.revenue} currency={HOME} className="text-[12.5px]" />، {tx("out")} <Amount minor={nowRow.expenses} currency={HOME} className="text-[12.5px]" /></>
+                : <><Amount minor={nowRow.revenue} currency={HOME} className="text-[12.5px]" /> {tx("in,")} <Amount minor={nowRow.expenses} currency={HOME} className="text-[12.5px]" /> {tx("out")}</>) : nowRow ? <><Amount minor={nowRow.expenses} currency={HOME} className="text-[12.5px]" /> {tx("out")}</> : "—"}>
               {nowRow && nowRow.revenue !== null ? <Amount minor={nowRow.revenue - nowRow.expenses} currency={HOME} /> : <span className="text-t3">—</span>}
             </Kpi>
           </div>

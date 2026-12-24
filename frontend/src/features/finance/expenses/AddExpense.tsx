@@ -224,7 +224,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
             onChange={(event) => setAmount(event.target.value)} />
         </V2Field>
         <V2Field label={tx("Currency")} required>
-          <SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: code }))} className="self-start" />
+          <SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: language === "ar" ? currencyWord(code, language) : code }))} className="self-start" />
         </V2Field>
       </div>
 

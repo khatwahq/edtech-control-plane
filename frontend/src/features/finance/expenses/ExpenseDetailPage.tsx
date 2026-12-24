@@ -14,8 +14,8 @@ import { formatDayIn, formatFeedTimeIn, formatInstantDayShortIn } from "@/lib/da
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { Amount, CategoryPill, FinanceHeader, Mono, Soon, VendorAvatar } from "./bits";
-import { HOME, converted } from "./expenseMath";
+import { Amount, CategoryPill, FinanceHeader, Mono, PaidFrom, Soon, VendorAvatar } from "./bits";
+import { HOME, converted, currencyWord } from "./expenseMath";
 import { useGetExpenseQuery } from "./expensesApi";
 import { ReverseDialog } from "./ReverseExpense";
 import { useExpenseAccess } from "./useExpenseData";
@@ -72,7 +72,7 @@ export function ExpenseDetailPage() {
   const reversed = Boolean(expense.reversed_by);
   const isReversal = expense.kind === "reversal";
   const egp = expense.currency === HOME ? null : converted(expense);
-  const rate = expense.fx_rate && expense.fx_currency ? `1 ${expense.currency} = ${expense.fx_rate} ${expense.fx_currency}` : null;
+  const rate = expense.fx_rate && expense.fx_currency ? `1 ${language === "ar" ? currencyWord(expense.currency, language) : expense.currency} = ${expense.fx_rate} ${language === "ar" ? currencyWord(expense.fx_currency, language) : expense.fx_currency}` : null;
   const lines = expense.allocations;
   const struck = reversed ? "line-through text-t3" : "text-t1";
   const reversalRow = reversal.currentData;
@@ -143,7 +143,7 @@ export function ExpenseDetailPage() {
                   </span>
                 )}
               </Row>
-              <Row label={tx("Paid from")}><span className="text-[12.5px] text-t1">{expense.paid_from || "—"}</span></Row>
+              <Row label={tx("Paid from")}><span className="inline-flex items-center gap-[5px] text-[12.5px] text-t1">{expense.paid_from ? <PaidFrom label={expense.paid_from} /> : "—"}</span></Row>
               <Row label={tx("Repeats")}><span className="text-[13.5px] text-t1">{expense.cycle ? tx(expense.cycle === "monthly" ? "Monthly" : "Yearly") : tx("No")}</span></Row>
             </div>
           </Card>
