@@ -41,8 +41,21 @@ http://127.0.0.1:2080 {
 	header ?Strict-Transport-Security "max-age={$PANEL_HSTS_SECONDS}"
 	header -Server
 
-	# Request bodies above 1 MB are refused with 413 before they reach gunicorn (the API takes small JSON only).
-	request_body {
+	# Request bodies above 1 MB are refused with 413 before they reach gunicorn (the API takes small JSON only), except
+	# an expense's receipt upload: a file of up to 5 MB (backend/expenses/receipts.py) and its multipart wrapping. The
+	# two matchers are exact opposites, because of two limits on one request the smaller one wins: change both together.
+	@receipt_upload {
+		method POST
+		path_regexp ^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$
+	}
+	@other_body not {
+		method POST
+		path_regexp ^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$
+	}
+	request_body @receipt_upload {
+		max_size 6MB
+	}
+	request_body @other_body {
 		max_size 1MB
 	}
 

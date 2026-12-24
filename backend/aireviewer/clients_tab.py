@@ -12,6 +12,7 @@ The writes follow ``services``: checks, then step-up and a ``started`` event, th
 
 from __future__ import annotations
 
+import logging
 import uuid
 from calendar import monthrange
 from dataclasses import dataclass
@@ -20,7 +21,9 @@ from datetime import UTC, date, datetime
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
+from accounts import services as accounts
 from audit import services as audit
+from finance import services as finance
 from rbac import services as rbac
 
 from . import client as service
@@ -30,6 +33,9 @@ from .models import COSTS, MANAGE, VIEW, AiPlan, AiTenant
 from .money import MICRO_PER_CENT, in_force
 from .services import MS_PER_MINUTE, TENANT_PURPOSE
 
+logger = logging.getLogger(__name__)
+
+CHARGE_SOURCE = "aireviewer.minutes_request"  # finance: one charge per (source, request id)
 STANDARD_PRICE_MICRO = 400_000_000  # $400 a month
 STANDARD_MINUTES = 20_000
 DEFAULT_PACK_MINUTES = 1_000
@@ -338,13 +344,53 @@ def extra_requests(actor, status: str | None) -> list[tuple[service.ExtraRequest
     return [(row, link, use.get(row.tenant_id)) for row, link in rows]
 
 
-def add_to_next_invoice(actor, link: AiTenant, row: service.ExtraRequest, *, request=None) -> str | None:
-    """THE HOOK for finance's service charges, not built yet: puts an approved request's price on the client's next
-    invoice and says ``"added"`` or ``"failed"``. Until then None: nothing was added.
+def on_invoice(rows: list[service.ExtraRequest]) -> dict[uuid.UUID, str | None]:
+    """What became of each request's price: ``"added"`` (on the client's next invoice, or already on one),
+    ``"waiting_contract"`` (kept, but the client has no contract an invoice could be made for), ``"reversed"`` (a
+    person in finance cancelled the charge), ``"no_price"``, ``"missing"`` (approved, but the charge is not there:
+    approving again adds it), or None while it is not approved."""
+    approved = [row for row in rows if row.status == "approved"]
+    standing = finance.charges_standing(CHARGE_SOURCE, [row.id for row in approved if row.price_minor])
+    states: dict[uuid.UUID, str | None] = dict.fromkeys(row.id for row in rows)
+    for row in approved:
+        states[row.id] = standing.get(str(row.id), "missing") if row.price_minor else "no_price"
+    return states
 
-    It is also called when an approval is repeated, so it must add one request (``row.id``) once only, and it must not
-    raise: the minutes are already given. This app may not import ``finance`` (import-linter)."""
-    return None
+
+def add_to_next_invoice(actor, link: AiTenant, row: service.ExtraRequest, *, already: bool, request=None) -> str:
+    """Puts an approved request's price, as the client saw it, on the client's next invoice: a charge in finance that a
+    person reviews on a draft and issues. Returns the state of :func:`on_invoice`, or ``"failed"``; it never undoes
+    the approval, because the minutes are already given.
+
+    The service and the panel's database cannot commit together, so this comes after the service said yes. One request
+    is charged once however often it is approved (finance's own rule). A repeated approval (``already``) whose charge
+    is missing adds it, with a step-up of its own: the repeat took none."""
+    try:
+        with transaction.atomic(), audit.batch():
+            actor, permissions = rbac.lock_actor(actor)
+            if MANAGE not in permissions:
+                raise Forbidden("You do not have permission to do this.", "permission_denied")
+            if already:
+                rbac.require_session(actor, request)
+                accounts.require_step_up(getattr(request, "staff_session", None), services.EXTRA_PURPOSE)
+            finance.record_charge(
+                actor,
+                client=link.client,
+                service="khatwa_ai",
+                kind="extra_minutes",
+                quantity=-(-row.ms // MS_PER_MINUTE),  # whole minutes, a part of one rounded up
+                amount_minor=row.price_minor,
+                currency=row.currency,  # finance refuses a charge without one; approving checks it first
+                source=CHARGE_SOURCE,
+                source_ref=str(row.id),
+                request=request,
+            )
+    except Exception as exc:
+        if already:  # nothing else was done: the person sees what is missing, a step-up included
+            raise
+        logger.error("ai minutes charge failed: %s", type(exc).__name__)  # the type only: no value reaches the log
+        return "failed"
+    return on_invoice([row])[row.id] or "failed"
 
 
 def decide_extra(
@@ -354,6 +400,7 @@ def decide_extra(
     row, link, already = services.decide_extra(actor, request_id, decision, request=request)
     if decision != "approve":
         return row, link, already, None
-    if not row.price_minor:
-        return row, link, already, "no_price"
-    return row, link, already, add_to_next_invoice(actor, link, row, request=request)
+    state = on_invoice([row])[row.id]
+    if state == "missing":
+        state = add_to_next_invoice(actor, link, row, already=already, request=request)
+    return row, link, already, state
