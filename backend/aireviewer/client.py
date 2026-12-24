@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 URL_ENV = "AI_REVIEWER_BASE_URL"
 KEY_ENV = "AI_REVIEWER_ADMIN_KEY"
 TIMEOUT_SECONDS = 8  # two calls still fit inside gunicorn's 30 s
+TEST_TIMEOUT_SECONDS = 20  # the service itself waits up to 10 s for the provider; still inside gunicorn's 30 s
 MAX_BODY = 1024 * 1024
 MAX_WHOLE = 2**63 - 1
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
@@ -33,7 +34,7 @@ _ADMIN_KEY = re.compile(r"[\x21-\x7e]{16,255}")
 _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 _ISSUED_KEY = re.compile(r"[\x21-\x7e]{20,255}")
 
-NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, CONFLICT, REJECTED, BAD_RESPONSE = (
+NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, CONFLICT, REJECTED, BAD_RESPONSE, TOO_SOON = (
     "not_configured",
     "network",
     "unauthorized",
@@ -41,10 +42,17 @@ NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, CONFLICT, REJECTED, BAD_RESPON
     "conflict",
     "rejected",
     "bad_response",
+    "too_soon",
 )
 
 TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
+PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
+PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
+FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
+_PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+_CODE = re.compile(r"[a-z0-9_]{1,64}")
+_LAST4 = re.compile(r"[\x21-\x7e]{4}")
 
 
 class ServiceError(Exception):
@@ -65,6 +73,7 @@ class Tenant:
     cycle_day: int
     pool_ms: int
     default_student_ms: int
+    prosody_enabled: bool | None  # intonation and rhythm scored too, at a higher rate; None: an older service
 
 
 @dataclass(frozen=True)
@@ -110,6 +119,82 @@ class ExtraRequest:
     cycle_start: date | None
     created_at: datetime
     decided_at: datetime | None
+    pack_id: str | None  # what the client asked for, and the price it saw; null when it asked for bare minutes
+    price_minor: int | None
+    currency: str | None
+
+
+@dataclass(frozen=True)
+class Pack:
+    id: str
+    minutes: int
+    price_minor: int
+
+
+@dataclass(frozen=True)
+class Packs:
+    version: int  # of the whole list; 0: none stored yet
+    currency: str
+    packs: tuple[Pack, ...]
+
+
+@dataclass(frozen=True)
+class CycleUsage:
+    """One tenant's one cycle in the usage report."""
+
+    tenant_id: uuid.UUID
+    cycle_start: date
+    attempts: int
+    billed_ms: int
+    pool_ms: int
+    extra_ms: int
+    grant_ms: int
+    cost_micro_usd: int
+    pack_amount_minor: int
+    currency: str
+
+    @property
+    def limit_ms(self) -> int:
+        return self.pool_ms + self.extra_ms + self.grant_ms
+
+
+@dataclass(frozen=True)
+class TenantCost:
+    """What one tenant's attempts of the asked days cost us, by provider. ``unsplit``: recorded before the service
+    kept the parts, so no provider can be named."""
+
+    tenant_id: uuid.UUID
+    attempts: int
+    billed_ms: int
+    speech_micro_usd: int
+    feedback: dict[str, int]
+    unsplit_micro_usd: int
+    cost_micro_usd: int
+
+
+@dataclass(frozen=True)
+class Provider:
+    id: str
+    configured: bool
+    key_last4: str | None
+    role: str
+    region: str | None
+    model: str | None
+    prosody: bool | None
+    last_ok_at: datetime | None
+    last_error_at: datetime | None
+    last_error_code: str | None
+    # the service's own rates and limits, for the screen; None: it does not say
+    price_micro_per_hour: int | None = None
+    prosody_extra_micro_per_hour: int | None = None
+    prosody_locales: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class ProviderTest:
+    ok: bool
+    code: str | None
+    checked_at: datetime
 
 
 # --- configuration --------------------------------------------------------------------------------------------------
@@ -151,14 +236,14 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200):
+def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200, timeout: int = TIMEOUT_SECONDS):
     host, port, admin_key = _config()
     headers = {"Accept": "application/json", "User-Agent": "control-plane", "X-Admin-Key": admin_key}
     payload = None
     if body is not None:
         payload = json.dumps(body).encode("ascii")
         headers["Content-Type"] = "application/json"
-    connection = http.client.HTTPSConnection(host, port, timeout=TIMEOUT_SECONDS, context=ssl.create_default_context())
+    connection = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
     try:
         connection.request(method, path, body=payload, headers=headers)
         response = connection.getresponse()
@@ -176,6 +261,8 @@ def _request(method: str, path: str, body: dict | None = None, *, expect: int = 
         raise ServiceError(CONFLICT)
     if status == 422:
         raise ServiceError(REJECTED)
+    if status == 429:
+        raise ServiceError(TOO_SOON)
     if status != expect or len(data) > MAX_BODY:
         raise ServiceError(BAD_RESPONSE)  # a redirect included: it is never followed
     try:
@@ -230,6 +317,7 @@ def _tenant(row: dict) -> Tenant:
         cycle_day=_whole(row["cycle_day"]),
         pool_ms=_whole(row["pool_ms"]),
         default_student_ms=_whole(row["default_student_ms"]),
+        prosody_enabled=_maybe(_yes_no, row.get("prosody_enabled")),
     )
 
 
@@ -280,7 +368,103 @@ def _extra(row: dict) -> ExtraRequest:
         cycle_start=_maybe(_day, row["cycle_start"]),
         created_at=_moment(row["created_at"]),
         decided_at=_maybe(_moment, row["decided_at"]),
+        pack_id=_maybe(_pack_id, row.get("pack_id")),
+        price_minor=_maybe(_whole, row.get("price_minor")),
+        currency=_maybe(_usd, row.get("currency")),
     )
+
+
+def _pack_id(value) -> str:
+    if not isinstance(value, str) or not _PACK_ID.fullmatch(value):
+        raise ValueError("pack id")
+    return value
+
+
+def _usd(value) -> str:
+    return _one_of(value, ("USD",))
+
+
+def _yes_no(value) -> bool:
+    if type(value) is not bool:
+        raise ValueError("boolean")
+    return value
+
+
+def _code(value) -> str:
+    if not isinstance(value, str) or not _CODE.fullmatch(value):
+        raise ValueError("code")
+    return value
+
+
+def _last4(value) -> str:
+    # exactly four characters: a service that sent more would be sending the key
+    if not isinstance(value, str) or not _LAST4.fullmatch(value):
+        raise ValueError("last four")
+    return value
+
+
+def _rows(value) -> list:
+    if not isinstance(value, list):
+        raise ValueError("list")
+    return value
+
+
+def _packs(row: dict) -> Packs:
+    packs = tuple(
+        Pack(id=_pack_id(p["id"]), minutes=_whole(p["minutes"]), price_minor=_whole(p["price_minor"]))
+        for p in _rows(row["packs"])
+    )
+    return Packs(version=_whole(row["version"]), currency=_usd(row["currency"]), packs=packs)
+
+
+def _cycle_usage(row: dict) -> CycleUsage:
+    whole = ("attempts", "billed_ms", "pool_ms", "extra_ms", "grant_ms", "cost_micro_usd", "pack_amount_minor")
+    return CycleUsage(
+        tenant_id=_uuid(row["tenant_id"]),
+        cycle_start=_day(row["cycle_start"]),
+        currency=_usd(row["currency"]),
+        **{name: _whole(row[name]) for name in whole},
+    )
+
+
+def _tenant_cost(row: dict) -> TenantCost:
+    feedback = {
+        _one_of(part["provider"], FEEDBACK_SOURCES): _whole(part["micro_usd"]) for part in _rows(row["feedback"])
+    }
+    cost = TenantCost(
+        tenant_id=_uuid(row["tenant_id"]),
+        attempts=_whole(row["attempts"]),
+        billed_ms=_whole(row["billed_ms"]),
+        speech_micro_usd=_whole(row["speech_micro_usd"]),
+        feedback=feedback,
+        unsplit_micro_usd=_whole(row.get("unsplit_micro_usd", 0)),
+        cost_micro_usd=_whole(row["cost_micro_usd"]),
+    )
+    if cost.speech_micro_usd + sum(feedback.values()) + cost.unsplit_micro_usd != cost.cost_micro_usd:
+        raise ValueError("the parts do not add up")
+    return cost
+
+
+def _provider(row: dict) -> Provider:
+    return Provider(
+        id=_one_of(row["id"], PROVIDER_IDS),
+        configured=_yes_no(row["configured"]),
+        key_last4=_maybe(_last4, row["key_last4"]),
+        role=_one_of(row["role"], PROVIDER_ROLES),
+        region=_maybe(lambda v: _text(v, 64), row["region"]),
+        model=_maybe(lambda v: _text(v, 100), row["model"]),
+        prosody=_maybe(_yes_no, row["prosody"]),
+        last_ok_at=_maybe(_moment, row["last_ok_at"]),
+        last_error_at=_maybe(_moment, row["last_error_at"]),
+        last_error_code=_maybe(_code, row["last_error_code"]),
+        price_micro_per_hour=_maybe(_whole, row.get("price_micro_usd_per_hour")),
+        prosody_extra_micro_per_hour=_maybe(_whole, row.get("prosody_extra_micro_usd_per_hour")),
+        prosody_locales=_maybe(lambda v: tuple(_text(code, 20) for code in _rows(v)), row.get("prosody_locales")),
+    )
+
+
+def _provider_test(row: dict) -> ProviderTest:
+    return ProviderTest(ok=_yes_no(row["ok"]), code=_maybe(_code, row["code"]), checked_at=_moment(row["checked_at"]))
 
 
 def _parse(parse, data):
@@ -346,6 +530,41 @@ def list_extra_requests(status: str | None = None) -> list[ExtraRequest]:
     return _parse_list(_extra, _request("GET", f"/admin/extra-requests{query}"))
 
 
-def decide_extra_request(request_id: uuid.UUID, decision: str) -> ExtraRequest:
+def decide_extra_request(request_id: uuid.UUID, decision: str, body: dict) -> ExtraRequest:
+    """``body``: ``decided_by`` (the panel's opaque id of the person) and, to approve, ``expected_cycle_start``: 409
+    if the tenant's cycle has moved since the panel read it."""
     action = _one_of(decision, ("approve", "reject"))
-    return _parse(_extra, _request("POST", f"/admin/extra-requests/{uuid.UUID(str(request_id))}/{action}"))
+    return _parse(_extra, _request("POST", f"/admin/extra-requests/{uuid.UUID(str(request_id))}/{action}", body))
+
+
+def get_packs(tenant_id: uuid.UUID) -> Packs:
+    return _parse(_packs, _request("GET", f"/admin/tenants/{uuid.UUID(str(tenant_id))}/packs"))
+
+
+def put_packs(tenant_id: uuid.UUID, body: dict) -> Packs:
+    """Replaces the whole list; ``version`` in ``body`` is the one being replaced (409 if it moved)."""
+    return _parse(_packs, _request("PUT", f"/admin/tenants/{uuid.UUID(str(tenant_id))}/packs", body))
+
+
+def usage_report(first: date, last: date) -> list[CycleUsage]:
+    """Every tenant's cycles that start in ``first``..``last`` (at most 400 days) and have usage or added minutes."""
+    data = _request("GET", f"/admin/reports/usage?from={first.isoformat()}&to={last.isoformat()}")
+    return _parse_list(_cycle_usage, _parse(lambda row: row["rows"], data))
+
+
+def cost_report(first: date | None, last: date) -> list[TenantCost]:
+    """What each tenant's attempts of the days ``first``..``last`` (Cairo, both included) cost; ``first`` None: from
+    the beginning. A service without this route answers 404."""
+    since = f"from={first.isoformat()}&" if first is not None else ""
+    data = _request("GET", f"/admin/reports/costs?{since}to={last.isoformat()}&tz=Africa/Cairo")
+    return _parse_list(_tenant_cost, _parse(lambda row: row["rows"], data))
+
+
+def list_providers() -> list[Provider]:
+    return _parse_list(_provider, _parse(lambda row: row["providers"], _request("GET", "/admin/providers")))
+
+
+def test_provider(provider_id: str) -> ProviderTest:
+    """One small real call to the provider, made by the service."""
+    path = f"/admin/providers/{_one_of(provider_id, PROVIDER_IDS)}/test"
+    return _parse(_provider_test, _request("POST", path, {}, timeout=TEST_TIMEOUT_SECONDS))

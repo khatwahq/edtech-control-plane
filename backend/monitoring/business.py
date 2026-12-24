@@ -14,21 +14,31 @@ has no row, never overwrite a newer one. A report whose ``business`` is ``null``
 **Read** (``overview``) with ``clients.business_metrics`` only: the latest row, the last 30 days and the last 12 months.
 Month values: per-day counters and orders are summed over the month's rows; the totals (students, active 7 d / 30 d)
 are the month's last row's. Counts and sums only: no row names a person.
+
+With ``period`` (``core.periods``) ``days`` and ``months`` cover the period: ``days`` when it is at most ``DAY_SERIES``
+days long (else empty), ``months`` the newest ``MAX_MONTHS`` of its months (``series_truncated``), each month summing
+only the period's days, in the database.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from itertools import count
 
 from django.db import IntegrityError, transaction
+from django.db.models import BigIntegerField, Count, FloatField, Min, Sum
+from django.db.models.fields.json import KT
+from django.db.models.functions import Cast, TruncMonth
 from django.utils import timezone
 
+from core.periods import MAX_MONTHS, Period, months_between
 from fleet.models import Server
 
 from .models import BusinessDay
 
 DAYS = 30
 MONTHS = 12
+DAY_SERIES = 92  # the longest period answered day by day
 TOTALS = ("students_total", "active_7d", "active_30d")
 COUNTERS = ("registrations", "watch_hours", "exam_attempts", "interactive_answers", "daily_actions")
 FIELDS = (*TOTALS, *COUNTERS)
@@ -140,12 +150,91 @@ def _months_back(today: date, count: int) -> list[date]:
     return list(reversed(firsts))
 
 
-def overview(days, today: date) -> dict:
+def _order_sums(rows) -> dict[date, list[dict]]:
+    """Orders per month and currency, summed by the database over the JSON lists of ``rows``: one grouped query per
+    list position (a report holds at most 10 currencies), until a position holds nothing."""
+    totals: dict[tuple[date, str], dict] = {}
+    for position in count():
+        at = f"orders__{position}__"
+        found = list(
+            rows.annotate(month=TruncMonth("day"), currency=KT(f"{at}currency"))
+            .filter(currency__isnull=False)
+            .values("month", "currency")
+            .annotate(
+                orders_count=Sum(Cast(KT(f"{at}count"), BigIntegerField())),
+                orders_amount=Sum(Cast(KT(f"{at}amount"), FloatField())),
+            )
+            .order_by()
+        )
+        if not found:
+            break
+        for row in found:
+            key = (row["month"], row["currency"])
+            entry = totals.setdefault(key, {"currency": row["currency"], "count": None, "amount": None})
+            entry["count"] = _add(entry["count"], row["orders_count"])
+            entry["amount"] = _add(entry["amount"], row["orders_amount"])
+    months: dict[date, list[dict]] = {}
+    for (month, _currency), entry in sorted(totals.items()):
+        months.setdefault(month, []).append({**entry, "amount": _amount(entry["amount"])})
+    return months
+
+
+def _months_in_database(rows, months: list[date]) -> list[dict]:
+    """``_month`` for each of ``months``, the sums made by the database."""
+    by_month = rows.annotate(month=TruncMonth("day"))
+    sums = {
+        row["month"]: row
+        for row in by_month.values("month")
+        .annotate(n=Count("id"), **{f"sum_{name}": Sum(name) for name in COUNTERS})
+        .order_by()
+    }
+    last = {row["month"]: row for row in by_month.order_by("month", "-day").distinct("month").values("month", *TOTALS)}
+    orders = _order_sums(rows)
+    out = []
+    for first in months:
+        data = {"month": first.strftime("%Y-%m"), "days": sums.get(first, {}).get("n", 0)}
+        for name in TOTALS:
+            data[name] = last.get(first, {}).get(name)
+        for name in COUNTERS:
+            total = sums.get(first, {}).get(f"sum_{name}")
+            data[name] = round(total, 2) if isinstance(total, float) else total
+        data["orders"] = orders.get(first, [])
+        out.append(data)
+    return out
+
+
+def _latest(days) -> dict | None:
+    latest = days.order_by("-day").first()
+    return {**_day(latest, latest.day), "sampled_at": latest.sampled_at.isoformat()} if latest else None
+
+
+def _over_period(days, today: date, period: Period) -> dict:
+    first = period.since(days.aggregate(day=Min("day"))["day"])
+    months = months_between(first, period.last)
+    shown = months[-MAX_MONTHS:]
+    rows = days.filter(day__gte=max(first, shown[0]), day__lte=period.last)
+    series = []
+    length = (period.last - first).days + 1
+    if length <= DAY_SERIES:
+        by_day = {row.day: row for row in rows.order_by("day")}
+        series = [_day(by_day.get(day), day) for day in (first + timedelta(days=n) for n in range(length))]
+    return {
+        "today": today.isoformat(),
+        "latest": _latest(days),
+        "days": series,
+        "months": _months_in_database(rows, shown),
+        "period": period.data(first),
+        "series_truncated": len(shown) < len(months),
+    }
+
+
+def overview(days, today: date, period: Period | None = None) -> dict:
     """``days``: the client's ``BusinessDay`` rows, already scoped with ``for_user``. ``today``: the Cairo date."""
+    if period is not None:
+        return _over_period(days, today, period)
     firsts = _months_back(today, MONTHS)
     rows = list(days.filter(day__gte=firsts[0], day__lte=today).order_by("day"))
     by_day = {row.day: row for row in rows}
-    latest = days.order_by("-day").first()
     recent = [today - timedelta(days=offset) for offset in range(DAYS - 1, -1, -1)]
     months = []
     for index, first in enumerate(firsts):
@@ -153,7 +242,7 @@ def overview(days, today: date) -> dict:
         months.append(_month([row for row in rows if first <= row.day < end], first))
     return {
         "today": today.isoformat(),
-        "latest": {**_day(latest, latest.day), "sampled_at": latest.sampled_at.isoformat()} if latest else None,
+        "latest": _latest(days),
         "days": [_day(by_day.get(day), day) for day in recent],
         "months": months,
     }
