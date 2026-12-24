@@ -50,6 +50,7 @@ from .models import (
 )
 from .payment_service import with_service
 from .server_costs import cairo_today, exponent
+from .share_rates import share_rates  # noqa: F401  (for the clients list)
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 VERSION_FIELDS = (

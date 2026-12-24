@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from django.db.models import Q
 from django.utils import timezone
 
 REASONS = ("support_active", "policy_continue", "support_ended_policy_stop", "client_suspended", "client_archived")
@@ -42,3 +43,11 @@ def update_eligibility(client, today: date | None = None) -> Eligibility:
     if client.support_policy == "continue":
         return Eligibility(True, "policy_continue")
     return Eligibility(False, "support_ended_policy_stop")
+
+
+def updates_blocked(today: date | None = None) -> Q:
+    """The rules above as a filter on ``Client``: the clients ``update_eligibility`` does not allow (a test compares
+    the two over every case)."""
+    today = today or timezone.localdate()
+    ended = Q(support_until__isnull=False, support_until__lt=today) & ~Q(support_policy="continue")
+    return Q(status__in=("archived", "suspended")) | ended

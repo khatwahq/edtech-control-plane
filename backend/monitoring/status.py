@@ -1308,6 +1308,17 @@ def _worst(state: str, critical: int, warning: int) -> int:
     return weight
 
 
+def running_version(server: Server, health: ServerHealth | None) -> tuple[str | None, str | None]:
+    """What runs on a server and who says so: the version its agent ``reported``, else the release staff ``recorded``
+    (the queryset must ``select_related("installed_release")``), else ``(None, None)``."""
+    detail = (health.current.get("detail") if health and health.current else None) or {}
+    if reported := (detail.get("release") or {}).get("version"):
+        return reported, "reported"
+    if server.installed_release_id:
+        return server.installed_release.tag, "recorded"
+    return None, None
+
+
 def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime | None = None) -> dict:
     """One row per server the reader may read (not archived, not decommissioned), worst first; the stat cards count
     the same servers before the filters."""
@@ -1354,8 +1365,7 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
             "status": server.status,
             "state": state,
             "since": _iso(health.since) if health else None,
-            "version": (detail.get("release") or {}).get("version")
-            or (server.installed_release.tag if server.installed_release_id else None),
+            "version": running_version(server, health)[0],
             "cpu_pct": values.get("cpu_pct"),
             "mem_pct": rules.RULES["memory"].value(values, detail),
             "disk_pct": values.get("disk_pct_max"),

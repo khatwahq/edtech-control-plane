@@ -299,6 +299,8 @@ Display only: nothing here deploys anything or enforces anything on a server. En
 4. support has ended (today is after `support_until`) and the policy is `continue`: allowed, `policy_continue`;
 5. support has ended and the policy is `stop`: not allowed, `support_ended_policy_stop`.
 
+The list filter `updates_blocked` is the same rule as a query (`fleet.eligibility.updates_blocked`; a test compares them).
+
 The pin does not change eligibility: it says which release, eligibility says whether any update at all. Phase 3
 decides how the two combine when a deployment is requested.
 
