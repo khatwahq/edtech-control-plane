@@ -87,13 +87,13 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <Settings className="w-5 h-5" aria-hidden="true" />
-          {role ? `Edit Role: ${role.name}` : "Add Role"}
+          {role ? `Edit role: ${role.name}` : "Add role"}
         </DialogTitle>
       </DialogHeader>
       <form onSubmit={submit} className="space-y-6 overflow-x-auto">
         <div className="space-y-4">
           <div>
-            <label htmlFor={`${formId}-name`} className="text-sm font-medium mb-2 block">Role Name *</label>
+            <label htmlFor={`${formId}-name`} className="text-sm font-medium mb-2 block">Role name *</label>
             <Input id={`${formId}-name`} required maxLength={80} value={name} placeholder="Enter role name" className="w-full"
               onChange={(event) => setName(event.target.value)} />
             <FormError message={fields.name?.join(" ")} />
@@ -106,7 +106,7 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
           </div>
         </div>
         <div className="space-y-4">
-          <h2 className="text-lg font-semibold">{role ? "Update Permissions" : "Permissions"}</h2>
+          <h2 className="text-lg font-semibold">{role ? "Update permissions" : "Permissions"}</h2>
           {catalog.isError ? (
             <EmptyState icon={KeyRound} title="Could not load permissions" description={describeApiError(catalog.error)}
               action={<Button type="button" variant="outline" onClick={() => void catalog.refetch()}>Try again</Button>} />
@@ -125,7 +125,7 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
                 <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2" aria-hidden="true"></div>
                 {role ? "Updating..." : "Creating..."}
               </>
-            ) : role ? "Update Role" : "Create Role"}
+            ) : role ? "Update role" : "Create role"}
           </Button>
         </DialogFooter>
       </form>
@@ -142,7 +142,7 @@ function RoleEditor({ role, actorPermissions }: { role?: Role; actorPermissions:
           <Button type="button" variant="ghost" size="sm" aria-label="Edit"
             className="h-8 w-8 p-0 text-blue-600 hover:text-blue-800 hover:bg-blue-50"><Edit className="h-4 w-4" /></Button>
         ) : (
-          <Button type="button" className="flex items-center gap-2" size="lg"><Plus className="w-4 h-4" />Add Role</Button>
+          <Button type="button" className="flex items-center gap-2" size="lg"><Plus className="w-4 h-4" />Add role</Button>
         )}
       </DialogTrigger>
       {open && <RoleForm role={role} actorPermissions={actorPermissions} onSaved={() => setOpen(false)} />}
@@ -181,11 +181,13 @@ function DeleteRole({ role }: { role: Role }) {
   );
 }
 
-/** Roles, in the Settings area: the CRM's role management (search, Add Role, the roles table, the role editor). */
+/** Roles, in the Settings area: the CRM's role management (search, Add role, the roles table, the role editor). */
 export function RolesPage() {
   const me = useMe();
   const canManage = hasPermission(me, "roles.manage");
   const roles = useGetRolesQuery();
+  const catalog = useGetPermissionsQuery();
+  const permissionLabels = new Map(catalog.data?.map(({ key, label }) => [key, label.trim()]));
   const [search, setSearch] = useState("");
   const shown = (roles.data ?? []).filter((role) =>
     `${role.name} ${role.description}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -208,7 +210,7 @@ export function RolesPage() {
           <Table aria-label="Roles">
             <TableHeader className="bg-gray-50">
               <TableRow>
-                {["Role Name", "Users", "Permissions Count", ...(canManage ? ["Actions"] : [])].map((label) =>
+                {["Role name", "Users", "Permissions", ...(canManage ? ["Actions"] : [])].map((label) =>
                   <TableHead key={label} scope="col">{label}</TableHead>)}
               </TableRow>
             </TableHeader>
@@ -242,11 +244,16 @@ export function RolesPage() {
                         <Activity className="w-4 h-4 text-green-500" aria-hidden="true" />
                         <span className="font-medium">{role.permissions.length}</span>
                       </div>
-                      {waiting.map(({ key, effective_at }) => effective_at && (
-                        <p key={key} className="text-xs text-gray-500">
-                          {key} · Waiting until <time dateTime={effective_at}>{formatExact(effective_at)}</time>
-                        </p>
-                      ))}
+                      {waiting.map(({ key, effective_at }) => {
+                        const label = permissionLabels.get(key);
+                        return effective_at && (
+                          <p key={key} className="text-xs text-muted-foreground">
+                            <span className="text-sm font-medium text-foreground">{label || key}</span>
+                            {label && <> <bdi className="text-xs">{key}</bdi></>}
+                            <span className="block">Waiting until <time dateTime={effective_at}>{formatExact(effective_at)}</time></span>
+                          </p>
+                        );
+                      })}
                     </TableCell>
                     {canManage && <TableCell>
                       {!role.is_system && <div className="flex items-center gap-2">
