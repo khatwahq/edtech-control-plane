@@ -35,6 +35,7 @@ from notifications.models import OWNERS, Alert, Severity, Subject
 from rbac import services as rbac
 
 from . import client as service
+from . import money
 from .exceptions import Conflict, NotFound, ServiceFailed, StaleVersion, TooSoon, VersionRequired
 from .models import COSTS, MANAGE, VIEW, AiProviderBudget, AiSettings
 from .services import TENANT_PURPOSE, _failed, _require, _require_enabled
@@ -172,12 +173,7 @@ def overview(actor) -> dict:
                 "version": budget.version if budget else 0,
             }
         )
-    settings = (
-        AiSettings.objects.for_user(actor, VIEW)
-        .filter(starts_on__lte=timezone.localdate())
-        .order_by("-starts_on", "-version")
-        .first()
-    )
+    settings = money.in_force(AiSettings.objects.for_user(actor, VIEW), timezone.localdate())  # as settings/ reads it
     server_cost = settings.server_month_micro if settings and may_see else None
     return {
         "enabled": True,

@@ -129,6 +129,16 @@ def test_the_tab_shows_what_the_service_says_and_the_months_cost(fake, operator)
     assert fake.queries == [("costs", {"from": "2026-03-01", "to": "2026-03-02", "tz": "Africa/Cairo"})]
 
 
+def test_the_servers_cost_is_the_one_the_settings_give(fake, operator):
+    rows = [(1, 10, "2026-01-01"), (2, 24, "2026-03-01"), (3, 12, "2026-02-01"), (4, 99, "2026-04-01")]
+    for version, cost, day in rows:  # a later version for an earlier month, and one not begun yet
+        AiSettings.objects.create(
+            version=version, server_month_micro=cost, break_even_ms=60_000, starts_on=day, created_by=operator.user
+        )
+    assert operator.get(f"{API}settings/").json()["server_month_micro"] == 24
+    assert operator.get(LIST).json()["server"]["month_cost_micro"] == 24
+
+
 OLD, NEW = "2026-03-01T10:00:00Z", "2026-03-02T10:00:00Z"
 
 
