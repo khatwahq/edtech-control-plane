@@ -16,54 +16,11 @@ const AR_UNIT: Record<string, string> = { EGP: "ج.م", USD: "دولار", EUR: 
 /** The word after the number in Arabic ("دولار", "يورو", "ج.م"); the code itself for a currency with no word. */
 export const currencyWord = (currency: string, language: "en" | "ar") => (language === "ar" ? AR_UNIT[currency] ?? currency : currency);
 
-/** A decimal string ("58.00", "0.0172") as a scaled integer: value = n / 10^scale. null for text that is not one. */
-function scaled(rate: string): { n: bigint; scale: number } | null {
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(rate);
-  if (!match) return null;
-  const fraction = match[2] ?? "";
-  return { n: BigInt(match[1]! + fraction), scale: fraction.length };
-}
-
-/**
- * What an expense came to in `to`, in minor units, through the rate typed on it (`fx_rate` of `fx_currency` per unit of
- * `currency`), by integer steps only. null when there is no rate to `to` (the board then shows only the amount).
- */
-export function converted(expense: Pick<Expense, "amount_minor" | "currency" | "fx_rate" | "fx_currency">, to = HOME): number | null {
-  if (expense.currency === to) return expense.amount_minor;
-  if (!expense.fx_rate || expense.fx_currency !== to) return null;
-  const rate = scaled(expense.fx_rate);
-  if (!rate) return null;
-  const shift = exponent(to) - exponent(expense.currency);
-  let numerator = BigInt(expense.amount_minor) * rate.n;
-  let denominator = 10n ** BigInt(rate.scale);
-  if (shift >= 0) numerator *= 10n ** BigInt(shift);
-  else denominator *= 10n ** BigInt(-shift);
-  return Number((numerator * 2n + denominator) / (denominator * 2n)); // rounded half up
-}
-
 /** +1 for an expense, -1 for the reversal row that cancels one (the report's own sign). */
-export const sign = (expense: Pick<Expense, "kind">) => (expense.kind === "reversal" ? -1 : 1);
+const sign = (expense: Pick<Expense, "kind">) => (expense.kind === "reversal" ? -1 : 1);
 
 /** A row that counts: neither reversed later nor itself a reversal. */
 export const counts = (expense: Expense) => expense.kind === "expense" && !expense.reversed_by;
-
-/** The sum of `rows` in `to` (the signed amount of each), or null when any row has no rate to it. */
-export function totalIn(rows: Expense[], to = HOME): number | null {
-  let sum = 0;
-  for (const row of rows) {
-    const value = converted(row, to);
-    if (value === null) return null;
-    sum += sign(row) * value;
-  }
-  return sum;
-}
-
-/** What a recurring expense costs per month: a yearly one over twelve months, as the board says. */
-export function perMonth(expense: Expense, to = HOME): number | null {
-  const value = converted(expense, to);
-  if (value === null || !expense.cycle) return null;
-  return expense.cycle === "yearly" ? Math.round(value / 12) : value;
-}
 
 /** One total per currency, for amounts that cannot be added: [{currency, amount_minor}], largest first. */
 export function perCurrency(rows: Expense[]): ExpenseMoney[] {

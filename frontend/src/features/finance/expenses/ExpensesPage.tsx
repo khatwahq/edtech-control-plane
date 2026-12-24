@@ -1,5 +1,5 @@
 import { ChevronDown, Eye, Landmark, MoreHorizontal, Plus, Search } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { useListKeys } from "@/components/ds/useListKeys";
@@ -16,13 +16,13 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { AddExpenseSheet } from "./AddExpense";
 import { ExportBoardIcon, FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
-import { Amount, CategoryPill, DateText, FinanceHeader, PaidFrom, RepeatPill, Soon, VendorAvatar, Mono } from "./bits";
+import { Amount, CategoryPill, DateText, FinanceHeader, PaidFrom, RepeatPill, Soon, TotalText, VendorAvatar, Mono } from "./bits";
 import { ReverseDialog } from "./ReverseExpense";
-import { HOME, converted } from "./expenseMath";
+import { HOME } from "./expenseMath";
 import { type Expense, type Service, SERVICES, useGetExpensesQuery } from "./expensesApi";
 import { Bar, EmptyBlock, ErrorBanner, LoadingLine } from "./states";
 import { useAutoRetry, useClientOptions, useExpenseAccess, useExpensePage } from "./useExpenseData";
-import { REVERSED_AR, percentText, rangeText, expensesCount, amountText, serviceName } from "./helpers";
+import { REVERSED_AR, percentText, rangeText, expensesCount, serviceName } from "./helpers";
 import { EXPENSES_PATH, VENDORS_PATH } from "./paths";
 
 /** The columns of the board's table: date, vendor, category, description, client or service, card, amount, repeats, receipt, menu. */
@@ -31,10 +31,10 @@ const ALL = "__all__";
 
 
 
-/** "1" in English; in Arabic the count with the word the board uses: "واحد ملغي", "اتنين ملغيين", "5 ملغيين". */
+/** "1" in English; in Arabic the count with the word the board uses: "واحد ملغي مش محسوب", "اتنين ملغيين مش محسوبين". */
 function reversedWord(n: number, language: "en" | "ar"): string {
   if (language !== "ar") return String(n);
-  return n === 1 ? "واحد ملغي" : n === 2 ? "اتنين ملغيين" : `${n} ملغيين`;
+  return n === 1 ? "واحد ملغي مش محسوب" : n === 2 ? "اتنين ملغيين مش محسوبين" : `${n} ملغيين مش محسوبين`;
 }
 
 function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[] }) {
@@ -71,15 +71,6 @@ function KpiSkeleton() {
       <Bar className="h-2.5 w-[70%]" /><span className="flex min-h-[34px] items-center"><Bar className="h-5 w-[90%] min-w-[110px]" /></span><Bar className="h-2.5 w-1/2" />
     </div>
   );
-}
-
-/** The sum in the home currency; when some rows have no rate to it, one total per currency instead. */
-function TotalText({ rows, total, className }: { rows: Expense[]; total: number | null; className?: string }) {
-  const { language } = useT();
-  if (total !== null) return <Amount minor={total} currency={HOME} className={className} />;
-  const sums = new Map<string, number>();
-  for (const row of rows) sums.set(row.currency, (sums.get(row.currency) ?? 0) + row.amount_minor);
-  return <span className="inline-flex flex-wrap gap-x-3">{[...sums].map(([currency, minor]) => <Mono key={currency} className={className}>{amountText(minor, currency, language)}</Mono>)}</span>;
 }
 
 function clientOrService(row: Expense, tx: (en: string) => string) {
@@ -138,17 +129,18 @@ export function ExpensesPage() {
     ...(filters.vendor !== ALL ? { vendor: filters.vendor } : {}),
     ...(filters.client !== ALL ? { client: filters.client } : {}),
     ...(filters.service !== ALL ? { service: filters.service as Service } : {}),
+    ...(filters.paidFrom !== ALL ? { paid_from: filters.paidFrom } : {}),
   };
   const data = useExpensePage(period.params, apiFilters);
   const { clients, allowed: readsClients } = useClientOptions();
   const failed = data.list.isError;
   useAutoRetry(failed, () => void data.list.refetch());
+  useAutoRetry(data.report.isError, () => void data.report.refetch());
 
-  const shown = useMemo(() => data.rows.filter((row) => filters.paidFrom === ALL || row.paid_from === filters.paidFrom), [data.rows, filters.paidFrom]);
+  const { shown, kept } = data;
   const keys = useListKeys({ count: shown.length, onOpen: (index) => navigate(`${EXPENSES_PATH}/${shown[index]!.id}`) });
   const paidFrom = [...new Set(data.rows.map((row) => row.paid_from).filter(Boolean))].sort();
   const filtered = Object.values(filters).some((value) => value !== ALL);
-  const kept = shown.filter((row) => !row.reversed_by);
   const reversedCount = shown.length - kept.length;
   const range = data.range;
   const loading = data.list.isLoading && !data.list.data;
@@ -156,10 +148,8 @@ export function ExpensesPage() {
   // "No expenses yet" is only for a ledger with nothing in it at all: an empty period asks the whole ledger
   const lifetime = useGetExpensesQuery({ period: "lifetime" }, { skip: !empty || filtered || period.choice.name === "lifetime" });
   const ledgerEmpty = empty && !filtered && (period.choice.name === "lifetime" || (lifetime.currentData !== undefined && lifetime.currentData.results.length === 0));
-  const total = data.kpis.total;
-  const biggest = data.kpis.biggest;
-  const previous = data.kpis.previous;
-  const difference = total !== null && previous !== null ? total - previous : null;
+  const { total, biggest, previous, recurring, withoutRate } = data.kpis;
+  const difference = total && previous !== null ? total.minor - previous : null;
   const percent = difference !== null && previous ? Math.round((difference / previous) * 100) : null;
   const before = data.kpis.before;
   const categoryOptions = (data.categories.currentData?.results ?? []).map((category) => ({ value: category.id, label: language === "ar" && category.name_ar ? category.name_ar : category.name }));
@@ -191,20 +181,22 @@ export function ExpensesPage() {
 
       {loading && <LoadingLine>{tx("Loading expenses…")}</LoadingLine>}
       {!ledgerEmpty && <div className="grid grid-cols-4 gap-4">
-        {loading || total === undefined ? [0, 1, 2, 3].map((i) => <KpiSkeleton key={i} />) : (
+        {loading || (!total && !data.report.isError) ? [0, 1, 2, 3].map((i) => <KpiSkeleton key={i} />) : (
           <>
-            <Kpi label={tx("Total spent")} sub={reversedCount > 0
+            <Kpi label={tx("Total spent")} sub={data.report.isError ? tx("We could not load this.") : [reversedCount > 0
               ? tx("{n}, {r} reversed not counted").replace("{n}", expensesCount(kept.length, language, tx)).replace("{r}", reversedWord(reversedCount, language))
-              : expensesCount(kept.length, language, tx)}>
-              <TotalText rows={kept} total={total} />
+              : expensesCount(kept.length, language, tx),
+              withoutRate > 0 && tx("{n} with no exchange rate, so not counted").replace("{n}", String(withoutRate))].filter(Boolean).join(" · ")}>
+              <TotalText total={total} />
             </Kpi>
-            <Kpi label={tx("Recurring per month")} sub={tx("Yearly bills are split over 12 months")}>
-              {data.kpis.recurringTotal !== null ? <Amount minor={data.kpis.recurringTotal} currency={HOME} /> : <span className="text-t3">—</span>}
+            <Kpi label={tx("Recurring per month")} sub={[tx("Yearly bills are split over 12 months"),
+              recurring && recurring.rows_without_rate > 0 && tx("{n} with no exchange rate, so not counted").replace("{n}", String(recurring.rows_without_rate))].filter(Boolean).join(" · ")}>
+              {recurring && (recurring.amount_minor > 0 || recurring.rows_without_rate === 0) ? <Amount minor={recurring.amount_minor} currency={HOME} /> : <span className="text-t3">—</span>}
             </Kpi>
-            <Kpi label={tx("Biggest category")} sub={biggest && total ? (
-              <><Amount minor={biggest.sum} currency={HOME} className="text-[12.5px]" />{tx(", {p}% of the total").replace("{p}%", percentText(Math.round((biggest.sum / total) * 100), language))}</>
+            <Kpi label={tx("Biggest category")} sub={biggest && total && total.minor > 0 ? (
+              <><Amount minor={biggest.amount_minor} currency={HOME} className="text-[12.5px]" />{tx(", {p}% of the total").replace("{p}%", percentText(Math.round((biggest.amount_minor / total.minor) * 100), language))}</>
             ) : "—"}>
-              {biggest ? (language === "ar" && biggest.name_ar ? biggest.name_ar : biggest.name) : <span className="text-t3">—</span>}
+              {biggest ? (language === "ar" && biggest.category.name_ar ? biggest.category.name_ar : biggest.category.name) : <span className="text-t3">—</span>}
             </Kpi>
             <Kpi label={tx(period.params.period === "this_month" ? "Compared with last month" : "Compared with the earlier period")} sub={difference !== null && before ? (
               language === "ar"
@@ -250,7 +242,7 @@ export function ExpensesPage() {
             <div className="flex flex-col gap-0.5 pt-1">
               {shown.map((row, index) => {
                 const reversed = Boolean(row.reversed_by);
-                const egp = row.currency === HOME ? null : converted(row);
+                const egp = row.currency === HOME ? null : row.converted;
                 const struck = reversed ? "line-through text-t3" : "text-t1";
                 const { selected, rowRef, onActivate } = keys.rowProps(index);
                 return (
@@ -266,7 +258,7 @@ export function ExpensesPage() {
                     <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]">{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
                     <div className="flex flex-col items-end gap-0.5">
                       <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName={cn("text-[12px]", reversed && "line-through text-t3")} />
-                      {egp !== null && <Amount minor={egp} currency={HOME} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
+                      {egp && <Amount minor={egp.amount_minor} currency={egp.currency} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
                     </div>
                     <div>{reversed ? <ReversedPill /> : row.cycle ? <RepeatPill cycle={row.cycle} /> : null}</div>
                     <span className="flex">{row.receipts?.some((receipt) => !receipt.withdrawn)
@@ -279,7 +271,7 @@ export function ExpensesPage() {
             </div>
             <div className="mt-1.5 flex items-center gap-3 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">
               <span>{expensesCount(shown.length, language, tx)}.{reversedCount > 0 ? ` ${tx("A reversed one stays in the list and is not counted.")}` : ""}</span>
-              <span className="ms-auto inline-flex items-baseline gap-2">{tx("Total")}<TotalText rows={kept} total={total ?? null} className="text-[13.5px] font-semibold text-t1" /></span>
+              <span className="ms-auto inline-flex items-baseline gap-2">{tx("Total")}<TotalText total={total} className="text-[13.5px] font-semibold text-t1" /></span>
             </div>
           </div>
         )}

@@ -5,34 +5,50 @@ import { toast } from "sonner";
 import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { Expense, ExpenseCategory, ProfitAndLoss, ProfitFigures, Receipt, Vendor, VendorsDue } from "./expensesApi";
-import { dueAfter, receiptProblem } from "./receiptFile";
+import type { Expense, ExpenseCategory, ExpenseReport, ProfitAndLoss, ProfitFigures, Receipt, Vendor, VendorsDue } from "./expensesApi";
+import { receiptProblem } from "./receiptFile";
 
 // Made-up ledger: vendors, categories and amounts are test data.
 const SERVERS: ExpenseCategory = { id: "k1", slug: "servers", name: "Servers", name_ar: "سيرفرات", active: true, version: 1 };
 const AI: ExpenseCategory = { id: "k2", slug: "ai", name: "AI services", name_ar: "خدمات AI", active: true, version: 3 };
 const VENDOR: Vendor = { id: "v1", name: "Contabo", purpose: "Client servers", category: SERVERS, currency: "EUR", paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 2,
-  billing: "subscription", due_day: 5, due_month: null, owner: { id: "s1", name: "Sample Owner" }, next_due: "2027-01-05", last_expense: null, expected_amount: { amount_minor: 6700, currency: "EUR", exponent: 2, estimated_from: "last_expense" } };
+  billing: "subscription", due_day: 5, due_month: null, owner: { id: "s1", name: "Sample Owner" }, next_due: "2027-01-05", cycle_starts: "2000-01-01", following_due: "2027-02-05", last_expense: null, expected_amount: { amount_minor: 6700, currency: "EUR", exponent: 2, estimated_from: "last_expense" } };
 const VENDOR2: Vendor = { id: "v2", name: "Claude API", purpose: "AI text", category: AI, currency: "USD", paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 1,
-  billing: "prepaid", due_day: null, due_month: null, owner: null, next_due: null, last_expense: null, expected_amount: null };
+  billing: "prepaid", due_day: null, due_month: null, owner: null, next_due: null, cycle_starts: null, following_due: null, last_expense: null, expected_amount: null };
 const DUE: VendorsDue = {
-  subscriptions_due: { until: "2027-01-24", count: 2, vendors: [{ id: "v1", name: "Contabo", next_due: "2027-01-05" }, { id: "v3", name: "Resend", next_due: "2027-01-09" }], expected: [{ amount_minor: 6700, currency: "EUR", exponent: 2 }], without_estimate: 1 },
-  next_one: { vendor: { id: "v1", name: "Contabo" }, billing: "subscription", next_due: "2027-01-05", expected_amount: VENDOR.expected_amount },
+  subscriptions_due: { until: "2027-01-24", count: 2, vendors: [{ id: "v1", name: "Contabo", next_due: "2027-01-05" }, { id: "v3", name: "Resend", next_due: "2027-01-09" }], expected: [{ amount_minor: 6700, currency: "EUR", exponent: 2 }], without_estimate: 1, converted: { ...egp(0), without_rate: 1 } },
+  next_one: { vendor: { id: "v1", name: "Contabo" }, billing: "subscription", next_due: "2027-01-05", expected_amount: VENDOR.expected_amount, converted: null },
 };
+
+function egp(amount_minor: number) {
+  return { amount_minor, currency: "EGP", exponent: 2 };
+}
 
 function expense(over: Partial<Expense> = {}): Expense {
   return {
-    id: "e1", kind: "expense", spent_on: "2026-12-05", vendor: { id: "v1", name: "Contabo" }, category: SERVERS, amount_minor: 500, currency: "EUR", exponent: 2,
-    fx_rate: "58.00", fx_currency: "EGP", paid_from: "Visa ·· 4417", recurring: true, cycle: "monthly", note: "Staging server", company_wide: false,
+    id: "e1", number: "EXP-0001", kind: "expense", spent_on: "2026-12-05", vendor: { id: "v1", name: "Contabo" }, category: SERVERS, amount_minor: 500, currency: "EUR", exponent: 2,
+    fx_rate: "58.00", fx_currency: "EGP", converted: egp(29000), paid_from: "Visa ·· 4417", recurring: true, cycle: "monthly", note: "Staging server", company_wide: false,
     allocations: [{ client: { id: "c1", name: "Bluebird Tutors", slug: "bluebird" }, service: "lms", amount_minor: 500 }], reverses: null, reversed_by: null, reason: "",
     recorded_by: "u1", recorded_at: "2026-12-05T10:00:00Z", ...over,
   };
 }
 const E1 = expense();
-const E2 = expense({ id: "e2", vendor: { id: "v2", name: "Claude API" }, category: AI, amount_minor: 4000, currency: "USD", note: "Top-up", recurring: false, cycle: null, company_wide: true, allocations: [] });
+const E2 = expense({ id: "e2", vendor: { id: "v2", name: "Claude API" }, category: AI, amount_minor: 4000, currency: "USD", converted: egp(232000), note: "Top-up", recurring: false, cycle: null, company_wide: true, allocations: [] });
 
 const RECEIPT: Receipt = { id: "f1", type: "pdf", size: 86016, added_at: "2026-12-06T08:13:00Z", withdrawn: false, withdrawn_reason: "" };
 const PDF = () => new File(["%PDF-1.7 made up"], "contabo-dec.pdf");
+
+// The API's figures are its own: made up here, and not what the rows would add up to, so a screen that adds rows itself fails.
+function report(over: Partial<ExpenseReport> = {}): ExpenseReport {
+  return {
+    period: { name: "this_month", from: "2026-12-01", to: "2026-12-24" }, totals: [{ currency: "EUR", amount_minor: 500, exponent: 2 }, { currency: "USD", amount_minor: 4000, exponent: 2 }],
+    converted: { ...egp(400000), rows_converted: 2, rows_without_rate: 0, totals_without_rate: [] }, recurring: { ...egp(33300), rows_without_rate: 0 },
+    by_category_converted: [{ category: AI, ...egp(300000), rows_without_rate: 0 }, { category: SERVERS, ...egp(100000), rows_without_rate: 0 }],
+    by_vendor_converted: [{ vendor: { id: "v2", name: "Claude API" }, ...egp(311100), rows_without_rate: 0 }, { vendor: { id: "v1", name: "Contabo" }, ...egp(88900), rows_without_rate: 0 }],
+    by_month: [], by_category: [], by_vendor: [], by_client: [], by_service: [], ...over,
+  };
+}
+const EARLIER = report({ period: { name: "custom", from: "2026-11-01", to: "2026-11-24" }, converted: { ...egp(320000), rows_converted: 1, rows_without_rate: 0, totals_without_rate: [] } });
 
 interface Seen { posts: { url: string; method: string; body: Record<string, unknown> }[] }
 
@@ -53,6 +69,7 @@ function serve(rows: Expense[] = [E1, E2], seen: Seen = { posts: [] }, receiptAn
       if (path.endsWith("/reverse/")) return Response.json({ ...expense({ id: "r1", kind: "reversal", reverses: "e1", reason: String(body.reason) }) }, { status: 201 });
       return Response.json({ ...E1, id: "new", version: 5 }, { status: 201 });
     }
+    if (path === "/api/finance/expense-report/") return Response.json(url.searchParams.get("period") === "custom" ? EARLIER : report());
     if (path === "/api/finance/expenses/") return Response.json({ results: rows, more: false });
     const one = /^\/api\/finance\/expenses\/([a-z0-9]+)\/$/.exec(path);
     if (one) return Response.json(rows.find((row) => row.id === one[1]) ?? rows[0]);
@@ -115,19 +132,19 @@ describe("Expenses: the list", () => {
     await waitFor(() => expect(requestsOf(fetch).some((line) => line.includes("/api/finance/expenses/?") && line.includes("period=last_month"))).toBe(true));
   });
 
-  it("reads every page of a long period, and counts them all in the total", async () => {
+  it("reads every page of a long period, and lists each expense once", async () => {
     const base = serve().handler;
     const offsets: string[] = [];
     renderApp("/finance/expenses", meWith("finance.expenses.view"), async (request, url) => {
       if (url.pathname !== "/api/finance/expenses/" || url.searchParams.get("period") !== "this_month") return base(request, url);
       const offset = url.searchParams.get("offset") ?? "0";
       offsets.push(offset);
-      const row = (id: string, amount_minor: number) => expense({ id, currency: "EGP", fx_rate: null, fx_currency: null, amount_minor, recurring: false, cycle: null });
+      const row = (id: string, amount_minor: number) => expense({ id, currency: "EGP", fx_rate: null, fx_currency: null, converted: egp(amount_minor), amount_minor, recurring: false, cycle: null });
       return offset === "0" ? Response.json({ results: [row("p1", 100000), row("p2", 200000)], more: true })
         : Response.json({ results: [row("p2", 200000), row("p3", 400000)], more: false }); // p2 again: the pages moved
     });
     const card = (await screen.findByText("Total spent")).parentElement as HTMLElement;
-    await waitFor(() => expect(card).toHaveTextContent("7,000"));
+    await waitFor(() => expect(card).toHaveTextContent("3 expenses"));
     expect(offsets).toEqual(["0", "2"]);
   });
 
@@ -135,6 +152,53 @@ describe("Expenses: the list", () => {
     renderApp("/finance/expenses", meWith("finance.expenses.view"), serve([expense({ reversed_by: "r1" }), E2]).handler);
     expect(await screen.findByText("Reversed")).toBeVisible();
     expect(screen.getByText(/1 reversed not counted/)).toBeVisible();
+  });
+
+  const card = (label: string) => screen.getByText(label).parentElement as HTMLElement;
+
+  it("shows the API's own figures in pounds, never a sum or a rate of its own", async () => {
+    renderApp("/finance/expenses", meWith("finance.expenses.view"), serve([expense({ converted: egp(12300) }), E2]).handler);
+    const row = (await screen.findByText("Contabo")).closest("[role=row]") as HTMLElement;
+    expect(within(row).getByText("EGP 123")).toBeVisible();
+    await waitFor(() => expect(card("Total spent")).toHaveTextContent("EGP 4,000"));
+    expect(card("Recurring per month")).toHaveTextContent("EGP 333");
+    expect(card("Biggest category")).toHaveTextContent("AI servicesEGP 3,000, 75% of the total");
+    await waitFor(() => expect(card("Compared with last month")).toHaveTextContent("+25%"));
+    expect(screen.getByText("Total").parentElement).toHaveTextContent("EGP 4,000");
+  });
+
+  it("leaves an expense without a rate out of the total, says so, and compares nothing", async () => {
+    const { handler } = serve([E1, expense({ id: "e3", fx_rate: null, fx_currency: null, converted: null })]);
+    const partial = report({ converted: { ...egp(29000), rows_converted: 1, rows_without_rate: 1, totals_without_rate: [{ currency: "EUR", amount_minor: 500, exponent: 2 }] } });
+    renderApp("/finance/expenses", meWith("finance.expenses.view"), (request, url) => (url.pathname === "/api/finance/expense-report/" && url.searchParams.get("period") !== "custom" ? Response.json(partial) : handler(request, url)));
+    await waitFor(() => expect(card("Total spent")).toHaveTextContent("EGP 2902 expenses · 1 with no exchange rate, so not counted"));
+    expect(card("Compared with last month")).toHaveTextContent(/——$/);
+  });
+
+  it("shows each currency's own total while no expense has a rate", async () => {
+    const { handler } = serve([expense({ fx_rate: null, fx_currency: null, converted: null })]);
+    const totals = [{ currency: "EUR", amount_minor: 500, exponent: 2 }];
+    const none = report({ totals, converted: { ...egp(0), rows_converted: 0, rows_without_rate: 1, totals_without_rate: totals } });
+    renderApp("/finance/expenses", meWith("finance.expenses.view"), (request, url) => (url.pathname === "/api/finance/expense-report/" ? Response.json(none) : handler(request, url)));
+    await waitFor(() => expect(card("Total spent")).toHaveTextContent("EUR 5.00"));
+  });
+
+  it("asks the report for the same card the list is filtered by, and keeps the other cards to choose", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/finance/expenses", meWith("finance.expenses.view"), serve([E1, expense({ id: "e4", vendor: { id: "v9", name: "Hetzner" }, paid_from: "Cash" })]).handler);
+    await screen.findByText("Hetzner");
+    await chooseOption(user, screen.getByRole("combobox", { name: "Paid from" }), "Cash");
+    await waitFor(() => expect(screen.queryByText("Contabo")).toBeNull());
+    await waitFor(() => expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/expense-report/?") && line.includes("paid_from=Cash"))).toHaveLength(2)); // the period and the one before it
+    await user.click(screen.getByRole("combobox", { name: "Paid from" }));
+    expect(await screen.findByRole("option", { name: "Visa ·· 4417" })).toBeVisible();
+  });
+
+  it("says the totals could not be loaded, and still lists the expenses", async () => {
+    const { handler } = serve();
+    renderApp("/finance/expenses", meWith("finance.expenses.view"), (request, url) => (url.pathname === "/api/finance/expense-report/" ? apiError(500, "server_error") : handler(request, url)));
+    expect(await screen.findByText("Claude API")).toBeVisible();
+    await waitFor(() => expect(card("Total spent")).toHaveTextContent("We could not load this."));
   });
 
   it("says so when the whole ledger is empty", async () => {
@@ -166,6 +230,8 @@ describe("Expenses: reversal", () => {
     await user.click(within(row).getByRole("button", { name: "Actions" }));
     await user.click(await screen.findByRole("menuitem", { name: /Reverse…/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Reverse this expense?" }));
+    expect(await dialog.findByText("EGP 3,200")).toBeVisible(); // the month, by the API
+    expect(dialog.getByText("EGP 2,910")).toBeVisible(); // less this expense's own 290
     await user.click(dialog.getByRole("button", { name: "Reverse expense" }));
     expect(await dialog.findByText("Choose why you are reversing it.")).toBeVisible();
     expect(seen.posts).toEqual([]);
@@ -225,7 +291,7 @@ describe("Expenses: the receipt", () => {
     renderApp("/finance/expenses", meWith("finance.expenses.manage"), handler);
     const sheet = await fill(user);
     await user.click(sheet.getByRole("switch", { name: "It repeats" }));
-    expect(sheet.getByText(/We will remind you before 5 (Jan|Feb)/)).toBeVisible();
+    expect(sheet.getByText(/We will remind you before 5 Feb/)).toBeVisible(); // from cycle_starts on, this payment covers 5 Jan
     await user.upload(sheet.getByLabelText("Receipt"), PDF());
     expect(sheet.getByText("contabo-dec.pdf")).toBeVisible();
     await user.click(sheet.getByRole("button", { name: "Save expense" }));
@@ -274,15 +340,25 @@ describe("Expenses: the receipt", () => {
     expect(screen.queryByLabelText("Receipt")).toBeNull();
   });
 
-  it("refuses a wrong file before it is sent, and counts due dates as the API does", () => {
+  it("refuses a wrong file before it is sent", () => {
     expect(receiptProblem(new File(["x"], "notes.docx"))).toBe("Use a PDF, PNG, JPG or WebP file.");
     expect(receiptProblem(new File([], "a.pdf"))).toBe("This file is empty.");
     expect(receiptProblem(PDF())).toBeNull();
-    expect(dueAfter(VENDOR, "2026-12-21")).toBe("2027-01-05"); // 15 days before: pays the date already past
-    expect(dueAfter(VENDOR, "2026-12-22")).toBe("2027-02-05");
-    expect(dueAfter({ ...VENDOR, due_day: 31, next_due: "2027-01-31" }, "2027-01-20")).toBe("2027-02-28");
-    expect(dueAfter({ ...VENDOR, billing: "yearly", due_month: 3, next_due: "2027-03-05" }, "2027-01-10")).toBe("2028-03-05");
-    expect(dueAfter(VENDOR2, "2026-12-22")).toBeNull();
+  });
+});
+
+describe("Expenses: the reminder", () => {
+  it("stays on the coming due date for a payment before that date's cycle starts", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve();
+    const early = { ...VENDOR, cycle_starts: "2999-01-01" };
+    renderApp("/finance/expenses", meWith("finance.expenses.manage"), (request, url) => (request.method === "GET" && url.pathname === "/api/finance/vendors/" ? Response.json({ results: [early], more: false }) : handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "Add expense" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add expense" }));
+    await user.click(sheet.getByRole("combobox", { name: /^Vendor/ }));
+    await user.click(within(await screen.findByRole("option", { name: /Contabo/ })).getByRole("button"));
+    await user.click(sheet.getByRole("switch", { name: "It repeats" }));
+    expect(sheet.getByText(/We will remind you before 5 Jan/)).toBeVisible();
   });
 });
 
@@ -344,6 +420,14 @@ describe("Vendors", () => {
     expect(card).not.toHaveTextContent(/67\.00|20\.00/);
     expect(card).toHaveTextContent("approximate · 1 with no exchange rate, so not counted");
     expect(screen.getByText("Next one due").parentElement).toHaveTextContent("3,886");
+  });
+
+  it("shows what each vendor took this month as the API gives it, and an amount without a rate in its own currency", async () => {
+    renderApp("/finance/vendors", meWith("finance.expenses.view"), serve([E1, expense({ id: "e5", amount_minor: 700, fx_rate: null, fx_currency: null, converted: null })]).handler);
+    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    expect(await within(row).findByText("EGP 889")).toBeVisible();
+    expect(within(row).getByText("EUR 7.00")).toBeVisible();
+    expect(screen.getByText("Spent this month").parentElement).toHaveTextContent("EGP 4,000With 1 vendors · 1 with no exchange rate, so not counted");
   });
 
   it("filters by how a vendor bills", async () => {

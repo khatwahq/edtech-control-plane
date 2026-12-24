@@ -8,8 +8,8 @@ import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { type ExpenseCategory } from "./expensesApi";
-import { amountDigits, currencyWord, initials } from "./expenseMath";
+import { type ExpenseCategory, type ExpenseMoney } from "./expensesApi";
+import { HOME, amountDigits, currencyWord, initials } from "./expenseMath";
 import { categoryName, useFinanceTabs } from "./helpers";
 
 
@@ -33,6 +33,13 @@ export function DateText({ children, className }: { children: string; className?
   const { language } = useT();
   if (language !== "ar") return <Mono className={className}>{children}</Mono>;
   return <bdi dir="rtl" className={cn("whitespace-nowrap font-sans tabular-nums", className)}>{children}</bdi>;
+}
+
+/** The report's total in pounds; one total per currency while no amount has a rate to pounds; a dash while there is no report. */
+export function TotalText({ total, className }: { total: { minor: number; rated: boolean; totals: ExpenseMoney[] } | null; className?: string }) {
+  if (!total) return <span className={cn("text-t3", className)}>—</span>;
+  if (total.rated) return <Amount minor={total.minor} currency={HOME} className={className} />;
+  return <span className="inline-flex flex-wrap gap-x-3">{total.totals.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} className={className} />)}</span>;
 }
 
 /** The amount as the board writes it: "USD 40.00" in English, "40.00 دولار" in Arabic (number mono, word in the sans face). */

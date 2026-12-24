@@ -7,9 +7,9 @@ import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import type { PeriodParams } from "@/lib/period";
 
 import {
-  EXPENSE_MANAGE, EXPENSE_VIEWERS, type ExpenseFilters, useGetExpenseCategoriesQuery, useGetExpenseReportQuery, useGetExpensesQuery, useGetVendorsQuery,
+  EXPENSE_MANAGE, EXPENSE_VIEWERS, type ExpenseFilters, type ExpenseReport, useGetExpenseCategoriesQuery, useGetExpenseReportQuery, useGetExpensesQuery, useGetVendorsQuery,
 } from "./expensesApi";
-import { comparisonSpan, counts, totalIn, perMonth, HOME } from "./expenseMath";
+import { comparisonSpan, counts, HOME } from "./expenseMath";
 
 /** What this person may do on the expense pages (UI only: the API checks again). */
 export function useExpenseAccess() {
@@ -24,43 +24,46 @@ export function useClientOptions() {
   return { clients: query.currentData?.results ?? [], allowed: readsClients };
 }
 
-/** The ledger of the shown period, with its report, the filters' options, and the numbers the KPI cards show. */
+/** The report's total in pounds. `rated`: at least one amount has a rate, or nothing is left out; else only the totals per currency say anything. */
+export function totalOf(report: ExpenseReport) {
+  const { amount_minor, rows_converted, totals_without_rate } = report.converted;
+  const complete = totals_without_rate.length === 0;
+  return { minor: amount_minor, complete, rated: complete || rows_converted > 0, totals: report.totals };
+}
+
+/**
+ * The ledger of the shown period with its report, the filters' options, and the figures of the KPI cards. Every figure in
+ * pounds is the report's own; nothing is converted here. The card filter is applied to the rows on the page, so that its
+ * options stay, and sent to the report.
+ */
 export function useExpensePage(params: PeriodParams, filters: Omit<ExpenseFilters, keyof PeriodParams>) {
-  const list = useGetExpensesQuery({ ...params, ...filters });
-  const report = useGetExpenseReportQuery(params);
+  const { paid_from: paidFrom, ...listed } = filters;
+  const list = useGetExpensesQuery({ ...params, ...listed });
+  const report = useGetExpenseReportQuery({ ...params, ...filters });
   const categories = useGetExpenseCategoriesQuery();
   const vendors = useGetVendorsQuery();
   const range = report.currentData?.period;
   const before = range ? comparisonSpan(range.name, range.from, range.to) : null;
-  const earlier = useGetExpensesQuery(before ? { period: "custom", from: before.from, to: before.to } : undefined, { skip: !before });
+  const earlier = useGetExpenseReportQuery(before ? { period: "custom", from: before.from, to: before.to, ...filters } : undefined, { skip: !before });
 
   // the rows the board lists: expenses (a reversal row only cancels one, so it is not listed)
   const rows = useMemo(() => (list.currentData?.results ?? []).filter((row) => row.kind === "expense"), [list.currentData]);
-  const kept = useMemo(() => rows.filter(counts), [rows]);
-  const kpis = useMemo(() => {
-    const total = totalIn(kept);
-    const recurring = kept.filter((row) => row.cycle);
-    let recurringTotal: number | null = 0;
-    for (const row of recurring) {
-      const value = perMonth(row);
-      if (value === null) { recurringTotal = null; break; }
-      recurringTotal += value;
-    }
-    const byCategory = new Map<string, { name: string; slug: string | null; name_ar: string; sum: number }>();
-    let complete = true;
-    for (const row of kept) {
-      const value = totalIn([row]);
-      if (value === null) { complete = false; continue; }
-      const key = row.category.id;
-      const entry = byCategory.get(key) ?? { name: row.category.name, slug: row.category.slug, name_ar: row.category.name_ar, sum: 0 };
-      entry.sum += value;
-      byCategory.set(key, entry);
-    }
-    const biggest = [...byCategory.values()].sort((a, b) => b.sum - a.sum)[0];
-    const previous = earlier.currentData ? totalIn(earlier.currentData.results.filter((row) => row.kind === "expense" && counts(row))) : null;
-    return { total, recurringTotal, biggest: complete ? biggest : undefined, previous, before };
-  }, [kept, earlier.currentData, before]);
-  return { list, report, categories, vendors, rows, kept, kpis, range, earlier };
+  const shown = useMemo(() => (paidFrom ? rows.filter((row) => row.paid_from === paidFrom) : rows), [rows, paidFrom]);
+  const kept = useMemo(() => shown.filter(counts), [shown]);
+  const total = report.currentData ? totalOf(report.currentData) : null;
+  const past = earlier.currentData ? totalOf(earlier.currentData) : null;
+  const biggest = report.currentData?.by_category_converted[0];
+  const kpis = {
+    total,
+    /** how many counted expenses have no rate to pounds, so the total leaves them out */
+    withoutRate: kept.filter((row) => !row.converted).length,
+    recurring: report.currentData?.recurring,
+    biggest: biggest && biggest.amount_minor > 0 ? biggest : undefined,
+    // two totals compare only when neither leaves an amount out
+    previous: total?.complete && past?.complete ? past.minor : null,
+    before,
+  };
+  return { list, report, categories, vendors, rows, shown, kept, kpis, range };
 }
 
 /** A failed read tries again by itself after `seconds`, as the board's error banner says ("Trying again by itself in 10 seconds…"). */

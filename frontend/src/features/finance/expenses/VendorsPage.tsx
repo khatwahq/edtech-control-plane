@@ -13,9 +13,9 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 import { toast } from "sonner";
 
-import { Amount, FinanceHeader, Mono, Soon, VendorAvatar } from "./bits";
+import { Amount, FinanceHeader, Mono, Soon, TotalText, VendorAvatar } from "./bits";
 import { expenseErrorKey } from "./codes";
-import { HOME, currencyWord, totalIn, perCurrency } from "./expenseMath";
+import { HOME, currencyWord, perCurrency } from "./expenseMath";
 import { type Billing, type Vendor, useGetVendorsDueQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
 import { EmptyBlock, ErrorBanner, LoadingLine, Bar } from "./states";
 import { Users } from "lucide-react";
@@ -57,6 +57,7 @@ export function VendorsPage() {
   const show = (form: Vendor | "new") => setOpen((forms) => (forms.some((row) => keyOf(row) === keyOf(form)) ? forms : [...forms, form]));
   const close = (key: string) => setOpen((forms) => forms.filter((row) => keyOf(row) !== key));
   useAutoRetry(vendors.isError, () => void vendors.refetch());
+  useAutoRetry(data.report.isError, () => void data.report.refetch());
 
   const rows = useMemo(() => vendors.currentData?.results ?? [], [vendors.currentData]);
   const shown = useMemo(() => {
@@ -72,13 +73,14 @@ export function VendorsPage() {
   }, [kept]);
   const active = rows.filter((row) => row.active);
   const loading = vendors.isLoading && !vendors.data;
-  const total = data.kpis.total;
+  const report = data.report.currentData;
+  const inPounds = new Map(report?.by_vendor_converted.map((row) => [row.vendor.id, row.amount_minor]));
   // the year only for a day far ahead (a yearly renewal), as the board writes it
   const dayText = (day: string) => (Date.parse(day) - Date.parse(cairoToday()) > 300 * 86_400_000 ? formatDayIn(day, language) : formatDayShortIn(day, language));
   const soon = due.currentData?.subscriptions_due;
   const nextOne = due.currentData?.next_one;
   // one total in pounds; the currencies apart only while none of them has a stored rate
-  const pounds = soon?.converted && (soon.converted.amount_minor > 0 || soon.converted.without_rate === 0) ? soon.converted : null;
+  const pounds = soon && (soon.converted.amount_minor > 0 || soon.converted.without_rate === 0) ? soon.converted : null;
   const nextAmount = nextOne?.converted ?? nextOne?.expected_amount;
   const noRate = pounds?.without_rate ?? 0;
   const names = (list: string[]) => new Intl.ListFormat(language === "ar" ? "ar" : "en-GB", { type: "conjunction" }).format(list);
@@ -102,8 +104,9 @@ export function VendorsPage() {
           </>
         )} />
       <div className="grid grid-cols-3 gap-4">
-        <Kpi label={tx("Spent this month")} value={total !== null && total !== undefined ? <Amount minor={total} currency={HOME} /> : <span className="flex gap-3">{perCurrency(data.kept).map((m) => <Mono key={m.currency}>{amountText(m.amount_minor, m.currency, language)}</Mono>)}</span>}
-          sub={tx("With {n} vendors").replace("{n}", String(byVendor.size))} />
+        <Kpi label={tx("Spent this month")} value={<TotalText total={data.kpis.total} />}
+          sub={data.report.isError ? tx("We could not load this.") : [tx("With {n} vendors").replace("{n}", String(byVendor.size)),
+            data.kpis.withoutRate > 0 && tx("{n} with no exchange rate, so not counted").replace("{n}", String(data.kpis.withoutRate))].filter(Boolean).join(" · ")} />
         <Kpi label={soon ? tx("Subscriptions due by {day}").replace("{day}", dayText(soon.until)) : tx("Subscriptions due soon")}
           value={!soon || soon.expected.length === 0 ? "—" : pounds ? <Amount minor={pounds.amount_minor} currency={HOME} /> : <span className="flex flex-wrap gap-x-3">{soon.expected.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} />)}</span>}
           sub={!soon ? waiting : soon.count === 0 ? tx("No subscription is due") : [names(soon.vendors.map((row) => row.name)),
@@ -144,7 +147,8 @@ export function VendorsPage() {
           <div className="flex flex-col gap-0.5 pt-1">
             {shown.map((vendor) => {
               const mine = byVendor.get(vendor.id) ?? [];
-              const sum = mine.length ? totalIn(mine) : 0;
+              const sum = inPounds.get(vendor.id) ?? 0;
+              const unrated = perCurrency(mine.filter((row) => !row.converted)); // no rate to pounds: shown in their own currency
               const card = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(vendor.paid_from);
               return (
                 <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-[10px] px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
@@ -158,9 +162,9 @@ export function VendorsPage() {
                   <span title={vendor.owner?.name} className={cn("truncate text-[12.5px] ar:text-[13px]", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
                   {vendor.next_due ? <span className="whitespace-nowrap font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayText(vendor.next_due)}</span>
                     : <span className="whitespace-nowrap text-[12.5px] text-t3 ar:text-[13px]">{vendor.billing === "prepaid" && vendor.active ? tx("When it runs low") : "—"}</span>}
-                  <div className="flex items-center justify-end gap-2">
-                    {sum === null ? <Mono className="text-[13px] font-medium text-t1">{perCurrency(mine).map((m) => amountText(m.amount_minor, m.currency, language)).join(" · ")}</Mono>
-                      : sum ? <Amount minor={sum} currency={HOME} className="text-[13px] font-medium text-t1" unitClassName="text-[12px]" /> : <span className="text-t3">—</span>}
+                  <div className="flex flex-col items-end justify-center">
+                    {sum ? <Amount minor={sum} currency={HOME} className="text-[13px] font-medium text-t1" unitClassName="text-[12px]" /> : unrated.length === 0 && <span className="text-t3">{report || mine.length === 0 ? "—" : "…"}</span>}
+                    {unrated.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} className={sum ? "text-[11.5px] text-t3" : "text-[13px] font-medium text-t1"} unitClassName="text-[11px]" />)}
                   </div>
                   <div className="flex justify-end">
                     {access.manages ? (
@@ -179,7 +183,7 @@ export function VendorsPage() {
           </div>
           <div className="mt-1.5 flex items-center gap-3 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">
             <span>{tx("{n} vendors. Amounts are in pounds at the rate of each payment day.").replace("{n}", String(active.length))}</span>
-            <span className="ms-auto inline-flex items-baseline gap-2">{tx("Total")}{total !== null && total !== undefined ? <Amount minor={total} currency={HOME} className="text-[13.5px] font-semibold text-t1" /> : "—"}</span>
+            <span className="ms-auto inline-flex items-baseline gap-2">{tx("Total")}<TotalText total={data.kpis.total} className="text-[13.5px] font-semibold text-t1" /></span>
           </div>
         </div>
       )}

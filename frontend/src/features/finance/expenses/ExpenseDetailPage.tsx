@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { Amount, CategoryPill, DateText, FinanceHeader, Mono, PaidFrom, VendorAvatar } from "./bits";
-import { HOME, converted, currencyWord } from "./expenseMath";
+import { HOME, currencyWord } from "./expenseMath";
 import { useGetExpenseQuery } from "./expensesApi";
 import { ReverseDialog } from "./ReverseExpense";
 import { ReceiptsCard } from "./receipts";
@@ -72,7 +72,7 @@ export function ExpenseDetailPage() {
 
   const reversed = Boolean(expense.reversed_by);
   const isReversal = expense.kind === "reversal";
-  const egp = expense.currency === HOME ? null : converted(expense);
+  const egp = expense.currency === HOME ? null : expense.converted;
   const rate = expense.fx_rate && expense.fx_currency ? `1 ${language === "ar" ? currencyWord(expense.currency, language) : expense.currency} = ${expense.fx_rate} ${language === "ar" ? currencyWord(expense.fx_currency, language) : expense.fx_currency}` : null;
   const lines = expense.allocations;
   const struck = reversed ? "line-through text-t3" : "text-t1";
@@ -82,7 +82,7 @@ export function ExpenseDetailPage() {
     <div className="flex flex-col gap-6 [line-height:normal]">
       <div className="flex flex-col gap-4">
         <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] text-t3">
-          <span>{tx("Finance")}</span><Chevron /><Link to={EXPENSES_PATH} className="hover:text-t1">{tx("Expenses")}</Link><Chevron />{expense.number ? <Mono className="text-[12px] text-t2">{expense.number}</Mono> : <span className="text-t2">{expense.vendor.name}</span>}
+          <span>{tx("Finance")}</span><Chevron /><Link to={EXPENSES_PATH} className="hover:text-t1">{tx("Expenses")}</Link><Chevron /><Mono className="text-[12px] text-t2">{expense.number}</Mono>
         </nav>
         <div className="flex items-center gap-4">
           <VendorAvatar name={expense.vendor.name} size={44} />
@@ -124,14 +124,14 @@ export function ExpenseDetailPage() {
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={tx("Details")}>
             <div className="flex flex-col">
-              {expense.number && <Row label={tx("Number")} first><Mono className="text-[13px] font-medium text-t1">{expense.number}</Mono></Row>}
-              <Row label={tx("Date")} first={!expense.number}><span className="text-[13.5px] text-t1 ar:text-[14px]">{formatDayIn(expense.spent_on, language)}</span></Row>
+              <Row label={tx("Number")} first><Mono className="text-[13px] font-medium text-t1">{expense.number}</Mono></Row>
+              <Row label={tx("Date")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{formatDayIn(expense.spent_on, language)}</span></Row>
               <Row label={tx("Vendor")}><span className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={expense.vendor.name} size={22} /><span className="truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{expense.vendor.name}</span></span></Row>
               <Row label={tx("Category")}><CategoryPill category={expense.category} /></Row>
               <Row label={tx("Description")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{expense.note || "—"}</span></Row>
               <Row label={tx("Amount")}><Amount minor={expense.amount_minor} currency={expense.currency} className={cn("text-[13.5px] font-semibold", struck)} unitClassName="text-[13px]" /></Row>
               {rate && <Row label={tx("Exchange rate")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{language === "ar" ? <bdi dir="rtl" className="font-sans">{rate}</bdi> : <Mono>{rate}</Mono>}</span></Row>}
-              {egp !== null && <Row label={tx("In pounds")}><Amount minor={egp} currency={HOME} className={cn("text-[13.5px] font-semibold", struck)} unitClassName="text-[13px]" /></Row>}
+              {egp && <Row label={tx("In pounds")}><Amount minor={egp.amount_minor} currency={egp.currency} className={cn("text-[13.5px] font-semibold", struck)} unitClassName="text-[13px]" /></Row>}
               <Row label={tx("Counted on")}>
                 {lines.length === 0 ? <span className="text-[13.5px] text-t1 ar:text-[14px]">{tx("Whole company")}</span> : (
                   <span className="flex flex-col gap-1.5">

@@ -25,7 +25,6 @@ import { type ExpenseInput, type Service, SERVICES, type Vendor, useAddReceiptMu
 import { FIELD, V2Field, V2Input, V2Select } from "./fields";
 import { PanelSheet } from "./overlays";
 import { ChosenReceipt, ReceiptDrop } from "./receipts";
-import { dueAfter } from "./receiptFile";
 import { useClientOptions } from "./useExpenseData";
 import { poundsOf, categoryName, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
@@ -209,7 +208,8 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   }
 
   const errors = problems;
-  const nextDue = vendor ? dueAfter(vendor, spentOn) : null;
+  // the reminder follows the vendor's due date, never "It repeats"
+  const nextDue = vendor?.cycle_starts && spentOn >= vendor.cycle_starts ? vendor.following_due : vendor?.next_due;
   return (
     <PanelSheet open={open} onOpenChange={onOpenChange} title={tx("Add expense")} description={tx("Record money the company paid. A saved expense cannot be edited.")}
       footer={(

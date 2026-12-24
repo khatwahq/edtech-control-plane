@@ -6,7 +6,8 @@ import type { PeriodParams } from "@/lib/period";
  * The expense API (backend expenses/views.py, ledger_views.py): the vendor register, the expense categories, the
  * ledger and its report. Reading needs finance.expenses.view or finance.expenses.manage; every write needs manage and a
  * fresh step-up (finance.expenses), which the base query asks for on its 403. Amounts are whole minor units of their
- * own currency; two currencies are never added or converted by the API. Nothing is edited or deleted: a vendor or a
+ * own currency; two currencies are never added. Every figure in pounds (`converted`) is the API's own, at the rate stored
+ * on each expense: a screen shows it and never converts. Nothing is edited or deleted: a vendor or a
  * category that is no longer used is switched off, and an expense is undone by a reversal row.
  */
 export const EXPENSE_VIEWERS = ["finance.expenses.view", "finance.expenses.manage"];
@@ -39,9 +40,9 @@ export interface VendorsDue {
     /** how many of them have no expense yet, so no estimate */
     without_estimate: number;
     /** the estimates as one EGP total, each at the rate stored on the expense it comes from; without_rate: left out for having none */
-    converted?: { amount_minor: number; currency: string; exponent: number; without_rate: number };
+    converted: ExpenseMoney & { without_rate: number };
   };
-  next_one: { vendor: { id: string; name: string }; billing: Billing; next_due: string; expected_amount: ExpectedAmount | null; /** the estimate in EGP; null without a stored rate */ converted?: { amount_minor: number; currency: string; exponent: number } | null } | null;
+  next_one: { vendor: { id: string; name: string }; billing: Billing; next_due: string; expected_amount: ExpectedAmount | null; /** the estimate in EGP; null without a stored rate */ converted: ExpenseMoney | null } | null;
 }
 
 /** The figures of one month or of the whole period. services + untagged revenue - shared expenses = profit. */
@@ -87,6 +88,9 @@ export interface Vendor {
   owner: StaffRef | null;
   /** The next day it is due: the cycle after once this one's expense is recorded. */
   next_due: string | null;
+  /** The first day whose payment counts for next_due, and the due date after it: a payment on or after the first moves the reminder to the second. */
+  cycle_starts: string | null;
+  following_due: string | null;
   last_expense: { id: string; spent_on: string; amount_minor: number; currency: string; exponent: number } | null;
   expected_amount: ExpectedAmount | null;
   active: boolean;
@@ -108,7 +112,7 @@ export interface Receipt {
 export interface Expense {
   id: string;
   /** The number people use for it ("EXP-0043"). */
-  number?: string;
+  number: string;
   kind: "expense" | "reversal";
   spent_on: string;
   vendor: { id: string; name: string };
@@ -116,9 +120,11 @@ export interface Expense {
   amount_minor: number;
   currency: string;
   exponent: number;
-  /** How many `fx_currency` one unit of `currency` bought, as typed (a decimal string); nothing converts with it server-side. */
+  /** How many `fx_currency` one unit of `currency` bought, as typed (a decimal string). */
   fx_rate: string | null;
   fx_currency: string | null;
+  /** The amount in EGP at that rate; null without a rate to EGP. Positive on a reversal too: `kind` gives the direction. */
+  converted: ExpenseMoney | null;
   paid_from: string;
   recurring: boolean;
   cycle: "monthly" | "yearly" | null;
@@ -142,6 +148,13 @@ export interface ExpenseMoney {
 export interface ExpenseReport {
   period: { name: string; from: string; to: string };
   totals: ExpenseMoney[];
+  /** One EGP total at the stored rates. Rows without a rate are left out of it, and their net amounts are in totals_without_rate. */
+  converted: ExpenseMoney & { rows_converted: number; rows_without_rate: number; totals_without_rate: ExpenseMoney[] };
+  /** What the recurring expenses cost a month, in EGP: a charge paid again counts once, a yearly one over twelve months. */
+  recurring: ExpenseMoney & { rows_without_rate: number };
+  /** One EGP row per group, the largest first. */
+  by_category_converted: (ExpenseMoney & { category: Pick<ExpenseCategory, "id" | "slug" | "name" | "name_ar">; rows_without_rate: number })[];
+  by_vendor_converted: (ExpenseMoney & { vendor: { id: string; name: string }; rows_without_rate: number })[];
   by_month: (ExpenseMoney & { month: string })[];
   by_category: (ExpenseMoney & { category: Pick<ExpenseCategory, "id" | "slug" | "name" | "name_ar"> })[];
   by_vendor: (ExpenseMoney & { vendor: { id: string; name: string } })[];
@@ -155,6 +168,8 @@ export interface ExpenseFilters extends PeriodParams {
   client?: string;
   service?: Service;
   recurring?: "true" | "false";
+  /** The exact label of the card or account. */
+  paid_from?: string;
 }
 
 export interface ExpenseInput {
@@ -201,7 +216,7 @@ const stale = (error: ApiError | undefined) => !error || error.code === "stale_v
 export const expensesApi = api.injectEndpoints({
   endpoints: (build) => ({
     getExpenses: build.query<Page<Expense>, ExpenseFilters | void>({
-      // every page (200 rows each): the totals, the comparison and the profit are sums over the whole period
+      // every page (200 rows each): the list shows, counts and filters the whole period
       queryFn: async (params, _api, _extra, baseQuery) => {
         const rows = new Map<string, Expense>(); // by id: a row recorded between two reads moves the pages
         for (let offset = 0; ; ) {
@@ -221,7 +236,7 @@ export const expensesApi = api.injectEndpoints({
       providesTags: ["Expenses"],
       extraOptions: { silent: true },
     }),
-    getExpenseReport: build.query<ExpenseReport, PeriodParams | void>({
+    getExpenseReport: build.query<ExpenseReport, ExpenseFilters | void>({
       query: (params) => ({ url: "finance/expense-report/", params: params || undefined }),
       providesTags: ["Expenses"],
       extraOptions: { silent: true },

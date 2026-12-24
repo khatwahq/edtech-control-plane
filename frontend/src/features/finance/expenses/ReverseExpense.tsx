@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,8 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { Amount } from "./bits";
 import { expenseErrorKey } from "./codes";
-import { HOME, converted, counts, totalIn } from "./expenseMath";
-import { type Expense, useGetExpensesQuery, useReverseExpenseMutation } from "./expensesApi";
+import { HOME } from "./expenseMath";
+import { type Expense, useGetExpenseReportQuery, useReverseExpenseMutation } from "./expensesApi";
 import { V2Field, V2Input, V2Select } from "./fields";
 import { PanelDialog } from "./overlays";
 import { REASONS } from "./helpers";
@@ -35,13 +35,10 @@ export function ReverseDialog({ expense, open, onOpenChange, onDone }: { expense
   const [problem, setProblem] = useState<string | null>(null);
   const [reverse, state] = useReverseExpenseMutation();
   const span = monthOf(expense.spent_on);
-  const month = useGetExpensesQuery({ period: "custom", from: span.from, to: span.to }, { skip: !open });
-  const effect = useMemo(() => {
-    const rows = (month.currentData?.results ?? []).filter((row) => row.kind === "expense" && counts(row));
-    const now = totalIn(rows);
-    const mine = converted(expense);
-    return now !== null && mine !== null ? { now, after: now - mine } : null;
-  }, [month.currentData, expense]);
+  const month = useGetExpenseReportQuery({ period: "custom", from: span.from, to: span.to }, { skip: !open });
+  // the report's total, less this expense's own figure in pounds: what the report will say once it is reversed
+  const now = month.currentData?.converted.amount_minor;
+  const effect = now !== undefined && expense.converted ? { now, after: now - expense.converted.amount_minor } : null;
 
   async function submit() {
     if (!reason) { setProblem(tx("Choose why you are reversing it.")); return; }
