@@ -1,9 +1,10 @@
 """expenses' permissions, discovered by rbac at startup. Owners hold them through the system role; no other role gets
 them at install.
 
-- ``finance.expenses.view``: read the vendor register and the expense categories, with what each record holds.
-- ``finance.expenses.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): add
-  and change vendors and categories; it reads them back.
+- ``finance.expenses.view``: read the vendor register, the categories, the expenses with their amounts and lines, and
+  the reports.
+- ``finance.expenses.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write):
+  record and reverse expenses, add and change vendors and categories; it reads them back.
 """
 
 PERMISSIONS = [

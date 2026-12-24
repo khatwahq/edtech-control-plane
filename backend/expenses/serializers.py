@@ -46,3 +46,28 @@ class VendorInput(Closed):
     note = _text(NOTE_MAX)
     active = serializers.BooleanField(required=False)
     version = WholeNumber(min_value=1, required=False)
+
+
+class AllocationLine(Closed):
+    client = serializers.UUIDField(required=False, allow_null=True)
+    service = serializers.ChoiceField(Service.choices, required=False, allow_blank=True, allow_null=True)
+    amount_minor = WholeNumber(min_value=1)
+
+
+class ExpenseInput(Closed):
+    spent_on = serializers.DateField()
+    vendor = serializers.UUIDField()
+    category = serializers.UUIDField(required=False, allow_null=True)
+    amount_minor = WholeNumber(min_value=1)
+    currency = serializers.CharField(max_length=3)
+    fx_rate = serializers.JSONField(required=False, allow_null=True)  # a decimal string (the service)
+    fx_currency = _text(3)
+    paid_from = _text(LABEL_MAX)
+    recurring = serializers.BooleanField(required=False)
+    cycle = _text(7)
+    note = _text(NOTE_MAX)
+    allocations = AllocationLine(many=True, required=False)
+
+
+class ReverseInput(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX, allow_blank=True)

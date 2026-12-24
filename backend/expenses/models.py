@@ -1,5 +1,7 @@
-"""The vendor register and the expense categories. Both are edited in place (each write is versioned and audited) and
-never deleted: a vendor or a category that is no longer used is switched off."""
+"""The vendor register, the expense categories and the expense ledger.
+
+Vendors and categories are edited in place (each write is versioned and audited) and never deleted: one that is no
+longer used is switched off. An expense is immutable: a mistake is undone by a reversal row."""
 
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ from django.db.models.functions import Lower
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
+from fleet.models import Client
 
 VIEW = "finance.expenses.view"
 MANAGE = "finance.expenses.manage"
@@ -89,3 +92,133 @@ class Vendor(BaseModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+FX_DIGITS, FX_PLACES = 20, 10
+REFERENCE_CYCLES = ("", "monthly", "yearly")
+
+
+class ExpenseChangeError(Exception):
+    """An attempt to change or delete an expense: a mistake is undone by a reversal row, never by an edit."""
+
+
+class LedgerQuerySet(ExpenseQuerySet):
+    def update(self, **kwargs):
+        raise ExpenseChangeError("expenses are never changed: record a reversal")
+
+    def delete(self):
+        raise ExpenseChangeError("expenses are never deleted: record a reversal")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ExpenseChangeError("expenses are never changed: record a reversal")
+
+    def update_or_create(self, *args, **kwargs):
+        raise ExpenseChangeError("expenses are never changed: record a reversal")
+
+    def _raw_delete(self, using):
+        raise ExpenseChangeError("expenses are never deleted: record a reversal")
+
+
+class _LedgerRow(BaseModel):
+    objects = ScopedManager.from_queryset(LedgerQuerySet)()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ExpenseChangeError("expenses are never changed: record a reversal")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ExpenseChangeError("expenses are never deleted: record a reversal")
+
+
+class Expense(_LedgerRow):
+    """Money the company spent (``expense``), or the cancellation of an earlier row (``reversal``). **Immutable from
+    creation** (the model, its queryset and database triggers, migration 0004). A reversal copies the row it cancels,
+    ``spent_on`` included, so every report nets the two to zero in the period of the mistake; ``recorded_at`` says
+    when. A row is reversed at most once and a reversal is never reversed.
+
+    ``amount_minor``: integer minor units of ``currency``, above zero; the kind gives the direction. ``fx_rate``: how
+    many ``fx_currency`` one unit of ``currency`` bought on the day, as entered; nothing here converts with it.
+    ``cycle``: empty for a one-off; nothing creates the next charge."""
+
+    class Kind(models.TextChoices):
+        EXPENSE = "expense"
+        REVERSAL = "reversal"
+
+    class Cycle(models.TextChoices):
+        MONTHLY = "monthly"
+        YEARLY = "yearly"
+
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    spent_on = models.DateField()
+    vendor = models.ForeignKey(Vendor, on_delete=models.PROTECT, related_name="expenses")
+    category = models.ForeignKey(ExpenseCategory, on_delete=models.PROTECT, related_name="expenses")
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    fx_rate = models.DecimalField(max_digits=FX_DIGITS, decimal_places=FX_PLACES, null=True, blank=True)
+    fx_currency = models.CharField(max_length=3, blank=True, default="")
+    paid_from = models.CharField(max_length=LABEL_MAX, blank=True, default="")  # a label, never a number
+    cycle = models.CharField(max_length=7, choices=Cycle.choices, blank=True, default="")
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")
+    allocation_count = models.PositiveSmallIntegerField(default=0)  # its lines; 0: company-wide
+    reverses = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True, related_name="reversed_by")
+    reason = models.CharField(max_length=NOTE_MAX, blank=True, default="")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-spent_on", "-recorded_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="expenses_expense_amount_positive"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="expenses_expense_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(fx_rate__isnull=True, fx_currency="")
+                | Q(fx_rate__isnull=False, fx_rate__gt=0, fx_currency__regex=CURRENCY)
+                & ~Q(fx_currency=models.F("currency")),
+                name="expenses_expense_fx_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(cycle__in=["", "monthly", "yearly"]), name="expenses_expense_cycle_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(kind="reversal", reverses__isnull=False) & ~Q(reason="")
+                | Q(kind="expense", reverses__isnull=True, reason=""),
+                name="expenses_expense_reversal_shape",
+            ),
+        ]
+        indexes = [models.Index(fields=["spent_on"], name="expenses_expense_day")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.pk}"
+
+
+class ExpenseAllocation(_LedgerRow):
+    """A part of an expense that belongs to a client and/or a service. An expense's lines add up exactly to its
+    amount; one with no line is company-wide. Written with the expense and never afterwards (database triggers)."""
+
+    expense = models.ForeignKey(Expense, on_delete=models.PROTECT, related_name="allocations")
+    client = models.ForeignKey(
+        Client, on_delete=models.PROTECT, null=True, blank=True, related_name="expense_allocations"
+    )
+    service = models.CharField(max_length=9, choices=Service.choices, blank=True, default="")
+    amount_minor = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["expense_id", "created_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="expenses_allocation_amount_positive"),
+            models.CheckConstraint(
+                condition=Q(client__isnull=False) | ~Q(service=""), name="expenses_allocation_names_something"
+            ),
+            models.CheckConstraint(
+                condition=Q(service__in=["", "lms", "khatwa_ai", "vstream"]),
+                name="expenses_allocation_service_known",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.expense_id} {self.client_id} {self.service}"
