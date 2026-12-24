@@ -429,6 +429,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    row; the prospect services read those rows without a lock, so the two never wait on each other.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
+   The triggers of finance migration 0028 lock, inside a write on an `Invoice` or `CreditNote` row and after it, the
+   commission `InvoiceLine` rows of the invoice it credits, by ascending id (`FOR NO KEY UPDATE`). A service that
+   writes them holds the client's row already, so it never waits there; the lock is for a writer that skips the client.
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
    poll waits on the unique index and then compares instead of duplicating), then the one `ReleasePollState` row.
    The network call of a poll runs with no transaction open; the cooldown claim is its own short transaction.
