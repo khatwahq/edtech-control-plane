@@ -1,10 +1,11 @@
-import { Check, ExternalLink, FolderOpen, Pencil } from "lucide-react";
+import { Check, ExternalLink, FolderOpen, Pencil, Phone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 
 import { brandEditors, onboardReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { FormField, TextControl } from "@/components/ui/form-field";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -15,16 +16,15 @@ import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import {
   type OnboardingDetail, assetUrl, useGetOnboardingQuery, useGetOnboardingsQuery, useSaveBrandMutation,
 } from "@/features/onboarding/onboardingApi";
-import { describeApiError } from "@/lib/api/errorMessages";
+import { useT } from "@/i18n";
 import type { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "../fleetApi";
+import { failureText } from "./brandText";
 import { Card, NotAvailable } from "./parts";
 
-/** What a colour picker shows while the typed colour is not complete (the picker needs some value). */
-const BLACK = `#${(0).toString(16).padStart(6, "0")}`;
 /** The empty field's hint: the shape of a colour. */
 const HEX_HINT = ["#", "------"].join("");
 
@@ -35,12 +35,32 @@ function sizeText(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function EditBrandLink({ clientId }: { clientId: string }) {
+/** The card's actions: the board's Request brand files (no backend yet, so disabled with the reason) and, with clients.brand.edit, Edit brand. */
+function FilesActions({ clientId, editsBrand }: { clientId: string; editsBrand: boolean }) {
   const tx = useBoardText();
   return (
-    <Button variant="secondary" size="compact" asChild>
-      <Link to={clientBrandPath(clientId)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit brand")}</Link>
-    </Button>
+    <span className="flex items-center gap-2">
+      <Button variant="secondary" size="compact" disabled title={tx("Not available yet")}>
+        <Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}
+      </Button>
+      {editsBrand && (
+        <Button variant="secondary" size="compact" asChild>
+          <Link to={clientBrandPath(clientId)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit brand")}</Link>
+        </Button>
+      )}
+    </span>
+  );
+}
+
+/** The board's top row: Brand and Interface (the Interface view has no data yet, so it is locked) and the one-line description. */
+function ViewRow() {
+  const tx = useBoardText();
+  return (
+    <div className="mb-5 flex items-center gap-3">
+      <SegmentedControl label={tx("Brand")} value="brand" onValueChange={() => undefined}
+        options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: tx("Interface"), locked: true, lockedReason: tx("Not available yet") }]} />
+      <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
+    </div>
   );
 }
 
@@ -50,7 +70,7 @@ function Swatch({ value, label, disabled, onPick }: { value: string; label: stri
   return (
     <label className={cn("relative size-8 shrink-0 overflow-hidden rounded-lg bg-soft", shown && "border border-line", !disabled && "cursor-pointer")} style={{ backgroundColor: shown }}>
       <input type="color" aria-label={label} disabled={disabled} className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
-        value={shown && shown.length === 7 ? shown : BLACK} onChange={(event) => onPick(event.target.value)} />
+        value={shown && shown.length === 7 ? shown : ""} onChange={(event) => onPick(event.target.value)} />
     </label>
   );
 }
@@ -71,6 +91,7 @@ function ColourInput({ value, pickLabel, editable, onChange, ...aria }: {
 /** Primary and accent. Saved into the onboarding draft (the server checks them again and names a colour that reads badly). */
 function ColoursCard({ detail, canSave }: { detail: OnboardingDetail; canSave: boolean }) {
   const tx = useBoardText();
+  const { language } = useT();
   const [save, saving] = useSaveBrandMutation();
   const [primary, setPrimary] = useState(detail.brand.color_primary);
   const [accent, setAccent] = useState(detail.brand.color_accent);
@@ -89,8 +110,7 @@ function ColoursCard({ detail, canSave }: { detail: OnboardingDetail; canSave: b
     };
     const result = await save({ id: detail.id, version: detail.version, values });
     if ("error" in result && result.error) {
-      const error = result.error as ApiError;
-      setFailure(error.code === "stale_version" ? "Someone else changed this meanwhile. Reload the page to see their changes." : describeApiError(error));
+      setFailure(failureText(result.error as ApiError, tx, language));
     }
   }
 
@@ -101,7 +121,7 @@ function ColoursCard({ detail, canSave }: { detail: OnboardingDetail; canSave: b
   );
 
   return (
-    <Card title={tx("Colours")} action={editable ? <Button size="compact" disabled={!dirty || !complete(primary) || !complete(accent) || saving.isLoading} onClick={() => void onSave()}>{tx("Save colours")}</Button> : undefined}>
+    <Card title={tx("Colours")} action={<Button size="compact" disabled={!editable || !dirty || !complete(primary) || !complete(accent) || saving.isLoading} onClick={() => void onSave()}>{tx("Save colours")}</Button>}>
       <div className="grid grid-cols-2 gap-4">
         {field("Primary", "color_primary", primary, setPrimary)}
         {field("Accent", "color_accent", accent, setAccent)}
@@ -139,7 +159,7 @@ function BrandView({ client, detail, canSave, editsBrand }: { client: ClientDeta
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-5">
-        <Card title={tx("Brand files")} action={editsBrand ? <EditBrandLink clientId={client.id} /> : undefined}>
+        <Card title={tx("Brand files")} action={<FilesActions clientId={client.id} editsBrand={editsBrand} />}>
           <div className="flex flex-col">
             <FileRow first icon={FolderOpen} name={tx("Logo")} hint={logoHint} done={logo.present} />
             <FileRow first={false} icon={Pencil} name={tx("Colours")} hint={tx("Primary and accent.")} done={coloursDone} />
@@ -187,7 +207,7 @@ export function BrandTab({ client }: { client: ClientDetail }) {
   const detail = useGetOnboardingQuery(rowId ?? "", { skip: !rowId });
 
   const plain = (sentence: string) => (
-    <Card title={tx("Brand files")} action={editsBrand ? <EditBrandLink clientId={client.id} /> : undefined}><NotAvailable>{sentence}</NotAvailable></Card>
+    <><ViewRow /><Card title={tx("Brand files")} action={<FilesActions clientId={client.id} editsBrand={editsBrand} />}><NotAvailable>{sentence}</NotAvailable></Card></>
   );
   if (!readsOnboarding) return plain(tx("Brand files are shown to the people who onboard clients."));
   if (list.error) return <QueryError title={tx("The brand could not be loaded")} error={list.error} retry={list.refetch} />;
@@ -195,5 +215,5 @@ export function BrandTab({ client }: { client: ClientDetail }) {
   if (!rowId) return plain(tx("No brand setup has been started for this client."));
   if (detail.error) return <QueryError title={tx("The brand could not be loaded")} error={detail.error} retry={detail.refetch} />;
   if (!detail.currentData) return <Spinner />;
-  return <BrandView client={client} detail={detail.currentData} canSave={readsOnboarding} editsBrand={editsBrand} />;
+  return <><ViewRow /><BrandView client={client} detail={detail.currentData} canSave={readsOnboarding} editsBrand={editsBrand} /></>;
 }

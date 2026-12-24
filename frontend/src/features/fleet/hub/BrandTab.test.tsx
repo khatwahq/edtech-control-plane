@@ -2,9 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, requestsOf } from "@/test/api";
+import { BOARD_AR } from "@/i18n/designBoards";
 import { renderApp } from "@/test/renderApp";
 
 import type { OnboardingDetail } from "@/features/onboarding/onboardingApi";
+import { failureText } from "./brandText";
 import type { ClientDetail } from "../fleetApi";
 
 const CLIENT: ClientDetail = {
@@ -72,7 +74,6 @@ describe("Client hub Brand & look tab", () => {
     expect(within(row("Domain")).getByText("a.example.test")).toBeVisible();
     expect(screen.getByLabelText("Primary")).toHaveValue("#123456");
     expect(screen.getByText("Shows the real login page once the logo and colours arrive.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Request brand files/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Edit brand/ })).toBeNull();
   });
 
@@ -158,7 +159,44 @@ describe("Client hub Brand & look tab", () => {
   it("a finished brand shows its colours read only, with no Save", async () => {
     renderApp("/clients/c1?tab=brand", ONBOARDER, serve({ detail: detail({ done: true }) }));
     expect(await screen.findByLabelText("Primary")).toHaveAttribute("readonly");
-    expect(screen.queryByRole("button", { name: "Save colours" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save colours" })).toBeDisabled();
     expect(screen.getByText("The colours of a finished brand change through Edit brand.")).toBeVisible();
+  });
+
+  it("shows the board's top row and a disabled Request brand files with its reason; Interface is locked", async () => {
+    renderApp("/clients/c1?tab=brand", ONBOARDER, serve());
+    const request = await screen.findByRole("button", { name: /Request brand files/ });
+    expect(request).toBeDisabled();
+    expect(request).toHaveAttribute("title", "Not available yet");
+    expect(screen.getByText("Logo and colours, plus how the student platform looks and starts.")).toBeVisible();
+    expect(screen.getByRole("radio", { name: /Brand/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Interface/ })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("the top row and the disabled request also show for a client with no onboarding row", async () => {
+    renderApp("/clients/c1?tab=brand", ONBOARDER, serve({ rows: [] }));
+    expect(await screen.findByRole("radiogroup", { name: "Brand" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Request brand files/ })).toBeDisabled();
+  });
+
+  it("Save colours stays visible and disabled when nothing changed", async () => {
+    renderApp("/clients/c1?tab=brand", ONBOARDER, serve());
+    expect(await screen.findByRole("button", { name: "Save colours" })).toBeDisabled();
+  });
+});
+
+describe("Brand tab error text", () => {
+  const ar = (en: string) => BOARD_AR[en] ?? en;
+  const en = (text: string) => text;
+  it("known codes are in Egyptian Arabic, in English through tx", () => {
+    for (const code of ["stale_version", "step_up_required", "permission_denied", "throttled", "not_found", "unknown_field", "bad_values"]) {
+      const error = { code, status: 400, message: "x", fields: {} } as never;
+      const english = failureText(error, en, "en");
+      expect(failureText(error, ar, "ar")).not.toBe(english);
+      expect(BOARD_AR[english]).toBeTruthy();
+    }
+  });
+  it("an unknown code is a plain Arabic line in Arabic", () => {
+    expect(failureText({ code: "weird", status: 500, message: "x", fields: {} } as never, ar, "ar")).toBe("الألوان ما اتحفظتش. جرّب تاني.");
   });
 });
