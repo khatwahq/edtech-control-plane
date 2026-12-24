@@ -50,6 +50,7 @@ STEP_UP_PURPOSES = {
     "aireviewer.tenant": "set up a client on the AI Speaking Reviewer or change its plan",
     "aireviewer.key": "issue or revoke a client's AI Speaking Reviewer key",
     "aireviewer.extra": "approve or reject a request for extra speaking minutes",
+    "exports.create": "export a data file (decision 56)",
     "session.ip_changed": "the network changed; confirm before the next write",
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
     "servers.secrets": "issue, rotate or revoke a server's report token",

@@ -1,0 +1,221 @@
+"""Data export (decision 56): permissions, step-up, masking, formula escaping, the row cap and the audit of every
+attempt."""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date
+
+import pytest
+from django.core.cache import cache
+from django.utils import timezone
+
+from exports import csvfile, datasets
+from finance.models import Invoice, InvoiceLine, Payment
+from fleet.models import Client
+from rbac import catalog
+from tests.finance.conftest import create
+from tests.fleet.conftest import make_contact
+
+from .conftest import URL, events, export, make_client, sign_in, table
+
+pytestmark = pytest.mark.django_db
+
+FINANCE = {"finance.export": "all", "finance.view": "all"}
+CLIENTS = {"clients.export": "all", "clients.view": "all"}
+AMOUNT = 123_405
+
+
+@pytest.fixture
+def owner(db, clock):
+    return sign_in(clock, "owner@example.test", owner=True)
+
+
+def money(owner, clock):
+    """A draft invoice with a commission line, a second one without, and a payment."""
+    owner.step_up(clock, "finance.contract")
+    rows = []
+    for index, kind in enumerate(("commission", "base_fee")):
+        client = make_client(name=f"Money Client {index}")
+        contract = create(owner, clock, client)
+        invoice = Invoice.objects.create(  # guard: unscoped-ok: test
+            client=client,
+            contract_version_id=contract["versions"][0]["id"],
+            period=date(2027, 1, 1),
+            period_start=date(2027, 1, 1),
+            period_end=date(2027, 1, 31),
+            currency="XXX",
+            subtotal_minor=AMOUNT,
+            total_minor=AMOUNT,
+            built_at=timezone.now(),
+        )
+        InvoiceLine.objects.create(  # guard: unscoped-ok: test
+            invoice=invoice, position=1, kind=kind, description="A line", amount_minor=AMOUNT
+        )
+        rows.append(invoice)
+    Payment.objects.create(  # guard: unscoped-ok: test
+        client=rows[0].client,
+        kind="payment",
+        method="cash",
+        amount_minor=5,
+        currency="XXX",
+        received_on=date(2027, 2, 3),
+        reference="REF-NOT-EXPORTED",
+        note="NOTE-NOT-EXPORTED",
+        recorded_by=owner.user,
+        recorded_at=timezone.now(),
+    )
+    return rows
+
+
+def test_the_export_permissions_are_dangerous_and_only_owners_hold_them_at_install(owner):
+    for key in ("finance.export", "clients.export"):
+        assert catalog.get(key).dangerous
+    listed = owner.get("/api/exports/datasets/").json()["results"]
+    assert [row["dataset"] for row in listed] == ["finance", "clients"]
+
+
+@pytest.mark.parametrize(
+    ("dataset", "held"),
+    [
+        ("finance", {"finance.view": "all"}),
+        ("finance", {"finance.export": "all"}),
+        ("finance", {"finance.export": "all", "finance.manage": "all"}),
+        ("finance", {"clients.export": "all", "finance.view": "all"}),
+        ("clients", {"clients.view": "all"}),
+        ("clients", {"clients.export": "all"}),
+        ("clients", {"finance.export": "all", "clients.view": "all"}),
+    ],
+)
+def test_a_missing_permission_is_refused_and_audited(clock, dataset, held):
+    actor = sign_in(clock, "reader@example.test", held)
+    response = export(actor, clock, dataset)
+    assert response.status_code == 403 and response.json()["code"] == "permission_denied", response.content
+    assert actor.get("/api/exports/datasets/").json()["results"] == []
+    [event] = events()
+    assert event.outcome == "refused" and event.details["refusal"] == "permission_denied"
+    assert event.details["dataset"] == dataset and event.details["sha256"] is None
+
+
+@pytest.mark.parametrize(("dataset", "held"), [("finance", FINANCE), ("clients", CLIENTS)])
+def test_each_export_needs_a_fresh_code(clock, dataset, held):
+    actor = sign_in(clock, "exporter@example.test", held)
+    refused = export(actor, clock, dataset, step_up=False)
+    assert refused.status_code == 403 and refused.json()["purpose"] == "exports.create", refused.content
+    assert export(actor, clock, dataset).status_code == 200
+    again = export(actor, clock, dataset, step_up=False)
+    assert again.status_code == 403 and again.json()["code"] == "step_up_required"
+    assert [e.outcome for e in events()] == ["refused", "success", "refused"]
+    assert events()[0].details["refusal"] == "step_up_required"
+
+
+def test_finance_amounts_follow_the_invoice_pages(owner, clock):
+    with_commission, without = money(owner, clock)
+    reader = sign_in(clock, "exporter@example.test", FINANCE)
+    rows = table(export(reader, clock, "finance"))
+    by_id = {row["id"]: row for row in rows}
+    assert by_id[str(with_commission.pk)]["amount"] == ""
+    assert by_id[str(with_commission.pk)]["amount_hidden"] == "yes"
+    assert by_id[str(without.pk)]["amount"] == "1234.05" and by_id[str(without.pk)]["currency"] == "XXX"
+    [payment] = [row for row in rows if row["record_type"] == "payment"]
+    assert payment["amount"] == "0.05"
+    sales = sign_in(clock, "sales@example.test", {**FINANCE, "clients.business_metrics": "all"})
+    full = {row["id"]: row for row in table(export(sales, clock, "finance"))}
+    assert full[str(with_commission.pk)]["amount"] == "1234.05"
+
+
+def test_finance_filters_and_free_text(owner, clock):
+    with_commission, _ = money(owner, clock)
+    response = export(owner, clock, "finance", {"client": str(with_commission.client_id), "period": "2027-02"})
+    assert [row["record_type"] for row in table(response)] == ["payment"]
+    assert b"NOT-EXPORTED" not in response.content
+    [event] = events()
+    assert event.details["filter_client"] == str(with_commission.client_id)
+    assert event.details["filter_period"] == "2027-02" and event.details["row_count"] == 1
+
+
+def test_contacts_are_always_masked_and_the_audit_holds_no_value(owner, clock):
+    client = make_client(name="=HYPERLINK(1)", notes="private notes", slug="example-co")
+    make_contact(client, name="+Person", email="someone@example.test", phone="+10000000099")
+    make_client(name="Old", status=Client.Status.ARCHIVED)
+    response = export(owner, clock, "clients")
+    [row] = table(response)
+    assert row["client_name"] == "'=HYPERLINK(1)" and row["contact_name"] == "'+Person"
+    assert row["contact_email_masked"] == "s\u2022\u2022\u2022@\u2022\u2022\u2022"
+    assert row["contact_phone_masked"] == "\u2022\u2022\u2022\u2022 99"
+    body = response.content.decode()
+    assert "someone@" not in body and "10000000" not in body and "private notes" not in body
+    assert response["Cache-Control"] == "no-store"
+    assert response["Content-Disposition"].startswith('attachment; filename="clients-')
+    [event] = events()
+    assert event.outcome == "success" and event.actor_id == owner.user.pk
+    assert event.details["row_count"] == 1
+    made = hashlib.sha256(response.content).hexdigest()
+    assert [event.details["sha256"], response["X-Content-SHA256"]] == [made, made]  # guard: not-a-secret: a file hash
+    stored = str(event.details)
+    assert "HYPERLINK" not in stored and "someone" not in stored and "Person" not in stored
+    assert len(table(export(owner, clock, "clients", {"include_archived": True}))) == 2
+
+
+@pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20"])
+def test_a_text_cell_never_starts_a_formula(start):
+    assert csvfile.cell(f"{start}1+1") == f"'{start}1+1"
+
+
+def test_numbers_stay_numbers():
+    from decimal import Decimal
+
+    assert csvfile.cell(Decimal("-12.50")) == "-12.50" and csvfile.cell(-3) == "-3"
+
+
+@pytest.mark.parametrize("contacts", [0, 3])
+def test_over_the_cap_is_refused_never_cut(owner, clock, monkeypatch, contacts):
+    monkeypatch.setattr(datasets, "MAX_ROWS", 2)
+    first = make_client()
+    make_client()
+    for _ in range(contacts):
+        make_contact(first)
+    if not contacts:
+        assert len(table(export(owner, clock, "clients"))) == 2  # exactly the cap
+        make_client()
+    response = export(owner, clock, "clients")
+    assert response.status_code == 409 and response.json()["code"] == "too_many_rows", response.content
+    assert events()[-1].details["refusal"] == "too_many_rows" and events()[-1].details["sha256"] is None
+
+
+def test_the_cap_counts_every_kind_of_finance_row(owner, clock, monkeypatch):
+    money(owner, clock)
+    monkeypatch.setattr(datasets, "MAX_ROWS", 2)
+    response = export(owner, clock, "finance")
+    assert response.status_code == 409 and response.json()["code"] == "too_many_rows", response.content
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"dataset": "secret words", "format": "csv"}, "unknown_dataset"),
+        ({"dataset": "clients", "format": "xlsx"}, "unknown_format"),
+        ({"dataset": "clients", "format": "csv", "filters": {"search": "someone"}}, "invalid_filters"),
+        ({"dataset": "clients", "format": "csv", "filters": {"status": "someone"}}, "invalid_filters"),
+        ({"dataset": "clients", "format": "csv", "filters": ["someone"]}, "invalid_filters"),
+        ({"dataset": "clients", "format": "csv", "columns": ["notes"]}, "invalid_request"),
+    ],
+)
+def test_a_bad_request_is_refused_and_audited_without_the_callers_text(owner, body, expected):
+    response = owner.send("post", URL, body)
+    assert response.status_code == 400 and response.json()["code"] == expected, response.content
+    [event] = events()
+    assert event.outcome == "refused" and event.details["refusal"] == expected
+    assert "someone" not in str(event.details) and "secret words" not in str(event.details)
+
+
+def test_attempts_are_throttled_and_the_refusal_audited(owner):
+    cache.clear()
+    body = {"dataset": "clients", "format": "csv"}
+    answers = [owner.send("post", URL, body).status_code for _ in range(11)]
+    assert answers == [403] * 10 + [429]
+    assert events()[-1].details["refusal"] == "throttled" and len(events()) == 11
+
+
+def test_anonymous_is_refused(client):
+    assert client.post(URL, {}, content_type="application/json").status_code in (401, 403)
