@@ -12,7 +12,6 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { clientSheetPath } from "../clientPath";
-import { clientContractsPath } from "@/features/finance/financeApi";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
@@ -27,6 +26,7 @@ import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { FeaturesTab } from "./FeaturesTab";
+import { MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 
@@ -41,7 +41,7 @@ function initialsOf(name: string): string {
 
 /**
  * A client's own page, `/clients/<id>` (panel v2): the header, then Overview and Platform here, and the tabs whose pages
- * already exist (Money, Brand, Business) as links to them. A tab the person cannot open is not shown; every section
+ * already exist (Brand, Business) as links to them. A tab the person cannot open is not shown; every section
  * reads only what its own endpoint allows, so the server still decides.
  */
 export function ClientHubPage() {
@@ -60,7 +60,7 @@ export function ClientHubPage() {
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
   const wanted = params.get("tab");
-  const tab = (wanted === "platform" && readsServers) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
+  const tab = (wanted === "platform" && readsServers) || (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
     || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
 
   if (error) return <section className="container my-5"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
@@ -103,10 +103,10 @@ export function ClientHubPage() {
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
+              {readsFinance && <UnderlineTab value="money">{tx("Money")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
-              {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
               {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
               {readsBusiness && <Link className={TAB_LINK} to={businessPath(client.id)}>{tx("Business")}</Link>}
             </UnderlineTabsList>
@@ -117,6 +117,7 @@ export function ClientHubPage() {
         {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
         {tab === "platform" ? <PlatformTab client={client} />
           : tab === "features" ? <FeaturesTab client={client} />
+          : tab === "money" ? <MoneyTab client={client} />
           : tab === "deployments" ? <div className="max-w-4xl"><ClientDeployments client={client} /></div>
           : tab === "releases" ? <div className="max-w-3xl"><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
           : tab === "people" ? <div className="max-w-3xl"><Contacts client={client} canManage={hasPermission(me, "clients.manage")} /></div>
