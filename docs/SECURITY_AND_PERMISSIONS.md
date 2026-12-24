@@ -806,6 +806,8 @@ Added after review:
 | `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |
 | `finance.record_payment` (record a payment or a refund, or reverse one; reads payments back) | all | |
 | `finance.revenue` (the revenue dashboard, with `clients.business_metrics`; cost and margin also need `servers.costs`; PR F8) | all | |
+| `finance.expenses.view` (the company's expenses, their reports and vendors) | all | |
+| `finance.expenses.manage` (record and reverse expenses; vendors, expense categories; step-up `finance.expenses`; §6.2ze) | all | **yes** |
 | `support_policy.manage` (after_end, pin) | all | **yes** (it gates deploys) |
 | `clients.live_approval` (`auto`/`always_two`/`single`; delayed 24 h, rule 11) | all | **yes** |
 | `env_backups.view`, `env_backups.upload`, `env_backups.drill` (sealed env recovery copies; §6.2zd) | all | |
@@ -927,7 +929,7 @@ The pages only shape what a person sees; every rule is the server's, checked on 
 | sends, with a confirmation or an assignment, the version on screen when the person decided | refuses it with 409 if the record changed meanwhile |
 | (PR 2d) shows the release picker for a pin only with `clients.manage` and a release reader, lists only releases that are neither withdrawn nor alerted, and shows an existing pin read-only otherwise | refuses a pin without `clients.manage` (403), answers 404 to a pin set without a release reader, and refuses a bad release (400) whatever the picker listed |
 | (PR 2d) reads client names from `/api/clients/choices/` and `client_name`, never the full client list, on the server pages | gives server readers five client fields and the name on a server, nothing more |
-| offers no export of any kind (a guard test fails on export code) | has no export endpoint |
+| offers no export control yet (a guard test fails on export code) | exports only through `POST /api/exports/` (decision 56, §6.2zh) |
 
 The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to
 `/api/auth/step-up/` in the request body and nowhere else: not into the URL, browser storage or the API cache's state.
@@ -1657,6 +1659,25 @@ No new env key. `finance.revenue` is no longer reserved. New step-up purpose `fi
   rate**). Reading the dashboard is not audited.
 - **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
 
+### 6.2ze As built: expenses, the ledger, vendor register and categories (owner, 24 Dec)
+
+New step-up purpose `finance.expenses`. No role holds the permissions at install; Owners do, through the system role.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| list or read vendors and categories (`GET /api/finance/vendors/`, `.../expense-categories/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
+| add or change one (`POST`, `PATCH .../<id>/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; a change names its version (428 `version_required`, 409 `stale_version`); a name once, whatever its case (409 `name_taken`); a card or account **label** with 6 or more digits is refused (400 `label_has_number`); nothing is deleted |
+
+| list or read expenses, the report (`GET /api/finance/expenses/`, `.../expense-report/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | — |
+| record an expense (`POST /api/finance/expenses/`) | `finance.expenses.manage` + step-up `finance.expenses` | checked first (403, audited); closed input; an active vendor and category; a day up to today (Cairo); the amount a JSON integer above zero; the exchange rate a decimal string with its currency, or neither; allocation lines adding up to the amount (400 `allocation_sum`) |
+| reverse one (`POST /api/finance/expenses/<id>/reverse/`) | the same | a reason; once (409 `already_reversed`); never a reversal (409 `cannot_reverse_reversal`) |
+
+- **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
+  migration 0004). Reports are per currency; nothing is converted.
+- **Audit**: `finance.expense_recorded`, `finance.expense_reversed`, `finance.vendor_saved`,
+  `finance.expense_category_saved` (ids, month, field names; **never an amount, a name, a label or a note**). Reading is
+  not audited.
+
 ### 6.2zb As built in GAP 11b (the first gated deploy of a fresh server; design/first-gated-deploy.md)
 
 A release that gates modules needs a confirmed features file, and only a server that runs a release can confirm one.
@@ -1791,6 +1812,33 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
   event or a log line.
 
 `amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
+
+### 6.2zh Data export (decision 56; `exports/`; no screen)
+
+`GET /api/exports/datasets/` lists what the caller may export. `POST /api/exports/` with
+`{dataset, format: "csv", filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
+filters stay out of URLs and access logs. No table, no migration, no file kept.
+
+| Dataset | Needs | Rows | Filters |
+| --- | --- | --- | --- |
+| `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
+| `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
+
+- **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+  only Owners hold them. Rows come from `for_user` with the read permission.
+- **Step-up**: purpose `exports.create`, single use: one code, one file.
+- **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
+  (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
+  (notes, references, reasons), join links and business numbers are no column.
+- **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
+  sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
+  added up or converted.
+- **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
+- **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
+  throttle): dataset, format, filters as codes and ids, row count, sha256. No value from a row and none of the
+  caller's own text.
+- **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
+  only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
 
 ### 6.3 Default roles at first install (4)
 

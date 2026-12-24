@@ -45,6 +45,10 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "shell.menuDescription": "صفحات اللوحة",
   "shell.rail": "اللوحة الجانبية",
 
+  "nav.inbox": "الوارد",
+  "nav.finance": "المالية",
+  "nav.group.workspace": "مساحة العمل",
+  "nav.group.fleet": "السيرفرات",
   "nav.today": "اليوم",
   "nav.overview": "نظرة عامة",
   "nav.group.operations": "العمليات",

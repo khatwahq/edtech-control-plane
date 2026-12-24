@@ -201,12 +201,12 @@ export function ConflictPage() {
   if (conflict.isError) {
     const missing = (conflict.error as Partial<ApiError>).status === 404;
     return (
-      <section className="container my-5">
+      <section className="container">
         <QueryError title={missing ? "This conflict does not exist" : "Could not load this conflict"} error={conflict.error} retry={conflict.refetch} />
       </section>
     );
   }
-  if (!data) return <section className="container my-5"><Spinner /></section>;
+  if (!data) return <section className="container"><Spinner /></section>;
 
   const open = data.state === "open";
   const columns = columnsOf(data);
@@ -218,7 +218,7 @@ export function ConflictPage() {
   const counting = open ? columns[0]! : columns.find((column) => column.side.state === "chosen" || column.side.state === "accepted") ?? columns[0]!;
 
   return (
-    <section className="container my-5 min-w-0">
+    <section className="container min-w-0">
       <Link to="/alerts" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline mb-4">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Alerts
       </Link>

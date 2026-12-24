@@ -44,6 +44,10 @@ export const en = {
   "shell.menuDescription": "The panel's pages",
   "shell.rail": "Side panel",
 
+  "nav.inbox": "Inbox",
+  "nav.finance": "Finance",
+  "nav.group.workspace": "Workspace",
+  "nav.group.fleet": "Fleet",
   "nav.today": "Today",
   "nav.overview": "Overview",
   "nav.group.operations": "Operations",

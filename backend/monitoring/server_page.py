@@ -41,7 +41,7 @@ def _iso(value: datetime | None) -> str | None:
 
 def _provider(user, key: str, server: Server) -> dict:
     """What the Contabo snapshot says of the server's instance; every value null while no single instance matches."""
-    view = provider.server_view(user, key, server)
+    view = provider.instance_link(user, key, server)
     instance = view["instance"] or {}
     fields = ("instance_id", "status", "product_name", "region_name", "data_center", "vcpu", "ram_mb", "disk_mb")
     return {
