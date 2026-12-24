@@ -20,7 +20,12 @@ a guess). Partner contributions and loans are neither revenue nor an expense and
 **Currencies** are never added. ``converted`` stands beside them in EGP, from stored rates only: an expense by the rate
 stored on it, a payment by the newest ``FxRate`` to EGP of the month it was received in, never an inverted one. Each row
 is rounded once, ``ROUND_HALF_UP``; an expense's services share its rounded amount, so they add up to it exactly. A row
-without a rate is left out, counted and listed, and its month says ``rates_missing``."""
+without a rate is left out, counted and listed, and its month says ``rates_missing``.
+
+**Reading it right.** ``figures_from`` names what the figures are (the revenue dashboard counts invoices issued, another
+number). ``notes``, for the period and each month: ``no_expenses_recorded`` for a service with revenue and no expense
+in any currency (its profit looks higher than it is until its costs are entered), ``untagged_revenue`` when some is not
+zero. Both look at every currency, so a cost that only lacks a rate still counts as recorded."""
 
 from __future__ import annotations
 
@@ -41,6 +46,8 @@ from .exceptions import Forbidden
 from .models import READERS, Expense, ExpenseAllocation, Service
 
 CONVERTED = "EGP"
+FIGURES_FROM = {"revenue": "money_received", "expenses": "recorded_expenses"}
+NO_EXPENSES, UNTAGGED = "no_expenses_recorded", "untagged_revenue"
 BASIS = {"revenue": "newest_rate_of_the_month", "expenses": "stored_rate_on_payment_day"}
 DEFAULT_MONTHS = 6  # the board's "last 6 months", the current one included
 NONE = ""  # the service of untagged revenue and of shared expenses
@@ -98,6 +105,19 @@ class _Book:
             "untagged_revenue_minor": untagged,
             "shared_expenses_minor": shared,
         }
+
+
+def _notes(blocks: list[dict]) -> list[dict]:
+    """What to know before reading the figures of a period or a month (module docstring), from its blocks, one per
+    currency."""
+    notes = []
+    for name in Service.values:
+        rows = [block["services"][name] for block in blocks]
+        if any(row["revenue_minor"] > 0 for row in rows) and not any(row["expenses_minor"] for row in rows):
+            notes.append({"code": NO_EXPENSES, "service": name})
+    if any(block["untagged_revenue_minor"] for block in blocks):
+        notes.append({"code": UNTAGGED})
+    return notes
 
 
 def _margin(profit: int, income: int) -> int | None:
@@ -242,15 +262,18 @@ def report(user, key: str, period: Period) -> dict:
             if book.used(month)
         ]
 
+    totals = per_currency()
+    monthly = {month: per_currency(month) for month in shown}
     return {
         "period": period.data(first),
+        "figures_from": FIGURES_FROM,
+        "notes": _notes(totals),
         "months": [f"{month:%Y-%m}" for month in shown],
         "series_truncated": len(shown) < len(months),
         "services": list(Service.values),
-        "totals": per_currency(),
+        "totals": totals,
         "by_month": [
-            {"month": f"{month:%Y-%m}", "complete": complete(month), "currencies": per_currency(month)}
-            for month in shown
+            {"month": f"{month:%Y-%m}", "complete": complete(month), "currencies": monthly[month]} for month in shown
         ],
         "converted": {
             "currency": CONVERTED,
@@ -262,6 +285,7 @@ def report(user, key: str, period: Period) -> dict:
                     "month": f"{month:%Y-%m}",
                     "complete": complete(month),
                     "rates_missing": month in missing,
+                    "notes": _notes(monthly[month]),
                     **egp.data(month),
                 }
                 for month in shown

@@ -22,6 +22,19 @@ owner's board: money received from clients, the company's expenses, and each ser
 - **Partner contributions and loans** (partners.md) are neither revenue nor an expense and appear nowhere. Profit is
   not distributed.
 
+## Reading it right
+
+`figures_from` says what the figures are, so that a screen can label them: money received and recorded expenses. The
+revenue dashboard shows invoices issued, a different number. `notes`, for the whole period and for each month of
+`converted`, lists what makes the figures easy to misread:
+
+- `no_expenses_recorded`, with its `service`: the service has revenue above zero and no expense at all in that period or
+  month. Its profit looks higher than it is until its costs are entered in the ledger. Nothing is read from the Khatwa AI
+  pages: only the ledger counts here;
+- `untagged_revenue`: some revenue names no service, so the services' figures are not the whole.
+
+Notes look at every currency: an expense that only lacks an exchange rate is still a recorded one.
+
 ## The period
 
 `period=` as everywhere (`core/periods.py`: `7d`, `30d`, `this_month`, `last_month`, `this_year`, `custom` with `from` and
@@ -54,6 +67,8 @@ holds totals only: no client, payment, vendor or note. Reading is not audited, a
 ```
 {
   "period": {"name", "from", "to"},
+  "figures_from": {"revenue": "money_received", "expenses": "recorded_expenses"},
+  "notes": [{"code": "no_expenses_recorded", "service": "khatwa_ai"}, {"code": "untagged_revenue"}],
   "months": ["2026-07", …],               oldest first
   "series_truncated": false,
   "services": ["lms", "khatwa_ai", "vstream"],
@@ -63,7 +78,7 @@ holds totals only: no client, payment, vendor or note. Reading is not audited, a
     "currency": "EGP", "exponent": 2,
     "basis": {"revenue": "newest_rate_of_the_month", "expenses": "stored_rate_on_payment_day"},
     "total": {"rates_missing", …figures},
-    "by_month": [{"month", "complete", "rates_missing", …figures}],
+    "by_month": [{"month", "complete", "rates_missing", "notes", …figures}],
     "revenue_rows": {"rows_converted", "rows_without_rate",
                      "totals_without_rate": [{"month", "rows", "currency", "amount_minor", "exponent"}]},
     "expense_rows": {the same}
