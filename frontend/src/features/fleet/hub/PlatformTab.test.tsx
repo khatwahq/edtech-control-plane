@@ -1,0 +1,86 @@
+import { screen, waitFor, within } from "@testing-library/react";
+
+import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+
+import type { ClientDetail } from "../fleetApi";
+
+const CLIENT: ClientDetail = {
+  id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: null, contract_end: null, notes: "", domain: "a.example.test", version: 1,
+  pinned_release: null, pinned_release_tag: "v1.3.1", pin_attention: null,
+  update_eligibility: { allowed: true, reason: "support_active" },
+  created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", contacts: [],
+};
+const SERVER = { id: "s1", label: "client-a-1", status: "ready", plan: "Cloud VPS 10", region: "EU", client: "c1", client_name: "Client A" };
+const TLS = { key: "tls", name: "TLS certificate", value: "64 days left", detail: "", source: "probe", checked_at: "2026-12-24T05:00:00Z", fresh: true, limits: null, badge: "healthy", number: 64.4 };
+const deployment = (id: string, state: string, started: string | null, extra: Record<string, unknown> = {}) => ({ id, tag: "v1.3.1", state, started_at: started, finished_at: started, ...extra });
+
+interface World { tls?: unknown; deploys?: unknown }
+const FAIL = Symbol("fail");
+function serve(world: World = {}) {
+  return (_request: Request, url: URL) => {
+    switch (url.pathname) {
+      case "/api/clients/c1/": return Response.json(CLIENT);
+      case "/api/servers/": return Response.json(page([SERVER]));
+      case "/api/clients/c1/running/": return Response.json({ results: [{ server: { id: "s1", label: "x" }, release: { id: "r1", tag: "v1.3.1" }, recorded_at: "2026-12-10T10:00:00Z", attention: null }] });
+      case "/api/servers/s1/status/":
+        return world.tls === FAIL ? apiError(500, "boom") : Response.json({ tabs: { overview: world.tls === undefined ? [TLS] : world.tls } });
+      case "/api/clients/c1/deployments/":
+        return world.deploys === FAIL ? apiError(500, "boom") : Response.json({ results: world.deploys ?? [], eligible_releases: [], server_warnings: {} });
+      default: return undefined;
+    }
+  };
+}
+const ME = ["clients.view", "servers.view", "deploy.uat"];
+const row = (label: string) => screen.getByText(label, { selector: "span" }).parentElement as HTMLElement;
+
+describe("Platform tab: certificate and last deploy", () => {
+  it("the certificate is the monitor's days left on the client's server", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve());
+    await waitFor(() => expect(row("Certificate")).toHaveTextContent("64 days left"));
+  });
+
+  it("a certificate not yet checked, or unreadable, says so; an error has Try again", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ tls: [{ ...TLS, checked_at: null, number: null }] }));
+    await waitFor(() => expect(row("Certificate")).toHaveTextContent("Not checked yet"));
+  });
+
+  it("an unreadable certificate", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ tls: [{ ...TLS, number: null, value: "could not be read" }] }));
+    await waitFor(() => expect(row("Certificate")).toHaveTextContent("Could not be read"));
+  });
+
+  it("a failing status read is said in the row", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ tls: FAIL }));
+    await waitFor(() => expect(within(row("Certificate")).getByRole("button", { name: "Try again" })).toBeVisible());
+  });
+
+  it("the last deploy is the newest deployment that ran, with its tag", async () => {
+    const job = { id: "j1", deployments: [deployment("d1", "verified", "2026-12-12T10:00:00Z"), deployment("d2", "verified", "2026-12-18T10:00:00Z", { tag: "v1.4.0" }), deployment("d3", "cancelled", null)] };
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ deploys: [job] }));
+    await waitFor(() => expect(row("Last deploy")).toHaveTextContent("18 Dec 2026"));
+    expect(row("Last deploy")).toHaveTextContent("v1.4.0");
+  });
+
+  it("a failed last deploy says Failed", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ deploys: [{ id: "j1", deployments: [deployment("d1", "failed_after_migrate", "2026-12-12T10:00:00Z")] }] }));
+    await waitFor(() => expect(row("Last deploy")).toHaveTextContent("Failed"));
+  });
+
+  it("with no deployment yet, the day the panel recorded the installed release is shown", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ deploys: [] }));
+    await waitFor(() => expect(row("Last deploy")).toHaveTextContent("10 Dec 2026"));
+  });
+
+  it("a failing deployments read is said in the row", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ deploys: FAIL }));
+    await waitFor(() => expect(within(row("Last deploy")).getByRole("button", { name: "Try again" })).toBeVisible());
+  });
+
+  it("without deploy.uat or deploy.live the deployments are never asked for; the recorded day is shown", async () => {
+    const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view"), serve());
+    await waitFor(() => expect(row("Last deploy")).toHaveTextContent("10 Dec 2026"));
+    expect(requestsOf(fetch).filter((line) => line.includes("/deployments/"))).toEqual([]);
+  });
+});

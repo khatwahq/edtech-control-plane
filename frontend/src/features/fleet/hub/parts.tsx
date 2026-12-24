@@ -40,12 +40,13 @@ export function NotAvailable({ children }: { children: ReactNode }) {
   return <span className="text-[12.5px] text-t3 ar:text-[13px]">{children}</span>;
 }
 
-export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub: string }) {
+/** One KPI of the Overview strip; the board's Stat: label, a big value and a line under it (`tone` colours that line). */
+export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "bad" }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
-      <span className="text-[12.5px] font-medium text-t3">{label}</span>
+    <div className="flex min-w-fit flex-auto flex-col items-start gap-1.5 py-3.5">
+      <span className="text-[12.5px] font-medium text-t3 ar:text-[13px]">{label}</span>
       <span className="whitespace-nowrap text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</span>
-      <span className="text-[12.5px] text-t3">{sub}</span>
+      <span className={cn("text-[12.5px] ar:text-[13px]", tone === "ok" ? "text-ok-text" : tone === "bad" ? "text-bad" : "text-t3")}>{sub}</span>
     </div>
   );
 }
