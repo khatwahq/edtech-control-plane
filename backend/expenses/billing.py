@@ -12,7 +12,8 @@ say what a charge was for. ``next_due`` is the first due date on or after today,
 is paid.
 
 **The expected amount is an estimate**: the newest expense's own amount and currency, for ``subscription`` and
-``yearly`` only. The other two vary with use."""
+``yearly`` only. The other two vary with use. The cards also give it in EGP, by the rate stored on that same expense
+(``reports.in_egp``); an estimate without a rate to EGP is left out of the sum and counted."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from core.periods import next_month
 from finance.services import cairo_today, exponent
 
 from .models import Billing, Expense, Vendor
+from .reports import CONVERTED, in_egp
 
 # half a month, so a late payment of the last date and an early one of the next are told apart; a year's renewal is
 # paid within the two months before it
@@ -92,6 +94,10 @@ def _money(row: Expense) -> dict:
     return {"amount_minor": row.amount_minor, "currency": row.currency, "exponent": exponent(row.currency)}
 
 
+def _egp(amount: int) -> dict:
+    return {"amount_minor": amount, "currency": CONVERTED, "exponent": exponent(CONVERTED)}
+
+
 def due_data(vendor: Vendor, last: Expense | None, today: date) -> dict:
     """The computed fields of a vendor's read."""
     return {
@@ -105,7 +111,8 @@ def due_data(vendor: Vendor, last: Expense | None, today: date) -> dict:
 
 def summary(user, permission: str) -> dict:
     """The cards "Subscriptions due by <date>" (from today to the same day next month) and "Next one due" (any vendor
-    with a due date). Expected amounts are added per currency, never across two."""
+    with a due date). Expected amounts are added per currency, never across two; ``converted`` is the EGP sum beside
+    them."""
     today = cairo_today()
     until = in_month(next_month(today.replace(day=1)), today.day)
     vendors = list(Vendor.objects.for_user(user, permission).filter(active=True, due_day__isnull=False))
@@ -114,9 +121,13 @@ def summary(user, permission: str) -> dict:
     due.sort(key=lambda item: (item[1]["next_due"], item[0].name, str(item[0].pk)))
     soon = [(row, data) for row, data in due if row.billing == Billing.SUBSCRIPTION and data["next_due"] <= until]
     totals: dict[str, int] = {}
-    for _, data in soon:
+    in_pounds: list[int | None] = []
+    for row, data in soon:
         if expected := data["expected_amount"]:
             totals[expected["currency"]] = totals.get(expected["currency"], 0) + expected["amount_minor"]
+            in_pounds.append(in_egp(last[row.pk]))
+    first, first_data = due[0] if due else (None, None)
+    first_in_pounds = in_egp(last[first.pk]) if first and first_data["expected_amount"] else None
     return {
         "today": today,
         "subscriptions_due": {
@@ -127,16 +138,21 @@ def summary(user, permission: str) -> dict:
                 {"amount_minor": amount, "currency": currency, "exponent": exponent(currency)}
                 for currency, amount in sorted(totals.items())
             ],
+            "converted": {
+                **_egp(sum(amount for amount in in_pounds if amount is not None)),
+                "without_rate": in_pounds.count(None),
+            },
             "without_estimate": sum(data["expected_amount"] is None for _, data in soon),
         },
         "next_one": (
             {
-                "vendor": {"id": str(due[0][0].pk), "name": due[0][0].name},
-                "billing": due[0][0].billing,
-                "next_due": due[0][1]["next_due"],
-                "expected_amount": due[0][1]["expected_amount"],
+                "vendor": {"id": str(first.pk), "name": first.name},
+                "billing": first.billing,
+                "next_due": first_data["next_due"],
+                "expected_amount": first_data["expected_amount"],
+                "converted": _egp(first_in_pounds) if first_in_pounds is not None else None,
             }
-            if due
+            if first
             else None
         ),
     }

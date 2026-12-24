@@ -72,20 +72,30 @@ def _allocated(lines, field: str, totals: dict[str, int]) -> dict[tuple, int]:
     return grouped
 
 
+def in_egp(row: Expense) -> int | None:
+    """The row's amount in EGP minor units, before the sign, by the rule above: rounded once, and None when it has no
+    rate to EGP. Every conversion of an expense goes through here."""
+    if row.currency == CONVERTED:
+        return row.amount_minor
+    if row.fx_rate is None or row.fx_currency != CONVERTED:
+        return None
+    with localcontext() as context:
+        context.prec = 60  # exact for any amount times any stored rate
+        exact = Decimal(row.amount_minor) * row.fx_rate * Decimal(10) ** (exponent(CONVERTED) - exponent(row.currency))
+        return int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
 def _converted(rows) -> dict:
     rated = Q(fx_currency=CONVERTED, fx_rate__isnull=False)
     own = rows.filter(currency=CONVERTED)
     with_rate = rows.exclude(currency=CONVERTED).filter(rated)
     without = rows.exclude(currency=CONVERTED).exclude(rated)
     total, count = sum(_grouped(own).values()), own.count()
-    found = with_rate.order_by().values_list("kind", "currency", "amount_minor", "fx_rate")
-    with localcontext() as context:
-        context.prec = 60  # exact for any amount times any stored rate
-        for kind, currency, amount, rate in found.iterator():
-            exact = Decimal(amount) * rate * Decimal(10) ** (exponent(CONVERTED) - exponent(currency))
-            value = int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
-            total += -value if kind == Expense.Kind.REVERSAL else value
-            count += 1
+    found = with_rate.order_by().only("kind", "currency", "amount_minor", "fx_rate", "fx_currency")
+    for row in found.iterator():
+        value = in_egp(row)
+        total += -value if row.kind == Expense.Kind.REVERSAL else value
+        count += 1
     left_out = sorted((key[0], amount) for key, amount in _grouped(without).items())
     return {
         **_money(CONVERTED, total),

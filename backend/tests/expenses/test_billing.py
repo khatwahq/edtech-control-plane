@@ -27,8 +27,8 @@ def today(monkeypatch):
         monkeypatch.setattr(f"expenses.{module}.cairo_today", lambda: TODAY)
 
 
-def spend(actor, clock, vendor, day: str, amount: int = 5_000, currency: str = "XXX") -> dict:
-    body = {"spent_on": day, "vendor": vendor["id"], "amount_minor": amount, "currency": currency}
+def spend(actor, clock, vendor, day: str, amount: int = 5_000, currency: str = "XXX", **extra) -> dict:
+    body = {"spent_on": day, "vendor": vendor["id"], "amount_minor": amount, "currency": currency, **extra}
     response = write(actor, clock, "post", EXPENSES, {**body, "category": str(category().pk)})
     assert response.status_code == 201, response.content
     return response.json()
@@ -211,7 +211,9 @@ def test_the_cards_count_subscriptions_and_never_add_two_currencies(clock, manag
     assert viewer.send("get", DUE).json() == {
         "today": "2030-01-20",
         "subscriptions_due": {
-            "until": "2030-02-20", "count": 0, "vendors": [], "expected": [], "without_estimate": 0,
+            "until": "2030-02-20", "count": 0, "vendors": [], "expected": [],
+            "converted": {"amount_minor": 0, "currency": "EGP", "exponent": 2, "without_rate": 0},
+            "without_estimate": 0,
         },
         "next_one": None,
     }  # fmt: skip
@@ -240,6 +242,46 @@ def test_the_cards_count_subscriptions_and_never_add_two_currencies(clock, manag
     assert (first["vendor"]["name"], first["billing"], first["next_due"]) == ("C", "subscription", "2030-01-20")
     assert first["expected_amount"]["amount_minor"] == 7
     assert sign_in(clock, "outsider@example.test", {"finance.view": "all"}).send("get", DUE).status_code == 403
+
+
+def test_the_cards_give_the_expected_amounts_in_egp_by_the_rate_of_their_own_expense(clock, manager):
+    def vendor(name, day, amount, currency, rate=None, to="EGP"):
+        made = add_vendor(manager, clock, name, billing="subscription", due_day=int(day[-2:]))
+        rated = {"fx_rate": rate, "fx_currency": to} if rate else {}
+        return made, spend(manager, clock, made, day, amount, currency, **rated)
+
+    def egp(amount: int) -> dict:
+        return {"amount_minor": amount, "currency": "EGP", "exponent": 2}
+
+    first, _ = vendor("A", "2030-01-02", 1, "XXX", "0.5")  # 0.5 rounds up, on its own
+    vendor("B", "2030-01-03", 1, "XXX", "0.5")
+    vendor("C", "2030-01-04", 1_000, "EGP", "0.5", "XTS")  # EGP counts as it is
+    vendor("D", "2030-01-05", 1_000, "JPY", "0.3215")  # a currency without decimals
+    vendor("E", "2030-01-06", 700, "XXX")  # no rate
+    vendor("F", "2030-01-07", 900, "XXX", "3", "XTS")  # a rate, not to EGP
+    add_vendor(manager, clock, "G", billing="subscription", due_day=8)  # no estimate: not a missing rate
+    found = manager.send("get", DUE).json()
+    due = found["subscriptions_due"]
+    assert due["converted"] == {**egp(1 + 1 + 1_000 + 32_150), "without_rate": 2}
+    assert (due["count"], due["without_estimate"]) == (7, 1)
+    assert {row["currency"]: row["amount_minor"] for row in due["expected"]} == {
+        "EGP": 1_000,
+        "JPY": 1_000,
+        "XXX": 1_602,
+    }
+    assert (found["next_one"]["vendor"]["name"], found["next_one"]["converted"]) == ("A", egp(1))
+
+    # the newest expense that counts has no rate: none is borrowed from an older one
+    spend(manager, clock, first, "2030-01-03", 5, "XXX")
+    found = manager.send("get", DUE).json()
+    assert found["next_one"]["converted"] is None and found["subscriptions_due"]["converted"]["without_rate"] == 3
+
+
+def test_the_next_one_without_an_estimate_has_nothing_in_egp(clock, manager):
+    card = add_vendor(manager, clock, billing="postpaid", due_day=22)
+    spend(manager, clock, card, "2029-12-22", 100, "EGP")
+    found = manager.send("get", DUE).json()["next_one"]
+    assert found["expected_amount"] is None and found["converted"] is None
 
 
 def test_nothing_computed_is_stored():
