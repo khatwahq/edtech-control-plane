@@ -2,7 +2,7 @@
 
 | Route | GET | POST |
 | --- | --- | --- |
-| ``/api/clients/<id>/go-live/`` | the checklist, and the record once live (a client reader) | UAT -> Live:
+| ``/api/clients/<id>/go-live/`` | the checklist, and the record once live (a client reader) | asks to go live (202):
 ``clients.go_live`` + client and server readers, step-up ``clients.go_live``, the slug typed, the UAT sign-off |
 """
 
@@ -17,8 +17,8 @@ from rest_framework.views import APIView
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import golive
-from .models import GoLive
+from . import golive, purge
+from .models import DemoPurge, GoLive
 from .serializers import ClosedSerializer
 from .views import _Holds
 
@@ -58,6 +58,8 @@ class GoLiveView(APIView):
                 "actor": record.actor.email,
                 "created_at": record.created_at,
             }
+        # guard: unscoped-ok: the latest go-live attempt of a client found through for_user
+        run = DemoPurge.objects.filter(client=client).order_by("-created_at").first()
         return Response(
             {
                 "stage": client.stage,
@@ -65,6 +67,7 @@ class GoLiveView(APIView):
                 "offsite_backup_waived": client.offsite_backup_waived,
                 "checklist": [] if client.went_live_at else golive.checklist(client),
                 "record": data,
+                "demo_purge": purge.data(run),
             }
         )
 
@@ -81,4 +84,6 @@ class GoLiveView(APIView):
             signoff_note=data["signoff_note"], override_reason=data.get("override_reason", ""),
             request=request._request,
         )  # fmt: skip
-        return self._answer(self._client(request, pk))
+        response = self._answer(self._client(request, pk))
+        response.status_code = 202
+        return response
