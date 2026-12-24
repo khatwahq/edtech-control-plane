@@ -733,6 +733,14 @@ class Payment(BaseModel):
         CASH = "cash"
         OTHER = "other"
 
+    class Purpose(models.TextChoices):
+        """What the money is for (owner, 24 Dec): only ``upfront`` counts against the client's upfront value,
+        ``revenue_share`` against its revenue share, ``other`` against neither. Null: not classified."""
+
+        UPFRONT = "upfront"
+        REVENUE_SHARE = "revenue_share"
+        OTHER = "other"
+
     class DuplicateReason(models.TextChoices):
         """Why a person recorded a payment the panel took for a possible duplicate (§9.3): a code, never an amount."""
 
@@ -742,6 +750,9 @@ class Payment(BaseModel):
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="finance_payments")
     kind = models.CharField(max_length=8, choices=Kind.choices)
     method = models.CharField(max_length=13, choices=Method.choices)
+    # null: not classified (every row before migration 0020, and any recorded without one); never guessed or backfilled.
+    # A refund states its own (it names no payment); a reversal copies the row it cancels (service and trigger).
+    purpose = models.CharField(max_length=13, choices=Purpose.choices, null=True, blank=True)  # noqa: DJ001
     amount_minor = models.BigIntegerField()
     currency = models.CharField(max_length=3)
     received_on = models.DateField()  # a Cairo day, never in the future; a reversal's: the Cairo day it was recorded
@@ -769,6 +780,10 @@ class Payment(BaseModel):
             models.CheckConstraint(
                 condition=Q(method__in=["bank_transfer", "instapay", "wallet", "cash", "other"]),
                 name="finance_payment_method_known",
+            ),
+            models.CheckConstraint(
+                condition=Q(purpose__isnull=True) | Q(purpose__in=["upfront", "revenue_share", "other"]),
+                name="finance_payment_purpose_known",
             ),
             # a reversal names what it cancels and why, and carries no reference of its own; the others name nothing
             models.CheckConstraint(

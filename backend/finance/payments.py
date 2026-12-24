@@ -6,6 +6,9 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
 
 - **record** a ``payment`` or a ``refund`` against a client (invoices come with F5, which adds the link and its
   overpayment and currency checks). A refund needs no earlier payment: the panel does not define that rule yet.
+- **purpose** (owner, 24 Dec): ``upfront``, ``revenue_share``, ``other``, or none ("not classified"), chosen when the
+  row is recorded and never changed. Optional while the payment form has no field for it; never guessed. A refund
+  names no payment, so it states its own purpose; a reversal copies the purpose of the row it cancels.
 - **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
   (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
   reversals never count.
@@ -13,10 +16,10 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
     (NFKC, every whitespace removed, casefolded), received at any time: 409 ``duplicate_reference``.
   - without one: a ``payment`` of the same amount, currency and method, or any ``refund`` (refunds match on kind, not
     on amount), received within 7 days either side: 409 ``possible_duplicate``.
-- **reverse** a payment or a refund: a ``reversal`` row names it, with a reason, and copies its amount, currency and
-  method. A row is reversed at most once (409 ``already_reversed``: its lock here, a unique constraint below) and a
-  reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Nothing is ever edited or
-  deleted (the model, its queryset and triggers).
+- **reverse** a payment or a refund: a ``reversal`` row names it, with a reason, and copies its amount, currency,
+  method and purpose. A row is reversed at most once (409 ``already_reversed``: its lock here, a unique constraint
+  below) and a reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Nothing is ever
+  edited or deleted (the model, its queryset and triggers).
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the ``Client`` row (step 2b), the reversed ``Payment``
 row, then the session (step 3), the step-up, the write and the audit event (last). The client lock serialises every
@@ -99,11 +102,13 @@ def _text(value, limit: int) -> str:
     return text
 
 
-def _checked(*, kind, method, amount_minor, currency, received_on, reference, note) -> dict:
+def _checked(*, kind, method, purpose, amount_minor, currency, received_on, reference, note) -> dict:
     if kind not in RECORDABLE:
         raise Invalid("Record a payment or a refund; a reversal has its own action.", "invalid_kind")
     if method not in Payment.Method.values:
         raise Invalid("Choose a known method.", "invalid_method")
+    if purpose is not None and purpose not in Payment.Purpose.values:
+        raise Invalid("Choose a known purpose.", "invalid_purpose")
     if not isinstance(currency, str) or not re.fullmatch(CURRENCY, currency):
         raise Invalid("Give an ISO 4217 currency code.", "invalid_currency")
     if not isinstance(received_on, date):
@@ -113,6 +118,7 @@ def _checked(*, kind, method, amount_minor, currency, received_on, reference, no
     return {
         "kind": kind,
         "method": method,
+        "purpose": purpose,
         "amount_minor": _whole(amount_minor),
         "currency": currency,
         "received_on": received_on,
@@ -193,6 +199,7 @@ def record(
     amount_minor,
     currency: str,
     received_on,
+    purpose: str | None = None,
     reference: str | None = None,
     note: str = "",
     confirm_duplicate: bool = False,
@@ -204,6 +211,7 @@ def record(
     values = _checked(
         kind=kind,
         method=method,
+        purpose=purpose,
         amount_minor=amount_minor,
         currency=currency,
         received_on=received_on,
@@ -247,6 +255,7 @@ def _record(actor, client_id, values: dict, *, confirm: bool, reason: str, reque
             "client_id": str(client.pk),
             "kind": payment.kind,
             "method": payment.method,
+            "purpose": payment.purpose,
             "has_reference": bool(payment.reference),
             "duplicate_confirmed": flagged,
             "duplicate_reason": payment.duplicate_reason or None,
@@ -305,6 +314,7 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
                     client=client,
                     kind=Kind.REVERSAL,
                     method=original.method,
+                    purpose=original.purpose,
                     amount_minor=original.amount_minor,
                     currency=original.currency,
                     received_on=cairo_today(),
@@ -328,6 +338,7 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
                 "kind": reversal.kind,
                 "reversed_kind": original.kind,
                 "method": reversal.method,
+                "purpose": reversal.purpose,
                 "reason_given": True,
             },
         )
