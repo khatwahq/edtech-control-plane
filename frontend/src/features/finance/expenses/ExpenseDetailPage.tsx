@@ -81,7 +81,7 @@ export function ExpenseDetailPage() {
     <div className="flex flex-col gap-6 [line-height:normal]">
       <div className="flex flex-col gap-4">
         <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] text-t3">
-          <span>{tx("Finance")}</span><Chevron /><Link to={EXPENSES_PATH} className="hover:text-t1">{tx("Expenses")}</Link><Chevron /><span className="text-t2">{expense.vendor.name}</span>
+          <span>{tx("Finance")}</span><Chevron /><Link to={EXPENSES_PATH} className="hover:text-t1">{tx("Expenses")}</Link><Chevron />{expense.number ? <Mono className="text-[12px] text-t2">{expense.number}</Mono> : <span className="text-t2">{expense.vendor.name}</span>}
         </nav>
         <div className="flex items-center gap-4">
           <VendorAvatar name={expense.vendor.name} size={44} />
@@ -123,7 +123,8 @@ export function ExpenseDetailPage() {
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={tx("Details")}>
             <div className="flex flex-col">
-              <Row label={tx("Date")} first><span className="text-[13.5px] text-t1 ar:text-[14px]">{formatDayIn(expense.spent_on, language)}</span></Row>
+              {expense.number && <Row label={tx("Number")} first><Mono className="text-[13px] font-medium text-t1">{expense.number}</Mono></Row>}
+              <Row label={tx("Date")} first={!expense.number}><span className="text-[13.5px] text-t1 ar:text-[14px]">{formatDayIn(expense.spent_on, language)}</span></Row>
               <Row label={tx("Vendor")}><span className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={expense.vendor.name} size={22} /><span className="truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{expense.vendor.name}</span></span></Row>
               <Row label={tx("Category")}><CategoryPill category={expense.category} /></Row>
               <Row label={tx("Description")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{expense.note || "—"}</span></Row>

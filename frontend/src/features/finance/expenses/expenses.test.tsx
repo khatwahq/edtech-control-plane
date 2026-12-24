@@ -211,6 +211,11 @@ describe("Expense detail", () => {
     expect(screen.getByRole("button", { name: "Reverse…" })).toBeEnabled();
   });
 
+  it("shows the expense's number in the path and in the details", async () => {
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve([expense({ number: "EXP-0043" })]).handler);
+    expect(await screen.findAllByText("EXP-0043")).toHaveLength(2);
+  });
+
   it("shows the reversal and its reason on a reversed expense, with no Reverse button", async () => {
     const reversal = expense({ id: "r1", kind: "reversal", reverses: "e1", reason: "Entered twice: same as EXP-0042", recorded_at: "2026-12-06T14:30:00Z" });
     renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve([expense({ reversed_by: "r1" }), reversal]).handler);
@@ -241,6 +246,18 @@ describe("Vendors", () => {
     expect(card).toHaveTextContent("EUR 67");
     expect(card).toHaveTextContent("Contabo and Resend · estimated from the last payment · 1 not paid before, so not counted");
     expect(screen.getByText("Next one due").parentElement).toHaveTextContent("Contabo5 Jan, about EUR 67");
+  });
+
+  it("shows the subscriptions as one total in pounds, and says which have no rate", async () => {
+    const { handler } = serve();
+    const converted = { ...DUE, subscriptions_due: { ...DUE.subscriptions_due, expected: [{ amount_minor: 6700, currency: "EUR", exponent: 2 }, { amount_minor: 2000, currency: "USD", exponent: 2 }], without_estimate: 0, converted: { amount_minor: 388600, currency: "EGP", exponent: 2, without_rate: 1 } },
+      next_one: { ...DUE.next_one!, converted: { amount_minor: 388600, currency: "EGP", exponent: 2 } } };
+    renderApp("/finance/vendors", meWith("finance.expenses.view"), (request, url) => (url.pathname === "/api/finance/vendors/due/" ? Response.json(converted) : handler(request, url)));
+    const card = (await screen.findByText(/^Subscriptions due by/)).parentElement!;
+    expect(card).toHaveTextContent("3,886");
+    expect(card).not.toHaveTextContent(/67\.00|20\.00/);
+    expect(card).toHaveTextContent("approximate · 1 with no exchange rate, so not counted");
+    expect(screen.getByText("Next one due").parentElement).toHaveTextContent("3,886");
   });
 
   it("filters by how a vendor bills", async () => {

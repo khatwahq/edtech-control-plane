@@ -38,8 +38,10 @@ export interface VendorsDue {
     expected: { amount_minor: number; currency: string; exponent: number }[];
     /** how many of them have no expense yet, so no estimate */
     without_estimate: number;
+    /** the estimates as one EGP total, each at the rate stored on the expense it comes from; without_rate: left out for having none */
+    converted?: { amount_minor: number; currency: string; exponent: number; without_rate: number };
   };
-  next_one: { vendor: { id: string; name: string }; billing: Billing; next_due: string; expected_amount: ExpectedAmount | null } | null;
+  next_one: { vendor: { id: string; name: string }; billing: Billing; next_due: string; expected_amount: ExpectedAmount | null; /** the estimate in EGP; null without a stored rate */ converted?: { amount_minor: number; currency: string; exponent: number } | null } | null;
 }
 
 /** The figures of one month or of the whole period. services + untagged revenue - shared expenses = profit. */
@@ -99,6 +101,8 @@ export interface AllocationLine {
 
 export interface Expense {
   id: string;
+  /** The number people use for it ("EXP-0043"). */
+  number?: string;
   kind: "expense" | "reversal";
   spent_on: string;
   vendor: { id: string; name: string };

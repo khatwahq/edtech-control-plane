@@ -77,6 +77,10 @@ export function VendorsPage() {
   const dayText = (day: string) => (Date.parse(day) - Date.parse(cairoToday()) > 300 * 86_400_000 ? formatDayIn(day, language) : formatDayShortIn(day, language));
   const soon = due.currentData?.subscriptions_due;
   const nextOne = due.currentData?.next_one;
+  // one total in pounds; the currencies apart only while none of them has a stored rate
+  const pounds = soon?.converted && (soon.converted.amount_minor > 0 || soon.converted.without_rate === 0) ? soon.converted : null;
+  const nextAmount = nextOne?.converted ?? nextOne?.expected_amount;
+  const noRate = pounds?.without_rate ?? 0;
   const names = (list: string[]) => new Intl.ListFormat(language === "ar" ? "ar" : "en-GB", { type: "conjunction" }).format(list);
   const waiting = due.isError ? tx("We could not load this.") : "…";
 
@@ -101,12 +105,13 @@ export function VendorsPage() {
         <Kpi label={tx("Spent this month")} value={total !== null && total !== undefined ? <Amount minor={total} currency={HOME} /> : <span className="flex gap-3">{perCurrency(data.kept).map((m) => <Mono key={m.currency}>{amountText(m.amount_minor, m.currency, language)}</Mono>)}</span>}
           sub={tx("With {n} vendors").replace("{n}", String(byVendor.size))} />
         <Kpi label={soon ? tx("Subscriptions due by {day}").replace("{day}", dayText(soon.until)) : tx("Subscriptions due soon")}
-          value={!soon || soon.expected.length === 0 ? "—" : <span className="flex flex-wrap gap-x-3">{soon.expected.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} />)}</span>}
+          value={!soon || soon.expected.length === 0 ? "—" : pounds ? <Amount minor={pounds.amount_minor} currency={HOME} /> : <span className="flex flex-wrap gap-x-3">{soon.expected.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} />)}</span>}
           sub={!soon ? waiting : soon.count === 0 ? tx("No subscription is due") : [names(soon.vendors.map((row) => row.name)),
-            soon.expected.length > 0 && tx("estimated from the last payment"), soon.without_estimate > 0 && tx("{n} not paid before, so not counted").replace("{n}", String(soon.without_estimate))].filter(Boolean).join(" · ")} />
+            soon.expected.length > 0 && tx(pounds ? "approximate" : "estimated from the last payment"),
+            noRate > 0 && tx("{n} with no exchange rate, so not counted").replace("{n}", String(noRate)), soon.without_estimate > 0 && tx("{n} not paid before, so not counted").replace("{n}", String(soon.without_estimate))].filter(Boolean).join(" · ")} />
         <Kpi label={tx("Next one due")} value={nextOne ? nextOne.vendor.name : "—"}
-          sub={!due.currentData ? waiting : !nextOne ? tx("No vendor has a due day") : nextOne.expected_amount
-            ? tx("{day}, about {amount}").replace("{day}", dayText(nextOne.next_due)).replace("{amount}", amountText(nextOne.expected_amount.amount_minor, nextOne.expected_amount.currency, language)) : dayText(nextOne.next_due)} />
+          sub={!due.currentData ? waiting : !nextOne ? tx("No vendor has a due day") : nextAmount
+            ? tx("{day}, about {amount}").replace("{day}", dayText(nextOne.next_due)).replace("{amount}", amountText(nextAmount.amount_minor, nextAmount.currency, language)) : dayText(nextOne.next_due)} />
       </div>
 
       <div className="flex items-center gap-2">

@@ -13,6 +13,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { Soon } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { type Billing, type Vendor, useCreateVendorMutation, useGetVendorOwnersQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
+import { currencyWord } from "./expenseMath";
 import { FIELD, V2Field, V2Input, V2Select } from "./fields";
 import { BILLING_TEXT, dayOfMonth } from "./helpers";
 
@@ -97,7 +98,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   );
   const currencyField = (
     <V2Field label={tx("Currency")}>
-      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={[...new Set([...CURRENCIES, ...(currency ? [currency] : [])])].map((code) => ({ value: code, label: code }))} />
+      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={[...new Set([...CURRENCIES, ...(currency ? [currency] : [])])].map((code) => ({ value: code, label: currencyWord(code, language) }))} />
     </V2Field>
   );
   return (
