@@ -20,6 +20,8 @@ describe("DatePicker in Arabic", () => {
     // the weekday header is one letter per column, so seven columns fit (the full names overlapped)
     const headers = document.querySelectorAll("th");
     expect(headers).toHaveLength(7);
+    // the previous/next arrows mirror in a right-to-left page
+    expect(document.querySelectorAll("button svg.rtl\\:rotate-180").length).toBeGreaterThanOrEqual(2);
     expect([...headers].every((cell) => (cell.textContent ?? "").length <= 2)).toBe(true);
   });
 });

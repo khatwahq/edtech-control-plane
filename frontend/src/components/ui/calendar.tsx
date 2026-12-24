@@ -58,7 +58,7 @@ function NavButton({ className, ...props }: React.ButtonHTMLAttributes<HTMLButto
 }
 
 function Chevron({ orientation }: ChevronProps) {
-  return orientation === "left" ? <ChevronLeftIcon className="h-4 w-4" /> : <ChevronRightIcon className="h-4 w-4" />;
+  return orientation === "left" ? <ChevronLeftIcon className="h-4 w-4 rtl:rotate-180" /> : <ChevronRightIcon className="h-4 w-4 rtl:rotate-180" />;
 }
 
 function Calendar({ className, classNames, showOutsideDays = true, ...props }: CalendarProps) {
