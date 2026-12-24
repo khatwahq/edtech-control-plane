@@ -788,6 +788,34 @@ _register(
     "client_id", "kind", "reversed_kind", "method", "reason_given",
 )  # fmt: skip
 
+# --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
+_register(
+    "finance.expense_recorded",
+    "Company expense recorded",
+    "expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+)
+_register(
+    "finance.expense_reversed",
+    "Company expense reversed (a reversal row names it)",
+    "expense_id",
+    "reversed_expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+    "reason_given",
+)
+_register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
+_register(
+    "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
+)
+
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
 # adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.
