@@ -197,6 +197,7 @@ _register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip
+_register("client.server_marked_live", "A server was marked Live after its demo data removal", "purge_id", "server_id")
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")
