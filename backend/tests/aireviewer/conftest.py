@@ -29,6 +29,12 @@ class FakeService:
         self.keys: dict[str, list[dict]] = {}
         self.requests: dict[str, dict] = {}
         self.issued: list[str] = []
+        self.packs: dict[str, dict] = {}
+        self.usage_rows: list[dict] = []  # GET /admin/reports/usage
+        self.cost_rows: list[dict] | None = None  # GET /admin/reports/costs; None: an older service, 404
+        self.providers: list[dict] | None = None  # GET /admin/providers; None: an older service, 404
+        self.tested: list[str] = []
+        self.queries: list[tuple[str, dict]] = []
         self.calls: list[tuple[str, str, dict | None]] = []
         self.fail: dict[tuple[str, str], object] = {}  # (method, path) -> an exception, or (status, body bytes)
 
@@ -60,9 +66,49 @@ class FakeService:
             "cycle_start": None,
             "created_at": NOW,
             "decided_at": None,
+            "decided_by": None,
+            "pack_id": None,
+            "price_minor": None,
+            "currency": None,
             **fields,
         }
         self.requests[row["id"]] = row
+        return row
+
+    def add_usage(self, tenant: dict, **fields) -> dict:
+        row = {
+            "tenant_id": tenant["id"],
+            "slug": tenant["slug"],
+            "cycle_start": "2026-03-01",
+            "attempts": 3,
+            "billed_ms": 90_000,
+            "pool_ms": tenant["pool_ms"],
+            "extra_ms": 0,
+            "grant_ms": 0,
+            "cost_micro_usd": 4321,
+            "storage_bytes": 2048,
+            "pack_amount_minor": 0,
+            "currency": "USD",
+            **fields,
+        }
+        self.usage_rows.append(row)
+        return row
+
+    def add_cost(self, tenant: dict, *, speech: int, anthropic: int = 0, deepseek: int = 0, **fields) -> dict:
+        row = {
+            "tenant_id": tenant["id"],
+            "attempts": 3,
+            "billed_ms": 90_000,
+            "speech_micro_usd": speech,
+            "feedback": [
+                {"provider": "anthropic", "micro_usd": anthropic},
+                {"provider": "deepseek", "micro_usd": deepseek},
+            ],
+            "unsplit_micro_usd": 0,
+            "cost_micro_usd": speech + anthropic + deepseek,
+            **fields,
+        }
+        self.cost_rows = [*(self.cost_rows or []), row]
         return row
 
     def handle(self, method, url, body, headers) -> tuple[int, bytes]:
@@ -80,6 +126,17 @@ class FakeService:
         return status, json.dumps(data).encode()
 
     def route(self, method, p, query, body):
+        if p[0] == "reports":
+            self.queries.append((p[1], {name: values[0] for name, values in query.items()}))
+            rows = self.usage_rows if p[1] == "usage" else self.cost_rows
+            return (404, {}) if rows is None else (200, {"rows": rows, "totals": {}})
+        if p[0] == "providers":
+            if self.providers is None:
+                return 404, {}
+            if len(p) == 1:
+                return 200, {"providers": self.providers}
+            self.tested.append(p[1])
+            return 200, {"ok": True, "code": None, "checked_at": NOW}
         if p == ["tenants"]:
             if method == "GET":
                 return 200, list(self.tenants.values())
@@ -100,6 +157,7 @@ class FakeService:
                 return 409, {}
             row["status"] = {"approve": "approved", "reject": "rejected"}[p[2]]
             row["decided_at"] = NOW
+            row["decided_by"] = (body or {}).get("decided_by")
             return 200, row
         tenant = self.tenants.get(p[1])
         if tenant is None:
@@ -112,6 +170,13 @@ class FakeService:
                     else:
                         tenant[name] = value
             return 200, tenant
+        if p[2] == "packs":
+            held = self.packs.setdefault(tenant["id"], {"version": 0, "currency": "USD", "packs": []})
+            if method == "PUT":
+                if body["version"] != held["version"]:
+                    return 409, {}
+                held.update(version=held["version"] + 1, packs=body["packs"])
+            return 200, held
         keys = self.keys.setdefault(tenant["id"], [])
         if p[2] == "keys" and len(p) == 3:
             if method == "GET":

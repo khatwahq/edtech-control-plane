@@ -111,8 +111,8 @@ describe("Deploy on a client", () => {
 
   it("shows the menu entry to a deploy holder", async () => {
     renderApp("/", meWith("deploy.uat", "clients.view"));
-    const operations = within(await screen.findByRole("region", { name: "Operations" }));
-    expect(operations.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", "/deployments");
+    const fleet = within(await screen.findByRole("region", { name: "Fleet" }));
+    expect(fleet.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", "/deployments");
   });
 
   it("offers only the releases the server says the client may receive, and only servers in service", async () => {

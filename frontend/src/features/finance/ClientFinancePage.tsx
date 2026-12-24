@@ -207,7 +207,7 @@ export function ClientFinancePage() {
   const choose = (value: string) => setParams(value === "contract" ? {} : { tab: value });
 
   return (
-    <section className="container my-5 min-w-0 space-y-5">
+    <section className="container min-w-0 space-y-5">
       <Link to="/finance/contracts" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />All contracts
       </Link>

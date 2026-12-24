@@ -75,6 +75,8 @@ function open(today: Today | Response, me: Me = ME, extra?: Handler) {
   });
 }
 
+// the Fleet card is in the side panel; the sidebar has a Fleet group of its own
+const rail = () => within(screen.getByRole("complementary", { name: /^(Side panel|اللوحة الجانبية)$/ }));
 const todayReads = (fetch: Parameters<typeof requestsOf>[0]) => requestsOf(fetch).filter((line) => line === "GET /api/today/");
 const list = async () => within(await screen.findByRole("list", { name: "Things that need you" }));
 // a sentence with a value in it (a name in its own <bdi>) is several elements: match the innermost one whose text is all of it
@@ -610,7 +612,7 @@ describe("Today: the fleet (the Servers block)", () => {
     await waitFor(() => expect(kpi("Fleet")).toHaveTextContent("7 / 7"));
     expect(within(kpi("Fleet")).getByText("All responding")).toHaveClass("text-positive");
     expect(screen.queryByText("In onboarding")).toBeNull(); // the fleet takes the fourth place, as the artboard
-    const card = within(screen.getByRole("region", { name: "Fleet" }));
+    const card = within(rail().getByRole("region", { name: "Fleet" }));
     expect(card.getByText("7 / 7").parentElement).toHaveTextContent("7 / 7 up");
     const squares = card.getAllByRole("link").filter((link) => link.hasAttribute("title"));
     expect(squares).toHaveLength(7);
@@ -623,7 +625,7 @@ describe("Today: the fleet (the Servers block)", () => {
   it("hides the unmonitored line when every server is monitored, and counts more than one in the plural", async () => {
     const { fetch } = open(FULL, READER, withFleet(fleetOf(["ok", "ok"])));
     await list();
-    const card = within(await screen.findByRole("region", { name: "Fleet" }));
+    const card = within(await rail().findByRole("region", { name: "Fleet" }));
     expect(card.queryByText(/not probed/)).toBeNull();
     expect(fetch).toHaveBeenCalled();
   });
@@ -642,7 +644,7 @@ describe("Today: the fleet (the Servers block)", () => {
     const { fetch } = open(FULL);
     await list();
     expect(screen.getByText("In onboarding")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Fleet" })).toBeNull();
+    expect(rail().queryByRole("region", { name: "Fleet" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("monitoring/fleet"))).toHaveLength(0);
   });
 
@@ -650,14 +652,14 @@ describe("Today: the fleet (the Servers block)", () => {
     open(FULL, READER, withFleet(fleetOf([])));
     await list();
     expect(screen.getByText("In onboarding")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Fleet" })).toBeNull();
+    expect(rail().queryByRole("region", { name: "Fleet" })).toBeNull();
   });
 
   it("opens the Servers page from the card's title and a server's own status page from its square", async () => {
     const user = userEvent.setup();
     const { router } = open(FULL, READER, withFleet(fleetOf(["ok", "ok"])));
     await list();
-    const card = within(await screen.findByRole("region", { name: "Fleet" }));
+    const card = within(await rail().findByRole("region", { name: "Fleet" }));
     expect(card.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/servers");
     await user.click(card.getByRole("link", { name: "srv-s2: Up" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/fleet/servers/s2/status"));
@@ -674,7 +676,7 @@ describe("Today: the fleet (the Servers block)", () => {
     const total = states.length;
     await waitFor(() => expect(kpi("السيرفرات")).toHaveTextContent(`${total} / ${total}`));
     expect(within(kpi("السيرفرات")).getByText("كلها بخير")).toBeVisible();
-    const card = within(screen.getByRole("region", { name: "السيرفرات" }));
+    const card = within(rail().getByRole("region", { name: "السيرفرات" }));
     expect(card.getByText(`${total} / ${total}`).tagName).toBe("BDI");
     expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغالين`);
     if (unmonitored === 0) expect(card.queryByText(/متراقب/)).toBeNull();
@@ -697,12 +699,14 @@ describe("Today: the fleet (the Servers block)", () => {
 });
 
 describe("Today: the sidebar", () => {
-  it("lists Today first, then the Overview, and the Overview keeps its page", async () => {
+  it("lists Today first; the Overview is not a sidebar entry but keeps its page, in the command search", async () => {
     const { router } = open(FULL);
     const today = await screen.findByRole("link", { name: "Today" });
     expect(today).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/overview");
-    await userEvent.setup().click(screen.getByRole("link", { name: "Overview" }));
+    expect(screen.queryByRole("link", { name: "Overview" })).toBeNull();
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}k{/Control}");
+    await user.click(await screen.findByRole("option", { name: /Overview/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/overview"));
   });
 });
