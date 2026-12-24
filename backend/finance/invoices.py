@@ -871,14 +871,15 @@ def _payment_terms(invoice: Invoice) -> int:
 
 @audit.refusals("finance.invoice_issued", target_type="invoice")
 def issue(
-    actor, invoice_id, *, version: int | None, confirm_missing_commission: str | None = None, request=None
+    actor, invoice_id, *, version: int | None, confirm_missing_commission: tuple[str, ...] = (), request=None
 ) -> Invoice:
     """Issues a draft: its number, due date and snapshot. Never by the beat.
 
     **Only an up-to-date draft** (design/finance.md §4.3): its lines are worked out again first, and when they differ
     nothing is issued: the draft is marked ``newer_data`` and the answer is 409 ``stale_draft``, so that a person
-    rebuilds it and looks again. **A per-order commission that could not be counted** (``orders_not_reported``,
-    ``not_reconciled``) is left out only when ``confirm_missing_commission`` names that reason; else 409 with it."""
+    rebuilds it and looks again. **Revenue share is never left out in silence**: when the contract has commission terms
+    and the draft gives a reason (``commission.TO_CONFIRM``) for which some of it is missing, it is issued only when
+    ``confirm_missing_commission`` names every such reason; else 409 with the first one not named."""
     if not issuing_enabled():
         raise AuditedConflict("Issuing invoices is switched off on this panel.", "issuing_disabled")
     with transaction.atomic(), audit.batch():
@@ -909,16 +910,18 @@ def _up_to_date(invoice: Invoice, proposal: Proposal) -> bool:
     return invoice.currency == proposal.currency and _same(invoice, proposal)
 
 
-# why a per-order commission could not be counted: the invoice may go out without it only if a person says so
-UNCOUNTED = (commission.ORDERS_NOT_REPORTED, commission.NOT_RECONCILED)
-
-
-def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirmed: str | None, request) -> None:
-    missing = [code for code in invoice.commission_notes if code in UNCOUNTED]
-    if missing and confirmed not in missing:
-        raise Conflict(
-            "The commission per order is missing from this draft: confirm the reason to issue it without.", missing[0]
+def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirmed: tuple[str, ...], request) -> None:
+    missing = [code for code in invoice.commission_notes if code in commission.TO_CONFIRM]
+    unnamed = [code for code in missing if code not in confirmed]
+    if unnamed:
+        error = Conflict(
+            "Revenue share is missing from this draft. Name each reason to issue it without: "
+            + "; ".join(commission.REASONS[code] for code in missing)
+            + ".",
+            unnamed[0],
         )
+        error.extra = {"missing_commission": missing}
+        raise error
     lines = _lines_of(invoice)
     if not lines:
         raise Conflict("This draft has no line.", "empty_invoice")
@@ -976,7 +979,7 @@ def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirme
             "snapshot_sha256": invoice.snapshot_sha256,
             "report_id": str(report.pk) if report is not None else None,
             "report_version": report.version if report is not None else None,
-            **({"confirmed_missing": missing[0]} if missing else {}),
+            **({"confirmed_missing": missing} if missing else {}),
         },
     )
 

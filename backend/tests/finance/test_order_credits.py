@@ -424,16 +424,8 @@ def test_a_missing_per_order_commission_needs_its_reason_confirmed(boss, clock, 
 
     done = boss.send("post", path(draft.pk, "issue"), {"version": draft.version, "confirm_missing_commission": reason})
     assert done.status_code == 200, done.content
-    assert events("finance.invoice_issued")[-1].details["confirmed_missing"] == reason
+    assert events("finance.invoice_issued")[-1].details["confirmed_missing"] == [reason]
     assert lines(draft) == [("base_fee", BASE_FEE)]
-
-
-def test_a_percentage_without_its_report_is_issued_as_before(boss, clock):
-    percent = kit.contracted(boss, clock)
-    invoices.generate_drafts(PERIOD)
-    draft = of(percent.client, "XXX")
-    assert draft.commission_notes == ["report_missing"] and issue(boss, clock, draft).status_code == 200
-    assert "confirmed_missing" not in events("finance.invoice_issued")[-1].details
 
 
 # --- two people at once ----------------------------------------------------------------------------------------------
