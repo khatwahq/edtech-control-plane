@@ -397,6 +397,16 @@ own list; that number is given in brackets. References in the code and docs use 
     and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
     invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
     test's own cost is not in the report.
+    As built, the Providers tab (`aireviewer/providers.py`): the panel compares each provider's cost of the calendar
+    month (Cairo) with its budget after each read of the providers and in the hourly usage command, both in `web` (the
+    admin key stays out of the workers). Passing it raises one warning to the Owners per provider and month, without
+    amounts; it clears when the budget is raised above the cost or removed, or the month ends, and is not raised again
+    that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
+    cleared.
+    **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
+    `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
+    charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
+    service's figure, and a service that does not know the option is refused, never shown as saved.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
