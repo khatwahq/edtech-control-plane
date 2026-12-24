@@ -19,7 +19,7 @@ import { FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
 import { Amount, CategoryPill, FinanceHeader, RepeatPill, Soon, VendorAvatar, Mono } from "./bits";
 import { ReverseDialog } from "./ReverseExpense";
 import { HOME, converted } from "./expenseMath";
-import { type Expense, type Service, SERVICES } from "./expensesApi";
+import { type Expense, type Service, SERVICES, useGetExpensesQuery } from "./expensesApi";
 import { Bar, EmptyBlock, ErrorBanner, LoadingLine } from "./states";
 import { useAutoRetry, useClientOptions, useExpenseAccess, useExpensePage } from "./useExpenseData";
 import { rangeText, expensesCount, amountText, serviceName } from "./helpers";
@@ -153,6 +153,9 @@ export function ExpensesPage() {
   const range = data.range;
   const loading = data.list.isLoading && !data.list.data;
   const empty = !loading && !failed && shown.length === 0;
+  // "No expenses yet" is only for a ledger with nothing in it at all: an empty period asks the whole ledger
+  const lifetime = useGetExpensesQuery({ period: "lifetime" }, { skip: !empty || filtered || period.choice.name === "lifetime" });
+  const ledgerEmpty = empty && !filtered && (period.choice.name === "lifetime" || (lifetime.currentData !== undefined && lifetime.currentData.results.length === 0));
   const total = data.kpis.total;
   const biggest = data.kpis.biggest;
   const previous = data.kpis.previous;
@@ -186,7 +189,8 @@ export function ExpensesPage() {
         <span className="ms-auto text-[12.5px] text-t3">{dayRange}</span>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
+      {loading && <LoadingLine>{tx("Loading expenses…")}</LoadingLine>}
+      {!ledgerEmpty && <div className="grid grid-cols-4 gap-4">
         {loading || total === undefined ? [0, 1, 2, 3].map((i) => <KpiSkeleton key={i} />) : (
           <>
             <Kpi label={tx("Total spent")} sub={reversedCount > 0
@@ -211,21 +215,21 @@ export function ExpensesPage() {
             </Kpi>
           </>
         )}
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-5 gap-2">
+      {!loading && !ledgerEmpty && <div className="grid grid-cols-5 gap-2">
         <FilterSelect label={tx("Category")} value={filters.category} onChange={set("category")} options={categoryOptions} />
         <FilterSelect label={tx("Vendor")} value={filters.vendor} onChange={set("vendor")} options={vendorOptions} />
         {readsClients ? <FilterSelect label={tx("Client")} value={filters.client} onChange={set("client")} options={clientOptions} />
           : <Soon><div className="opacity-55"><FilterSelect label={tx("Client")} value={ALL} onChange={() => undefined} options={[]} /></div></Soon>}
         <FilterSelect label={tx("Service")} value={filters.service} onChange={set("service")} options={serviceOptions} />
         <FilterSelect label={tx("Paid from")} value={filters.paidFrom} onChange={set("paidFrom")} options={paidFrom.map((label) => ({ value: label, label }))} />
-      </div>
+      </div>}
 
-      {failed && <ErrorBanner title={tx("We could not load expenses")} since={null} retrying onRetry={() => void data.list.refetch()} />}
+      {failed && <ErrorBanner title={tx("We could not load expenses")} since={data.list.fulfilledTimeStamp ? new Date(data.list.fulfilledTimeStamp).toISOString() : null} retrying onRetry={() => void data.list.refetch()} />}
       {loading ? <LoadingTable />
         : empty ? (
-          filtered || period.choice.name !== "lifetime" ? (
+          !ledgerEmpty ? (
             <EmptyBlock icon={Search} title={tx("No expense matches")} text={tx(filtered ? "Nothing matches these filters in this period. Try a longer period or clear the filters." : "Nothing was spent in this period. Try a longer period.")}>
               {filtered && <Button onClick={() => setFilters({ category: ALL, vendor: ALL, client: ALL, service: ALL, paidFrom: ALL })}>{tx("Clear filters")}</Button>}
               {period.choice.name !== "lifetime" && <Button variant={filtered ? "secondary" : "default"} onClick={() => period.setChoice({ name: "lifetime", from: "", to: "" })}>{tx("Show lifetime")}</Button>}
@@ -304,8 +308,10 @@ export function LoadingTable() {
   const tx = useBoardText();
   return (
     <div className="flex flex-col gap-4">
-      <LoadingLine>{tx("Loading expenses…")}</LoadingLine>
       <div className="rounded-xl border border-line px-1.5 pt-1.5" aria-hidden="true">
+        <div className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
+          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span /><span /><span /><span className="text-end">{tx("Amount")}</span><span /><span /><span />
+        </div>
         {[44, 56, 42, 60, 48].map((width, index) => (
           <div key={index} className={cn(COLS, "h-[54px] items-center px-3.5", index > 0 && "border-t border-line")}>
             <Bar className="h-3 w-11" />

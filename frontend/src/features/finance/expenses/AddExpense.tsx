@@ -31,7 +31,7 @@ import { EXPENSES_PATH } from "./paths";
 const BASE_CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 
-/** Day text to a rate: "58", "58.00" to a plain decimal string the API takes; null when not a number above zero. */
+/** The typed exchange rate as a plain decimal string the API takes (commas dropped); null when it is not a number above zero. */
 function rateString(text: string): string | null {
   const value = text.trim().replace(/,/g, "");
   return /^\d{1,10}(\.\d{1,10})?$/.test(value) && Number(value) > 0 ? value : null;

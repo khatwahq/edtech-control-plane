@@ -1,4 +1,4 @@
-import { Loader2, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Loader2, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,7 @@ export function ErrorBanner({ title, since, retrying, onRetry, now }: { title: s
         <span className="text-[12.5px] leading-[1.65] text-t2">{age ? tx("Nothing was lost. This is the list from {when}.").replace("{when}", age) : tx("Nothing was lost. Nothing was shown yet.")}</span>
         {retrying && <span className="text-[12px] text-t3">{tx("Trying again by itself in 10 seconds…")}</span>}
       </div>
-      <Button size="compact" onClick={onRetry}>{tx("Try again")}</Button>
+      <Button size="compact" onClick={onRetry}><RotateCw aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Try again")}</Button>
     </div>
   );
 }
