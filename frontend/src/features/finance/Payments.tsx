@@ -22,10 +22,10 @@ import { cairoToday, formatDay } from "@/lib/datetime";
 import { useNarrow } from "@/lib/useNarrow";
 
 import {
-  DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
+  DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import {
-  type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, useGetClientPaymentsQuery, useRecordPaymentMutation,
+  type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, useGetClientPaymentsQuery, useRecordPaymentMutation,
   useReversePaymentMutation,
 } from "./financeApi";
 import { CURRENCY_RE, formatMinor, parseAmount } from "./format";
@@ -95,7 +95,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
         <Table aria-label="Payments">
           <TableHeader>
             <TableRow>
-              <TableHead className={PHONE_CELL}>Received on</TableHead>{narrow && AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
+              <TableHead className={PHONE_CELL}>Received on</TableHead>{narrow && AMOUNT_HEAD}<TableHead>Kind</TableHead><TableHead>Purpose</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead>
               {!narrow && AMOUNT_HEAD}<TableHead>Details</TableHead>
               {canRecord && <TableHead><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
@@ -106,6 +106,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
                 <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
                 {narrow && <TableCell className={`whitespace-nowrap text-right tabular-nums ${PHONE_CELL}`}>{formatMinor(row.amount_minor, row.currency)}</TableCell>}
                 <TableCell><Badge variant={KIND_BADGE[row.kind] ?? "secondary"}>{labelOf(PAYMENT_KIND_TEXT, row.kind)}</Badge></TableCell>
+                <TableCell className="whitespace-nowrap">{row.purpose ? labelOf(PURPOSE_TEXT, row.purpose) : <Badge variant="orange">Not classified</Badge>}</TableCell>
                 <TableCell className="whitespace-nowrap">{labelOf(METHOD_TEXT, row.method)}</TableCell>
                 <TableCell className="break-all">{row.reference ?? "—"}</TableCell>
                 {!narrow && <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(row.amount_minor, row.currency)}</TableCell>}
@@ -131,6 +132,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
 
 interface Draft {
   kind: "" | "payment" | "refund";
+  purpose: "" | PaymentPurpose;
   method: "" | PaymentMethod;
   amount: string;
   currency: string;
@@ -175,7 +177,7 @@ function RecordPaymentDialog({ clientId, currency }: { clientId: string; currenc
 }
 
 function RecordForm({ clientId, currency, done }: { clientId: string; currency: string; done: () => void }) {
-  const [draft, setDraft] = useState<Draft>({ kind: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
+  const [draft, setDraft] = useState<Draft>({ kind: "", purpose: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
@@ -194,6 +196,7 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
   function read() {
     const errors: Record<string, string> = {};
     if (!draft.kind) errors.kind = "Choose a payment or a refund.";
+    if (!draft.purpose) errors.purpose = "Choose what the money is for.";
     if (!draft.method) errors.method = "Choose how the money came.";
     const code = draft.currency.trim();
     if (!CURRENCY_RE.test(code)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
@@ -215,10 +218,11 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
     setError(null);
     const { errors, minor, code } = read();
     setShown(errors);
-    if (Object.keys(errors).length || !minor || !draft.kind || !draft.method) return;
+    if (Object.keys(errors).length || !minor || !draft.kind || !draft.purpose || !draft.method) return;
     const result = await record({
       clientId,
       kind: draft.kind,
+      purpose: draft.purpose,
       method: draft.method,
       amount_minor: minor,
       currency: code,
@@ -247,6 +251,10 @@ function RecordForm({ clientId, currency, done }: { clientId: string; currency: 
       <LabeledSelect label="Kind" value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })}
         options={[{ value: "", label: "Choose", disabled: true }, { value: "payment", label: "Payment received" }, { value: "refund", label: "Refund paid out" }]} />
       {errorFor("kind")}
+      <LabeledSelect label="What it is for" value={draft.purpose} onValueChange={(purpose) => set({ purpose: purpose as PaymentPurpose })}
+        options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
+      <p className="text-sm text-muted-foreground">Only upfront order money changes the client's balance.</p>
+      {errorFor("purpose")}
       <LabeledSelect label="Method" value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })}
         options={[{ value: "", label: "Choose", disabled: true }, ...Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label }))]} />
       {errorFor("method")}

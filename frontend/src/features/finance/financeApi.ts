@@ -276,10 +276,15 @@ export type PaymentKind = "payment" | "refund" | "reversal";
 export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
 export type DuplicateReason = "separate_payment" | "other";
 
+/** What a payment is for. Only "upfront" reduces the balance of the client's upfront order. */
+export type PaymentPurpose = "upfront" | "revenue_share" | "other";
+
 export interface Payment {
   id: string;
   client: { id: string; name: string; slug: string };
   kind: PaymentKind;
+  /** null: recorded before purposes existed, or without one ("not classified"). */
+  purpose: PaymentPurpose | null;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
@@ -301,6 +306,7 @@ export interface Payment {
 
 export interface PaymentInput {
   kind: "payment" | "refund";
+  purpose: PaymentPurpose;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
