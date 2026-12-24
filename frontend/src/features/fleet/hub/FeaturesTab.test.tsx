@@ -87,7 +87,7 @@ async function planSelect() {
 }
 
 describe("Client hub Features tab", () => {
-  it("shows the board: plan, modules with their badges, Right now and what you see after Apply; no Add a module", async () => {
+  it("shows the board: plan, modules with their badges, Right now and what you see after Apply; Add a module and a disabled Try again", async () => {
     renderApp(URL_FEATURES, MANAGER, serve());
     expect(await screen.findByRole("heading", { name: "Plan and modules" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Right now" })).toBeVisible();
@@ -98,10 +98,11 @@ describe("Client hub Features tab", () => {
     expect(screen.getAllByText("In plan")).toHaveLength(1);
     expect(screen.getAllByText("Not in plan")).toHaveLength(2);
     expect(screen.queryByText("Extra for this client")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Add a module/ })).toBeNull();
     const now = within(screen.getByRole("heading", { name: "Right now" }).closest("section")!);
     expect(await now.findByText("Live on the server")).toBeVisible();
     expect(now.getByText("Courses only")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add a module" })).toBeEnabled();
+    expect(within(screen.getByRole("heading", { name: "What you see after Apply" }).closest("section")!).getByRole("button", { name: "Try again" })).toBeDisabled();
     // nothing differs from what is delivered: no bar
     expect(screen.queryByText("Changes not applied yet")).toBeNull();
   });
@@ -123,10 +124,30 @@ describe("Client hub Features tab", () => {
     expect(await screen.findByText("Changes not applied yet")).toBeVisible();
     expect(screen.getByRole("switch", { name: "Exams and quizzes" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.queryByText("Changes not applied yet")).toBeNull();
     expect(screen.getByRole("combobox", { name: "Plan" })).toHaveTextContent("Courses only");
     expect(screen.getByRole("switch", { name: "Exams and quizzes" })).not.toBeChecked();
+  });
+
+  it("Add a module lists the modules that are off and switches the picked one on", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a module" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Add a module" }));
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Exams and quizzes", "Reports"]);
+    await user.click(menu.getByRole("menuitem", { name: "Reports" }));
+    expect(screen.getByRole("switch", { name: "Reports" })).toBeChecked();
+    expect(await screen.findByText("Changes not applied yet")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("switch", { name: "Reports" })).not.toBeChecked();
+  });
+
+  it("Add a module is disabled without features.manage", async () => {
+    renderApp(URL_FEATURES, meWith("clients.view", "features.sign"), serve());
+    expect(await screen.findByRole("button", { name: "Add a module" })).toBeDisabled();
   });
 
   it("a module switched on outside the plan is Extra for this client", async () => {
@@ -166,7 +187,7 @@ describe("Client hub Features tab", () => {
     const user = userEvent.setup();
     renderApp(URL_FEATURES, meWith("clients.view", "features.sign"), serve({ files: [{ ...FILE, enabled: [] }] }));
     expect(await screen.findByText("Changes not applied yet")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled(); // nothing local to discard
     await user.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByRole("button", { name: "Ask the signer to sign" })).toBeVisible();
   });

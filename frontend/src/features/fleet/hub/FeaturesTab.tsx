@@ -1,8 +1,9 @@
-import { Check, ChevronRight, Info } from "lucide-react";
+import { Check, ChevronRight, Info, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
@@ -148,6 +149,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const modules: CatalogFeature[] = catalog
     ? catalog.filter((feature) => feature.choosable)
     : features.map((key) => ({ key, label: key, description: "" }) as CatalogFeature);
+  const offModules = modules.filter((feature) => !features.includes(feature.key));
   const missing = catalog ? missingRequirements(catalog, features) : [];
   const canEdit = canManage && !archived && catalog !== undefined;
 
@@ -195,7 +197,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const here = status[phase];
 
   const after = (key: Phase, badge: ReactNode, text: string, last?: boolean) => (
-    <div key={key} className={cn("flex items-center gap-3 pb-3", !last && "border-b border-line", phase !== key && "opacity-50")}>
+    <div key={key} className={cn("flex items-center gap-3 pb-3", !last && "border-b border-line")}>
       {badge}<span className="ms-auto max-w-[180px] text-end text-[12px] leading-[1.35] text-t3 ar:text-[12.5px]">{text}</span>
     </div>
   );
@@ -218,7 +220,20 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
       )}
       <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-6">
         <div className="flex min-w-0 flex-col gap-5">
-          <Card title={tx("Plan and modules")}>
+          <Card title={tx("Plan and modules")} action={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="compact" disabled={!canEdit || offModules.length === 0}>
+                  <Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add a module")}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {offModules.map((feature) => (
+                  <DropdownMenuItem key={feature.key} onSelect={() => toggle(feature.key, true)}>{tx(feature.label)}</DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }>
             <div className="max-w-[420px]">
               <FormField label={tx("Plan")}>
                 <SearchableSelect
@@ -261,7 +276,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
             <div className="flex items-center gap-3 rounded-xl border border-line px-[18px] py-3.5">
               <StatusBadge tone="warn" dot>{tx("Changes not applied yet")}</StatusBadge>
               <span className="ms-auto flex items-center gap-2">
-                {dirty && <Button variant="ghost" onClick={() => setDraft(null)}>{tx("Discard")}</Button>}
+                <Button variant="ghost" disabled={!dirty} onClick={() => setDraft(null)}>{tx("Discard")}</Button>
                 <Button disabled={missing.length > 0 && dirty} onClick={() => setApplying(true)}>{tx("Apply")}</Button>
               </span>
             </div>
@@ -287,12 +302,14 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               {after("applying", <StatusBadge tone="blue" dot>{tx("Applying…")}</StatusBadge>, tx("Takes a few seconds. You can leave the page."))}
               {after("live", <StatusBadge tone="ok" dot><Check aria-hidden="true" strokeWidth={2} className="size-3" />{tx("Live on the server")}</StatusBadge>, tx("Students already see the change."))}
               {after("failed", <StatusBadge tone="bad" dot>{tx("Could not apply")}</StatusBadge>, phase === "failed" && reason ? tx(reason) : tx("Plain reason and a Try again button."), true)}
-              {toDeliver && (phase === "failed" || phase === "ready") && (
-                <div className="flex">
+              <div className="flex gap-2">
+                {toDeliver && (phase === "failed" || phase === "ready") ? (
                   <DeliverDialog file={toDeliver.file} clientName={client.name} servers={toDeliver.servers} variant="secondary" size="compact"
                     label={phase === "failed" ? tx("Try again · rule") : tx("Deliver")} />
-                </div>
-              )}
+                ) : (
+                  <Button variant="secondary" size="compact" disabled>{tx("Try again · rule")}</Button>
+                )}
+              </div>
             </div>
           </Card>
           {owner && (

@@ -14,6 +14,8 @@ import { businessPath } from "@/features/business/businessApi";
 import { clientSheetPath } from "../clientPath";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
+import { formatInstantDayIn } from "@/lib/datetime";
+import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -45,6 +47,7 @@ export function ClientHubPage() {
   const { clientId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const tx = useBoardText();
+  const { language } = useT();
   const me = useMe();
   const { currentData: client, error, refetch } = useGetClientQuery(clientId);
   const readsServers = serverReaders.some((key) => hasPermission(me, key));
@@ -74,6 +77,8 @@ export function ClientHubPage() {
             <StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge>
             {client.status !== "active" && <StatusBadge tone="warn" dot>{labelOf(CLIENT_STATUS_LABELS, client.status)}</StatusBadge>}
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
+            {client.pinned_release_tag && <span className="text-t3">·</span>}
+            <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
           </>
         }
         actions={
@@ -95,9 +100,9 @@ export function ClientHubPage() {
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
+              <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
-              <UnderlineTab value="people">{tx("People")}</UnderlineTab>
               {readsFinance && <Link className={TAB_LINK} to={clientContractsPath(client.id)}>{tx("Money")}</Link>}
               {editsBrand && <Link className={TAB_LINK} to={clientBrandPath(client.id)}>{tx("Brand & look")}</Link>}
               {readsBusiness && <Link className={TAB_LINK} to={businessPath(client.id)}>{tx("Business")}</Link>}

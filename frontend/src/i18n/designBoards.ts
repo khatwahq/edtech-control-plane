@@ -577,4 +577,5 @@ export const BOARD_AR: Record<string, string> = {
  "The server refused the panel's SSH key.": "السيرفر رفض مفتاح SSH بتاع اللوحة.",
  "The server's SSH host key is not pinned. An alert was raised.": "مفتاح مضيف SSH بتاع السيرفر مش مثبّت. اتعمل تنبيه.",
  "The server presented another SSH host key than the pinned one. An alert was raised.": "السيرفر قدّم مفتاح مضيف SSH غير المثبّت. اتعمل تنبيه.",
+ "since": "من",
 };
