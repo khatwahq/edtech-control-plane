@@ -14,7 +14,7 @@ import { CLIENT_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
 import { NoBusinessSource } from "@/features/fleet/NoBusinessSource";
 import { PeriodFilter } from "@/components/ui/period-filter";
 import { useT } from "@/i18n";
-import { formatDayShort, formatLongDay, formatMonth } from "@/lib/datetime";
+import { formatDayShort, formatDayRange, formatMonth } from "@/lib/datetime";
 import { usePeriod } from "@/lib/period";
 
 import { type BusinessDay, type BusinessMonth, type Orders, businessPath, useGetBusinessClientsQuery, useGetClientBusinessQuery } from "./businessApi";
@@ -191,7 +191,7 @@ export function ClientBusinessPage() {
             </div>
             {picked && data?.period && (
               <p className="text-sm text-muted-foreground">
-                {formatLongDay(data.period.from, language)} – {formatLongDay(data.period.to, language)}
+                {formatDayRange(data.period.from, data.period.to, language)}
                 {data.series_truncated ? ` · ${t("period.truncated")}` : ""}
               </p>
             )}

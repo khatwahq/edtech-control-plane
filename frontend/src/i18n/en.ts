@@ -20,6 +20,8 @@ export const en = {
   "period.last_month": "Last month",
   "period.this_year": "This year",
   "period.custom": "Custom",
+  "period.customTitle": "Custom period",
+  "period.show": "Show this period",
   "period.lifetime": "Lifetime",
   "period.from": "From",
   "period.to": "To",
