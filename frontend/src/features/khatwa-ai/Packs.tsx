@@ -35,15 +35,15 @@ export function Packs({ clients, manages: allowed }: { clients: AiClientRef[]; m
   return (
     <Card title={tx("Extra-minute packs")}
       action={<ManageButton allowed={manages} variant="secondary" onClick={() => setEditing("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add pack")}</ManageButton>}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex w-[260px] flex-none flex-col gap-1.5">
           <FieldLabel>{tx("Client")}</FieldLabel>
           <Picker label={tx("Client")} value={client.id} onValueChange={(next) => { setPicked(next); setEditing(null); }} options={clients.map((row) => ({ value: row.id, label: row.name }))} />
         </div>
-        <span className="flex-1 text-[12.5px] leading-[1.6] text-t3 ar:text-[13px]">{tx("Each client has its own packs and prices. These are the packs the client sees in Request more minutes.")}</span>
+        <span className="min-w-[220px] flex-1 text-[12.5px] leading-[1.6] text-t3 ar:text-[13px]">{tx("Each client has its own packs and prices. These are the packs the client sees in Request more minutes.")}</span>
       </div>
       {!list || !rows ? <ReadState error={packs.error} retry={() => void packs.refetch()} /> : (
-        <Table label={tx("Extra-minute packs")} cols={COLS} heads={[tx("Minutes"), tx("Price (USD)"), ""]}>
+        <Table label={tx("Extra-minute packs")} cols={COLS} width="min-w-[660px]" heads={[tx("Minutes"), tx("Price (USD)"), ""]}>
           {rows.length === 0 && editing !== "new" && <Quiet>{tx("This client has no packs yet.")}</Quiet>}
           {rows.map((pack) => editing === pack.id ? <PackForm key={pack.id} client={client.id} list={list} pack={pack} onDone={done} /> : (
             <Row key={pack.id} cols={COLS} className="min-h-14">

@@ -44,10 +44,10 @@ export function MoneyAmount({ money, ...rest }: { money: AiMoney | null } & Omit
 /** The KPI strip: cells between two hairlines, a line between each two. */
 export function Kpis({ items }: { items: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "warn" }[] }) {
   return (
-    <dl className="m-0 flex gap-7 border-y border-line">
+    <dl className="m-0 grid grid-cols-1 border-y border-line sm:grid-cols-2 sm:gap-x-7 lg:flex lg:gap-7">
       {items.map((item, index) => (
         <Fragment key={item.label}>
-          {index > 0 && <span aria-hidden="true" className="w-px flex-none bg-line" />}
+          {index > 0 && <span aria-hidden="true" className="hidden w-px flex-none bg-line lg:block" />}
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
             <dt className="text-[12.5px] font-medium text-t3">{item.label}</dt>
             <dd className="m-0 whitespace-nowrap text-[26px] font-semibold tabular-nums leading-[1.1] tracking-[-0.03em] text-t1">{item.value}</dd>
@@ -62,7 +62,7 @@ export function Kpis({ items }: { items: { label: string; value: ReactNode; sub:
 export function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]">
-      <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="m-0 text-[14px] font-semibold !leading-[normal] text-t1 ar:text-[14.5px]">{title}</h2>
         {action && <span className="ms-auto inline-flex gap-2">{action}</span>}
       </div>
@@ -71,14 +71,19 @@ export function Card({ title, action, children }: { title: string; action?: Reac
   );
 }
 
-/** The boards' table: a box with a header line and rounded rows. `cols` is the grid's columns, the same for every row. */
-export function Table({ label, cols, heads, children }: { label: string; cols: string; heads: string[]; children: ReactNode }) {
+/**
+ * The boards' table: a box with a header line and rounded rows. `cols` is the grid's columns, the same for every row, and
+ * `width` the least the columns need to stay readable: in a narrower place the box scrolls sideways.
+ */
+export function Table({ label, cols, width, heads, children }: { label: string; cols: string; width: string; heads: string[]; children: ReactNode }) {
   return (
-    <div role="table" aria-label={label} className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
+    <div className="overflow-x-auto rounded-xl border border-line">
+    <div role="table" aria-label={label} className={cn("px-1.5 pb-2 pt-1.5", width)}>
       <div role="row" className={cn("grid gap-x-4 border-b border-line px-4 py-2.5", cols)}>
         {heads.map((head, index) => <div key={head || index} role="columnheader" className="text-[12px] font-medium text-t3">{head}</div>)}
       </div>
       <div role="rowgroup" className="flex flex-col gap-0.5 pt-1">{children}</div>
+    </div>
     </div>
   );
 }

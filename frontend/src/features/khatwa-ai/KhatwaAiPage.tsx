@@ -39,7 +39,7 @@ export function KhatwaAiPage() {
   return (
     <UnderlineTabs value={tab} onValueChange={open} className="flex flex-col gap-6 [line-height:normal]">
       <div className="flex flex-col gap-3.5">
-        <div className="flex items-center gap-3.5">
+        <div className="flex flex-wrap items-center gap-3.5">
           <h1 className="m-0 text-[28px] font-semibold !leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">AI Speaking Reviewer</h1>
           <span dir="ltr" className="text-[12.5px] text-t3 ar:text-[13px]">Khatwa AI · V1</span>
           {/* 32 px, so the title line keeps the board's height */}
