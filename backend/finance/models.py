@@ -1297,30 +1297,33 @@ class ServiceChargeReversal(_ChargeRow):
 
 class InvoiceLine(BaseModel):
     """One line of an invoice (design/finance.md §1.2): ``base_fee`` (pro rata by days), ``commission`` (only when
-    ``finance.commission`` allows one), ``adjustment`` or ``charge`` (one ``ServiceCharge``, §4.6). **No tax kind**
-    (§11.3). ``description`` is a fixed template
-    per kind, never text from a platform; ``basis`` is flat JSON (for a commission: the base, the rate, the band, the
-    report's id and version). Frozen with its invoice once issued (a database trigger)."""
+    ``finance.commission`` allows one), ``adjustment``, ``charge`` (one ``ServiceCharge``, §4.6) or ``order_credit``
+    (below zero: orders reversed after the commission line it ``corrects`` billed them, §3.6). **No tax kind** (§11.3).
+    ``description`` is a fixed template per kind, never text from a platform; ``basis`` is flat JSON (for a commission:
+    the base, the rate, the band, the report's id and version). Frozen with its invoice once issued (a trigger)."""
 
     class Kind(models.TextChoices):
         BASE_FEE = "base_fee"
         COMMISSION = "commission"
         ADJUSTMENT = "adjustment"
         CHARGE = "charge"
+        ORDER_CREDIT = "order_credit"
 
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="lines")
     position = models.PositiveSmallIntegerField()
-    kind = models.CharField(max_length=10, choices=Kind.choices)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
     description = models.CharField(max_length=200)
     amount_minor = models.BigIntegerField()
     basis = models.JSONField(default=dict)
     adjustment = models.ForeignKey(Adjustment, on_delete=models.PROTECT, null=True, blank=True, related_name="lines")
     charge = models.ForeignKey(ServiceCharge, on_delete=models.PROTECT, null=True, blank=True, related_name="lines")
+    # the issued commission line an order_credit gives back a part of
+    corrects = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="credit_lines")
 
     @property
     def service(self) -> str:
         """Derived, never stored: the charge's or the adjustment's own service (neither ever changes), and LMS for
-        the contract's base fee and commission."""
+        the contract's base fee, its commission and an order credit."""
         source = self.charge or self.adjustment
         return source.service if source is not None else Service.LMS.value
 
@@ -1330,20 +1333,70 @@ class InvoiceLine(BaseModel):
         ordering = ["invoice_id", "position"]
         constraints = [
             models.UniqueConstraint(fields=["invoice", "position"], name="finance_invoice_line_position"),
+            models.UniqueConstraint(fields=["invoice", "corrects"], name="finance_invoice_line_one_credit"),
             models.CheckConstraint(
-                condition=Q(kind__in=["base_fee", "commission", "adjustment", "charge"]),
+                condition=Q(kind="order_credit", corrects__isnull=False, amount_minor__lt=0)
+                | (~Q(kind="order_credit") & Q(corrects__isnull=True)),
+                name="finance_invoice_line_credit",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind__in=["base_fee", "commission", "adjustment", "charge", "order_credit"]),
                 name="finance_invoice_line_kind",
             ),
             models.CheckConstraint(
                 condition=Q(kind="adjustment", adjustment__isnull=False, charge__isnull=True)
                 | Q(kind="charge", charge__isnull=False, adjustment__isnull=True, amount_minor__gt=0)
+                | Q(kind="order_credit", adjustment__isnull=True, charge__isnull=True)
                 | (
-                    ~Q(kind__in=["adjustment", "charge"])
+                    ~Q(kind__in=["adjustment", "charge", "order_credit"])
                     & Q(adjustment__isnull=True, charge__isnull=True, amount_minor__gte=0)
                 ),
                 name="finance_invoice_line_shape",
             ),
         ]
+
+
+# The lines that tell a client's sales: their numbers, and the totals that would give them away, are read only with
+# clients.business_metrics (design/finance.md §7.1).
+SALES_LINES = (InvoiceLine.Kind.COMMISSION, InvoiceLine.Kind.ORDER_CREDIT)
+
+
+class BilledOrderQuerySet(FinanceQuerySet):
+    """Written once, when an invoice is issued; never changed or deleted."""
+
+    def update(self, **kwargs):
+        raise InvoiceChangeError("billed orders are never changed")
+
+    def delete(self):
+        raise InvoiceChangeError("billed orders are never deleted")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise InvoiceChangeError("billed orders are never changed")
+
+    def update_or_create(self, *args, **kwargs):
+        raise InvoiceChangeError("billed orders are never changed")
+
+    def _raw_delete(self, using):
+        raise InvoiceChangeError("billed orders are never deleted")
+
+
+class BilledOrder(_ChargeRow):
+    """One paid order an issued ``per_order`` commission line counted, by its signed ``paid`` event (design/finance.md
+    §3.6): which orders a line billed is this fact, never a recount. **Append-only** (the model, its queryset and
+    triggers). It is beside the invoice, not in its snapshot. A payment is on one invoice in force at most (a trigger):
+    after a void the month's new invoice bills it again."""
+
+    line = models.ForeignKey(InvoiceLine, on_delete=models.PROTECT, related_name="billed_orders")
+    event = models.ForeignKey("finance.SalesEvent", on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(BilledOrderQuerySet)()
+
+    class Meta:
+        ordering = ["line_id", "id"]
+        constraints = [models.UniqueConstraint(fields=["line", "event"], name="finance_billed_order_once_per_line")]
+
+    def __str__(self) -> str:
+        return f"{self.event_id} on {self.line_id}"
 
 
 class CreditNoteQuerySet(AppendOnlyQuerySet):

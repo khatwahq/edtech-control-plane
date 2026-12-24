@@ -192,6 +192,13 @@ class InvoiceVersionSerializer(Closed):
     version = _version()
 
 
+class IssueSerializer(InvoiceVersionSerializer):
+    # issue without a per-order commission that could not be counted: names the reason the draft gives
+    confirm_missing_commission = serializers.ChoiceField(
+        ["orders_not_reported", "not_reconciled"], required=False, allow_null=True
+    )
+
+
 class AdjustSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=-MAX_MINOR, max_value=MAX_MINOR)  # signed; zero is refused by the service
     reason = serializers.CharField(max_length=REASON_MAX)

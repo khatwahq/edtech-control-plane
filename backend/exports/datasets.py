@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from finance.models import CreditNote, Invoice, InvoiceLine, Payment
+from finance.models import SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
 from finance.services import exponent
 from fleet.models import Client, ClientContact
 
@@ -103,7 +103,7 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
         ids = [row.pk for row in invoices] + [note.invoice_id for note in notes]
         hidden = set(
             InvoiceLine.objects.for_user(user, view)
-            .filter(invoice_id__in=ids, kind=InvoiceLine.Kind.COMMISSION)
+            .filter(invoice_id__in=ids, kind__in=SALES_LINES)
             .values_list("invoice_id", flat=True)
         )
 

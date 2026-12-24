@@ -388,16 +388,44 @@ payment the client's staff approved, with an amount above zero and not reversed.
 
 **No sure count, no line:** the draft says `orders_not_reported` when no signed totals were made after the month ended
 (also while the sales receiver is off), and `not_reconciled` when the events do not match them or the platform finds a
-paid order without its event. An order above zero in another currency gives `currency_differs`.
+paid order without its event. An order above zero in another currency gives `currency_differs`. With one of the first
+two, nothing of the commission is billed, the minimum included, and that month is not billed for it later. So the draft
+is issued only when the request names the reason (`confirm_missing_commission`); else 409 with the reason as its code.
+The confirmation is in the audit event (`confirmed_missing`).
 
 **Reversals.** An order whose reversal is held when the draft is built does not count, whichever month the reversal is
 in. The line's basis keeps `order_count`, `per_order_minor`, `reversed_count`, `zero_count` and the signed totals used
-(`sales_totals_id`, `through_seq`). A draft is not recounted by itself: rebuild it before issuing. **A reversal after the
-issue should be a credit in the next month (owner). That is not automatic yet:** a person adds an adjustment to the next
-draft.
+(`sales_totals_id`, `through_seq`). A reversal after the issue is a credit on a later invoice (§3.6).
 
 The client hub's card shows the same count for the month so far (`per_order_minor`, `order_count`,
 `reversed_order_count`), under the same rule.
+
+### 3.6 An order reversed after it was billed (owner, 24 Dec)
+
+**What was billed is stored, not recounted.** The basis of a line (`sales_totals_id`, `through_seq`) cannot rebuild the
+exact orders: which reversals were held when the draft was built is not in it. So issuing an invoice writes one
+`BilledOrder` for each order a per-order line counted (the line and the signed `paid` event; append-only, with
+triggers). It is beside the invoice: the snapshot and its hash are as before.
+
+**The credit.** When a signed `reversed` event comes after a billed `paid` event, the client's contract draft of a later
+month, in the same currency, gets one `order_credit` line for each billed line. For that billed line:
+
+    credit = what it billed - what it would have billed without its reversed orders - what was credited already
+
+with the terms it was billed under. Under a minimum or over a cap, the credit is therefore only what the month would
+have cost less (it can be nothing), and never more than was billed. An order billed in January, reversed, then paid again
+in February is billed on both invoices and credited once: once in total.
+
+- "Credited already" is read from the credit lines of issued and overdue invoices, so a voided invoice's credits are
+  owed again. An invoice whose orders a later invoice credits is not voided (409 `orders_credited`): credit the rest, or
+  void the later one first.
+- Credit notes and order credits together never give back more than the invoice charged. A credit note does not say what
+  it is for, so do not write one for reversed orders that a later invoice will credit.
+- **Never a negative invoice.** The credit takes at most what the rest of the draft adds up to; what is left stays owed
+  for the next one, and the draft says so (`order_credit_carried`). A negative invoice would be a payment to the client
+  that nothing in the panel records, and splitting it keeps every invoice payable and every number explained.
+- **No later contract invoice in that currency** (the contract ended, or changed currency): the credit stays open. The
+  billed invoice's own page shows it (`order_credits.open_minor`), and a person issues a credit note.
 
 ## 4. Invoices
 
@@ -436,6 +464,23 @@ small invoice's amount); `snapshot_sha256` is written into the audit event `fina
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
 name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
+
+**Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
+issued: the draft is marked `newer_data` and the answer is 409 `stale_draft`; a person rebuilds it (its adjustments stay)
+and looks again. For a client without per-order terms this refuses only when, since the draft was built:
+
+- a report of the month was accepted that gives other commission numbers (or the first one came);
+- a service charge in the invoice's currency was recorded, reversed, billed elsewhere or freed by a void;
+- an adjustment of the client in that currency was added on, issued with, or freed by the void of another invoice;
+- a contract version was added, or the contract ended, inside the month;
+- the student count of the month, or its source in the Settings, changed (student bands).
+
+A newer source that says the same is no difference: when only the signed totals or the report version behind a line
+changed (`sales_totals_id`, `through_seq`, `report_id`, `report_version`), the draft takes the newest one and is issued,
+so the snapshot names it. The beat does the same, and does not mark an adjusted draft for that.
+
+Before, such a draft was issued as it was, except when it carried an adjustment or a charge that was no longer open.
+Otherwise the invoice is the same, byte for byte but for its salt.
 
 ### 4.4 How an invoice reaches the client (FQ6, decision 22)
 

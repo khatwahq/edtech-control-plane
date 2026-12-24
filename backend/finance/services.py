@@ -38,6 +38,7 @@ from .models import (
     MAX_BANDS,
     MAX_BASIS_POINTS,
     READERS,
+    SALES_LINES,
     CommissionTerms,
     Contract,
     ContractVersion,
@@ -451,7 +452,7 @@ def today_overdue_invoices(user, held, limit: int) -> dict | None:
     page = rows.select_related("client").prefetch_related(
         Prefetch(
             "lines",
-            queryset=InvoiceLine.objects.for_user(user, key).filter(kind=InvoiceLine.Kind.COMMISSION),
+            queryset=InvoiceLine.objects.for_user(user, key).filter(kind__in=SALES_LINES),
             to_attr="commission_lines",
         )
     )
