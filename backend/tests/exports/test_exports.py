@@ -72,7 +72,7 @@ def test_the_export_permissions_are_dangerous_and_only_owners_hold_them_at_insta
     for key in ("finance.export", "clients.export"):
         assert catalog.get(key).dangerous
     listed = owner.get("/api/exports/datasets/").json()["results"]
-    assert [row["dataset"] for row in listed] == ["finance", "clients"]
+    assert [row["dataset"] for row in listed] == list(datasets.DATASETS)
 
 
 @pytest.mark.parametrize(

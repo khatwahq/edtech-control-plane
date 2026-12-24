@@ -1823,13 +1823,21 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | --- | --- | --- | --- |
 | `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
+| `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring` |
+| `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
+| `vendors` | the same | the register, switched-off vendors too (`active`) | none |
 
 - **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
+- **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
+  amount positive as stored: `kind` gives the direction. The exchange rate and its currency are as entered.
+  **Allocations are a dataset of their own**, so an expense split over three clients has its amount once in `expenses`
+  and never beside its lines. All lines of a chosen expense are there (they add up to it), also when the filter names
+  one client; a company-wide expense has none (`allocation_count` 0).
 - **Step-up**: purpose `exports.create`, single use: one code, one file.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
-  (notes, references, reasons), join links and business numbers are no column.
+  (notes, references, reasons, a vendor's purpose), join links and business numbers are no column.
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
   added up or converted.

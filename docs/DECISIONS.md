@@ -375,6 +375,8 @@ own list; that number is given in brackets. References in the code and docs use 
     phones and emails are always masked; at most 10,000 rows a file, refused above that and never cut short; a text
     cell that starts like a formula is escaped; refused attempts are audited too; no file is kept on the server. No
     export button yet (screens need the owner's approval). SECURITY_AND_PERMISSIONS.md §6.2zh.
+    Added 2026-12-24: expenses, their allocations and vendors, under `finance.export` with `finance.expenses.view`.
+    Allocations are a separate file, so that no expense's amount is counted twice. Profit and loss waits for its backend.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
