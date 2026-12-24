@@ -122,7 +122,7 @@ describe("Client hub: Money tab", () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     const card = (await screen.findByRole("heading", { name: "Contract" })).closest("section")!;
     await within(card).findByText("Lifetime Standard");
-    expect(text(card)).toBe("Contract Contract details Package Lifetime Standard Upfront XXX 30,000 Revenue share 8 % Percent of sales Payment terms 30 days Signed 2 Dec 2026");
+    expect(text(card)).toBe("Contract Contract details Package Lifetime Standard Upfront XXX 30,000 Revenue share 8% Percent of sales Payment terms 30 days Signed 2 Dec 2026");
     expect(within(card).getByRole("link", { name: "Contract details" })).toHaveAttribute("href", "/finance/contracts/c1");
   });
 
@@ -142,7 +142,7 @@ describe("Client hub: Money tab", () => {
     renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [egp], payments: rows, invoices: [] }).handler);
     const strip = (await screen.findByText("Contract value")).closest("div.border-y")! as HTMLElement;
     await waitFor(() => expect(text(strip)).toContain("Paid in full"));
-    expect(text(strip)).toBe("Contract value EGP 30,000 Lifetime Standard Paid EGP 30,000 Upfront · paid in full Balance EGP 0 Paid in full Overdue EGP 0 No overdue invoice");
+    expect(text(strip)).toBe("Contract value EGP 30,000 Lifetime Standard Paid EGP 30,000 Paid in full Balance EGP 0 Nothing left to pay Overdue EGP 0 No overdue invoice");
   });
 
   it("without clients.business_metrics the commission amounts are not shown or computed", async () => {

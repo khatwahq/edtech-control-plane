@@ -637,4 +637,5 @@ export const BOARD_AR: Record<string, string> = {
  "Minimum or percent": "حد أدنى أو نسبة",
  "Percent of sales": "نسبة من المبيعات",
  "Tiered (retired)": "متدرّجة (متوقفة)",
+ "Nothing left to pay": "مفيش متبقي",
 };
