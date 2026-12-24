@@ -47,7 +47,7 @@ export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLO
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 // Who opens the Alerts page: the API's HoldsAny(*ALERT_READERS, *AUDIENCES). A holder of an audience permission only
 // (finance.view) sees just the alerts meant for that audience, such as a conflicting monthly report (FQ12).
-export const alertPageReaders = [...alertReaders, "finance.view"];
+export const alertPageReaders = [...alertReaders, "finance.view", "finance.expenses.view", "finance.expenses.manage"];
 export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_READERS: no server or client key opens it
 // features.manage only (design/phase-3.md §3.3): packaging is a business function; no read-only access for other roles
 export const packageManagers = ["features.manage"];
@@ -119,7 +119,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.revenue", to: "/finance/revenue", icon: TrendingUp, allPermissions: revenueReaders },
       { labelKey: "nav.expenses", to: EXPENSES_PATH, icon: Receipt, anyPermission: expenseReaders },
       { labelKey: "nav.vendors", to: "/finance/vendors", icon: Store, anyPermission: expenseReaders },
-      { labelKey: "nav.profitLoss", to: "/finance/profit-and-loss", icon: Scale, anyPermission: expenseReaders },
+      { labelKey: "nav.profitLoss", to: "/finance/profit-and-loss", icon: Scale, anyPermission: expenseReaders, allPermissions: revenueReaders },
       { labelKey: "nav.financeSettings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
       { labelKey: "nav.exchangeRates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
       { labelKey: "nav.expenseCategories", to: EXPENSE_CATEGORIES_PATH, icon: Tags, anyPermission: expenseReaders },

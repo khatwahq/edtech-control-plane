@@ -4,13 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { Expense, ExpenseCategory, Vendor } from "./expensesApi";
+import type { Expense, ExpenseCategory, ProfitAndLoss, ProfitFigures, Vendor, VendorsDue } from "./expensesApi";
 
 // Made-up ledger: vendors, categories and amounts are test data.
 const SERVERS: ExpenseCategory = { id: "k1", slug: "servers", name: "Servers", name_ar: "سيرفرات", active: true, version: 1 };
 const AI: ExpenseCategory = { id: "k2", slug: "ai", name: "AI services", name_ar: "خدمات AI", active: true, version: 3 };
-const VENDOR: Vendor = { id: "v1", name: "Contabo", purpose: "Client servers", category: SERVERS, currency: "EUR", paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 2 };
-const VENDOR2: Vendor = { id: "v2", name: "Claude API", purpose: "AI text", category: AI, currency: "USD", paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 1 };
+const VENDOR: Vendor = { id: "v1", name: "Contabo", purpose: "Client servers", category: SERVERS, currency: "EUR", paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 2,
+  billing: "subscription", due_day: 5, due_month: null, owner: { id: "s1", name: "Sample Owner" }, next_due: "2027-01-05", last_expense: null, expected_amount: { amount_minor: 6700, currency: "EUR", exponent: 2, estimated_from: "last_expense" } };
+const VENDOR2: Vendor = { id: "v2", name: "Claude API", purpose: "AI text", category: AI, currency: "USD", paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 1,
+  billing: "prepaid", due_day: null, due_month: null, owner: null, next_due: null, last_expense: null, expected_amount: null };
+const DUE: VendorsDue = {
+  subscriptions_due: { until: "2027-01-24", count: 2, vendors: [{ id: "v1", name: "Contabo", next_due: "2027-01-05" }, { id: "v3", name: "Resend", next_due: "2027-01-09" }], expected: [{ amount_minor: 6700, currency: "EUR", exponent: 2 }], without_estimate: 1 },
+  next_one: { vendor: { id: "v1", name: "Contabo" }, billing: "subscription", next_due: "2027-01-05", expected_amount: VENDOR.expected_amount },
+};
 
 function expense(over: Partial<Expense> = {}): Expense {
   return {
@@ -41,6 +47,8 @@ function serve(rows: Expense[] = [E1, E2], seen: Seen = { posts: [] }) {
     if (path === "/api/finance/expenses/") return Response.json({ results: rows, more: false });
     const one = /^\/api\/finance\/expenses\/([a-z0-9]+)\/$/.exec(path);
     if (one) return Response.json(rows.find((row) => row.id === one[1]) ?? rows[0]);
+    if (path === "/api/finance/vendors/due/") return Response.json({ today: "2026-12-24", ...DUE });
+    if (path === "/api/finance/vendor-owners/") return Response.json({ results: [{ id: "s1", name: "Sample Owner" }, { id: "s2", name: "Sample Finance" }] });
     if (path === "/api/finance/vendors/") return Response.json({ results: [VENDOR, VENDOR2], more: false });
     if (path === "/api/finance/expense-categories/") return Response.json({ results: [SERVERS, AI], more: false });
     if (path === "/api/finance/fx-rates/") return Response.json({ results: [], more: false });
@@ -50,6 +58,8 @@ function serve(rows: Expense[] = [E1, E2], seen: Seen = { posts: [] }) {
   };
   return { handler, seen };
 }
+
+const PROFIT = ["finance.expenses.view", "finance.revenue", "clients.business_metrics"];
 
 async function confirmStepUp(user: ReturnType<typeof userEvent.setup>) {
   const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
@@ -81,7 +91,7 @@ describe("Expenses: the list", () => {
     renderApp("/finance/expenses", meWith("finance.expenses.view", "finance.view"), serve().handler);
     await screen.findByText("Claude API");
     const tabs = screen.getByRole("navigation", { name: "Finance" });
-    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Contracts", "Expenses", "Vendors", "Profit and loss"]);
+    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Contracts", "Expenses", "Vendors"]);
     expect(within(tabs).getByText("Payments")).toHaveAttribute("aria-disabled", "true");
     expect(within(tabs).getByText("Invoices")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: /Export/ })).toBeDisabled();
@@ -216,35 +226,75 @@ describe("Expense detail", () => {
 });
 
 describe("Vendors", () => {
-  it("lists vendors with their spend, and shows the billing fields the API lacks as disabled", async () => {
+  it("lists vendors with how each bills, when it is due and who owns it, the soonest due first", async () => {
     renderApp("/finance/vendors", meWith("finance.expenses.view"), serve().handler);
-    expect(await screen.findByText("Contabo")).toBeVisible();
-    expect(screen.getByText("Client servers")).toBeVisible();
+    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    for (const text of ["Subscription", "5th", "Sample Owner", "5 Jan"]) expect(within(row).getByText(text)).toBeVisible();
+    expect(within(screen.getByText("AI text").closest("[role=row]") as HTMLElement).getByText("When it runs low")).toBeVisible();
     expect(screen.getByRole("button", { name: "Add vendor" })).toBeDisabled();
     expect(screen.queryByRole("radiogroup", { name: "Period" })).toBeNull(); // the board has no period row here
-    expect(screen.getByText("Subscription").closest("[aria-disabled=true]")).not.toBeNull();
   });
 
-  it("adds a vendor with a step-up", async () => {
+  it("shows what is due as an estimate, and says what it could not estimate", async () => {
+    renderApp("/finance/vendors", meWith("finance.expenses.view"), serve().handler);
+    const card = (await screen.findByText("Subscriptions due by 24 Jan")).parentElement as HTMLElement;
+    expect(card).toHaveTextContent("EUR 67");
+    expect(card).toHaveTextContent("Contabo and Resend · estimated from the last payment · 1 not paid before, so not counted");
+    expect(screen.getByText("Next one due").parentElement).toHaveTextContent("Contabo5 Jan, about EUR 67");
+  });
+
+  it("filters by how a vendor bills", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/vendors", meWith("finance.expenses.view"), serve().handler);
+    await screen.findByText("Client servers");
+    await user.click(screen.getByRole("radio", { name: /Prepaid wallet/ }));
+    expect(screen.queryByText("Client servers")).toBeNull();
+    expect(screen.getByText("AI text")).toBeVisible();
+  });
+
+  it("adds a yearly vendor with its due date and owner, after a step-up", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
     renderApp("/finance/vendors", meWith("finance.expenses.manage"), handler);
     await user.click(await screen.findByRole("button", { name: "Add vendor" }));
-    const sheet = within(await screen.findByRole("dialog", { name: "Add vendor" }));
-    await user.click(sheet.getByRole("button", { name: "Save vendor" }));
-    expect(await sheet.findByText("Write a name.")).toBeVisible();
-    await user.type(sheet.getByLabelText(/Name/), "Hetzner");
-    await user.click(sheet.getByRole("button", { name: "Save vendor" }));
+    const form = within(await screen.findByRole("region", { name: "Add vendor" }));
+    await user.click(form.getByRole("button", { name: "Save vendor" }));
+    expect(form.getByText("Write a name.")).toBeVisible();
+    expect(form.getByText("Choose how the vendor bills.")).toBeVisible();
+    await user.type(form.getByLabelText(/^Name/), "Hetzner");
+    await user.click(form.getByRole("radio", { name: "Yearly" }));
+    await chooseOption(user, form.getByRole("combobox", { name: "Due day" }), "8th of the month");
+    await user.click(form.getByRole("button", { name: "Save vendor" }));
+    expect(form.getByText("Give the due day and its month together, or neither.")).toBeVisible();
+    await chooseOption(user, form.getByRole("combobox", { name: "Due month" }), "December");
+    await chooseOption(user, form.getByRole("combobox", { name: "Owner" }), "Sample Finance");
+    await user.click(form.getByRole("button", { name: "Save vendor" }));
     await confirmStepUp(user);
-    await waitFor(() => expect(seen.posts).toHaveLength(1));
-    expect(seen.posts[0]).toMatchObject({ url: "/api/finance/vendors/", method: "POST", body: { name: "Hetzner" } });
+    await waitFor(() => expect(seen.posts).toEqual([{ url: "/api/finance/vendors/", method: "POST",
+      body: { name: "Hetzner", purpose: "", currency: "", paid_from: "", billing: "yearly", due_day: 8, due_month: 12, owner: "s2" } }]));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Add vendor" })).toBeNull());
+  });
+
+  it("a vendor changed to prepaid is saved without its due day", async () => {
+    const user = userEvent.setup();
+    const { handler, seen } = serve();
+    renderApp("/finance/vendors", meWith("finance.expenses.manage"), handler);
+    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit vendor" }));
+    const form = within(await screen.findByRole("region", { name: "Edit vendor" }));
+    await user.click(form.getByRole("radio", { name: "Prepaid wallet" }));
+    expect(form.queryByRole("combobox", { name: "Due day" })).toBeNull();
+    await user.click(form.getByRole("button", { name: "Save vendor" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(seen.posts[0]).toMatchObject({ url: "/api/finance/vendors/v1/", method: "PATCH", body: { billing: "prepaid", due_day: null, due_month: null, owner: "s1", version: 2 } }));
   });
 
   it("switches a vendor off with the version it was read at, never deleting it", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
     renderApp("/finance/vendors", meWith("finance.expenses.manage"), handler);
-    const row = (await screen.findByText("Contabo")).closest("[role=row]") as HTMLElement;
+    const row = (await screen.findByText("Client servers")).closest("[role=row]") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Actions" }));
     expect(screen.queryByRole("menuitem", { name: /delete/i })).toBeNull();
     await user.click(await screen.findByRole("menuitem", { name: "Switch off" }));
@@ -255,32 +305,47 @@ describe("Vendors", () => {
 });
 
 describe("Profit and loss", () => {
-  it("shows revenue and expenses with both permissions", async () => {
-    renderApp("/finance/profit-and-loss", meWith("finance.expenses.view", "finance.revenue", "clients.business_metrics"), serve().handler);
-    expect(await screen.findByText("Money received from clients")).toBeVisible();
-    expect(screen.queryByText("Hidden for your role")).toBeNull();
+  const figures = (revenue: number, shared: number, untagged: number, services: Record<string, [number, number]>): ProfitFigures => {
+    const each = Object.fromEntries(["lms", "khatwa_ai", "vstream"].map((name) => { const [inMinor, outMinor] = services[name] ?? [0, 0]; return [name, { revenue_minor: inMinor, expenses_minor: outMinor, profit_minor: inMinor - outMinor }]; })) as ProfitFigures["services"];
+    const out = shared + Object.values(each).reduce((sum, row) => sum + row.expenses_minor, 0);
+    return { revenue_minor: revenue, expenses_minor: out, profit_minor: revenue - out, margin_bps: revenue > 0 ? Math.round(((revenue - out) / revenue) * 10_000) : null, services: each, untagged_revenue_minor: untagged, shared_expenses_minor: shared };
+  };
+  const rows = { rows_converted: 1, rows_without_rate: 0, totals_without_rate: [] };
+  const report = (total: ProfitFigures, over: Partial<ProfitAndLoss["converted"]> = {}): ProfitAndLoss => ({
+    period: { name: "custom", from: "2026-11-01", to: "2026-11-30" },
+    converted: { currency: "EGP", total: { ...total, rates_missing: false }, by_month: [{ ...total, month: "2026-11", complete: true, rates_missing: false }], revenue_rows: rows, expense_rows: rows, ...over },
+  });
+  const open = (body: ProfitAndLoss) => {
+    const base = serve().handler;
+    return renderApp("/finance/profit-and-loss", meWith(...PROFIT), (request, url) => (url.pathname === "/api/finance/profit-and-loss/" ? Response.json(body) : base(request, url)));
+  };
+  const cells = (name: string) => [...(screen.getByText(name).closest("[role=row]") as HTMLElement).children].map((cell) => cell.textContent);
+
+  it("shows each service's profit, the shared costs with a minus, and a loss in words", async () => {
+    open(report(figures(1_000_000, 100_000, 0, { lms: [900_000, 200_000], khatwa_ai: [100_000, 150_000] })));
+    await screen.findByText("Money received from clients");
+    expect(cells("Total")).toEqual(["Total", "10,000", "4,500", "5,500", "55%", "7,000", "−500", "0", "−1,000"]);
+    expect(screen.getByText("Loss").parentElement).toHaveTextContent("EGP 500");
+    expect(screen.queryByText("No service")).toBeNull();
   });
 
-  it("hides the money it may not show: revenue without the revenue permissions", async () => {
-    renderApp("/finance/profit-and-loss", meWith("finance.expenses.view"), serve().handler);
-    expect(await screen.findAllByText("Hidden for your role")).not.toHaveLength(0);
+  it("gives money with no service its own column, so the columns add up to the profit", async () => {
+    open(report(figures(1_000_000, 100_000, 300_000, { lms: [700_000, 200_000] })));
+    expect(await screen.findByText("No service")).toBeVisible();
+    // 5,000 + 0 + 0 + 3,000 - 1,000 = 7,000
+    expect(cells("Total")).toEqual(["Total", "10,000", "3,000", "7,000", "70%", "5,000", "0", "0", "3,000", "−1,000"]);
   });
-});
 
-describe("Profit and loss: shared costs", () => {
-  it("are what no service carries, so the columns add up to the expenses", async () => {
-    const egp = (id: string, amount_minor: number, allocations: Expense["allocations"]) =>
-      expense({ id, currency: "EGP", fx_rate: null, fx_currency: null, amount_minor, allocations, company_wide: allocations.length === 0 });
-    const client = E1.allocations[0]!.client;
-    const rows = [
-      egp("a", 100_000, []), // the whole company
-      egp("b", 50_000, [{ client, service: null, amount_minor: 50_000 }]), // a client, no service
-      egp("c", 90_000, [{ client, service: "lms", amount_minor: 60_000 }, { client, service: null, amount_minor: 30_000 }]), // part of each
-    ];
-    renderApp("/finance/profit-and-loss", meWith("finance.expenses.view", "finance.revenue", "clients.business_metrics"), serve(rows).handler);
-    const total = (await screen.findByText("Total")).closest("[role=row]") as HTMLElement;
-    expect(total).toHaveTextContent("2,400"); // 1,000 + 500 + 900
-    expect(total.lastElementChild).toHaveTextContent("−1,800"); // 1,000 + 500 + 300; the other 600 is the LMS's
+  it("says which money is left out for want of an exchange rate", async () => {
+    const missing = { rows_converted: 0, rows_without_rate: 1, totals_without_rate: [{ month: "2026-11", rows: 1, currency: "USD", amount_minor: 5000, exponent: 2 }] };
+    open(report(figures(0, 0, 0, {}), { revenue_rows: missing }));
+    expect((await screen.findByText(/^Not counted here/)).textContent).toContain("Not counted here, because there is no exchange rate: Revenue Nov 2026: USD 50");
+  });
+
+  it.each([[["finance.expenses.view"]], [["finance.revenue", "clients.business_metrics"]]])("needs the revenue and the expense permissions together: %j is refused", async (permissions) => {
+    const { fetch } = renderApp("/finance/profit-and-loss", meWith(...permissions), serve().handler);
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).some((line) => line.includes("profit-and-loss"))).toBe(false);
   });
 });
 

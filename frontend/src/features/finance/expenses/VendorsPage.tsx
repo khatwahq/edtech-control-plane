@@ -1,11 +1,14 @@
-import { MoreHorizontal, Pencil, Plus, Power } from "lucide-react";
+import { ArrowUpDown, MoreHorizontal, Pencil, Plus, Power } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/i18n";
+import { cairoToday, formatDayIn, formatDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 import { toast } from "sonner";
@@ -13,17 +16,17 @@ import { toast } from "sonner";
 import { Amount, FinanceHeader, Mono, Soon, VendorAvatar } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { HOME, currencyWord, totalIn, perCurrency } from "./expenseMath";
-import { type Vendor, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
+import { type Billing, type Vendor, useGetVendorsDueQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
 import { EmptyBlock, ErrorBanner, LoadingLine, Bar } from "./states";
 import { Users } from "lucide-react";
 import { useAutoRetry, useExpenseAccess, useExpensePage } from "./useExpenseData";
-import { VendorSheet } from "./VendorSheet";
-import { amountText } from "./helpers";
+import { VendorForm } from "./VendorForm";
+import { BILLING_TEXT, amountText, dayOfMonth } from "./helpers";
 
 
 const COLS = "grid grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_148px_74px_62px_92px_66px_92px_112px_26px] gap-x-3";
 const THIS_MONTH = { period: "this_month" } as const;
-const BILLING = ["Subscription", "Prepaid wallet", "Postpaid card", "Yearly"];
+const BILLING: Billing[] = ["subscription", "prepaid", "postpaid", "yearly"];
 
 function Kpi({ label, value, sub }: { label: string; value: React.ReactNode; sub: React.ReactNode }) {
   return (
@@ -44,12 +47,20 @@ export function VendorsPage() {
   const data = useExpensePage(THIS_MONTH, {});
   const kept = data.kept;
   const [update] = useUpdateVendorMutation();
+  const due = useGetVendorsDueQuery();
+  const [billing, setBilling] = useState<Billing | "all">("all");
+  const [latestFirst, setLatestFirst] = useState(false);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Vendor | "new" | null>(null);
   useAutoRetry(vendors.isError, () => void vendors.refetch());
 
   const rows = useMemo(() => vendors.currentData?.results ?? [], [vendors.currentData]);
-  const shown = useMemo(() => rows.filter((vendor) => !search.trim() || `${vendor.name} ${vendor.purpose}`.toLowerCase().includes(search.trim().toLowerCase())), [rows, search]);
+  const shown = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const found = rows.filter((vendor) => (billing === "all" || vendor.billing === billing) && (!needle || `${vendor.name} ${vendor.purpose}`.toLowerCase().includes(needle)));
+    // the soonest due first; a vendor with no due day is last either way
+    return found.sort((a, b) => (!a.next_due || !b.next_due ? Number(!a.next_due) - Number(!b.next_due) : (latestFirst ? -1 : 1) * a.next_due.localeCompare(b.next_due)) || a.name.localeCompare(b.name));
+  }, [rows, search, billing, latestFirst]);
   const byVendor = useMemo(() => {
     const map = new Map<string, typeof kept>();
     for (const row of kept) map.set(row.vendor.id, [...(map.get(row.vendor.id) ?? []), row]);
@@ -58,6 +69,12 @@ export function VendorsPage() {
   const active = rows.filter((row) => row.active);
   const loading = vendors.isLoading && !vendors.data;
   const total = data.kpis.total;
+  // the year only for a day far ahead (a yearly renewal), as the board writes it
+  const dayText = (day: string) => (Date.parse(day) - Date.parse(cairoToday()) > 300 * 86_400_000 ? formatDayIn(day, language) : formatDayShortIn(day, language));
+  const soon = due.currentData?.subscriptions_due;
+  const nextOne = due.currentData?.next_one;
+  const names = (list: string[]) => new Intl.ListFormat(language === "ar" ? "ar" : "en-GB", { type: "conjunction" }).format(list);
+  const waiting = due.isError ? tx("We could not load this.") : "…";
 
   async function toggle(vendor: Vendor) {
     const result = await update({ id: vendor.id, active: !vendor.active, version: vendor.version });
@@ -79,17 +96,21 @@ export function VendorsPage() {
       <div className="grid grid-cols-3 gap-4">
         <Kpi label={tx("Spent this month")} value={total !== null && total !== undefined ? <Amount minor={total} currency={HOME} /> : <span className="flex gap-3">{perCurrency(data.kept).map((m) => <Mono key={m.currency}>{amountText(m.amount_minor, m.currency, language)}</Mono>)}</span>}
           sub={tx("With {n} vendors").replace("{n}", String(byVendor.size))} />
-        <Soon block><div className="flex opacity-55 [&>*]:flex-1"><Kpi label={tx("Subscriptions due soon")} value="—" sub={tx("Needs the billing day of each vendor")} /></div></Soon>
-        <Soon block><div className="flex opacity-55 [&>*]:flex-1"><Kpi label={tx("Next one due")} value="—" sub={tx("Needs the billing day of each vendor")} /></div></Soon>
+        <Kpi label={soon ? tx("Subscriptions due by {day}").replace("{day}", dayText(soon.until)) : tx("Subscriptions due soon")}
+          value={!soon || soon.expected.length === 0 ? "—" : <span className="flex flex-wrap gap-x-3">{soon.expected.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} />)}</span>}
+          sub={!soon ? waiting : soon.count === 0 ? tx("No subscription is due") : [names(soon.vendors.map((row) => row.name)),
+            soon.expected.length > 0 && tx("estimated from the last payment"), soon.without_estimate > 0 && tx("{n} not paid before, so not counted").replace("{n}", String(soon.without_estimate))].filter(Boolean).join(" · ")} />
+        <Kpi label={tx("Next one due")} value={nextOne ? nextOne.vendor.name : "—"}
+          sub={!due.currentData ? waiting : !nextOne ? tx("No vendor has a due day") : nextOne.expected_amount
+            ? tx("{day}, about {amount}").replace("{day}", dayText(nextOne.next_due)).replace("{amount}", amountText(nextOne.expected_amount.amount_minor, nextOne.expected_amount.currency, language)) : dayText(nextOne.next_due)} />
       </div>
 
       <div className="flex items-center gap-2">
-        <div role="group" aria-label={tx("Billing")} className="inline-flex gap-0.5 rounded-lg bg-soft p-0.5">
-          <span aria-current="true" className="inline-flex h-5 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12.5px] font-semibold text-t1 shadow-seg">{tx("All")}<Mono className="text-[11px] font-normal text-t3">{rows.length}</Mono></span>
-          {BILLING.map((name) => (
-            <Soon key={name}><span aria-disabled="true" className="inline-flex h-5 cursor-not-allowed items-center gap-1.5 rounded-md border border-transparent px-2.5 text-[12.5px] font-medium text-t3">{tx(name)}</span></Soon>
-          ))}
-        </div>
+        <SegmentedControl label={tx("Billing")} value={billing} onValueChange={(next) => setBilling(next as Billing | "all")}
+          options={(["all", ...BILLING] as const).map((kind) => ({
+            value: kind,
+            label: <span className="inline-flex items-center gap-1.5">{tx(kind === "all" ? "All" : BILLING_TEXT[kind])}<Mono className="text-[11px] font-normal text-t3">{kind === "all" ? rows.length : rows.filter((row) => row.billing === kind).length}</Mono></span>,
+          }))} />
         <label className="ms-auto flex h-8 w-[220px] items-center gap-2 rounded-md border border-line-panel bg-surface px-2.5 text-[13.5px] focus-within:border-primary focus-within:shadow-field-focus">
           <input type="search" aria-label={tx("Search vendors")} placeholder={tx("Search vendors")} value={search} onChange={(event) => setSearch(event.target.value)}
             className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-t1 outline-none placeholder:text-t3 [&::-webkit-search-cancel-button]:hidden" />
@@ -109,7 +130,7 @@ export function VendorsPage() {
         <div className={cn("rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")}>
           <div role="row" className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
             <span>{tx("Name")}</span><span>{tx("What it is for")}</span><span>{tx("Billing")}</span><span>{tx("Due day")}</span><span>{tx("Currency")}</span><span>{tx("Card")}</span><span>{tx("Owner · section")}</span>
-            <span className="font-semibold text-t2">{tx("Next due")}</span><span className="text-end">{tx("This month")}</span><span />
+            <Button variant="bare" size="bare" aria-pressed={latestFirst} onClick={() => setLatestFirst(!latestFirst)} className="justify-start gap-1 text-[12px] font-semibold text-t2">{tx("Next due")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></Button><span className="text-end">{tx("This month")}</span><span />
           </div>
           <div className="flex flex-col gap-0.5 pt-1">
             {shown.map((vendor) => {
@@ -117,14 +138,17 @@ export function VendorsPage() {
               const sum = mine.length ? totalIn(mine) : 0;
               const card = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(vendor.paid_from);
               return (
-                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-[10px] px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60")}>
+                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-[10px] px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", editing !== null && editing !== "new" && editing.id === vendor.id && "bg-blue-tint ring-2 ring-inset ring-primary")}>
                   <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
                   <span className="truncate text-[12.5px] text-t2">{vendor.purpose || "—"}</span>
-                  <span className="text-t3">—</span><span className="text-t3">—</span>
+                  <div>{vendor.billing ? <StatusBadge>{tx(BILLING_TEXT[vendor.billing])}</StatusBadge> : <span className="text-t3">—</span>}</div>
+                  {vendor.due_day ? <span className="font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayOfMonth(vendor.due_day, language)}</span> : <span className="text-t3">—</span>}
                   {language === "ar" ? <span className="text-[13px] text-t2">{vendor.currency ? currencyWord(vendor.currency, language) : "—"}</span> : <Mono className="text-[12.5px] text-t2">{vendor.currency || "—"}</Mono>}
                   <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]">{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
-                  <span className="text-t3">—</span><span className="text-t3">—</span>
+                  <span title={vendor.owner?.name} className={cn("truncate text-[12.5px] ar:text-[13px]", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
+                  {vendor.next_due ? <span className="whitespace-nowrap font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayText(vendor.next_due)}</span>
+                    : <span className="whitespace-nowrap text-[12.5px] text-t3 ar:text-[13px]">{vendor.billing === "prepaid" && vendor.active ? tx("When it runs low") : "—"}</span>}
                   <div className="flex items-center justify-end gap-2">
                     {sum === null ? <Mono className="text-[13px] font-medium text-t1">{perCurrency(mine).map((m) => amountText(m.amount_minor, m.currency, language)).join(" · ")}</Mono>
                       : sum ? <Amount minor={sum} currency={HOME} className="text-[13px] font-medium text-t1" unitClassName="text-[12px]" /> : <span className="text-t3">—</span>}
@@ -150,7 +174,7 @@ export function VendorsPage() {
           </div>
         </div>
       )}
-      {editing && <VendorSheet open vendor={editing === "new" ? null : editing} onOpenChange={(open) => { if (!open) setEditing(null); }} />}
+      {editing && <VendorForm key={editing === "new" ? "new" : `${editing.id}-${editing.version}`} vendor={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }

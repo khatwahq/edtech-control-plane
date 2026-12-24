@@ -25,6 +25,49 @@ export interface ExpenseCategory {
   version: number;
 }
 
+/** How a vendor bills. Only "prepaid" has no due day; only "yearly" has a due month. */
+export type Billing = "subscription" | "prepaid" | "postpaid" | "yearly";
+export interface StaffRef { id: string; name: string }
+/** What a vendor is expected to take next: an estimate, its last expense's own amount and currency. */
+export interface ExpectedAmount { amount_minor: number; currency: string; exponent: number; estimated_from: "last_expense" }
+
+/** The two cards over the vendor list. Amounts are estimates, added per currency and never across two. */
+export interface VendorsDue {
+  subscriptions_due: {
+    until: string; count: number; vendors: { id: string; name: string; next_due: string }[];
+    expected: { amount_minor: number; currency: string; exponent: number }[];
+    /** how many of them have no expense yet, so no estimate */
+    without_estimate: number;
+  };
+  next_one: { vendor: { id: string; name: string }; billing: Billing; next_due: string; expected_amount: ExpectedAmount | null } | null;
+}
+
+/** The figures of one month or of the whole period. services + untagged revenue - shared expenses = profit. */
+export interface ProfitFigures {
+  revenue_minor: number; expenses_minor: number; profit_minor: number;
+  /** null when the revenue is not above zero */
+  margin_bps: number | null;
+  services: Record<Service, { revenue_minor: number; expenses_minor: number; profit_minor: number }>;
+  /** Money received that no service is named on. */
+  untagged_revenue_minor: number;
+  /** Expenses no service carries, as a positive number. */
+  shared_expenses_minor: number;
+}
+interface RateRows {
+  rows_converted: number; rows_without_rate: number;
+  totals_without_rate: { month: string; rows: number; currency: string; amount_minor: number; exponent: number }[];
+}
+/** Profit and loss (backend: finance/profit-and-loss/). Only the block in pounds is read here. */
+export interface ProfitAndLoss {
+  period: { name: string; from: string; to: string };
+  converted: {
+    currency: string;
+    total: ProfitFigures & { rates_missing: boolean };
+    by_month: (ProfitFigures & { month: string; complete: boolean; rates_missing: boolean })[];
+    revenue_rows: RateRows; expense_rows: RateRows;
+  };
+}
+
 export interface Vendor {
   id: string;
   name: string;
@@ -34,6 +77,14 @@ export interface Vendor {
   paid_from: string;
   service: Service | null;
   note: string;
+  billing: Billing | null;
+  due_day: number | null;
+  due_month: number | null;
+  owner: StaffRef | null;
+  /** The next day it is due: the cycle after once this one's expense is recorded. */
+  next_due: string | null;
+  last_expense: { id: string; spent_on: string; amount_minor: number; currency: string; exponent: number } | null;
+  expected_amount: ExpectedAmount | null;
   active: boolean;
   version: number;
 }
@@ -116,6 +167,10 @@ export interface VendorInput {
   paid_from?: string;
   service?: Service | "" | null;
   note?: string;
+  billing?: Billing | null;
+  due_day?: number | null;
+  due_month?: number | null;
+  owner?: string | null;
   active?: boolean;
   version?: number;
 }
@@ -158,6 +213,11 @@ export const expensesApi = api.injectEndpoints({
       providesTags: ["Expenses"],
       extraOptions: { silent: true },
     }),
+    getProfitAndLoss: build.query<ProfitAndLoss, PeriodParams>({
+      query: (params) => ({ url: "finance/profit-and-loss/", params }),
+      providesTags: ["Expenses", "Payments"],
+      extraOptions: { silent: true },
+    }),
     recordExpense: build.mutation<Expense, ExpenseInput>({
       query: (body) => ({ url: "finance/expenses/", method: "POST", body }),
       extraOptions: { silent: true },
@@ -171,7 +231,17 @@ export const expensesApi = api.injectEndpoints({
     }),
     getVendors: build.query<Page<Vendor>, { active?: boolean } | void>({
       query: (params) => ({ url: "finance/vendors/", params: params || undefined }),
-      providesTags: ["ExpenseVendors"],
+      providesTags: ["ExpenseVendors", "Expenses"], // an expense moves the vendor's next due day
+      extraOptions: { silent: true },
+    }),
+    getVendorsDue: build.query<VendorsDue, void>({
+      query: () => "finance/vendors/due/",
+      providesTags: ["ExpenseVendors", "Expenses"],
+      extraOptions: { silent: true },
+    }),
+    /** Who can be a vendor's owner (finance.expenses.manage). */
+    getVendorOwners: build.query<{ results: StaffRef[] }, void>({
+      query: () => "finance/vendor-owners/",
       extraOptions: { silent: true },
     }),
     createVendor: build.mutation<Vendor, VendorInput>({
@@ -203,7 +273,7 @@ export const expensesApi = api.injectEndpoints({
 });
 
 export const {
-  useGetExpensesQuery, useGetExpenseQuery, useGetExpenseReportQuery, useRecordExpenseMutation, useReverseExpenseMutation,
-  useGetVendorsQuery, useCreateVendorMutation, useUpdateVendorMutation,
+  useGetExpensesQuery, useGetExpenseQuery, useGetExpenseReportQuery, useGetProfitAndLossQuery, useRecordExpenseMutation, useReverseExpenseMutation,
+  useGetVendorsQuery, useGetVendorsDueQuery, useGetVendorOwnersQuery, useCreateVendorMutation, useUpdateVendorMutation,
   useGetExpenseCategoriesQuery, useCreateExpenseCategoryMutation, useUpdateExpenseCategoryMutation,
 } = expensesApi;

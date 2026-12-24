@@ -9,7 +9,7 @@ import type { PeriodParams } from "@/lib/period";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { HOME, amountDigits, currencyWord } from "./expenseMath";
-import { EXPENSE_VIEWERS, type ExpenseCategory, type Service } from "./expensesApi";
+import { type Billing, EXPENSE_VIEWERS, type ExpenseCategory, type Service } from "./expensesApi";
 import { EXPENSES_PATH, PROFIT_PATH, VENDORS_PATH } from "./paths";
 
 export type Choice = "last6" | "this_year" | "last_year" | "custom" | "lifetime";
@@ -56,6 +56,15 @@ export function categoryName(category: Pick<ExpenseCategory, "name" | "name_ar">
   return language === "ar" && category.name_ar ? category.name_ar : category.name;
 }
 
+export const BILLING_TEXT: Record<Billing, string> = { subscription: "Subscription", prepaid: "Prepaid wallet", postpaid: "Postpaid card", yearly: "Yearly" };
+
+/** A day of the month as the board writes it: "5th"; in Arabic "يوم 5". */
+export function dayOfMonth(day: number, language: "en" | "ar"): string {
+  if (language === "ar") return `يوم ${day}`;
+  const suffix = day % 100 >= 11 && day % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[day % 10] ?? "th";
+  return `${day}${suffix}`;
+}
+
 /** The services a cost can belong to, as the board names them. */
 export function serviceName(service: Service, tx: (en: string) => string): string {
   return tx(service === "lms" ? "LMS" : service === "khatwa_ai" ? "Khatwa AI" : "VStream");
@@ -75,7 +84,7 @@ export function useFinanceTabs() {
     { id: "revenue", label: tx("Revenue"), to: "/finance/revenue", shown: revenue },
     { id: "expenses", label: tx("Expenses"), to: EXPENSES_PATH, shown: expenses },
     { id: "vendors", label: tx("Vendors"), to: VENDORS_PATH, shown: expenses },
-    { id: "profit", label: tx("Profit and loss"), to: PROFIT_PATH, shown: expenses || revenue },
+    { id: "profit", label: tx("Profit and loss"), to: PROFIT_PATH, shown: expenses && revenue },
   ].filter((tab) => tab.shown);
 }
 
@@ -97,11 +106,11 @@ export function paramsOf(choice: Choice, custom: { from: string; to: string }, t
   return custom.from && custom.to ? { period: "custom", ...custom } : null;
 }
 
-/** A nice top for an axis: the next of 1, 2, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80 times a power of ten. */
+/** A nice top for an axis: the next of 1, 2, 3, 5, 8 or 10 times a power of ten. */
 export function niceMax(value: number): number {
   if (value <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 2, 5, 10]) if (step * power >= value) return step * power;
+  for (const step of [1, 2, 3, 5, 8, 10]) if (step * power >= value) return step * power;
   return 10 * power;
 }
 

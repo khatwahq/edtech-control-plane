@@ -130,7 +130,7 @@ export const routes: RouteObject[] = [
               { path: "finance/expenses", element: <RequirePermission anyOf={expenseReaders}><ExpensesPage /></RequirePermission> },
               { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },
               { path: "finance/vendors", element: <RequirePermission anyOf={expenseReaders}><VendorsPage /></RequirePermission> },
-              { path: "finance/profit-and-loss", element: <RequirePermission anyOf={expenseReaders}><ProfitLossPage /></RequirePermission> },
+              { path: "finance/profit-and-loss", element: <RequirePermission allOf={revenueReaders}><RequirePermission anyOf={expenseReaders}><ProfitLossPage /></RequirePermission></RequirePermission> },
               // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
