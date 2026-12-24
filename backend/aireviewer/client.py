@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 URL_ENV = "AI_REVIEWER_BASE_URL"
 KEY_ENV = "AI_REVIEWER_ADMIN_KEY"
 TIMEOUT_SECONDS = 8  # two calls still fit inside gunicorn's 30 s
+TEST_TIMEOUT_SECONDS = 20  # the service itself waits up to 10 s for the provider; still inside gunicorn's 30 s
 MAX_BODY = 1024 * 1024
 MAX_WHOLE = 2**63 - 1
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
@@ -230,14 +231,14 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200):
+def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200, timeout: int = TIMEOUT_SECONDS):
     host, port, admin_key = _config()
     headers = {"Accept": "application/json", "User-Agent": "control-plane", "X-Admin-Key": admin_key}
     payload = None
     if body is not None:
         payload = json.dumps(body).encode("ascii")
         headers["Content-Type"] = "application/json"
-    connection = http.client.HTTPSConnection(host, port, timeout=TIMEOUT_SECONDS, context=ssl.create_default_context())
+    connection = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
     try:
         connection.request(method, path, body=payload, headers=headers)
         response = connection.getresponse()
@@ -556,4 +557,5 @@ def list_providers() -> list[Provider]:
 
 def test_provider(provider_id: str) -> ProviderTest:
     """One small real call to the provider, made by the service."""
-    return _parse(_provider_test, _request("POST", f"/admin/providers/{_one_of(provider_id, PROVIDER_IDS)}/test", {}))
+    path = f"/admin/providers/{_one_of(provider_id, PROVIDER_IDS)}/test"
+    return _parse(_provider_test, _request("POST", path, {}, timeout=TEST_TIMEOUT_SECONDS))
