@@ -64,6 +64,7 @@ def _line(line, prices: bool) -> dict:
             "pool_ms": line.tenant.pool_ms if line.tenant else None,  # the minutes in force, as the service has them
         },
         "status": line.tenant.status if line.tenant else None,
+        "prosody_enabled": line.tenant.prosody_enabled if line.tenant else None,  # null: the service has no such option
         "used_ms": line.use.used_ms if line.use else None,
         "limit_ms": line.use.limit_ms if line.use else None,
         "used_bp": line.use.used_bp if line.use else None,
