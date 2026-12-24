@@ -927,6 +927,9 @@ _register(
     "decision",
     "duration_ms",
 )
+# the providers behind it (decision 57): never a budget's amount, a key or the service's words
+_register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+_register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.

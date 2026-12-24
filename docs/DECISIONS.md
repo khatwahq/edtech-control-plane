@@ -383,6 +383,11 @@ own list; that number is given in brackets. References in the code and docs use 
     guessed. **No provider key ever reaches the panel:** it shows "configured" and at most the last four characters,
     and an answer with more than four is refused. An approval carries the person's opaque id and the cycle it was read
     in, so minutes never land in a month nobody looked at.
+    **Provider budgets:** the panel compares each provider's cost of the calendar month (Cairo) with its budget after
+    each read of the providers and in the hourly usage command, both in `web` (the admin key stays out of the workers).
+    Passing it raises one warning to the Owners per provider and month, without amounts; it clears when the budget is
+    raised above the cost or removed, or the month ends, and is not raised again that month. When part of the cost
+    cannot be split, the known part alone may raise it; otherwise nothing is raised or cleared.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
