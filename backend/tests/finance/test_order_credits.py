@@ -281,6 +281,24 @@ def test_a_note_for_a_part_leaves_the_rest_to_the_next_invoice(boss, clock, plat
     assert line_of(month_draft(platform, MARCH)).amount_minor == -(FEE - 11)
 
 
+def test_the_next_credit_counts_only_the_orders_reversed_after_the_note(boss, clock, platform, billed):
+    january = billed(5)
+    hold(platform, back(6, 1), back(7, 2))
+    assert credit(boss, clock, january, 2 * FEE - 11, for_reversed_orders=True).status_code == 201
+    february = month_draft(platform, FEBRUARY)  # the rest of a credit whose orders the note was about
+    basis = line_of(february).basis
+    assert (line_of(february).amount_minor, basis["order_count"], basis["reversed_count"]) == (-11, 0, 2)
+
+    hold(platform, back(8, 3))
+    assert rebuild(boss, clock, february).status_code == 200
+    basis = line_of(february).basis
+    assert (line_of(february).amount_minor, basis["order_count"], basis["reversed_count"]) == (-FEE - 11, 1, 3)
+    issued = issue(boss, clock, february).json()["snapshot"]
+    hold(platform, back(9, 4, MAR))
+    assert line_of(month_draft(platform, MARCH)).basis["order_count"] == 1
+    assert read(boss, february)["snapshot"] == issued
+
+
 def test_a_note_for_more_than_the_open_credit_is_refused(boss, clock, owing):
     over = credit(boss, clock, owing, FEE + 1, for_reversed_orders=True)
     assert over.status_code == 409 and over.json()["code"] == "credit_exceeds_order_credit"

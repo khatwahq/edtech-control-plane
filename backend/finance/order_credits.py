@@ -30,7 +30,7 @@ invoice (``summary``): a person issues a credit note.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from django.db.models import Max, Sum
 
@@ -46,14 +46,17 @@ NOTES = {CARRIED: "part of the credit for reversed orders does not fit on this i
 class Owed:
     line: InvoiceLine  # the billed commission line, with its invoice
     reversed_count: int  # its orders reversed so far
-    new_count: int  # of these, the ones no credit has covered yet
+    new_count: int  # of these, the ones no credit or credit note has covered yet
     amount_minor: int  # still to give back
 
 
-def _reversed_by_line(client_id, **billed_on) -> dict:
-    """``{line id: how many of the orders it billed are reversed}``, for the client's issued and overdue invoices."""
+def _reversed_by_line(client_id, *, held_by: datetime | None = None, **billed_on) -> dict:
+    """``{line id: how many of the orders it billed are reversed}``, for the client's issued and overdue invoices.
+    ``held_by``: by the reversals the panel held at that moment only."""
     # guard: unscoped-ok: system read by the billing service; its callers check who may see the result
     undone = SalesEvent.objects.filter(client_id=client_id, kind="reversed").order_by()
+    if held_by is not None:
+        undone = undone.filter(created_at__lte=held_by)
     # guard: unscoped-ok: system read by the billing service, as the events above
     billed = BilledOrder.objects.filter(
         line__invoice__client_id=client_id,
@@ -142,6 +145,18 @@ def noted(invoice: Invoice) -> int:
     return int(notes.aggregate(total=Sum("amount_minor"))["total"] or 0)
 
 
+def _noted_orders(line: InvoiceLine) -> int:
+    """How many of the line's reversed orders were held when the invoice's last credit note for them was written: the
+    ones the note was about. A note and an event are both stored under the client's lock, so their times are in order.
+    (A note names the invoice, not a line: with two per-order lines this is the line's own count at that moment.)"""
+    # guard: unscoped-ok: the credit notes of the invoice the service bills
+    notes = CreditNote.objects.filter(invoice=line.invoice, for_reversed_orders=True)
+    last = notes.aggregate(at=Max("created_at"))["at"]
+    if last is None:
+        return 0
+    return _reversed_by_line(line.invoice.client_id, held_by=last, line=line).get(line.pk, 0)
+
+
 def open_on(invoice: Invoice) -> int:
     """What is still to give back for the orders this invoice billed."""
     return sum(row.amount_minor for row in owed(invoice.client_id, line__invoice=invoice))
@@ -183,6 +198,8 @@ def owed(client_id, **billed_on) -> list[Owed]:
         room[line.invoice_id] -= due
         if due:
             covered = max((row.basis["reversed_count"] for row in given), default=0)
+            if by_notes:
+                covered = max(covered, _noted_orders(line))
             found.append(Owed(line, counts[line.pk], max(counts[line.pk] - covered, 0), due))
     return found
 
@@ -218,7 +235,7 @@ def _line(row: Owed, taken: int) -> dict:
             "version_id": basis["version_id"],
             "per_order_minor": basis["per_order_minor"],
             "billed_count": basis["order_count"],
-            "order_count": row.new_count,  # reversed since the last credit of this line
+            "order_count": row.new_count,  # reversed since the last credit, or credit note, for them
             "reversed_count": row.reversed_count,  # all of them so far
             "owed_minor": row.amount_minor,
             "carried_minor": row.amount_minor - taken,
