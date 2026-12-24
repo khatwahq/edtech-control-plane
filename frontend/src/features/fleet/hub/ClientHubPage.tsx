@@ -11,7 +11,6 @@ import { UnderlineTab, UnderlineTabs, UnderlineTabsList } from "@/components/ui/
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
-import { clientSheetPath } from "../clientPath";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { formatInstantDayIn } from "@/lib/datetime";
@@ -26,6 +25,7 @@ import { Contacts } from "../Contacts";
 import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
+import { initialsOf } from "./hubData";
 import { FeaturesTab } from "./FeaturesTab";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
@@ -33,11 +33,6 @@ import { PlatformTab } from "./PlatformTab";
 /** The scheme apart from its slashes: the CDN guard test forbids a written absolute URL in the shipped source. */
 const SCHEME = "https:";
 const TAB_LINK = "-mb-px me-[22px] inline-flex h-10 items-center gap-[7px] border-b-2 border-transparent px-0.5 text-[13.5px] ar:text-[14px] font-medium text-t3 hover:text-t1";
-
-function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase();
-}
 
 /**
  * A client's own page, `/clients/<id>` (panel v2): the header, then Overview and Platform here, and the tabs whose pages
@@ -86,7 +81,6 @@ export function ClientHubPage() {
         actions={
           <>
             {canSuspend && <SuspendActions client={client} />}
-            <Button variant="secondary" asChild><Link to={clientSheetPath(client.id)}>{tx("Manage client")}</Link></Button>
             {client.domain && (
               <Button variant="secondary" asChild>
                 <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">
