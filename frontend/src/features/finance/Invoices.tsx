@@ -556,28 +556,28 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
   return (
-    <ActionDialog trigger="Credit note" icon={<FileMinus2 className="h-4 w-4" aria-hidden="true" />} title={`Credit note on invoice ${numberText(invoice)}`}
-      label="Issue credit note"
+    <ActionDialog trigger={tx("Credit note")} icon={<FileMinus2 className="h-4 w-4" aria-hidden="true" />} title={tx("Credit note on invoice {number}").replace("{number}", numberText(invoice))}
+      label={tx("Issue credit note")}
       description={<>
-        <p>{`A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total (${amount(invoice.total_minor, invoice.currency, false)}).`}</p>
-        <p>{ASKS_CODE}</p>
+        <p>{tx("A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total ({total}).").replace("{total}", amount(invoice.total_minor, invoice.currency, false))}</p>
+        <p>{tx(ASKS_CODE)}</p>
       </>}
       submit={() => {
         const errors: Record<string, string> = {};
         const parsed = parseAmount(text, invoice.currency);
-        if (parsed.error) errors.amount_minor = parsed.error;
-        else if (!parsed.minor) errors.amount_minor = "Give an amount above zero.";
-        if (open > 0 && !forOrders) errors.for_reversed_orders = tx("Say whether it is for the reversed orders.");
+        if (parsed.error) errors.amount_minor = tx(parsed.error);
+        else if (!parsed.minor) errors.amount_minor = tx("Give an amount above zero.");
+        if (open > 0 && !forOrders) errors.for_reversed_orders = tx("Choose what this credit note is for.");
         if (open > 0 && forOrders === "yes" && parsed.minor && parsed.minor > open) {
           errors.amount_minor = tx("For the reversed orders, give at most {open}.").replace("{open}", formatMinor(open, invoice.currency));
         }
-        if (!reason.trim()) errors.reason = "Give the reason.";
+        if (!reason.trim()) errors.reason = tx("Give the reason.");
         if (Object.keys(errors).length || !parsed.minor) return { errors };
         return credit({
           id: invoice.id, version: invoice.version, amount_minor: parsed.minor, reason: reason.trim(), ...(open > 0 ? { for_reversed_orders: forOrders === "yes" } : {}),
         }).then((result) => {
           setRefusedOpen((result.error as ApiError | undefined)?.open_minor ?? 0);
-          if (!result.error) toast.success("Credit note issued.");
+          if (!result.error) toast.success(tx("Credit note issued."));
           return result;
         });
       }}>
@@ -585,20 +585,20 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
         {open > 0 && (
           <div className="space-y-3 rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm">
             <p>{tx("Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.").replace("{open}", formatMinor(open, invoice.currency))}</p>
-            <LabeledSelect label={tx("Is this credit note for the reversed orders?")} value={forOrders} onValueChange={(value) => setForOrders(value as "yes" | "no")}
+            <LabeledSelect label={tx("This credit note is for")} value={forOrders} onValueChange={(value) => setForOrders(value as "yes" | "no")}
               options={[
                 { value: "", label: tx("Choose"), disabled: true },
-                { value: "yes", label: tx("Yes: take it off that automatic credit") },
-                { value: "no", label: tx("No, it is for something else: that credit stays") },
+                { value: "yes", label: tx("The reversed orders: it is taken off that automatic credit") },
+                { value: "no", label: tx("Something else: that automatic credit stays") },
               ]} />
             <FormError message={shown.for_reversed_orders ?? fields.for_reversed_orders?.join(" ")} />
           </div>
         )}
-        <Field label={`Amount (${invoice.currency})`}>
+        <Field label={`${tx("Amount")} (${invoice.currency})`}>
           <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
         <FormError message={shown.amount_minor ?? fields.amount_minor?.join(" ")} />
-        <Field label="Reason" hint="The client will see this reason.">
+        <Field label={tx("Reason")} hint={tx("The client will see this reason.")}>
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <FormError message={shown.reason ?? fields.reason?.join(" ")} />

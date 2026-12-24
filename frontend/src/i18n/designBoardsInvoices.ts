@@ -44,11 +44,11 @@ export const INVOICES_AR: Record<string, string> = {
   "{open} more comes off the client's next invoice by itself.": "لسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
   "Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.":
     "في أوردرات من الفاتورة دي اترجعت، و{open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
-  "Is this credit note for the reversed orders?": "إشعار الدائن ده بتاع الأوردرات اللي اترجعت؟",
+  "This credit note is for": "إشعار الدائن ده بتاع",
   "Choose": "اختار",
-  "Yes: take it off that automatic credit": "أيوه: اخصمه من الخصم التلقائي ده",
-  "No, it is for something else: that credit stays": "لأ، ده لحاجة تانية: الخصم التلقائي يفضل زي ما هو",
-  "Say whether it is for the reversed orders.": "حدد هو بتاع الأوردرات اللي اترجعت ولا لأ.",
+  "The reversed orders: it is taken off that automatic credit": "الأوردرات اللي اترجعت: يتشال من الخصم التلقائي ده",
+  "Something else: that automatic credit stays": "حاجة تانية: الخصم التلقائي يفضل زي ما هو",
+  "Choose what this credit note is for.": "اختار إشعار الدائن ده بتاع إيه.",
   "For the reversed orders, give at most {open}.": "للأوردرات اللي اترجعت، أقصى مبلغ {open}.",
   "Orders of this invoice were reversed, and their credit comes off the next invoice by itself. Say whether this credit note is for those orders.":
     "في أوردرات من الفاتورة دي اترجعت، وخصمها هينزل لوحده من الفاتورة الجاية. حدد إشعار الدائن ده بتاعها ولا لأ.",
@@ -68,4 +68,15 @@ export const INVOICES_AR: Record<string, string> = {
     "نسبة الإيراد ناقصة: جزء من الشهر بعملة غير عملة العقد. لازم تأكّد السبب ده عشان تصدر من غيرها.",
   "A later invoice already gave back reversed orders of this one, so it is not voided. Void that later invoice first, or write a credit note for the part that was not given back yet.":
     "في فاتورة بعدها رجّعت أوردرات من دي، فمش هتتلغي. الغي الفاتورة اللي بعدها الأول، أو اعمل إشعار دائن بالجزء اللي لسه ما رجعش.",
+  "Credit note": "إشعار دائن",
+  "Credit note on invoice {number}": "إشعار دائن على الفاتورة {number}",
+  "Issue credit note": "أصدر إشعار الدائن",
+  "A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total ({total}).": "إشعار الدائن بيقلل فاتورة اتصدرت. بياخد رقم لوحده، ومجموع إشعارات الدائن ما بيعديش إجمالي الفاتورة ({total}).",
+  "Give an amount above zero.": "اكتب مبلغ أكبر من صفر.",
+  "Give the reason.": "اكتب السبب.",
+  "Credit note issued.": "إشعار الدائن اتصدر.",
+  "Reason": "السبب",
+  "The client will see this reason.": "العميل هيشوف السبب ده.",
+  "Write an amount in digits, with a dot before any decimals.": "اكتب المبلغ بالأرقام، وبنقطة قبل الكسور.",
+  "This amount is too large.": "المبلغ ده كبير زيادة عن اللازم.",
 };

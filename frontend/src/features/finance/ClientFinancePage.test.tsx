@@ -389,7 +389,7 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: all }]));
   });
 
-  it.each([["Yes: take it off that automatic credit", true], ["No, it is for something else: that credit stays", false]] as const)(
+  it.each([["The reversed orders: it is taken off that automatic credit", true], ["Something else: that automatic credit stays", false]] as const)(
     "a credit note while reversed orders are still to credit says whether it is for them: %s", async (answer, value) => {
       const user = userEvent.setup();
       const billed = { ...ISSUED, credit_notes: [], order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 0, open_minor: 500 } };
@@ -400,8 +400,8 @@ describe("A client's finance page: invoices", () => {
       await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
       await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
       await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
-      expect(dialog.getByText("Say whether it is for the reversed orders.")).toBeVisible();
-      await chooseOption(user, dialog.getByRole("combobox", { name: "Is this credit note for the reversed orders?" }), answer);
+      expect(dialog.getByText("Choose what this credit note is for.")).toBeVisible();
+      await chooseOption(user, dialog.getByRole("combobox", { name: "This credit note is for" }), answer);
       if (value) {
         await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
         expect(dialog.getByText("For the reversed orders, give at most XXX 5.00.")).toBeVisible();
@@ -421,7 +421,7 @@ describe("A client's finance page: invoices", () => {
     await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
     await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
     await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
-    await chooseOption(user, await dialog.findByRole("combobox", { name: "Is this credit note for the reversed orders?" }), "No, it is for something else: that credit stays");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "This credit note is for" }), "Something else: that automatic credit stays");
     await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
     await waitFor(() => expect(state.writes.at(-1)?.body).toMatchObject({ amount_minor: 600, for_reversed_orders: false }));
   });
