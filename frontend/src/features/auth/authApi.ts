@@ -162,6 +162,9 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "finance.report_resolve": "Choose the right one of two conflicting monthly reports",
   "finance.fx": "Enter a month's exchange rate",
   "finance.send": "Email an invoice or a credit note to a client contact",
+  "aireviewer.tenant": "Change a client on the AI Speaking Reviewer",
+  "aireviewer.key": "Issue or revoke a client's AI Speaking Reviewer key",
+  "aireviewer.extra": "Approve or decline a client's extra AI minutes",
   "releases.accept_rebuild": "Accept a client's rebuilt images for a release",
   "session.ip_changed": "Your network changed. Confirm it is you before making changes",
 };
