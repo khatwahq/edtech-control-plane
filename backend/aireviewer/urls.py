@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import clients_tab_views, views
 
 urlpatterns = [
     path("ai-reviewer/tenants/", views.TenantListView.as_view(), name="ai-reviewer-tenants"),
@@ -11,15 +11,22 @@ urlpatterns = [
         views.ClientKeyRevokeView.as_view(),
         name="ai-reviewer-key-revoke",
     ),
-    path("ai-reviewer/extra-requests/", views.ExtraRequestListView.as_view(), name="ai-reviewer-extra-requests"),
+    path("ai-reviewer/overview/", clients_tab_views.OverviewView.as_view(), name="ai-reviewer-overview"),
+    path("ai-reviewer/clients/<uuid:pk>/plan/", clients_tab_views.ClientPlanView.as_view(), name="ai-reviewer-plan"),
+    path("ai-reviewer/clients/<uuid:pk>/packs/", clients_tab_views.ClientPacksView.as_view(), name="ai-reviewer-packs"),
+    path(
+        "ai-reviewer/extra-requests/",
+        clients_tab_views.ExtraRequestListView.as_view(),
+        name="ai-reviewer-extra-requests",
+    ),
     path(
         "ai-reviewer/extra-requests/<uuid:pk>/approve/",
-        views.ExtraRequestDecisionView.as_view(decision="approve"),
+        clients_tab_views.ExtraRequestDecisionView.as_view(decision="approve"),
         name="ai-reviewer-extra-approve",
     ),
     path(
         "ai-reviewer/extra-requests/<uuid:pk>/reject/",
-        views.ExtraRequestDecisionView.as_view(decision="reject"),
+        clients_tab_views.ExtraRequestDecisionView.as_view(decision="reject"),
         name="ai-reviewer-extra-reject",
     ),
 ]

@@ -383,6 +383,12 @@ own list; that number is given in brackets. References in the code and docs use 
     guessed. **No provider key ever reaches the panel:** it shows "configured" and at most the last four characters,
     and an answer with more than four is refused. An approval carries the person's opaque id and the cycle it was read
     in, so minutes never land in a month nobody looked at.
+    As built, the Clients tab (`aireviewer/clients_tab.py`): **who sees a price.** What a client pays (plan, pack) is
+    shown to `aireviewer.costs` and to `aireviewer.manage`, because whoever edits a price must see it; to anyone else
+    it is null. What the usage costs us stays with `aireviewer.costs` alone. A new plan sets the client's minutes on the
+    service first and is recorded only after the service said yes; a lost answer records nothing and says the outcome is
+    unknown. A plan that starts before the one in force corrects an earlier month and leaves today's minutes. Approving
+    a priced request does not reach an invoice yet (`clients_tab.add_to_next_invoice` is the hook).
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 
