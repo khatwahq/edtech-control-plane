@@ -612,7 +612,6 @@ export const BOARD_AR: Record<string, string> = {
  "No contract in force": "مفيش عقد ساري",
  "No upfront fee": "مفيش مقدم في العقد",
  "Overpaid": "مدفوع زيادة",
-  "{n} not classified ({amount})": "{n} من غير تصنيف ({amount})",
  "Payments in more than one currency": "مدفوعات بأكتر من عملة",
  "Revenue share": "نسبة الإيرادات",
  "No commission": "مفيش عمولة",
