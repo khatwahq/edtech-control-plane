@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 from django.utils import timezone
 
-from expenses import profit_loss
+from expenses import ledger, profit_loss
 from expenses.models import Expense, ExpenseAllocation, PartnerEntry, Vendor
 from expenses.models import Partner as PartnerRow
 from finance.models import FxRate, Payment, PaymentServiceTag, ServerCostMonth
@@ -75,10 +75,8 @@ class Books:
     def spend(self, day: date, amount: int, lines=(), *, currency="EGP", rate=None, to="EGP", **fields) -> Expense:
         """``lines``: ``(service or "", amount)``; a line without a service names the client."""
         # guard: unscoped-ok: test
-        number = f"EXP-{Expense.objects.count() + 1:04d}"
-        # guard: unscoped-ok: test
         row = Expense.objects.create(
-            number=number,
+            number=ledger._next_number(),
             kind=fields.pop("kind", "expense"),
             spent_on=day,
             vendor=self.vendor,
