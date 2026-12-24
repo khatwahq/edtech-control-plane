@@ -38,7 +38,7 @@ export function ProvidersTab() {
   const { providers, server } = query.data;
   const health = SERVER_STATUS[server.status];
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-6">
+    <div className="grid grid-cols-1 items-start gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-5">
         {ORDER.flatMap((id) => providers.find((row) => row.id === id) ?? []).map((provider) => <ProviderCard key={provider.id} provider={provider} />)}
       </div>

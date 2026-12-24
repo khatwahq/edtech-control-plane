@@ -20,7 +20,7 @@ const client = (over: Partial<AiClient> = {}): AiClient => ({
   used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN, used_bp: 3710, renews_on: "2027-01-14", pending_requests: 1, ...over,
 });
 const OTHER = client({ client: ref("c3", "Sample Client 03"), used_ms: 1_980 * MIN, pending_requests: 0 });
-const REQUEST = { id: "r1", client: ref("c1", "Bluebird Tutors"), duration_ms: 5_000 * MIN, created_at: "2026-12-20T10:00:00Z", used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN };
+const REQUEST = { id: "r1", client: ref("c1", "Bluebird Tutors"), duration_ms: 5_000 * MIN, price: { amount_micro: 30_000_000, currency: "USD", exponent: 6 }, created_at: "2026-12-20T10:00:00Z", used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN };
 const PACK = { id: "p1", duration_ms: 1_000 * MIN, price: usd(30) };
 const TOTALS = { active_clients: 2, used_ms: 9_400 * MIN, pool_ms: 40_000 * MIN, pending_requests: 1 };
 const row = (revenue: number, azure: number, llm: number, server: number, margin: number) => ({
@@ -110,8 +110,62 @@ describe("Khatwa AI: clients", () => {
     const good = serve();
     renderApp("/khatwa-ai", meWith(...MANAGER), good.handler);
     await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(good.writes).toEqual([{ method: "POST", path: "extra-requests/r1/approve/", body: {} }]));
     await waitFor(() => expect(shown).toHaveBeenCalledWith("Request approved. The minutes are in the pool and the price is on the next invoice."));
+  });
+
+  it("shows the client, the minutes and the price before it approves, and Cancel sends nothing", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(within(approve.closest("[role=row]") as HTMLElement).getByText("$30")).toBeVisible();
+    await user.click(approve);
+    const dialog = within(await screen.findByRole("dialog"));
+    for (const text of ["Bluebird Tutors", "5,000", "$30"]) expect(dialog.getByText(text)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual([]);
+  });
+
+  it.each([["no price", MANAGER], ["price hidden for your role", ["aireviewer.view"]]])("says why a request shows no amount: %s", async (words, permissions) => {
+    const free = () => Response.json({ enabled: true, results: [{ ...REQUEST, price: null }] });
+    renderApp("/khatwa-ai", meWith(...permissions), serve({ "extra-requests/": free }).handler);
+    expect((await screen.findAllByText(words, { exact: false }))[0]).toBeVisible();
+  });
+
+  it("does not promise the next invoice to a client without a contract", async () => {
+    const shown = vi.spyOn(toast, "success");
+    const user = userEvent.setup();
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/approve/": () => Response.json({ invoice_item: "waiting_contract" }) }).handler);
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool. The price will be invoiced once the client has a contract."));
+  });
+
+  it("offers no second charge while a price waits for a contract, nor after finance cancelled it", async () => {
+    const row = (id: string, name: string, invoice_item: AiRequest["invoice_item"]): AiRequest => ({ ...REQUEST, id, client: { id, name, slug: id }, invoice_item });
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({}, [row("r7", "Waiting School", "waiting_contract"), row("r8", "Cancelled School", "reversed")]).handler);
+    expect(await screen.findByText("Approved, waiting for a contract")).toBeVisible();
+    expect(screen.queryByText("Cancelled School")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add to the invoice" })).toBeNull();
+  });
+
+  it.each([
+    ["added", "success", "The price is on the client's next invoice."],
+    ["waiting_contract", "success", "The price will be invoiced once the client has a contract."],
+    ["reversed", "error", "Finance cancelled this charge, so it is not invoiced again."],
+    ["failed", "error", "The price did not reach the invoice. Try again."],
+    ["something_new", "error", "We could not tell whether the price is on an invoice, so check before you bill it."],
+  ] as const)("says what came of adding a missing price: %s", async (invoice_item, kind, text) => {
+    const shown = vi.spyOn(toast, kind);
+    const user = userEvent.setup();
+    const answer = () => Response.json({ invoice_item });
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r7/approve/": answer }, [{ ...REQUEST, id: "r7", invoice_item: "missing" }]).handler);
+    await user.click(await screen.findByRole("button", { name: "Add to the invoice" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Add to the invoice" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith(text));
   });
 
   it("does not claim an invoice line while the API reports none", async () => {
@@ -119,7 +173,8 @@ describe("Khatwa AI: clients", () => {
     const user = userEvent.setup();
     renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/approve/": () => Response.json({ invoice_item: null }) }).handler);
     await user.click(await screen.findByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool. Nothing was added to an invoice: add the price yourself."));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool. We could not tell whether the price is on an invoice, so check before you bill it."));
   });
 
   it("shows a client the service gave no status for as unknown", async () => {
@@ -135,7 +190,8 @@ describe("Khatwa AI: clients", () => {
     const user = userEvent.setup();
     renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "extra-requests/r1/approve/": () => Response.json({ invoice_item: "failed" }) }).handler);
     await user.click(await screen.findByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool, but the price did not reach the invoice. Add it there yourself."));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("The minutes are in the pool, but the price did not reach the invoice. Use “Add to the invoice” in this list."));
   });
 
   it("offers to add the price of an approved request that is not on the invoice, and shows no other approved one", async () => {
@@ -144,6 +200,11 @@ describe("Khatwa AI: clients", () => {
     const { handler, writes } = serve({}, [old("r7", "Unbilled School", "missing"), old("r8", "Billed School", "added"), old("r9", "Free School", "no_price")]);
     renderApp("/khatwa-ai", meWith(...MANAGER), handler);
     await user.click(await screen.findByRole("button", { name: "Add to the invoice" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("$30")).toBeVisible();
+    expect(dialog.getByText(/they would pay twice/)).toBeVisible();
+    expect(writes).toEqual([]);
+    await user.click(dialog.getByRole("button", { name: "Add to the invoice" }));
     await waitFor(() => expect(writes).toEqual([{ method: "POST", path: "extra-requests/r7/approve/", body: {} }]));
     expect(screen.getByText("Approved, not on the invoice")).toBeVisible();
     expect(screen.queryByText("Billed School")).toBeNull();

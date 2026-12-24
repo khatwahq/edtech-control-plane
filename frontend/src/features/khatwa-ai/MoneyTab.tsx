@@ -49,9 +49,9 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
         { label: tx("Gross profit"), value: kpi(totals.profit_micro), sub: tx("after provider and server cost"), tone: totals.profit_micro !== null && totals.profit_micro >= 0 ? "ok" : undefined },
         { label: tx("Margin"), value: percent(totals.margin_bp), sub: params.period === "custom" ? `${params.from} – ${params.to}` : t(params.period ?? "this_month") },
       ]} />
-      <div className="grid grid-cols-[minmax(0,1fr)_400px] items-start gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_400px]">
         <Card title={tx("Cost vs revenue, per client")}>
-          <Table label={tx("Cost vs revenue, per client")} cols={COLS} heads={[tx("Client"), tx("Revenue"), "Azure", "LLM", tx("Server"), tx("Gross profit"), tx("Margin")]}>
+          <Table label={tx("Cost vs revenue, per client")} cols={COLS} width="min-w-[640px]" heads={[tx("Client"), tx("Revenue"), "Azure", "LLM", tx("Server"), tx("Gross profit"), tx("Margin")]}>
             {data.clients.length === 0 && <Quiet>{tx("No client uses the AI Speaking Reviewer yet.")}</Quiet>}
             {data.clients.map((row) => <MoneyRow key={row.client.id} name={row.client.name} row={row} currency={currency} />)}
             {data.unlinked && <MoneyRow name={tx("Not linked to a client")} row={data.unlinked} currency={currency} />}
@@ -72,7 +72,7 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
             </span>
           </Card>
           <Card title={tx("GPU readiness")}>
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <Mono className="font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{gpu.used_ms === null ? "—" : minutes(gpu.used_ms)}</Mono>
               <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx(wholeMonth ? "of about {n} min break-even" : "min in this period; break-even is about {n} min a month", { n: minutes(gpu.break_even_month_ms) })}</span>
             </div>

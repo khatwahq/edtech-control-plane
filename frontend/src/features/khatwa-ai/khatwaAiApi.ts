@@ -37,11 +37,16 @@ export interface AiRequest {
   id: string;
   client: AiClientRef | null;
   duration_ms: number;
+  /** The pack's price as the client saw it; null when it has none, or for a person who may not see prices. */
+  price: AiMoney | null;
   created_at: string;
   used_ms: number | null;
   limit_ms: number | null;
-  /** What became of an approved request's price; "missing": approved, but not on the invoice (approving again adds it). */
-  invoice_item?: "added" | "no_price" | "missing" | null;
+  /**
+   * What became of an approved request's price. "missing": approved, but not on the invoice (approving again adds it);
+   * "waiting_contract": kept until the client has a contract in force; "reversed": finance cancelled the charge for good.
+   */
+  invoice_item?: "added" | "no_price" | "missing" | "waiting_contract" | "reversed" | null;
 }
 
 export interface AiPack { id: string; duration_ms: number; price: AiMoney | null }
@@ -49,7 +54,7 @@ export interface AiPack { id: string; duration_ms: number; price: AiMoney | null
 export interface AiPacks { version: number; results: AiPack[] }
 export interface AiPackInput { id?: string; minutes: number; price_micro: number }
 /** What became of the pack's price: on the client's next invoice, no price to add, or not added; null while the panel does not bill packs. */
-export interface AiDecision { invoice_item?: "added" | "no_price" | "failed" | null }
+export interface AiDecision { invoice_item?: "added" | "no_price" | "failed" | "waiting_contract" | "reversed" | null }
 
 export interface AiMoneyRow {
   revenue_micro: number | null;
