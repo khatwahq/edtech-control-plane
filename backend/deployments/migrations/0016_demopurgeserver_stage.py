@@ -4,28 +4,34 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('deployments', '0015_demopurge_demopurgeserver_and_more'),
+        ("deployments", "0015_demopurge_demopurgeserver_and_more"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='demopurgeserver',
-            name='purged',
+            model_name="demopurgeserver",
+            name="purged",
             field=models.BooleanField(default=False),
         ),
         migrations.AddField(
-            model_name='demopurgeserver',
-            name='stage_live',
+            model_name="demopurgeserver",
+            name="stage_live",
             field=models.BooleanField(default=False),
         ),
         migrations.AlterField(
-            model_name='demopurgeserver',
-            name='state',
-            field=models.CharField(choices=[
-                    ('queued', 'Queued'), ('running', 'Running'), ('purged', 'Purged'),
-                    ('done', 'Done'), ('failed', 'Failed'),
-                ], default='queued', max_length=7),
+            model_name="demopurgeserver",
+            name="state",
+            field=models.CharField(
+                choices=[
+                    ("queued", "Queued"),
+                    ("running", "Running"),
+                    ("purged", "Purged"),
+                    ("done", "Done"),
+                    ("failed", "Failed"),
+                ],
+                default="queued",
+                max_length=7,
+            ),
         ),
     ]

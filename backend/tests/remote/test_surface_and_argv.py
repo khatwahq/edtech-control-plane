@@ -483,4 +483,3 @@ def test_the_prepare_command_carries_only_a_known_stage(stage):
     for bad in ("LIVE", "uat ", "live; id", None):
         with pytest.raises(actions.InvalidArgument):
             actions.prepare_command("client-a", "203.0.113.5", bad)
-

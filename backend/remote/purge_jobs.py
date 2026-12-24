@@ -56,4 +56,3 @@ def set_live(row_id: str) -> None:
         return
     outcome, refusal = _call(claim, services.set_stage_live)
     purge.record_stage(claim.row_id, outcome, refusal=refusal)
-

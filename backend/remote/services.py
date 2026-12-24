@@ -818,4 +818,3 @@ def set_stage_live(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome
         raise
     _record_command(server_id, action, "", result=result)
     return result
-
