@@ -20,7 +20,7 @@ from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
-from core.periods import parse_period
+from core.periods import Period, parse_period
 from finance.services import exponent
 
 from . import ledger, reports
@@ -98,7 +98,7 @@ def _one(user, pk, code=status.HTTP_200_OK) -> Response:
     return Response(expense_data(row), status=code)
 
 
-def _id(params, name: str) -> uuid.UUID | None:
+def query_id(params, name: str) -> uuid.UUID | None:
     if name not in params:
         return None
     try:
@@ -109,10 +109,10 @@ def _id(params, name: str) -> uuid.UUID | None:
 
 def _filtered(rows, params):
     for name, lookup in (("vendor", "vendor_id"), ("category", "category_id")):
-        if (value := _id(params, name)) is not None:
+        if (value := query_id(params, name)) is not None:
             rows = rows.filter(**{lookup: value})
     line = {}
-    if (client := _id(params, "client")) is not None:
+    if (client := query_id(params, "client")) is not None:
         line["allocations__client_id"] = client
     if service := params.get("service"):
         if service not in Service.values:
@@ -127,23 +127,27 @@ def _filtered(rows, params):
     return rows.distinct()
 
 
-def _offset(params) -> int:
+def query_offset(params) -> int:
     value = params.get("offset", "0")
     if not (value.isascii() and value.isdigit() and len(value) <= 9):
         raise ValidationError({"offset": ["A whole number."]})
     return int(value)
 
 
+def within(rows, field: str, period: Period | None):
+    if period is None:
+        return rows
+    if period.first is not None:
+        rows = rows.filter(**{f"{field}__gte": period.first})
+    return rows.filter(**{f"{field}__lte": period.last})
+
+
 class LedgerView(ExpensesView):
     def get(self, request):
         params = request.query_params
         rows = _filtered(_readable(request.user), params)
-        period = parse_period(params)
-        if period is not None:
-            if period.first is not None:
-                rows = rows.filter(spent_on__gte=period.first)
-            rows = rows.filter(spent_on__lte=period.last)
-        offset = _offset(params)
+        rows = within(rows, "spent_on", parse_period(params))
+        offset = query_offset(params)
         found = list(rows.order_by("-spent_on", "-recorded_at", "id")[offset : offset + PAGE + 1])
         return Response({"results": [expense_data(row) for row in found[:PAGE]], "more": len(found) > PAGE})
 

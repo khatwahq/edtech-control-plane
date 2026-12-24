@@ -816,6 +816,28 @@ _register(
     "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
 )
 
+# --- expenses: the partners (ids, field names, kinds, days; never an amount, a share, a name or a text) ---------------
+_register("finance.partner_saved", "Partner added or changed", "partner_id", "created", "fields")
+_register("finance.partner_shares_recorded", "Partners' default shares recorded", "partner_ids", "starts_on")
+_register(
+    "finance.partner_entry_recorded",
+    "Partner contribution, loan or repayment recorded",
+    "entry_id",
+    "partner_id",
+    "kind",
+    "month",
+)
+_register(
+    "finance.partner_entry_reversed",
+    "Partner contribution, loan or repayment reversed (a reversal row names it)",
+    "entry_id",
+    "reversed_entry_id",
+    "partner_id",
+    "kind",
+    "month",
+    "reason_given",
+)
+
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
 # adjustment's and a credit note's stay on their rows). The Settings change lists the changed field NAMES only.

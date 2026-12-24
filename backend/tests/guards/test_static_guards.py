@@ -159,6 +159,8 @@ def test_catalog_is_exactly_what_is_built():
         "finance.revenue",
         "finance.expenses.view",
         "finance.expenses.manage",
+        "finance.partners.view",
+        "finance.partners.manage",
         "sales.view",
         "aireviewer.view",
         "aireviewer.manage",

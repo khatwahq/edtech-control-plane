@@ -1,7 +1,8 @@
-"""The vendor register, the expense categories and the expense ledger.
+"""The vendor register, the expense categories and the expense ledger; and, apart from them, the partners' records.
 
 Vendors and categories are edited in place (each write is versioned and audited) and never deleted: one that is no
-longer used is switched off. An expense is immutable: a mistake is undone by a reversal row."""
+longer used is switched off. An expense is immutable: a mistake is undone by a reversal row. The partners' models at
+the end are never an expense, revenue or a payment."""
 
 from __future__ import annotations
 
@@ -17,6 +18,9 @@ from fleet.models import Client
 VIEW = "finance.expenses.view"
 MANAGE = "finance.expenses.manage"
 READERS = (VIEW, MANAGE)
+PARTNERS_VIEW = "finance.partners.view"
+PARTNERS_MANAGE = "finance.partners.manage"
+PARTNERS_READERS = (PARTNERS_VIEW, PARTNERS_MANAGE)
 
 NAME_MAX = 100
 LABEL_MAX = 60
@@ -99,24 +103,27 @@ REFERENCE_CYCLES = ("", "monthly", "yearly")
 
 
 class ExpenseChangeError(Exception):
-    """An attempt to change or delete an expense: a mistake is undone by a reversal row, never by an edit."""
+    """An attempt to change or delete an append-only row: a mistake is undone by a new row, never by an edit."""
+
+
+APPEND_ONLY = "append-only rows are never changed or deleted: record a reversal, or a newer row"
 
 
 class LedgerQuerySet(ExpenseQuerySet):
     def update(self, **kwargs):
-        raise ExpenseChangeError("expenses are never changed: record a reversal")
+        raise ExpenseChangeError(APPEND_ONLY)
 
     def delete(self):
-        raise ExpenseChangeError("expenses are never deleted: record a reversal")
+        raise ExpenseChangeError(APPEND_ONLY)
 
     def bulk_update(self, objs, fields, batch_size=None):
-        raise ExpenseChangeError("expenses are never changed: record a reversal")
+        raise ExpenseChangeError(APPEND_ONLY)
 
     def update_or_create(self, *args, **kwargs):
-        raise ExpenseChangeError("expenses are never changed: record a reversal")
+        raise ExpenseChangeError(APPEND_ONLY)
 
     def _raw_delete(self, using):
-        raise ExpenseChangeError("expenses are never deleted: record a reversal")
+        raise ExpenseChangeError(APPEND_ONLY)
 
 
 class _LedgerRow(BaseModel):
@@ -127,12 +134,12 @@ class _LedgerRow(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            raise ExpenseChangeError("expenses are never changed: record a reversal")
+            raise ExpenseChangeError(APPEND_ONLY)
         kwargs["force_insert"] = True
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        raise ExpenseChangeError("expenses are never deleted: record a reversal")
+        raise ExpenseChangeError(APPEND_ONLY)
 
 
 class Expense(_LedgerRow):
@@ -222,3 +229,112 @@ class ExpenseAllocation(_LedgerRow):
 
     def __str__(self) -> str:
         return f"{self.expense_id} {self.client_id} {self.service}"
+
+
+# --- the partners: what they put in or lent, and their default shares (docs/design/partners.md) ----------------------
+
+FULL_SHARE = 10_000  # basis points: the shares in force on a day are usable only when they add up to this
+
+
+class PartnerQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(PARTNERS_READERS)
+
+
+class PartnerLedgerQuerySet(LedgerQuerySet):
+    scope_permissions = frozenset(PARTNERS_READERS)
+
+
+class Partner(BaseModel):
+    """Someone who owns a part of the company. The name is typed in the panel and lives only here."""
+
+    name = models.CharField(max_length=NAME_MAX)
+    active = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=1)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(PartnerQuerySet)()
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(Lower("name"), name="expenses_partner_name_once"),
+            models.CheckConstraint(condition=~Q(name=""), name="expenses_partner_named"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class PartnerShare(_LedgerRow):
+    """A partner's default profit share from ``starts_on`` until their next row. **Immutable from creation** (database
+    triggers, migration 0006). In force on a day: each partner's row with the latest ``starts_on`` up to that day, and
+    of two with the same start the one recorded last. Zero ends a share.
+
+    A row is always a default. A contract's own split can come later as a new nullable ``contract`` column (null: the
+    default) or a table of its own; no stored row changes for it."""
+
+    partner = models.ForeignKey(Partner, on_delete=models.PROTECT, related_name="shares")
+    share_bps = models.PositiveSmallIntegerField()
+    starts_on = models.DateField()
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(PartnerLedgerQuerySet)()
+
+    class Meta:
+        ordering = ["-starts_on", "-recorded_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(share_bps__lte=FULL_SHARE), name="expenses_partnershare_bounded"),
+        ]
+        indexes = [models.Index(fields=["partner", "starts_on"], name="expenses_partnershare_day")]
+
+    def __str__(self) -> str:
+        return f"{self.partner_id} {self.starts_on}"
+
+
+class PartnerEntry(_LedgerRow):
+    """Money between a partner and the company: a ``contribution``, a ``loan`` to it, or a ``loan_repayment`` by it.
+    **Never revenue, an expense or a payment.** Immutable from creation (database triggers, migration 0006). A row
+    with ``reverses`` cancels that one: it copies it, its kind and day included, and counts with a minus sign. A row is
+    reversed at most once and a reversal is never reversed. ``amount_minor``: minor units of ``currency``, above
+    zero."""
+
+    class Kind(models.TextChoices):
+        CONTRIBUTION = "contribution"
+        LOAN = "loan"
+        LOAN_REPAYMENT = "loan_repayment"
+
+    partner = models.ForeignKey(Partner, on_delete=models.PROTECT, related_name="entries")
+    kind = models.CharField(max_length=14, choices=Kind.choices)
+    happened_on = models.DateField()
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")
+    reverses = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True, related_name="reversed_by")
+    reason = models.CharField(max_length=NOTE_MAX, blank=True, default="")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(PartnerLedgerQuerySet)()
+
+    class Meta:
+        ordering = ["-happened_on", "-recorded_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="expenses_partnerentry_amount_positive"),
+            models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="expenses_partnerentry_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["contribution", "loan", "loan_repayment"]),
+                name="expenses_partnerentry_kind_known",
+            ),
+            models.CheckConstraint(
+                condition=Q(reverses__isnull=False) & ~Q(reason="") | Q(reverses__isnull=True, reason=""),
+                name="expenses_partnerentry_reversal_shape",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["happened_on"], name="expenses_partnerentry_day"),
+            models.Index(fields=["partner", "currency"], name="expenses_partnerentry_balance"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.pk}"

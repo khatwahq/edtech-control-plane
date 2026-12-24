@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import LABEL_MAX, NAME_MAX, NOTE_MAX, PURPOSE_MAX, Service
+from .models import FULL_SHARE, LABEL_MAX, NAME_MAX, NOTE_MAX, PURPOSE_MAX, PartnerEntry, Service
 
 
 class Closed(serializers.Serializer):
@@ -71,3 +71,29 @@ class ExpenseInput(Closed):
 
 class ReverseInput(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX, allow_blank=True)
+
+
+class PartnerInput(Closed):
+    name = serializers.CharField(max_length=NAME_MAX, required=False)
+    active = serializers.BooleanField(required=False)
+    version = WholeNumber(min_value=1, required=False)
+
+
+class ShareLine(Closed):
+    partner = serializers.UUIDField()
+    share_bps = WholeNumber(min_value=0, max_value=FULL_SHARE)
+
+
+class SharesInput(Closed):
+    starts_on = serializers.DateField()
+    shares = ShareLine(many=True, allow_empty=False)
+    version = WholeNumber(min_value=0, required=False)  # of the share history, as the read gave it
+
+
+class PartnerEntryInput(Closed):
+    partner = serializers.UUIDField()
+    kind = serializers.ChoiceField(PartnerEntry.Kind.choices)
+    happened_on = serializers.DateField()
+    amount_minor = WholeNumber(min_value=1)
+    currency = serializers.CharField(max_length=3)
+    note = _text(NOTE_MAX)
