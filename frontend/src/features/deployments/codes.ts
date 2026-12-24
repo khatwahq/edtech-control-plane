@@ -48,6 +48,9 @@ export const REFUSAL_TEXT: Record<string, string> = {
   offsite_backup_missing:
     "A server of this client has no successful off-site backup in the last 26 hours. An Owner may go live anyway with a " +
     "written reason.",
+  golive_running: "Go-live is already running for this client: its servers are removing the demo data.",
+  servers_changed: "The client's servers changed while the demo data was being removed. Ask for go-live again.",
+  no_dry_run: "The demo data purge has no dry run for this server, so nothing was removed.",
   not_requester: "Only the person who requested this deployment may confirm it or start its run.",
   // the release
   release_not_available: "This release is withdrawn, under an integrity alert, a pre-release, or not a plain vX.Y.Z tag.",
