@@ -38,7 +38,7 @@ const INVOICES: Invoice[] = [
   invoice({ id: "i24", number: "INV-0024", period: "2026-12", status: "issued", due_on: "2027-01-05", total_minor: 230_000, lines: [line("commission", 230_000)] }),
 ];
 const payment = (patch: Partial<Payment>): Payment => ({
-  id: "p", client: WHO, kind: "payment", method: "bank_transfer", amount_minor: 1_000_000, currency: "XXX", exponent: 2, received_on: "2026-12-04", reference: null, note: "",
+  id: "p", client: WHO, kind: "payment", method: "bank_transfer", amount_minor: 1_000_000, currency: "XXX", exponent: 2, purpose: "upfront", purpose_from: "row", purpose_version: 0, service: "lms", service_from: "purpose", service_version: 0, received_on: "2026-12-04", reference: null, note: "",
   reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false, duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-12-04T10:00:00Z", ...patch,
 });
 const PAYMENTS: Payment[] = [
@@ -67,6 +67,12 @@ function serve({ hub, contracts = [contract()], invoices = INVOICES, payments = 
       if (!proven) return apiError(403, "step_up_required", { purpose: "finance.payment" });
       writes.push({ path: p, body: await request.json() });
       return Response.json(PAYMENTS[0], { status: 201 });
+    }
+    const act = /^\/api\/finance\/payments\/([\w-]+)\/(purpose|service|reverse)\/$/.exec(p);
+    if (act) {
+      if (!proven) return apiError(403, "step_up_required", { purpose: "finance.payment" });
+      writes.push({ path: p, body: await request.json() });
+      return Response.json(payments.find((row) => row.id === act[1]));
     }
     const one = /^\/api\/finance\/invoices\/([\w-]+)\/$/.exec(p);
     if (one) return Response.json(invoices.find((row) => row.id === one[1]));
@@ -168,7 +174,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     const card = (await screen.findByRole("heading", { name: "Contract" })).closest("section")!;
     await within(card).findByText("Lifetime Standard");
-    expect(text(card)).toBe("Contract Package Lifetime Standard Upfront XXX 30,000 Support share 8% Percent of sales Next statement — Signed 2 Dec 2026");
+    expect(text(card)).toBe("Contract New version Package Lifetime Standard Upfront XXX 30,000 Support share 8% Percent of sales Next statement — Signed 2 Dec 2026");
   });
 
   it("the payments card lists each row with a short day; a refund and a reversed row are marked; Record payment is in its place", async () => {
@@ -176,8 +182,8 @@ describe("Client hub: Money tab, laid out as the board", () => {
     const card = (await screen.findByRole("heading", { name: "Payments" })).closest("section")!;
     await within(card).findByText("Refund");
     expect(text(card)).toContain("Payments Record payment");
-    expect(text(card)).toContain("XXX 10,000 Bank transfer 4 Dec");
-    expect(text(card)).toContain("XXX 500 Cash Refund 6 Dec");
+    expect(text(card)).toContain("XXX 10,000 Bank transfer · Upfront 4 Dec");
+    expect(text(card)).toContain("XXX 500 Cash · Upfront Refund 6 Dec");
     expect(text(card)).toContain("XXX 7,777 Bank transfer Reversed 7 Dec");
     expect(text(card)).toContain("Bank transfer Reversal 8 Dec");
   });
@@ -315,6 +321,7 @@ describe("Client hub: Money tab flows", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
     expect(dialog.getByLabelText("Currency")).toHaveValue("XXX");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "InstaPay");
     await user.type(dialog.getByLabelText("Amount"), "1500");
     await user.click(dialog.getByLabelText("Received on"));
@@ -325,9 +332,49 @@ describe("Client hub: Money tab flows", () => {
     await user.click(stepUp.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
-      body: { kind: "payment", method: "instapay", amount_minor: 150_000, currency: "XXX", received_on: "2026-12-01", reference: null, note: "" },
+      body: { kind: "payment", purpose: "revenue_share", method: "instapay", amount_minor: 150_000, currency: "XXX", received_on: "2026-12-01", reference: null, note: "" },
     }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment recorded."));
+  });
+
+  it("a payment that is not classified says so, and its menu classifies it with a fresh code", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve({ payments: [payment({ purpose: null, purpose_from: null, service: null, service_from: null })] });
+    renderApp("/clients/c1?tab=money", ALL, handler);
+    expect(await screen.findByText("Not classified")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Actions 4 Dec" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    await user.type(stepUp.getByLabelText("Authenticator code"), "135790");
+    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(writes).toEqual([{ path: "/api/finance/payments/p/purpose/", body: { purpose: "upfront", version: 0 } }]));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Classify the payment" })).toBeNull());
+  });
+
+  it("Reverse asks for a reason and can be cancelled; a reversed row and a reversal have no menu", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/clients/c1?tab=money", ALL, handler);
+    await user.click(await screen.findByRole("button", { name: "Actions 4 Dec" }));
+    expect(screen.queryByRole("button", { name: "Actions 7 Dec" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions 8 Dec" })).toBeNull();
+    await user.click(await screen.findByRole("menuitem", { name: "Reverse" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Reverse the payment of 4 Dec 2026?" }));
+    await user.click(dialog.getByRole("button", { name: "Reverse" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Give the reason for the reversal.");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual([]);
+  });
+
+  it("a reader without the permissions has no payment menu and no contract action", async () => {
+    renderApp("/clients/c1?tab=money", meWith("clients.view", "finance.view"), serve().handler);
+    await screen.findByText("Refund");
+    expect(screen.queryByRole("button", { name: /^Actions \d/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New version" })).toBeNull();
   });
 });
 

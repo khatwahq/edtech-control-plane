@@ -51,11 +51,11 @@ export function DetailHeader({ crumbs, avatar, title, meta, actions, tabs, class
           </span>
         ))}
       </nav>
-      <div className="flex items-center gap-4">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-track text-[15px] font-semibold text-t2">{avatar}</span>
-        <div className="flex flex-col gap-[7px]">
+      <div className="flex flex-wrap items-center gap-4">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-track text-[15px] font-semibold text-t2">{avatar}</span>
+        <div className="flex min-w-0 flex-col gap-[7px] max-[640px]:max-w-[calc(100%-60px)]">
           <h1 className="m-0 text-[24px] font-semibold leading-[1.3] en:tracking-[-0.025em] text-t1">{title}</h1>
-          <div className="flex items-center gap-2 [&>*]:leading-[normal]">{meta}</div>
+          <div className="flex flex-wrap items-center gap-2 [&>*]:leading-[normal]">{meta}</div>
         </div>
         {actions && <div className="ms-auto flex gap-2">{actions}</div>}
       </div>

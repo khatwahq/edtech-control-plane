@@ -3,7 +3,7 @@ import { netPaid, overdueOf, upfrontOf } from "./moneyTotals";
 
 const CLIENT = { id: "c1", name: "Demo", slug: "demo" };
 const pay = (patch: Partial<Payment>): Payment => ({
-  id: "p", client: CLIENT, kind: "payment", method: "cash", amount_minor: 1000, currency: "XXX", exponent: 2, received_on: "2026-12-01", reference: null, note: "",
+  id: "p", client: CLIENT, kind: "payment", method: "cash", amount_minor: 1000, currency: "XXX", exponent: 2, purpose: "upfront", purpose_from: "row", purpose_version: 0, service: "lms", service_from: "purpose", service_version: 0, received_on: "2026-12-01", reference: null, note: "",
   reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false, duplicate_reason: null, recorded_by: "u", recorded_at: "2026-12-01T10:00:00Z", ...patch,
 });
 const inv = (patch: Partial<Invoice>): Invoice => ({

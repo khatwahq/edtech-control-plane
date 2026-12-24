@@ -5,6 +5,7 @@ import { CrmDataTable, type ColumnDef } from "@/components/crm/CrmDataTable";
 import { PageHeader } from "@/components/crm/PageHeader";
 import { QueryError } from "@/components/ui/query-error";
 import { RelativeTime } from "@/components/ui/when";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type Deployment, useGetDeploymentsQuery } from "./deploymentsApi";
 import { DeploymentStateBadge } from "./parts";
@@ -31,6 +32,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
   error?: React.ReactNode;
   compact?: boolean;
 }) {
+  const tx = useBoardText();
   const [page, setPage] = useState(1); // the server sends its latest 100: paged here, 50 to a page like every list
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
@@ -42,7 +44,7 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         id: "client",
         accessorFn: (row) => row.client_name.toLowerCase(),
         meta: { label: "Client" },
-        header: "Client",
+        header: tx("Client"),
         cell: ({ row: { original: row } }) => (
           <div className="flex w-36 flex-col">
             <Link to={deploymentPath(row)} className="font-medium text-primary-text hover:underline">{row.client_name}</Link>
@@ -54,12 +56,12 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         id: "release",
         accessorFn: (row) => row.tag,
         meta: { label: compact ? "Release and server" : "Release and servers" },
-        header: compact ? "Release" : "Release and server",
+        header: tx(compact ? "Release" : "Release and server"),
         cell: ({ row: { original: row } }) => (
           <div className="flex max-w-[12rem] flex-col">
             <Link to={deploymentPath(row)} className="whitespace-nowrap font-medium text-primary-text hover:underline">{row.tag}</Link>
-            <span className="break-words text-sm text-gray-600">to {row.server_label}</span>
-            {compact && <span className="break-words text-xs text-gray-500">by <Email value={row.requested_by} /></span>}
+            <span className="break-words text-sm text-gray-600">{tx("to")} {row.server_label}</span>
+            {compact && <span className="break-words text-xs text-gray-500">{tx("by")} <Email value={row.requested_by} /></span>}
           </div>
         ),
       },
@@ -67,12 +69,12 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         id: "state",
         accessorFn: (row) => row.state,
         meta: { label: "State" },
-        header: "State",
+        header: tx("State"),
         cell: ({ row: { original: row } }) => (
           compact ? (
             <div className="flex flex-col items-start gap-1">
               <DeploymentStateBadge state={row.state} />
-              <span className="text-xs text-gray-500">requested <RelativeTime value={row.created_at} now={new Date()} /></span>
+              <span className="text-xs text-gray-500">{tx("requested")} <RelativeTime value={row.created_at} now={new Date()} /></span>
             </div>
           ) : <DeploymentStateBadge state={row.state} />
         ),
@@ -81,14 +83,14 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
         id: "requested_by",
         accessorFn: (row) => row.requested_by,
         meta: { label: "Requested by", hideable: true },
-        header: "Requested by",
+        header: tx("Requested by"),
         cell: ({ row: { original: row } }) => <span className="text-sm"><Email value={row.requested_by} /></span>,
       },
       !compact && {
         id: "created",
         accessorFn: (row) => row.created_at,
         meta: { label: "Created and finished", hideable: true },
-        header: "Created",
+        header: tx("Created"),
         cell: ({ row: { original: row } }) => (
           <div className="flex flex-col whitespace-nowrap">
             <RelativeTime value={row.created_at} now={new Date()} />
@@ -100,11 +102,11 @@ export function DeploymentsTable({ rows, loading, fetching, error, compact = fal
       },
     ];
     return all.filter((column): column is ColumnDef<Deployment, unknown> => Boolean(column));
-  }, [compact]);
+  }, [compact, tx]);
 
   return (
     <CrmDataTable
-      label="Deployments"
+      label={tx("Deployments")}
       noun="deployments"
       data={rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)}
       columns={columns}

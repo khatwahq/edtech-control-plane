@@ -1,5 +1,8 @@
 import { useId } from "react";
 
+import { useT } from "@/i18n";
+
+import { FormError } from "./field";
 import { Label } from "./label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
@@ -26,8 +29,9 @@ export function SelectField({ value, onValueChange, options, id, className, disa
   "aria-label"?: string;
   "aria-describedby"?: string;
 }) {
+  const { dir } = useT();
   return (
-    <Select value={value === "" ? EMPTY : value} disabled={disabled}
+    <Select dir={dir} value={value === "" ? EMPTY : value} disabled={disabled}
       onValueChange={(next) => onValueChange(next === EMPTY ? "" : next)}>
       <SelectTrigger id={id} aria-label={label} aria-describedby={describedBy} className={className ?? "w-full"}>
         <SelectValue />
@@ -44,9 +48,10 @@ export function SelectField({ value, onValueChange, options, id, className, disa
 }
 
 /** A labelled SelectField, spaced as Field: the label above, the help below. */
-export function LabeledSelect({ label, hint, wrapperClassName = "flex flex-col gap-1.5", labelClassName, ...props }: Omit<Parameters<typeof SelectField>[0], "id" | "aria-label"> & {
+export function LabeledSelect({ label, hint, error, wrapperClassName = "flex flex-col gap-1.5", labelClassName, ...props }: Omit<Parameters<typeof SelectField>[0], "id" | "aria-label"> & {
   label: string;
   hint?: string;
+  error?: string | null;
   wrapperClassName?: string;
   labelClassName?: string;
 }) {
@@ -54,8 +59,9 @@ export function LabeledSelect({ label, hint, wrapperClassName = "flex flex-col g
   return (
     <div className={wrapperClassName}>
       <Label htmlFor={id} className={labelClassName}>{label}</Label>
-      <SelectField id={id} aria-describedby={hint ? `${id}-hint` : undefined} className="w-full" {...props} />
-      {hint && <p id={`${id}-hint`} className="m-0 text-[12px] leading-normal text-t3">{hint}</p>}
+      <SelectField id={id} aria-describedby={hint || error ? `${id}-hint` : undefined} className="w-full" {...props} />
+      <FormError id={`${id}-hint`} message={error} />
+      {hint && !error && <p id={`${id}-hint`} className="m-0 text-[12px] leading-normal text-t3">{hint}</p>}
     </div>
   );
 }

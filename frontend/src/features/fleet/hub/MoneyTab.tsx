@@ -15,7 +15,8 @@ import {
 } from "@/features/finance/financeApi";
 import { MODEL_TEXT, formatAxis, modelUses, rateText } from "@/features/finance/format";
 import { InvoiceDetail } from "@/features/finance/Invoices";
-import { RecordPaymentDialog } from "@/features/finance/Payments";
+import { NewContractDialog, NewVersionDialog } from "@/features/finance/ContractDialogs";
+import { ClassifyDialog, RecordPaymentDialog, ReverseDialog } from "@/features/finance/Payments";
 import { netPaid, overdueOf, upfrontOf } from "@/features/finance/moneyTotals";
 import { cairoToday, formatDayIn, formatDayShortIn, formatMonthNameIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
@@ -95,7 +96,7 @@ export function MoneyActions({ client }: { client: ClientDetail }) {
     <>
       <Soon><Button variant="secondary" disabled>{plus}{tx("New invoice")}</Button></Soon>
       {canRecord
-        ? <RecordPaymentDialog clientId={client.id} currency={data.paymentRows[0]?.currency ?? data.currency ?? ""} trigger={<Button>{tx("Record payment · rule")}</Button>} />
+        ? <RecordPaymentDialog clientId={client.id} currency={data.paymentRows[0]?.currency ?? data.currency ?? ""} rows={data.paymentRows} trigger={<Button>{tx("Record payment · rule")}</Button>} />
         : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex">{record}</span></Tooltip></TooltipProvider>}
     </>
   );
@@ -105,7 +106,7 @@ export function MoneyActions({ client }: { client: ClientDetail }) {
 export function MoneyTab({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const { language } = useT();
-  const { me, readsFinance, readsPayments, readsHub, contracts, invoices, payments, hub, contractRows, version, invoiceRows, paymentRows, currency } = useMoneyData(client.id);
+  const { me, readsFinance, readsPayments, readsHub, contracts, invoices, payments, hub, contractRows, newest, version, invoiceRows, paymentRows, currency } = useMoneyData(client.id);
   const canManage = hasPermission(me, "finance.manage");
   const canRecord = hasPermission(me, "finance.record_payment");
   const [opened, setOpened] = useState<string | null>(null);
@@ -191,11 +192,11 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   const shownInvoices = invoiceRows.slice(0, SHOWN_INVOICES);
   const shownPayments = paymentRows.slice(0, SHOWN_PAYMENTS);
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid grid-cols-1 items-start gap-6 min-[1360px]:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-5">
         {errors}
-        <div className="flex gap-7 border-y border-line">
-          {stats.flatMap((stat, index) => (index === 0 ? [stat] : [<span key={`line-${index}`} className="w-px bg-line" />, stat]))}
+        <div className="grid grid-cols-2 gap-x-7 border-y border-line md:flex md:gap-7">
+          {stats.flatMap((stat, index) => (index === 0 ? [stat] : [<span key={`line-${index}`} className="hidden w-px bg-line md:block" />, stat]))}
         </div>
         {banner && (
           <div role="status" className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]">
@@ -204,7 +205,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
         )}
         <Card title={tx("Invoices")} action={<Soon><Button variant="secondary" size="compact" disabled>{plus}{tx("New invoice")}</Button></Soon>}>
           {!readsFinance ? hidden : !invoices.currentData ? <NotAvailable>{invoices.error ? tx("Not available yet") : "…"}</NotAvailable> : (
-            <div className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
+            <div className="overflow-x-auto rounded-xl border border-line px-1.5 pb-2 pt-1.5"><div className="min-w-[640px]">
               <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3")}>
                 {head(tx("Invoice"))}{head(tx("For"))}{head(tx("Due"))}{head(tx("Amount"))}{head(tx("Status"))}<span />
               </div>
@@ -237,19 +238,21 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                   );
                 })}
               </div>
-            </div>
+            </div></div>
           )}
         </Card>
       </div>
-      <div className="flex min-w-0 flex-col gap-5">
-        <Card title={tx("Contract")}>
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
+        <Card title={tx("Contract")} action={!canManage || !contracts.currentData ? undefined : newest
+          ? <NewVersionDialog contract={newest} trigger={<Button variant="secondary" size="compact">{tx("New version")}</Button>} />
+          : <NewContractDialog clientId={client.id} clientName={client.name} trigger={<Button variant="secondary" size="compact">{plus}{tx("New contract")}</Button>} />}>
           {!readsFinance ? hidden : !contracts.currentData ? <NotAvailable>{contracts.error ? tx("Not available yet") : "…"}</NotAvailable>
             : !version ? <NotAvailable>{tx("No contract yet")}</NotAvailable>
               : <ContractRows version={version} upfront={upfront} contract={contractRows.find((row) => row.versions.some((entry) => entry.id === version.id))!} />}
         </Card>
         <Card title={tx("Payments")} action={canRecord && payments.currentData ? (
           <RecordPaymentDialog clientId={client.id} currency={paymentRows[0]?.currency ?? currency ?? ""}
-            trigger={<Button variant="secondary" size="compact">{plus}{tx("Record payment · rule")}</Button>} />
+            rows={paymentRows} trigger={<Button variant="secondary" size="compact">{plus}{tx("Record payment · rule")}</Button>} />
         ) : (
           <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}>
             <span tabIndex={0} className="inline-flex"><Button variant="secondary" size="compact" disabled>{plus}{tx("Record payment · rule")}</Button></span>
@@ -258,7 +261,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
           {!readsPayments ? hidden : !payments.currentData ? <NotAvailable>{payments.error ? tx("Not available yet") : "…"}</NotAvailable>
             : shownPayments.length === 0 ? <NotAvailable>{tx("No payment yet")}</NotAvailable> : (
               <div className="flex flex-col gap-3.5">
-                {shownPayments.map((row) => <PaymentRow key={row.id} row={row} dayText={dayText} />)}
+                {shownPayments.map((row) => <PaymentRow key={row.id} row={row} dayText={dayText} canRecord={canRecord} />)}
               </div>
             )}
         </Card>
@@ -268,8 +271,12 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   );
 }
 
-function PaymentRow({ row, dayText }: { row: Payment; dayText: (day: string) => string }) {
+const PURPOSE_WORD: Record<string, string> = { upfront: "Upfront", revenue_share: "Support share", other: "Other" };
+
+function PaymentRow({ row, dayText, canRecord }: { row: Payment; dayText: (day: string) => string; canRecord: boolean }) {
   const tx = useBoardText();
+  const [action, setAction] = useState<"classify" | "reverse" | null>(null);
+  const live = row.kind !== "reversal" && !row.reversed_by;
   const mark = row.reversed_by ? tx("Reversed") : row.kind === "refund" ? tx("Refund") : row.kind === "reversal" ? tx("Reversal") : null;
   const plain = row.kind === "payment" && !row.reversed_by;
   return (
@@ -279,9 +286,24 @@ function PaymentRow({ row, dayText }: { row: Payment; dayText: (day: string) => 
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
         <Amount minor={row.amount_minor} currency={row.currency} num="font-mono text-[13px] font-medium text-t1" unit="text-[11px] font-medium text-t1" />
-        <span className="flex items-center gap-1.5 text-[12px] text-t3">{tx(METHOD_WORD[row.method] ?? "Other")}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
+        <span className="flex items-center gap-1.5 text-[12px] text-t3">{[tx(METHOD_WORD[row.method] ?? "Other"), row.purpose && live ? tx(PURPOSE_WORD[row.purpose] ?? "Other") : null].filter(Boolean).join(" · ")}{live && !row.purpose && <StatusBadge className="h-[22px]" tone="warn">{tx("Not classified")}</StatusBadge>}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
       </div>
-      <span className="ms-auto font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
+      <span className="ms-auto whitespace-nowrap font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
+      {canRecord && live && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={`${tx("Actions")} ${dayText(row.received_on)}`} className="-me-1.5 size-6 shrink-0">
+              <MoreHorizontal aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setAction("classify")}>{tx(row.purpose ? "Change what it is for" : "Classify")}</DropdownMenuItem>
+            <DropdownMenuItem className="text-bad" onSelect={() => setAction("reverse")}>{tx("Reverse")}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {action === "classify" && <ClassifyDialog payment={row} close={() => setAction(null)} />}
+      {action === "reverse" && <ReverseDialog payment={row} close={() => setAction(null)} />}
     </div>
   );
 }

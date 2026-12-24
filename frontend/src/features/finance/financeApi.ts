@@ -242,6 +242,8 @@ export interface Invoice {
   snapshot?: string | null;
   /** Only on one invoice's answer: each email of it or of a credit note of it (PR F9), newest first. */
   sends?: InvoiceSend[];
+  /** Only on one invoice's answer, with business metrics: the orders it billed that were reversed later, and their credit. */
+  order_credits?: { billed_count: number; reversed_count: number; credited_minor: number; /** given back by credit notes for the reversed orders */ credit_notes_minor?: number; open_minor: number } | null;
 }
 
 /**
@@ -278,10 +280,25 @@ export type PaymentKind = "payment" | "refund" | "reversal";
 export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
 export type DuplicateReason = "separate_payment" | "other";
 
+/** What a payment is for. Only "upfront" reduces the balance of the client's upfront order. */
+export type PaymentPurpose = "upfront" | "revenue_share" | "other";
+/** Which service the money is for. Upfront orders and the revenue share are the LMS unless someone says otherwise. */
+export type PaymentService = "lms" | "khatwa_ai" | "vstream";
+
 export interface Payment {
   id: string;
   client: { id: string; name: string; slug: string };
   kind: PaymentKind;
+  /** The one that counts: the newest correction, else what was recorded. null: "not classified". */
+  purpose: PaymentPurpose | null;
+  purpose_from: "tag" | "row" | null;
+  /** Sent back when it is corrected; 0 when it never was. */
+  purpose_version: number;
+  /** null: no service is known for it. */
+  service: PaymentService | null;
+  /** "tag": someone said it; "purpose": it follows from the purpose. */
+  service_from: "tag" | "purpose" | null;
+  service_version: number;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
@@ -303,6 +320,8 @@ export interface Payment {
 
 export interface PaymentInput {
   kind: "payment" | "refund";
+  purpose: PaymentPurpose;
+  service?: PaymentService;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
@@ -313,11 +332,14 @@ export interface PaymentInput {
   duplicate_reason?: DuplicateReason;
 }
 
+/** Refusals that say the invoice on the screen is not the one on the server any more. */
+const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open", "no_order_credit", "credit_exceeds_order_credit"].includes(error.code) || Boolean(error.missing_commission);
+
 const invoiceWrite = {
   extraOptions: { silent: true },
   // a stale version reloads the invoice too, so the next try names its new version
   invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
-    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+    error && !reloads(error) ? [] : ["Invoices", "Alerts"],
 };
 
 const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
@@ -334,15 +356,21 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Invoices"],
       extraOptions: { silent: true },
     }),
-    issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
-      query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
+    issueInvoice: build.mutation<Invoice, { id: string; version: number; confirm_missing_commission?: string[] }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** Builds a draft again from the newest data; its adjustments stay. */
+    rebuildInvoice: build.mutation<Invoice, { id: string; version: number }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}rebuild/`, method: "POST", body }),
       ...invoiceWrite,
     }),
     voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
       ...invoiceWrite,
     }),
-    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+    /** for_reversed_orders: asked while an automatic credit for reversed orders is open; true takes the amount off it. */
+    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string; for_reversed_orders?: boolean }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
       ...invoiceWrite,
     }),
@@ -376,6 +404,17 @@ export const invoiceApi = api.injectEndpoints({
       query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
+    }),
+    /** Corrects what a payment is for (null takes the last correction back); its row and its money never change. */
+    tagPaymentPurpose: build.mutation<Payment, { id: string; purpose: PaymentPurpose | null; version: number }>({
+      query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/purpose/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "stale_version" ? [] : ["Payments"]),
+    }),
+    tagPaymentService: build.mutation<Payment, { id: string; service: PaymentService | null; version: number }>({
+      query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/service/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "stale_version" ? [] : ["Payments"]),
     }),
     reversePayment: build.mutation<Payment, { id: string; reason: string }>({
       query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
@@ -445,8 +484,8 @@ export const hubMoneyApi = api.injectEndpoints({
 export const { useGetHubMoneyQuery } = hubMoneyApi;
 
 export const {
-  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
-  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 
 /**

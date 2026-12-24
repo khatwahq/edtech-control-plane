@@ -1,6 +1,8 @@
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
+import type { PaymentPurpose, PaymentService } from "./financeApi";
+
 /**
  * Every code finance's contract and Settings writes refuse a request with (backend finance/services.py,
  * finance/finance_settings.py, finance/exceptions.py), in plain words. A test (codes.test.ts) reads those files and fails
@@ -128,7 +130,7 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   rate_not_set: "Revenue share is missing: the contract's terms have no rate or amount yet. Issuing without it needs a confirmation of that reason.",
   model_retired: "Revenue share is missing: the contract still has the retired tiered model. Issuing without it needs a confirmation of that reason.",
   currency_differs: "Revenue share is missing: part of the month is in another currency than the contract. Issuing without it needs a confirmation of that reason.",
-  orders_credited: "A later invoice credits reversed orders of this one. Credit the rest instead, or void that invoice first.",
+  orders_credited: "A later invoice already gave back reversed orders of this one, so it is not voided. Void that later invoice first, or write a credit note for the part that was not given back yet.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
@@ -229,6 +231,9 @@ export const VOID_REASON_TEXT: Record<string, string> = {
 };
 export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge", order_credit: "Credit for reversed orders" };
 export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
+export const PURPOSE_TEXT: Record<PaymentPurpose, string> = { upfront: "Upfront order", revenue_share: "Revenue share", other: "Other" };
+export const SERVICE_TEXT: Record<PaymentService, string> = { lms: "LMS", khatwa_ai: "Khatwa AI", vstream: "VStream" };
+
 export const METHOD_TEXT: Record<string, string> = {
   bank_transfer: "Bank transfer",
   instapay: "InstaPay",

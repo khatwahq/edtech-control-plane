@@ -169,6 +169,12 @@ export function formatInstantDayIn(value: string | null | undefined, language: "
   return at && !Number.isNaN(at.getTime()) ? AR_DAY.format(at) : "—";
 }
 
+/** `formatExact` ("7 Dec 2026, 14:55", Cairo) in the panel's language: "7 ديسمبر 2026، 14:55" in Arabic. */
+export function formatExactIn(value: string | null | undefined, language: "en" | "ar"): string {
+  if (language !== "ar" || !value || formatExact(value) === "—") return formatExact(value);
+  return `${formatInstantDayIn(value, "ar")}، ${formatClock(value)}`;
+}
+
 /** `formatDay` (a Cairo calendar day, YYYY-MM-DD) in the panel's language. */
 export function formatDayIn(day: string | null | undefined, language: "en" | "ar"): string {
   if (language !== "ar") return formatDay(day);

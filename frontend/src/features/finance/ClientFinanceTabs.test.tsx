@@ -53,7 +53,7 @@ const HIDDEN = (invoice: Invoice): Invoice => (invoice.commission === "shown"
   ? { ...invoice, commission: "hidden", subtotal_minor: null, total_minor: null, credit_notes: invoice.credit_notes.map((note) => ({ ...note, amount_minor: null })) }
   : invoice);
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
-  id: "p", client: CLIENT, kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
+  id: "p", client: CLIENT, kind: "payment", purpose: "upfront", purpose_from: "row", purpose_version: 0, service: "lms", service_from: "purpose", service_version: 0, method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: "TRX-1", note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
   duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
