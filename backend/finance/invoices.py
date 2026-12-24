@@ -463,6 +463,7 @@ def _create(client: Client, period: date, proposal: Proposal) -> Invoice:
 
 def _rebuild(invoice: Invoice, proposal: Proposal) -> None:
     _apply(invoice, proposal)
+    invoice.save()  # its currency first: a trigger compares each charge line with it
     _write_lines(invoice, proposal.lines)
     invoice.version += 1
     invoice.save()

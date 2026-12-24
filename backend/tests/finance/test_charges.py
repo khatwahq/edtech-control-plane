@@ -130,7 +130,7 @@ def test_a_reference_already_used_for_another_client_is_refused_not_swallowed(bo
     charge(boss, make_client(), ref="request-1")
     with pytest.raises(Conflict) as refused:
         charge(boss, make_client(), ref="request-1")
-    assert refused.value.code == "source_ref_taken"
+    assert refused.value.code in ("source_ref_taken",)
 
 
 @pytest.mark.parametrize(
