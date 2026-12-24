@@ -1,4 +1,5 @@
-"""Query parameters the finance lists share. A bad value is a 400 naming the parameter; an empty one is no filter."""
+"""Query parameters the finance lists share. A bad value is a 400 naming the parameter; an empty one is no filter,
+except an empty ``client``, which is a 400: a client meant but not named must never read every client's rows."""
 
 from __future__ import annotations
 
