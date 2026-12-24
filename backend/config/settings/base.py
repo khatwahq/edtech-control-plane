@@ -412,6 +412,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),
     },
+    # expenses: the reminders before each vendor's due date, and the overdue one after it (Cairo; idempotent)
+    "expenses-vendor-reminders": {
+        "task": "expenses.tasks.remind_vendor_due",
+        "schedule": crontab(minute=0, hour=7),
+    },
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
 # workers consume only the default queue, so an SSH task can never run in a process without SSH_KEK by mistake.
