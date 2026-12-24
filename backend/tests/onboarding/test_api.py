@@ -98,7 +98,7 @@ def test_list_and_client_choices(clock):
     (summary,) = listed.json()["results"]
     assert summary["id"] == draft["id"]
     assert summary["client"] == draft["client"]
-    assert (summary["brand_done"], summary["steps_done"], summary["steps_total"]) == (False, 0, 10)
+    assert (summary["brand_done"], summary["steps_done"], summary["steps_total"]) == (False, 1, 10)
 
     choices = actor.get(f"{URL}clients/")
     assert choices.status_code == 200
@@ -126,7 +126,9 @@ def test_detail_describes_the_wizard_and_disabled_brand_request(clock):
     assert set(draft["assets"]) == {"logo", "favicon", "iconmark"}
     assert draft["brand_request"]["enabled"] is False
     assert draft["brand_request"]["reason"].strip()
-    assert brand_step(draft)["state"] == "current"
+    assert {step["key"] for step in draft["steps"] if step["state"] == "done"} == {"client"}
+    assert {step["key"] for step in draft["steps"] if step["state"] == "current"} == {"brand"}
+    assert sum(step["state"] == "next" for step in draft["steps"]) == 8
 
 
 def test_save_requires_a_version_and_returns_the_current_draft_when_stale(clock):
@@ -200,14 +202,14 @@ def test_finish_completes_brand_and_an_edit_reopens_it(clock):
     finished = response.json()
     assert finished["brand_done"] is True
     assert brand_step(finished)["state"] == "done"
-    assert finished["steps_done"] == 1
+    assert finished["steps_done"] == 2
     assert actor.get(detail_url(draft)).json() == finished
 
     edited = save_brand(actor, finished, {"name_primary": "Sample Revised"})
     assert edited.status_code == 200, edited.content
     reopened = edited.json()
     assert reopened["brand_done"] is False
-    assert reopened["steps_done"] == 0
+    assert reopened["steps_done"] == 1
     assert reopened["problems"] == {}
     assert brand_step(reopened)["state"] == "current"
 
