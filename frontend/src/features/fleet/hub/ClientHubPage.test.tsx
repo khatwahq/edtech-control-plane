@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 
 import { meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -34,6 +34,13 @@ describe("Client hub", () => {
     expect(await screen.findAllByText("Not available yet")).not.toHaveLength(0);
   });
 
+  it("the header says since when, and the tabs follow the board's order", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage"), serve);
+    expect(await screen.findByText("since 2 Dec 2026")).toBeVisible();
+    const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Overview", "Platform", "Features"]);
+  });
+
   it("a tab the person cannot open is not shown, and its data is never asked for", async () => {
     const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view"), serve);
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
@@ -48,10 +55,33 @@ describe("Client hub", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
   });
 
-  it("the People tab lists the contacts; Add contact only with clients.manage", async () => {
-    renderApp("/clients/c1?tab=people", meWith("clients.view"), serve);
-    expect(await screen.findByText("Pat Contact")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Add contact/ })).toBeNull();
+  it("the header has exactly Open platform and the next step: no Manage client button", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [{ step: "brand", status: "warn" }]));
+    expect(await screen.findByRole("link", { name: /Next step: Brand/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open platform" })).toBeVisible();
+    expect(screen.queryByText("Manage client")).toBeNull();
+  });
+
+  it("tabs for pages without a tab yet (Brand, Money, People, Activity, old Deployments and Releases) are not shown", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "deploy.uat", "finance.view", "brand.edit"), serve);
+    expect(await screen.findByRole("tab", { name: "Platform" })).toBeVisible();
+    for (const name of ["Brand & look", "Money", "People & support", "Activity", "Deployments", "Releases", "Business"]) {
+      expect(screen.queryByRole("tab", { name })).toBeNull();
+      expect(within(screen.getByRole("tablist", { name: "Client sections" })).queryByRole("link", { name })).toBeNull();
+    }
+  });
+
+  it("Platform carries the servers, then Deployments (with a deploy permission) and the pinned release below", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
+    expect(screen.getByText("Pinned release")).toBeVisible();
+  });
+
+  it("the old ?tab=releases address opens Platform; a deploy reader without servers.view still gets the tab", async () => {
+    renderApp("/clients/c1?tab=releases", meWith("clients.view", "deploy.uat"), serve);
+    expect(await screen.findByText("Pinned release")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("data-state", "active");
+    expect(screen.queryByText("Domain and deploy")).toBeNull();
   });
 
   it("Features and Deployments tabs follow their own permissions and ask for nothing otherwise", async () => {
@@ -62,27 +92,76 @@ describe("Client hub", () => {
     expect(requestsOf(fetch).filter((line) => /features|deployments/.test(line))).toEqual([]);
   });
 
-  it("a features manager sees the Features tab, a deploy reader the Deployments tab", async () => {
-    renderApp("/clients/c1", meWith("clients.view", "features.manage", "deploy.uat"), serve);
+  it("a features manager sees the Features tab", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "features.manage"), serve);
     expect(await screen.findByRole("tab", { name: "Features" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Deployments" })).toBeVisible();
   });
 
-  it("clients.manage sees Add contact on the People tab", async () => {
-    renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
-    expect(await screen.findByRole("button", { name: /Add contact/ })).toBeVisible();
-  });
-
-  it("Suspend is offered only with clients.suspend; the Releases tab shows the pin", async () => {
+  it("Suspend is offered only with clients.suspend", async () => {
     renderApp("/clients/c1", meWith("clients.view"), serve);
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Suspend/ })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Releases" })).toBeVisible();
   });
 
   it("clients.suspend sees Suspend in the header", async () => {
     renderApp("/clients/c1", meWith("clients.view", "clients.suspend"), serve);
     expect(await screen.findByRole("button", { name: /^Suspend/ })).toBeVisible();
+  });
+});
+
+const row = (state: string, client_id: string | null = "c1") => ({ id: `s-${state}`, label: state, client_id, state });
+function serveHeader(states: string[], checks: { step: string; status: string }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
+  return (request: Request, url: URL) => {
+    if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [...states.map((state) => row(state)), row("down", "other")] });
+    if (url.pathname === "/api/onboarding/") return Response.json({ results: onboardings });
+    if (url.pathname === "/api/onboarding/o1/checks/") return Response.json({ results: checks.map((check) => ({ ...check, code: check.step })) });
+    return serve(request, url);
+  };
+}
+const SERVERS_ME = meWith("clients.view", "servers.view", "clients.onboard");
+
+describe("Client hub header: health and next step", () => {
+  it.each([
+    [["ok", "ok"], "Healthy"],
+    [["ok", "degraded"], "Warning"],
+    [["ok", "degraded", "down"], "Down"],
+    [["ok", "silent"], "Down"],
+  ])("health of %j is %s (another client's servers do not count)", async (states, word) => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader(states));
+    expect(await screen.findByText(word)).toBeVisible();
+  });
+
+  it("no health chip without servers, with only maintenance, or without a server reader", async () => {
+    for (const [me, states] of [[SERVERS_ME, []], [SERVERS_ME, ["maintenance", "unknown"]], [meWith("clients.view", "clients.onboard"), ["ok"]]] as const) {
+      const { fetch } = renderApp("/clients/c1", me, serveHeader([...states]));
+      expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText(/^(Healthy|Warning|Down)$/)).toBeNull();
+      if (me !== SERVERS_ME) expect(requestsOf(fetch).filter((line) => line.includes("monitoring"))).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("Next step names the first step that is not ok or off, and links to where it is done", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok" }, { step: "contract", status: "off" }, { step: "server_setup", status: "blocked" }, { step: "brand", status: "warn" },
+    ]));
+    const link = await screen.findByRole("link", { name: /Next step: Server setup/ });
+    expect(link).toHaveAttribute("href", "/clients/c1?tab=platform");
+  });
+
+  it("Next step is hidden when every step is ok, without an onboarding row, and without onboarding access", async () => {
+    for (const [me, handler] of [
+      [SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "brand", status: "off" }])],
+      [SERVERS_ME, serveHeader([], [{ step: "brand", status: "warn" }], [])],
+      [meWith("clients.view"), serveHeader([], [{ step: "brand", status: "warn" }])],
+    ] as const) {
+      renderApp("/clients/c1", me, handler);
+      expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("link", { name: /Next step/ })).toBeNull();
+      cleanup();
+    }
   });
 });
 
