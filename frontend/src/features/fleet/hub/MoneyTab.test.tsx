@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -20,7 +20,7 @@ const WHO = { id: "c1", name: "Client A", slug: "client-a" };
 const contract = (terms: "shown" | "hidden" = "shown"): Contract => ({
   id: "k1", client: WHO, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "2026-12-02T10:00:00Z", commission: terms,
   versions: [{
-    id: "v1", version: 1, starts_on: "2026-12-02", ends_on: null, plan: "Lifetime Standard", package: null, base_fee_minor: 3_000_000, currency: "XXX",
+    id: "v1", version: 1, starts_on: "2026-12-02", ends_on: null, plan: "Lifetime Standard", package: null, base_fee_minor: 150_000, upfront_minor: 3_000_000, currency: "XXX",
     billing_period: "month", payment_terms_days: 30, signed_on: "2026-12-02", created_at: "2026-12-02T10:00:00Z",
     commission_terms: { model: "percent", rate_bp: terms === "shown" ? 800 : undefined, base: "paid_orders", currency: "XXX", has_rate: true, cap_minor: undefined, tiers: undefined, bands: undefined, minimum_minor: undefined },
   }],
@@ -48,14 +48,15 @@ const PAYMENTS: Payment[] = [
   payment({ id: "p4", kind: "reversal", amount_minor: 777_700, reverses: "p3", received_on: "2026-12-08" }),
 ];
 
-interface Options { contracts?: Contract[]; invoices?: Invoice[]; payments?: Payment[]; more?: boolean; fail?: "invoices" | "payments" | "contracts"; hideInvoices?: boolean }
-function serve({ contracts = [contract()], invoices = INVOICES, payments = PAYMENTS, more = false, fail, hideInvoices = false }: Options = {}) {
+interface Options { hub?: unknown; contracts?: Contract[]; invoices?: Invoice[]; payments?: Payment[]; more?: boolean; fail?: "invoices" | "payments" | "contracts"; hideInvoices?: boolean }
+function serve({ hub, contracts = [contract()], invoices = INVOICES, payments = PAYMENTS, more = false, fail, hideInvoices = false }: Options = {}) {
   const writes: { path: string; body: unknown }[] = [];
   let proven = false;
   const handler = async (request: Request, url: URL) => {
     const p = url.pathname;
     if (p === "/api/clients/c1/") return Response.json(CLIENT);
     if (p === "/api/auth/step-up/") { proven = true; return new Response(null, { status: 204 }); }
+    if (p === "/api/finance/clients/c1/hub-money/") return hub === "denied" ? apiError(403, "permission_denied") : Response.json(hub ?? HUB);
     if (p === "/api/finance/contracts/") return fail === "contracts" ? apiError(500, "server_error") : Response.json({ results: contracts });
     if (p === "/api/finance/invoices/") {
       const shown = hideInvoices ? invoices.map((row) => ({ ...row, commission: "hidden" as const, total_minor: row.lines.some((l) => l.kind === "commission") ? null : row.total_minor, lines: row.lines.map((l) => (l.kind === "commission" ? { ...l, amount_minor: null } : l)) })) : invoices;
@@ -74,7 +75,14 @@ function serve({ contracts = [contract()], invoices = INVOICES, payments = PAYME
   };
   return { handler, writes };
 }
-const ALL = meWith("clients.view", "finance.view", "finance.manage", "finance.record_payment", "clients.business_metrics");
+const HUB = {
+  balance: { state: "ok", currencies: [] },
+  revenue_share: { amounts: "shown", period: "2026-12", reconciliation: "matched", received_at: null, model: "percent", rate_bp: 800, currency: "XXX", exponent: 2, due_minor: 230_000, reasons: [], sales: [] },
+};
+const ALL = meWith("sales.view", "clients.view", "finance.view", "finance.manage", "finance.record_payment", "clients.business_metrics");
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-10T10:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); });
 /** The element's visible words, one space between each piece of text (the markup puts none). */
 function text(element: Element): string {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -83,90 +91,131 @@ function text(element: Element): string {
   return parts.join(" ");
 }
 
-describe("Client hub: Money tab", () => {
-  it("the KPI strip: contract value, paid (payments minus refunds), balance (upfront minus payments only), overdue", async () => {
+const stripOf = async () => (await screen.findByText("Contract value")).closest("div.border-y")! as HTMLElement;
+const cellsOf = (strip: HTMLElement) => [...strip.children].filter((cell) => cell.tagName === "DIV").map((cell) => text(cell));
+
+describe("Client hub: Money tab, laid out as the board", () => {
+  it("four KPI cards in one row: contract value (the stated upfront, not the base fee), paid with the balance, overdue, support share", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
-    const strip = (await screen.findByText("Contract value")).closest("div.border-y")! as HTMLElement;
-    await waitFor(() => expect(text(strip)).toContain("Paid"));
-    const cells = [...strip.children].filter((cell) => cell.tagName === "DIV").map((cell) => text(cell));
-    expect(cells).toEqual([
-      "Contract value XXX 30,000 Lifetime Standard",
-      "Paid XXX 9,500 Payments minus refunds", // 10,000 paid, 500 refunded; the reversed 7,777 and its reversal count for nothing
-      "Balance XXX 20,500 Upfront minus payments", // 30,000 - 9,500: the revenue share is not in it
+    const strip = await stripOf();
+    await waitFor(() => expect(cellsOf(strip)[3]).toBe("Support share · Dec XXX 2,300 On paid sales"));
+    expect(cellsOf(strip)).toEqual([
+      "Contract value XXX 30,000 Lifetime Standard", // upfront_minor 3,000,000; the 1,500 base fee is not used
+      "Paid XXX 9,500 Balance XXX 20,500", // 10,000 paid, 500 refunded; the reversed 7,777 and its reversal count for nothing; 30,000 - 9,500 only
       "Overdue XXX 1,850 1 invoice · 13 days",
+      "Support share · Dec XXX 2,300 On paid sales",
     ]);
-    expect(screen.getByRole("status")).toHaveTextContent("INV-0021 is 13 days overdue.");
   });
 
-  it("the revenue share is its own card, from the newest invoice's commission line, and is not in the balance", async () => {
+  it("the board's full overdue sentence, with the real invoice and delay", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
-    const card = await screen.findByRole("region", { name: "Revenue share" });
-    await waitFor(() => expect(text(card)).toBe("Revenue share · Dec 2026 XXX 2,300 INV-0024 · Open"));
+    expect((await screen.findByText(/is 13 days overdue/)).closest("[role=status]")).toHaveTextContent("INV-0021 is 13 days overdue. A reminder can go out on WhatsApp from here. Nothing is sent until you press the button.");
   });
 
-  it("the invoices list: number, what for, due day, total, status; the overdue row is the highlighted one", async () => {
+  it("the header carries the board's two buttons: New invoice (disabled, Soon) and Record payment; the Money tab counts open and overdue invoices", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients/c1?tab=money", ALL, serve().handler);
+    expect((await screen.findAllByRole("button", { name: "Record payment" }))[0]).toBeEnabled();
+    const [newInvoice] = screen.getAllByRole("button", { name: "New invoice" });
+    expect(newInvoice).toBeDisabled();
+    expect(screen.queryByRole("link", { name: /Manage client/ })).toBeNull(); // the board's header on this tab has these two only
+    await user.hover(newInvoice!.parentElement!);
+    expect((await screen.findAllByText("Soon")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Money/ })).toHaveTextContent("Money3")); // INV-0014 and INV-0024 open, INV-0021 overdue
+  });
+
+  it("the invoices table has the board's columns; Due is a short day, the overdue row is highlighted, New invoice sits disabled in its place", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     await screen.findByText("INV-0021");
+    const card = screen.getByRole("heading", { name: "Invoices" }).closest("section")!;
+    expect(text(card).startsWith("Invoices New invoice Invoice For Due Amount Status")).toBe(true);
     const rows = ["INV-0014", "INV-0021", "INV-0024"].map((number) => screen.getByText(number).parentElement!);
     // newest month first; ties by number, newest number first
     expect(rows.map((row) => text(row))).toEqual([
-      "INV-0014 Base fee · Dec 2026 4 Dec 2026 XXX 30,000 Open",
-      "INV-0021 Revenue share · Nov 2026 5 Dec 2026 XXX 1,850 Overdue",
-      "INV-0024 Revenue share · Dec 2026 5 Jan 2027 XXX 2,300 Open",
+      "INV-0014 Base fee · Dec 4 Dec XXX 30,000 Open",
+      "INV-0021 Support share · Nov 5 Dec XXX 1,850 Overdue",
+      "INV-0024 Support share · Dec 5 Jan 2027 XXX 2,300 Open",
     ]);
     expect(rows[1]).toHaveClass("bg-brand-soft");
     expect(rows[0]).not.toHaveClass("bg-brand-soft");
   });
 
-  it("the contract card: plan, upfront, revenue share rate, payment terms and the signing day", async () => {
+  it("while the contract is paid in full an issued invoice is neutral (Issued), not Open: payments are not linked to invoices yet", async () => {
+    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ amount_minor: 3_000_000 })] }).handler);
+    await screen.findByText("INV-0014");
+    const row = (name: string) => screen.getByText(name).parentElement!;
+    await waitFor(() => expect(text(row("INV-0014"))).toContain("Issued"));
+    expect(text(row("INV-0024"))).toContain("Issued");
+    expect(text(row("INV-0021"))).toContain("Overdue");
+    expect(cellsOf(await stripOf())[1]).toBe("Paid XXX 30,000 Upfront · paid in full");
+  });
+
+  it("the contract card has the board's rows: package, upfront, support share (rate and model), next statement (Soon), signed", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     const card = (await screen.findByRole("heading", { name: "Contract" })).closest("section")!;
     await within(card).findByText("Lifetime Standard");
-    expect(text(card)).toBe("Contract Contract details Package Lifetime Standard Upfront XXX 30,000 Revenue share 8% Percent of sales Payment terms 30 days Signed 2 Dec 2026");
-    expect(within(card).getByRole("link", { name: "Contract details" })).toHaveAttribute("href", "/finance/contracts/c1");
+    expect(text(card)).toBe("Contract Package Lifetime Standard Upfront XXX 30,000 Support share 8% Percent of sales Next statement — Signed 2 Dec 2026");
   });
 
-  it("the payments card lists each row; a refund and a reversed row are marked", async () => {
+  it("the payments card lists each row with a short day; a refund and a reversed row are marked; Record payment is in its place", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     const card = (await screen.findByRole("heading", { name: "Payments" })).closest("section")!;
     await within(card).findByText("Refund");
-    expect(text(card)).toContain("XXX 10,000 Bank transfer 4 Dec 2026");
-    expect(text(card)).toContain("XXX 500 Cash Refund 6 Dec 2026");
-    expect(text(card)).toContain("XXX 7,777 Bank transfer Reversed 7 Dec 2026");
-    expect(text(card)).toContain("Bank transfer Reversal 8 Dec 2026");
+    expect(text(card)).toContain("Payments Record payment");
+    expect(text(card)).toContain("XXX 10,000 Bank transfer 4 Dec");
+    expect(text(card)).toContain("XXX 500 Cash Refund 6 Dec");
+    expect(text(card)).toContain("XXX 7,777 Bank transfer Reversed 7 Dec");
+    expect(text(card)).toContain("Bank transfer Reversal 8 Dec");
   });
 
-  it("EGP is written as the board does; a balance of zero reads Paid in full", async () => {
+  it("EGP is written as the board does", async () => {
     const egp = { ...contract(), versions: [{ ...contract().versions[0]!, currency: "EGP" }] };
-    const rows = [payment({ currency: "EGP", amount_minor: 3_000_000 })];
-    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [egp], payments: rows, invoices: [] }).handler);
-    const strip = (await screen.findByText("Contract value")).closest("div.border-y")! as HTMLElement;
-    await waitFor(() => expect(text(strip)).toContain("Paid in full"));
-    expect(text(strip)).toBe("Contract value EGP 30,000 Lifetime Standard Paid EGP 30,000 Paid in full Balance EGP 0 Nothing left to pay Overdue EGP 0 No overdue invoice");
+    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [egp], payments: [payment({ currency: "EGP", amount_minor: 3_000_000 })], invoices: [] }).handler);
+    const strip = await stripOf();
+    await waitFor(() => expect(cellsOf(strip)[1]).toBe("Paid EGP 30,000 Upfront · paid in full"));
+    expect(cellsOf(strip)[0]).toBe("Contract value EGP 30,000 Lifetime Standard");
+    expect(cellsOf(strip)[2]).toBe("Overdue EGP 0 No overdue invoice");
   });
 
-  it("without clients.business_metrics the commission amounts are not shown or computed", async () => {
-    renderApp("/clients/c1?tab=money", meWith("clients.view", "finance.view"), serve({ contracts: [contract("hidden")], hideInvoices: true }).handler);
-    const card = await screen.findByRole("region", { name: "Revenue share" });
-    await waitFor(() => expect(text(card)).toBe("Revenue share · Dec 2026 — Hidden for your role"));
+  it("an upfront value nobody stated is unknown, never the base fee, and the balance is unknown with it", async () => {
+    const none = { ...contract(), versions: [{ ...contract().versions[0]!, upfront_minor: null }] };
+    renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [none] }).handler);
+    const strip = await stripOf();
+    await waitFor(() => expect(cellsOf(strip)[0]).toBe("Contract value — Upfront not recorded"));
+    expect(cellsOf(strip)[1]).toBe("Paid XXX 9,500 Payments minus refunds");
+    const card = screen.getByRole("heading", { name: "Contract" }).closest("section")!;
+    await within(card).findByText("Lifetime Standard");
+    expect(text(card)).toContain("Upfront —");
+  });
+
+  it("the support share is a dash with its reason when no amount can be told, and with the permission's wording when hidden", async () => {
+    const reasons = { ...HUB, revenue_share: { ...HUB.revenue_share, due_minor: null, reasons: ["report_missing"] } };
+    renderApp("/clients/c1?tab=money", ALL, serve({ hub: reasons }).handler);
+    await waitFor(async () => expect(cellsOf(await stripOf())[3]).toBe("Support share · Dec — No sales report yet"));
+    cleanup();
+    renderApp("/clients/c1?tab=money", ALL, serve({ hub: { balance: HUB.balance, revenue_share: { amounts: "hidden" } } }).handler);
+    await waitFor(async () => expect(cellsOf(await stripOf())[3]).toBe("Support share — Hidden for your role"));
+  });
+
+  it("without clients.business_metrics the commission amounts of invoices are not shown or computed", async () => {
+    renderApp("/clients/c1?tab=money", meWith("clients.view", "finance.view"), serve({ contracts: [contract("hidden")], hideInvoices: true, hub: { balance: HUB.balance, revenue_share: { amounts: "hidden" } } }).handler);
+    await screen.findByText("INV-0021");
     expect(screen.getAllByText("Hidden for your role").length).toBeGreaterThan(1);
-    const strip = screen.getByText("Contract value").closest("div.border-y")!;
-    expect(text(strip)).toContain("Overdue — 1 invoice · 13 days"); // the overdue invoice is a commission one: its total is hidden
+    expect(cellsOf(await stripOf())[2]).toBe("Overdue — 1 invoice · 13 days"); // the overdue invoice is a commission one: its total is hidden
   });
 
-  it("a balance it cannot tell honestly is a dash with the reason: another currency, or payments held back", async () => {
+  it("a balance it cannot tell honestly shows why: another currency, or payments held back", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ currency: "USD" })] }).handler);
-    await screen.findByText("Other currencies left out");
-    expect(text(screen.getByText("Balance").closest("div")!)).toBe("Balance — Other currencies left out");
+    await waitFor(async () => expect(cellsOf(await stripOf())[1]).toBe("Paid XXX 0 Other currencies left out"));
   });
 
-  it("states: nothing yet reads as empty, not as zero", async () => {
+  it("states: nothing yet reads as empty, not as zero; the cards stay in their places", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [], invoices: [], payments: [] }).handler);
     expect(await screen.findByText("No invoice yet")).toBeVisible();
-    expect(screen.getAllByText("No contract yet")).toHaveLength(2); // under Contract value, and in the Contract card
+    await waitFor(() => expect(screen.getAllByText("No contract yet").length).toBe(2)); // under Contract value, and in the Contract card
     expect(screen.getByText("No payment yet")).toBeVisible();
-    expect(screen.getByText("No revenue share line yet")).toBeVisible();
     expect(screen.queryByRole("status")).toBeNull();
+    expect(cellsOf(await stripOf())).toHaveLength(4);
   });
 
   it.each([["invoices", "Could not load this client's invoices"], ["payments", "Could not load this client's payments"], ["contracts", "Could not load this client's contracts"]] as const)(
@@ -178,15 +227,9 @@ describe("Client hub: Money tab", () => {
     },
   );
 
-  it("the loading state shows no numbers", () => {
-    renderApp("/clients/c1?tab=money", ALL, () => new Promise<Response>(() => undefined) as never);
-    expect(screen.queryByText("Contract value")).toBeNull();
-  });
-
-  it("no New invoice button: invoices are built by the system", async () => {
-    renderApp("/clients/c1?tab=money", ALL, serve().handler);
-    await screen.findByText("INV-0021");
-    expect(screen.queryByRole("button", { name: /New invoice/ })).toBeNull();
+  it("the loading state shows dots, not numbers", async () => {
+    renderApp("/clients/c1?tab=money", ALL, (request, url) => (url.pathname.startsWith("/api/finance/") ? new Promise<Response>(() => undefined) as never : serve().handler(request, url)));
+    expect(cellsOf(await stripOf())[0]).toBe("Contract value … …");
   });
 });
 
@@ -199,36 +242,42 @@ describe("Client hub: Money tab permissions", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
   });
 
-  it("finance.view reads everything but offers no Record payment, no invoice actions", async () => {
+  it("finance.view reads everything but Record payment stays disabled, and invoice actions are not offered", async () => {
     const user = userEvent.setup();
     renderApp("/clients/c1?tab=money", meWith("clients.view", "finance.view"), serve().handler);
-    expect(await screen.findByRole("tab", { name: "Money" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tab", { name: /^Money/ })).toHaveAttribute("aria-selected", "true");
     await screen.findByText("INV-0021");
-    expect(screen.queryByRole("button", { name: /Record payment/ })).toBeNull();
+    for (const button of screen.getAllByRole("button", { name: "Record payment" })) expect(button).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Actions INV-0021" }));
     await user.click(await screen.findByRole("menuitem", { name: "View invoice" }));
     const detail = within(await screen.findByRole("dialog", { name: /^Invoice INV-0021/ }));
     expect(detail.queryByRole("toolbar", { name: "Invoice actions" })).toBeNull();
   });
 
-  it("finance.manage alone: the contract and invoices, no payment, balance or paid figure, and no payments request", async () => {
+  it("finance.manage alone: contract and invoices; the paid card and the payments card stay in place but hidden, and no payments or hub request", async () => {
     const { fetch } = renderApp("/clients/c1?tab=money", meWith("clients.view", "finance.manage"), serve().handler);
     await screen.findByText("INV-0021");
-    const strip = screen.getByText("Contract value").closest("div.border-y")!;
-    expect(text(strip)).toBe("Contract value XXX 30,000 Lifetime Standard Overdue XXX 1,850 1 invoice · 13 days");
-    expect(screen.queryByRole("heading", { name: "Payments" })).toBeNull();
-    expect(requestsOf(fetch).filter((line) => line.includes("/payments/"))).toEqual([]);
+    const strip = await stripOf();
+    await waitFor(() => expect(cellsOf(strip)).toEqual([
+      "Contract value XXX 30,000 Lifetime Standard",
+      "Paid — Hidden for your role",
+      "Overdue XXX 1,850 1 invoice · 13 days",
+      "Support share — Hidden for your role",
+    ]));
+    const payments = screen.getByRole("heading", { name: "Payments" }).closest("section")!;
+    expect(text(payments)).toContain("Hidden for your role");
+    expect(requestsOf(fetch).filter((line) => line.includes("/payments/") || line.includes("hub-money"))).toEqual([]);
   });
 
-  it("finance.record_payment alone: the paid figure and the payments, and nothing from contracts or invoices", async () => {
+  it("finance.record_payment alone: the paid card and the payments; contract and invoices stay in place but hidden, and are never asked for", async () => {
     const { fetch } = renderApp("/clients/c1?tab=money", meWith("clients.view", "finance.record_payment"), serve().handler);
-    expect(await screen.findByRole("heading", { name: "Payments" })).toBeVisible();
     await screen.findByText("Refund");
-    expect(screen.getByText("Paid")).toBeVisible();
-    expect(screen.getByRole("button", { name: /Record payment/ })).toBeVisible();
-    expect(screen.queryByText("Contract value")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Invoices" })).toBeNull();
-    expect(requestsOf(fetch).filter((line) => line.includes("/contracts/") || line.includes("/invoices/"))).toEqual([]);
+    const strip = await stripOf();
+    expect(cellsOf(strip)[0]).toBe("Contract value — Hidden for your role");
+    expect(cellsOf(strip)[1]).toMatch(/^Paid XXX 9,500/);
+    expect(screen.getAllByRole("button", { name: "Record payment" })[0]).toBeEnabled();
+    expect(text(screen.getByRole("heading", { name: "Invoices" }).closest("section")!)).toContain("Hidden for your role");
+    expect(requestsOf(fetch).filter((line) => line.includes("/contracts/") || line.includes("/invoices/") || line.includes("hub-money"))).toEqual([]);
   });
 });
 
@@ -248,7 +297,7 @@ describe("Client hub: Money tab flows", () => {
     const success = vi.spyOn(toast, "success");
     const { handler, writes } = serve();
     renderApp("/clients/c1?tab=money", ALL, handler);
-    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    await user.click((await screen.findAllByRole("button", { name: "Record payment" }))[0]!);
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
     expect(dialog.getByLabelText("Currency")).toHaveValue("XXX");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
@@ -272,10 +321,10 @@ describe("Client hub: Money tab in Arabic", () => {
   it("every word it writes has an Egyptian Arabic entry (status words, payment words, the overdue sentence)", async () => {
     const { BOARD_AR } = await import("@/i18n/designBoards");
     for (const word of [
-      "Money", "Contract value", "Paid", "Balance", "Overdue", "Revenue share", "Invoices", "Contract", "Payments", "Draft", "Open · state", "Overdue · state", "Void",
+      "Money", "Contract value", "Paid", "Balance", "Overdue", "Support share", "Invoices", "Contract", "Payments", "Draft", "Open · state", "Overdue · state", "Void",
       "Bank transfer", "InstaPay", "Mobile wallet", "Cash", "Other", "Refund", "Reversal", "Reversed", "Base fee", "Adjustment", "View invoice", "Contract details",
       "{number} is {days} overdue.", "{count} invoices are overdue. The oldest is {days} late.", "1 day", "2 days", "{n} days", "{n} days · rule", "1 invoice", "2 invoices", "{n} invoices",
-      "Student bands", "Flat monthly fee", "Minimum or percent", "Percent of sales", "Hidden for your role", "Upfront minus payments", "Payments minus refunds",
+      "Student bands", "Flat monthly fee", "Minimum or percent", "Percent of sales", "Hidden for your role", "Soon", "Not allowed for your role", "Issued", "On paid sales", "Upfront not recorded", "No sales report yet", "Sales not matched yet", "A reminder can go out on WhatsApp from here. Nothing is sent until you press the button.", "Payments minus refunds",
     ]) expect(BOARD_AR[word], word).toBeTruthy();
   });
 });

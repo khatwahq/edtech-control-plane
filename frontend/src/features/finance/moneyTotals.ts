@@ -1,4 +1,4 @@
-import type { Invoice, Payment } from "./financeApi";
+import type { Contract, Invoice, Payment } from "./financeApi";
 
 /**
  * What a client has paid, from its payment rows (a client's Money tab). A payment adds, a refund takes off, and a row that
@@ -44,15 +44,26 @@ export function overdueOf(invoices: Invoice[], currency: string): { count: numbe
 }
 
 /**
- * The revenue share of the newest invoice that has a commission line (not a void one): its month, number and the sum of its
- * commission lines. `hidden`: the reader lacks clients.business_metrics, so the amount is null and never computed.
+ * The upfront contract total in `currency`: each contract's value is the `upfront_minor` of its newest version that states
+ * one (a version that states none keeps the earlier value), summed over the client's contracts (ended ones too). Unknown
+ * is not zero: a contract none of whose versions states a value, or whose newest version moved to another currency without
+ * one, makes the total null. Nothing is derived from the monthly base fee (backend finance/hub_money.py).
  */
-export function revenueShareOf(invoices: Invoice[]): { invoice: Invoice; minor: number | null } | null {
-  const withLine = invoices
-    .filter((invoice) => invoice.status !== "void" && invoice.lines.some((line) => line.kind === "commission"))
-    .sort((a, b) => b.period.localeCompare(a.period));
-  const invoice = withLine[0];
-  if (!invoice) return null;
-  const lines = invoice.lines.filter((line) => line.kind === "commission");
-  return { invoice, minor: lines.some((line) => line.amount_minor === null) ? null : lines.reduce((sum, line) => sum + (line.amount_minor ?? 0), 0) };
+export function upfrontOf(contracts: Contract[], currency: string): number | null {
+  let total = 0;
+  let any = false;
+  for (const contract of contracts) {
+    const latest = contract.versions.at(-1);
+    if (!latest || latest.currency !== currency) continue;
+    const stated = [...contract.versions].reverse().find((version) => version.upfront_minor !== null && version.upfront_minor !== undefined);
+    if (!stated || stated.currency !== latest.currency) return null;
+    total += stated.upfront_minor!;
+    any = true;
+  }
+  return any ? total : null;
+}
+
+/** How many invoices wait for money (open or overdue): the number on the client hub's Money tab. */
+export function openInvoiceCount(invoices: Invoice[] | undefined): number | undefined {
+  return invoices?.filter((invoice) => invoice.status === "issued" || invoice.status === "overdue").length;
 }

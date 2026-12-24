@@ -638,4 +638,12 @@ export const BOARD_AR: Record<string, string> = {
  "Percent of sales": "نسبة من المبيعات",
  "Tiered (retired)": "متدرّجة (متوقفة)",
  "Nothing left to pay": "مفيش متبقي",
+ "Soon": "قريباً",
+ "Not allowed for your role": "مش متاح لدورك",
+ "Issued": "صادرة",
+ "On paid sales": "على المبيعات المدفوعة",
+ "Upfront not recorded": "المقدم مش متسجّل",
+ "Sales not matched yet": "المبيعات لسه ما اتطابقتش",
+ "No sales report yet": "مفيش تقرير مبيعات لسه",
+ "A reminder can go out on WhatsApp from here. Nothing is sent until you press the button.": "تقدر تبعت تذكير على واتساب من هنا. مفيش حاجة بتتبعت غير لما تدوس الزرار.",
 };

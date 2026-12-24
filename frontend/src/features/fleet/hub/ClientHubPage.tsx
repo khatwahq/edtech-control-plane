@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
-import { brandEditors, businessReaders, clientFinanceReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
+import { brandEditors, businessReaders, clientFinanceReaders, financeReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,6 +12,8 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { clientSheetPath } from "../clientPath";
+import { useGetInvoicesQuery } from "@/features/finance/financeApi";
+import { openInvoiceCount } from "@/features/finance/moneyTotals";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
@@ -26,7 +28,7 @@ import { PinSection } from "../ReleaseLinks";
 import { SuspendActions, SuspensionNote } from "../Suspension";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { FeaturesTab } from "./FeaturesTab";
-import { MoneyTab } from "./MoneyTab";
+import { MoneyActions, MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 
@@ -59,6 +61,9 @@ export function ClientHubPage() {
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
+  // the number on the Money tab: invoices waiting for money (open or overdue)
+  const owed = openInvoiceCount(useGetInvoicesQuery({ client: clientId }, { skip: !financeReaders.some((key) => hasPermission(me, key)) }).currentData?.results); // invoices need finance.view or finance.manage
+
   const wanted = params.get("tab");
   const tab = (wanted === "platform" && readsServers) || (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
     || wanted === "releases" || (wanted === "deployments" && readsDeployments) ? wanted : "overview";
@@ -83,7 +88,7 @@ export function ClientHubPage() {
             <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
           </>
         }
-        actions={
+        actions={tab === "money" ? <MoneyActions client={client} /> : (
           <>
             {canSuspend && <SuspendActions client={client} />}
             <Button variant="secondary" asChild><Link to={clientSheetPath(client.id)}>{tx("Manage client")}</Link></Button>
@@ -96,14 +101,14 @@ export function ClientHubPage() {
             )}
             <NextStepButton clientId={client.id} />
           </>
-        }
+        )}
         tabs={
           <UnderlineTabs value={tab} onValueChange={choose}>
             <UnderlineTabsList aria-label={tx("Client sections")}>
               <UnderlineTab value="overview">{tx("Overview")}</UnderlineTab>
               {readsServers && <UnderlineTab value="platform">{tx("Platform")}</UnderlineTab>}
               {readsFeatureFiles && <UnderlineTab value="features">{tx("Features")}</UnderlineTab>}
-              {readsFinance && <UnderlineTab value="money">{tx("Money")}</UnderlineTab>}
+              {readsFinance && <UnderlineTab value="money" count={owed || undefined}>{tx("Money")}</UnderlineTab>}
               <UnderlineTab value="people">{tx("People & support")}</UnderlineTab>
               {readsDeployments && <UnderlineTab value="deployments">{tx("Deployments")}</UnderlineTab>}
               <UnderlineTab value="releases">{tx("Releases")}</UnderlineTab>
