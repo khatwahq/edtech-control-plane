@@ -234,10 +234,10 @@ def test_the_rollup_catch_up_stops_at_the_48_hours_of_samples(server):
     assert MetricHour.objects.filter(server=server).count() == 2  # guard: unscoped-ok: test
 
 
-def test_retention_deletes_each_table_past_its_age(server):
+def test_the_daily_cleanup_keeps_every_measurement_and_drops_only_old_revoked_tokens(server):
     now = T0
     sample(server, now - timedelta(hours=49))
-    keep = sample(server, now - timedelta(hours=47))
+    sample(server, now - timedelta(hours=47))
     for hour, route in ((now - timedelta(days=31), "GET /a/"), (now - timedelta(days=29), "GET /b/")):
         RouteStatHour.objects.create(  # guard: unscoped-ok: test
             server=server, hour=hour, route=route, requests=1, p95_ms=1, mean_ms=1, max_ms=1, http_4xx=0, http_5xx=0
@@ -252,10 +252,9 @@ def test_retention_deletes_each_table_past_its_age(server):
         revoked_at=now - timedelta(days=366), ended="revoked"
     )
     live = token(server)
-    assert services.prune(now) == 5
-    assert list(ReportSample.objects.values_list("pk", flat=True)) == [keep.pk]  # guard: unscoped-ok: test
-    assert list(RouteStatHour.objects.values_list("route", flat=True)) == ["GET /b/"]  # guard: unscoped-ok: test
-    assert MetricHour.objects.count() == 1 and not BackupRun.objects.exists()  # guard: unscoped-ok: test
+    assert services.prune(now) == 1
+    assert ReportSample.objects.count() == 2 and RouteStatHour.objects.count() == 2  # guard: unscoped-ok: test
+    assert MetricHour.objects.count() == 2 and BackupRun.objects.count() == 1  # guard: unscoped-ok: test
     kept = list(ReportToken.objects.values_list("pk", flat=True))  # guard: unscoped-ok: test
     assert kept == [live.pk]
 

@@ -338,7 +338,7 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=5, minute=0),
     },
     # the monitoring base (observability O1): the outside probe of every watched server, the end of expired
-    # maintenance windows, and the daily prune of probe samples past 30 days.
+    # maintenance windows, and the daily cleanup of old revoked report tokens.
     "monitoring-probe-cycle": {"task": "monitoring.tasks.probe_cycle", "schedule": 60},
     "fleet-maintenance-expiry": {"task": "fleet.tasks.end_expired_maintenance", "schedule": 60},
     # O5 follow-up: a client with exactly one server in service and no business source gets it (also the backfill
