@@ -22,10 +22,10 @@ export function ActivityTab({ client }: { client: ClientDetail }) {
   return (
     <div className="flex flex-col gap-6 leading-[normal]">
       {access.changes && access.business && (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Activity view")} value={view} onValueChange={choose}
             options={[{ value: "business", label: tx("Business · section") }, { value: "changes", label: tx("Changes") }]} />
-          <span className="text-meta text-t3">{tx(hint)}</span>
+          <span className="min-w-0 text-meta text-t3">{tx(hint)}</span>
         </div>
       )}
       {view === "business" ? <BusinessView client={client} /> : <ChangesView client={client} />}

@@ -31,10 +31,10 @@ type AreaFilter = "all" | Area;
 function FilterRow({ area, onArea, query, onQuery }: { area: AreaFilter; onArea: (value: AreaFilter) => void; query: string; onQuery: (value: string) => void }) {
   const tx = useBoardText();
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Filter")} value={area} onValueChange={(value) => onArea(value as AreaFilter)}
         options={[{ value: "all", label: tx("All") }, { value: "money", label: tx("Money") }, { value: "platform", label: tx("Platform") }, { value: "people", label: tx("People") }]} />
-      <span className="ms-auto"><TextControl className="w-[260px]" aria-label={tx("Search activity")} placeholder={tx("Search activity")} value={query} onChange={(event) => onQuery(event.target.value)} /></span>
+      <span className="ms-auto w-full sm:w-[260px]"><TextControl className="w-full" aria-label={tx("Search activity")} placeholder={tx("Search activity")} value={query} onChange={(event) => onQuery(event.target.value)} /></span>
     </div>
   );
 }
@@ -130,7 +130,7 @@ function ChangesList({ client, area, query }: { client: ClientDetail; area: Area
                 const [Icon, tone] = chipOf(event);
                 const who = NOT_A_PERSON[event.actor_label.toLowerCase()];
                 return (
-                  <div key={event.seq} className={cn("flex min-h-11 items-center gap-3", index > 0 && "min-h-[45px] border-t border-line")}>
+                  <div key={event.seq} className={cn("flex min-h-11 items-center gap-3 py-1", index > 0 && "min-h-[45px] border-t border-line")}>
                     <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-[9px]", TONE[tone][0])}><Icon aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5", TONE[tone][1])} /></span>
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{activityText(event, language, context)}</span>

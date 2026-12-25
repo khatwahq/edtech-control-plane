@@ -20,7 +20,7 @@ import { SERVER_STATUS_LABELS, labelOf } from "../labels";
 import { clientSheetPath } from "../clientPath";
 import { ServerEditor } from "../ServerForm";
 import { DataVideoCard } from "./DataVideoCard";
-import { Card, NotAvailable, Row, TextLink } from "./parts";
+import { Card, Cut, NotAvailable, Row, TextLink } from "./parts";
 
 /** The TLS certificate of a server, from the certificate monitor's row of its status (the probe checks it every few hours). */
 function CertificateRow({ serverId }: { serverId: string }) {
@@ -97,21 +97,21 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
         } />
       ) : undefined}>
         {rows.length === 0 ? noServer : (
-          <div className="rounded-xl border border-line px-1.5 pt-1.5">
+          <div className="overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5"><div className="min-w-[800px]">
             <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
               <div key={row.id} className={`${COLS} h-12 items-center rounded-lg px-4`}>
-                <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
+                <Cut className="text-[12.5px] font-medium text-t1">{row.label}</Cut>
                 <div>{environment ? <StatusBadge>{tx(environment)}</StatusBadge> : <span className="text-t3">—</span>}</div>
                 {(() => { const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state); return state ? <div className="flex items-center gap-[7px] text-[12.5px] text-t2"><span className={state === "ok" ? "size-[7px] rounded-full bg-success" : "size-[7px] rounded-full bg-warning"} />{tx(HEALTH_TEXT[state])}</div> : <span className="text-t3">—</span>; })()}
                 <div><StatusBadge tone={row.status === "ready" ? "ok" : "neutral"} dot>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge></div>
-                <span className="text-[12.5px] text-t3">{[row.plan, row.vcpu ? `${row.vcpu} vCPU` : "", row.ram_mb ? `${Math.round(row.ram_mb / 1024)} GB` : ""].filter(Boolean).join(" · ")}</span>
+                <span className="line-clamp-2 min-w-0 text-[12.5px] text-t3">{[row.plan, row.vcpu ? `${row.vcpu} vCPU` : "", row.ram_mb ? `${Math.round(row.ram_mb / 1024)} GB` : ""].filter(Boolean).join(" · ")}</span>
                 <div>{releaseOf(row.id) ? <Mono className="text-[12px] text-t3">{releaseOf(row.id)}</Mono> : <span className="text-t3">—</span>}</div>
                 <span />
               </div>
             ))}
             {rows.length < 2 && <div className="flex h-[53px] items-center gap-3 border-t border-dashed border-line-panel px-4"><span className="text-[13px] text-t3">{tx("Production · not created yet")}</span></div>}
-          </div>
+          </div></div>
         )}
       </Card>
       <Card title={tx("Domain and deploy")} action={(readsDeploys || hasPermission(me, "clients.manage")) ? (
@@ -121,8 +121,8 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
         </span>
       ) : undefined}>
         <div className="flex flex-col">
-          <Row first label={tx("Staging address")}>{stagingServer?.address ? <Mono className="text-[12px] text-t3">{stagingServer.address}</Mono> : <NotAvailable>{servers.isLoading ? "…" : servers.isError ? tx("Could not load") : "—"}</NotAvailable>}</Row>
-          <Row label={tx("Production domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <StatusBadge>{tx("Not set")}</StatusBadge>}</Row>
+          <Row first label={tx("Staging address")}>{stagingServer?.address ? <Cut className="text-[12px] text-t3">{stagingServer.address}</Cut> : <NotAvailable>{servers.isLoading ? "…" : servers.isError ? tx("Could not load") : "—"}</NotAvailable>}</Row>
+          <Row label={tx("Production domain")}>{client.domain ? <Cut className="text-[12px] text-t3">{client.domain}</Cut> : <StatusBadge>{tx("Not set")}</StatusBadge>}</Row>
           <Row label={tx("Certificate")}>{readsStatus && certServer ? <CertificateRow serverId={certServer.id} /> : readsStatus ? noServer : <NotAvailable>{tx("Not available for your role")}</NotAvailable>}</Row>
           <Row label={tx("Last deploy")}>
             {readsDeploys ? <LastDeployRow clientId={client.id} fallback={running.currentData?.results[0]?.recorded_at ?? undefined} />
