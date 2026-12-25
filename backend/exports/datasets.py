@@ -470,8 +470,10 @@ def _activity_rows(user, held: dict, filters: dict) -> list[dict]:
             "orders": "; ".join(
                 f"{o['currency']} {'?' if o['count'] is None else o['count']} "
                 f"{'?' if o['amount'] is None else format(o['amount'], '.2f')}"
-                for o in sorted(row.orders, key=lambda order: order["currency"])
-            ),
+                for o in sorted(row.orders or [], key=lambda order: order["currency"])
+            )
+            if row.orders is not None
+            else "?",
         }
         for row in found
     ]

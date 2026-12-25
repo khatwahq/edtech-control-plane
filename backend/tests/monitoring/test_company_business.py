@@ -137,8 +137,10 @@ def test_the_file_has_one_row_for_each_client_and_day(two, clock):
     assert (rows[2]["registrations"], rows[2]["speaking_attempts"]) == ("", "7")  # not measured is empty, never 0
     assert events()[-1].details["filter_period"] == "30d"  # the default is named in the audit log
     add(two[1], 5, orders=[egp(None, 7.0)])
+    add(two[1], 6, orders=None)
     one = table(export(actor, clock, "activity", {"client": str(two[1].pk), "period": "7d"}))
     assert [(row["client_name"], row["orders"]) for row in one] == [
+        ("Redbird", "?"),  # the orders could not be read that day
         ("Redbird", "EGP ? 7.00"),
         ("Redbird", "EGP 2 9.50"),
     ]
