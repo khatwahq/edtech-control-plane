@@ -92,7 +92,7 @@ export function FirstGatedDialog({ client, offer, reason, open, onOpenChange, on
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
+      <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>First deploy with features file</DialogTitle></DialogHeader>
         <DialogDescription>{FIRST_GATED_LINE}</DialogDescription>
         <dl className="grid gap-3 rounded-lg border border-border bg-white p-3 text-sm">

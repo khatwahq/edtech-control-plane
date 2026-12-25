@@ -478,7 +478,7 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
       <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Deliver</Button></DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
           <DialogDescription>
             The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks

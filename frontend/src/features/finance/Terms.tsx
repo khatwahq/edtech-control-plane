@@ -63,7 +63,7 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
                     onChange={(event) => setBand(index, { rate: event.target.value })} />
                 </label>
                 <Button type="button" variant="ghost" size="icon" aria-label={`Remove band ${index + 1}`}
-                  className="size-8 text-red-600 hover:bg-red-50 hover:text-red-800"
+                  className="size-8 text-bad hover:bg-bad-tint"
                   onClick={() => set({ bands: draft.bands.filter((_, at) => at !== index) })}>
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </Button>

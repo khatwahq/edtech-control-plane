@@ -353,7 +353,7 @@ export function SuspendActions({ client }: { client: Pick<ClientDetail, "id" | "
         </Button>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{label[open]} {client.name}?</DialogTitle>
           </DialogHeader>

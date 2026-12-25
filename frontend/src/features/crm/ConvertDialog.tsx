@@ -101,7 +101,7 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
         </DialogTrigger>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogContent size="form" className="max-h-[90vh] flex flex-col overflow-hidden">
           {done ? (
             <>
               <DialogHeader><DialogTitle>{prospect.name} is now a client</DialogTitle></DialogHeader>
