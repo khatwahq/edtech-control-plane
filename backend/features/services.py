@@ -506,3 +506,37 @@ def confirmed_file_ok(client_id, *, min_days: int) -> bool:
     newest = FeatureFile.objects.filter(client_id=client_id, state=FeatureFile.State.CONFIRMED).order_by("-version")
     expires = newest.values_list("expires_at", flat=True).first()
     return expires is not None and expires - timezone.now() >= timedelta(days=min_days)
+
+
+# --- a client's chosen package, as the screens show it ---------------------------------------------------------------
+
+
+def is_outdated(choice: ChosenPackage) -> bool:
+    """The client is on an older version of its package."""
+    return choice.package is not None and choice.package_version < choice.package.version
+
+
+def matches_package(choice: ChosenPackage) -> bool:
+    """The chosen set is exactly the package's current set."""
+    package = choice.package
+    return (
+        package is not None
+        and choice.package_version == package.version
+        and sorted(choice.features) == sorted(package.features)
+    )
+
+
+def chosen_packages(user, client_ids) -> dict:
+    """``{client id: {...}}`` for the clients list: the package each client is meant to have (``package`` null and
+    ``custom`` true for a custom set). In one read for any number of clients; the caller holds ``features.manage`` and
+    a client reader, as on ``/api/clients/<id>/package/``."""
+    chosen = ChosenPackage.objects.for_user(user, PERMISSION).filter(client_id__in=client_ids)
+    return {
+        choice.client_id: {
+            "package": {"id": str(choice.package_id), "name": choice.package.name} if choice.package_id else None,
+            "custom": choice.package_id is None,
+            "outdated": is_outdated(choice),
+            "matches_package": matches_package(choice),
+        }
+        for choice in chosen.select_related("package")
+    }

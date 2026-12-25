@@ -78,7 +78,8 @@ from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, SignatureState
+from releases import services as releases
+from releases.models import MirrorState, Release, ReleaseRebuild
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
@@ -179,16 +180,11 @@ def _check_client(client: Client) -> None:
 
 
 def _check_release(client: Client, release: Release) -> None:
-    if release.withdrawn or release.integrity_alert or release.prerelease or semver(release.tag) is None:
-        refuse("release_not_available")
-    if client.stage == Client.Stage.LIVE and release.release_signature not in (SignatureState.VERIFIED,):
-        refuse("release_not_signed")
-    if release.mirror_state != MirrorState.MIRRORED:
-        refuse("release_not_mirrored")
-    # guard: unscoped-ok: the release's mirrored images, read for the pre-check
-    images = set(ReleaseImage.objects.filter(release=release).values_list("app", "client_id"))
-    if not {("backend", None), ("frontend", client.pk), ("dashboard", client.pk)} <= images:
-        refuse("release_not_built_for_client")
+    code = releases.release_refusal(release, live=client.stage == Client.Stage.LIVE)  # the releases list's rule too
+    if code:
+        refuse(code)
+    if not releases.built_for(releases.mirrored_images([release.pk])[release.pk], client.pk):
+        refuse(releases.NOT_BUILT)
     pin = client.pinned_release.tag if client.pinned_release_id else None
     if pin is not None and (semver(pin) is None or semver(release.tag) > semver(pin)):
         refuse("above_pin")

@@ -1308,9 +1308,32 @@ def _worst(state: str, critical: int, warning: int) -> int:
     return weight
 
 
+def running_version(server: Server, health: ServerHealth | None) -> tuple[str | None, str | None]:
+    """What runs on a server and who says so: the version its agent ``reported``, else the release staff ``recorded``
+    (the queryset must ``select_related("installed_release")``), else ``(None, None)``."""
+    detail = (health.current.get("detail") if health and health.current else None) or {}
+    if reported := (detail.get("release") or {}).get("version"):
+        return reported, "reported"
+    if server.installed_release_id:
+        return server.installed_release.tag, "recorded"
+    return None, None
+
+
+def days_until(at: datetime | None, now: datetime) -> int | None:
+    """Whole days left, rounded down: 0 on the last day, negative once ``at`` has passed; None when it is unknown."""
+    return None if at is None else int((at - now).total_seconds() // 86400)
+
+
+def _certificate_at(health: ServerHealth | None) -> datetime | None:
+    """The stored expiry the TLS alert counts from: the last certificate that was read. A later check that fails keeps
+    it (an expired certificate is itself a failed check); a server without a probe target has none."""
+    return None if health is None or health.target_error else health.tls_not_after
+
+
 def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime | None = None) -> dict:
     """One row per server the reader may read (not archived, not decommissioned), worst first; the stat cards count
-    the same servers before the filters."""
+    the same servers before the filters. ``servers`` are the ones the reader finds with a server-reader key, the rule
+    ``/api/servers/`` shows the address and the specs by, so a row carries them too."""
     now = now or clock()
     servers = list(
         servers.filter(archived_at__isnull=True)
@@ -1340,10 +1363,6 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
         counts = alert_counts[server.pk]
         uptime = uptimes.get(server.pk)
         features = (detail.get("release") or {}).get("features") or {}
-        days_left = None
-        if features.get("expires_at"):
-            at = stamp(features["expires_at"])
-            days_left = None if at is None else int((at - now).total_seconds() // 86400)
         row = {
             "id": str(server.pk),
             "label": server.label,
@@ -1351,11 +1370,14 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
             "client_name": server.client.name if server.client_id else None,
             "stage": server.client.stage if server.client_id else None,
             "provider": server.provider,
+            "address": server.address,
+            "vcpu": server.vcpu,
+            "ram_mb": server.ram_mb,
+            "disk_gb": server.disk_gb,
             "status": server.status,
             "state": state,
             "since": _iso(health.since) if health else None,
-            "version": (detail.get("release") or {}).get("version")
-            or (server.installed_release.tag if server.installed_release_id else None),
+            "version": running_version(server, health)[0],
             "cpu_pct": values.get("cpu_pct"),
             "mem_pct": rules.RULES["memory"].value(values, detail),
             "disk_pct": values.get("disk_pct_max"),
@@ -1365,7 +1387,8 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
             "last_report_at": _iso(health.last_report_at) if health else None,
             "report_fresh": fresh(health.last_report_at if health else None, REPORT_EVERY, now),
             "alerts": dict(counts),
-            "features_days_left": days_left,
+            "features_days_left": days_until(stamp(features.get("expires_at")), now),
+            "certificate_days_left": days_until(_certificate_at(health), now),
             "renewal_date": server.renewal_date.isoformat() if server.renewal_date else None,
             "worst": _worst(state, counts["critical"], counts["warning"]),
         }

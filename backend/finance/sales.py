@@ -65,7 +65,8 @@ from itertools import pairwise
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import OuterRef, Subquery
+from django.db.models.functions import Coalesce, Greatest
 from django.utils import timezone
 
 from audit import services as audit
@@ -310,13 +311,21 @@ def parse(payload: bytes) -> dict:
 # --- storing ------------------------------------------------------------------------------------------------------
 
 
+def heads(client_ids) -> dict:
+    """Per client, the last contiguous ``seq`` held: events and conflict candidates (only ever stored in order)."""
+
+    def top(model):
+        # guard: unscoped-ok: the newest number of each client the caller named
+        rows = model.objects.filter(client_id=OuterRef("pk")).order_by("-seq")
+        return Coalesce(Subquery(rows.values("seq")[:1]), 0)
+
+    # guard: unscoped-ok: the clients the caller named
+    rows = Client.objects.filter(pk__in=client_ids).order_by()
+    return dict(rows.values_list("pk", Greatest(top(SalesEvent), top(SalesEventCandidate))))
+
+
 def _head(client: Client) -> int:
-    """The last contiguous ``seq`` held for the client: events and conflict candidates (only ever stored in order)."""
-    # guard: unscoped-ok: the ingest, only the reporting server's client's rows
-    events = SalesEvent.objects.filter(client=client).aggregate(top=Max("seq"))["top"] or 0
-    # guard: unscoped-ok: the ingest, only the reporting server's client's rows
-    candidates = SalesEventCandidate.objects.filter(client=client).aggregate(top=Max("seq"))["top"] or 0
-    return max(events, candidates)
+    return heads([client.pk]).get(client.pk, 0)
 
 
 def _row(server, client, signer, stream, event, digest, now) -> dict:
