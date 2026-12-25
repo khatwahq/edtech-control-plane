@@ -4,7 +4,8 @@ Through ``crm.pipeline`` and ``crm.services``: a few pipeline rows of the seed's
 sources, one of them deactivated: C7's editable pipeline), then 18 made-up leads (``Sample Prospect 01`` ...) spread
 over every active open stage and Lost, assigned to the demo Owner, the two sample sellers or nobody, each with logged
 activities of every kind, a note and follow-ups (overdue, due today and upcoming), so "My follow-ups" and its badge
-are not empty for the Owner. Contacts are ``+20 100 000 02xx`` and ``prospectNN@example.test``.
+are not empty for the Owner. Most have an estimate, in one of two currencies, and some one of the seed's own packages.
+Contacts are ``+20 100 000 02xx`` and ``prospectNN@example.test``.
 
 Converted (PR C6): one more lead, ``Sample Prospect 19``, converted through ``crm.services.convert`` (fleet's own
 ``create_client`` and ``add_contact`` inside it) into the seed's client ``Sample Client 06`` (``sample-client-06``),
@@ -47,6 +48,7 @@ SELLERS = ("demo-seed-staff1@example.test", "demo-seed-staff2@example.test")
 SELLER_NAMES = ("Sample Seller A", "Sample Seller B")  # the seed's own (rbac's seed_panel_demo_staff)
 LEADS = 18
 MARK = "seed_panel_demo: made-up data of the local demo. Edit this note and the demo seed leaves the row alone."
+PACKAGES = {1: "Sample Starter", 2: "Sample Standard", 3: "Sample Complete"}  # by number % 4; monitoring.panel_demo's
 LOST = {17: ("price", ""), 18: ("other", "Made-up reason: the client paused every new project this year.")}
 CONVERTED = 19  # the lead converted into the seed's client below (PR C6)
 CONVERTED_CLIENT = ("sample-client-06", "Sample Client 06")
@@ -112,6 +114,7 @@ class Command(BaseCommand):
             "phone": phone,
             "whatsapp": phone if number % 2 else "",
             "email": contacts.normalize("email", f"prospect{number:02d}@example.test"),
+            **self._interest(number),
         }
         try:
             prospect = services.create_prospect(
@@ -154,6 +157,18 @@ class Command(BaseCommand):
         if stage.slug != prospect.stage_id:
             services.change_stage(actor, prospect, stage=stage.slug, version=prospect.version, request=request)
         self._followups(number, prospect)
+
+    def _interest(self, number: int) -> dict:
+        """A made-up estimate (every fourth lead has none) and one of the seed's own packages, when it is there."""
+        name = PACKAGES.get(number % 4)
+        if name is None:
+            return {}
+        package = services.packages().filter(name=name, description__endswith=MARK, archived_at__isnull=True).first()
+        return {
+            "estimate_minor": number * 250_000 if number % 3 else number * 10_000,
+            "estimate_currency": "EGP" if number % 3 else "USD",
+            "package": package.pk if package else None,
+        }
 
     def _followups(self, number: int, prospect: Prospect) -> None:
         actor, request, today = self.context.actor, self.context.request, self.context.today

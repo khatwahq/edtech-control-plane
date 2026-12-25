@@ -29,19 +29,23 @@ export const NOT_DELIVERED =
   "Chosen package (not delivered yet: signing and delivery come in 3d/3h). This is what the client is meant to have; " +
   "the client's server does not run it.";
 
-const CUSTOM = "__custom__";
+export const CUSTOM = "__custom__";
 
 function staleVersion(error: unknown): number | undefined {
   const apiError = error as Partial<ApiError> | undefined;
   return apiError?.code === "stale_version" && typeof apiError.version === "number" ? apiError.version : undefined;
 }
 
-function ChooseForm({ clientId, data, onDone }: { clientId: string; data: ClientPackageData; onDone: () => void }) {
+export function ChooseForm({ clientId, data, onDone, initial }: {
+  clientId: string; data: ClientPackageData; onDone: () => void;
+  /** The choice already made on the Features tab: the form opens on it instead of the recorded one. */
+  initial?: { choice: string; features: string[] };
+}) {
   const catalog = useGetCatalogQuery().currentData?.features ?? [];
   const packages = useGetPackagesQuery("false").currentData?.results ?? [];
   const current = data.chosen_package;
-  const [choice, setChoice] = useState(current?.package?.id ?? (current?.custom ? CUSTOM : ""));
-  const [features, setFeatures] = useState<string[]>(current?.custom ? current.features : []);
+  const [choice, setChoice] = useState(initial?.choice ?? current?.package?.id ?? (current?.custom ? CUSTOM : ""));
+  const [features, setFeatures] = useState<string[]>(initial?.features ?? (current?.custom ? current.features : []));
   const [reason, setReason] = useState("");
   // the version this person decided on: a refusal for a newer one shows the error, and the next save is a new decision
   const [version, setVersion] = useState(data.version);
@@ -95,7 +99,7 @@ function ChooseForm({ clientId, data, onDone }: { clientId: string; data: Client
   );
 }
 
-function ReapplyForm({ clientId, data, onDone }: { clientId: string; data: ClientPackageData; onDone: () => void }) {
+export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data: ClientPackageData; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [version, setVersion] = useState(data.version);
   const [reapply, saving] = useReapplyPackageMutation();

@@ -63,9 +63,9 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
           <Card title={tx("Cost per assessment")}>
             <div className="flex items-baseline gap-2 text-[28px] leading-[1.1] tracking-[-0.03em] text-t1">
               <Amount plain micro={data.cost_per_assessment_micro} currency={currency} places={4} className="font-semibold" unitClassName="text-[17.4px] font-medium" />
-              <span className="text-[12.5px] leading-[normal] tracking-normal text-t3 ar:text-[13px]">{tx("per assessment")}</span>
+              <span className="text-meta leading-[normal] tracking-normal text-t3">{tx("per assessment")}</span>
             </div>
-            <span className="text-[12.5px] leading-[1.7] text-t2 ar:text-[13px]">
+            <span className="text-meta leading-[1.7] text-t2">
               {assessments && used !== null && totals.cost_micro !== null
                 ? tx("{cost} of cost over {n} assessments ({m} min at about {s} s each).", { cost: text(totals.cost_micro, currency), n: minutes(assessments * 60_000), m: minutes(used), s: data.seconds_per_assessment === null ? "—" : Math.round(data.seconds_per_assessment) })
                 : assessments === 0 ? tx("No assessments in this period.") : "—"}
@@ -74,7 +74,7 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
           <Card title={tx("GPU readiness")}>
             <div className="flex flex-wrap items-baseline gap-2">
               <Mono className="font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{gpu.used_ms === null ? "—" : minutes(gpu.used_ms)}</Mono>
-              <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx(wholeMonth ? "of about {n} min break-even" : "min in this period; break-even is about {n} min a month", { n: minutes(gpu.break_even_month_ms) })}</span>
+              <span className="text-meta text-t3">{tx(wholeMonth ? "of about {n} min break-even" : "min in this period; break-even is about {n} min a month", { n: minutes(gpu.break_even_month_ms) })}</span>
             </div>
             <Meter height={8} percent={gpu.used_ms === null ? 0 : Math.round((gpu.used_ms / gpu.break_even_ms) * 100)} label={tx("GPU readiness")} />
             <div className="flex"><StatusBadge dot className="h-[22px]" tone={gpu.reached ? "blue" : "neutral"}>{tx(gpu.reached === null || gpu.used_ms === null ? "Unknown" : gpu.reached ? "At or above break-even" : "Below break-even")}</StatusBadge></div>

@@ -1,6 +1,6 @@
 import {
   cairoPlusHour, cairoToday, formatClock, formatLongDay, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
-  formatRelative, formatRelativeDay, formatWeekday,
+  formatFeedTimeIn, formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn, formatMonthIn, formatDayShortIn, formatMonthNameIn,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -100,5 +100,56 @@ describe("formatLongDay", () => {
     expect(formatLongDay("2026-12-17", "en")).toBe("Thu 17 Dec 2026");
     expect(formatLongDay("2026-12-17", "ar")).toBe("الخميس، 17 ديسمبر 2026");
     expect(formatLongDay("nope", "en")).toBe("—");
+  });
+});
+
+describe("the language-aware day and relative text", () => {
+  it("English is the existing text", () => {
+    expect(formatDayIn("2026-12-02", "en")).toBe(formatDay("2026-12-02"));
+    expect(formatInstantDayIn("2026-12-02T10:00:00Z", "en")).toBe("2 Dec 2026");
+    expect(formatRelativeIn("2026-12-23T08:00:00Z", "2026-12-23T22:00:00Z", "en")).toBe("14 h ago");
+  });
+
+  it("Arabic: Arabic month, Latin digits, Egyptian relative words", () => {
+    expect(formatDayIn("2026-12-02", "ar")).toBe("2 ديسمبر 2026");
+    expect(formatInstantDayIn("2026-12-02T10:00:00Z", "ar")).toBe("2 ديسمبر 2026");
+    expect(formatRelativeIn("2026-12-23T08:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من 14 ساعة");
+    expect(formatRelativeIn("2026-12-23T21:59:50Z", "2026-12-23T22:00:00Z", "ar")).toBe("دلوقتي");
+    expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 يوم");
+    expect(formatDayIn(null, "ar")).toBe("—");
+  });
+
+  it("a month in both languages", () => {
+    expect(formatMonthIn("2026-12", "en")).toBe("Dec 2026");
+    expect(formatMonthIn("2026-12", "ar")).toBe("ديسمبر 2026");
+    expect(formatMonthIn("2026-01", "ar")).toBe("يناير 2026");
+    expect(formatMonthIn("nope", "ar")).toBe("—");
+  });
+
+  it("a day without its year, and a month's name alone, in both languages", () => {
+    expect(formatDayShortIn("2026-12-05", "en")).toBe("5 Dec");
+    expect(formatDayShortIn("2026-12-05", "ar")).toBe("5 ديسمبر");
+    expect(formatMonthNameIn("2026-12", "en")).toBe("Dec");
+    expect(formatMonthNameIn("2026-11", "ar")).toBe("نوفمبر");
+    expect(formatMonthNameIn("x", "ar")).toBe("—");
+  });
+});
+
+describe("formatFeedTimeIn", () => {
+  const now = "2026-12-24T10:00:00Z"; // 12:00 in Cairo
+  it("is the clock for today, Yesterday, then the day, on Cairo's calendar", () => {
+    expect(formatFeedTimeIn("2026-12-24T07:12:00Z", now, "en")).toBe("09:12");
+    expect(formatFeedTimeIn("2026-12-23T10:00:00Z", now, "en")).toBe("Yesterday");
+    expect(formatFeedTimeIn("2026-12-04T10:00:00Z", now, "en")).toBe("4 Dec");
+    expect(formatFeedTimeIn("2026-12-23T22:30:00Z", now, "en")).toBe("00:30"); // 00:30 Cairo on the 24th is still today
+  });
+  it("is Egyptian Arabic with Latin digits", () => {
+    expect(formatFeedTimeIn("2026-12-23T10:00:00Z", now, "ar")).toBe("امبارح");
+    expect(formatFeedTimeIn("2026-12-04T10:00:00Z", now, "ar")).toBe("4 ديسمبر");
+    expect(formatFeedTimeIn("2026-12-24T07:12:00Z", now, "ar")).toBe("09:12");
+  });
+  it("adds the year for another year and says a dash for a bad value", () => {
+    expect(formatFeedTimeIn("2025-12-04T10:00:00Z", now, "en")).toBe("4 Dec 2025");
+    expect(formatFeedTimeIn("nope", now, "en")).toBe("—");
   });
 });

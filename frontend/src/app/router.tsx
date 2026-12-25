@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, paymentReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -10,6 +10,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { SettingsLayout } from "@/components/crm/SettingsLayout";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AlertsPage } from "@/features/alerts/AlertsPage";
+import { InboxPage } from "@/features/inbox/InboxPage";
 import { AuditPage } from "@/features/audit/AuditPage";
 import { BusinessPage, ClientBusinessPage } from "@/features/business/BusinessPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
@@ -25,11 +26,19 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
-import { ClientFinancePage } from "@/features/finance/ClientFinancePage";
-import { ContractsPage } from "@/features/finance/ContractsPage";
+import { ClientFinanceRoute } from "@/features/finance/ClientFinanceRoute";
+import { ContractsPage } from "@/features/finance/page/ContractsPage";
+import { InvoicesPage } from "@/features/finance/page/InvoicesPage";
+import { PaymentsPage } from "@/features/finance/page/PaymentsPage";
+import { RevenueRoute } from "@/features/finance/page/RevenueSharePage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { FxRatesPage } from "@/features/finance/FxRatesPage";
 import { RevenuePage } from "@/features/finance/RevenuePage";
+import { ExpenseCategoriesPage } from "@/features/finance/expenses/ExpenseCategoriesPage";
+import { ExpenseDetailPage } from "@/features/finance/expenses/ExpenseDetailPage";
+import { ExpensesPage } from "@/features/finance/expenses/ExpensesPage";
+import { ProfitLossPage } from "@/features/finance/expenses/ProfitLossPage";
+import { VendorsPage } from "@/features/finance/expenses/VendorsPage";
 import { ClientHubPage } from "@/features/fleet/hub/ClientHubPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
@@ -92,6 +101,8 @@ export const routes: RouteObject[] = [
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
+              // the Inbox (Screen 26): my messages, and beside them every alert
+              { path: "inbox", element: <RequirePermission anyOf={alertPageReaders}><InboxPage /></RequirePermission> },
               // the AI Speaking Reviewer: aireviewer.view, as the API asks
               { path: "khatwa-ai", element: <RequirePermission anyOf={aiReaders}><KhatwaAiPage /></RequirePermission> },
               { path: "alerts", element: <RequirePermission anyOf={alertPageReaders}><AlertsPage /></RequirePermission> },
@@ -113,14 +124,24 @@ export const routes: RouteObject[] = [
               },
               // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
               { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              { path: "finance/payments", element: <RequirePermission anyOf={paymentReaders}><PaymentsPage /></RequirePermission> },
+              { path: "finance/invoices", element: <RequirePermission anyOf={financeReaders}><InvoicesPage /></RequirePermission> },
+              // someone who reads clients goes to the client's Money tab (panel v2); a finance role alone keeps this page.
               // a client's finance page (F7a: Contract, Invoices, Payments; ?tab=), kept at F5b's address so its links
               // still land: a reader of any tab (finance.record_payment reads Payments alone)
               {
                 path: "finance/contracts/:clientId",
-                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinancePage /></RequirePermission>,
+                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinanceRoute /></RequirePermission>,
               },
-              // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
-              { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
+              // our share of each client's sales (finance.view; the API hides the amounts without sales.view and business metrics),
+              // and the monthly revenue, cost and margin (PR F8): finance.revenue AND clients.business_metrics, as the API asks
+              { path: "finance/revenue", element: <RevenueRoute /> },
+              { path: "finance/revenue/by-month", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
+              // expenses (backend finance.expenses.view / .manage): the ledger, one expense, the vendors and the profit and loss
+              { path: "finance/expenses", element: <RequirePermission anyOf={expenseReaders}><ExpensesPage /></RequirePermission> },
+              { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },
+              { path: "finance/vendors", element: <RequirePermission anyOf={expenseReaders}><VendorsPage /></RequirePermission> },
+              { path: "finance/profit-and-loss", element: <RequirePermission allOf={revenueReaders}><RequirePermission anyOf={expenseReaders}><ProfitLossPage /></RequirePermission></RequirePermission> },
               // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
@@ -130,6 +151,7 @@ export const routes: RouteObject[] = [
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+                  { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
                   { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },

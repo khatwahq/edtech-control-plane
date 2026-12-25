@@ -80,13 +80,13 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
             {t("auth.enrol.existing")}
           </label>
         </fieldset>
-        <Field colon={false} label={t("auth.email")}>
+        <Field label={t("auth.email")}>
           <Input name="email" type="email" required autoComplete="username" />
         </Field>
         {invited ? (
           <>
             <div className="space-y-1.5">
-              <Field colon={false} label={t("auth.reset.newPassword")}>
+              <Field label={t("auth.reset.newPassword")}>
                 <Input
                   name="new_password"
                   type="password"
@@ -101,12 +101,12 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
               </p>
               {passwordError && <div id="password-error"><FormError message={passwordError} /></div>}
             </div>
-            <Field colon={false} label={t("auth.enrol.confirmPassword")}>
+            <Field label={t("auth.enrol.confirmPassword")}>
               <Input name="confirmation" type="password" required autoComplete="new-password" />
             </Field>
           </>
         ) : (
-          <Field colon={false} label={t("auth.password")}>
+          <Field label={t("auth.password")}>
             <Input name="password" type="password" required autoComplete="current-password" />
           </Field>
         )}
@@ -195,7 +195,7 @@ export function EnrolPage() {
           <code dir="ltr" className="mt-2 block break-all rounded-md bg-gray-50 p-2 font-mono text-xs text-gray-900">{key}</code>
         </details>
         <form key="code" className="space-y-4" onSubmit={submitCode}>
-          <Field colon={false} label={t("auth.totp.codeLabel")}>
+          <Field label={t("auth.totp.codeLabel")}>
             <Input name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
           </Field>
           <FormError message={error} />

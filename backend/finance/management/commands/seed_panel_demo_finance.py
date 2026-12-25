@@ -16,8 +16,8 @@ Everything through finance's own services, with a step-up proof for each write t
 - payments linked to the invoices they pay (``_allocations``, through ``payments.allocate``): one invoice of the
   history paid in full, and one paid in part;
 - one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``), and the finance
-  Settings' company name that an email names (``_company``: ``COMPANY``, the seed's own made-up value, through
-  ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
+  Settings' company name that every issued document names (``_company``: ``COMPANY``, the seed's own made-up value,
+  through ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
 - the "missing monthly report" alert of each of the seed's clients, as the hourly check opens it (from the 3rd of a
   month on), for the seed's clients only;
 - the revenue dashboard (PR F8): 12 months of history. Issued invoices of earlier months for the seed's clients
@@ -124,12 +124,12 @@ class Command(BaseCommand):
         # guard: unscoped-ok: the seed's own clients, by their keys and mark
         own = Client.objects.filter(slug__startswith="sample-client-", notes=MARK)
         self.clients = {client.slug[-2:]: client for client in own if client.status == Client.Status.ACTIVE}
+        self._company()  # first: no invoice is issued without the seller's name
         self._contracts()
         self._payments()
         self._reversal()
         self._invoices()
         self._sent()
-        self._company()
         self._history()
         self._allocations()
         self._costs()
@@ -327,14 +327,15 @@ class Command(BaseCommand):
         lines = invoices._lines_of(invoice)
         if not lines or invoice.total_minor < 0:
             return False
-        terms = invoices._payment_terms(invoice)
+        settings_now = finance_settings.current()
+        terms = invoices._payment_terms(invoice, settings_now)
         invoice.number = number
         invoice.issued_on = issued_on
         invoice.due_on = issued_on + timedelta(days=terms)
         invoice.payment_terms_days = terms
         invoice.issued_by = self.context.actor
         invoice.issued_at = timezone.now()
-        invoice.snapshot = invoices.canonical(invoices._snapshot(invoice, client, lines))
+        invoice.snapshot = invoices.canonical(invoices._snapshot(invoice, client, lines, settings_now))
         invoice.snapshot_sha256 = invoices.sha256_hex(invoice.snapshot)
         invoice.status = Invoice.Status.ISSUED
         invoice.newer_data = False
@@ -346,7 +347,7 @@ class Command(BaseCommand):
         """Issued due ``days`` ago (``_issue``); then overdue as the sweep makes it, with the sweep's own alerts for
         this invoice."""
         today = self.context.today
-        terms = invoices._payment_terms(invoice)
+        terms = invoices._payment_terms(invoice, finance_settings.current())
         if not self._issue(client, invoice, number, issued_on=today - timedelta(days=days + terms)):
             return
         invoice.status = Invoice.Status.OVERDUE
@@ -515,6 +516,7 @@ class Command(BaseCommand):
                 "exponent": invoices.exponent(invoice.currency),
                 "amount_minor": amount,
                 "reason": reason,
+                **invoices._seller_part(finance_settings.current()),
                 "salt": invoices._salt(),
             }
         )
