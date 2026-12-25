@@ -128,6 +128,9 @@ def test_every_filter_gives_the_rows_of_the_page(clock, exporter, ledger):
         ({"service": "lms"}, 2),
         ({"recurring": "true"}, 1),
         ({"recurring": "false"}, 2),
+        ({"paid_from": "Company card A"}, 1),
+        ({"paid_from": "Company card"}, 0),  # the exact label
+        ({"paid_from": ""}, 3),
     ]
     for filters, count in cases:
         query = "&".join(f"{name}={value}" for name, value in filters.items())
@@ -179,7 +182,7 @@ def test_the_export_and_the_page_permission_are_both_needed(clock, dataset, held
 def test_expense_readers_do_not_gain_the_invoices(clock, exporter):
     listed = exporter.get("/api/exports/datasets/").json()["results"]
     assert [row["dataset"] for row in listed] == list(DATASETS)
-    page = {"period", "from", "to", "vendor", "category", "client", "service", "recurring"}
+    page = {"period", "from", "to", "vendor", "category", "client", "service", "recurring", "paid_from"}
     assert set(listed[0]["filters"]) == set(listed[1]["filters"]) == page and listed[2]["filters"] == []
     assert export(exporter, clock, "finance").status_code == 403
 
@@ -192,6 +195,14 @@ def test_one_fresh_code_for_one_file(clock, exporter, dataset):
     again = export(exporter, clock, dataset, step_up=False)
     assert again.status_code == 403 and again.json()["code"] == "step_up_required"
     assert [event.outcome for event in events()] == ["refused", "success", "refused"]
+
+
+def test_the_audit_says_a_label_was_given_and_never_the_label(clock, exporter, ledger):
+    export(exporter, clock, "expenses", {"paid_from": "Company card A"})
+    export(exporter, clock, "expenses")
+    given, not_given = (event.details for event in events()[-2:])
+    assert given["filter_paid_from"] is True and "Company card" not in str(given)
+    assert not_given["filter_paid_from"] is None
 
 
 def test_the_audit_names_the_filters_and_no_value(clock, exporter, ledger):

@@ -13,8 +13,8 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from core.periods import PERIODS, parse_period
+from expenses.models import LABEL_MAX, Expense, ExpenseAllocation, Service, Vendor
 from expenses.models import VIEW as EXPENSES_VIEW
-from expenses.models import Expense, ExpenseAllocation, Service, Vendor
 from expenses.services import filter_expenses
 from finance.models import SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
 from finance.services import as_they_are_settled, as_they_count, exponent
@@ -61,6 +61,7 @@ class ExpenseFilters(_Filters):
     client = serializers.UUIDField(required=False)
     service = serializers.ChoiceField(choices=Service.values, required=False)
     recurring = serializers.BooleanField(required=False)
+    paid_from = serializers.CharField(required=False, allow_blank=True, max_length=LABEL_MAX)
 
     def get_fields(self):
         return {**super().get_fields(), "from": serializers.DateField(required=False)}  # a Python keyword
@@ -317,7 +318,7 @@ def _client_rows(user, held: dict, filters: dict) -> list[dict]:
 def _expenses(user, filters: dict):
     """The rows the expenses page lists for these filters."""
     given = {name: str(filters[name]) for name in ("period", "from", "to") if name in filters}
-    names = ("vendor", "category", "client", "service", "recurring")
+    names = ("vendor", "category", "client", "service", "recurring", "paid_from")
     return filter_expenses(
         Expense.objects.for_user(user, EXPENSES_VIEW),
         period=parse_period(given),
