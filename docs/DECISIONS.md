@@ -414,7 +414,7 @@ own list; that number is given in brackets. References in the code and docs use 
     that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
     cleared.
     **Wallets of the prepaid providers** (owner, 2026-12-25; `aireviewer/wallets.py`, append-only `AiWalletEntry`): what
-    is left at Anthropic and DeepSeek and how many days it lasts, so that money is topped up little by little. A top-up
+    is left at Anthropic, DeepSeek and OpenAI and how many days it lasts, so that money is topped up little by little. A top-up
     is recorded by hand as one expense of the Khatwa AI service and one entry, together; reversing the expense takes it
     back. A reconcile keeps the balance the provider's page shows, its difference from ours, and the service's lifetime
     total read in the same request. Remaining = that balance + later top-ups - the growth of the total, so no clock is

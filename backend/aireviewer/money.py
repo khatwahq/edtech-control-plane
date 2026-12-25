@@ -143,7 +143,7 @@ def money_row(plan: int | None, packs: int, costs: list | None, server: int | No
         "packs_revenue_micro": packs,
         "revenue_micro": None if plan is None else plan + packs,
         **dict.fromkeys(("azure_micro", "llm_micro", "provider_micro", "unsplit_micro", "server_micro", "cost_micro")),
-        "llm": {"anthropic_micro": None, "deepseek_micro": None},
+        "llm": {f"{name}_micro": None for name in service.FEEDBACK_IDS},
         "used_ms": None,
         "assessments": None,
     }
@@ -162,7 +162,7 @@ def money_row(plan: int | None, packs: int, costs: list | None, server: int | No
             row["azure_micro"] = sum(cost.speech_micro_usd for cost in costs)
             row["llm_micro"] = sum(sum(cost.feedback.values()) for cost in costs)
             row["llm"] = {
-                f"{name}_micro": sum(cost.feedback.get(name, 0) for cost in costs) for name in ("anthropic", "deepseek")
+                f"{name}_micro": sum(cost.feedback.get(name, 0) for cost in costs) for name in service.FEEDBACK_IDS
             }
     row["profit_micro"] = _less(row["revenue_micro"], row["cost_micro"])
     row["margin_bp"] = margin_bp(row["profit_micro"], row["revenue_micro"])
@@ -186,8 +186,8 @@ def money_totals(rows: list[dict], *, costs_available: bool, server: int | None,
     for name in ("azure_micro", "llm_micro", "provider_micro", "unsplit_micro", "used_ms", "assessments"):
         total[name] = column(name) if costs_available else None
     total["llm"] = {
-        name: known_total([row["llm"][name] for row in rows]) if costs_available else None
-        for name in ("anthropic_micro", "deepseek_micro")
+        f"{name}_micro": known_total([row["llm"][f"{name}_micro"] for row in rows]) if costs_available else None
+        for name in service.FEEDBACK_IDS
     }
     known = costs_available and server is not None
     total["server_micro"] = server if known else None

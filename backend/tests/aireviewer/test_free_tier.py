@@ -216,7 +216,7 @@ def test_a_free_tier_without_a_place_now_is_not_a_failure(fake, operator):
 
 def test_a_provider_the_panel_does_not_know_hides_none_of_the_others(fake, operator):
     azure(fake, 1)
-    fake.providers += [provider("google-tts"), provider(None), "x", provider("openai")]
+    fake.providers += [provider("google-tts"), provider(None), "x", provider("a_newer_one")]
     body = operator.get(LIST).json()
     assert body["details_available"] is True
     assert [row["id"] for row in body["providers"]] == ["azure_speech", "anthropic", "deepseek"]
