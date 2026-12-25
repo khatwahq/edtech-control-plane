@@ -10,6 +10,7 @@ from django.core import mail
 from django.core.management import call_command
 
 from finance import finance_settings, invoices
+from finance.exceptions import Invalid
 
 from . import test_invoice_send as send_kit
 from . import test_invoices as kit
@@ -70,3 +71,39 @@ def test_a_draft_names_no_seller_yet(boss, clock):
     platform = contracted(boss, clock, commission=None)
     invoices.generate_drafts(kit.PERIOD)
     assert read(boss, draft_of(platform))["seller_name"] is None
+
+
+@pytest.mark.parametrize("field", ["company_name", "invoice_footer"])
+def test_the_sellers_texts_are_one_visible_line(field):
+    def checked(text):
+        return finance_settings._checked({field: text})[field]
+
+    # NEL, line and paragraph separators, an override and an isolate, a C1 control, and nothing but invisible characters
+    for code in (0x85, 0x2028, 0x2029, 0x202E, 0x2066, 0x9B):
+        with pytest.raises(Invalid):
+            checked(f"First{chr(code)}Seller")
+    for text in (chr(0x200B), f" {chr(0x200D)}{chr(0xFEFF)} "):
+        with pytest.raises(Invalid):
+            checked(text)
+    arabic = f"شركت{chr(0x200C)}مثال {chr(0x200F)}(تجريبي) 😀"  # a joiner and a direction mark belong to the text
+    assert checked(f" {arabic} ") == arabic
+    assert checked("") == checked("   ") == ""
+
+
+def test_one_invoice_takes_its_terms_footer_and_name_from_one_moment(boss, clock, monkeypatch):
+    """Also while someone changes the Settings: here every read finds other values."""
+    platform = contracted(boss, clock, commission=None)
+    invoices.generate_drafts(kit.PERIOD)
+    draft, real, reads = draft_of(platform), finance_settings.current, []
+
+    def changing():
+        row, n = real(), len(reads) + 1
+        reads.append(n)
+        row.payment_terms_days, row.invoice_footer, row.company_name = 20 + n, f"Footer {n}", f"Seller {n}"
+        return row
+
+    monkeypatch.setattr(invoices.finance_settings, "current", changing)
+    assert kit.issue(boss, clock, draft).status_code == 200
+    doc = json.loads(draft_of(platform).snapshot)
+    n = doc["payment_terms_days"] - 20
+    assert n in reads and (doc["footer"], doc["seller"]["name"]) == (f"Footer {n}", f"Seller {n}")
