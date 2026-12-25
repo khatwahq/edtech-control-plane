@@ -86,6 +86,8 @@ class ActivityFilters(_Filters):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        if "period" not in attrs and "from" not in attrs and "to" not in attrs:
+            attrs["period"] = "30d"  # said here, so that the audit event names it
         parse_period({name: str(attrs[name]) for name in ("period", "from", "to") if name in attrs})
         return attrs
 
@@ -449,10 +451,10 @@ def _vendor_rows(user, held: dict, filters: dict) -> list[dict]:
 
 def _activity_rows(user, held: dict, filters: dict) -> list[dict]:
     """One row per client and day, as the client's activity page shows it: counts only, empty where nothing was
-    measured. The orders of a day are one text (``EGP 3 897.00; USD 1 20.00``: currency, count, amount), because a day
-    may have several currencies; courses and gateways are not in it."""
-    given = {name: str(filters[name]) for name in ("period", "from", "to") if name in filters}
-    period = parse_period(given or {"period": "30d"})
+    measured. Our own internal clients are in it, with their ``client_kind``. The orders of a day are one text
+    (``EGP 3 897.00; USD 1 20.00``: currency, count, amount; ``?`` for one not measured), because a day may have several
+    currencies; courses and gateways are not in it."""
+    period = parse_period({name: str(filters[name]) for name in ("period", "from", "to") if name in filters})
     days = BusinessDay.objects.for_user(user, BUSINESS).filter(day__lte=period.last)
     if period.first is not None:
         days = days.filter(day__gte=period.first)
@@ -466,8 +468,8 @@ def _activity_rows(user, held: dict, filters: dict) -> list[dict]:
             "client_kind": row.client.kind,
             **{name: getattr(row, name) for name in ACTIVITY_FIELDS},
             "orders": "; ".join(
-                f"{o['currency']} {'' if o['count'] is None else o['count']} "
-                f"{'' if o['amount'] is None else format(o['amount'], '.2f')}".rstrip()
+                f"{o['currency']} {'?' if o['count'] is None else o['count']} "
+                f"{'?' if o['amount'] is None else format(o['amount'], '.2f')}"
                 for o in sorted(row.orders, key=lambda order: order["currency"])
             ),
         }

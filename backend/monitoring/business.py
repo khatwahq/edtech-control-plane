@@ -45,6 +45,7 @@ from .models import BusinessDay
 
 DAYS = 30
 MONTHS = 12
+STALE_DAYS = 2  # a client silent for longer has no present totals
 DAY_SERIES = 92  # the longest period answered day by day
 
 
@@ -322,8 +323,10 @@ def company(days, clients: list[dict], today: date, period: Period) -> dict:
     """Every client together, and each one. ``days``: the ``BusinessDay`` rows of ``clients``, already scoped.
 
     A client's row: its counters summed over the period and its totals as of its last day in it. ``totals`` adds the
-    clients that measured a value and ``measured`` says how many did, so a missing one is never a silent 0. A student
-    of two clients is two students: each client's platform is its own. A day's or a month's sums hold the clients that
+    clients that measured a value and ``measured`` says how many did, so a missing one is never a silent 0. A client
+    whose last day is more than STALE_DAYS before the period's end keeps its own row (``stale``) and its counters, but
+    its old totals are not added to the others' present ones; ``stale_clients`` says how many. A student of two clients
+    is two students: each client's platform is its own. A day's or a month's sums hold the clients that
     reported then (``clients``). The average score is of one client's day only and is in none of them."""
     first = period.since(days.aggregate(day=Min("day"))["day"])
     rows = days.filter(day__gte=first, day__lte=period.last)
@@ -338,13 +341,15 @@ def company(days, clients: list[dict], today: date, period: Period) -> dict:
         pk = client["id"]
         row = {**client, "id": str(pk), "days": sums.get(pk, {}).get("n", 0)}
         row["last_day"] = last[pk].day.isoformat() if pk in last else None
+        row["stale"] = pk in last and last[pk].day < period.last - timedelta(days=STALE_DAYS)
         row.update({name: getattr(last[pk], name) if pk in last else None for name in TOTALS})
         row.update({name: _tidy(sums.get(pk, {}).get(f"sum_{name}")) for name in COUNTERS})
         row["orders"] = orders.get(pk, [])
         table.append(row)
     totals, measured = {}, {}
     for name in (*TOTALS, *COUNTERS):
-        known = [row[name] for row in table if row[name] is not None]
+        counted = [row for row in table if not (name in TOTALS and row["stale"])]
+        known = [row[name] for row in counted if row[name] is not None]
         totals[name], measured[name] = (_tidy(sum(known)) if known else None), len(known)
     totals["orders"] = _all_orders(orders.values())
     months = months_between(first, period.last)
@@ -353,6 +358,7 @@ def company(days, clients: list[dict], today: date, period: Period) -> dict:
         "period": period.data(first),
         "totals": totals,
         "measured": measured,
+        "stale_clients": sum(row["stale"] for row in table),
         "clients": table,
         "days": _company_days(rows, first, period.last),
         "months": _company_months(rows, months[-MAX_MONTHS:]),

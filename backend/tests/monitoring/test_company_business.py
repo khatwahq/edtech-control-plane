@@ -9,7 +9,7 @@ import pytest
 from django.utils import timezone
 
 from monitoring.models import BusinessDay
-from tests.exports.conftest import export, table
+from tests.exports.conftest import events, export, table
 from tests.exports.conftest import unthrottled as unthrottled  # the same fixture: several codes in one session
 from tests.rbac.conftest import sign_in
 
@@ -83,6 +83,19 @@ def test_the_period_and_a_long_one_without_days(two, reader):
     assert reader.get(f"{URL}?period=ever").status_code == 400
 
 
+def test_a_silent_clients_old_totals_are_not_added(two, reader):
+    add(make_client(name="Silent"), 3, students_total=1_000, registrations=5)
+    add(make_client(name="Late"), 2, students_total=10, registrations=1)
+    body = reader.get(URL).json()
+    rows = {row["name"]: row for row in body["clients"]}
+    assert (rows["Silent"]["stale"], rows["Silent"]["students_total"], rows["Late"]["stale"]) == (True, 1_000, False)
+    assert (body["totals"]["students_total"], body["measured"]["students_total"], body["stale_clients"]) == (164, 3, 1)
+    assert body["totals"]["registrations"] == 12  # what happened in the period still counts
+    day = ago(3).isoformat()  # at that time it was not silent
+    then = reader.get(f"{URL}?period=custom&from={day}&to={day}").json()
+    assert (then["totals"]["students_total"], then["stale_clients"]) == (1_000, 0)
+
+
 def test_an_internal_client_only_when_asked(two, reader):
     add(make_client(name="Our staging", kind="internal"), 0, students_total=1_000)
     assert reader.get(URL).json()["totals"]["students_total"] == 154
@@ -122,6 +135,11 @@ def test_the_file_has_one_row_for_each_client_and_day(two, clock):
         "104", "2.25", "EGP 1 10.00; USD 1 20.00",
     )  # fmt: skip
     assert (rows[2]["registrations"], rows[2]["speaking_attempts"]) == ("", "7")  # not measured is empty, never 0
+    assert events()[-1].details["filter_period"] == "30d"  # the default is named in the audit log
+    add(two[1], 5, orders=[egp(None, 7.0)])
     one = table(export(actor, clock, "activity", {"client": str(two[1].pk), "period": "7d"}))
-    assert [row["client_name"] for row in one] == ["Redbird"]
+    assert [(row["client_name"], row["orders"]) for row in one] == [
+        ("Redbird", "EGP ? 7.00"),
+        ("Redbird", "EGP 2 9.50"),
+    ]
     assert export(actor, clock, "activity", {"period": "custom"}).status_code == 400
