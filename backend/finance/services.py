@@ -31,7 +31,7 @@ from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import report_keys, revenue
+from . import report_keys, revenue, settlement
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
@@ -50,6 +50,7 @@ from .models import (
 )
 from .payment_service import with_service
 from .server_costs import cairo_today, exponent
+from .share_rates import share_rates  # noqa: F401  (for the clients list)
 
 PURPOSE = "finance.contract"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 VERSION_FIELDS = (
@@ -181,6 +182,13 @@ def _check_terms(terms: dict | None) -> dict | None:
     return terms
 
 
+def _watch_charges(client: Client) -> None:
+    """A service charge waiting for a contract may have one now, or no longer (design/finance.md §4.6)."""
+    from . import charges  # here: charges reads invoices, which read the Settings, which import this module
+
+    charges.watch(client)
+
+
 def _contract_dates(client: Client, contracts: list[Contract], starts: dict) -> tuple:
     """The client's mirrored dates: its newest contract's first start and its end (both null without a contract)."""
     if not contracts:
@@ -310,7 +318,7 @@ def create_contract(
     if not number:
         raise Invalid("Give the contract's number.", "invalid_number")
     terms = _check_terms(terms)
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, MANAGE)
         client = _lock_client(client_id)
@@ -346,6 +354,7 @@ def create_contract(
         starts[contract.pk] = version.starts_on
         start, end = _contract_dates(client, [*contracts, contract], starts)
         mirrored = fleet.mirror_contract_dates(client, start=start, end=end)
+        _watch_charges(client)
         audit.record(
             "finance.contract_created",
             actor=actor,
@@ -373,7 +382,7 @@ def add_version(
     before. Nothing of an earlier version changes. Its commission terms: the body given, else the Settings' default
     (copied) when ``from_settings``, else none."""
     terms = _check_terms(terms)
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, MANAGE)
         client = _lock_client(contract.client_id)
@@ -396,6 +405,7 @@ def add_version(
         stored_terms = _create_terms(actor, created, terms)
         contract.version += 1
         contract.save(update_fields=["version", "updated_at"])
+        _watch_charges(client)
         _record_version(request, actor, client, contract, created, stored_terms, copied)
     return contract
 
@@ -407,7 +417,7 @@ def end_contract(actor, contract: Contract, *, ends_on, reason: str, version: in
     reason = (reason or "").strip()
     if not reason:
         raise Invalid("Give the reason the contract ends.", "reason_required")
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, MANAGE)
         client = _lock_client(contract.client_id)
@@ -428,6 +438,7 @@ def end_contract(actor, contract: Contract, *, ends_on, reason: str, version: in
         contracts = _client_contracts(client)
         start, end = _contract_dates(client, contracts, {c.pk: _first_start(c) for c in contracts})
         mirrored = fleet.mirror_contract_dates(client, start=start, end=end)
+        _watch_charges(client)
         audit.record(
             "finance.contract_ended",
             actor=actor,
@@ -443,15 +454,17 @@ def end_contract(actor, contract: Contract, *, ends_on, reason: str, version: in
 
 
 def today_overdue_invoices(user, held, limit: int) -> dict | None:
-    """The "Today" page's finance section (``GET /api/today/``): the overdue invoices the caller may read, the longest
-    overdue first; ``None`` without ``finance.view`` or ``finance.manage``. Read-only. A total that would reveal the
-    commission is ``None`` ("hidden") unless the caller also holds ``clients.business_metrics``, as on the invoice
-    list (design/finance.md §7.1): never computed here. Three queries whatever the number of rows."""
+    """The "Today" page's finance section (``GET /api/today/``): the overdue invoices the caller may read with something
+    still to pay (``finance.settlement``), the longest overdue first; ``None`` without ``finance.view`` or
+    ``finance.manage``. Read-only. A total that would reveal the commission is ``None`` ("hidden"), as is the open
+    amount, unless the caller also holds ``clients.business_metrics``, as on the invoice list (design/finance.md §7.1).
+    Three queries whatever the number of rows."""
     key = next((key for key in READERS if key in held), None)
     if key is None:
         return None
     sales = "clients.business_metrics" in held
-    rows = Invoice.objects.for_user(user, key).filter(status=Invoice.Status.OVERDUE).order_by("due_on", "id")
+    late = Invoice.objects.for_user(user, key).filter(status=Invoice.Status.OVERDUE)
+    rows = settlement.owing(late).order_by("due_on", "id")
     page = rows.select_related("client").prefetch_related(
         Prefetch(
             "lines",
@@ -471,6 +484,8 @@ def today_overdue_invoices(user, held, limit: int) -> dict | None:
                 "currency": row.currency,
                 "exponent": exponent(row.currency),
                 "total_minor": None if hidden else row.total_minor,
+                "open_minor": None if hidden else row.open_sum,
+                "settlement": row.settlement,
                 "commission": "hidden" if hidden else "shown",
                 "due_on": row.due_on,
                 "days_overdue": max(0, (today - row.due_on).days),
@@ -517,6 +532,12 @@ def as_they_count(payments):
     """``payments`` (the caller's scoped rows) with ``purpose_now`` and ``service`` ("" when neither the row nor a later
     tag says one; ``finance.payment_purpose``, ``finance.payment_service``)."""
     return with_service(payments)
+
+
+def as_they_are_settled(invoices):
+    """``invoices`` (the caller's scoped rows) with ``settlement``, ``paid_sum`` and ``open_sum``
+    (``finance.settlement``). The caller hides the amounts wherever it hides the invoice's total."""
+    return settlement.with_settlement(invoices)
 
 
 # --- for the app that approved a purchase ----------------------------------------------------------------------------

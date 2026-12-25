@@ -2,7 +2,7 @@
 
 from celery import shared_task
 
-from . import invoices, monthly, sales_reconciliation, server_costs
+from . import charges, invoices, monthly, sales_reconciliation, server_costs
 
 
 @shared_task(ignore_result=True)
@@ -31,6 +31,13 @@ def sweep_overdue_invoices() -> None:
     """Beat, daily (Cairo): issued invoices whose due date has passed become overdue (design/finance.md §4.5), with
     the "invoice overdue" warning and, from the Settings' overdue days, the suspension proposal to Owners (§5; F6)."""
     invoices.sweep_overdue()
+
+
+@shared_task(ignore_result=True)
+def sweep_waiting_charges() -> None:
+    """Beat, daily (Cairo): the "service charge waits for a contract" alert, opened or cleared for each client
+    (design/finance.md §4.6)."""
+    charges.sweep_waiting()
 
 
 @shared_task(ignore_result=True)

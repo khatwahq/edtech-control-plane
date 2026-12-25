@@ -24,6 +24,9 @@ from .models import RECEIPT_MAX_BYTES, ExpenseReceipt, ExpenseReceiptWithdrawal
 from .serializers import ReverseInput
 from .views import ExpensesView, reader
 
+# what ``receipt_data`` reads beside the receipt, for ``select_related``
+RECEIPT_PEOPLE = ("added_by", "withdrawal__withdrawn_by")
+
 
 def receipt_data(row: ExpenseReceipt) -> dict:
     try:
@@ -37,14 +40,17 @@ def receipt_data(row: ExpenseReceipt) -> dict:
         "sha256": row.sha256,
         "added_at": row.added_at,
         "added_by": str(row.added_by_id),
+        "added_by_name": row.added_by.name,
         "withdrawn": withdrawal is not None,
         "withdrawn_at": withdrawal.withdrawn_at if withdrawal else None,
+        "withdrawn_by": str(withdrawal.withdrawn_by_id) if withdrawal else None,
+        "withdrawn_by_name": withdrawal.withdrawn_by.name if withdrawal else None,
         "withdrawn_reason": withdrawal.reason if withdrawal else "",
     }
 
 
 def _one(user, pk, receipt_id) -> Response:
-    rows = ExpenseReceipt.objects.for_user(user, reader(user)).select_related("withdrawal").defer("content")
+    rows = ExpenseReceipt.objects.for_user(user, reader(user)).select_related(*RECEIPT_PEOPLE).defer("content")
     return Response(receipt_data(rows.get(expense_id=pk, pk=receipt_id)), status=status.HTTP_201_CREATED)
 
 

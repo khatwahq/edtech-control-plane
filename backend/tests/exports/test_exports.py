@@ -14,7 +14,15 @@ from django.utils import timezone
 
 from exports import csvfile, datasets
 from finance import revenue
-from finance.models import CreditNote, Invoice, InvoiceLine, Payment, PaymentPurposeTag, PaymentServiceTag
+from finance.models import (
+    CreditNote,
+    Invoice,
+    InvoiceLine,
+    Payment,
+    PaymentAllocation,
+    PaymentPurposeTag,
+    PaymentServiceTag,
+)
 from fleet.models import Client
 from rbac import catalog
 from tests.finance.conftest import create
@@ -127,11 +135,15 @@ def test_finance_amounts_follow_the_invoice_pages(owner, clock):
     assert full[str(with_commission.pk)]["amount"] == "1234.05"
 
 
-def total(rows: list[dict], *types: str) -> Decimal:
-    return sum((Decimal(row["net_amount"]) for row in rows if row["record_type"] in types), Decimal(0))
+INVOICED, CASH = ("invoice", "credit_note"), ("payment", "refund", "reversal")
 
 
-def test_the_net_column_adds_up_to_the_net_cash_and_the_net_invoiced(owner, clock):
+def total(rows: list[dict], column: str) -> Decimal:
+    """The whole column, as a spreadsheet adds it up: an empty cell counts nothing."""
+    return sum((Decimal(row[column]) for row in rows if row[column]), Decimal(0))
+
+
+def test_each_whole_net_column_adds_up_over_a_mixed_file(owner, clock):
     invoice, other = money(owner, clock)  # and a payment of 0.05; the invoices are drafts
     client = other.client
 
@@ -157,11 +169,12 @@ def test_the_net_column_adds_up_to_the_net_cash_and_the_net_invoiced(owner, cloc
     rows = table(export(owner, clock, "finance"))
 
     by_id = {row["id"]: row for row in rows}
-    signs = {row.pk: by_id[str(row.pk)]["net_amount"] for row in (kept, refund, undone, unrefunded, invoice)}
-    assert list(signs.values()) == ["100.00", "-25.00", "-7.77", "3.33", "0.00"]
+    signs = {row.pk: by_id[str(row.pk)]["net_cash"] for row in (kept, refund, undone, unrefunded)}
+    assert list(signs.values()) == ["100.00", "-25.00", "-7.77", "3.33"]
+    assert by_id[str(invoice.pk)]["net_invoiced"] == "0.00"  # a draft
     assert by_id[str(undone.pk)]["amount"] == "7.77" and by_id[str(invoice.pk)]["amount"] == "1234.05"  # as stored
-    assert total(rows, "payment", "refund", "reversal") == Decimal("75.05")
-    assert total(rows, "invoice", "credit_note") == 0
+    assert total(rows, "net_cash") == Decimal("75.05")
+    assert total(rows, "net_invoiced") == 0
 
     for row, number in ((invoice, 1), (other, 2)):
         for field, value in {
@@ -176,12 +189,41 @@ def test_the_net_column_adds_up_to_the_net_cash_and_the_net_invoiced(owner, cloc
             reason="Credit", snapshot="{}", snapshot_sha256="0", issued_by=owner.user,
         )  # fmt: skip
     rows = table(export(owner, clock, "finance"))
-    assert total(rows, "invoice", "credit_note") == 2 * Decimal("1230.00")
+    assert total(rows, "net_invoiced") == 2 * Decimal("1230.00") and total(rows, "net_cash") == Decimal("75.05")
+    for row in rows:  # each row fills the one column it belongs to
+        filled = {column for column in ("net_invoiced", "net_cash") if row[column]}
+        assert filled == ({"net_invoiced"} if row["record_type"] in INVOICED else {"net_cash"})
+    assert {row["record_type"] for row in rows} == {*INVOICED, *CASH} and "net_amount" not in rows[0]
 
     reader = sign_in(clock, "exporter@example.test", FINANCE)  # without the client's sales figures
     hidden = [row for row in table(export(reader, clock, "finance")) if row["amount_hidden"] == "yes"]
     assert {row["record_type"] for row in hidden} == {"invoice", "credit_note"}
-    assert {(row["amount"], row["net_amount"]) for row in hidden} == {("", "")}
+    assert {(row["amount"], row["net_invoiced"], row["net_cash"]) for row in hidden} == {("", "", "")}
+
+
+def test_an_invoice_says_what_is_paid_at_the_end_of_its_row(owner, clock):
+    sales, plain = money(owner, clock)
+    for row, number in ((sales, 1), (plain, 2)):
+        for field, value in {
+            "status": "issued", "number": f"INV-2027-000{number}", "issued_on": date(2027, 2, 1),
+            "due_on": date(2027, 2, 15), "payment_terms_days": 14, "snapshot": "{}", "snapshot_sha256": "0",
+            "issued_by": owner.user, "issued_at": timezone.now(),
+        }.items():  # fmt: skip
+            setattr(row, field, value)
+        row.save()
+        payment = Payment.objects.create(  # guard: unscoped-ok: test
+            client=row.client, kind="payment", method="cash", amount_minor=405, currency="XXX",
+            received_on=date(2027, 2, 3), recorded_by=owner.user, recorded_at=timezone.now(),
+        )  # fmt: skip
+        PaymentAllocation.objects.create(  # guard: unscoped-ok: test
+            payment=payment, invoice=row, amount_minor=405, recorded_by=owner.user, recorded_at=timezone.now()
+        )
+    reader = sign_in(clock, "exporter@example.test", FINANCE)
+    rows = {row["id"]: row for row in table(export(reader, clock, "finance"))}
+    assert list(rows[str(plain.pk)])[-3:] == ["settlement", "paid_amount", "open_amount"]
+    assert list(rows[str(plain.pk)].values())[-3:] == ["partly_paid", "4.05", "1230.00"]
+    assert list(rows[str(sales.pk)].values())[-3:] == ["partly_paid", "", ""]  # hidden with its total
+    assert {tuple(row.values())[-3:] for row in rows.values() if row["record_type"] == "payment"} == {("", "", "")}
 
 
 def test_the_net_invoiced_is_the_revenue_dashboard_s_figure(owner, clock):
@@ -231,7 +273,7 @@ def test_the_net_invoiced_is_the_revenue_dashboard_s_figure(owner, clock):
     figure = sum(totals.get(draft.client_id, month).get("XXX", 0) for month in months)
     assert figure == 50_000 + 7_000 + 9_000 - 1_234
     assert len([row for row in rows if row["record_type"] in ("invoice", "credit_note")]) == 8
-    assert total(rows, "invoice", "credit_note") * 100 == figure
+    assert total(rows, "net_invoiced") * 100 == figure
 
 
 def test_a_payment_says_the_purpose_and_service_that_count_now(owner, clock):

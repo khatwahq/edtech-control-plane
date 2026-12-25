@@ -506,6 +506,14 @@ def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
     assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
 
 
+def test_one_history_invoice_is_paid_and_one_partly_paid(seeded):
+    (paid,) = _get(seeded, "finance/invoices/?settlement=paid")["results"]
+    assert paid["number"] == "DEMO-SEED-H01-06" and (paid["open_minor"], paid["days_overdue"]) == (0, 0)
+    (part,) = _get(seeded, "finance/invoices/?settlement=partly_paid")["results"]
+    assert part["number"] == "DEMO-SEED-H02-02" and part["paid_minor"] > 0 and part["open_minor"] > 0
+    assert part["days_overdue"] > 0  # late, for what is open
+
+
 def test_the_client_finance_pages_read_only_tabs_have_rows(seeded):
     """PR F7b: the first client's Plan tab has its two versions, the one in force first with its commission terms; its
     Servers and Releases tabs a server with the release recorded as running on it and a monthly cost; and its deploy
