@@ -530,6 +530,10 @@ counters alike, only if its sample time is not older than the stored one, so a l
 fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
 
+**Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last
+day that measured one, with `day`, `sampled_at`, `source_set` and `source_missing`. Same permission as the business
+page (`clients.business_metrics`). The count comes from the server reports; the finance reports carry none.
+
 **The source rule (owner's decision, 2026-12-07).** The candidates are the client's servers in service: `ready` or
 `maintenance` (a server in maintenance still reports), not archived. A client that is not archived, has no source and
 has exactly one candidate gets that server as its source, audited `client.business_source_changed` with actor
