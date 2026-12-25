@@ -108,6 +108,31 @@ describe("Client hub Features tab", () => {
     expect(screen.queryByText("Changes not applied yet")).toBeNull();
   });
 
+  it.each(["/api/clients/c1/package/", "/api/features/catalog/", "/api/features/packages/"])("the plan card says when %s did not load, and Try again brings it", async (path) => {
+    let down = true;
+    renderApp(URL_FEATURES, MANAGER, serve({}, (_request, url) => (down && url.pathname === path ? apiError(500, "boom") : undefined)));
+    const card = within((await screen.findByRole("heading", { name: "Plan and modules" })).closest("section")!);
+    const again = await card.findByRole("button", { name: "Try again" });
+    expect(card.queryByRole("combobox")).toBeNull();
+    down = false;
+    await userEvent.click(again);
+    expect(await planSelect()).toHaveTextContent("Courses only");
+  });
+
+  it("the plan card shows it is loading, not an empty Choose a package", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({}, (_request, url) => (url.pathname === "/api/clients/c1/package/" ? new Promise<Response>(() => undefined) : undefined)));
+    const card = within((await screen.findByRole("heading", { name: "Plan and modules" })).closest("section")!);
+    expect(await card.findByRole("status", { name: "Loading" })).toBeVisible();
+    expect(card.queryByText("Choose a package")).toBeNull();
+  });
+
+  it("Right now says when the deliveries did not load, never Not applied yet", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({}, (_request, url) => (url.pathname.endsWith("/features/deliveries/") ? apiError(500, "boom") : undefined)));
+    const now = within((await screen.findByRole("heading", { name: "Right now" })).closest("section")!);
+    expect(await now.findByRole("button", { name: "Try again" })).toBeVisible();
+    expect(now.queryByText("Not applied yet")).toBeNull();
+  });
+
   it("a person with features.sign only sees the plan read only and no Technical details", async () => {
     renderApp(URL_FEATURES, meWith("clients.view", "features.sign"), serve());
     const plan = await screen.findByRole("combobox", { name: "Plan" });

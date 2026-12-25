@@ -233,7 +233,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
     renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [], invoices: [], payments: [] }).handler);
     expect(await screen.findByText("No invoice yet")).toBeVisible();
     await waitFor(() => expect(screen.getAllByText("No contract yet").length).toBe(2)); // under Contract value, and in the Contract card
-    expect(screen.getByText("No payment yet")).toBeVisible();
+    expect(screen.getAllByText("No payment yet").length).toBe(2); // under Paid, never dots for ever, and in the Payments card
     expect(screen.queryByRole("status")).toBeNull();
     expect(cellsOf(await stripOf())).toHaveLength(4);
   });
@@ -244,6 +244,15 @@ describe("Client hub: Money tab, laid out as the board", () => {
       renderApp("/clients/c1?tab=money", ALL, serve({ fail }).handler);
       expect(await screen.findByText(title)).toBeVisible();
       expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeVisible();
+    },
+  );
+
+  it.each([["contracts", 0, "No contract yet"], ["payments", 1, "No payment yet"], ["invoices", 2, "No overdue invoice"]] as const)(
+    "a failed %s load never reads as none: its number says it could not load",
+    async (fail, index, none) => {
+      renderApp("/clients/c1?tab=money", ALL, serve({ fail }).handler);
+      await waitFor(async () => expect(cellsOf(await stripOf())[index]).toMatch(/— ?Could not load$/));
+      expect(screen.queryByText(none)).toBeNull();
     },
   );
 

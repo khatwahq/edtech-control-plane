@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form-field";
+import { QueryError } from "@/components/ui/query-error";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { hasPermission } from "@/features/auth/permissions";
@@ -117,8 +119,14 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const signable = useGetSignableQuery(client.id, { skip: canManage || !canSign });
   const data = chosenQuery.currentData ?? signable.currentData;
   const chosen = data?.chosen_package ?? null;
-  const catalog = useGetCatalogQuery(undefined, { skip: !canManage }).currentData?.features;
-  const packages = useGetPackagesQuery("false", { skip: !canManage }).currentData?.results;
+  const catalogQuery = useGetCatalogQuery(undefined, { skip: !canManage });
+  const packagesQuery = useGetPackagesQuery("false", { skip: !canManage });
+  const catalog = catalogQuery.currentData?.features;
+  const packages = packagesQuery.currentData?.results;
+  // what the plan and its modules are read from: one that failed must not look like "no package"
+  const sources = canManage ? [chosenQuery, catalogQuery, packagesQuery] : canSign ? [signable] : [];
+  const failed = sources.filter((query) => query.isError && !query.currentData);
+  const waiting = sources.some((query) => !query.currentData);
 
   const [poll, setPoll] = useState(0);
   const requestsQuery = useGetSigningRequestsQuery(client.id, { pollingInterval: poll });
@@ -196,6 +204,10 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     failed: { tone: "bad", text: tx("Could not apply") },
   };
   const here = status[phase];
+  // what "Right now" is read from: one that failed or is on its way is not "not applied yet"
+  const nowQueries = [requestsQuery, filesQuery, deliveriesQuery];
+  const nowFailed = nowQueries.filter((query) => query.isError && !query.currentData);
+  const nowWaiting = nowQueries.some((query) => !query.currentData);
 
   const after = (key: Phase, badge: ReactNode, text: string, last?: boolean) => (
     <div key={key} className={cn("flex items-center gap-3 pb-3", !last && "border-b border-line")}>
@@ -235,6 +247,14 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               </DropdownMenuContent>
             </DropdownMenu>
           }>
+            {failed.length > 0 ? (
+              <QueryError title={tx("Could not load")} error={failed[0]!.error} retry={() => failed.forEach((query) => void query.refetch())} />
+            ) : waiting ? (
+              <div role="status" aria-busy="true" aria-label={tx("Loading")} className="flex flex-col gap-3.5">
+                <Skeleton className="h-8 max-w-[420px] rounded-md" />
+                {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-7 rounded-md" />)}
+              </div>
+            ) : (<>
             <div className="max-w-[420px]">
               <FormField label={tx("Plan")}>
                 <SearchableSelect
@@ -272,6 +292,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                 {tx("Some modules need others that are off:")} {missing.map((key) => tx(catalog?.find((feature) => feature.key === key)?.label ?? key)).join(", ")}.
               </p>
             )}
+            </>)}
           </Card>
           {showBar && (
             <div className="flex items-center gap-3 rounded-xl border border-line px-[18px] py-3.5">
@@ -288,7 +309,11 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
             <div className="flex flex-col">
               <Row first label={tx("Plan")}><span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{planName}</span></Row>
               <Row label={tx("Modules on")}><Mono className="text-[13px] text-t1">{live ? live.enabled.length : "—"}</Mono></Row>
-              <Row label={tx("Status")}><StatusBadge tone={here.tone} dot>{here.text}</StatusBadge></Row>
+              <Row label={tx("Status")}>
+                {nowFailed.length > 0 ? <QueryError compact title={tx("Could not load")} error={nowFailed[0]!.error} retry={() => nowFailed.forEach((query) => void query.refetch())} />
+                  : nowWaiting ? <span className="text-meta text-t3">…</span>
+                  : <StatusBadge tone={here.tone} dot>{here.text}</StatusBadge>}
+              </Row>
             </div>
             {chosen?.outdated && canManage && (
               <div className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-meta leading-[1.65] text-t2">
