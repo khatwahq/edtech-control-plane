@@ -61,7 +61,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 const HIDDEN = "Hidden: commission";
 
 /** An invoice's small tables on a phone: less padding and words that wrap, so the Amount shows without a sideways scroll. */
-const PHONE_TABLE = "[&_th]:h-8 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-[12px] [&_th]:text-t3 [&_td]:px-2.5 [&_td]:py-2.5 [&_td]:text-[13px] max-[479px]:[&_td]:px-1.5 max-[479px]:[&_th]:px-1.5 w-full! max-[479px]:[&_td:not(.tabular-nums)]:whitespace-normal [&_td]:whitespace-normal [&_td]:px-2 [&_td:last-child]:whitespace-nowrap [&_th]:px-2";
+const PHONE_TABLE = "[&_th]:h-8 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-[12px] [&_th]:text-t3 [&_td]:px-2.5 [&_td]:py-2.5 [&_td]:text-[13px] max-[480px]:[&_td]:px-1.5 max-[480px]:[&_th]:px-1.5 w-full! max-[480px]:[&_td:not(.tabular-nums)]:whitespace-normal [&_td]:whitespace-normal [&_td]:px-2 [&_td:last-child]:whitespace-nowrap [&_th]:px-2";
 
 /** An amount as the API gave it: null is a value the reader may not see (the commission's), never computed here. */
 function useAmount() {

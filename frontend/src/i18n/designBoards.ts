@@ -1,10 +1,13 @@
+import { EXPENSES_AR } from "./designBoardsExpenses";
+import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
 import { PAYMENTS_AR } from "./designBoardsPayments";
 import { SUSPENSION_AR } from "./designBoardsSuspension";
 
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
-export const BOARD_AR: Record<string, string> = {
+const BASE_AR: Record<string, string> = {
+  ...FINANCE_LISTS_AR,
   ...INVOICES_AR,
   ...PAYMENTS_AR,
   ...SHARED_PIECES_AR,
@@ -817,3 +820,6 @@ export const BOARD_AR: Record<string, string> = {
  "This page is out of date. Reload it and try again.": "الصفحة دي قديمة. حمّلها تاني وجرّب.",
  "Your session has ended. Sign in again.": "الجلسة خلصت. سجّل دخول تاني.",
 };
+
+/** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
+export const BOARD_AR: Record<string, string> = { ...EXPENSES_AR, ...BASE_AR };
