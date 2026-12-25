@@ -57,8 +57,9 @@ function Bars({ months, revenue, expenses, height, small }: { months: string[]; 
   // each month's name stands under its own bars: both rows have the same equal columns, and a month in a narrow one is a number
   const many = months.length > 6;
   const gap = small ? "gap-3" : many ? "gap-1.5 @min-[800px]:gap-4" : "gap-3 @min-[520px]:gap-10";
-  const names = small ? (language === "ar" || many ? "hidden" : "") : many ? "hidden @min-[800px]:inline" : "hidden @min-[520px]:inline";
-  const numbers = small ? (language === "ar" || many ? "" : "hidden") : many ? "@min-[800px]:hidden" : "@min-[520px]:hidden";
+  const short = language !== "ar" && !many; // "Jul" fits under the bars at every width, "يوليو" does not
+  const names = short ? "" : small ? "hidden" : many ? "hidden @min-[800px]:inline" : "hidden @min-[520px]:inline";
+  const numbers = short ? "hidden" : small ? "" : many ? "@min-[800px]:hidden" : "@min-[520px]:hidden";
   const values = small || months.length > 12 ? "hidden" : many ? "hidden @min-[800px]:block" : "hidden @min-[520px]:block";
   return (
     <div className={cn("@container", !small && "pt-3.5")}>
