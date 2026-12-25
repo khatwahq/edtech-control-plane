@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { NavLink, useLocation, useMatch } from "react-router";
+import { Link, useLocation, useMatch } from "react-router";
 
 import { Num } from "@/components/ds/Num";
 import { useT } from "@/i18n";
@@ -34,8 +34,8 @@ export function SidebarRow({ icon: Icon, label, active, hover, count, className 
  * One sidebar entry: 30 px tall, radius 7, 13 px/500, a 15 px stroke icon in t3; the current page takes the soft fill and t1
  * text. A count (My follow-ups) is Geist Mono 11.5 px at the end of the line.
  */
-export function SidebarItem({ item: { icon, labelKey, to, except }, matches, count, onNavigate }: {
-  item: Pick<NavItem, "icon" | "labelKey" | "to" | "except">;
+export function SidebarItem({ item: { icon, labelKey, to, except, matches: own }, matches = own, count, onNavigate }: {
+  item: Pick<NavItem, "icon" | "labelKey" | "to" | "except" | "matches">;
   /** More paths that mark this item active (Settings stays active on every Settings page). */
   matches?: string[];
   /** A count after the label, and what it counts in words for the link's name; nothing at 0. */
@@ -48,19 +48,18 @@ export function SidebarItem({ item: { icon, labelKey, to, except }, matches, cou
   const { pathname } = useLocation();
   const under = useMatch({ path: to, end: to === "/" });
   const exact = under && !except?.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-  // NavLink marks every path under `to` current; an `except` path is another entry's
+  // every path under `to` is current; an `except` path is another entry's
   const isActive = Boolean(exact) || (matches?.some((path) => pathname === path || pathname.startsWith(`${path}/`)) ?? false);
   const shown = count && count.value > 0 ? count : undefined;
   return (
-    <NavLink
+    <Link
       to={to}
-      end={to === "/"}
       onClick={onNavigate}
       aria-label={shown ? `${label}, ${shown.label}` : label}
-      aria-current={isActive ? "page" : false}
+      aria-current={isActive ? "page" : undefined}
       className="block rounded-md"
     >
       <SidebarRow icon={Icon} label={label} active={isActive} count={shown?.value} />
-    </NavLink>
+    </Link>
   );
 }

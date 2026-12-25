@@ -10,6 +10,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { SettingsLayout } from "@/components/crm/SettingsLayout";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AlertsPage } from "@/features/alerts/AlertsPage";
+import { InboxPage } from "@/features/inbox/InboxPage";
 import { AuditPage } from "@/features/audit/AuditPage";
 import { BusinessPage, ClientBusinessPage } from "@/features/business/BusinessPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
@@ -91,6 +92,8 @@ export const routes: RouteObject[] = [
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
+              // the Inbox (Screen 26): my messages, and beside them every alert
+              { path: "inbox", element: <RequirePermission anyOf={alertPageReaders}><InboxPage /></RequirePermission> },
               { path: "alerts", element: <RequirePermission anyOf={alertPageReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },

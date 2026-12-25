@@ -21,6 +21,8 @@ export interface NavItem {
   allPermissions?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
   except?: string[];
+  /** Paths of other pages of this entry: it is marked current on them too. */
+  matches?: string[];
 }
 
 /** A heading in the sidebar and its entries. A group with no entry this user may open is not shown at all. */
@@ -45,7 +47,7 @@ export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLO
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 // Who opens the Alerts page: the API's HoldsAny(*ALERT_READERS, *AUDIENCES). A holder of an audience permission only
 // (finance.view) sees just the alerts meant for that audience, such as a conflicting monthly report (FQ12).
-export const alertPageReaders = [...alertReaders, "finance.view"];
+export const alertPageReaders = [...alertReaders, "finance.view", "finance.expenses.view", "finance.expenses.manage"];
 export const businessReaders = ["clients.business_metrics"]; // fleet BUSINESS_READERS: no server or client key opens it
 // features.manage only (design/phase-3.md §3.3): packaging is a business function; no read-only access for other roles
 export const packageManagers = ["features.manage"];
@@ -53,6 +55,8 @@ export const packageManagers = ["features.manage"];
 export const crmReaders = ["crm.view", "crm.manage"];
 // the Pipeline settings (PR C7): those who may read the pipeline (crm OptionsView); only pipeline.configure edits it
 export const pipelineReaders = ["pipeline.configure", ...crmReaders, "crm.assign"];
+/** My messages; the Alerts page is its second tab. */
+export const INBOX_PATH = "/inbox";
 export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 // finance (docs/design/finance.md §7.1): the readers its contracts and Settings answer (finance READERS); finance.manage
 // reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
@@ -87,6 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
       { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders },
+      { labelKey: "nav.inbox", to: INBOX_PATH, icon: Bell, matches: ["/alerts"], anyPermission: alertPageReaders },
       { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
   },
@@ -129,12 +134,12 @@ export const NAV_GROUPS: NavGroup[] = [
  * (Overview, My follow-ups, Onboard a client, Revenue, Business numbers, Fleet status, Releases, Feature packages, Contracts...)
  * is not listed: it stays reachable by the same permission through the command search (NAV_GROUPS), and the Admin, finance
  * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
- * `labelKey` and `icon` rename an entry for the sidebar only (Alerts is the Inbox, Contracts is Finance, as the board draws them).
+ * `labelKey` and `icon` rename an entry for the sidebar only (Contracts is Finance, as the board draws it).
  */
 export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon }[] }
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
-  { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }] },
+  { id: "top", items: [{ to: "/" }, { to: INBOX_PATH }] },
   {
     id: "workspace",
     labelKey: "nav.group.workspace",
