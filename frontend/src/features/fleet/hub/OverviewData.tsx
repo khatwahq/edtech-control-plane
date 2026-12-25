@@ -70,7 +70,7 @@ export function StudentsStat({ clientId }: { clientId: string }) {
   const { language } = useT();
   const me = useMe();
   const allowed = businessReaders.some((key) => hasPermission(me, key));
-  const business = useGetClientBusinessQuery(clientId, { skip: !allowed });
+  const business = useGetClientBusinessQuery({ clientId }, { skip: !allowed });
   const label = tx("Students");
   if (!allowed) return <Stat label={label} value={dash} sub={tx(NO_ROLE)} />;
   if (business.isError) return <Stat label={label} value={dash} sub={<QueryError compact title={tx("Could not load")} error={business.error} retry={business.refetch} />} />;

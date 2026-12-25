@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, financeReaders, packageManagers,
+  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -30,11 +30,17 @@ import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { FxRatesPage } from "@/features/finance/FxRatesPage";
 import { RevenuePage } from "@/features/finance/RevenuePage";
+import { ExpenseCategoriesPage } from "@/features/finance/expenses/ExpenseCategoriesPage";
+import { ExpenseDetailPage } from "@/features/finance/expenses/ExpenseDetailPage";
+import { ExpensesPage } from "@/features/finance/expenses/ExpensesPage";
+import { ProfitLossPage } from "@/features/finance/expenses/ProfitLossPage";
+import { VendorsPage } from "@/features/finance/expenses/VendorsPage";
 import { ClientHubPage } from "@/features/fleet/hub/ClientHubPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
 import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
 import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
+import { KhatwaAiPage } from "@/features/khatwa-ai/KhatwaAiPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
@@ -91,6 +97,8 @@ export const routes: RouteObject[] = [
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
               { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
               { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
+              // the AI Speaking Reviewer: aireviewer.view, as the API asks
+              { path: "khatwa-ai", element: <RequirePermission anyOf={aiReaders}><KhatwaAiPage /></RequirePermission> },
               { path: "alerts", element: <RequirePermission anyOf={alertPageReaders}><AlertsPage /></RequirePermission> },
               // Business (decision 21): clients.business_metrics only, no server or client permission needed
               { path: "business", element: <RequirePermission anyOf={businessReaders}><BusinessPage /></RequirePermission> },
@@ -119,6 +127,11 @@ export const routes: RouteObject[] = [
               },
               // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
               { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
+              // expenses (backend finance.expenses.view / .manage): the ledger, one expense, the vendors and the profit and loss
+              { path: "finance/expenses", element: <RequirePermission anyOf={expenseReaders}><ExpensesPage /></RequirePermission> },
+              { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },
+              { path: "finance/vendors", element: <RequirePermission anyOf={expenseReaders}><VendorsPage /></RequirePermission> },
+              { path: "finance/profit-and-loss", element: <RequirePermission allOf={revenueReaders}><RequirePermission anyOf={expenseReaders}><ProfitLossPage /></RequirePermission></RequirePermission> },
               // Admin and the finance Settings, in the Settings area
               {
                 element: <SettingsLayout />,
@@ -128,6 +141,7 @@ export const routes: RouteObject[] = [
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+                  { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
                   { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },

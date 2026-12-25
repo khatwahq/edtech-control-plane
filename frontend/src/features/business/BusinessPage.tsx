@@ -12,7 +12,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RelativeDay } from "@/components/ui/when";
 import { CLIENT_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
 import { NoBusinessSource } from "@/features/fleet/NoBusinessSource";
-import { formatDayShort, formatMonth } from "@/lib/datetime";
+import { PeriodFilter } from "@/components/ui/period-filter";
+import { useT } from "@/i18n";
+import { formatDayShort, formatDayRange, formatMonth } from "@/lib/datetime";
+import { usePeriod } from "@/lib/period";
 
 import { type BusinessDay, type BusinessMonth, type Orders, businessPath, useGetBusinessClientsQuery, useGetClientBusinessQuery } from "./businessApi";
 
@@ -119,9 +122,14 @@ const CHARTS: { title: string; value: (point: Point) => number | null }[] = [
  */
 export function ClientBusinessPage() {
   const { clientId = "" } = useParams();
-  const { currentData: data, error, refetch } = useGetClientBusinessQuery(clientId);
-  const [range, setRange] = useState("days");
+  const { t, language } = useT();
+  const period = usePeriod();
+  const picked = period.choice.name !== "default";
+  const { currentData: data, error, refetch } = useGetClientBusinessQuery({ clientId, period: period.params });
+  const [chosen, setRange] = useState("days");
   const latest = data?.latest;
+  // a period answers the days it covers (up to 92 of them), else its months: nothing to switch between
+  const range = picked ? (data?.days.length ? "days" : "months") : chosen;
   const points: Point[] = data ? (range === "days" ? data.days : data.months) : [];
   const label = (point: Point) => ("day" in point ? dayLabel(point.day) : monthLabel(point.month));
   return (
@@ -169,13 +177,24 @@ export function ClientBusinessPage() {
           <section aria-labelledby="history-heading" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 id="history-heading" className="text-2xl font-medium">History</h2>
-              <Tabs value={range} onValueChange={setRange}>
-                <TabsList aria-label="Period">
-                  <TabsTrigger value="days">30 days</TabsTrigger>
-                  <TabsTrigger value="months">12 months</TabsTrigger>
-                </TabsList>
-              </Tabs>
+              <div className="flex flex-wrap items-start gap-2">
+                <PeriodFilter value={period.choice} onChange={period.setChoice} defaultLabel={t("period.defaultBusiness")} />
+                {!picked && (
+                  <Tabs value={range} onValueChange={setRange}>
+                    <TabsList aria-label="Period">
+                      <TabsTrigger value="days">30 days</TabsTrigger>
+                      <TabsTrigger value="months">12 months</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                )}
+              </div>
             </div>
+            {picked && data?.period && (
+              <p className="text-sm text-muted-foreground">
+                {formatDayRange(data.period.from, data.period.to, language)}
+                {data.series_truncated ? ` · ${t("period.truncated")}` : ""}
+              </p>
+            )}
             {range === "months" && (
               <p className="text-sm text-muted-foreground">
                 Per month: the day counters and orders added up, the student totals as on the month's last day with numbers.

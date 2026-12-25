@@ -244,10 +244,33 @@ export function formatFeedTimeIn(value: string, now: string | Date, language: "e
 
 const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });
 
+const EN_MONTH_LONG = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", month: "long" });
+
+/** A month (YYYY-MM) as its full name for a sentence: "December" in English, "ديسمبر" in Arabic. */
+export function formatMonthLongIn(month: string, language: "en" | "ar"): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  if (!match || index < 0 || index > 11) return "—";
+  return (language === "ar" ? AR_MONTH_NAME : EN_MONTH_LONG).format(new Date(Date.UTC(Number(match[1]), index, 15, 12)));
+}
+
 /** A month (YYYY-MM) as its name alone: "Dec" in English, "ديسمبر" in Arabic. */
 export function formatMonthNameIn(month: string, language: "en" | "ar"): string {
   const match = /^(\d{4})-(\d{2})$/.exec(month);
   const index = match ? Number(match[2]) - 1 : -1;
   if (!match || index < 0 || index > 11) return "—";
   return language === "ar" ? AR_MONTH_NAME.format(new Date(Date.UTC(Number(match[1]), index, 15, 12))) : MONTHS[index]!;
+}
+
+/** The days a period covers, as the Finance boards write them: "1 to 24 Dec 2026", "3 Jul to 24 Dec 2026"; "من 1 لـ 24 ديسمبر 2026". */
+export function formatDayRange(from: string, to: string, language: "en" | "ar"): string {
+  const locale = language === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  const written = (day: string, month: boolean, year: boolean) =>
+    new Intl.DateTimeFormat(locale, { day: "numeric", ...(month && { month: language === "ar" ? "long" : "short" }), ...(year && { year: "numeric" }), timeZone: "UTC" })
+      .format(new Date(`${day}T12:00:00Z`)).replace("Sept", "Sep");
+  const end = written(to, true, true);
+  if (from === to) return end;
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  const start = written(from, from.slice(0, 7) !== to.slice(0, 7), !sameYear);
+  return language === "ar" ? `من ${start} لـ ${end}` : `${start} to ${end}`;
 }
