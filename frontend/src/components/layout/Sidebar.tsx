@@ -49,11 +49,11 @@ export function SidebarContent({ me, counts, onSearch, onNavigate }: {
           section.labelKey ? (
             <section key={section.id} aria-labelledby={`nav-group-${section.id}`} className="flex flex-col gap-px">
               <h2 id={`nav-group-${section.id}`} className="px-2.5 pb-1.5 pt-[18px] text-[11.5px] font-medium !leading-[normal] text-t3-canvas">{t(section.labelKey)}</h2>
-              {section.items.map((item) => <SidebarItem key={item.to} item={item} count={counts?.[item.to]} onNavigate={onNavigate} />)}
+              {section.items.map((item) => <SidebarItem key={item.to} item={item} matches={item.alsoActive} count={counts?.[item.to]} onNavigate={onNavigate} />)}
             </section>
           ) : (
             <div key={section.id} className="flex flex-col gap-px">
-              {section.items.map((item) => <SidebarItem key={item.to} item={item} count={counts?.[item.to]} onNavigate={onNavigate} />)}
+              {section.items.map((item) => <SidebarItem key={item.to} item={item} matches={item.alsoActive} count={counts?.[item.to]} onNavigate={onNavigate} />)}
             </div>
           )
         ))}

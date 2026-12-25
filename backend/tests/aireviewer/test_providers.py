@@ -125,6 +125,7 @@ def test_the_tab_shows_what_the_service_says_and_the_months_cost(fake, operator)
         "month_cost_reason": None,
         "over_budget": True,
         "checked_at": NOW,
+        "azure_tier": None,
         "version": 1,
     }
     assert (anthropic["month_cost_micro"], anthropic["over_budget"], anthropic["version"]) == (15, None, 0)

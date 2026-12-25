@@ -53,6 +53,19 @@ def _elsewhere(contents: list[str], own: list[str], others: list[str]) -> bool:
     return False
 
 
+def connected(setups) -> list[DomainSetup]:
+    """Those of ``setups`` (each with its ``client``) whose domain the wizard's step calls ok (``dns_pointed``): an
+    active zone whose four names point at the client's server. For the worker (``services.tick``), not for a reader."""
+    setups = list(setups)
+    servers = _servers() if setups else []
+    return [setup for setup in setups if _of(setup.client, setup, servers) == ("dns_pointed", OK)]
+
+
+def _servers() -> list:
+    # guard: unscoped-ok: every server's address, compared with the records; no address leaves this module
+    return list(Server.objects.filter(archived_at__isnull=True).exclude(status=Server.Status.DECOMMISSIONED))
+
+
 def _domain(client: Client | None) -> str:
     return (client.domain or "").strip().lower().rstrip(".") if client else ""
 
@@ -80,9 +93,7 @@ def _answers(client_ids, held) -> dict:
     setups = {client_id: setups.get((client_id, _domain(clients[client_id]))) for client_id in named}
     servers = []
     if any(setup and setup.zone_id for setup in setups.values()):
-        # guard: unscoped-ok: every server's address, compared with the records; no address leaves this module
-        rows = Server.objects.filter(archived_at__isnull=True).exclude(status=Server.Status.DECOMMISSIONED)
-        servers = list(rows)
+        servers = _servers()
     return found | {client_id: _of(clients[client_id], setups[client_id], servers) for client_id in named}
 
 

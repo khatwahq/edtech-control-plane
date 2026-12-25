@@ -13,9 +13,11 @@ import { useGetClientRunningQuery } from "@/features/fleet/fleetApi";
 import { ATTENTION_TEXT, SERVER_STATUS_LABELS, STAGE_LABELS } from "@/features/fleet/labels";
 import { StateBadge } from "@/features/status/parts";
 import { type FleetRow, useGetFleetStatusQuery } from "@/features/status/statusApi";
-import { formatInstantDay } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatInstantDayIn } from "@/lib/datetime";
 
-import { decimalMinor, formatMinor } from "./format";
+import { decimalMinor } from "./format";
+import { useFinanceText } from "./text";
 
 const ATTENTION_LABEL = { integrity_alert: "Integrity alert", withdrawn: "Withdrawn" } as const;
 const label = (labels: Record<string, string>, value: string | null) => (value ? labels[value] ?? value : "—");
@@ -28,9 +30,10 @@ function useClientServers(clientId: string) {
 
 /** The monthly cost in whole minor units through format.ts (the API's decimal string, read by string steps only). */
 function MonthlyCost({ cost }: { cost: FleetRow["monthly_cost"] }) {
-  if (!cost) return <span className="text-muted-foreground">Not recorded</span>;
+  const { tx, money } = useFinanceText();
+  if (!cost) return <span className="text-muted-foreground">{tx("Not recorded")}</span>;
   const minor = decimalMinor(cost.amount, cost.currency);
-  return <span className="whitespace-nowrap tabular-nums">{minor === null ? "—" : formatMinor(minor, cost.currency)}</span>;
+  return <span className="whitespace-nowrap tabular-nums">{minor === null ? "—" : money(minor, cost.currency)}</span>;
 }
 
 function ServerLink({ row }: { row: FleetRow }) {
@@ -38,7 +41,8 @@ function ServerLink({ row }: { row: FleetRow }) {
 }
 
 function NoServers() {
-  return <EmptyState icon={ServerIcon} title="No server in service" description="The client's servers appear here once one is assigned to it." />;
+  const { tx } = useFinanceText();
+  return <EmptyState icon={ServerIcon} title={tx("No server in service")} description={tx("The client's servers appear here once one is assigned to it.")} />;
 }
 
 /**
@@ -48,35 +52,36 @@ function NoServers() {
  * of servers.costs alone: the page never hides a cost it was given.
  */
 export function ServersTab({ clientId }: { clientId: string }) {
+  const { tx } = useFinanceText();
   const fleet = useClientServers(clientId);
-  if (fleet.error) return <QueryError title="Could not load this client's servers" error={fleet.error} retry={fleet.refetch} />;
+  if (fleet.error) return <QueryError title={tx("Could not load this client's servers")} error={fleet.error} retry={fleet.refetch} />;
   if (!fleet.currentData) return <Spinner />;
   const rows = fleet.currentData.results;
   if (!rows.length) return <NoServers />;
   const costs = rows.some((row) => "monthly_cost" in row);
   return (
     <div className="overflow-x-auto">
-      <Table aria-label="Servers">
+      <Table aria-label={tx("Servers")}>
         <TableHeader>
           <TableRow>
-            <TableHead>Server</TableHead><TableHead>Stage</TableHead><TableHead>Status</TableHead><TableHead>Release</TableHead>
-            <TableHead>Health</TableHead><TableHead>Last report</TableHead>
-            {costs && <TableHead className="text-right">Monthly cost</TableHead>}
+            <TableHead>{tx("Server")}</TableHead><TableHead>{tx("Stage")}</TableHead><TableHead>{tx("Status")}</TableHead><TableHead>{tx("Release")}</TableHead>
+            <TableHead>{tx("Health")}</TableHead><TableHead>{tx("Last report")}</TableHead>
+            {costs && <TableHead className="text-end">{tx("Monthly cost")}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id}>
               <TableCell><ServerLink row={row} /><p className="text-xs text-muted-foreground">{row.provider}</p></TableCell>
-              <TableCell>{label(STAGE_LABELS, row.stage)}</TableCell>
-              <TableCell className="whitespace-nowrap">{label(SERVER_STATUS_LABELS, row.status)}</TableCell>
-              <TableCell><span dir="ltr">{row.version ?? "Not recorded"}</span></TableCell>
+              <TableCell>{tx(label(STAGE_LABELS, row.stage))}</TableCell>
+              <TableCell className="whitespace-nowrap">{tx(label(SERVER_STATUS_LABELS, row.status))}</TableCell>
+              <TableCell><span dir="ltr">{row.version ?? tx("Not recorded")}</span></TableCell>
               <TableCell><StateBadge state={row.state} /></TableCell>
               <TableCell className="whitespace-nowrap text-sm">
                 <RelativeTime value={row.last_report_at} now={fleet.currentData!.now} />
-                {!row.report_fresh && row.last_report_at && <span className="block text-xs text-muted-foreground">stale</span>}
+                {!row.report_fresh && row.last_report_at && <span className="block text-xs text-muted-foreground">{tx("stale")}</span>}
               </TableCell>
-              {costs && <TableCell className="text-right"><MonthlyCost cost={row.monthly_cost} /></TableCell>}
+              {costs && <TableCell className="text-end"><MonthlyCost cost={row.monthly_cost} /></TableCell>}
             </TableRow>
           ))}
         </TableBody>
@@ -104,18 +109,20 @@ export function ReleasesTab({ clientId, readsServers, readsRunning, readsDeploym
 }
 
 function Running({ clientId, linkServers }: { clientId: string; linkServers: boolean }) {
+  const { tx } = useFinanceText();
+  const { language } = useT();
   const running = useGetClientRunningQuery(clientId);
   const rows = running.currentData?.results ?? [];
   let body;
-  if (running.error) body = <QueryError title="Could not load what the client's servers run" error={running.error} retry={running.refetch} />;
+  if (running.error) body = <QueryError title={tx("Could not load what the client's servers run")} error={running.error} retry={running.refetch} />;
   else if (!running.currentData) body = <Spinner />;
   else if (!rows.length) body = <NoServers />;
   else {
     body = (
       <div className="overflow-x-auto">
-        <Table aria-label="What each server runs">
+        <Table aria-label={tx("What each server runs")}>
           <TableHeader>
-            <TableRow><TableHead>Server</TableHead><TableHead>Release running</TableHead><TableHead>Recorded</TableHead></TableRow>
+            <TableRow><TableHead>{tx("Server")}</TableHead><TableHead>{tx("Release running")}</TableHead><TableHead>{tx("Recorded")}</TableHead></TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
@@ -126,10 +133,10 @@ function Running({ clientId, linkServers }: { clientId: string; linkServers: boo
                     : <span className="font-medium">{row.server.label}</span>}
                 </TableCell>
                 <TableCell>
-                  <span dir="ltr" className="font-medium">{row.release?.tag ?? "Not recorded"}</span>
-                  {row.attention && <Badge variant="orange" className="ml-2" title={ATTENTION_TEXT[row.attention]}>{ATTENTION_LABEL[row.attention]}</Badge>}
+                  <span dir="ltr" className="font-medium">{row.release?.tag ?? tx("Not recorded")}</span>
+                  {row.attention && <Badge variant="orange" className="ms-2" title={tx(ATTENTION_TEXT[row.attention])}>{tx(ATTENTION_LABEL[row.attention])}</Badge>}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-sm">{formatInstantDay(row.recorded_at)}</TableCell>
+                <TableCell className="whitespace-nowrap text-sm">{formatInstantDayIn(row.recorded_at, language)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -139,24 +146,25 @@ function Running({ clientId, linkServers }: { clientId: string; linkServers: boo
   }
   return (
     <section aria-labelledby="releases-running" className="space-y-3">
-      <h3 id="releases-running" className="text-base font-semibold">What runs now</h3>
+      <h3 id="releases-running" className="text-base font-semibold">{tx("What runs now")}</h3>
       {body}
     </section>
   );
 }
 
 function History({ clientId }: { clientId: string }) {
+  const { tx } = useFinanceText();
   const data = useGetClientDeploymentsQuery(clientId);
   const rows = (data.currentData?.results ?? []).flatMap((job) => job.deployments);
   return (
     <section aria-labelledby="releases-history" className="space-y-3">
-      <h3 id="releases-history" className="text-base font-semibold">Deploy history</h3>
+      <h3 id="releases-history" className="text-base font-semibold">{tx("Deploy history")}</h3>
       <DeploymentsTable
         compact
         rows={rows}
         loading={!data.currentData && !data.isError}
         fetching={data.isFetching}
-        error={data.isError && <QueryError title="Could not load this client's deployments" error={data.error} retry={data.refetch} />}
+        error={data.isError && <QueryError title={tx("Could not load this client's deployments")} error={data.error} retry={data.refetch} />}
       />
     </section>
   );

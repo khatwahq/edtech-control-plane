@@ -91,6 +91,7 @@ DOWN, TLS_EXPIRY, TLS_NAMES, RENEWAL, MAINTENANCE_EXCESS = (
 SILENT = "agent.silent"
 ROTATION, WRONG_SOURCE, GUESSING = "token.rotation", "report.source", "ingest.guessing"
 NO_TARGET = "probe.no_target"
+SCREENS_OFF = "features.screens_off"  # opened and closed by the reports (monitoring.screens)
 # every alert of this module about one server: closed by the sweep when the server leaves service. Not the
 # rotation and wrong-source alerts: their own sweeps (_sweep_tokens, _sweep_ingest_alerts) open and end them.
 SERVER_KINDS = (
@@ -105,6 +106,7 @@ SERVER_KINDS = (
     "agent.ignored",
     "agent.reset",
     "clock.skew",
+    SCREENS_OFF,
     *rules.KINDS,
 )
 # of those, the ones the probe cycle itself opens; the rest come from the agent's reports

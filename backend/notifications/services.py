@@ -15,6 +15,9 @@ Owners only: no permission reaches it, and it is never sent to Telegram.
 Each message is a ``Notification`` outbox row written in the transaction that opened, escalated or resolved the alert,
 so a rolled-back change sends nothing and a committed one cannot lose its message.
 
+**News** (``tell``): a message that a piece of work finished well. It is in-app only, in the inbox: no email, no
+Telegram, and no reader of open alerts sees it (``models.Alert.message``).
+
 **Delivery** (``deliver``, in the worker): the row is claimed with ``FOR UPDATE SKIP LOCKED``, so the task queued
 after the commit and the one-minute sweep (``deliver_due``) never send it twice. A failed attempt is retried with
 backoff (1, 2, 4 ... minutes, at most 30) up to ``MAX_ATTEMPTS``; then the row is ``failed``, logged at ERROR and
@@ -97,12 +100,13 @@ def can_read_alerts(user) -> bool:
 
 def may_receive(user, alert: Alert) -> bool:
     """Whether ``user`` may see ``alert`` and get its messages: an alert reader, or for an alert with an audience, a
-    holder of that permission or an Owner (whatever their alert permissions); for an Owners' alert, an Owner only."""
+    holder of that permission or an Owner (whatever their alert permissions); for an Owners' alert, an Owner only.
+    An audience this release does not know (a newer one wrote it, before a rollback) is for Owners, never an error."""
     if alert.audience == OWNERS:
         return rbac.is_owner(user)
     if alert.audience:
         return rbac.is_owner(user) or any(
-            rbac.has_permission(user, key, ALL) for key in AUDIENCE_HOLDERS[alert.audience]
+            rbac.has_permission(user, key, ALL) for key in AUDIENCE_HOLDERS.get(alert.audience, ())
         )
     return can_read_alerts(user)
 
@@ -273,6 +277,49 @@ def resolve_alert(dedupe: str) -> Alert | None:
         _queue(alert, Notification.Event.RESOLVED)
         _record("alert.resolved", alert)
     return alert
+
+
+def tell(kind: str, *, subject_type: str, subject_id=None, text: str, dedupe: str, link: str = "") -> Alert | None:
+    """Writes the news that a piece of work finished well into the inbox of every alert reader: no problem, no email, no
+    Telegram. Once per ``dedupe`` for good, so name the piece of work in it; a repeat, also at the same moment, writes
+    nothing. **Never raises**: in the caller's transaction it runs in a savepoint, so a message that cannot be written
+    is logged and the work it is about stands. Returns the new message, or None."""
+    try:
+        with transaction.atomic(), audit.batch():
+            text = _clean(kind, Severity.INFO, subject_type, subject_id, text, link=link)
+            now = timezone.now()
+            # guard: unscoped-ok: system write; the news is raised by the code that did the work
+            alert, created = Alert.objects.get_or_create(
+                dedupe=dedupe,
+                message=True,
+                defaults={
+                    "kind": kind,
+                    "severity": Severity.INFO,
+                    "subject_type": subject_type,
+                    "subject_id": subject_id,
+                    "text": text,
+                    "link": link,
+                    "opened_at": now,
+                    "last_seen_at": now,
+                    "resolved_at": now,
+                },
+            )
+            if not created:
+                return None
+            details = {"kind": kind, "subject_type": str(subject_type)}
+            if subject_id is not None:
+                details["subject_id"] = str(subject_id)
+            audit.record("notification.told", actor=SYSTEM, target_type="alert", target_id=alert.pk, details=details)
+            return alert
+    except Exception:
+        logger.exception("could not write the inbox message %s", dedupe)
+        return None
+
+
+def told(dedupes) -> set[str]:
+    """Those of ``dedupes`` that ``tell`` has written already."""
+    # guard: unscoped-ok: a system read of the messages' own names
+    return set(Alert.objects.filter(message=True, dedupe__in=list(dedupes)).values_list("dedupe", flat=True))
 
 
 def _locked_open(dedupe: str) -> Alert | None:
@@ -578,14 +625,17 @@ def _audiences(held) -> list[str]:
     return [audience for audience, keys in AUDIENCE_HOLDERS.items() if any(key in held for key in keys)]
 
 
-def visible_alerts(user, key: str, held=None):
+def visible_alerts(user, key: str, held=None, *, messages: bool = False):
     """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
     those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
     permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold.
-    ``held``: the user's effective permissions, when the caller has just read them."""
+    ``held``: the user's effective permissions, when the caller has just read them. ``messages``: also the news that
+    work finished well (``tell``), which is no alert: only the inbox asks for it."""
     held = rbac.effective_permissions(user) if held is None else held
     audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else _audiences(held)
     rows = Alert.objects.for_user(user, key)
+    if not messages:
+        rows = rows.filter(message=False)
     if key in ALERT_READERS:
         return rows.filter(Q(audience="") | Q(audience__in=audiences))
     return rows.filter(audience__in=audiences)

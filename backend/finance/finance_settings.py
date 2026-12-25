@@ -105,11 +105,16 @@ def _checked_terms(terms) -> dict:
     return {column: terms.get(key) for key, column in TERMS_COLUMNS.items()}
 
 
+_BLANK_LETTERS = "\u115f\u1160\u3164\uffa0"  # Hangul fillers: letters to Unicode, nothing to a reader
+
+
 def _one_line(text, longest: int) -> bool:
-    """One line of text that a reader can see, or nothing at all."""
+    """One line of text with a letter or a digit that a reader can see, or nothing at all."""
     if not isinstance(text, str) or len(text.strip()) > longest or _CONTROL.search(text):
         return False
-    return not text.strip() or any(unicodedata.category(char)[0] not in "CZ" for char in text)
+    return not text.strip() or any(
+        unicodedata.category(char)[0] in "LN" and char not in _BLANK_LETTERS for char in text
+    )
 
 
 def _checked(changes: dict) -> dict:
