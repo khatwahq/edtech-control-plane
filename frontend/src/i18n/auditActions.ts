@@ -276,4 +276,6 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'panel.update_dispatched': 'تحديث اللوحة اتسلّم للسيرفر',
   'panel.update_finished': 'تحديث اللوحة اتنفّذ على السيرفر',
   'panel.update_refused': 'تحديث اللوحة اترفض أو محدّش ردّ عليه',
+  'cloudflare.test_requested': 'اتطلب تجربة الاتصال بـ Cloudflare',
+  'cloudflare.tested': 'الاتصال بـ Cloudflare اتجرّب',
 };

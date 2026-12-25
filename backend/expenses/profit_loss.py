@@ -18,9 +18,11 @@ a guess). Partner contributions and loans are neither revenue nor an expense and
 **Always**: revenue = the services' + untagged; expenses = the services' + shared; the totals = the sum of the months.
 
 **Currencies** are never added. ``converted`` stands beside them in EGP, from stored rates only: an expense by the rate
-stored on it, a payment by the newest ``FxRate`` to EGP of the month it was received in, never an inverted one. Each row
-is rounded once, ``ROUND_HALF_UP``; an expense's services share its rounded amount, so they add up to it exactly. A row
-without a rate is left out, counted and listed, and its month says ``rates_missing``.
+stored on it, a payment or refund by its own stored rate (``finance.payment_fx``), and only when it has none by the
+newest ``FxRate`` to EGP of the month it was received in, never an inverted one. ``basis`` says so, and
+``revenue_rows.rows_with_own_rate`` how many of ``rows_converted`` used their own. Each row is rounded once,
+``ROUND_HALF_UP``; an expense's services share its rounded amount, so they add up to it exactly. A row without a rate is
+left out, counted and listed, and its month says ``rates_missing``.
 
 **Reading it right.** ``figures_from`` names what the figures are (the revenue dashboard counts invoices issued, another
 number). ``notes``, for the period and each month: ``no_expenses_recorded`` for a service with revenue and no expense
@@ -31,7 +33,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Count, Min, Sum
 from django.db.models.functions import TruncMonth
@@ -39,7 +41,7 @@ from django.db.models.functions import TruncMonth
 from core.periods import MAX_MONTHS, Period, month_of, months_between, next_month
 from finance import services as finance
 from finance.models import Payment
-from finance.services import cairo_today, exponent
+from finance.services import cairo_today, exponent, to_egp
 from rbac import services as rbac
 
 from .exceptions import Forbidden
@@ -48,7 +50,7 @@ from .models import READERS, Expense, ExpenseAllocation, Service
 CONVERTED = "EGP"
 FIGURES_FROM = {"revenue": "money_received", "expenses": "recorded_expenses"}
 NO_EXPENSES, UNTAGGED = "no_expenses_recorded", "untagged_revenue"
-BASIS = {"revenue": "newest_rate_of_the_month", "expenses": "stored_rate_on_payment_day"}
+BASIS = {"revenue": "own_rate_else_newest_of_the_month", "expenses": "stored_rate_on_payment_day"}
 DEFAULT_MONTHS = 6  # the board's "last 6 months", the current one included
 NONE = ""  # the service of untagged revenue and of shared expenses
 
@@ -126,13 +128,6 @@ def _margin(profit: int, income: int) -> int | None:
     return int((Decimal(profit) * 10_000 / income).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def _in_egp(amount: int, currency: str, rate: Decimal) -> int:
-    with localcontext() as context:
-        context.prec = 60  # exact for any amount times any stored rate
-        exact = Decimal(amount) * rate * Decimal(10) ** (exponent(CONVERTED) - exponent(currency))
-        return int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
-
-
 class _Rows:
     """How many rows the converted figures hold, and the ones they leave out."""
 
@@ -166,7 +161,8 @@ def _expenses(user, key: str):
     return Expense.objects.for_user(user, key).filter(kind=Expense.Kind.EXPENSE, reversed_by__isnull=True)
 
 
-def _read_revenue(rows, user, months: list[date], books, egp: _Book) -> _Rows:
+def _read_revenue(rows, user, months: list[date], books, egp: _Book) -> tuple[_Rows, int]:
+    """The rows, and how many of them were converted by the rate stored on the payment itself."""
     rows = rows.annotate(month=TruncMonth("received_on")).order_by()
     seen = _Rows()
     grouped = rows.values("month", "currency", "service", "kind").annotate(total=Sum("amount_minor"), n=Count("pk"))
@@ -177,16 +173,19 @@ def _read_revenue(rows, user, months: list[date], books, egp: _Book) -> _Rows:
             egp.revenue[(row["month"], row["service"])] += amount
             seen.converted += row["n"]
     known = finance.month_rates(user, months)
-    foreign = rows.exclude(currency=CONVERTED).values_list("month", "currency", "service", "kind", "amount_minor")
-    for month, currency, service, kind, amount in foreign.iterator():
+    own_rates = 0
+    foreign = rows.exclude(currency=CONVERTED)
+    foreign = foreign.values_list("month", "currency", "service", "kind", "amount_minor", "fx_rate")
+    for month, currency, service, kind, amount, own in foreign.iterator():
         sign = -1 if kind == Payment.Kind.REFUND else 1
-        rate = known.get((month, currency, CONVERTED))
+        rate = known.get((month, currency, CONVERTED)) if own is None else own
         if rate is None:
             seen.leave_out(month, currency, sign * amount)
             continue
-        egp.revenue[(month, service)] += sign * _in_egp(amount, currency, rate)
+        egp.revenue[(month, service)] += sign * to_egp(amount, currency, rate)
         seen.converted += 1
-    return seen
+        own_rates += own is not None
+    return seen, own_rates
 
 
 def _read_expenses(rows, lines, books, egp: _Book) -> _Rows:
@@ -220,10 +219,10 @@ def _read_expenses(rows, lines, books, egp: _Book) -> _Rows:
         reached = before = 0
         for service in Service.values:
             reached += given[pk][service] if pk in given else 0
-            after = _in_egp(reached, currency, rate)
+            after = to_egp(reached, currency, rate)
             egp.expenses[(month, service)] += after - before
             before = after
-        egp.expenses[(month, NONE)] += _in_egp(amount, currency, rate) - before
+        egp.expenses[(month, NONE)] += to_egp(amount, currency, rate) - before
         seen.converted += 1
     return seen
 
@@ -249,7 +248,7 @@ def report(user, key: str, period: Period) -> dict:
 
     books: dict[str, _Book] = defaultdict(_Book)
     egp = _Book()
-    income = _read_revenue(payments.filter(received_on__range=days), user, months, books, egp)
+    income, own_rates = _read_revenue(payments.filter(received_on__range=days), user, months, books, egp)
     expenses = expenses.filter(spent_on__range=days)
     lines = ExpenseAllocation.objects.for_user(user, key).filter(expense__in=expenses)
     spent = _read_expenses(expenses, lines, books, egp)
@@ -290,7 +289,7 @@ def report(user, key: str, period: Period) -> dict:
                 }
                 for month in shown
             ],
-            "revenue_rows": income.data(),
+            "revenue_rows": {**income.data(), "rows_with_own_rate": own_rates},
             "expense_rows": spent.data(),
         },
     }

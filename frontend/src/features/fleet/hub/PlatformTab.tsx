@@ -49,7 +49,8 @@ function LastDeployRow({ clientId, fallback }: { clientId: string; fallback: str
   const info = STATE_INFO[ran.state];
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
-      <Mono className="whitespace-normal text-[12px] text-t3">{`${ran.tag} · ${whenText(ran.finished_at ?? ran.started_at!, language)}`}</Mono>
+      {/* the version reads left to right, the date in the page's own direction */}
+      <span className="font-mono text-[12px] tabular-nums text-t3 ar:font-sans"><Mono className="whitespace-normal">{ran.tag}</Mono>{` · ${whenText(ran.finished_at ?? ran.started_at!, language)}`}</span>
       {info && info.tone === "bad" && <StatusBadge tone="bad" dot>{tx("Failed")}</StatusBadge>}
     </span>
   );
