@@ -954,8 +954,8 @@ class FinanceSettings(BaseModel):
     # no invoice is emailed meanwhile
     company_name = models.CharField(max_length=COMPANY_NAME_MAX, blank=True, default="")
     # one line of plain text under an invoice ("" for none), copied into the snapshot at issue: a later change never
-    # reaches an issued invoice
-    invoice_footer = models.CharField(max_length=INVOICE_FOOTER_MAX, blank=True, default="")
+    # reaches an issued invoice. The database default lets the release before this column still make the row
+    invoice_footer = models.CharField(max_length=INVOICE_FOOTER_MAX, blank=True, default="", db_default="")
     overdue_proposal_days = models.PositiveSmallIntegerField(default=OVERDUE_PROPOSAL_DAYS)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
