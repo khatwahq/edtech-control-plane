@@ -1946,7 +1946,7 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
-### 6.2zk Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
+### 6.2zl Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
 
 `GET /api/cloudflare/` and `POST /api/cloudflare/test/` are for **Owners only**; the POST confirms the role and the
 session again under the account lock. No step-up: a test only reads at Cloudflare, like a domain's "check". `web` queues
