@@ -111,8 +111,12 @@ STREAM = _p(r"^[A-Za-z0-9_-]{16,64}$")
 UUID = _p(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 FEATURE = _p(r"^[a-z][a-z0-9_.]{0,63}$")
 CURRENCY = _p(r"^[A-Z]{3}$")
-# a course's public title: one line, no control or direction-changing character, no angle bracket
-TITLE = _p(r"^[^\x00-\x1f\x7f-\x9f<>\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff]{1,120}$")
+# a course's public title: one line that is not blank, no control, invisible or direction-changing character, no angle
+# bracket
+TITLE = _p(
+    r"^(?=.*\S)[^\x00-\x1f\x7f-\x9f<>\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+    r"\ud800-\udfff\U000e0000-\U000e007f]{1,120}$"
+)
 
 # added to ``business`` in /4. A ``*_day`` value is the Cairo day so far; every count of students is of distinct ones.
 BUSINESS_DETAIL = {

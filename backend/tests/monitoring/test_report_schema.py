@@ -263,12 +263,17 @@ def test_every_new_value_may_be_null_and_no_detail_reaches_the_sample():
     assert schema.parse(body(_set(["business"], None), VECTOR_V4))["business"] is None
 
 
+ODD_TITLES = [f"a{odd}b" for odd in "\u061c\u00ad\u180e\ufff9\U000e0041"]
+
+
 @pytest.mark.parametrize("title", ["Sample 101: A & B (2027)", "\u0643\u0648\u0631\u0633 1", "x" * 120])
 def test_a_course_title_is_one_plain_line(title):
     assert schema.parse(body(_set(_b("courses", 0, "title"), title), VECTOR_V4))
 
 
-@pytest.mark.parametrize("title", ["", "x" * 121, "a\nb", "<b>", "a\u202eb", "a\u200bb", "a\x00", "a\ud800"])
+@pytest.mark.parametrize(
+    "title", ["", "x" * 121, "a\nb", "<b>", "a\u202eb", "a\u200bb", "a\x00", "a\ud800", "  \u00a0", *ODD_TITLES]
+)
 def test_any_other_title_is_refused(title):
     assert refusal_of(_set(_b("courses", 0, "title"), title), VECTOR_V4) in ("bad_text",)
 

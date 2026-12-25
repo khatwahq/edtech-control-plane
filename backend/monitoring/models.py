@@ -409,10 +409,11 @@ class BusinessDay(models.Model):
     only (``Client.business_source``), so nothing is counted twice.
 
     ``day`` is the Africa/Cairo date (the panel's ``TIME_ZONE``) of the report's sample time; the platform resets its
-    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the whole row
-    (totals and per-day counters alike) only if its sample time is not older than the stored one, so a late report
-    (at most 1 hour old, §5.5) can fill a day without a row but never overwrite a newer one. A ``null`` is "not
-    measured". Kept for the life of the client."""
+    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the values (totals
+    and per-day counters alike) only if its sample time is not older than the stored one, so a late report (at most 1
+    hour old, §5.5) can fill a day without a row but never overwrite a newer one. A value it did not measure leaves the
+    one measured earlier that day. A ``null`` is "not measured" by any report of the day.
+    Kept for the life of the client."""
 
     id = models.BigAutoField(primary_key=True)
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")

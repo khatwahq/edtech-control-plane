@@ -7,9 +7,11 @@ alert text or any answer a server permission can read.
 
 **One row per client per day** (``BusinessDay``). The day is the Africa/Cairo date (the panel's ``TIME_ZONE``) of the
 report's sample time (receive time minus ``age_s``, §5.4: a wrong server clock cannot move it); the platform resets its
-per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the whole row, totals
-and per-day counters alike, only if its sample time is not older than the stored one. A late report can fill a day that
-has no row, never overwrite a newer one. A report whose ``business`` is ``null`` (not measured) changes nothing.
+per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the stored values,
+totals and per-day counters alike, only if its sample time is not older than the stored one. **A value it does not have
+(``null``, or an older schema) leaves the day's last measured one**: a module that could not be read once must not lose
+the day. A measured 0 replaces. Only when the client's source changed to another server is the whole row replaced. A
+late report can fill a day that has no row, never overwrite a newer one.
 
 **Read** (``overview``) with ``clients.business_metrics`` only: the latest row, the last 30 days and the last 12 months.
 Month values: per-day counters and orders are summed over the month's rows; the totals (students, active 7 d / 30 d)
@@ -90,6 +92,27 @@ def _values(business: dict) -> dict:
     }
 
 
+# what names one entry of a list, so that its unknown numbers can be kept too
+_ENTRY_KEYS = {"orders": ("currency",), "orders_by": ("gateway", "status", "currency"), "courses": ("id",)}
+
+
+def _kept(name: str, new, old):
+    """``new``, with what it does not know taken from ``old``, the same day's earlier report."""
+    if new is None:
+        return old
+    if name not in _ENTRY_KEYS or not old:
+        return new
+
+    def key(entry):
+        return tuple(entry.get(part) for part in _ENTRY_KEYS[name])
+
+    before = {key(entry): entry for entry in old}
+    return [
+        {part: before.get(key(entry), {}).get(part) if value is None else value for part, value in entry.items()}
+        for entry in new
+    ]
+
+
 def record(server: Server, report: dict, sampled_at: datetime) -> bool:
     """Keeps the report's business values for the server's client if the server is that client's business source.
     Runs inside the ingest's transaction, after its other locks (the ``BusinessDay`` row is the last lock before the
@@ -112,8 +135,9 @@ def record(server: Server, report: dict, sampled_at: datetime) -> bool:
             row = rows.first()
     if row is None or sampled_at < row.sampled_at:
         return False  # an older report never overwrites a newer one
+    same_source = row.server_id == server.pk
     for name, value in values.items():
-        setattr(row, name, value)
+        setattr(row, name, _kept(name, value, getattr(row, name)) if same_source else value)
     row.save()
     return True
 
