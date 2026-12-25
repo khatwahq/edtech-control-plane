@@ -425,7 +425,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
         <div className="flex min-w-0 flex-col gap-px">
           {/* its own direction, so a long Latin name is cut at its end in Arabic too */}
           <span className="flex"><Link dir="auto" title={client.name} to={clientPagePath(client.id)} className="min-w-0 truncate text-[13.5px] ar:text-[14px] font-medium text-t1 hover:underline">{client.name}</Link></span>
-          <Mono className="truncate text-[11px] text-t3">{client.slug}</Mono>
+          <Mono className="max-w-full self-start truncate text-[11px] text-t3">{client.slug}</Mono>
           <PendingSuspension client={client} />
           <span className="flex flex-wrap items-center gap-x-2 min-[1180px]:hidden">
             <span className="min-[640px]:hidden"><HealthCell client={client} /></span>
