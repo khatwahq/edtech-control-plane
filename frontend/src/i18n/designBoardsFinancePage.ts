@@ -119,7 +119,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Minimum per month": "الحد الأدنى في الشهر",
   "Tiers": "الشرايح",
   "from {amount}: {rate}": "من {amount}: {rate}",
-  "Set the company name in the finance settings first: every invoice and credit note carries it.": "اكتب اسم الشركة في إعدادات المالية الأول: بيظهر على كل فاتورة وكل إشعار خصم.",
+  "Set the company name in the finance settings first: every invoice and credit note carries it.": "اكتب اسم الشركة في إعدادات المالية الأول: بيظهر على كل فاتورة وكل إشعار دائن.",
   "Cap per month": "الحد الأقصى في الشهر",
   "no bands": "من غير شرايح",
   "1 band": "شريحة واحدة",
