@@ -5,7 +5,7 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 
 | Route | GET | POST | PATCH |
 | --- | --- | --- | --- |
-| ``/api/features/catalog/`` | the catalog the panel knows, and the platform commit it was copied from | | |
+| ``/api/features/catalog/`` | the catalog the panel knows, its groups, and the platform commit it was copied from | | |
 | ``/api/features/packages/`` | packages (``?archived=true|false|all``, default not archived) | create | |
 | ``/api/features/packages/<id>/`` | a package, and the clients on an older version of it | | edit |
 | ``/api/features/packages/<id>/archive/``, ``restore/`` | | archive, restore | |
@@ -102,9 +102,13 @@ class CatalogView(_FeaturesView):
             {
                 "platform_source": catalog.PLATFORM_SOURCE,
                 "platform_commit": catalog.PLATFORM_COMMIT,
+                "groups": [
+                    {"key": group.key, "label": group.label, "label_ar": group.label_ar} for group in catalog.GROUPS
+                ],
                 "features": [
                     {
                         "key": feature.key,
+                        "group": feature.group,
                         "label": feature.label,
                         "description": feature.description,
                         "requires": list(feature.requires),
