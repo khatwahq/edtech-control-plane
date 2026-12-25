@@ -65,8 +65,9 @@ from .serializers import (
 MEANT = "Chosen package: what this client is meant to have."
 # ``delivery`` of a chosen package (``delivered.of``)
 DELIVERY_NOTES = {
-    delivered.NOTHING: f"{MEANT} No server of the client in service surely runs a features file of the panel.",
-    delivered.OTHER: f"{MEANT} Its servers run another set.",
+    delivered.NOTHING: f"{MEANT} No server of the client in service surely runs a known set: none is confirmed, "
+    "it expired, or a newer file is on its way.",
+    delivered.OTHER: f"{MEANT} No server surely runs it, and at least one runs another set.",
     delivered.PARTLY: f"{MEANT} Not every server of the client in service has confirmed exactly this set.",
     delivered.CURRENT: "Every server of the client in service confirmed exactly this set.",
 }

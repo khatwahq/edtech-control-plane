@@ -280,6 +280,12 @@ class DeliveryQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(FEATURES_READERS)
 
 
+CANNOT_RECEIVE = "server_cannot_receive_features"
+CANNOT_ROTATE = "server_cannot_rotate"  # GAP 7: the dispatcher answers 126 to ``features rotate``
+NOT_SENT = (CANNOT_RECEIVE, CANNOT_ROTATE)  # the dispatcher refused the command: the installer never saw the file
+INSTALLER_REFUSED = "installer_refused"
+
+
 class FeatureDelivery(BaseModel):
     """One delivery of one signed features file to one server: ``ssh edtech-ops@<server> features install`` with the
     file on stdin (``remote.install_features``), like a deployment's run. ``trigger`` says who asked: a person
@@ -350,9 +356,6 @@ class FeatureDelivery(BaseModel):
     objects = ScopedManager.from_queryset(DeliveryQuerySet)()
 
     ACTIVE = (State.QUEUED, State.RUNNING)
-    # the results that say the server does not hold the file: the installer refused it, or the dispatcher's 126
-    INSTALLER_REFUSED = "installer_refused"
-    NOT_SENT = ("server_cannot_receive_features", "server_cannot_rotate")
 
     class Meta:
         ordering = ["-created_at", "id"]

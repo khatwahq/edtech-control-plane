@@ -5,8 +5,9 @@ wrong "not delivered", since nobody looks further.
 Each server's deliveries are read from the newest back to its last confirmation. It **has the set** when the file it
 confirmed there is this client's, has not expired and turns on exactly the chosen features, and nothing sent since may
 have changed that: a later file with another set whose answer is not known (queued, running or lost), or a server that
-reported another file than the one sent ("mismatch": nobody knows which), until it confirms one again. A file the
-installer refused in the end changed nothing. ``suspended_mode`` is left out: a suspension adds it, no person does.
+reported another file than the one sent, or said two things at once (nobody knows which it has), until it confirms
+one again. A file the installer refused in the end changed nothing. ``suspended_mode`` is left out: a suspension adds
+it, no person does.
 """
 
 from __future__ import annotations
@@ -75,17 +76,21 @@ class Sent(NamedTuple):
 
 def _set_on(rows: list[Sent], client_id, now: datetime) -> set[str] | None:
     """The set the server surely runs, from its deliveries, newest first; None when that is not certain."""
-    from deployments.models import FeatureDelivery as D  # here: deployments imports this app's models
+    # here: deployments imports this app's models
+    from deployments.models import INSTALLER_REFUSED, NOT_SENT
+    from deployments.models import FeatureDelivery as D
 
     refused, maybe = set(), []
     for row in rows:
         if row.state == D.State.CONFIRMED:
-            certain = row.client_id == client_id and row.expires_at > now and all(row.chosen == s for s in maybe)
+            certain = (
+                row.client_id == client_id and row.expires_at > now and all(m == (client_id, row.chosen) for m in maybe)
+            )
             return row.chosen if certain else None
-        if row.result in ("mismatch",):
+        if row.result in ("mismatch", "result_disagrees"):
             return None
-        if row.result in (D.INSTALLER_REFUSED, *D.NOT_SENT):
+        if row.result in (INSTALLER_REFUSED, *NOT_SENT):
             refused.add(row.file_id)
         elif row.file_id not in refused and row.state in (D.State.UNKNOWN, *D.ACTIVE):
-            maybe.append(row.chosen)
+            maybe.append((row.client_id, row.chosen))
     return None

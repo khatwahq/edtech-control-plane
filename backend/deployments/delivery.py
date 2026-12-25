@@ -100,7 +100,16 @@ from rbac import services as rbac
 
 from . import prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden
-from .models import DeliveryEvent, DeployEvent, Deployment, FeatureDelivery
+from .models import (
+    CANNOT_RECEIVE,
+    CANNOT_ROTATE,
+    INSTALLER_REFUSED,
+    NOT_SENT,
+    DeliveryEvent,
+    DeployEvent,
+    Deployment,
+    FeatureDelivery,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,11 +127,8 @@ STATUSES = ("installed", "unchanged", "refused")
 REASON = re.compile(r"[a-z0-9_]{1,40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_VERSION = 2**63 - 1
-CANNOT_RECEIVE, CANNOT_ROTATE = NOT_SENT = FeatureDelivery.NOT_SENT  # the dispatcher refused: no installer saw the file
 CANNOT_RECEIVE_TEXT = "This server cannot receive features files yet: the platform's installer is not on it"
-# GAP 7: the dispatcher answers 126 to ``features rotate``
 CANNOT_ROTATE_TEXT = "This server cannot take a key rotation yet: its installer has no features rotate"
-INSTALLER_REFUSED = FeatureDelivery.INSTALLER_REFUSED
 
 # --- times -----------------------------------------------------------------------------------------------------------
 RUN_LIMIT = timedelta(minutes=10)  # a running delivery with no result after this is unknown (the 2 min transport limit)

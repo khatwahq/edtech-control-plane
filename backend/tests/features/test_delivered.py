@@ -102,10 +102,11 @@ def test_a_newer_file_whose_answer_is_not_known_makes_it_uncertain(client, one, 
     assert said(client) == ("current", 1, 1)
 
 
-def test_a_server_that_reported_another_file_is_uncertain_until_it_confirms_again(client, one):
+@pytest.mark.parametrize(("state", "result"), [("failed", "mismatch"), ("unknown", "result_disagrees")])
+def test_a_server_that_reported_another_file_is_uncertain_until_it_confirms_again(client, one, state, result):
     sent(file(client, 1, A), one)
     second = file(client, 2, A)
-    sent(second, one, "failed", "mismatch")
+    sent(second, one, state, result)
     assert said(client) == ("nothing", 1, 0)
     sent(second, one, "failed", "never_started")
     sent(second, one, "refused", "installer_refused")  # says nothing about the other file
@@ -117,7 +118,10 @@ def test_a_server_that_reported_another_file_is_uncertain_until_it_confirms_agai
 def test_a_server_that_was_another_clients_meanwhile_must_confirm_again(client, one):
     row = file(client, 1, A)
     sent(row, one)
-    sent(file(make_client(), 1, A), one)
+    theirs = sent(file(make_client(), 1, A), one)
+    assert said(client) == ("nothing", 1, 0)
+    theirs.state = "unknown"  # the answer was lost: their file may be on it
+    theirs.save()
     assert said(client) == ("nothing", 1, 0)
     sent(row, one)
     assert said(client) == ("current", 1, 1)
