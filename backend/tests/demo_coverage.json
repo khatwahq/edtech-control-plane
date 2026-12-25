@@ -139,7 +139,7 @@
         "transactions": {"page": "/finance/contracts/{contract_client}?tab=transactions", "api": ["finance/invoices/?client={contract_client}", "finance/clients/{contract_client}/payments/"]}
       }
     },
-    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart until payments are linked to invoices (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
+    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart here (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {
