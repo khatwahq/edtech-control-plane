@@ -14,7 +14,6 @@ from audit import services as audit
 from monitoring import server_activity, status
 from monitoring.models import BackupRun, MetricDay, ProbeSample, ServerHealth
 from notifications import services as notifications
-from tests.deployments.conftest import make_client
 from tests.deployments.test_server_page import deployment
 
 from .conftest import DOMAIN, make_client, make_server, sign_in
