@@ -11,6 +11,7 @@ from .commission import TO_CONFIRM
 from .models import (
     COMPANY_NAME_MAX,
     CURRENCY,
+    INVOICE_FOOTER_MAX,
     MAX_BASIS_POINTS,
     MAX_DAYS_SETTING,
     NOTE_MAX,
@@ -131,11 +132,25 @@ class RecordPaymentSerializer(Closed):
     service = serializers.ChoiceField(Service.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
+    # a decimal string (the service: finance.payment_fx): EGP for one unit; optional, and refused for EGP
+    fx_rate = serializers.JSONField(required=False, allow_null=True)
     received_on = serializers.DateField()
     reference = serializers.CharField(max_length=REFERENCE_MAX, required=False, allow_null=True, allow_blank=True)
     note = serializers.CharField(max_length=NOTE_MAX, required=False, allow_blank=True)
     confirm_duplicate = StrictBoolean(required=False)
     duplicate_reason = serializers.ChoiceField(Payment.DuplicateReason.choices, required=False, allow_null=True)
+    # "mark paid": the invoice this payment pays, with its whole amount or ``allocate_minor`` of it (a payment only)
+    invoice = serializers.UUIDField(required=False, allow_null=True)
+    allocate_minor = WholeNumber(min_value=1, max_value=MAX_MINOR, required=False, allow_null=True)
+
+
+class AllocatePaymentSerializer(Closed):
+    invoice = serializers.UUIDField()
+    amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+
+
+class CancelAllocationSerializer(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX)
 
 
 class ReversePaymentSerializer(Closed):
@@ -181,6 +196,9 @@ class SettingsInput(Closed):
     overdue_proposal_days = _days()
     company_name = serializers.CharField(
         max_length=COMPANY_NAME_MAX, required=False, allow_blank=True, trim_whitespace=False
+    )
+    invoice_footer = serializers.CharField(
+        max_length=INVOICE_FOOTER_MAX, required=False, allow_blank=True, trim_whitespace=False
     )
 
 

@@ -11,7 +11,26 @@ expense (the rate on the payment day), so it never moves when a rate is entered 
 - a row in EGP counts as it is; a row whose stored rate is to EGP is multiplied by it and rounded once, to the minor
   unit, ``ROUND_HALF_UP`` (on the amount, before the sign);
 - any other row (no rate, or a rate to another currency) is **left out**: counted, and totalled per currency;
-- a reversal carries the rate of the row it cancels, so the two net to exactly zero. Both are rows, and both count."""
+- a reversal carries the rate of the row it cancels, so the two net to exactly zero. Both are rows, and both count.
+
+Every ``by_category`` and ``by_vendor`` row has its own ``converted``: that group's part **in the row's currency**, so
+the parts add up exactly to the total. A category paid in two currencies has two rows; ``by_category_converted`` and
+``by_vendor_converted`` have one row per group over all its currencies, the largest first, and add up to it too.
+
+**Filters** are the list's own (``services.filter_expenses``). A client or a service chooses **whole expenses**, as in
+the list: one split over two clients counts in full under either, so the totals are those of the rows listed. What was
+allocated to each is ``by_client`` and ``by_service``, over every line of the chosen expenses.
+
+**``recurring``**: what the recurring expenses of the period cost a month, in EGP. A charge paid again is one cost, not
+two, so for each vendor only its newest cycle in the period counts:
+
+- monthly: the vendor's monthly expenses of the newest calendar month that has one, all of them (two servers are two
+  costs);
+- yearly: its yearly expenses of the twelve calendar months ending with the newest one's, each over twelve;
+- a row that was reversed, and the reversal, never count; a row without a rate to EGP is left out and counted.
+
+The ledger does not say which charge a payment repeats, so a renewal paid early, inside the same cycle, counts beside
+the one before it, and in a month under way a vendor with several charges counts those recorded so far."""
 
 from __future__ import annotations
 
@@ -21,14 +40,16 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from django.db.models import BigIntegerField, Case, F, Min, Q, Sum, When
 from django.db.models.functions import TruncMonth
 
-from core.periods import MAX_MONTHS, Period
+from core.periods import MAX_MONTHS, Period, month_of
 from finance.services import exponent
 from fleet.models import Client
 
 from .models import Expense, ExpenseAllocation, ExpenseCategory, Vendor
+from .services import filter_expenses
 
 CONVERTED = "EGP"
 BASIS = "stored_rate_on_payment_day"
+CYCLE_MONTHS = {Expense.Cycle.MONTHLY: 1, Expense.Cycle.YEARLY: 12}
 
 
 def _signed(amount: str, kind: str):
@@ -46,11 +67,11 @@ def _money(currency: str, amount: int) -> dict:
     return {"currency": currency, "amount_minor": amount, "exponent": exponent(currency)}
 
 
-def _rows(totals: dict[tuple, int], label) -> list[dict]:
+def _rows(totals: dict[tuple, int], label, more=lambda key: {}) -> list[dict]:
     """One row per group and currency, the largest first within a currency."""
     kept = [(key, amount) for key, amount in totals.items() if amount]
     kept.sort(key=lambda item: (item[0][-1], -item[1], str(item[0][0])))
-    return [{**label(key[0]), **_money(key[-1], amount)} for key, amount in kept]
+    return [{**label(key[0]), **_money(key[-1], amount), **more(key)} for key, amount in kept]
 
 
 def _allocated(lines, field: str, totals: dict[str, int]) -> dict[tuple, int]:
@@ -72,17 +93,71 @@ def _allocated(lines, field: str, totals: dict[str, int]) -> dict[tuple, int]:
     return grouped
 
 
-def in_egp(row: Expense) -> int | None:
+def in_egp(row: Expense, months: int = 1) -> int | None:
     """The row's amount in EGP minor units, before the sign, by the rule above: rounded once, and None when it has no
-    rate to EGP. Every conversion of an expense goes through here."""
+    rate to EGP. ``months``: its share of one month of that many, divided before the one rounding. Every conversion of
+    an expense goes through here."""
     if row.currency == CONVERTED:
-        return row.amount_minor
-    if row.fx_rate is None or row.fx_currency != CONVERTED:
+        rate = Decimal(1)
+    elif row.fx_rate is None or row.fx_currency != CONVERTED:
         return None
+    else:
+        rate = row.fx_rate
     with localcontext() as context:
-        context.prec = 60  # exact for any amount times any stored rate
-        exact = Decimal(row.amount_minor) * row.fx_rate * Decimal(10) ** (exponent(CONVERTED) - exponent(row.currency))
-        return int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        context.prec = 60  # exact for any amount times any stored rate, and far beyond a half for its twelfth
+        exact = Decimal(row.amount_minor) * rate * Decimal(10) ** (exponent(CONVERTED) - exponent(row.currency))
+        return int((exact / months).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def egp_data(row: Expense) -> dict | None:
+    """``converted`` of one expense or reversal: above zero like its own amount, None without a rate to EGP."""
+    value = in_egp(row)
+    return None if value is None else _money(CONVERTED, value)
+
+
+def _egp_groups(rows, field: str) -> dict[tuple, list[int]]:
+    """(``field`` value, currency) -> [net EGP minor units, rows without a rate], by the rule of ``_converted``."""
+    groups: dict[tuple, list[int]] = defaultdict(lambda: [0, 0])
+    for row in rows.order_by().only("kind", "currency", "amount_minor", "fx_rate", "fx_currency", field).iterator():
+        group = groups[(getattr(row, field), row.currency)]
+        value = in_egp(row)
+        if value is None:
+            group[1] += 1
+        else:
+            group[0] += -value if row.kind == Expense.Kind.REVERSAL else value
+    return groups
+
+
+def _egp_group_rows(groups: dict[tuple, list[int]], label) -> list[dict]:
+    """One row per group over all its currencies, the largest first."""
+    merged: dict = defaultdict(lambda: [0, 0])
+    for (pk, _), (amount, unrated) in groups.items():
+        merged[pk][0] += amount
+        merged[pk][1] += unrated
+    ordered = sorted(merged.items(), key=lambda item: (-item[1][0], str(item[0])))
+    return [
+        {**label(pk), **_money(CONVERTED, amount), "rows_without_rate": unrated} for pk, (amount, unrated) in ordered
+    ]
+
+
+def _recurring(rows) -> dict:
+    """What the recurring expenses in ``rows`` cost a month (the rule is above)."""
+    kept: dict[tuple, list[Expense]] = defaultdict(list)
+    for row in rows.filter(kind=Expense.Kind.EXPENSE, reversed_by__isnull=True).exclude(cycle="").order_by():
+        kept[(row.vendor_id, row.cycle)].append(row)
+    total = without = 0
+    for (_, cycle), charges in kept.items():
+        months = CYCLE_MONTHS[cycle]
+        newest = month_of(max(row.spent_on for row in charges))
+        for row in charges:
+            if (newest.year - row.spent_on.year) * 12 + newest.month - row.spent_on.month >= months:
+                continue  # an earlier cycle: the newest one repeats it
+            value = in_egp(row, months)
+            if value is None:
+                without += 1
+            else:
+                total += value
+    return {**_money(CONVERTED, total), "rows_without_rate": without}
 
 
 def _converted(rows) -> dict:
@@ -106,19 +181,24 @@ def _converted(rows) -> dict:
     }
 
 
-def report(user, permission: str, period: Period) -> dict:
+def report(user, permission: str, period: Period, **filters) -> dict:
+    """``filters``: those of ``services.filter_expenses`` beside the period."""
     ledger = Expense.objects.for_user(user, permission)
+    # by id: the filter's join on the allocation lines would repeat a row in the sums
+    ledger = ledger.filter(pk__in=filter_expenses(ledger, period=period, **filters).order_by().values("pk"))
     # guard: unscoped-ok: the earliest day of the rows this reader may list
     earliest = ledger.aggregate(day=Min("spent_on"))["day"] if period.first is None else None
     first = period.since(earliest)
     rows = ledger.filter(spent_on__range=(first, period.last))
-    lines = ExpenseAllocation.objects.for_user(user, permission).filter(expense__spent_on__range=(first, period.last))
+    lines = ExpenseAllocation.objects.for_user(user, permission).filter(expense__in=rows.order_by().values("pk"))
 
     totals = {key[0]: amount for key, amount in _grouped(rows).items()}
     months = _grouped(rows.annotate(month=TruncMonth("spent_on")), "month")
     newest = sorted({month for month, _ in months})[-MAX_MONTHS:]
     by_category = _grouped(rows, "category_id")
     by_vendor = _grouped(rows, "vendor_id")
+    category_egp = _egp_groups(rows, "category_id")
+    vendor_egp = _egp_groups(rows, "vendor_id")
     by_client = _allocated(lines, "client_id", totals)
     by_service = _allocated(lines, "service", totals)
 
@@ -134,17 +214,37 @@ def report(user, permission: str, period: Period) -> dict:
     named = Client.objects.filter(pk__in=[key[0] for key in by_client if key[0]])
     clients = {row.pk: {"id": str(row.pk), "name": row.name, "slug": row.slug} for row in named}
 
+    def part(groups):
+        def converted(key) -> dict:
+            amount, unrated = groups[key]
+            return {"converted": {**_money(CONVERTED, amount), "rows_without_rate": unrated}}
+
+        return converted
+
+    def category(pk) -> dict:
+        return {"category": categories[pk]}
+
+    def vendor(pk) -> dict:
+        return {"vendor": vendors[pk]}
+
+    # a group that is all reversed has no row, in either list
+    category_kept = {key: value for key, value in category_egp.items() if by_category[key]}
+    vendor_kept = {key: value for key, value in vendor_egp.items() if by_vendor[key]}
+
     return {
         "period": period.data(first),
         "totals": [_money(currency, amount) for currency, amount in sorted(totals.items()) if amount],
         "converted": _converted(rows),
+        "recurring": _recurring(rows),
         "by_month": [
             {"month": f"{month:%Y-%m}", **_money(currency, amount)}
             for (month, currency), amount in sorted(months.items())
             if amount and month in newest
         ],
-        "by_category": _rows(by_category, lambda pk: {"category": categories[pk]}),
-        "by_vendor": _rows(by_vendor, lambda pk: {"vendor": vendors[pk]}),
+        "by_category": _rows(by_category, category, part(category_egp)),
+        "by_vendor": _rows(by_vendor, vendor, part(vendor_egp)),
+        "by_category_converted": _egp_group_rows(category_kept, category),
+        "by_vendor_converted": _egp_group_rows(vendor_kept, vendor),
         "by_client": _rows(by_client, lambda pk: {"client": clients[pk] if pk else None}),
         "by_service": _rows(by_service, lambda name: {"service": name}),
     }

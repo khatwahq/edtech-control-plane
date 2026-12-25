@@ -33,10 +33,10 @@ counted are recorded (``BilledOrder``), and one reversed later is given back on 
 amount with a reason added to a draft, the same way.
 
 **Overdue** (``sweep_overdue``, daily): an issued invoice whose ``due_on`` has passed becomes ``overdue``; the API
-exposes ``days_overdue``. Payments carry no invoice link (PR F4), so no invoice is ever marked paid here and the
-sweep cannot tell a paid one: allocation is the owner's to decide (reported with this PR). The same sweep raises the
-"invoice overdue" warning and, from ``FinanceSettings.overdue_proposal_days``, the suspension proposal
-(``finance.overdue``, PR F6); a void or the credit note that covers the rest clears both in its own transaction.
+exposes ``days_overdue``. One with nothing open (``finance.settlement``: paid by allocated payments, or credited) is
+left alone, and is 0 days overdue. The same sweep raises the "invoice overdue" warning and, from
+``FinanceSettings.overdue_proposal_days``, the suspension proposal (``finance.overdue``, PR F6); a void, or the credit
+note or payment allocation that leaves nothing open, clears both in its own transaction.
 
 Audit events carry ids, numbers, hashes, codes and flags: **never an amount** (§7.3).
 
@@ -53,9 +53,11 @@ import json
 import secrets
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import zip_longest
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -64,7 +66,7 @@ from fleet.models import Client
 from monitoring.models import BusinessDay
 from rbac import services as rbac
 
-from . import commission, finance_settings, monthly, order_credits, orders, overdue
+from . import commission, finance_settings, monthly, order_credits, orders, overdue, settlement
 from . import monthly_schema as schema
 from .exceptions import AuditedConflict, Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -73,8 +75,6 @@ from .models import (
     SALES_LINES,
     Adjustment,
     BilledOrder,
-    CommissionTerms,
-    Contract,
     ContractVersion,
     CreditNote,
     DocumentCounter,
@@ -121,22 +121,32 @@ def month_last(period: date) -> date:
 
 def segments(client: Client, period: date) -> list[Segment]:
     """The client's contract versions in force during the month, each with its days in it, in date order."""
-    last = month_last(period)
-    # guard: unscoped-ok: system read of the client's contracts by the service that bills them
-    contracts = list(Contract.objects.filter(client=client))
-    found = []
-    for contract in contracts:
-        # guard: unscoped-ok: the versions of the client's contract, read by the service that bills them
-        versions = list(ContractVersion.objects.filter(contract=contract).order_by("starts_on"))
-        for index, version in enumerate(versions):
-            version.contract = contract
-            successor = versions[index + 1] if index + 1 < len(versions) else None
+    return all_segments([client.pk], [period]).get((client.pk, period), [])
+
+
+def all_segments(client_ids, periods: list[date]) -> dict[tuple, list[Segment]]:
+    """``segments`` of several clients and months in one query, by ``(client id, month)``; none: no key. Each version
+    comes with its contract and its commission terms."""
+    # guard: unscoped-ok: system read of the clients' contracts by the service that bills them
+    rows = ContractVersion.objects.filter(contract__client_id__in=client_ids)
+    rows = rows.select_related("contract", "commission_terms").order_by(
+        "contract__created_at", "contract_id", "starts_on"
+    )
+    contracts: dict = {}
+    for version in rows:
+        contracts.setdefault(version.contract_id, []).append(version)
+    found: dict[tuple, list[Segment]] = {}
+    for versions in contracts.values():
+        for version, successor in zip_longest(versions, versions[1:]):
+            contract = version.contract
             end = successor.starts_on - timedelta(days=1) if successor else contract.ends_on
-            first = max(version.starts_on, period)
-            stop = min(end, last) if end is not None else last
-            if first <= stop:
-                found.append(Segment(version, first, stop))
-    return sorted(found, key=lambda s: s.first)
+            for period in periods:
+                last = month_last(period)
+                first = max(version.starts_on, period)
+                stop = min(end, last) if end is not None else last
+                if first <= stop:
+                    found.setdefault((contract.client_id, period), []).append(Segment(version, first, stop))
+    return {key: sorted(spans, key=lambda s: s.first) for key, spans in found.items()}
 
 
 def accepted_report(client: Client, period: date) -> MonthlyReport | None:
@@ -152,17 +162,25 @@ def report_days(report: MonthlyReport) -> list[dict]:
 def student_count(client: Client, period: date, source: str | None) -> int | None:
     """The chosen count (``students_total`` or ``active_30d``) on the month's last day that has one for the client
     (design/finance.md §11.1), from the agent's daily business numbers; None when no day of the month has it."""
-    if source not in ("students_total", "active_30d"):
-        return None
-    within = {"client": client, "day__gte": period, "day__lte": month_last(period), f"{source}__isnull": False}
+    return student_counts([client.pk], [period], source).get((client.pk, period))
+
+
+def student_counts(client_ids, periods: list[date], source: str | None) -> dict[tuple, int]:
+    """``student_count`` of several clients and months in one query, by ``(client id, month)``; none: no key."""
+    if source not in ("students_total", "active_30d") or not periods:
+        return {}
+    within = {"day__gte": min(periods), "day__lte": month_last(max(periods)), f"{source}__isnull": False}
     # guard: unscoped-ok: system read of one number by the commission calculation; never shown without permission
-    days = BusinessDay.objects.filter(**within)
-    return days.order_by("-day").values_list(source, flat=True).first()
+    days = BusinessDay.objects.filter(client_id__in=client_ids, **within).annotate(month=TruncMonth("day"))
+    days = days.order_by("client_id", "month", "-day").distinct("client_id", "month")
+    wanted = set(periods)
+    return {
+        (pk, month): count for pk, month, count in days.values_list("client_id", "month", source) if month in wanted
+    }
 
 
 def terms_of(version: ContractVersion) -> commission.Terms | None:
-    # guard: unscoped-ok: the commission terms of a version the service bills
-    row = CommissionTerms.objects.filter(contract_version=version).first()
+    row = getattr(version, "commission_terms", None)  # append-only; loaded with the version by ``all_segments``
     if row is None:
         return None
     return commission.Terms(
@@ -832,6 +850,8 @@ def _client_part(client: Client) -> dict:
 def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dict:
     version = invoice.contract_version
     report = invoice.monthly_report
+    settings_now = finance_settings.current()
+    footer, seller = settings_now.invoice_footer, settings_now.company_name
     return {
         "schema": INVOICE_SCHEMA,
         "number": invoice.number,
@@ -856,8 +876,22 @@ def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dic
             if report is not None
             else None
         ),
+        **({"footer": footer} if footer else {}),  # the Settings' text now; no key when there is none
+        **({"seller": {"name": seller}} if seller else {}),  # and the company name now, the same way
         "salt": _salt(),
     }
+
+
+def footer_of(invoice: Invoice) -> str | None:
+    """The footer the invoice was issued with, from its snapshot only. ``None`` for a draft, for an invoice issued with
+    no footer and for one issued before there was such a setting: never the Settings' text of today."""
+    return (json.loads(invoice.snapshot).get("footer") or None) if invoice.snapshot else None
+
+
+def seller_of(invoice: Invoice) -> str | None:
+    """The company name the invoice was issued with, from its snapshot only. ``None`` for a draft, and for an invoice
+    issued while no name was set or before the snapshot held it."""
+    return ((json.loads(invoice.snapshot).get("seller") or {}).get("name") or None) if invoice.snapshot else None
 
 
 # --- issue ----------------------------------------------------------------------------------------------------------
@@ -990,8 +1024,8 @@ def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirme
 @audit.refusals("finance.invoice_voided", target_type="invoice")
 def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | None, request=None) -> Invoice:
     """Voids an issued or overdue invoice: it keeps its number, shown as void, never reused. An invoice with a credit
-    note is not voided (409 ``has_credit_notes``). Payments carry no invoice link yet (F4), so a paid invoice cannot
-    be told apart here: the person checks the client's payments first."""
+    note is not voided (409 ``has_credit_notes``), nor one a payment is allocated to (409 ``has_payments``): a paid
+    invoice takes a credit note, or the allocation is cancelled first."""
     reason = _reason(reason)
     if reason_code not in Invoice.VoidReason.values:
         raise Invalid("Choose a known reason.", "invalid_reason_code")
@@ -1007,6 +1041,10 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         # guard: unscoped-ok: whether the locked invoice has a credit note
         if CreditNote.objects.filter(invoice=invoice).exists():
             raise Conflict("This invoice has a credit note: credit the rest instead.", "has_credit_notes")
+        if settlement.of(invoice).paid_minor:
+            raise Conflict(
+                "A payment is linked to this invoice: write a credit note, or cancel the link first.", "has_payments"
+            )
         if order_credits.given_back(invoice):
             raise Conflict(
                 "A later invoice credits reversed orders of this one: credit the rest, or void that one first.",
@@ -1126,7 +1164,7 @@ def credit(
         )
         invoice.version += 1
         invoice.save()
-        if overdue.fully_credited(invoice):  # nothing is owed any more: the warning and the proposal resolve
+        if settlement.is_settled(invoice):  # nothing is owed any more: the warning and the proposal resolve
             overdue.clear(invoice)
         audit.record(
             "finance.credit_note_issued",
@@ -1149,26 +1187,33 @@ def credit(
 
 
 def days_overdue(invoice: Invoice, today: date | None = None) -> int:
-    """Days since ``due_on`` for an issued or overdue invoice (overdue from the day after it, §4.5); else 0."""
+    """Days since ``due_on`` for an issued or overdue invoice (overdue from the day after it, §4.5) with something
+    still to pay; else 0. Reads no more when the row comes from ``settlement.with_settlement``."""
     if invoice.status not in LIVE or invoice.due_on is None:
         return 0
-    return max(0, ((today or cairo_today()) - invoice.due_on).days)
+    days = max(0, ((today or cairo_today()) - invoice.due_on).days)
+    if not days:
+        return 0
+    held = settlement.read(invoice) if hasattr(invoice, "open_sum") else settlement.of(invoice)
+    return days if held.open_minor else 0
 
 
 def sweep_overdue(today: date | None = None) -> int:
-    """Daily: every issued invoice whose due date has passed becomes ``overdue`` (the count returned). Then, for every
-    overdue invoice, the day-1 warning and, from ``FinanceSettings.overdue_proposal_days`` (read now), the
-    suspension proposal (``finance.overdue.raise_alerts``): each opened once per invoice, never an amount."""
+    """Daily: every issued invoice with something to pay whose due date has passed becomes ``overdue`` (the count
+    returned). Then, for every such overdue invoice, the day-1 warning and, from
+    ``FinanceSettings.overdue_proposal_days`` (read now), the suspension proposal (``finance.overdue.raise_alerts``):
+    each opened once per invoice, never an amount."""
     today = today or cairo_today()
     proposal_days = finance_settings.current().overdue_proposal_days
     moved = 0
     # guard: unscoped-ok: system sweep by the beat; nothing is shown
-    due = list(Invoice.objects.filter(status__in=LIVE, due_on__lt=today).values_list("pk", flat=True))
+    late = settlement.owing(Invoice.objects.filter(status__in=LIVE, due_on__lt=today))
+    due = list(late.values_list("pk", flat=True))
     for pk in due:
         with transaction.atomic(), audit.batch():
             # guard: unscoped-ok: the invoice the sweep found, locked
             invoice = Invoice.objects.select_for_update().filter(pk=pk, status__in=LIVE).first()
-            if invoice is None:
+            if invoice is None or settlement.is_settled(invoice):  # voided, credited or paid meanwhile
                 continue
             if invoice.status == Status.ISSUED:
                 invoice.status = Status.OVERDUE

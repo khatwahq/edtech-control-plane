@@ -201,6 +201,7 @@ def test_recording_needs_a_fresh_step_up_and_is_audited_without_an_amount(clock,
         "purpose": None,
         "service": None,
         "has_reference": True,
+        "has_fx_rate": False,
         "duplicate_confirmed": False,
         "duplicate_reason": None,
     }
@@ -241,7 +242,8 @@ def test_a_payment_is_recorded_against_an_archived_client_too(clock, recorder):
     "change",
     [
         {"surprise": 1},
-        {"invoice": MISSING},  # no invoice link until F5
+        {"invoice": "INV-2027-0001"},  # an id, never a number
+        {"allocate_minor": 1.5},
         {"amount_minor": 10.5},
         {"amount_minor": 10.0},
         {"amount_minor": "100"},

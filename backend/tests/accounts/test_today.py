@@ -240,7 +240,8 @@ def test_onboardings_in_progress_with_their_current_step(clock):
     section = today(wizard)["onboardings"]
     assert section["count"] == 1
     row = section["results"][0]
-    assert row["client"]["name"] == "One Co" and row["current_step"] == "Brand"
+    assert row["client"]["name"] == "One Co" and row["current_step"] == "Client details"
+    assert (row["steps_done"], row["steps_total"], row["resume_step"]) == (0, 12, "client")
     assert row["updated_at"] and row["id"]
 
 
@@ -274,5 +275,6 @@ def test_the_query_count_is_bounded_and_does_not_grow_with_the_rows(clock):
         make_followup(prospect, assignee=owner.user, due_on=timezone.localdate() - timedelta(days=n))
     many = _queries(owner)
     assert many == few  # no N+1: the rows add no queries
-    assert many <= 20, many  # session and permissions (about 8) plus the four sections
+    # session and permissions (about 15), the four sections, and one or two for each checked step of the wizards
+    assert many <= 36, many
     assert FollowUp.objects.for_user(owner.user, "crm.view").count() == 6

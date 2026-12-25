@@ -72,6 +72,24 @@ never changes a package: choosing and signing a client's package stays with `fea
 (decisions 27, 36). A difference between the contract's package and the client's chosen package is shown as a flag on
 the client's finance page, never fixed automatically.
 
+**The list** (`GET /api/finance/contracts/`, `finance.contract_list`) adds to each contract a `status`, its
+`status_notes` and a flat `current` block. A status is derived on the Cairo day at every read, never stored:
+
+| Status | When (the first that fits) |
+| --- | --- |
+| `ended` | the last day (`ends_on`) is before today |
+| `draft` | no signing date up to today, on the current version or an earlier one; in force all the same: note `in_force_unsigned` |
+| `awaiting_first_payment` | an upfront value above zero, and the client has no standing `upfront` payment (`finance.hub_money`'s reading) |
+| `active` | everything else |
+
+- Notes say what a status could not know: `not_started`, `upfront_unknown`, `payments_hidden`, `unclassified_payments`,
+  `payment_in_other_currency`, `upfront_refunded`, `payment_of_other_contract` (a payment names no contract).
+- `counts`: `all` = `active` + `draft` + `ended`; `awaiting_first_payment` is a part of `active`, as in the board, and is
+  never added. `status=active` returns those rows too. Counts follow the client, search and plan filters, not `status`.
+- `current` is the version in force, else the first to come (once ended, the last). `value_minor` is the upfront value
+  (`value_kind` `upfront`), or the monthly base fee (`base_fee`) when the upfront value is unknown or zero.
+- Parameters: `client`, `status`, `search` (client name), `plan` (one of `plans`), `offset` (pages of 200).
+
 ### 1.2 Invoice and credit note
 
 | Entity | Key fields | Notes |
@@ -83,9 +101,9 @@ the client's finance page, never fixed automatically.
 **Status moves** (one service function, like DATA_MODEL.md §2):
 
 - `draft → issued` (finance.manage, step-up): number given, snapshot and its hash written, audit event with the hash.
-- `issued → paid`, `overdue → paid`: by the system when payments cover `total − credit notes`.
+- There is **no `paid` status** (it was planned here): whether an invoice is paid is derived from the payments allocated
+  to it (§1.9), and the stored status keeps only the moves of this list.
 - `issued → overdue`: by the daily sweep when `due_on` has passed and the invoice is not paid (§5).
-- `paid → issued` or `overdue`: by the system only, when a payment reversal (§1.3) leaves it uncovered.
 - `issued`/`overdue → void` (finance.manage, step-up, a reason): only with no payment applied; the number is kept
   and shown as void (it is never reused). A paid invoice is never voided: a credit note and a refund payment instead.
 - `draft` can be discarded (deleted): it has no number yet.
@@ -94,8 +112,8 @@ the client's finance page, never fixed automatically.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Payment` | → Client, → Invoice (nullable: an advance is applied later), kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
-| `PaymentAllocation` | → Payment, → Invoice, amount_minor | only if one payment may cover several invoices; F4 decides whether to build it or keep one invoice per payment (neutral) |
+| `Payment` | → Client, kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, fx_rate (EGP for one unit of the currency; null: not given, and always for EGP), received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
+| `PaymentAllocation` | → Payment, → Invoice, amount_minor, → cancels, reason, recorded_by, recorded_at | which invoices a payment pays: §1.9 |
 
 **The purpose can be classified or corrected later** without reversing the payment, whose row never changes: an
 append-only `PaymentPurposeTag` per change (finance migration 0025), numbered per payment, the newest counting, an empty
@@ -104,6 +122,19 @@ uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance
 share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
 when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
 upfront value (the balance is then above it).
+
+**The rate of a payment** (`fx_rate`, finance migration 0031, `finance.payment_fx`): how many EGP one unit of its currency
+was worth on the day, as the person entered it, held as an expense's is (numeric 20,10; a decimal string in the API) but
+always to EGP. Optional: a payment without one is valid and shows no EGP worth. Refused for an EGP payment (400
+`same_currency`). A refund names no payment, so it states the rate of its own day; a reversal carries its row's (an
+insert trigger refuses another and copies a missing one). Every payment answer shows `fx_rate` and `converted`, the amount
+in EGP minor units rounded once, half up, to whoever sees the amount. **It informs about that payment only:** balances,
+allocations, settlement, shares, revenue and the profit and loss do not read it; what is converted to EGP there keeps
+using the month's `FxRate`.
+
+`GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
+200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
+(client name). Reversed payments, refunds and reversals stay in it, marked by `reversed_by` and `kind`.
 
 No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
 The bank reference is enough to find it in the bank.
@@ -156,6 +187,49 @@ ledger's lines); money in names one too, so that profit can be shown per service
 - **An invoice line** derives its service, and nothing stores it: base fee and commission are `lms`, a service charge
   (§4.6) has its own, an adjustment has the one chosen when it was made (`lms` when none was). An adjustment never
   changes, so neither does the line's service. The issued snapshot does not carry it and does not change.
+
+### 1.9 Which invoices a payment pays
+
+`PaymentAllocation` (→ Payment, → Invoice, amount_minor > 0, recorded_by, recorded_at) links a part of a payment to an
+invoice. One payment may pay several invoices, and one invoice may take several payments. It is **append-only** (model
+and triggers, finance migration 0029): a mistake is undone once, by a new row that names the one it `cancels`, with a
+reason, and copies its payment, invoice and amount. Payments and issued invoices themselves never change.
+
+**Always a person's act.** Nothing is matched by itself. `GET /api/finance/clients/<id>/open-invoices/` offers the client's
+open invoices, an exact amount first, as data only. Payments and invoices from before this table have no link: an old
+invoice reads `unpaid`, and is swept as before, until a person links its payment.
+
+**Rules** (`finance.allocations`, under the client's row lock; the triggers keep them too): one client; one currency,
+nothing converted; a `payment` that is not reversed; an issued or overdue invoice; the allocations of a payment never
+exceed its amount, and those of an invoice never exceed what is open on it. Too much is refused, never cut to fit: the
+rest of a larger payment stays unallocated, shown on it as `unallocated_minor`.
+
+**Settlement is derived, never stored** (`finance.settlement`, the one place with the rule). `due` = total − credit notes;
+`paid` = the allocations that count (not cancelled, their payment not reversed); `open` = due − paid, never below zero.
+
+| `settlement` | When (issued and overdue invoices; null for a draft and a void one) |
+| --- | --- |
+| `credited` | the credit notes cover the whole total |
+| `paid` | nothing is open |
+| `partly_paid` | something is paid and something is open |
+| `unpaid` | nothing is paid and something is open |
+
+- **A reversal** frees the payment's allocations by itself: the invoice is open again, and past its due date the next
+  daily sweep warns again.
+- **A refund changes no settlement.** It names no payment, so which invoice it gives back is not guessed. Whoever records
+  it cancels the allocation if the invoice is to be paid again. `unallocated_minor` does not subtract refunds either.
+- **A credit note after the payment** can leave more paid than due: `overpaid_minor`, shown and never negative. It
+  stays until a person cancels the allocation and links the smaller amount.
+- **Late means open.** A paid or credited invoice is not swept to `overdue`, raises no warning or proposal, and has
+  `days_overdue` 0; becoming so clears the open ones. One already `overdue` keeps that status when it is paid (the moves of
+  §1.2 are fixed), so every reader uses the settlement: `?status=overdue`, the Today page, the alerts. A partly paid one
+  is still late, for its open amount.
+- **Void:** refused while an allocation counts (409 `has_payments`; a trigger too).
+- **Hidden totals** (§7.1). Without `clients.business_metrics`, an invoice with a commission line hides its paid, open and
+  overpaid amounts too. Its allocations are left out on both sides, because a payment's amount next to "paid" would tell
+  the total (`allocations_hidden`). The word `settlement` stays: it is no amount, and collecting needs it. Linking a
+  payment to such an invoice needs the permission, as a refusal would let the total be probed.
+- **Cash figures do not move.** The hub's balance and the profit and loss count payments, linked or not.
 
 ## 2. The signed monthly report
 
@@ -490,7 +564,12 @@ The snapshot is the complete issued content (seller and client legal names, line
 as JSON, **with a random 32-byte salt** (so that `snapshot_sha256` in the audit log cannot be brute-forced back to a
 small invoice's amount); `snapshot_sha256` is written into the audit event `finance.invoice_issued`, which is in the hash-chained
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
-name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
+name does not change an issued invoice. The Settings' **invoice footer** (one line of plain text, one text for every
+reader, no Arabic and English pair, like the company name) is copied in as `footer` when an invoice is issued; with no
+footer set the key is left out, and a snapshot without it, older ones included, reads as "no footer". A credit note has
+none. The **company name** is copied the same way, as `seller.name`, and the email names that seller even after the
+Settings' name changes. An invoice without one in its snapshot (every older one) and a credit note use the Settings' name
+of today. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
 
 **Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
@@ -537,7 +616,7 @@ contacts are personal data, decision 20).
   `not_issued`; a void one: `invoice_void`), or one of its credit notes, sent the same way;
 - **the email:** rendered from the issued snapshot only (§4.3), never from live rows: plain text and HTML, inline
   styles, no image, no tracking pixel, no link. Subject "Invoice <number> from <company name>" (a credit note: "Credit
-  note <number> from ..."), never an amount. The company name is a finance Setting, empty until the owner sets it;
+  note <number> from ..."), never an amount. The company name is the snapshot's (§4.3), else the finance Setting, empty until the owner sets it;
   nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
   "Please pay by <due date>, quoting <number>";
 - **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the
@@ -552,7 +631,7 @@ contacts are personal data, decision 20).
 
 ### 4.5 Due date and the overdue rule (FQ7)
 
-`due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while not paid.
+`due_on = issued_on + payment_terms_days` of the contract version. Overdue from the day after `due_on` while something is open (§1.9).
 Recommendation: **14 days** of payment terms, and a suspension proposal after **30 days** overdue (§5). **Answered
 (§11):** both live in panel Settings with the defaults 14 and 30; a contract version may set its own payment terms.
 
@@ -574,7 +653,10 @@ client's next invoice. Nothing is charged automatically: a person still reviews 
   invoice per (client, month). A charge already waiting on an earlier month's draft does not start a new second draft.
 - **No contract version in force in the month:** no invoice is made, because an invoice always names the contract it is
   billed under and takes its terms from it. The charge stays open and is shown as `pending`, `waiting_for: contract`; the
-  first draft of a month with a contract takes it, however old it is.
+  first draft of a month with a contract takes it, however old it is. Finance readers and Owners get one alert per client
+  meanwhile (`finance.charge_waiting`: in-app and email, no amount, linked to the client's finance page). It opens when
+  such a charge is recorded, when a contract ends, or at the daily check; it clears when a coming invoice can carry the
+  charge or the charge is reversed.
 - **Contract moved to the charges' currency** after the month's second invoice was made: the contract invoice cannot be
   built or rebuilt in it (409 `currency_invoice_exists`; the beat marks the draft) until the second is issued and voided.
 - **Reversal** (`finance.manage`, step-up `finance.invoice`): refused while an issued invoice carries the charge (409
@@ -614,9 +696,8 @@ client) appear as their own "unassigned" row, so the fleet's cost is complete.
   refunds reduce the month they are made in; a void invoice's credit notes are left out with it. A month can be
   negative;
 - payments, refunds and reversals never change revenue (they are cash, not invoicing);
-- **paid and outstanding are not shown apart yet**: payments carry no invoice link (F4), so nothing can say which
-  invoice is paid. The page says "Paid / outstanding: not available until payments are linked to invoices." The
-  split waits for the owner's allocation decision; no client-level cash or balance rule is invented meanwhile.
+- **paid and outstanding are not shown apart here yet** (`payments_linked` is false): what is paid on an invoice is on the
+  invoice pages (§1.9).
 
 ### 6.2 Who may see it
 
@@ -655,6 +736,46 @@ margin.
 
 No export, download, copy-all or print button (decision 22); charts are drawn in the page; no number in an alert, an
 email subject, a Telegram message or a log line.
+
+### 6.5 The Finance page's cards and its Revenue tab
+
+`finance/share_overview.py`, read only. The API gives every figure; the page adds, subtracts and divides nothing.
+
+- `GET /api/finance/overview/`: `collected` and `revenue_share` for the current Cairo month, and `owed` as of today.
+- `GET /api/finance/revenue-share/?month=YYYY-MM` (default: the current month; a later one is a 400): `results` per
+  client, `totals` per currency, `clients` (how many are reconciled, need review, are pending or did not report), and
+  `series`: our share in each of the last 12 months, the current one included, whatever month was asked.
+
+**Collected**: payments minus refunds by `received_on`, for any purpose; a reversed row and its reversal are both left
+out, as in the profit and loss. It is compared with **the same days** of the previous month (`compared_with`: its
+`basis`, `from`, `to` and `whole_month`, for the label), because a part of a month against a whole month always looks
+like a fall. `change_bp` is null when the previous figure is zero or below.
+
+**Owed**, per currency: `due` is everything open on issued invoices (total less credit notes and the payments linked,
+§1.9), with the number of invoices; `overdue` is **the part of `due`** whose due date has passed, with `oldest_days`.
+The two are never added. Without `clients.business_metrics` the amounts are null and only the counts and days are given;
+without `finance.view` it is hidden.
+
+**Our share** says its `source` for each client and month:
+
+| `source` | when | from |
+| --- | --- | --- |
+| `billed` | the month's contract invoice is issued or overdue | its commission lines, as issued; `corrected` when an order credit or a credit note came later (not subtracted) |
+| `estimated` | any other month, the current one always | the client hub's own computation (`hub_money.share_of`) on the newest signed totals; the invoice uses the signed monthly report, so it can differ |
+
+A total or a point of the series is `billed` only when all of it is; else it is `estimated` with `billed_minor` and
+`estimated_minor` beside it. A share that is owed but cannot be worked out is null, never zero, and is counted in
+`incomplete_clients` (so is an estimate for a closed month on totals made before the month ended). `base_minor` is the
+sales the share was taken from; `rate_bp` is given only when that one rate explains the whole amount (no minimum or cap
+applied, no fixed fee).
+
+**Reconciliation** (`matched`, `mismatch`, `pending`, `no_report`) compares the **sales events held here with the
+platform's signed totals**. It does not compare the share with the money received: a payment names no month it pays
+for. `gap` is given only for a mismatch: per currency the signed totals minus the events, paid and reversed, and
+`amount_minor`, the two differences added without their signs.
+
+Currencies are never added or converted. Sales figures need `finance.view`, `sales.view` and `clients.business_metrics` (scope
+`all`), else `{"amounts": "hidden"}`; `finance.record_payment` alone opens the collected card only.
 
 ## 7. Permissions, step-up, audit, notifications
 
@@ -697,7 +818,7 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
 `finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
 `finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.charge_recorded` / `finance.charge_reversed` (charge id, client id, service, kind; no amount or quantity), `finance.payment_recorded` (payment id, invoice number or null, method),
-`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
+`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.payment_allocated` / `finance.payment_allocation_cancelled` (allocation, payment, invoice and client ids, the number; no amount or reason), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
 `fleet.server_cost_changed` (server id). Refusals of money writes are recorded as refused.
@@ -778,7 +899,7 @@ Order: F1, then F2/F3/F4 in parallel, then F5, F6, F7, F8; F9 when FQ6 is answer
 - **Without a reference:** a payment with the same client, amount, currency and method, or a refund with any other
   refund of the client (refunds match on kind, not on amount), received within 7 days either side:
   `409 possible_duplicate`.
-- An invoice cannot be overpaid without a confirmation; an overpayment stays as a credit on the client, never lost.
+- An invoice is never paid more than it has open (§1.9): the rest of the payment stays unallocated on the client.
 - Each record needs a step-up, and a step-up proof is single use, so a double click cannot record twice: the second
   request has no proof left (`403 step_up_required`). The duplicate checks above catch a second, separate attempt.
 - Payments are never edited or deleted: a reversal names the one it cancels, so history stays complete.
@@ -870,6 +991,8 @@ non-money fields only, and never an amount or a rate in the audit):
 | student count source (FQ14) | empty |
 | payment terms (days) | 14 |
 | overdue days before a suspension proposal | 30 |
+| company name (the seller an emailed invoice names) | empty |
+| invoice footer (one line, at most 300 characters; copied at issue, §4.3) | empty |
 
 The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
 value at issue time is copied onto the invoice.

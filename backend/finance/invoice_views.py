@@ -3,7 +3,7 @@
 | Route | GET | POST / PATCH |
 | --- | --- | --- |
 | ``/api/finance/settings/`` | the finance Settings | PATCH: change them (step-up ``finance.settings``) |
-| ``/api/finance/invoices/`` | invoices (``?client=<id>``, ``?period=YYYY-MM``, ``?status=``) | build a month's draft |
+| ``/api/finance/invoices/`` | invoices (``?client=&period=YYYY-MM&status=&settlement=``) | build a month's draft |
 | ``/api/finance/invoices/<id>/`` | one invoice, its lines and credit notes | |
 | ``/api/finance/invoices/<id>/rebuild/`` | | rebuild a draft |
 | ``/api/finance/invoices/<id>/adjustments/`` | | add a signed amount to a draft |
@@ -17,7 +17,10 @@
 Reading needs ``finance.view`` (or ``finance.manage``), through ``for_user``: no other permission reads any of this.
 A commission line's amount and basis (the client's gross sales and student count), the totals that would reveal it,
 and the issued snapshot are the client's business numbers: shown only with ``clients.business_metrics`` as well
-(design/finance.md §7.1, decision 33 (3)); without it the answer says ``"commission": "hidden"``. Every write needs
+(design/finance.md §7.1, decision 33 (3)); without it the answer says ``"commission": "hidden"``. The paid, open and
+overpaid amounts and the allocations are hidden with the total they would reveal (a payment's amount is read without
+that permission); the word ``settlement`` stays: it is no amount, and whoever chases a late invoice needs it.
+``?status=overdue`` lists what is still to pay: an invoice paid late keeps that status (§1.9). Every write needs
 ``finance.manage`` and a fresh step-up (``finance.invoice``; the Settings: ``finance.settings``; a send:
 ``finance.send``), checked first, before the request is read or anything looked up (a refused caller gets 403,
 audited, never a 400 or a 404). Dismissing a suspension proposal is the Owner role's alone (``finance.overdue``): no
@@ -37,7 +40,7 @@ from rest_framework.views import APIView
 from notifications.models import Alert
 from rbac import services as rbac
 
-from . import commission, delivery, finance_settings, invoices, order_credits, overdue
+from . import allocations, commission, delivery, finance_settings, invoices, order_credits, overdue, settlement
 from .exceptions import StaleVersion
 from .models import (
     READERS,
@@ -47,6 +50,7 @@ from .models import (
     Invoice,
     InvoiceLine,
     InvoiceSend,
+    PaymentAllocation,
     Service,
 )
 from .serializers import (
@@ -109,6 +113,7 @@ def _settings_data(row: FinanceSettings, sales: bool) -> dict:
         "payment_terms_days": row.payment_terms_days,
         "overdue_proposal_days": row.overdue_proposal_days,
         "company_name": row.company_name or None,
+        "invoice_footer": row.invoice_footer or None,
         "version": row.version,
         "updated_at": row.updated_at,
     }
@@ -174,6 +179,8 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
     has_commission = any(line.kind in SALES_LINES for line in lines)
     hide_totals = has_commission and not sales
     notes = list(row.commission_notes)
+    settled = settlement.read(row)
+    no_amounts = hide_totals or settled.word is None  # a draft or a void invoice has no settlement
     data = {
         "id": str(row.pk),
         "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
@@ -187,6 +194,10 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
         "exponent": exponent(row.currency),
         "subtotal_minor": None if hide_totals else row.subtotal_minor,
         "total_minor": None if hide_totals else row.total_minor,
+        "settlement": settled.word,
+        "paid_minor": None if no_amounts else settled.paid_minor,
+        "open_minor": None if no_amounts else settled.open_minor,
+        "overpaid_minor": None if no_amounts else settled.overpaid_minor,
         "commission": ("hidden" if hide_totals else "shown") if has_commission else "none",
         "commission_notes": [{"code": code, "text": NOTE_TEXT.get(code, code)} for code in notes],
         "report": (
@@ -210,6 +221,8 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
     if detail:
         # the issued content as issued (seller-side and client names, lines, totals): business numbers
         data["snapshot"] = (row.snapshot or None) if sales else None
+        data["footer"] = invoices.footer_of(row)  # as issued: the seller's own text, no business number
+        data["seller_name"] = invoices.seller_of(row)  # as issued; null: not in the snapshot
         # an invoice that billed orders by the piece: what later reversals gave back, and what is still open
         data["order_credits"] = order_credits.summary(row) if sales else None
     return data
@@ -218,7 +231,7 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
 def _readable(user):
     reader = _reader(user)
     return (
-        Invoice.objects.for_user(user, reader)
+        settlement.with_settlement(Invoice.objects.for_user(user, reader))
         .select_related("client", "monthly_report")
         .prefetch_related(
             Prefetch(
@@ -237,6 +250,11 @@ def _one(user, pk) -> dict:
         raise NotFound
     data = _invoice_data(row, BUSINESS in rbac.effective_permissions(user), detail=True)
     sends = InvoiceSend.objects.for_user(user, _reader(user)).filter(invoice=row).select_related("sent_by")
+    # the payments linked to it, cancelled links and reversed payments included; none named while its total is hidden
+    links = allocations.with_parties(PaymentAllocation.objects.for_user(user, _reader(user)).filter(invoice=row))
+    hidden = data["commission"] == "hidden"
+    data["allocations"] = [] if hidden else [allocations.data(link) for link in links]
+    data["allocations_hidden"] = hidden and links.exists()
     data["sends"] = [delivery.send_data(send) for send in sends.order_by("-sent_at", "-id")]  # PR F9: newest first
     return data
 
@@ -262,6 +280,12 @@ class InvoiceListView(_View):
             if wanted not in Invoice.Status.values:
                 raise ValidationError({"status": ["Give a known status."]})
             rows = rows.filter(status=wanted)
+            if wanted == Invoice.Status.OVERDUE:  # paid late, or credited: its status stays, but nothing is overdue
+                rows = rows.filter(open_sum__gt=0)
+        if (word := request.query_params.get("settlement")) is not None:
+            if word not in settlement.SETTLEMENTS:
+                raise ValidationError({"settlement": ["Give a known settlement."]})
+            rows = rows.filter(settlement=word)
         sales = BUSINESS in rbac.effective_permissions(request.user)
         page = list(rows.order_by("-period", "client__name", "-created_at")[: PAGE + 1])
         return Response({"results": [_invoice_data(row, sales) for row in page[:PAGE]], "more": len(page) > PAGE})
