@@ -669,7 +669,8 @@ nothing of it is printed.
 F=/etc/nginx/sites-available/control-plane-panel.conf; B=/root/control-plane-panel.conf.before-receipts
 if grep -q '(expenses|payments)' "$F"; then echo "ALREADY THERE"; elif grep -q '/receipts/' "$F"; then
   cp -p "$F" "$B" && chmod 600 "$F" "$B" \
-  && sed 's#\^/api/finance/expenses/\[#^/api/finance/(expenses|payments)/[#' "$B" > "$F" && echo "WIDENED"
+  && sed 's#\^/api/finance/expenses/\[#^/api/finance/(expenses|payments)/[#' "$B" > "$F" \
+  && if grep -q '(expenses|payments)' "$F"; then echo "WIDENED"; else echo "NOT CHANGED: the line was edited by hand"; fi
 else
   cp -p "$F" "$B" && chmod 600 "$F" "$B" \
   && awk '
@@ -683,7 +684,8 @@ fi
 nginx -t
 ```
 
-**You should see:** `1 upload location, 1 limit of 6m, mode 600` (or `WIDENED`), then `test is successful`. If not, put the file back
+**You should see:** `1 upload location, 1 limit of 6m, mode 600` (or `WIDENED`; at `NOT CHANGED`, stop and
+send that line to the developer), then `test is successful`. If not, put the file back
 without reloading: `cp -p /root/control-plane-panel.conf.before-receipts
 /etc/nginx/sites-available/control-plane-panel.conf`, then `nginx -t`, and send the error lines to the developer. Only
 if it is, after checking with the server's owner as in step 9 that nobody has pending nginx edits in another site's file:
