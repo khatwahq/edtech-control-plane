@@ -397,6 +397,27 @@ class BusinessDay(models.Model):
     exam_attempts = models.BigIntegerField(null=True, blank=True)
     interactive_answers = models.BigIntegerField(null=True, blank=True)
     daily_actions = models.BigIntegerField(null=True, blank=True)
+    # from edtech-report/4 (null: an older report, or not measured)
+    active_1d = models.BigIntegerField(null=True, blank=True)
+    paying_students = models.BigIntegerField(null=True, blank=True)
+    courses_published = models.BigIntegerField(null=True, blank=True)
+    enrollments_total = models.BigIntegerField(null=True, blank=True)
+    enrollments = models.BigIntegerField(null=True, blank=True)
+    lectures_watched = models.BigIntegerField(null=True, blank=True)
+    lecture_completions = models.BigIntegerField(null=True, blank=True)
+    exam_submissions = models.BigIntegerField(null=True, blank=True)
+    speaking_students = models.BigIntegerField(null=True, blank=True)
+    speaking_students_30d = models.BigIntegerField(null=True, blank=True)
+    speaking_students_month = models.BigIntegerField(null=True, blank=True)
+    speaking_students_total = models.BigIntegerField(null=True, blank=True)
+    speaking_attempts = models.BigIntegerField(null=True, blank=True)
+    speaking_refused_no_minutes = models.BigIntegerField(null=True, blank=True)
+    speaking_refused_service = models.BigIntegerField(null=True, blank=True)
+    speaking_minutes = models.FloatField(null=True, blank=True)
+    speaking_score_avg = models.FloatField(null=True, blank=True)  # 0 to 100
+    courses = models.JSONField(null=True, blank=True)  # [{"id", "title", "enrolled"}], at most 20
+    # [{"gateway", "status", "currency", "count", "amount"}], at most 60
+    orders_by = models.JSONField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(_BusinessScoped)()
 

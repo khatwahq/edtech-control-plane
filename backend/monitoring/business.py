@@ -13,7 +13,8 @@ has no row, never overwrite a newer one. A report whose ``business`` is ``null``
 
 **Read** (``overview``) with ``clients.business_metrics`` only: the latest row, the last 30 days and the last 12 months.
 Month values: per-day counters and orders are summed over the month's rows; the totals (students, active 7 d / 30 d)
-are the month's last row's. Counts and sums only: no row names a person.
+are the month's last row's; what holds for one day only (``DAILY``) is in no month. The latest row also has its
+courses and its orders by gateway and status. Counts and sums only: no row names a person.
 
 With ``period`` (``core.periods``) ``days`` and ``months`` cover the period: ``days`` when it is at most ``DAY_SERIES``
 days long (else empty), ``months`` the newest ``MAX_MONTHS`` of its months (``series_truncated``), each month summing
@@ -39,9 +40,35 @@ from .models import BusinessDay
 DAYS = 30
 MONTHS = 12
 DAY_SERIES = 92  # the longest period answered day by day
-TOTALS = ("students_total", "active_7d", "active_30d")
-COUNTERS = ("registrations", "watch_hours", "exam_attempts", "interactive_answers", "daily_actions")
-FIELDS = (*TOTALS, *COUNTERS)
+TOTALS = (
+    "students_total",
+    "active_7d",
+    "active_30d",
+    "paying_students",
+    "courses_published",
+    "enrollments_total",
+    "speaking_students_30d",
+    "speaking_students_month",
+    "speaking_students_total",
+)
+COUNTERS = (
+    "registrations",
+    "watch_hours",
+    "exam_attempts",
+    "interactive_answers",
+    "daily_actions",
+    "enrollments",
+    "lectures_watched",
+    "lecture_completions",
+    "exam_submissions",
+    "speaking_attempts",
+    "speaking_minutes",
+    "speaking_refused_no_minutes",
+    "speaking_refused_service",
+)
+# Of one day only: distinct students of two days, or two averages, cannot be added. In no month.
+DAILY = ("active_1d", "speaking_students", "speaking_score_avg")
+FIELDS = (*TOTALS, *COUNTERS, *DAILY)
 
 
 def day_of(moment: datetime) -> date:
@@ -50,6 +77,7 @@ def day_of(moment: datetime) -> date:
 
 
 def _values(business: dict) -> dict:
+    speaking = business.get("speaking") or {}  # absent before /4, null when the module is off
     return {
         "students_total": business["students_total"],
         "active_7d": business["active_7d"],
@@ -60,6 +88,30 @@ def _values(business: dict) -> dict:
         "exam_attempts": business["exam_attempts_day"],
         "interactive_answers": business["interactive_answers_day"],
         "daily_actions": business["daily_actions"],
+        **{
+            name: business.get(name)
+            for name in (
+                "active_1d",
+                "paying_students",
+                "courses_published",
+                "enrollments_total",
+                "courses",
+                "orders_by",
+            )
+        },
+        "enrollments": business.get("enrollments_day"),
+        "lectures_watched": business.get("lectures_watched_day"),
+        "lecture_completions": business.get("lecture_completions_day"),
+        "exam_submissions": business.get("exam_submissions_day"),
+        "speaking_students": speaking.get("students_day"),
+        "speaking_students_30d": speaking.get("students_30d"),
+        "speaking_students_month": speaking.get("students_month"),
+        "speaking_students_total": speaking.get("students_total"),
+        "speaking_attempts": speaking.get("attempts_day"),
+        "speaking_minutes": speaking.get("minutes_day"),
+        "speaking_refused_no_minutes": speaking.get("refused_no_minutes_day"),
+        "speaking_refused_service": speaking.get("refused_service_day"),
+        "speaking_score_avg": speaking.get("score_avg_day"),
     }
 
 
@@ -205,7 +257,14 @@ def _months_in_database(rows, months: list[date]) -> list[dict]:
 
 def _latest(days) -> dict | None:
     latest = days.order_by("-day").first()
-    return {**_day(latest, latest.day), "sampled_at": latest.sampled_at.isoformat()} if latest else None
+    if latest is None:
+        return None
+    return {
+        **_day(latest, latest.day),
+        "courses": latest.courses,
+        "orders_by": latest.orders_by,
+        "sampled_at": latest.sampled_at.isoformat(),
+    }
 
 
 def _over_period(days, today: date, period: Period) -> dict:

@@ -28,6 +28,7 @@ from .conftest import IP, make_client, make_server
 pytestmark = pytest.mark.django_db
 T0 = datetime(2027, 3, 1, 10, 0, tzinfo=UTC)  # Cairo is UTC+2 on this date
 VECTOR = json.loads((Path(__file__).parents[2] / "monitoring/schema/report-v1.json").read_text())
+VECTOR_V4 = json.loads((Path(__file__).parents[2] / "monitoring/schema/report-v4.json").read_text())
 OTHER_IP = "11.0.0.2"
 BUSINESS_KEYS = ("students_total", "active_7d", "active_30d", "registrations", "watch_hours", "exam_attempts",
                  "interactive_answers", "daily_actions", "orders")  # fmt: skip
@@ -78,9 +79,9 @@ class Agent:
         self.server, self.ip, self.seq = server, ip, 0
         self.bearer = tokens._new(server, None).bearer
 
-    def send(self, client, now, *, business="vector", age=0, late=False, at=None):
+    def send(self, client, now, *, business="vector", age=0, late=False, at=None, vector=VECTOR):
         self.seq += 1
-        body = copy.deepcopy(VECTOR)
+        body = copy.deepcopy(vector)
         sent = at or now.now
         body.update(server=str(self.server.pk), seq=self.seq, stream="stream-aaaaaaaaaaaaaaaa", late=late, age_s=age)
         body["sent_at"] = sent.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -158,6 +159,44 @@ def test_the_row_holds_every_value_of_the_report(client, owner_client, source, n
     )
     assert (row.interactive_answers, row.daily_actions) == (b["interactive_answers_day"], b["daily_actions"])
     assert row.orders == b["orders"]
+
+
+def test_the_detailed_counts_are_kept_and_read(client, owner_client, source, now, clock):
+    source.send(client, now, vector=VECTOR_V4)
+    b = VECTOR_V4["business"]
+    reader = sign_in(clock, "numbers@example.test", {"clients.business_metrics": "all"})
+    data = business.overview(BusinessDay.objects.for_user(reader.user, "clients.business_metrics"), date(2027, 3, 1))
+    latest, day, month = data["latest"], data["days"][-1], data["months"][-1]
+    speaking = b["speaking"]
+    same = {
+        **{key: b[key] for key in ("active_1d", "paying_students", "courses_published", "enrollments_total")},
+        **{key: b[f"{key}_day"] for key in ("enrollments", "lectures_watched", "lecture_completions")},
+        "exam_submissions": b["exam_submissions_day"],
+        **{f"speaking_{key}": speaking[key] for key in ("students_30d", "students_month", "students_total")},
+        "speaking_students": speaking["students_day"],
+        "speaking_attempts": speaking["attempts_day"],
+        "speaking_minutes": speaking["minutes_day"],
+        "speaking_refused_no_minutes": speaking["refused_no_minutes_day"],
+        "speaking_refused_service": speaking["refused_service_day"],
+        "speaking_score_avg": speaking["score_avg_day"],
+    }
+    assert {key: day[key] for key in same} == {key: latest[key] for key in same} == same
+    assert (latest["courses"], latest["orders_by"]) == (b["courses"], b["orders_by"])
+    assert month["speaking_attempts"] == 96 and month["paying_students"] == 730
+    assert not set(business.DAILY) & set(month)
+
+
+def test_an_older_report_leaves_the_detailed_counts_unknown(client, owner_client, source, now):
+    source.send(client, now)
+    [row] = rows(owner_client)
+    assert row.students_total == 1200
+    assert {getattr(row, name) for name in ("active_1d", "enrollments", "speaking_attempts", "courses")} == {None}
+
+
+def test_speaking_that_is_off_is_unknown_not_zero(client, owner_client, source, now):
+    source.send(client, now, vector=VECTOR_V4, business={**VECTOR_V4["business"], "speaking": None})
+    [row] = rows(owner_client)
+    assert (row.speaking_students, row.speaking_minutes, row.enrollments) == (None, None, 9)
 
 
 # --- one row per day, a rollup of the day's reports ------------------------------------------------------------------

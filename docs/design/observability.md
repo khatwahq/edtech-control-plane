@@ -239,7 +239,7 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.3 Schema validation
 
-- A versioned schema (`edtech-report/3`; `/1` and `/2` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
+- A versioned schema (`edtech-report/4`; `/1` to `/3` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
   0–100, counts ≥ 0 and capped), every string an enum or a strict pattern (route templates
   `^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$`, image refs, version `^v\d+\.\d+\.\d+$`, exception class
   names `^[A-Za-z_][A-Za-z0-9_.]{0,80}$`), lists capped (containers 30, routes 50, mounts 10, interfaces 8).
@@ -250,7 +250,13 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   shows "unknown"). A `/1` report has the three values absent, read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
   shared vectors are `backend/monitoring/schema/report-v1.json` and `report-v2.json`; the two differ only in the
   version and the three keys. The new values are kept in the sample's `detail` (no new column, not charted).
-- `edtech-report/3` (current) is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
+- `edtech-report/4` (current, 2026-12-25) is `/3` plus the detailed counts inside `business`: active today, paying
+  students, published courses, enrolments (in all, today, and by course: the 20 largest), lectures watched and
+  completed, exams submitted, today's orders by gateway and status, and Speaking (distinct students, recordings,
+  minutes, refusals, the average score; `null` when the module is off). Counts and sums only, as before, and one text:
+  a course's public title (one plain line of at most 120 characters, or `null`). Older reports leave the new values
+  unknown. Shared vector: `report-v4.json`, which differs from `report-v3.json` only in the version and these keys.
+- `edtech-report/3` is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
   the running backend really uses for its flags `ui_v2` and `staff_ui_v2` (after defaults and validation), or `null`
   when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
   `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
