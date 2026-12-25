@@ -212,7 +212,7 @@ describe("Suspending a client", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Suspend Client A?" }));
     await user.type(dialog.getByLabelText("Reason"), "Overdue");
     await user.click(dialog.getByRole("button", { name: "Suspend client" }));
-    expect(await dialog.findByText(/An Owner may cancel it on the Features file tab/)).toBeVisible();
+    expect(await dialog.findByText(/An Owner may cancel it on the client's page, under Features, Technical details/)).toBeVisible();
   });
 
   it("a second Owner sees Approve now and Cancel; Approve asks for a fresh code first, then a confirm", async () => {

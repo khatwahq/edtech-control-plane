@@ -99,7 +99,7 @@ function text(element: Element): string {
 }
 
 const stripOf = async () => (await screen.findByText("Contract value")).closest("div.border-y")! as HTMLElement;
-const cellsOf = (strip: HTMLElement) => [...strip.children].filter((cell) => cell.tagName === "DIV").map((cell) => text(cell));
+const cellsOf = (strip: HTMLElement) => [...strip.firstElementChild!.children].map((cell) => text(cell));
 
 describe("Client hub: Money tab, laid out as the board", () => {
   it("the plan name is the Arabic label in Arabic (twice), the stored name when unknown; Next statement stays a dash", async () => {
@@ -149,7 +149,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
     await screen.findByText("INV-0021");
     const card = screen.getByRole("heading", { name: "Invoices" }).closest("section")!;
     expect(text(card).startsWith("Invoices New invoice Invoice For Due Amount Status")).toBe(true);
-    const rows = ["INV-0014", "INV-0021", "INV-0024"].map((number) => screen.getByText(number).parentElement!);
+    const rows = ["INV-0014", "INV-0021", "INV-0024"].map((number) => screen.getByText(number).parentElement!.parentElement!);
     // newest month first; ties by number, newest number first
     expect(rows.map((row) => text(row))).toEqual([
       "INV-0014 Base fee · Dec 4 Dec XXX 30,000 Open",
@@ -163,7 +163,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
   it("while the contract is paid in full an issued invoice is neutral (Issued), not Open: payments are not linked to invoices yet", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ amount_minor: 3_000_000 })], hub: { ...HUB, balance: owed({ paid_minor: 3_000_000, balance_minor: 0 }) } }).handler);
     await screen.findByText("INV-0014");
-    const row = (name: string) => screen.getByText(name).parentElement!;
+    const row = (name: string) => screen.getByText(name).parentElement!.parentElement!;
     await waitFor(() => expect(text(row("INV-0014"))).toContain("Issued"));
     expect(text(row("INV-0024"))).toContain("Issued");
     expect(text(row("INV-0021"))).toContain("Overdue");

@@ -231,7 +231,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
           {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries} />}
         </div>
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 min-[1360px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={tx("Plan and modules")} action={
             <DropdownMenu>
@@ -274,7 +274,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                 return (
                   <div key={feature.key} className={cn("flex items-center gap-3", index > 0 ? "min-h-[45px] border-t border-line" : "min-h-[44px]")}>
                     <Switch checked={on} disabled={!canEdit} onCheckedChange={(next) => toggle(feature.key, next)} aria-label={tx(feature.label)} />
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx(feature.label)}</span>
                       {feature.description && <span className="text-[12px] text-t3 ar:text-[12.5px]">{tx(feature.description)}</span>}
                     </div>
@@ -295,7 +295,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
             </>)}
           </Card>
           {showBar && (
-            <div className="flex items-center gap-3 rounded-xl border border-line px-[18px] py-3.5">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line px-[18px] py-3.5">
               <StatusBadge tone="warn" dot>{tx("Changes not applied yet")}</StatusBadge>
               <span className="ms-auto flex items-center gap-2">
                 <Button variant="ghost" disabled={!dirty} onClick={() => setDraft(null)}>{tx("Discard")}</Button>
@@ -304,7 +304,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
             </div>
           )}
         </div>
-        <div className="flex flex-col gap-5">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
           <Card title={tx("Right now")}>
             <div className="flex flex-col">
               <Row first label={tx("Plan")}><span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{planName}</span></Row>

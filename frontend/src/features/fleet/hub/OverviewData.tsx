@@ -110,9 +110,9 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
   const title = `${tx("Step")} ${index + 1} ${tx("of · rule")} ${checks.length} · ${tx(STEP_LABELS[next.step] ?? next.step)}`;
   return (
     <section className={shell}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="text-[14.5px] font-semibold text-t1 ar:text-[15px]">{title}</span>
-        <span className="ms-auto flex gap-2">
+        <span className="ms-auto flex flex-wrap gap-2">
           {/* no backend sends brand-file requests yet: drawn as the board has it, but disabled and says why */}
           <Button variant="secondary" size="compact" disabled title={tx("Soon")} aria-label={`${tx("Request brand files")} · ${tx("Soon")}`}>
             <Phone aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Request brand files")}
@@ -138,5 +138,5 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
 /** Support: the board's card, in place and not working yet (no ticket data in the API): a dash and "Soon" on hover. */
 export function SupportStat() {
   const tx = useBoardText();
-  return <div title={tx("Soon")} className="flex min-w-0 flex-1"><Stat label={tx("Support")} value={dash} sub={tx("Not available yet")} /></div>;
+  return <Stat title={tx("Soon")} label={tx("Support")} value={dash} sub={tx("Not available yet")} />;
 }
