@@ -554,6 +554,28 @@ describe("Khatwa AI: the providers' balances", () => {
     expect(azure.getByText(/too many requests.*Times: 6\./)).toBeVisible();
   });
 
+  it("the strip's button opens the top-up of that very provider", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await screen.findByRole("button", { name: "Record a top-up · Claude (Anthropic)" }));
+    const box = within(await screen.findByRole("dialog", { name: "Record a top-up · Claude (Anthropic)" }));
+    await user.type(await box.findByLabelText("Amount paid"), "25");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent[0]?.path).toBe("/api/ai-reviewer/wallets/anthropic/topups/"));
+  });
+
+  it("shows the order of the text providers, which cannot be changed yet", async () => {
+    walletApp(BUYER, walletsOf());
+    const order = await card("Primary provider");
+    expect(order.getAllByRole("listitem").map((row) => row.textContent)).toEqual(["1Claude (Anthropic)Primary", "2DeepSeekFallback", "3Ready-made textWhen both fail"]);
+    expect(order.getByRole("button", { name: "Change" })).toBeDisabled();
+  });
+
+  it("says when Azure's free key does not work", async () => {
+    walletApp(BUYER, azureTier({ error_code: "unauthorized" }));
+    expect(await (await card("Azure Speech")).findByText("Azure's free key does not work, so everything goes to the paid tier.")).toBeVisible();
+  });
+
   it("a payment in pounds needs the dollars that were credited", async () => {
     const user = userEvent.setup();
     const { sent } = walletApp(BUYER, walletsOf());

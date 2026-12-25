@@ -139,7 +139,7 @@ export interface AiAzureTier {
   tier: "F0" | "S0";
   /** auto: the paid tier follows the free one. F0: recordings wait for the next month instead. */
   setting: "F0" | "S0" | "auto" | null;
-  free: { used_ms: number; guard_ms: number; cap_ms: number; used_percent: number; near: boolean; waiting: boolean; /** "too many requests" answers in the last 24 hours */ throttled_24h: number } | null;
+  free: { used_ms: number; guard_ms: number; cap_ms: number; used_percent: number; near: boolean; waiting: boolean; /** "too many requests" answers in the last 24 hours */ throttled_24h: number; /** set when the free key does not work */ error_code?: string | null } | null;
 }
 /** Paid after use: it has spend and no wallet. */
 export interface AiPostpaid extends AiSpend { prepaid: false; /** missing or null: the service does not say */ azure_tier?: AiAzureTier | null }
@@ -249,7 +249,7 @@ export const khatwaAiApi = api.injectEndpoints({
     }),
     getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), extraOptions: { silent: true } }),
     getAiCash: build.query<AiCash, void>({ query: () => ({ url: "finance/profit-and-loss/", params: { period: "this_month" } }), providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
-    testAiProvider: build.mutation<{ status: AiProvider["status"] }, AiProviderId>({
+    testAiProvider: build.mutation<{ status: AiProvider["status"]; /** "waiting": Azure's free tier has no place or minutes now, which is no fault */ code?: string | null }, AiProviderId>({
       query: (provider) => ({ url: `ai-reviewer/providers/${id(provider)}/test/`, method: "POST", body: {} }),
       extraOptions: { silent: true },
       invalidatesTags: ["KhatwaAi"],

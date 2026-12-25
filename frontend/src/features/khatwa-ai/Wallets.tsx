@@ -58,17 +58,25 @@ function Figure({ label, children }: { label: string; children: React.ReactNode 
 export function BalanceStrip({ wallets, names }: { wallets: AiWallets; names: Record<AiProviderId, string> }) {
   const { tx } = useAiText();
   const days = useDays();
+  const me = useMe();
+  const [adding, setAdding] = useState<AiProviderId | null>(null);
+  const added = wallets.providers.find((row): row is AiWallet => row.prepaid && row.id === adding);
+  const records = hasPermission(me, AI_MANAGE) && hasPermission(me, EXPENSES_MANAGE);
   const big = (micro: number | null) => <Amount plain micro={micro} currency="USD" className="font-semibold" unitClassName="text-[16.1px] font-medium" />;
   const rows = [...wallets.providers].sort((a, b) => Number(b.prepaid) - Number(a.prepaid));
   return (
+    <>
     <Kpis items={rows.map((row) => {
-      if (!row.prepaid) return { label: tx("{name}: spent this month", { name: names[row.id] }), value: big(row.spend_month_micro), sub: row.azure_tier?.free ? tx("free: {used} of {limit} min", { used: minutes(row.azure_tier.free.used_ms), limit: minutes(row.azure_tier.free.guard_ms) }) : tx("on the card, after use"), tone: row.azure_tier?.free?.waiting ? "bad" as const : row.azure_tier?.free?.near ? "warn" as const : undefined };
+      if (!row.prepaid) return { label: tx("{name}: spent this month", { name: names[row.id] }), value: big(row.spend_month_micro), sub: row.azure_tier?.free ? tx("free: {used} of {limit} min", { used: minutes(row.azure_tier.free.used_ms), limit: minutes(row.azure_tier.free.guard_ms) }) : tx("on the card, after use"), tone: row.azure_tier?.free?.waiting || (row.azure_tier?.free?.used_percent ?? 0) >= 100 ? "bad" as const : row.azure_tier?.free?.near ? "warn" as const : undefined };
       const { remaining_micro: left, days_left: n } = row;
       return {
         label: tx("{name}: left", { name: names[row.id] }), value: big(left), tone: row.level ? LEVEL[row.level].tone as "ok" | "warn" | "bad" : undefined,
         sub: left === null ? tx("not known yet") : left <= 0 ? tx("nothing left") : n === null ? tx("no spend this week") : tx("about {days}", { days: n === 0 ? tx("less than a day") : days(n) }),
+        action: <ManageButton allowed={records} variant="secondary" aria-label={`${tx("Record a top-up")} · ${names[row.id]}`} onClick={() => setAdding(row.id)}>{tx("Record a top-up")}</ManageButton>,
       };
     })} />
+    {added && <TopUpDialog wallet={added} name={names[added.id]} onClose={() => setAdding(null)} />}
+    </>
   );
 }
 
@@ -82,13 +90,14 @@ function FreeMinutes({ tier }: { tier: AiAzureTier }) {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <span className="text-[12.5px] font-medium text-t2">{tx("Azure free minutes this month")}</span>
-        {(free.waiting || full || free.near) && <StatusBadge dot className="h-[22px]" tone={free.waiting ? "bad" : "warn"}>{tx(free.waiting ? "Recordings are waiting" : full ? "Used up" : "Almost used up")}</StatusBadge>}
+        {(free.waiting || full || free.near) && <StatusBadge dot className="h-[22px]" tone={free.waiting || full ? "bad" : "warn"}>{tx(free.waiting ? "Recordings are waiting" : full ? "Used up" : "Almost used up")}</StatusBadge>}
         <span className="ms-auto text-[12.5px] text-t2">{tx("{used} of {limit} min", { used: minutes(free.used_ms), limit: minutes(free.guard_ms) })}</span>
       </div>
-      <Meter percent={free.used_percent} label={tx("Azure free minutes this month")} />
+      <Meter percent={free.used_percent} tone={free.waiting || full ? "bad" : free.near ? "warn" : undefined} label={tx("Azure free minutes this month")} />
       <p className="m-0 text-[12px] leading-[1.6] text-t3">
         {tx(tier.setting === "F0" ? "After them, recordings wait for the next month's free minutes." : "After them, the paid tier is used.")} {tx("Azure gives {n}; the AI service stops a little earlier to be safe.", { n: minutes(free.cap_ms) })}
       </p>
+      {free.error_code && <p role="alert" className="m-0 text-[12px] leading-[1.6] text-bad">{tx(tier.setting === "auto" ? "Azure's free key does not work, so everything goes to the paid tier." : "Azure's free key does not work. Check it on the AI server.")}</p>}
       {free.throttled_24h > 0 && <p className="m-0 text-[12px] leading-[1.6] text-warn-text">{tx("Azure answered “too many requests” in the last 24 hours. Times: {n}.", { n: free.throttled_24h })}</p>}
     </div>
   );

@@ -107,6 +107,10 @@ export const AI_AR: Record<string, string> = {
   "Azure scores it only for: {list}.": "Azure بيقيّمه للهجات دي بس: {list}.",
   "Prosody is on for {name}.": "اتفعّل Prosody لـ {name}.", "Prosody is off for {name}.": "اتقفل Prosody لـ {name}.",
   // wallets
+  "Primary provider": "المزوّد الأساسي", "Order for the feedback text": "ترتيب كتابة نص التقييم", "Ready-made text": "نص جاهز", "When both fail": "لو الاتنين وقفوا", "When it fails": "لو وقف", "Soon": "قريباً", "Change": "غيّر",
+  "Azure's free key does not work, so everything goes to the paid tier.": "مفتاح Azure المجاني مش شغّال، فكل حاجة بتروح على الباقة المدفوعة.",
+  "Azure's free key does not work. Check it on the AI server.": "مفتاح Azure المجاني مش شغّال. راجعه على سيرفر الـ AI.",
+  "Azure's free tier has no place or minutes now. This is not a fault.": "باقة Azure المجانية مفيهاش مكان أو دقايق دلوقتي. ده مش عطل.",
   "Azure free minutes this month": "دقايق Azure المجانية الشهر ده", "{used} of {limit} min": "{used} من {limit} دقيقة", "free: {used} of {limit} min": "المجاني: {used} من {limit} دقيقة",
   "Recordings are waiting": "فيه تسجيلات مستنية", "Used up": "خلصت", "Almost used up": "قربت تخلص",
   "After them, recordings wait for the next month's free minutes.": "بعدها، التسجيلات بتستنى دقايق الشهر الجاي المجانية.", "After them, the paid tier is used.": "بعدها، بنستخدم الباقة المدفوعة.",

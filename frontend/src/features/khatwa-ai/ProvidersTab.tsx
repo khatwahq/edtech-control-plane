@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { useMe } from "@/features/auth/useMe";
 import { hasPermission } from "@/features/auth/permissions";
 
@@ -49,6 +50,7 @@ export function ProvidersTab() {
         {ORDER.flatMap((id) => providers.find((row) => row.id === id) ?? []).map((provider) => <ProviderCard key={provider.id} provider={provider} wallets={wallets.data} />)}
       </div>
       <div className="flex min-w-0 flex-col gap-5">
+        <OrderCard providers={providers} />
         <CashCard />
         <Card title={tx("Khatwa AI server")}>
           <dl className="m-0 flex flex-col">
@@ -81,6 +83,25 @@ function Strong({ children }: { children: ReactNode }) {
   return <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{children}</span>;
 }
 
+/** Who writes the feedback text first, and who takes over when it fails. Changing it waits for the API. */
+function OrderCard({ providers }: { providers: AiProvider[] }) {
+  const { tx } = useAiText();
+  const writers = (["primary", "fallback"] as const).flatMap((role) => providers.filter((row) => row.role === role));
+  if (writers[0]?.role !== "primary") return null; // the service did not say: no order is claimed
+  const names = [...writers.map((row) => ({ name: NAME[row.id], role: tx(ROLE[row.role!]) })), { name: tx("Ready-made text"), role: tx(writers.length === 1 ? "When it fails" : "When both fail") }];
+  return (
+    <Card title={tx("Primary provider")} action={<TooltipProvider delayDuration={150}><Tooltip content={tx("Soon")}><span tabIndex={0} className="inline-flex items-center gap-2"><StatusBadge className="h-[22px]">{tx("Soon")}</StatusBadge><Button size="compact" variant="secondary" disabled>{tx("Change")}</Button></span></Tooltip></TooltipProvider>}>
+      <ol aria-label={tx("Order for the feedback text")} className="m-0 flex list-none flex-col p-0">
+        {names.map((row, index) => (
+          <li key={row.name} className={`flex min-h-[38px] items-center gap-2.5 ${index ? "border-t border-line" : ""}`}>
+            <Mono className="w-4 text-[12.5px] text-t3">{index + 1}</Mono><Strong>{row.name}</Strong><span className="ms-auto text-[12.5px] text-t3">{row.role}</span>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
 /** The balances failed to load; the cards under it still work. */
 function WalletsProblem({ retry }: { retry: () => void }) {
   const { tx } = useAiText();
@@ -100,6 +121,7 @@ function ProviderCard({ provider, wallets }: { provider: AiProvider; wallets?: A
   async function run() {
     const result = await test(provider.id);
     if (result.error) toast.error(tx(refusal(result.error)));
+    else if (result.data.code === "waiting") toast.info(tx("Azure's free tier has no place or minutes now. This is not a fault."));
     else if (result.data.status === "connected") toast.success(tx("The connection works."));
     else toast.error(tx("The connection failed."));
   }
