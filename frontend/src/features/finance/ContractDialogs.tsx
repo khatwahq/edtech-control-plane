@@ -96,13 +96,15 @@ function DroppedFee({ contract, draft }: { contract?: Contract; draft: Draft }) 
   if (!draft.commission || before?.model !== "per_order") return null;
   const hidden = contract!.commission === "hidden";
   if (!hidden && before.per_order_minor == null) return null; // no amount was set, so none is lost
-  if (draft.commission === "custom" && draft.terms.model === "per_order" && draft.terms.perOrder.trim()) return null;
+  // someone who cannot see the numbers is told even when they type a new amount: a minimum or a cap may be lost with it
+  if (!hidden && draft.commission === "custom" && draft.terms.model === "per_order" && draft.terms.perOrder.trim()) return null;
+  const limits = before.minimum_minor != null || before.cap_minor != null;
   return (
     <p role="status" className="m-0 flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
       <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
       <span>{hidden
-        ? tx("The version before takes a fixed amount for each paid order (the amount is hidden for your role). As chosen here, this version will not have it.")
-        : tx("The version before takes {amount} for each paid order. As chosen here, this version will not have it.", { amount: money(before.per_order_minor, before.currency) })}</span>
+        ? tx("The version before takes a fixed amount for each paid order, and may have a minimum and a cap per month (hidden for your role). None of them is copied: this version has only what you give it here.")
+        : tx("The version before takes {amount} for each paid order. As chosen here, this version will not have it.", { amount: money(before.per_order_minor, before.currency) })}{!hidden && limits && ` ${tx("Its minimum and cap per month go too.")}`}</span>
     </p>
   );
 }

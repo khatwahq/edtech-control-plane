@@ -254,7 +254,7 @@ describe("Contracts", () => {
     expect(dialog.queryByText(/As chosen here/)).toBeNull();
     for (const choice of ["No commission terms", "Copy the default from the finance settings"]) {
       await chooseOption(user, terms(dialog), choice);
-      expect(dialog.getByText(/The version before takes XXX 20\.00 for each paid order/)).toBeVisible();
+      expect(dialog.getByText(/The version before takes XXX 20\.00 for each paid order.*Its minimum and cap per month go too\./)).toBeVisible();
     }
     await chooseOption(user, terms(dialog), "Give this version its own terms");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission model" }), "Percent of sales");
@@ -266,7 +266,11 @@ describe("Contracts", () => {
       ...FEE, commission: "hidden", versions: [VERSION({ id: "v1", commission_terms: { model: "per_order", base: "paid_orders", currency: "XXX", has_rate: true } })],
     });
     await chooseOption(user, terms(dialog), "No commission terms");
-    expect(dialog.getByText(/the amount is hidden for your role/)).toBeVisible();
+    expect(dialog.getByText(/hidden for your role/)).toBeVisible();
+    // a new amount typed here still leaves out a minimum or a cap this person cannot see
+    await chooseOption(user, terms(dialog), "Give this version its own terms");
+    await user.type(dialog.getByLabelText("Amount per order"), "20");
+    expect(dialog.getByText(/None of them is copied/)).toBeVisible();
   });
 
   it("without clients.business_metrics the default to copy shows the model and says the rest is hidden", async () => {
