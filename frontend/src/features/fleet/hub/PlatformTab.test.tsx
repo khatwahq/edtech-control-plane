@@ -19,14 +19,14 @@ const SERVER = { id: "s1", label: "client-a-1", status: "ready", plan: "Cloud VP
 const TLS = { key: "tls", name: "TLS certificate", value: "64 days left", detail: "", source: "probe", checked_at: "2026-12-24T05:00:00Z", fresh: true, limits: null, badge: "healthy", number: 64.4 };
 const deployment = (id: string, state: string, started: string | null, extra: Record<string, unknown> = {}) => ({ id, tag: "v1.3.1", state, started_at: started, finished_at: started, requested_by: "ops@khatwa.test", ...extra });
 
-interface World { tls?: unknown; deploys?: unknown }
+interface World { tls?: unknown; deploys?: unknown; servers?: unknown; running?: unknown }
 const FAIL = Symbol("fail");
 function serve(world: World = {}) {
   return (_request: Request, url: URL) => {
     switch (url.pathname) {
       case "/api/clients/c1/": return Response.json(CLIENT);
-      case "/api/servers/": return Response.json(page([SERVER]));
-      case "/api/clients/c1/running/": return Response.json({ results: [{ server: { id: "s1", label: "x" }, release: { id: "r1", tag: "v1.3.1" }, recorded_at: "2026-12-10T10:00:00Z", attention: null }] });
+      case "/api/servers/": return world.servers === FAIL ? apiError(500, "boom") : Response.json(page((world.servers as unknown[]) ?? [SERVER]));
+      case "/api/clients/c1/running/": return world.running === FAIL ? apiError(500, "boom") : Response.json({ results: [{ server: { id: "s1", label: "x" }, release: { id: "r1", tag: "v1.3.1" }, recorded_at: "2026-12-10T10:00:00Z", attention: null }] });
       case "/api/servers/s1/status/":
         return world.tls === FAIL ? apiError(500, "boom") : Response.json({ tabs: { overview: world.tls === undefined ? [TLS] : world.tls } });
       case "/api/clients/c1/deployments/":
@@ -52,6 +52,25 @@ describe("Platform tab: certificate and last deploy", () => {
   it("an unreadable certificate", async () => {
     renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ tls: [{ ...TLS, number: null, value: "could not be read" }] }));
     await waitFor(() => expect(row("Certificate")).toHaveTextContent("Could not be read"));
+  });
+
+  it("servers that did not load are said so in the card and the Certificate row, with Try again; never No server yet", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers: FAIL }));
+    await waitFor(() => expect(within(row("Certificate")).getByRole("button", { name: "Try again" })).toBeVisible());
+    const card = within(screen.getByRole("heading", { name: "Servers", level: 2 }).closest("section")!);
+    expect(card.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(row("Staging address")).toHaveTextContent("Could not load");
+    expect(screen.queryByText("No server yet")).toBeNull();
+  });
+
+  it("a client with no server says No server yet", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers: [] }));
+    await waitFor(() => expect(screen.getAllByText("No server yet")).toHaveLength(2));
+  });
+
+  it("a recorded release that did not load is said so, never No deploy yet", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view"), serve({ running: FAIL }));
+    await waitFor(() => expect(within(row("Last deploy")).getByRole("button", { name: "Try again" })).toBeVisible());
   });
 
   it("a failing status read is said in the row", async () => {

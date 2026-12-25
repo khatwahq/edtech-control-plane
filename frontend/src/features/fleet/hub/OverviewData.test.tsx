@@ -19,7 +19,7 @@ const CLIENT: ClientDetail = {
 const SERVER = { id: "s1", label: "client-a-staging-1", status: "ready", plan: "Cloud VPS 10", region: "EU", client: "c1", client_name: "Client A" };
 
 const version = (extra: Record<string, unknown> = {}) => ({
-  id: "v1", version: 1, starts_on: "2026-12-01", ends_on: null, plan: "Lifetime", package: "Lifetime deal", base_fee_minor: 3_000_000, currency: "EGP",
+  id: "v1", version: 1, starts_on: "2026-12-01", ends_on: null, plan: "Lifetime deal", package: "0b6f1c52-7f0e-4c55-9d0a-3a4f1f0e8a11", base_fee_minor: 3_000_000, currency: "EGP",
   billing_period: "month", payment_terms_days: null, signed_on: null, created_at: "2026-12-01T10:00:00Z", in_force: true,
   contract: { id: "k1", number: "K-1", ends_on: null },
   commission_terms: { model: "percent", rate_bp: 500, tiers: null, bands: null, minimum_minor: null, cap_minor: null, base: "paid_orders", currency: "EGP", has_rate: true },
@@ -150,8 +150,16 @@ describe("Overview KPIs on real data", () => {
     const badge = (text: string) => screen.findByText(text);
     expect(await badge("اشتراك مدى الحياة")).toBeVisible();
     cleanup();
-    renderApp("/clients/c1", { ...meWith(...ALL), language: "ar" }, serve({ plan: plan([version({ package: "Custom Gold" })]) }));
+    renderApp("/clients/c1", { ...meWith(...ALL), language: "ar" }, serve({ plan: plan([version({ plan: "Custom Gold" })]) }));
     expect(await badge("Custom Gold")).toBeVisible();
+    expect(document.body).not.toHaveTextContent("0b6f1c52"); // the package's id is never written
+  });
+
+  it("a plan that did not load is said in the Package and Revenue share rows, not shown as a dash", async () => {
+    renderApp("/clients/c1", meWith(...ALL), serve({ plan: FAIL }));
+    const row = (label: string) => screen.getByText(label, { selector: "span" }).parentElement;
+    await waitFor(() => expect(row("Package")).toHaveTextContent("Could not load"));
+    expect(row("Revenue share")).toHaveTextContent("Could not load");
   });
 
   it("the commission numbers stay hidden as the API hides them: a dash in the row", async () => {
