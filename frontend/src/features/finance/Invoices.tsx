@@ -169,18 +169,18 @@ function IssuedDocument({ text, sha }: { text: string; sha: string | null }) {
         <DetailItem icon={FileText} label="Contract version">{doc.contract?.version ? `v${doc.contract.version}` : "—"}</DetailItem>
       </ul>
       <Table aria-label="Issued lines">
-        <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-end">Amount</TableHead></TableRow></TableHeader>
         <TableBody>
           {(Array.isArray(doc.lines) ? doc.lines : []).map((line, index) => (
             <TableRow key={index}>
               <TableCell className="whitespace-nowrap">{labelOf(LINE_KIND_TEXT, line.kind)}</TableCell>
               <TableCell>{line.description ?? "—"}</TableCell>
-              <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMinor(whole(line.amount_minor), currency)}</TableCell>
+              <TableCell className="whitespace-nowrap text-end tabular-nums">{formatMinor(whole(line.amount_minor), currency)}</TableCell>
             </TableRow>
           ))}
           <TableRow>
             <TableCell colSpan={2} className="font-medium">Total</TableCell>
-            <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{formatMinor(whole(doc.total_minor), currency)}</TableCell>
+            <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">{formatMinor(whole(doc.total_minor), currency)}</TableCell>
           </TableRow>
         </TableBody>
       </Table>
@@ -196,20 +196,20 @@ function Lines({ invoice }: { invoice: Invoice }) {
       <h3 id="invoice-lines" className="text-base font-medium">{invoice.status === "draft" ? "Lines" : "Lines (frozen at issue)"}</h3>
       {invoice.lines.length ? (
         <Table aria-label="Lines">
-          <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Line</TableHead><TableHead>Description</TableHead><TableHead className="text-end">Amount</TableHead></TableRow></TableHeader>
           <TableBody>
             {invoice.lines.map((line) => (
               <TableRow key={line.position}>
                 <TableCell className="whitespace-nowrap">{labelOf(LINE_KIND_TEXT, line.kind)}</TableCell>
                 <TableCell>{line.description}</TableCell>
-                <TableCell className="whitespace-nowrap text-right tabular-nums">
+                <TableCell className="whitespace-nowrap text-end tabular-nums">
                   {line.amount_minor === null ? "Hidden" : formatMinor(line.amount_minor, invoice.currency)}
                 </TableCell>
               </TableRow>
             ))}
             <TableRow>
               <TableCell colSpan={2} className="font-medium">Total</TableCell>
-              <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
+              <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
             </TableRow>
           </TableBody>
         </Table>
