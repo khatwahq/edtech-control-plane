@@ -11,6 +11,9 @@ the item and lowers the count at once, a new one shows what is open now, and a t
   account was activated: a new colleague starts with an empty count, and still finds every open item in the list;
 - ``done``: they put it away. It leaves their list and their counts; ``restore`` brings it back, read.
 
+**News** (``services.tell``: a piece of work finished well) is an item like the others until the person puts it away.
+Nothing ever clears it, so after ``NEWS_KEPT`` it leaves the list and the counts by itself, as a cleared alert does.
+
 **When the alert changes.** An escalation starts a new ``revision``: whatever anyone had marked is void, the item is
 unread again and back in the list if it was done. Seen again at the same severity: nothing changes. Cleared: the item
 leaves the list and the counts for everybody (``state=cleared`` lists them). Raised again after that: a new alert, so a
@@ -25,15 +28,15 @@ the same as made once.
 A mark is personal: no permission beyond seeing the item, no step-up, and no audit event (it changes no record of the
 business, and one event per item read would bury the chain).
 
-**Another producer.** An item says its ``source`` (``alert`` today). Items of another kind would join here, with their
-own column on ``InboxState`` beside ``alert``; none is built.
+**Another producer.** An item says its ``source`` (``alert``, or ``message`` for news: both are rows of ``Alert``).
+Items of another kind would join here, with their own column on ``InboxState`` beside ``alert``; none is built.
 
 Lock order (docs/DEVELOPMENT.md, step 2g): the person's ``InboxState`` rows by ascending alert id, and nothing else.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Case, CharField, Count, DateTimeField, F, FilteredRelation, Q, Value, When
@@ -49,14 +52,25 @@ from .exceptions import NotFound, StaleVersion, VersionRequired
 from .models import Alert, InboxState
 
 UNREAD, READ, DONE = "unread", "read", "done"
-# The lists. ``active`` (the default, and what the tabs count): open and not done.
-FILTERS = {
-    "active": Q(resolved_at__isnull=True) & ~Q(inbox_state=DONE),
-    "unread": Q(inbox_state=UNREAD),
-    "read": Q(resolved_at__isnull=True, inbox_state=READ),
-    "done": Q(inbox_state=DONE),
-    "cleared": Q(resolved_at__isnull=False),
-}
+NEWS_KEPT = timedelta(days=30)
+# The lists. ``active`` (the default, and what the tabs count): current and not done.
+FILTERS = ("active", "unread", "read", "done", "cleared")
+
+
+def _current(now: datetime) -> Q:
+    """What the list still asks attention for: an open alert, or news of the last ``NEWS_KEPT``."""
+    return Q(resolved_at__isnull=True) | Q(message=True, resolved_at__gte=now - NEWS_KEPT)
+
+
+def _in(state: str) -> Q:
+    current = _current(timezone.now())
+    return {
+        "active": current & ~Q(inbox_state=DONE),
+        "unread": Q(inbox_state=UNREAD),
+        "read": current & Q(inbox_state=READ),
+        "done": Q(inbox_state=DONE),
+        "cleared": ~current,
+    }[state]
 
 
 def items(user, held=None):
@@ -70,7 +84,7 @@ def items(user, held=None):
     ).annotate(
         inbox_state=Case(
             When(marked & Q(mine__done_at__isnull=False), then=Value(DONE)),
-            When(marked | Q(resolved_at__isnull=False), then=Value(READ)),
+            When(marked | ~_current(timezone.now()), then=Value(READ)),
             When(raised_at__lt=user.activated_at or timezone.now(), then=Value(READ)),
             default=Value(UNREAD),
             output_field=CharField(),
@@ -81,7 +95,7 @@ def items(user, held=None):
 
 
 def listed(user, held, state: str, category: str | None):
-    rows = items(user, held).filter(FILTERS[state])
+    rows = items(user, held).filter(_in(state))
     if category is not None:
         rows = rows.filter(in_category(category))
     return rows.order_by("-resolved_at", "-id") if state == "cleared" else rows.order_by("-raised_at", "-id")
@@ -89,9 +103,9 @@ def listed(user, held, state: str, category: str | None):
 
 def counts(user, held=None) -> dict:
     """``{"unread": n, "tabs": {"all" and each category: {"total", "unread"}}}`` of the ``active`` list. One query over
-    the open alerts only (few, whatever the history), however many the person has read."""
+    the current items only (few, whatever the history), however many the person has read."""
     tabs = {name: {"total": 0, "unread": 0} for name in ("all", *CATEGORIES)}
-    rows = items(user, held).filter(FILTERS["active"]).order_by().values("kind")
+    rows = items(user, held).filter(_in("active")).order_by().values("kind")
     for kind, total, unread in rows.annotate(
         total=Count("pk"), unread=Count("pk", filter=Q(inbox_state=UNREAD))
     ).values_list("kind", "total", "unread"):
@@ -104,11 +118,12 @@ def counts(user, held=None) -> dict:
 def data(user, held, alerts) -> list[dict]:
     """A page of ``items`` for the API. The number of queries does not depend on the number of items."""
     alerts = list(alerts)
+    news_from = timezone.now() - NEWS_KEPT
     typed = details.of(user, held, alerts)
     return [
         {
             "id": str(alert.pk),
-            "source": "alert",
+            "source": "message" if alert.message else "alert",
             "category": category_of(alert.kind),
             "kind": alert.kind,
             "severity": alert.severity,
@@ -117,7 +132,7 @@ def data(user, held, alerts) -> list[dict]:
             "read_at": alert.read_at,
             "done_at": alert.done_at,
             "raised_at": alert.raised_at,
-            "cleared_at": alert.resolved_at,
+            "cleared_at": None if alert.message and alert.resolved_at >= news_from else alert.resolved_at,
             "acknowledged_at": alert.acknowledged_at,
             "text": alert.text,
             "link": alert.link,
@@ -192,7 +207,7 @@ def mark_all_read(user, shown: list[tuple]) -> int:
     """Marks read the items of ``shown``, ``(alert id, revision)`` as the person's list showed them. One that is not
     unread any more, escalated meanwhile or is not theirs to see now is left as it is. Returns how many were marked."""
     shown = set(shown)
-    rows = items(user).filter(FILTERS[UNREAD], pk__in={pk for pk, _revision in shown})
+    rows = items(user).filter(_in(UNREAD), pk__in={pk for pk, _revision in shown})
     marks = {pk: revision for pk, revision in rows.values_list("pk", "revision") if (pk, revision) in shown}
     if marks:
         _mark(user, marks, timezone.now())

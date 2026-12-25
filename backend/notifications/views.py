@@ -13,6 +13,8 @@ permission and to Owners; a holder of such a permission without an alert permiss
 those alerts (design/finance.md §7.4). An Owners' alert (``models.OWNERS``, the suspension proposal) is listed to
 Owners only, whatever permissions anyone else holds.
 
+A message that work finished well (``services.tell``) is no alert: these routes never list it, the inbox does.
+
 List filters: ``state`` (``active``: open or acknowledged; ``open``; ``acknowledged``; ``resolved``), ``severity``,
 ``subject_type``, ``search`` (in the text). Each alert also says whether any of its messages failed for good, and the
 name of its server or client (``subject_name``), null for the panel and for a reader who may not see that server or
@@ -34,7 +36,6 @@ from . import serializers as s
 from .exceptions import StaleVersion
 from .models import ALERT_READERS, AUDIENCE_READERS, Alert, Notification, Severity, Subject
 from .services import reader_key as _reader_key
-from .services import visible_alerts as _visible
 
 STATES = {
     "active": {"resolved_at__isnull": True},
@@ -42,6 +43,11 @@ STATES = {
     "acknowledged": {"resolved_at__isnull": True, "acknowledged_at__isnull": False},
     "resolved": {"resolved_at__isnull": False},
 }
+
+
+def _visible(user, key: str):
+    """The alerts of these routes: conditions only. News (``services.tell``) is the inbox's."""
+    return services.visible_alerts(user, key).filter(message=False)
 
 
 class Pages(PageNumberPagination):

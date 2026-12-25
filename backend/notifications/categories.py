@@ -3,7 +3,8 @@
 - ``needs_action``: someone has to do or decide something, because a client's site is or will be hurt, a server or a
   change was left half done, or the panel waits for a person.
 - ``money``: billing, reports the billing needs, and what the company itself pays.
-- ``platform``: how the servers, the monitoring and the releases are doing.
+- ``platform``: how the servers, the monitoring and the releases are doing, and the news that work is done
+  (``services.tell``): nobody has to act on it, so it is never under ``needs_action``.
 
 A new kind needs a line here: ``tests/guards/test_alert_kinds.py`` finds every kind the code can raise, in every app,
 and fails for one that is missing and for a line nothing raises. A row whose kind is not in the table any more (an old
@@ -112,6 +113,10 @@ KINDS: dict[str, str] = {
     "release.client_rebuilt": PLATFORM,
     "release.mirror_failed": PLATFORM,
     "release.mirror_refused": PLATFORM,
+    # work that finished well (services.tell)
+    "server.prepared": PLATFORM,
+    "deploy.succeeded": PLATFORM,
+    "clients.domain_connected": PLATFORM,
 }
 
 

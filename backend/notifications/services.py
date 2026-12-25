@@ -15,6 +15,9 @@ Owners only: no permission reaches it, and it is never sent to Telegram.
 Each message is a ``Notification`` outbox row written in the transaction that opened, escalated or resolved the alert,
 so a rolled-back change sends nothing and a committed one cannot lose its message.
 
+**News** (``tell``): a message that a piece of work finished well. It is in-app only, in the inbox: no email, no
+Telegram, and no reader of open alerts sees it (``models.Alert.message``).
+
 **Delivery** (``deliver``, in the worker): the row is claimed with ``FOR UPDATE SKIP LOCKED``, so the task queued
 after the commit and the one-minute sweep (``deliver_due``) never send it twice. A failed attempt is retried with
 backoff (1, 2, 4 ... minutes, at most 30) up to ``MAX_ATTEMPTS``; then the row is ``failed``, logged at ERROR and
@@ -273,6 +276,49 @@ def resolve_alert(dedupe: str) -> Alert | None:
         _queue(alert, Notification.Event.RESOLVED)
         _record("alert.resolved", alert)
     return alert
+
+
+def tell(kind: str, *, subject_type: str, subject_id=None, text: str, dedupe: str, link: str = "") -> Alert | None:
+    """Writes the news that a piece of work finished well into the inbox of every alert reader: no problem, no email, no
+    Telegram. Once per ``dedupe`` for good, so name the piece of work in it; a repeat, also at the same moment, writes
+    nothing. **Never raises**: in the caller's transaction it runs in a savepoint, so a message that cannot be written
+    is logged and the work it is about stands. Returns the new message, or None."""
+    try:
+        with transaction.atomic(), audit.batch():
+            text = _clean(kind, Severity.INFO, subject_type, subject_id, text, link=link)
+            now = timezone.now()
+            # guard: unscoped-ok: system write; the news is raised by the code that did the work
+            alert, created = Alert.objects.get_or_create(
+                dedupe=dedupe,
+                message=True,
+                defaults={
+                    "kind": kind,
+                    "severity": Severity.INFO,
+                    "subject_type": subject_type,
+                    "subject_id": subject_id,
+                    "text": text,
+                    "link": link,
+                    "opened_at": now,
+                    "last_seen_at": now,
+                    "resolved_at": now,
+                },
+            )
+            if not created:
+                return None
+            details = {"kind": kind, "subject_type": str(subject_type)}
+            if subject_id is not None:
+                details["subject_id"] = str(subject_id)
+            audit.record("notification.told", actor=SYSTEM, target_type="alert", target_id=alert.pk, details=details)
+            return alert
+    except Exception:
+        logger.exception("could not write the inbox message %s", dedupe)
+        return None
+
+
+def told(dedupes) -> set[str]:
+    """Those of ``dedupes`` that ``tell`` has written already."""
+    # guard: unscoped-ok: a system read of the messages' own names
+    return set(Alert.objects.filter(message=True, dedupe__in=list(dedupes)).values_list("dedupe", flat=True))
 
 
 def _locked_open(dedupe: str) -> Alert | None:

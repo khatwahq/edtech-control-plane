@@ -20,7 +20,7 @@ from core.querysets import ALL
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import dns, gate
+from . import dns, gate, news
 from .api import ApiError, Cloudflare
 from .exceptions import Conflict, Invalid, NotFound
 from .models import DomainRecord, DomainSetup
@@ -400,6 +400,7 @@ def tick(api_factory=Cloudflare) -> None:
     DomainSetup.objects.filter(action_state=S.RUNNING, action_at__lt=now - STUCK).update(
         action_state=S.FAILED, error="timeout"
     )
+    news.tell_connected(now)
     # guard: unscoped-ok: the worker's own sweep
     waiting = DomainSetup.objects.exclude(zone_id="").exclude(zone_status=ACTIVE).order_by("zone_checked_at")[:20]
     for row in waiting:
