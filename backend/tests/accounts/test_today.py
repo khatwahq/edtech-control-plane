@@ -100,7 +100,6 @@ def test_a_user_without_any_section_permission_gets_an_empty_page(clock):
         ({"crm.manage": "own"}, "follow_ups"),
         ({"alerts.view": "all"}, "alerts"),
         ({"alerts.ack": "all"}, "alerts"),
-        ({"finance.manage": "all"}, "invoices"),
         (ONBOARDER, "onboardings"),
     ],
 )
@@ -109,10 +108,11 @@ def test_each_section_comes_only_with_its_own_permission(clock, perms, section):
     assert set(today(actor)) == {section}
 
 
-def test_finance_view_also_opens_the_alerts_section_for_its_own_audience_alerts(clock):
-    # as on the Alerts page: finance.view is an alert audience (design/finance.md §7.4), so the alerts section comes
-    # with it, holding the finance alerts only
-    actor = sign_in(clock, "accountant@example.test", {"finance.view": "all"})
+@pytest.mark.parametrize("key", ["finance.view", "finance.manage"])
+def test_a_finance_permission_also_opens_the_alerts_section_for_its_own_audience_alerts(clock, key):
+    # as on the Alerts page: each is an alert audience (design/finance.md §7.4), so the alerts section comes with it,
+    # holding the alerts of that audience only
+    actor = sign_in(clock, "accountant@example.test", {key: "all"})
     assert set(today(actor)) == {"invoices", "alerts"}
 
 
