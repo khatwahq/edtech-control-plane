@@ -98,6 +98,16 @@ def test_a_release_is_ready_or_says_why_not(reader, bluebird):
     assert (one["ready"], one["not_ready_reason"]) == (False, "release_not_mirrored")
 
 
+def test_a_release_built_only_for_an_archived_client_is_not_ready(reader, bluebird):
+    """The pre-check refuses that client (``client_archived``), so nobody could take the release."""
+    gone = make_client(slug="gone", domain="gone.example.test", status=Client.Status.ARCHIVED)
+    ready_release("v1.0.0", gone)
+    built(ready_release("v1.1.0", gone), bluebird)
+    rows = listed(reader)
+    assert rows["v1.0.0"]["not_ready_reason"] == "release_not_built_for_client"
+    assert rows["v1.1.0"]["ready"] is True
+
+
 def test_a_withdrawal_answers_with_the_new_readiness(clock, bluebird):
     manager = sign_in(clock, "releases.manager@example.test", {"releases.manage": "all", "servers.view": "all"})
     row = ready_release("v1.0.0", bluebird)

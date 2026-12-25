@@ -4,13 +4,15 @@ list (``ready``). A change here changes both, so the list never offers what the 
 
 What depends on the client or the server (the pin, the version it runs, its features file, a busy server...) is the
 pre-checks' alone. The list asks for what every client needs, the strictest one included: a verified signature (a
-``live`` client only takes a signed release) and at least one client whose images are mirrored. So a release it calls
-not ready with ``release_not_signed`` may still go to a UAT client. Read only."""
+``live`` client only takes a signed release) and at least one client, not archived, whose images are mirrored. So a
+release it calls not ready with ``release_not_signed`` may still go to a UAT client. Read only."""
 
 from __future__ import annotations
 
 import re
 from collections import defaultdict
+
+from fleet.models import Client
 
 from .models import MirrorState, Release, ReleaseImage, SignatureState
 
@@ -53,10 +55,13 @@ def not_ready_reasons(releases) -> dict[object, str]:
     """For the list: each release's id to its refusal code, "" when it is ready."""
     releases = list(releases)
     mirrored = images(release.pk for release in releases)
+    named = {client_id for have in mirrored.values() for _, client_id in have if client_id is not None}
+    # guard: unscoped-ok: the ids of archived clients, which no release may go to; nothing of them is shown
+    archived = set(Client.objects.filter(pk__in=named, status=Client.Status.ARCHIVED).values_list("pk", flat=True))
     answer = {}
     for release in releases:
         have = mirrored.get(release.pk, set())
-        clients = {client_id for _, client_id in have if client_id is not None}
+        clients = {client_id for _, client_id in have if client_id is not None} - archived
         built = any(built_for(have, client_id) for client_id in clients)
         answer[release.pk] = refusal(release, live=True) or ("" if built else NOT_BUILT)
     return answer
