@@ -429,8 +429,10 @@ own list; that number is given in brackets. References in the code and docs use 
     what was used. Neither adds the two.
     **Azure's free tier** (owner, 2026-12-25; `aireviewer/free_tier.py`): the Providers tab shows the tier in use and
     how much of the month's free audio is used, counted against the service's guard, which is below Microsoft's
-    allowance; the month is a UTC one. Owners get a warning from 80% on, critical when recordings wait (the service set
-    to `F0`), and a warning after five "too many requests" answers in 24 hours. The panel changes no tier.
+    allowance; the month is a UTC one. Owners get a warning from 80%
+    on; a critical alert when Azure has taken no recording for ten minutes, whatever the reason; a warning when the free
+    key is refused (with `auto` everything is then paid); and one after five "too many requests" answers in 24 hours.
+    The panel changes no tier.
     **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
     `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
     charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the

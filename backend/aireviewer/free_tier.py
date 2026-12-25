@@ -5,18 +5,28 @@ which is below Microsoft's own allowance (the cap), so the percent and the alert
 there is the service's setting: ``auto`` goes on with the paid tier, ``F0`` makes recordings wait for the next month.
 The month is a calendar month in **UTC**, not Cairo as in the rest of the tab.
 
-**The alerts** (Owners only): ``aireviewer.free_minutes_low`` from NEAR_PERCENT of the guard on, critical once the guard
-is reached and recordings wait. The service counts minutes it has reserved and may give some back, so the alert ends
-only below CLEAR_PERCENT: in practice with the new month. ``aireviewer.azure_throttled`` from THROTTLED_REPEATS answers
-429 in 24 hours on, until a day without one. A service without a free tier, or one that says nothing about it, ends
-both. Checked after each read of the providers and by the hourly ``aireviewer_usage_snapshot``, both in ``web``."""
+**The alerts** (Owners only, one of each kind):
+
+- ``aireviewer.free_minutes_low``: a warning from NEAR_PERCENT of the guard on. The service counts minutes it has
+  reserved and may give some back, so it ends only below CLEAR_PERCENT: in practice with the new month.
+- ``aireviewer.recordings_waiting``, critical: Azure has not taken a recording for WAITING_MINUTES, for any reason. The
+  used minutes cannot say it, because the service reserves a recording only when it still fits under the guard. A
+  service that does not count them: the guard is reached and the setting is ``F0``.
+- ``aireviewer.azure_free_key``: the free key is refused for KEY_MINUTES. With ``auto`` everything is then paid, and
+  nothing else says so. Only for the errors a person has to mend; a timeout is shown on the screen and no more.
+- ``aireviewer.azure_throttled``: from THROTTLED_REPEATS answers 429 in 24 hours on, until a day without one.
+
+A service without a free tier ends them; an answer that cannot be read changes nothing. Checked after each read of the
+providers and by the hourly ``aireviewer_usage_snapshot``, both in ``web``."""
 
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from django.core.cache import cache
 from django.db import transaction
+from django.utils import timezone
 
 from audit import services as audit
 from notifications import services as alerts
@@ -27,12 +37,18 @@ from . import client as service
 logger = logging.getLogger(__name__)
 
 LOW_KIND = "aireviewer.free_minutes_low"
+WAITING_KIND = "aireviewer.recordings_waiting"
+KEY_KIND = "aireviewer.azure_free_key"
 THROTTLED_KIND = "aireviewer.azure_throttled"
 NEAR_PERCENT, CLEAR_PERCENT = 80, 70
 THROTTLED_REPEATS = 5
+WAITING_MINUTES = KEY_MINUTES = 10
+KEY_ERRORS = ("auth", "no_credit", "not_found", "refused", "rejected")
 SCREEN = "/khatwa-ai"
 AZURE = "azure_speech"
-_LATEST = "aireviewer.azure_tier.v1"
+_LATEST = "aireviewer.azure_tier.v2"
+_KEY_SEEN = "aireviewer.azure_free_key_seen.v1"  # when the free key was first seen refused
+_KEEP_SECONDS = 30 * 86_400
 FRESH_SECONDS = 60
 
 
@@ -44,6 +60,8 @@ def data(row: service.Provider | None) -> dict | None:
     return {
         "tier": row.tier,
         "setting": row.tier_setting,
+        "waiting_count": row.waiting,
+        "waiting_since": row.waiting_since,
         "free": {
             "used_ms": free.used_ms,
             "guard_ms": free.guard_ms,
@@ -81,6 +99,8 @@ def _percent(free: service.FreeTier) -> int:
 
 
 def _waits(row: service.Provider) -> bool:
+    if row.waiting is not None:
+        return row.waiting > 0
     return row.tier_setting == "F0" and row.free is not None and _percent(row.free) >= 100
 
 
@@ -102,21 +122,41 @@ def check_quietly(rows: list[service.Provider] | None = None) -> str | None:
 
 
 def _check(row: service.Provider) -> None:
-    free = row.free
+    now = timezone.now()
     with transaction.atomic(), audit.batch():
-        if free is None or _percent(free) < CLEAR_PERCENT:
-            alerts.resolve_alert(LOW_KIND)
-        elif _waits(row):
-            _open(LOW_KIND, Severity.CRITICAL, "Azure's free minutes of this month are used up: recordings wait.")
-        elif _percent(free) >= NEAR_PERCENT:
-            after = "recordings wait for the next month" if row.tier_setting == "F0" else "the paid tier is used"
-            text = f"Azure's free minutes of this month are more than {NEAR_PERCENT}% used. After them {after}."
-            _open(LOW_KIND, Severity.WARNING, text)
-        if free is None or free.throttled_24h == 0:
-            alerts.resolve_alert(THROTTLED_KIND)
-        elif free.throttled_24h >= THROTTLED_REPEATS:
-            text = 'Azure answered "too many requests" several times in the last 24 hours.'
-            _open(THROTTLED_KIND, Severity.WARNING, text)
+        if row.waiting is not None or row.free_readable:
+            _check_waiting(row, now)
+        if row.free_readable:
+            _check_free(row.free, now)
+
+
+def _check_waiting(row: service.Provider, now) -> None:
+    if not _waits(row):
+        alerts.resolve_alert(WAITING_KIND)
+    elif row.waiting_since is None or now - row.waiting_since >= timedelta(minutes=WAITING_MINUTES):
+        _open(WAITING_KIND, Severity.CRITICAL, "Azure takes no recordings now: students' recordings wait.")
+
+
+def _check_free(free: service.FreeTier | None, now) -> None:
+    if free is None or _percent(free) < CLEAR_PERCENT:
+        alerts.resolve_alert(LOW_KIND)
+    elif _percent(free) >= NEAR_PERCENT:
+        text = f"More than {NEAR_PERCENT}% of Azure's free minutes of this month are used."
+        _open(LOW_KIND, Severity.WARNING, text)
+
+    if free is None or free.error_code is None:
+        cache.delete(_KEY_SEEN)
+        alerts.resolve_alert(KEY_KIND)
+    elif free.error_code in KEY_ERRORS:
+        first = cache.get_or_set(_KEY_SEEN, now, _KEEP_SECONDS)  # guard: unscoped-ok: the cache, no model
+        if now - first >= timedelta(minutes=KEY_MINUTES):
+            _open(KEY_KIND, Severity.WARNING, "Azure refuses the free key, so its free minutes are not used.")
+
+    if free is None or free.throttled_24h == 0:
+        alerts.resolve_alert(THROTTLED_KIND)
+    elif free.throttled_24h >= THROTTLED_REPEATS:
+        text = 'Azure answered "too many requests" several times in the last 24 hours.'
+        _open(THROTTLED_KIND, Severity.WARNING, text)
 
 
 def _open(kind: str, severity: str, text: str) -> None:
