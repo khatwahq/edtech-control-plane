@@ -67,10 +67,19 @@ describe("Overview Details, People and Recent activity", () => {
 
 describe("Overview Platform card and header follow the board", () => {
   it("one real server fills the first row and the empty Production row with Create server stays in place", async () => {
-    renderApp("/clients/c1", meWith("clients.view", "servers.view"), serve(CLIENT, [], [SERVER]));
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "servers.manage"), serve(CLIENT, [], [SERVER]));
     expect(await screen.findByText("client-a-staging-1")).toBeVisible();
     expect(screen.getByText("Production · not created")).toBeVisible();
     expect(screen.getByRole("link", { name: "Create server" })).toHaveAttribute("href", "/servers");
+  });
+
+  it.each([
+    ["somebody who only views servers", ["clients.view", "servers.view"], CLIENT],
+    ["an archived client", ["clients.view", "servers.view", "servers.manage"], { ...CLIENT, status: "archived" as const }],
+  ])("Create server is not offered for %s", async (_who, permissions, client) => {
+    renderApp("/clients/c1", meWith(...permissions), serve(client, [], [SERVER]));
+    expect(await screen.findByText("Production · not created")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Create server" })).toBeNull();
   });
 
   it("two real servers fill both of the board's rows; the empty row is gone", async () => {

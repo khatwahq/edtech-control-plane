@@ -279,8 +279,8 @@ function ReleaseSheet({
           returnFocus();
         }}
       >
-        <DialogTitle className="break-words pe-8" dir="ltr">
-          {release?.tag ?? "Release details"}
+        <DialogTitle className="break-words pe-8">
+          {release ? <bdi dir="ltr">{release.tag}</bdi> : "Release details"}
         </DialogTitle>
         <DialogDescription>
           A record of a platform release, read from GitHub.

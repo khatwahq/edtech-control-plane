@@ -86,6 +86,9 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
   const environment = ENVIRONMENT[client.stage];
   const stagingServer = client.stage === "uat" ? rows[0] : undefined;
   const COLS = "grid grid-cols-[minmax(0,1.5fr)_100px_110px_112px_minmax(0,1.3fr)_70px_40px] gap-x-4";
+  /** What stands where a server would: never "No server yet" for a list that did not load. */
+  const noServer = servers.isError ? <QueryError compact title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
+    : <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>;
   return (
     <div className="flex flex-col gap-5">
       <Card title={tx("Servers")} action={canCreate && client.status !== "archived" ? (
@@ -93,9 +96,7 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
           <Button variant="secondary" size="compact"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Button>
         } />
       ) : undefined}>
-        {rows.length === 0 ? (
-          <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>
-        ) : (
+        {rows.length === 0 ? noServer : (
           <div className="rounded-xl border border-line px-1.5 pt-1.5">
             <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
@@ -120,12 +121,13 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
         </span>
       ) : undefined}>
         <div className="flex flex-col">
-          <Row first label={tx("Staging address")}>{stagingServer?.address ? <Mono className="text-[12px] text-t3">{stagingServer.address}</Mono> : <NotAvailable>{servers.isLoading ? "…" : "—"}</NotAvailable>}</Row>
+          <Row first label={tx("Staging address")}>{stagingServer?.address ? <Mono className="text-[12px] text-t3">{stagingServer.address}</Mono> : <NotAvailable>{servers.isLoading ? "…" : servers.isError ? tx("Could not load") : "—"}</NotAvailable>}</Row>
           <Row label={tx("Production domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <StatusBadge>{tx("Not set")}</StatusBadge>}</Row>
-          <Row label={tx("Certificate")}>{readsStatus && certServer ? <CertificateRow serverId={certServer.id} /> : <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>}</Row>
+          <Row label={tx("Certificate")}>{readsStatus && certServer ? <CertificateRow serverId={certServer.id} /> : readsStatus ? noServer : <NotAvailable>{tx("Not available for your role")}</NotAvailable>}</Row>
           <Row label={tx("Last deploy")}>
             {readsDeploys ? <LastDeployRow clientId={client.id} fallback={running.currentData?.results[0]?.recorded_at ?? undefined} />
               : running.currentData?.results[0]?.recorded_at ? <span className="text-[12px] text-t3">{formatInstantDayIn(running.currentData.results[0].recorded_at, language)}</span>
+              : running.isError ? <QueryError compact title={tx("Could not load")} error={running.error} retry={running.refetch} />
               : <NotAvailable>{running.isLoading ? "…" : tx("No deploy yet")}</NotAvailable>}
           </Row>
         </div>
