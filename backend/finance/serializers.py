@@ -132,7 +132,8 @@ class RecordPaymentSerializer(Closed):
     service = serializers.ChoiceField(Service.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
-    # a decimal string (the service: finance.payment_fx): EGP for one unit; optional, and refused for EGP
+    # a decimal string (the service: finance.payment_fx): EGP for one unit; the service
+    # requires it for another currency (``fx_rate_required``) and refuses it for EGP
     fx_rate = serializers.JSONField(required=False, allow_null=True)
     received_on = serializers.DateField()
     reference = serializers.CharField(max_length=REFERENCE_MAX, required=False, allow_null=True, allow_blank=True)

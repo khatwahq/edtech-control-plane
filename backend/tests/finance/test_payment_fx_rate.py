@@ -1,9 +1,8 @@
-"""The EGP rate a payment carries (design/finance.md §1.3): optional, never for EGP, held and rounded as an expense's,
-copied by a reversal, append-only, and read by no other figure. Amounts and rates are made up."""
+"""The EGP rate a payment carries (design/finance.md §1.3): required for a new foreign one, never for EGP, held and
+rounded as an expense's, copied by a reversal, append-only, and read by no balance. Amounts and rates are made up."""
 
 from __future__ import annotations
 
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -80,11 +79,53 @@ def test_the_rate_and_the_worth_are_in_every_payment_answer(clock, recorder, kin
     assert recorder.client.get(payment_path(row["id"])).json() == row
 
 
-@pytest.mark.parametrize("extra", [{}, {"fx_rate": None}, {"fx_rate": ""}])
-def test_a_payment_without_a_rate_still_works_and_claims_no_worth(clock, recorder, extra):
-    row = paid(recorder, clock, make_client(), **extra)
+def without_rate(**extra) -> dict:
+    """A foreign payment as a form that does not know the field sends it."""
+    data = body(**extra)
+    del data["fx_rate"]
+    return data
+
+
+@pytest.mark.parametrize("kind", ["payment", "refund"])
+@pytest.mark.parametrize("given", [{}, {"fx_rate": None}, {"fx_rate": ""}])
+def test_a_new_foreign_payment_or_refund_needs_a_rate(clock, recorder, kind, given):
+    client = make_client()
+    recorder.step_up(clock, PURPOSE)
+    refused = recorder.send("post", client_payments(client), {**without_rate(kind=kind), **given})
+    assert (refused.status_code, refused.json()["code"], stored()) == (400, "fx_rate_required", 0)
+    # the refusal kept the step-up proof
+    assert recorder.send("post", client_payments(client), body(kind=kind)).status_code == 201
+
+
+def test_the_missing_rate_is_the_last_refusal(clock, recorder):
+    client = make_client()
+    path = client_payments(client)
+    assert recorder.send("post", path, without_rate()).json()["code"] == "step_up_required"
+    reader = sign_in(clock, "fx.reader@example.test", {"finance.view": "all"})
+    refused = reader.send("post", path, without_rate())
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission_denied")
+
+    paid(recorder, clock, client)
+    paid(recorder, clock, client, reference="TRX-9", amount_minor=7)
+    recorder.step_up(clock, PURPOSE)
+    assert recorder.send("post", path, without_rate()).json()["code"] == "possible_duplicate"
+    repeat = recorder.send("post", path, without_rate(reference="trx-9"))
+    assert (repeat.status_code, repeat.json()["code"]) == (409, "duplicate_reference")
+    confirmed = without_rate(confirm_duplicate=True, duplicate_reason="separate_payment")
+    assert recorder.send("post", path, confirmed).json()["code"] == "fx_rate_required"
+    assert stored() == 2
+
+
+@pytest.mark.parametrize("kind", ["payment", "refund"])
+def test_an_older_row_without_a_rate_is_read_and_reversed(clock, recorder, kind):
+    client = make_client()
+    write(recorder, client, kind=kind)
+    (row,) = recorder.client.get(client_payments(client)).json()["results"]
     assert (row["fx_rate"], row["converted"]) == (None, None)
-    assert events("finance.payment_recorded")[-1].details["has_fx_rate"] is False
+    response = reverse(recorder, clock, row["id"])
+    assert response.status_code == 201, response.content
+    assert (response.json()["fx_rate"], response.json()["converted"]) == (None, None)
+    assert the_reversal().fx_rate is None
 
 
 def test_an_egp_payment_is_its_own_worth_and_refuses_a_rate(clock, recorder):
@@ -93,6 +134,7 @@ def test_an_egp_payment_is_its_own_worth_and_refuses_a_rate(clock, recorder):
     assert (refused.status_code, refused.json()["code"], stored()) == (400, "same_currency", 0)
     row = paid(recorder, clock, client, currency="EGP")
     assert (row["fx_rate"], row["converted"]) == (None, egp(250_000))
+    assert events("finance.payment_recorded")[-1].details["has_fx_rate"] is False
 
 
 @pytest.mark.parametrize(
@@ -146,18 +188,18 @@ def test_the_audit_says_that_a_rate_was_given_and_never_which(clock, recorder):
 
 
 @pytest.mark.parametrize("kind", ["payment", "refund"])
-@pytest.mark.parametrize("rate", [RATE, None])
-def test_a_reversal_carries_the_rate_of_its_row(clock, recorder, kind, rate):
-    row = paid(recorder, clock, make_client(), kind=kind, fx_rate=rate)
+def test_a_reversal_carries_the_rate_of_its_row(clock, recorder, kind):
+    row = paid(recorder, clock, make_client(), kind=kind, fx_rate=RATE)
     reversal = reverse(recorder, clock, row["id"]).json()
     assert (reversal["fx_rate"], reversal["converted"]) == (row["fx_rate"], row["converted"])
-    assert reversal["fx_rate"] == rate
+    assert reversal["fx_rate"] == RATE
 
 
 def test_the_database_refuses_a_reversal_with_another_rate(clock, recorder):
     client = make_client()
     rated = paid(recorder, clock, client, fx_rate=RATE)["id"]
-    plain = paid(recorder, clock, client, received_on=(cairo_today() - timedelta(days=30)).isoformat())["id"]
+    write(recorder, client)
+    plain = Payment.objects.get(fx_rate__isnull=True).pk  # guard: unscoped-ok: test
     for target, rate in ((rated, "2"), (plain, RATE)):
         with pytest.raises(DatabaseError, match="a reversal cancels"):
             write(recorder, client, kind="reversal", reverses_id=target, reason="raw", fx_rate=Decimal(rate))
@@ -194,7 +236,7 @@ def test_a_stored_rate_never_changes(clock, recorder):
 
 def test_the_hub_and_the_duplicate_check_do_not_read_the_rate(clock, recorder):
     answers = []
-    for extra in ({}, {"fx_rate": RATE}):
+    for extra in ({"fx_rate": "3"}, {"fx_rate": RATE}):
         client = make_client()
         contract(client, {"upfront_minor": 300_000, "base_fee_minor": 5_000})
         paid(recorder, clock, client, purpose="upfront", **extra)

@@ -197,6 +197,7 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   invalid_amount: "Give the amount above zero.",
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
   invalid_fx_rate: "Give the exchange rate as a number above zero, with at most 10 decimals.",
+  fx_rate_required: "Give the exchange rate: how many EGP one unit of this currency was worth that day.",
   same_currency: "A payment in EGP has no exchange rate.",
   invalid_date: "Choose the day the money was received.",
   received_in_future: "The day received cannot be in the future.",

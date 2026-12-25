@@ -125,7 +125,9 @@ upfront value (the balance is then above it).
 
 **The rate of a payment** (`fx_rate`, finance migration 0031, `finance.payment_fx`): how many EGP one unit of its currency
 was worth on the day, as the person entered it, held as an expense's is (numeric 20,10; a decimal string in the API) but
-always to EGP. Optional: a payment without one is valid and shows no EGP worth. Refused for an EGP payment (400
+always to EGP. **Required for a new payment or refund in another currency** (400 `fx_rate_required`, checked last: after the
+duplicate warnings and the step-up, whose proof it keeps). A row recorded without one before this rule stays valid and
+shows no EGP worth, and so does its reversal: the column stays nullable. Refused for an EGP payment (400
 `same_currency`). A refund names no payment, so it states the rate of its own day; a reversal carries its row's (an
 insert trigger refuses another and copies a missing one). Every payment answer shows `fx_rate` and `converted`, the amount
 in EGP minor units rounded once, half up, to whoever sees the amount. **It informs about that payment only:** balances,
