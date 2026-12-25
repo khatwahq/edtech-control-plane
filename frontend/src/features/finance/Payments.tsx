@@ -153,12 +153,13 @@ function warningText(error: unknown): string {
  * reason (`separate_payment`, or `other` with a note). The confirmed request asks for its own fresh code: a code is
  * single use. Changing the money's details takes the warning away, so a confirmation never covers other values.
  */
-function RecordPaymentDialog({ clientId, currency }: { clientId: string; currency: string }) {
+export function RecordPaymentDialog({ clientId, currency, trigger }: { clientId: string; currency: string; trigger?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="lg"><CirclePlus className="mr-2 h-4 w-4" aria-hidden="true" /><span>Record payment</span></Button>
+        {/* the client hub's Money tab opens this same form from its own board-styled button */}
+        {trigger ?? <Button type="button" size="lg"><CirclePlus className="size-4" aria-hidden="true" /><span>Record payment</span></Button>}
       </DialogTrigger>
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">

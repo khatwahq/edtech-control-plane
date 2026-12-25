@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger,
@@ -18,8 +19,11 @@ import { FormError } from "./field";
  * see. The refusal stays in the dialog with the current record in the cache (the page behind shows it); confirming
  * again is a new decision, made on the version the refusal reported.
  */
-export function ConfirmAction({ trigger, title, description, confirmLabel, success, danger, version, run, describe = describeApiError, size = "sm" }: {
-  trigger: string;
+export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, title, description, confirmLabel, success, danger, version, run, describe = describeApiError, size = "sm" }: {
+  /** The button that opens the dialog; leave it out and pass `open` and `onOpenChange` to open it from elsewhere (a row's menu). */
+  trigger?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   description: ReactNode;
   confirmLabel: string;
@@ -32,7 +36,10 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
   /** The trigger's size: sm in a side sheet's header, the default in a page's action bar. */
   size?: "sm" | "default";
 }) {
-  const [open, setOpen] = useState(false);
+  const tx = useBoardText(); // English stays as written; Arabic only where the board export has the words
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (next: boolean) => { if (onOpenChange) onOpenChange(next); else setInnerOpen(next); };
   const [seen, setSeen] = useState(version);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -49,21 +56,23 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
       return;
     }
     setOpen(false);
-    toast.success(success);
+    toast.success(tx(success));
   }
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
-      <AlertDialogTrigger asChild>
-        <Button variant={danger ? "danger" : "secondary"} size={size}>{trigger}</Button>
-      </AlertDialogTrigger>
+      {trigger && (
+        <AlertDialogTrigger asChild>
+          <Button variant={danger ? "danger" : "secondary"} size={size}>{tx(trigger)}</Button>
+        </AlertDialogTrigger>
+      )}
       <AlertDialogContent>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogTitle>{tx(title)}</AlertDialogTitle>
         <AlertDialogDescription asChild><div className="space-y-2">{description}</div></AlertDialogDescription>
-        <FormError message={error ? describe(error) : null} />
+        <FormError message={error ? tx(describe(error)) : null} />
         <AlertDialogFooter>
-          <AlertDialogCancel asChild><Button variant="ghost">Cancel</Button></AlertDialogCancel>
-          <Button variant={danger ? "dangerConfirm" : "default"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+          <AlertDialogCancel asChild><Button variant="ghost">{tx("Cancel")}</Button></AlertDialogCancel>
+          <Button variant={danger ? "dangerConfirm" : "default"} disabled={busy} onClick={() => void confirm()}>{tx(confirmLabel)}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

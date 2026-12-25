@@ -157,7 +157,7 @@ export function SearchableSelect({ value, onValueChange, options, label, placeho
     return (
       <div>
         {trigger}
-        <div className={cn("mt-[7px] rounded-[10px] border border-line-panel bg-surface shadow-float", rich ? "p-[5px]" : "p-1")}>{panel}</div>
+        <div className={cn("mt-[7px] rounded-lg border border-line-panel bg-surface shadow-float", rich ? "p-[5px]" : "p-1")}>{panel}</div>
       </div>
     );
   }
@@ -167,7 +167,7 @@ export function SearchableSelect({ value, onValueChange, options, label, placeho
         {trigger}
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} onOpenAutoFocus={(event) => { if (search) { event.preventDefault(); searchRef.current?.focus(); } }}
-        className="mt-0 w-(--radix-popover-trigger-width) min-w-56 rounded-[10px] border-line-panel bg-surface p-1 shadow-float">
+        className="mt-0 w-(--radix-popover-trigger-width) min-w-56 rounded-lg border-line-panel bg-surface p-1 shadow-float">
         {panel}
       </PopoverContent>
     </Popover>

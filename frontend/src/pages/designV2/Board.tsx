@@ -30,7 +30,7 @@ export function BoardSection({ title, note, first, children }: { title: string; 
     <section className={cn("grid grid-cols-[240px_minmax(0,1fr)] gap-x-12 py-10", !first && "border-t border-line")}>
       <div className="flex flex-col gap-2 pe-2">
         <h2 className="m-0 text-[13px] font-semibold text-t1 ar:text-[14px]">{title}</h2>
-        <p className="m-0 text-[12.5px] leading-[1.65] text-t3 ar:text-[13px]">{note}</p>
+        <p className="m-0 text-meta leading-[1.65] text-t3">{note}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-7">{children}</div>
     </section>
