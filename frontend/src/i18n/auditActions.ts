@@ -92,7 +92,6 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'servers.installed_set': 'الإصدار المثبّت على سيرفر اتسجّل',
   'servers.installed_cleared': 'الإصدار المثبّت على سيرفر اتمسح',
   'features.powered_by_set': 'علامة "Powered by Khatwa" للعميل اتغيّرت (بتتطبق مع الملف الموقّع الجاي)',
-  'client.server_marked_live': 'سيرفر اتعلّم Live بعد مسح الداتا التجريبية',
   'features.package_created': 'باقة features اتعملت',
   'features.package_changed': 'باقة features اتعدّلت (محدّش اتوقّع له من جديد)',
   'features.package_archived': 'باقة features اتأرشفت',

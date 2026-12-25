@@ -157,7 +157,7 @@ export function UnitInput({ unit, className, invalid, ...props }: { unit: string
   return (
     <span className={cn(BOX, "focus-within:border-primary focus-within:shadow-field-focus", invalid && "border-bad", className)}>
       <input type="text" dir="ltr" aria-invalid={invalid || undefined} {...props}
-        className="min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[13.5px] text-t1 outline-none rtl:text-right ar:text-[14px]" />
+        className="min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[13.5px] text-t1 outline-none rtl:text-end ar:text-[14px]" />
       <span className="text-[12px] text-t3 ar:text-[12.5px]">{unit}</span>
     </span>
   );
