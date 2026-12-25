@@ -1,0 +1,285 @@
+# The data layer: answer any question later without collecting again
+
+Status: **proposal**, 2026-12-25. Docs only, nothing is built. The owner's goal: keep every number of the first clients'
+first months, so that a question nobody asked yet can be answered from data that is already there.
+
+**Fact** = read in the platform's code (`main` at `7a7641a`). **Measured** = on synthetic rows on a laptop (§5).
+**Assumption** and **Question** are marked. No client's data was looked at.
+
+## 1. The short version
+
+1. **What is urgent is recording, not exporting.** Raw rows stay on the client's server, so an export can start later
+   and still reach back. What is not recorded today is lost for good. Four gaps are listed in §3, and they come first.
+2. **Pseudonyms are random, not a keyed hash.** With a hash, whoever holds the key can compute the pseudonym again from
+   the student's id, so nothing can be "dropped". A random id in a table on the client's own server can (§6).
+3. **The store is PostgreSQL 17, partitioned by month, next to compressed files that are never changed.** ClickHouse
+   waits for a size we can name (§5). The files make that change a reload, not a new collection.
+4. **Off by default for each client**, and nothing leaves a server before that client's contract allows it (§7).
+
+## 2. The four layers
+
+| | Layer | Where | What | State |
+| --- | --- | --- | --- | --- |
+| 1 | Raw | each client's server | every row the platform writes, with names; kept, never purged | exists, with the gaps of §3 |
+| 2 | Research store | one server of ours, only for this | pseudonymised rows of every client that agreed | this proposal |
+| 3 | Daily numbers | the panel | counts only: `edtech-report`, `BusinessDay` | exists (decision 33) |
+| 4 | Questions | next to the store | read-only SQL views and a BI tool | this proposal |
+
+- The panel is **not** in the path of layer 2. It holds the switch per client and shows whether last night's export
+  arrived. A break-in at the panel then reaches no student rows, and one at the store reaches no panel.
+- Layer 3 stays the only source for the screens and for money. The store never feeds an invoice.
+
+## 3. What is missing at the source (facts, to fix first)
+
+| | Today | Why it matters | Proposal (platform) |
+| --- | --- | --- | --- |
+| S1 | **Watch beats are not stored.** Each one updates one `LectureProgress` row per student and lecture (`courses/progress.py`), so only the last state remains, and the study seconds per student and day (`StudyDay`). | no way to say which minutes were watched, watched twice or skipped, or when | a new append-only `WatchSegment`: student, course, lecture, from second, to second, speed, start time; one row per stretch of play, not one per beat |
+| S2 | The redesigned student page sends no beat at all until platform PR #319 is released; the older screens send none. | watch time before that is missing, not zero | release #319; write the date down per client (§8) |
+| S3 | **Every scroll tick is one event** (`frontend/src/lib/tracker.ts`), with no limit. | this can become most of the largest table, and it answers one question only: how far down | one event per page view with the deepest point |
+| S4 | A click stores up to 50 characters of what was clicked, and a copy up to 100 characters of the text. | can hold a name or an answer | keep the element's kind and a fixed name; never the text |
+
+Two more facts to know:
+
+- Behaviour rows, sessions, progress, attempts, speaking attempts, enrolments and orders are deleted with the user
+  (`on_delete=CASCADE`); only the sales events stay. "Kept for ever" therefore means "until the account is deleted".
+- Behaviour events exist only while the client's `behavior_tracking` flag is on. Rows without an `event_id` (all the
+  older ones) may hold the same event twice after a bad connection.
+
+## 4. The nightly export
+
+### 4.1 What goes and what never goes
+
+| Table in the store | From | Kind | Kept | Left out |
+| --- | --- | --- | --- | --- |
+| `student` | user, profile | state | pseudonym, registration **day**, track, grade, age **band**, gender, governorate, approved, suspended | name, phones, email, school, parents, documents, notes, exact age |
+| `course`, `lecture`, `exam`, `question` | courses | state | ids, order, price, duration, limits, question type, topic, difficulty, a fingerprint of the content (so an edited question is a new one) | descriptions, question and answer texts, files. **Titles only if the client agrees** |
+| `enrollment` | `Enrollment` | state | course, source, start, end | |
+| `order`, `order_item` | `Order` | state | status, gateway, amount, currency, made, paid | reference, transfer number, proof, notes, reasons |
+| `sale_event` | `SaleEvent` | event | paid or reversed, amount, time | order reference |
+| `exam_attempt` | `AssessmentAttempt`, `AssessmentStart` | state | started, submitted, duration, marks, late, attempt number | teacher's feedback |
+| `answer` | the attempt's `answers`, `AnswerReview` | state | question, right or wrong, marks, option **ids** | written answers |
+| `checkpoint_answer` | `CheckpointAttempt` | event | checkpoint, attempt number, right or wrong | text answers |
+| `speaking_attempt`, `speaking_refusal` | speaking | state, event | status, seconds, score and the score of each criterion, refusal code | recording, transcript, feedback text |
+| `lecture_progress` | `LectureProgress` | state | watched seconds, furthest point, opened, completed | |
+| `study_day` | `StudyDay` | state | study seconds per student and day | |
+| `watch_segment` | S1 | event | see S1 | |
+| `session` | `BehaviorSession` | state | start, end, idle seconds, device class (phone, tablet, computer), system and browser family | IP address, the full user agent, versions |
+| `event` | `BehaviorEvent` | event | kind, page **type** with its course and lecture ids, position | scroll ticks, click and copy text, the full address |
+
+- **An allow-list, not a block-list.** A column that is not named in the schema is not exported. A test on the platform fails
+  when a text field is added to the export.
+- **Times are cut to the minute**, a registration to the day. Staff, parents and demo students are not exported.
+- An event is written once and never changes. A state is sent again on each night that it changed; the store keeps every
+  version with its night, so "what did it look like in March" has an answer.
+
+### 4.2 How it moves
+
+A command on the client's server runs each night at a quiet hour. It writes one compressed file per table and a
+manifest (schema version, night, first and last row id, rows and sha256 per file) and sends them over HTTPS to a
+receiver on the store's server. The receiver has its own token per client, bound to the registered address, as the
+report does. It is **not** the report's token: the two hold different rights.
+
+| What can go wrong | What happens |
+| --- | --- |
+| the server was away for days | the position moves only when the store has confirmed a file, so the next night sends everything since |
+| the same night arrives twice | the same sha256: answered "already here". Another content for a confirmed night: refused, with an alert |
+| a student's app sends events days late | rows are taken by their id, not by the event's time, so late ones go with the night they arrived in |
+| a row is committed late, behind a higher id | the export stops an hour before now; each night both sides also compare the rows up to the last position |
+| the client's database is restored from a backup | the manifest names the last confirmed row and its fingerprint. If the server no longer has it, a new **epoch** starts where both still agree, and the views leave out the older epoch's rows after that point |
+| the schema changes | new optional columns: the same version. Anything else: a new version, and the store learns it **before** any server sends it (the rule of `edtech-report`) |
+| a new token, or a move to another server | the pseudonyms live in the client's database and move with it, so students stay the same |
+
+### 4.3 Proof that nothing is missing
+
+- Each night, for each table: rows on the server and rows in the store. A difference raises an alert and is shown per client.
+- The manifest also carries that day's final business numbers, made by the same code as the daily report. The store counts
+  them again from its own rows: registrations, active students, paid orders and their sum per currency, exam submissions,
+  completions, speaking attempts and minutes.
+- They may differ only for a reason with a name: students who opted out, events that arrived after the day, or an order that
+  changed later. The comparison lists these apart. Anything else is a defect.
+
+## 5. Which store
+
+### 5.1 Size
+
+**Measured**, 3 million synthetic events in the shape of §4.1, PostgreSQL 14 and DuckDB on a laptop:
+
+| | Bytes per event | Two typical questions over all 3 million |
+| --- | --- | --- |
+| PostgreSQL, table and three indexes | 148 (85 + 63) | 0.8 s and 0.1 s |
+| Parquet, zstd | 8 (made-up values; expect 10 to 20 with real ones) | 0.3 s and under 0.1 s |
+| the platform's own raw table, for comparison | about 290 | |
+
+**Assumption:** the clients' real activity is not known here. The two columns are meant to be a normal and a high case; the
+first week of real counts replaces them.
+
+| Two clients, 6 months | Normal | High |
+| --- | --- | --- |
+| students active a day, per client | 1,000 | 3,000 |
+| events kept for each, a day (without scroll ticks) | 150 | 300 |
+| events | 54 million | 324 million |
+| events in PostgreSQL | 8 GB | 48 GB |
+| the other tables (answers, progress, orders, speaking) | about 1 GB | about 3 GB |
+| the files, at 20 bytes an event, others included | under 2 GB | under 8 GB |
+
+With scroll ticks a single active reader can add thousands of rows a day. No estimate is safe before S3.
+
+### 5.2 PostgreSQL or ClickHouse
+
+| | PostgreSQL 17, monthly partitions | ClickHouse |
+| --- | --- | --- |
+| Up to about 500 million events | fits one small server; heavy questions take seconds to a minute | faster, not needed |
+| Billions | slow and large | made for it |
+| Memory | works well from 8 GB | the makers advise 32 GB or more; less needs tuning |
+| Changed rows, removing one student | normal | possible, but it rewrites data in the background |
+| Joins of many small tables (most of §9) | its strength | works, with care |
+| What we know today | the panel and the platform run on it; the same backups and tools | a second database to learn, watch and update |
+
+**Recommendation: PostgreSQL now.** Move the `event` and `watch_segment` tables to ClickHouse when one of these is
+true, not before: more than 500 million events, or the daily questions take longer than a minute after tuning. Both read
+the same files, so the move is a reload.
+
+**The files are the real archive.** Every confirmed night stays as it came, compressed, in write-once storage. The
+database can be built again from them at any time; a test does that every quarter.
+
+### 5.3 Server, cost, backups
+
+| | Choice | Cost a month, about |
+| --- | --- | --- |
+| Server | its own, 8 cores, 24 GB memory, 200 GB disk; nothing else runs on it | EUR 14 to 17 |
+| Archive files | object storage, 250 GB, in another place | EUR 2.5 to 3 |
+| BI tool | Metabase, open source, on the same server | 0 |
+| **Total** | | **under EUR 25** |
+
+Prices are from public listings in 2026, before tax. Check them on the order page.
+
+- **Retention:** no automatic deletion anywhere (the owner's rule). See Question L3 before calling it "for ever".
+- **Backups:** the archive files are one copy of everything; a nightly dump of the database is the second; both are
+  encrypted, and one of them is with another provider. A restore is tried every quarter.
+- The disk is watched: a warning at 70% leaves months to act.
+
+## 6. Pseudonyms, opt-out, deletion
+
+- Each client's database gets a small table: student, random 128-bit pseudonym. It never leaves that server, no screen shows
+  it, and it is in that server's own backups only. The same person at two clients has two pseudonyms, and nothing links them.
+- **The store holds no key and no mapping.** Nobody at Khatwa can go from a pseudonym to a name there.
+- **This is pseudonymous, not anonymous.** Someone who holds both a client's database and the store could match rows by
+  their minutes and scores. So: minutes instead of seconds, bands instead of values, no rare device names, and nobody has both
+  by default.
+
+| Request | What happens |
+| --- | --- |
+| a client says no, or stops | the switch is off: nothing more is sent. What was sent follows its contract (Question O3) |
+| a student opts out | no new rows; then as a deletion |
+| a student is deleted | the server sends a removal mark; the store clears the `student` row (band, governorate, track) and the session's device; then the mapping row is deleted. What stays are events with a number that leads to nobody |
+
+- The files cannot be changed, except for this: the `student` and `session` files are kept apart and are written again without
+  that student.
+- The client's own backups still hold the mapping until they expire. The answer to the student has to say so.
+- **Whether unlinking is enough, or every row has to go, is Question L4.** The design can do both: rows are found by the
+  pseudonym as long as the mapping exists, so the full removal must also run **before** the mapping is dropped.
+
+## 7. The contract and the law
+
+### 7.1 What a client's contract has to say
+
+1. Which data, in the words of §4.1, and that names, phones, emails, texts and recordings never leave the client's server.
+2. What for: reports for that client, improving the platform, and market research in numbers over groups. Nothing else, and no
+   sale of rows.
+3. Who decides and who processes: the client and Khatwa, for each purpose (Question L1).
+4. That it is a choice, how to stop, and what happens then to what was sent.
+5. How long it is kept, where the server is, and who may read it.
+6. That a student or a parent can say no, how a deletion request reaches Khatwa, and in how many days it is done.
+7. How a leak is reported, and in how many hours.
+8. That another client never sees this client's numbers, alone or in a comparison that gives them away.
+9. That the client's own privacy policy tells students and parents about this.
+
+### 7.2 Questions for a lawyer (Egypt, Law 151 of 2020 and its executive regulations)
+
+What follows is from law firms' public summaries, not from the law's text. It is not legal advice.
+
+| | Question | What the summaries say |
+| --- | --- | --- |
+| L1 | Is Khatwa a processor for the client, a controller of its own for market research, or both? Which licence, and what does it cost? | licences for controllers and for processors; fees by number of records, small databases exempt |
+| L2 | Whose consent, for a student who is a minor? Is the consent given at registration enough for this purpose? | written consent of the guardian under 15, says one; no age given by another |
+| L3 | May we keep it for ever? | a period tied to the purpose, and erasure after it. "For ever" probably needs a stated purpose and a review date |
+| L4 | Is pseudonymised data still personal data? Does dropping the mapping count as erasure? | none of the summaries says anything about it |
+| L5 | May the store be outside Egypt? | a separate licence or permit for transfers, cloud included |
+| L6 | Do we need a data protection officer? | yes for legal entities, says one |
+| L7 | How fast is a leak reported, and to whom? | the authority in 72 hours; the people concerned in three days |
+| L8 | From when is this enforced? | from the end of October or the start of November 2026, so **now**; one mentions possibly the end of 2026 |
+
+Until L1, L2, L4 and L5 are answered, layer 2 can be built and tested with demo data. It sends no real student's row.
+
+## 8. What can be answered about the past
+
+An export that starts later still brings the older rows. This table says from when each is complete, so that no report
+compares months that are not alike. The store keeps that date per client and table, and the views show nothing before it
+unless asked.
+
+| Data | Complete from | Before that |
+| --- | --- | --- |
+| registrations, enrolments, orders, exam attempts with their answers | the client's first day | deleted accounts are missing |
+| when an order was paid or reversed | the release with `SaleEvent` | only the present status and the payment time |
+| watch time and completion | the release with #319 | missing, **not zero** |
+| which minutes were watched | S1 | cannot be rebuilt; play, pause and seek events give a rough idea |
+| progress as it was on a date | the first export | only the present state |
+| behaviour events | the day the flag went on; exact since events have an id | possible doubles |
+| speaking | the day the module went on | |
+| device | the day the flag went on | |
+
+## 9. The first 15 questions
+
+| | Question | Tables | Possible from |
+| --- | --- | --- | --- |
+| 1 | Of the students who registered in a month, how many are still active 1, 4, 8 and 12 weeks later? | student, session, watch_segment | tracking on |
+| 2 | How long from registration to the first paid order, and how many never pay? | student, order | now |
+| 3 | At which point of a lecture do students stop? | watch_segment, lecture | S1 |
+| 4 | Which lectures of a course are never opened or never finished? | lecture_progress, enrollment, course | #319 |
+| 5 | Which parts are watched twice? (hard, or good) | watch_segment | S1 |
+| 6 | Which questions are too hard, too easy, or do not separate strong students from weak ones? | answer, exam_attempt, question | now |
+| 7 | Does a second attempt help, and how much? | exam_attempt | now |
+| 8 | Do students who practise speaking get better scores, compared with students who began at the same level? | speaking_attempt, exam_attempt, student | speaking on |
+| 9 | How do speaking scores move from the 1st to the 20th attempt, for each criterion? | speaking_attempt | speaking on |
+| 10 | How many paying students are not active, and since when? | enrollment, order, session | tracking on |
+| 11 | What do students do in the two weeks before they stop? | session, watch_segment, exam_attempt | S1 |
+| 12 | At which hours and on which days do they study, by grade? | session, watch_segment, student | tracking on |
+| 13 | Phone or computer: watch time, completion and scores? | session, watch_segment, exam_attempt | S1 |
+| 14 | Which course is bought after which, and what is the income per student over time? | order_item, order, sale_event | now |
+| 15 | Does an exam date, a new lecture or a payment method change registrations, study and payments? | exam, lecture, order, student, session | tracking on |
+
+8, 11 and 13 show that two things go together, not that one causes the other. A saved report on them has to say so.
+
+## 10. Who may ask
+
+- **Views, never tables.** The BI tool reads a schema of views with a read-only account that has a time limit per query.
+- **A saved report shows no group under 10 students**; it says "fewer than 10". Governorate, grade and age band are not
+  combined below that.
+- Free SQL cannot be held to that rule. It is for named people only, over the company VPN, with a second factor, and every
+  query is logged. There is no export button for others.
+- **A client sees its own numbers only**, through the panel. Figures over several clients go outside only from five clients
+  on: with two, each can work out the other.
+
+## 11. Order of work
+
+| | Step | Where | Needs |
+| --- | --- | --- | --- |
+| 1 | S1 to S4, and #319 | platform | the owner's yes; **every week without S1 is lost** |
+| 2 | a week of row counts per table (counts only), to replace the assumptions of §5 | platform | |
+| 3 | the schema and its test vector, as a contract between the two repositories | both | this document approved |
+| 4 | the export command, against demo data; off by default | platform | 3 |
+| 5 | the store: receiver, tables, files, nightly comparison, backups | a repository of its own, **private** | 3, the server |
+| 6 | the switch per client and last night's status in the panel | panel | 5 |
+| 7 | the contract text, the privacy policy, the lawyer's answers | owner | §7 |
+| 8 | the first real client, from its oldest row | | 4 to 7 |
+| 9 | views and the 15 questions in the BI tool | store | 8 |
+
+## 12. Questions for the owner
+
+| | Question | Recommendation |
+| --- | --- | --- |
+| O1 | Record watch segments and stop storing scroll ticks and copied text (S1, S3, S4)? | yes, now; it does not wait for the rest |
+| O2 | Course titles in the store? | yes when the client agrees, else ids |
+| O3 | A client leaves: does its data stay? | what was sent stays without names, if the contract says so |
+| O4 | Gender and governorate? | yes, never shown for fewer than 10 students |
+| O5 | Who may write free SQL? | two named people at most |
