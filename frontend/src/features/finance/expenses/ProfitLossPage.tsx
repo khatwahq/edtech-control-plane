@@ -51,10 +51,17 @@ function Legend() {
 /** Grouped bars per month, in thousands of pounds, drawn as the board does (no chart library: gridlines, bars, values). */
 function Bars({ months, revenue, expenses, height, small }: { months: string[]; revenue: number[]; expenses: number[]; height: number; small?: boolean }) {
   const { language } = useT();
-  const top = niceMax(Math.max(...revenue.map((v) => v / 100000), ...expenses.map((v) => v / 100000), 0.001));
-  const ticks = [0, top / 2, top];
+  const highest = Math.max(...revenue.map((v) => v / 100000), ...expenses.map((v) => v / 100000), 0);
+  const top = niceMax(highest || 1);
+  const ticks = highest ? [0, top / 2, top] : [0];
+  // each month's name stands under its own bars: both rows have the same equal columns, and a month in a narrow one is a number
+  const many = months.length > 6;
+  const gap = small ? "gap-3" : many ? "gap-1.5 @min-[800px]:gap-4" : "gap-3 @min-[520px]:gap-10";
+  const names = small ? (language === "ar" || many ? "hidden" : "") : many ? "hidden @min-[800px]:inline" : "hidden @min-[520px]:inline";
+  const numbers = small ? (language === "ar" || many ? "" : "hidden") : many ? "@min-[800px]:hidden" : "@min-[520px]:hidden";
+  const values = small || months.length > 12 ? "hidden" : many ? "hidden @min-[800px]:block" : "hidden @min-[520px]:block";
   return (
-    <div className={small ? undefined : "pt-3.5"}>
+    <div className={cn("@container", !small && "pt-3.5")}>
       <div className="flex gap-2.5">
         <div className="relative flex-none" style={{ width: 26, height }}>
           {ticks.map((tick) => (
@@ -66,17 +73,19 @@ function Bars({ months, revenue, expenses, height, small }: { months: string[]; 
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="relative" style={{ height }}>
             {ticks.map((tick) => <div key={tick} className="absolute inset-x-0 h-px bg-line" style={{ bottom: `${(tick / top) * 100}%` }} />)}
-            <div className={cn("absolute inset-0 flex items-end", small ? "gap-3" : "gap-10")}>
+            <div className={cn("absolute inset-0 flex items-end", gap)}>
               {months.map((month, index) => (
-                <div key={month} className="flex h-full flex-1 items-end gap-1">
-                  <Column value={revenue[index] ?? 0} top={top} className="bg-primary" label={!small} />
-                  <Column value={expenses[index] ?? 0} top={top} className={GREY} label={!small} />
+                <div key={month} className={cn("flex h-full min-w-0 flex-1 items-end", small || !many ? "gap-1" : "gap-0.5")}>
+                  <Column value={revenue[index] ?? 0} top={top} className="bg-primary" label={values} />
+                  <Column value={expenses[index] ?? 0} top={top} className={GREY} label={values} />
                 </div>
               ))}
             </div>
           </div>
-          <div className={cn("flex", small ? "gap-3" : "gap-10")}>
-            {months.map((month) => <span key={month} className={cn("flex-1 text-center text-t3", small ? "text-[11px]" : "text-[12.5px]")}>{small && language === "ar" ? String(Number(month.slice(5, 7))) : formatMonthNameIn(month, language)}</span>)}
+          <div className={cn("flex", gap)}>
+            {months.map((month) => <span key={month} className={cn("min-w-0 flex-1 text-center text-t3", small ? "text-[11px]" : "text-[12.5px]")}>
+              <span className={names}>{formatMonthNameIn(month, language)}</span><span className={numbers}>{Number(month.slice(5, 7))}</span>
+            </span>)}
           </div>
         </div>
       </div>
@@ -84,10 +93,10 @@ function Bars({ months, revenue, expenses, height, small }: { months: string[]; 
   );
 }
 
-function Column({ value, top, className, label }: { value: number; top: number; className: string; label: boolean }) {
+function Column({ value, top, className, label }: { value: number; top: number; className: string; label: string }) {
   return (
     <div className={cn("relative flex-1 rounded-t-[3px]", className)} style={{ height: `${Math.max(0, (value / 100000 / top) * 100)}%` }}>
-      {label && <span className="absolute -inset-x-3.5 bottom-full pb-1 text-center"><Mono className="text-[11px] text-t2">{thousands(value)}</Mono></span>}
+      <span className={cn("absolute -inset-x-3.5 bottom-full pb-1 text-center", label)}><Mono className="text-[11px] text-t2">{thousands(value)}</Mono></span>
     </div>
   );
 }
