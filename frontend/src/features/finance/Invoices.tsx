@@ -152,7 +152,7 @@ interface Snapshot {
   contract?: { version?: number };
   period?: string;
   currency?: string;
-  lines?: { kind?: string; description?: string; amount_minor?: number }[];
+  lines?: { kind?: string; description?: string; amount_minor?: number; basis?: Record<string, unknown> | null }[];
   subtotal_minor?: number;
   total_minor?: number;
 }
@@ -196,7 +196,7 @@ function IssuedDocument({ content, sha }: { content: string; sha: string | null 
           {(Array.isArray(doc.lines) ? doc.lines : []).map((line, index) => (
             <TableRow key={index}>
               <TableCell className="whitespace-nowrap">{tx(labelOf(LINE_KIND_TEXT, line.kind))}</TableCell>
-              <TableCell><span dir="auto">{line.description ?? "—"}</span></TableCell>
+              <TableCell><span dir="auto">{line.description ?? "—"}</span><PerOrder basis={line.basis} amount={line.amount_minor} currency={currency} /></TableCell>
               <TableCell className="whitespace-nowrap text-end tabular-nums">{money(whole(line.amount_minor), currency)}</TableCell>
             </TableRow>
           ))}
@@ -208,6 +208,17 @@ function IssuedDocument({ content, sha }: { content: string; sha: string | null 
       </Table>
     </section>
   );
+}
+
+/** How a fixed amount per order made a commission line: the orders counted, times the amount; and when a limit changed it. */
+function PerOrder({ basis, amount, currency }: { basis?: Record<string, unknown> | null; amount?: number | null; currency: string }) {
+  const { tx, money } = useFinanceText();
+  if (basis?.model !== "per_order") return null;
+  const { order_count: count, per_order_minor: each } = basis;
+  if (!Number.isSafeInteger(count) || !Number.isSafeInteger(each)) return null;
+  const sum = tx(count === 1 ? "1 paid order × {amount}" : "{n} paid orders × {amount}", { n: count as number, amount: money(each as number, currency) });
+  const limited = amount != null && amount !== (count as number) * (each as number);
+  return <span className="block text-[12px] text-t3">{limited ? `${sum} · ${tx("changed by the month's minimum or cap")}` : sum}</span>;
 }
 
 /** The invoice's own lines (a draft's, or an issued one's read without the business numbers): commission hidden. */
@@ -225,7 +236,7 @@ function Lines({ invoice }: { invoice: Invoice }) {
             {invoice.lines.map((line) => (
               <TableRow key={line.position}>
                 <TableCell className="whitespace-nowrap">{tx(labelOf(LINE_KIND_TEXT, line.kind))}</TableCell>
-                <TableCell><span dir="auto">{line.description}</span></TableCell>
+                <TableCell><span dir="auto">{line.description}</span><PerOrder basis={line.basis} amount={line.amount_minor} currency={invoice.currency} /></TableCell>
                 <TableCell className="whitespace-nowrap text-end tabular-nums">
                   {line.amount_minor === null ? tx("Hidden") : money(line.amount_minor, invoice.currency)}
                 </TableCell>

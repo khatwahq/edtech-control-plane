@@ -1,4 +1,4 @@
-import { FilePlus2, SquarePlus } from "lucide-react";
+import { FilePlus2, SquarePlus, TriangleAlert } from "lucide-react";
 import { type FormEvent, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -21,7 +21,7 @@ import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
   useGetFinanceSettingsQuery,
 } from "./financeApi";
-import { BILLING_PERIOD_TEXT, CURRENCY_RE, MODEL_TEXT, amountText, parseAmount } from "./format";
+import { BILLING_PERIOD_TEXT, CONTRACT_MODELS, CURRENCY_RE, MODEL_TEXT, amountText, parseAmount } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 import { useFinanceText } from "./text";
@@ -41,10 +41,12 @@ interface Draft {
 }
 
 /** A new version starts from the newest one's plan, fee and currency (the person changes what changed); its commission
- * terms are chosen anew: copied from the Settings, typed here, or none. */
+ * terms are chosen anew: copied from the Settings, typed here, or none. A fixed amount per order is kept as the typed
+ * terms' start, since it stands only in the contract and would else be lost. */
 function toDraft(contract?: Contract, client = ""): Draft {
   const newest = contract?.versions.at(-1);
   const currency = newest?.currency ?? "EGP";
+  const before = newest?.commission_terms;
   return {
     client,
     number: "",
@@ -54,7 +56,7 @@ function toDraft(contract?: Contract, client = ""): Draft {
     currency,
     signed_on: "",
     commission: "",
-    terms: toTermsDraft(null),
+    terms: toTermsDraft(before?.model === "per_order" ? { ...before, model: "per_order" } : null),
   };
 }
 
@@ -72,7 +74,7 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
   if (!draft.commission) errors.commission = "Choose the commission terms.";
   else if (draft.commission === "settings") choice = { commission_from_settings: true };
   else if (draft.commission === "custom") {
-    const read = readTerms(draft.terms, currency);
+    const read = readTerms(draft.terms, currency, CONTRACT_MODELS);
     Object.assign(errors, read.errors);
     if (read.terms) choice = { commission_terms: { ...read.terms, base: "paid_orders", currency } };
   }
@@ -85,6 +87,34 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
     signed_on: draft.signed_on || null,
   };
   return { errors, version, choice };
+}
+
+/** What a contract with a fixed amount per order has now (the amount, its minimum and cap) and the new version, as chosen, leaves out. */
+function DroppedTerms({ contract, draft }: { contract?: Contract; draft: Draft }) {
+  const { tx, money } = useFinanceText();
+  const before = contract?.versions.at(-1)?.commission_terms;
+  if (!draft.commission || before?.model !== "per_order") return null;
+  let words: string;
+  if (contract!.commission === "hidden") {
+    // said even after a new amount is typed: a minimum or a cap this person cannot see may be lost with it
+    words = tx("The version before takes a fixed amount for each paid order, and may have a minimum and a cap per month (hidden for your role). None of them is copied: this version has only what you give it here.");
+  } else {
+    const next = draft.commission === "custom" ? draft.terms : null;
+    const perOrder = next?.model === "per_order";
+    const kept = { fee: perOrder && next.perOrder.trim(), minimum: (perOrder || next?.model === "hybrid") && next.minimum.trim(), cap: perOrder && next.cap.trim() };
+    const lost = [
+      { label: "Amount per order", minor: before.per_order_minor, kept: kept.fee },
+      { label: "Minimum per month", minor: before.minimum_minor, kept: kept.minimum },
+      { label: "Cap per month", minor: before.cap_minor, kept: kept.cap },
+    ].filter((term) => term.minor != null && !term.kept);
+    if (!lost.length) return null;
+    words = tx("The version before has these terms, and as chosen here this version will not: {list}.", { list: lost.map((term) => `${tx(term.label)} ${money(term.minor, before.currency)}`).join(" · ") });
+  }
+  return (
+    <p role="status" className="m-0 flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
+      <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{words}</span>
+    </p>
+  );
 }
 
 function DefaultPreview() {
@@ -213,11 +243,12 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
           { value: "none", label: tx("No commission terms") },
         ]}
         error={errorFor("commission")} />
+      <DroppedTerms contract={contract} draft={draft} />
       {draft.commission === "settings" && <DefaultPreview />}
       {draft.commission === "custom" && (
         <fieldset className="grid gap-4 rounded-lg border border-line p-4">
           <legend className="px-1 text-sm font-medium">{tx("This version's commission terms")}</legend>
-          <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} />
+          <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} models={CONTRACT_MODELS} />
           <p className="text-[12.5px] leading-[1.65] text-t3">{tx("Amounts are in the version's currency, on the month's paid orders.")}</p>
         </fieldset>
       )}

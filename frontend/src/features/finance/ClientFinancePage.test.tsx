@@ -480,6 +480,14 @@ describe("A client's finance page: invoices", () => {
     expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. Credited by credit notes: XXX 3.00. XXX 5.00 more comes off the client's next invoice by itself.")).toBeVisible();
   });
 
+  it("a commission of a fixed amount per order says how many orders it counted, at how much, and when a limit changed it", async () => {
+    const line = (position: number, count: number, amount_minor: number) => ({ position, kind: "commission" as const, description: `Commission ${position}`, amount_minor, basis: { model: "per_order", order_count: count, per_order_minor: 2_000 }, adjustment: null });
+    const billed = INVOICE({ id: "i-draft", commission: "shown", lines: [line(1, 115, 230_000), line(2, 1, 5_000)] });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
+    expect(await screen.findByText("115 paid orders × XXX 20.00")).toBeVisible();
+    expect(screen.getByText("1 paid order × XXX 20.00 · changed by the month's minimum or cap")).toBeVisible();
+  });
+
   it("a draft whose commission is hidden is not offered Issue, only an adjustment", async () => {
     const commissioned = INVOICE({ id: "i-draft", commission: "shown", lines: [...DRAFT.lines, { position: 2, kind: "commission", description: "Commission", amount_minor: 1, basis: {}, adjustment: null }] });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage"), serve({ invoices: [commissioned], hide: true }).handler);
