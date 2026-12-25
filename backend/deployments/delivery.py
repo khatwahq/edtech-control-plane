@@ -1402,14 +1402,34 @@ def returned_file(client: Client) -> tuple[FeatureFile | None, str]:
     return confirmed, ""
 
 
+def installer_refusals(client: Client) -> dict[str, list[str]]:
+    """Why the installer refused the client's newest confirmed file, on the servers whose last delivery of it ended
+    so: the reason to their labels. Sending the same file again does not help for either reason kept here:
+    ``older_version`` (the installer keeps one lowest version per server, also from another client's file) and
+    ``wrong_client`` (the server's own ``CLIENT_SLUG`` names another client)."""
+    # guard: unscoped-ok: the client's own files (a system read)
+    file = FeatureFile.objects.filter(client=client, state=F.CONFIRMED).order_by("-version").first()
+    # guard: unscoped-ok: the deliveries of that file (a system read)
+    rows = FeatureDelivery.objects.filter(file=file, server__in=in_service(client.pk)) if file else []
+    if file:
+        rows = rows.order_by("server_id", "-created_at").distinct("server_id").select_related("server")
+    found: dict[str, list[str]] = {}
+    for row in rows:
+        if row.state == D.REFUSED and row.installer_reason in ("older_version", "wrong_client"):
+            found.setdefault(row.installer_reason, []).append(row.server.label)
+    return {reason: sorted(labels) for reason, labels in found.items()}
+
+
 def _fits_status(file: FeatureFile, client: Client) -> bool:
     return (SUSPENDED_MODE in file.enabled) == (client.status == Client.Status.SUSPENDED)
 
 
 def _check_mode(file: FeatureFile, client: Client) -> None:
-    """A file the client's servers have already is sent to another one only while it has the status's mode: after a
-    suspend or un-suspend that waits or failed, it would switch that server the wrong way."""
-    if file.state == F.CONFIRMED and not _fits_status(file, client):
+    """A person sends only a file with the mode of the client's status, whatever its state: during a suspend's hold,
+    or after a suspend or un-suspend that failed, an older one would switch a server the wrong way, or keep it there. A
+    Mac rotation's paired file is let through: it moves the server to the panel's key, without which it can take no
+    suspend file at all."""
+    if open_rotation_of(file) is None and not _fits_status(file, client):
         prechecks.refuse("file_not_current")
 
 

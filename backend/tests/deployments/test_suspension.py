@@ -356,7 +356,7 @@ def test_a_new_server_of_a_suspended_client_is_named_until_a_person_sends_the_fi
     body = reading(suspender, client)
     assert (body["state"], body["servers_unknown"], body["servers_behind"]) == ("suspension_pending", [new.label], [])
     (alert,) = pending_alerts(client)
-    assert new.label in alert.text and "send the client's features file" in alert.text
+    assert new.label in alert.text and "send the client's newest features file" in alert.text
     FeatureDelivery.objects.create(  # guard: unscoped-ok: test
         file=file, client=client, server=new, trigger="manual", state=D.CONFIRMED
     )
@@ -436,12 +436,63 @@ def test_a_confirmed_file_of_the_other_mode_is_never_sent_by_hand(returned, susp
     assert (failed.status_code, failed.json()["code"]) == (409, "file_not_current")
 
 
+def test_a_waiting_ordinary_file_is_not_sent_by_hand_during_a_suspends_hold(place, suspender, clock):
+    """Signed before the suspend and never delivered: the client's newest file, with its features on."""
+    client, _ = place
+    choose(client, suspender.user)
+    old = SigningRequest.objects.create(client=client, kind="sign", state="held", risky=True,  # guard: unscoped-ok
+                                        hold_started_at=timezone.now() - timedelta(hours=2))  # fmt: skip
+    file = after_hold_existing(old, client)
+    signer_person = sign_in(clock, "signer@example.test", {**PERMS, "features.sign": "all"})
+
+    def send():
+        signer_person.step_up(clock, delivery.PURPOSE)
+        return signer_person.send("post", f"/api/features/files/{file.pk}/deliver/")
+
+    assert send().status_code == 202
+    row = latest_delivery(file)
+    act(suspender, clock, client)
+    assert delivery.claim(row.pk) is None
+    row.refresh_from_db()
+    assert (row.state, row.result) == (D.REFUSED, "file_not_current")
+    refused = send()
+    assert (refused.status_code, refused.json()["code"]) == (409, "file_not_current")
+
+
+@pytest.mark.parametrize(
+    ("reason", "advice"),
+    [("older_version", "suspend the client again"), ("wrong_client", "correct CLIENT_SLUG in the server's .env"),
+     ("config", "")],
+)  # fmt: skip
+def test_the_alert_says_what_helps_when_the_installer_refuses(place, suspender, clock, fake, monkeypatch, reason,
+                                                              advice):  # fmt: skip
+    client, _ = place
+    choose(client, suspender.user)
+    file = after_hold(monkeypatch, act(suspender, clock, client))
+    delivery.tick()
+    run(fake, latest_delivery(file), [result_line(file)])
+    new = running_server(client=client)
+    FeatureDelivery.objects.create(  # guard: unscoped-ok: test
+        file=file, client=client, server=new, trigger="manual", state=D.REFUSED, result="installer_refused",
+        installer_reason=reason,
+    )  # fmt: skip
+    delivery.tick()
+    (alert,) = pending_alerts(client)
+    assert (advice in alert.text) and ("Server(s)" in alert.text) == bool(advice)
+    FeatureDelivery.objects.create(  # guard: unscoped-ok: test
+        file=file, client=client, server=new, trigger="manual", state=D.CONFIRMED
+    )
+    delivery.tick()
+    assert not pending_alerts(client)
+
+
 def test_who_may_not_see_servers_gets_their_number_only(returned, clock):
     client, two, _ = returned
     reader = sign_in(clock, "reader@example.test", {"clients.view": "all"})
     body = reading(reader, client)
     assert (body["servers_behind"], body["servers_behind_count"]) == ([], 1)
     assert two.label not in str(body)
+    assert body["servers_disagreeing_count"] == 0
 
 
 def test_no_server_is_behind_while_the_suspend_is_under_way(place, suspender, clock, monkeypatch):

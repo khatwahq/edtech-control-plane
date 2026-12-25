@@ -816,6 +816,21 @@ To check: `GET /api/provider/instances/` (signed in, with `servers.provider` and
 `ok`; otherwise `unauthorized`, `tag_not_found`, `rate_limited`, `network` or `bad_response`. To turn it off, empty the
 five values and recreate the worker. If a credential may have leaked, delete the API user at Contabo.
 
+## 18d. A server moved to another client
+
+The panel changes the client of a server in its own records only. The server's own `/opt/<app>/.env` still has the old
+client's `CLIENT_SLUG`, and its installer refuses every features file of the new client (`wrong_client`). A new suspend
+does not help either. On the server, before the first features file of the new client:
+
+1. Check that no data of the old client is left on it (its database, uploads and backups).
+2. Set `CLIENT_SLUG` in the app's `.env` to the new client's slug, as shown on its page in the panel.
+3. In the panel, open the client's features and send its newest file.
+
+If the installer then answers `older_version`, the server had a newer file of the old client. Sign a new file for the
+new client: any change of its features, or for a suspended client suspend it again.
+
+---
+
 ## 19. Reading logs
 
 ```sh

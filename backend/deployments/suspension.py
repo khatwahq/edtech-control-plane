@@ -173,13 +173,31 @@ def _alert_text(client: Client, state: State) -> str:
     elif state.servers_unknown and state.file is not None and state.file.state in DONE:
         why = (
             f"server(s) {', '.join(state.servers_unknown)} did not last confirm a features file of this client, so "
-            "nothing says whether they are suspended: send the client's features file"
+            "nothing says whether they are suspended: send the client's newest features file"
         )
     elif state.servers_disagreeing:
         why = f"server(s) {', '.join(state.servers_disagreeing)} report the other state"
     else:
         why = f"{state.servers_installed} of {state.servers} server(s) in service installed the file; retried hourly"
+    if state.file is not None and state.file.state in DONE:
+        why += _what_helps(client, "suspend" if state.state == SUSPENSION_PENDING else "un-suspend")
     return f"{what} of {client.name} ({client.slug}) pending: {why}."
+
+
+def _what_helps(client: Client, again: str) -> str:
+    """For a server whose installer refused the client's file for a reason that sending it again never mends."""
+    refused, more = delivery.installer_refusals(client), ""
+    if older := refused.get("older_version"):
+        more += (
+            f". Server(s) {', '.join(older)} had a newer file and refuse this one: {again} the client again, so that "
+            "a new one is signed"
+        )
+    if other := refused.get("wrong_client"):
+        more += (
+            f". Server(s) {', '.join(other)} are still set up for another client: correct CLIENT_SLUG in the server's "
+            ".env first (RUNBOOK, a server moved to another client), then send the file"
+        )
+    return more
 
 
 def watch(now=None) -> None:
