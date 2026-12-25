@@ -114,7 +114,7 @@ class ConnectionTest(models.Model):
     result = models.CharField(max_length=20, blank=True, default="")
     tested_at = models.DateTimeField(null=True, blank=True)
 
-    objects = ScopedManager.from_queryset(DomainSetupQuerySet)()
+    objects = ScopedManager()  # no scope permission: nobody lists it, the Owners' page reads the one row
 
     def __str__(self) -> str:
         return self.result or "never"
