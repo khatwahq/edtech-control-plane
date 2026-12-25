@@ -150,7 +150,7 @@ export function Contacts({ client, canManage }: { client: ClientDetail; canManag
   return (
     <section aria-labelledby="contacts-heading" className="space-y-3 border-t border-border pt-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="contacts-heading" className="text-[14px] font-semibold text-t1">{tx("Contacts")}</h3>
+        <h3 id="contacts-heading" className="text-row font-semibold text-t1">{tx("Contacts")}</h3>
         {editable && <ContactEditor client={client} />}
       </div>
       {client.status === "archived" && canManage && <p className="text-meta text-t3">{tx("Restore the client to change its contacts.")}</p>}
