@@ -57,7 +57,9 @@ def test_a_domain_connected_long_ago_says_nothing(site):
     site.do("check")
     site.do("records")
     long_ago = timezone.now() - news.RECENT - timedelta(days=1)
-    DomainSetup.objects.update(action_at=long_ago)  # guard: unscoped-ok: test
+    DomainSetup.objects.update(created_at=long_ago)  # guard: unscoped-ok: test
+    services.tick(site.cf)
+    site.do("check")  # a later step does not make it news
     services.tick(site.cf)
     assert told() == []
 

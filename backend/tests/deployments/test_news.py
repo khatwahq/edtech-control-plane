@@ -12,6 +12,7 @@ from deployments import services
 from deployments.models import Deployment
 from notifications import services as notifications
 from notifications.models import Alert, Notification
+from remote import registry
 
 from .conftest import line, result, run, to_queued
 from .test_flow import _report
@@ -46,6 +47,22 @@ def test_a_deployment_that_ended_with_a_warning_keeps_its_alert_and_no_message(d
     row.refresh_from_db()
     assert row.state == "verified" and told() == []
     assert Alert.objects.filter(kind=services.FAILED, resolved_at=None).exists()  # guard: unscoped-ok: test
+
+
+def test_a_deployment_whose_pull_password_may_still_work_is_not_told(deployer, clock, world, fake, monkeypatch):
+    """Its run opened a critical alert, and that is what people should read."""
+
+    def stuck(slug, password=None):
+        raise registry.RegistryRefused("revoke_not_confirmed")
+
+    row = to_queued(deployer, clock, fake, world)
+    monkeypatch.setattr(registry, "revoke", stuck)
+    row = run(fake, row)
+    _report(world.server, "v1.1.0")
+    services.tick()
+    row.refresh_from_db()
+    assert row.state == "verified" and told() == []
+    assert Alert.objects.filter(kind=services.NOT_REVOKED, resolved_at=None).exists()  # guard: unscoped-ok: test
 
 
 @pytest.mark.parametrize(
