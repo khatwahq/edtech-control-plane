@@ -112,7 +112,7 @@ the client's finance page, never fixed automatically.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Payment` | → Client, kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
+| `Payment` | → Client, kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, fx_rate (EGP for one unit of the currency; null: not given, and always for EGP), received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
 | `PaymentAllocation` | → Payment, → Invoice, amount_minor, → cancels, reason, recorded_by, recorded_at | which invoices a payment pays: §1.9 |
 
 **The purpose can be classified or corrected later** without reversing the payment, whose row never changes: an
@@ -122,6 +122,15 @@ uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance
 share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
 when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
 upfront value (the balance is then above it).
+
+**The rate of a payment** (`fx_rate`, finance migration 0031, `finance.payment_fx`): how many EGP one unit of its currency
+was worth on the day, as the person entered it, held as an expense's is (numeric 20,10; a decimal string in the API) but
+always to EGP. Optional: a payment without one is valid and shows no EGP worth. Refused for an EGP payment (400
+`same_currency`). A refund names no payment, so it states the rate of its own day; a reversal carries its row's (an
+insert trigger refuses another and copies a missing one). Every payment answer shows `fx_rate` and `converted`, the amount
+in EGP minor units rounded once, half up, to whoever sees the amount. **It informs about that payment only:** balances,
+allocations, settlement, shares, revenue and the profit and loss do not read it; what is converted to EGP there keeps
+using the month's `FxRate`.
 
 `GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
 200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
