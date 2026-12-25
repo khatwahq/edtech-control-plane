@@ -402,9 +402,8 @@ def check_file(file: FeatureFile, *, rotation: MacRotation | None = None, return
     # guard: unscoped-ok: the client's newest file version, for the delivery pre-check
     newest = FeatureFile.objects.filter(client_id=file.client_id).order_by("-version").values_list("pk", flat=True)
     if moved or file.state == F.CONFIRMED:
-        newest = newest.exclude(
-            state=F.FAILED
-        )  # a failed newer file runs nowhere: the one the client has still goes on
+        # a failed newer file runs nowhere: the one the client has still goes on
+        newest = newest.exclude(state=F.FAILED)
     if returned:
         newest = newest.filter(state=F.CONFIRMED)
     if pair is None and on_mac_key(file.client_id):
@@ -614,6 +613,7 @@ def request(actor, file: FeatureFile, *, request=None) -> list[FeatureDelivery]:
             # GAP 7 (owner answer Q1): sending a Mac rotation is an Owner's act
             raise Forbidden("Only an Owner can send the move to the panel's key.", "owner_required")
         check_file(file, rotation=pair)
+        _check_mode(file, client)
         servers = list(targets(file).select_for_update(no_key=True).order_by("pk"))
         if not servers:
             prechecks.refuse("no_server")
@@ -697,8 +697,8 @@ def claim(delivery_id) -> Claim | None:
             try:
                 returned = row.trigger == T.SUSPENSION_RETRY and file.state == F.CONFIRMED
                 check_file(file, rotation=_rotation_row(row), returned=returned)
-                if returned and not _fits_status(file, client):
-                    prechecks.refuse("file_not_current")  # a suspend or un-suspend was asked for meanwhile
+                if returned or row.trigger == T.MANUAL:
+                    _check_mode(file, client)  # a suspend or un-suspend may have been asked for meanwhile
                 check_delivery(client, row.server, delivery=row)
             except CheckRefused as exc:
                 refusal = exc.code
@@ -1404,6 +1404,13 @@ def returned_file(client: Client) -> tuple[FeatureFile | None, str]:
 
 def _fits_status(file: FeatureFile, client: Client) -> bool:
     return (SUSPENDED_MODE in file.enabled) == (client.status == Client.Status.SUSPENDED)
+
+
+def _check_mode(file: FeatureFile, client: Client) -> None:
+    """A file the client's servers have already is sent to another one only while it has the status's mode: after a
+    suspend or un-suspend that waits or failed, it would switch that server the wrong way."""
+    if file.state == F.CONFIRMED and not _fits_status(file, client):
+        prechecks.refuse("file_not_current")
 
 
 def _deliver_to_returned(now) -> None:

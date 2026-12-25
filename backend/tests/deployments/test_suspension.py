@@ -413,6 +413,29 @@ def test_a_server_that_was_another_clients_meanwhile_must_take_the_file_again(
     assert state(client) == "suspended" and not pending_alerts(client)
 
 
+def test_a_confirmed_file_of_the_other_mode_is_never_sent_by_hand(returned, suspender, clock, monkeypatch, fake):
+    """Whether the newer suspend or un-suspend still waits or failed on every server."""
+    client, _, file = returned
+    signer_person = sign_in(clock, "signer@example.test", {**PERMS, "features.sign": "all"})
+
+    def send():
+        signer_person.step_up(clock, delivery.PURPOSE)
+        return signer_person.send("post", f"/api/features/files/{file.pk}/deliver/")
+
+    assert send().status_code == 202
+    row = latest_delivery(file)
+    request = act(suspender, clock, client, "suspend")
+    delivery.claim(row.pk)  # one queued before it is refused as well
+    row.refresh_from_db()
+    assert (row.state, row.result) == (D.REFUSED, "file_not_current")
+    waiting = send()
+    assert (waiting.status_code, waiting.json()["code"]) == (409, "file_not_current")
+    newer = after_hold(monkeypatch, request)
+    FeatureFile.objects.filter(pk=newer.pk).update(state="failed")  # guard: unscoped-ok: test
+    failed = send()
+    assert (failed.status_code, failed.json()["code"]) == (409, "file_not_current")
+
+
 def test_who_may_not_see_servers_gets_their_number_only(returned, clock):
     client, two, _ = returned
     reader = sign_in(clock, "reader@example.test", {"clients.view": "all"})
