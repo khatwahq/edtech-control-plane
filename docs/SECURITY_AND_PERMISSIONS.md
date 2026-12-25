@@ -1914,6 +1914,29 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
   only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
 
+### 6.2zj The clients list's summary and counts (`clientlist/`; read only)
+
+Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, `support_policy`, `updates_blocked`
+(`true` or `false`), `search` and `health`. `GET /api/clients/` takes the same filters but `health`.
+
+- `GET /api/clients/summary/`: the rows, order, paging and other filters (`status`, `stage`, `include_archived`) of
+  `GET /api/clients/`, each row with four more fields.
+- `GET /api/clients/counts/`: `{"all", "uat", "live", "stopped", "archived"}` under the same filters. `uat` and `live`
+  are active clients, `stopped` the suspended ones, and `all` is the three together, without the archived. `status`,
+  `stage` and `include_archived` answer 400 here: the counts are split by them.
+
+| Field | Shown to | When shown (`"hidden": false`) |
+| --- | --- | --- |
+| `health` | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`) | `status`: `healthy`, `warn`, `down`, `unknown`, `maintenance`, or null with no server in service; the rule of `/api/clients/<id>/health/` (`monitoring.client_health`) |
+| `version_running` | a server reader | `versions` on its servers in service, `running` when there is only one, `source`: `reported` by the server, or `recorded` by staff when it reported none |
+| `share` | a finance reader (`finance.view`, `finance.manage`) who also holds `clients.business_metrics`, as on the contracts | the terms in force today: `model`, `rate_bp` when there is one rate, `rates_bp` with each rate of the student bands |
+| `package` | `features.manage` | `package` (id and name; null for a custom set or none), `custom`, `outdated`, `matches_package` |
+
+- Without its permission a field is `{"hidden": true}`; the rest of the list is unchanged.
+- `health` takes one or more statuses with commas, and `none` for no server in service. Without a server reader the
+  filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
+- The number of queries does not grow with the rows.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
