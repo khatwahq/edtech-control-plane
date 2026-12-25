@@ -23,7 +23,7 @@ export const SUSPEND_REFUSAL_TEXT: Record<string, string> = {
   client_reader_required: "You need to be able to see clients to suspend one.",
   not_found: "This client no longer exists. Reload the page.",
   client_archived: "An archived client cannot be suspended or un-suspended.",
-  suspension_waiting: "A suspend or un-suspend of this client is still waiting for the signer. An Owner may cancel it on the Features file tab; then try again.",
+  suspension_waiting: "A suspend or un-suspend of this client is still waiting for the signer. An Owner may cancel it on the client's page, under Features, Technical details; then try again.",
   no_features_set: "This client has no features file and no chosen package, so there is nothing to sign. Choose its package first.",
   use_suspend_action: "The status changes only with Suspend or Un-suspend, which sign a features file.",
   // a second Owner's early approval of a held suspension (owner, 17 Dec)

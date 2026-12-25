@@ -24,11 +24,11 @@ import { Money, Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "../fleetApi";
-import { Card, NotAvailable, Row, Stat } from "./parts";
+import { Card, Cut, NotAvailable, PackageBadge, Row, Stat, StatStrip } from "./parts";
 
 const SHOWN_INVOICES = 10;
 const SHOWN_PAYMENTS = 8;
-const COLS = "grid grid-cols-[110px_minmax(0,1.4fr)_90px_130px_110px_40px] gap-x-4";
+const COLS = "grid grid-cols-[124px_minmax(0,1.4fr)_84px_136px_110px_24px] gap-x-4";
 /** The board draws the Arabic unit nearly as big as the number: 24 px, no letter-spacing. */
 const BIG = { num: "font-sans", unit: "text-[24px] leading-[1.22] tracking-normal" };
 const SMALL = { num: "font-mono text-[12.5px] font-medium text-t1", unit: "text-[11px] font-medium text-t1" };
@@ -191,12 +191,10 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   const shownInvoices = invoiceRows.slice(0, SHOWN_INVOICES);
   const shownPayments = paymentRows.slice(0, SHOWN_PAYMENTS);
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid grid-cols-1 items-start gap-6 min-[1360px]:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-5">
         {errors}
-        <div className="flex gap-7 border-y border-line">
-          {stats.flatMap((stat, index) => (index === 0 ? [stat] : [<span key={`line-${index}`} className="w-px bg-line" />, stat]))}
-        </div>
+        <StatStrip>{stats}</StatStrip>
         {banner && (
           <div role="status" className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text">
             <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{banner}</span>
@@ -204,7 +202,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
         )}
         <Card title={tx("Invoices")} action={<Soon><Button variant="secondary" size="compact" disabled>{plus}{tx("New invoice")}</Button></Soon>}>
           {!readsFinance ? hidden : !invoices.currentData ? <NotAvailable>{invoices.error ? tx("Could not load") : "…"}</NotAvailable> : (
-            <div className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
+            <div className="overflow-x-auto rounded-xl border border-line px-1.5 pb-2 pt-1.5"><div className="min-w-[720px]">
               <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3")}>
                 {head(tx("Invoice"))}{head(tx("For"))}{head(tx("Due"))}{head(tx("Amount"))}{head(tx("Status"))}<span />
               </div>
@@ -214,7 +212,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                   const [tone, word] = chip(invoice);
                   return (
                     <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-lg px-4", invoice.status === "overdue" && "bg-brand-soft")}>
-                      <Mono className="truncate text-[12.5px] font-medium text-t1">{numberOf(invoice)}</Mono>
+                      <Cut className="text-[12.5px] font-medium text-t1">{numberOf(invoice)}</Cut>
                       <span className="text-[13.5px] text-t2">{kinds(invoice)}</span>
                       <span className="font-mono text-[11.5px] text-t3">{invoice.due_on ? dayText(invoice.due_on) : "—"}</span>
                       {invoice.total_minor === null
@@ -237,11 +235,11 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                   );
                 })}
               </div>
-            </div>
+            </div></div>
           )}
         </Card>
       </div>
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
         <Card title={tx("Contract")}>
           {!readsFinance ? hidden : !contracts.currentData ? <NotAvailable>{contracts.error ? tx("Could not load") : "…"}</NotAvailable>
             : !version ? <NotAvailable>{tx("No contract yet")}</NotAvailable>
@@ -281,7 +279,7 @@ function PaymentRow({ row, dayText }: { row: Payment; dayText: (day: string) => 
         <Amount minor={row.amount_minor} currency={row.currency} num="font-mono text-[13px] font-medium text-t1" unit="text-[11px] font-medium text-t1" />
         <span className="flex items-center gap-1.5 text-[12px] text-t3">{tx(METHOD_WORD[row.method] ?? "Other")}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
       </div>
-      <span className="ms-auto font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
+      <span className="ms-auto whitespace-nowrap font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
     </div>
   );
 }
@@ -297,7 +295,7 @@ function ContractRows({ contract, version, upfront }: { contract: Contract; vers
   const figure = terms && !hidden && uses && uses.rate && terms.model !== "student_band" && terms.rate_bp != null ? `${rateText(terms.rate_bp)}%` : null;
   return (
     <div className="flex flex-col">
-      <Row first label={tx("Package")}><StatusBadge className="h-[22px]">{tx(version.plan)}</StatusBadge></Row>
+      <Row first label={tx("Package")}><PackageBadge>{tx(version.plan)}</PackageBadge></Row>
       <Row label={tx("Upfront")}><Amount minor={upfront} currency={version.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[11px] font-medium text-t1" /></Row>
       <Row label={tx("Support share")}>
         {!terms ? <StatusBadge className="h-[22px]">{tx("No revenue share")}</StatusBadge> : (

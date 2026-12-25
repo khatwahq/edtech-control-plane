@@ -57,8 +57,8 @@ export function DataVideoCard({ serverId }: { serverId: string | undefined }) {
   );
   return (
     <Card title={tx("Data and video")}>
-      <div className="flex min-h-[44px] items-center gap-3"><span className={LABEL}>{tx("Recovery copy")}</span><RecoveryCopy serverId={serverId} /></div>
-      <div className="flex items-start gap-3 border-t border-line pt-3.5">
+      <div className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1.5"><span className={LABEL}>{tx("Recovery copy")}</span><RecoveryCopy serverId={serverId} /></div>
+      <div className="flex flex-col items-start gap-x-3 gap-y-2 border-t border-line pt-3.5 sm:flex-row">
         <span className={`${LABEL} pt-1`}>{tx("Video storage")}</span>
         <div className="flex min-w-0 flex-col gap-2.5">
           <div className="flex">
