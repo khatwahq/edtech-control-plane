@@ -11,9 +11,10 @@ crediting it does (its total reveals the client's sales: §7.1).
 
 **What.** An issued or overdue invoice (a draft: 409 ``not_issued``; a void one: 409 ``invoice_void``), or one of its
 credit notes, rendered **from its issued snapshot only**, never from the live rows: a later change to the client's
-name changes no email. The subject names the document and the seller, **never an amount** (§6.4, §9.4): "Invoice
-INV-2027-0001 from <the company name of the finance Settings>". While that name is not set, nothing is sent (409
-``company_name_missing``). The body has no image, no tracking pixel and no link at all.
+name, or to the seller's, changes no email. The subject names the document and the seller, **never an amount** (§6.4,
+§9.4): "Invoice INV-2027-0001 from <company name>". The name is the one in the document's own snapshot; an invoice or
+a credit note issued before the snapshot held it uses the finance Settings' name of today. With neither, nothing is
+sent (409 ``company_name_missing``). The body has no image, no tracking pixel and no link at all.
 
 **The record.** Every send is one ``InvoiceSend`` row (a resend too): the invoice, the credit note or none, the
 contact's id, who, when and the outcome. The row is written **before** the email goes out, as ``sending``, in the
@@ -184,10 +185,20 @@ def render_credit_note(snapshot_text: str, company: str) -> Email:
     rows = [("Amount credited", money(doc["amount_minor"], doc["exponent"], doc["currency"]))]
     subtitle = f"This credits invoice {doc['invoice']['number']}."
     closing = "This email is the credit note: it has no attachment."
+    footer = doc.get("footer") or ""  # as issued; a note without one reads as it always did
     return Email(
         subject=f"Credit note {number} from {company}",
-        text=_text(title, facts, rows, f"{subtitle} {closing}"),
-        html=document_html(title, facts, rows, closing, sender=company, kind="Credit note", subtitle=subtitle),
+        text=_text(title, facts, rows, f"{subtitle} {closing}\n\n{footer}" if footer else f"{subtitle} {closing}"),
+        html=document_html(
+            title,
+            facts,
+            rows,
+            closing,
+            sender=company,
+            kind="Credit note",
+            subtitle=subtitle,
+            footnote=footer,
+        ),
     )
 
 
@@ -276,7 +287,8 @@ def send(actor, invoice_id, *, contact_id, credit_note_id=None, request=None) ->
         contact = _contacts(actor, permissions, client.pk).filter(pk=contact_id).first()
         if contact is None:
             raise Invalid("Choose one of this client's contacts that has an email address.", "invalid_contact")
-        company = finance_settings.current().company_name
+        # a document names the seller it was issued by; without one in its snapshot (an older one): today's
+        company = invoices.seller_of(note or invoice) or finance_settings.current().company_name
         if not company:
             raise Conflict(
                 "Set the company name in the finance settings first: the email names the seller.",

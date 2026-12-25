@@ -118,7 +118,7 @@ export function LogActivityDialog({ prospect, completes, open: shown, onOpenChan
       {/* The body scrolls and the footer stays in view: with a stage, a completed follow-up and the next one, the form is
           taller than a 1440x900 screen. Header and footer sit outside the scrolling region. */}
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] flex flex-col">
+        <DialogContent size="form" className="max-h-[90vh] flex flex-col overflow-hidden">
           <DialogHeader><DialogTitle>Log activity</DialogTitle></DialogHeader>
           <DialogDescription>
             What was done with {prospect.name}. Logged activities are never edited: a correction is a new note.

@@ -32,6 +32,7 @@ class FakeService:
         self.packs: dict[str, dict] = {}
         self.usage_rows: list[dict] = []  # GET /admin/reports/usage
         self.cost_rows: list[dict] | None = None  # GET /admin/reports/costs; None: an older service, 404
+        self.spend: dict | None = None  # GET /admin/reports/provider-spend; None: an older service, 404
         self.providers: list[dict] | None = None  # GET /admin/providers; None: an older service, 404
         self.tested: list[str] = []
         self.queries: list[tuple[str, dict]] = []
@@ -128,6 +129,8 @@ class FakeService:
     def route(self, method, p, query, body):
         if p[0] == "reports":
             self.queries.append((p[1], {name: values[0] for name, values in query.items()}))
+            if p[1] == "provider-spend":
+                return (404, {}) if self.spend is None else (200, self.spend)
             rows = self.usage_rows if p[1] == "usage" else self.cost_rows
             return (404, {}) if rows is None else (200, {"rows": rows, "totals": {}})
         if p[0] == "providers":
@@ -164,7 +167,11 @@ class FakeService:
             return 404, {}
         if len(p) == 2:
             if method == "PATCH":
+                if not body.get("changed_by", "").strip():
+                    return 422, {}  # as the service: every edit names the person
                 for name, value in body.items():
+                    if name == "changed_by":
+                        continue
                     if name.endswith("_minutes"):
                         tenant[name.removesuffix("_minutes") + "_ms"] = value * 60_000
                     else:

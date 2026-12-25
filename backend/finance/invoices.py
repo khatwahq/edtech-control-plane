@@ -847,10 +847,22 @@ def _client_part(client: Client) -> dict:
     return {"id": str(client.pk), "name": client.name, "slug": client.slug}
 
 
-def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dict:
+def _seller_part(settings_now) -> dict:
+    """The seller's texts of an issued document, an invoice or a credit note: the Settings' company name and footer of
+    now. A text that is not set has no key."""
+    footer, seller = settings_now.invoice_footer, settings_now.company_name
+    return {**({"footer": footer} if footer else {}), **({"seller": {"name": seller}} if seller else {})}
+
+
+def _require_seller(settings_now) -> None:
+    """No invoice and no credit note is issued without the seller's name: it is copied into the document for good."""
+    if not settings_now.company_name:
+        raise Conflict("Set the company name in the finance settings first.", "company_name_missing")
+
+
+def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine], settings_now) -> dict:
     version = invoice.contract_version
     report = invoice.monthly_report
-    footer = finance_settings.current().invoice_footer
     return {
         "schema": INVOICE_SCHEMA,
         "number": invoice.number,
@@ -875,24 +887,30 @@ def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dic
             if report is not None
             else None
         ),
-        **({"footer": footer} if footer else {}),  # the Settings' text now; no key when there is none
+        **_seller_part(settings_now),
         "salt": _salt(),
     }
 
 
-def footer_of(invoice: Invoice) -> str | None:
-    """The footer the invoice was issued with, from its snapshot only. ``None`` for a draft, for an invoice issued with
-    no footer and for one issued before there was such a setting: never the Settings' text of today."""
-    return (json.loads(invoice.snapshot).get("footer") or None) if invoice.snapshot else None
+def footer_of(document: Invoice | CreditNote) -> str | None:
+    """The footer the document was issued with, from its snapshot only. ``None`` for a draft, for a document issued with
+    no footer and for one issued before the snapshot held it: never the Settings' text of today."""
+    return (json.loads(document.snapshot).get("footer") or None) if document.snapshot else None
+
+
+def seller_of(document: Invoice | CreditNote) -> str | None:
+    """The company name the document was issued with, from its snapshot only. ``None`` for a draft, and for a document
+    issued while no name was set or before the snapshot held it."""
+    return ((json.loads(document.snapshot).get("seller") or {}).get("name") or None) if document.snapshot else None
 
 
 # --- issue ----------------------------------------------------------------------------------------------------------
 
 
-def _payment_terms(invoice: Invoice) -> int:
+def _payment_terms(invoice: Invoice, settings_now) -> int:
     """The contract version's payment terms, else the Settings' value now (copied onto the invoice)."""
     days = invoice.contract_version.payment_terms_days
-    return days if days is not None else finance_settings.current().payment_terms_days
+    return days if days is not None else settings_now.payment_terms_days
 
 
 @audit.refusals("finance.invoice_issued", target_type="invoice")
@@ -905,7 +923,8 @@ def issue(
     nothing is issued: the draft is marked ``newer_data`` and the answer is 409 ``stale_draft``, so that a person
     rebuilds it and looks again. **Revenue share is never left out in silence**: when the contract has commission terms
     and the draft gives a reason (``commission.TO_CONFIRM``) for which some of it is missing, it is issued only when
-    ``confirm_missing_commission`` names every such reason; else 409 with the first one not named."""
+    ``confirm_missing_commission`` names every such reason; else 409 with the first one not named. Without a company
+    name in the Settings nothing is issued (409 ``company_name_missing``)."""
     if not issuing_enabled():
         raise AuditedConflict("Issuing invoices is switched off on this panel.", "issuing_disabled")
     with transaction.atomic(), audit.batch():
@@ -965,15 +984,17 @@ def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirme
             "A service charge of this draft was reversed or is on another invoice now: rebuild the draft.",
             "stale_draft",
         )
+    settings_now = finance_settings.current()  # read once: the terms, the footer and the name are of one moment
+    _require_seller(settings_now)
     _step_up(actor, request)
     today = cairo_today()
     invoice.number = next_number(DocumentCounter.Series.INVOICE, today.year)
     invoice.issued_on = today
-    invoice.payment_terms_days = _payment_terms(invoice)
+    invoice.payment_terms_days = _payment_terms(invoice, settings_now)
     invoice.due_on = today + timedelta(days=invoice.payment_terms_days)
     invoice.issued_by = actor
     invoice.issued_at = timezone.now()
-    invoice.snapshot = canonical(_snapshot(invoice, client, lines))
+    invoice.snapshot = canonical(_snapshot(invoice, client, lines, settings_now))
     invoice.snapshot_sha256 = sha256_hex(invoice.snapshot)
     invoice.status = Status.ISSUED
     invoice.newer_data = False
@@ -1089,7 +1110,10 @@ def credit(
 
     While the invoice has an **open order credit** (design/finance.md §3.6) the caller says whether the note is for the
     reversed orders (409 ``order_credit_open`` otherwise): ``True`` takes at most what is open and settles that much of
-    it; ``False`` is about something else and leaves it open."""
+    it; ``False`` is about something else and leaves it open.
+
+    The snapshot holds the Settings' company name and footer of now, as an invoice's does; without a company name
+    nothing is issued (409 ``company_name_missing``)."""
     amount = _amount(amount_minor, signed=False)
     reason = _reason(reason)
     if not issuing_enabled():
@@ -1123,6 +1147,8 @@ def credit(
         # what later invoices gave back for its orders is no longer there to credit
         if credited(invoice) + amount > invoice.total_minor or amount > order_credits.creditable(invoice):
             raise Conflict("The credit notes would exceed the invoice's total.", "credit_exceeds_total")
+        settings_now = finance_settings.current()
+        _require_seller(settings_now)
         _step_up(actor, request)
         today = cairo_today()
         number = next_number(DocumentCounter.Series.CREDIT_NOTE, today.year)
@@ -1138,6 +1164,7 @@ def credit(
                 "amount_minor": amount,
                 "reason": reason,
                 **({"for_reversed_orders": said} if said is not None else {}),
+                **_seller_part(settings_now),
                 "salt": _salt(),
             }
         )

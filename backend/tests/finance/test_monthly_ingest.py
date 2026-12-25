@@ -454,6 +454,18 @@ def test_a_day_without_daily_numbers_marks_no_daily_data(client, platform):
     assert reports().get().daily_check == "no_daily_data"
 
 
+@pytest.mark.parametrize("day", [3, 20], ids=["a day with sales", "a quiet day"])
+def test_a_day_whose_orders_could_not_be_read_proves_nothing(client, platform, day):
+    sales = {
+        date(2026, 12, 3): [{"currency": "XXX", "count": 2, "amount": 313.37}],
+        date(2026, 12, 17): [{"currency": "XXX", "count": 1, "amount": 42.43}],
+    }
+    _every_day(platform, {**sales, date(2026, 12, day): None})
+    assert platform.send(client).status_code == 204
+    row = reports().get()
+    assert (row.daily_check, row.mismatch_days) == ("no_daily_data", [])
+
+
 def test_a_provisioned_server_cannot_send_a_monthly_report(client, platform):
     """Decision 54 opens the live report to a provisioned server, never the money report."""
     type(platform.server).objects.filter(pk=platform.server.pk).update(status="provisioned")

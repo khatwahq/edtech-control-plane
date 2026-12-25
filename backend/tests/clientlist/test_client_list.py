@@ -18,6 +18,7 @@ from fleet.eligibility import update_eligibility
 from fleet.models import Client, Server
 from monitoring.models import ServerHealth
 from notifications.models import Alert, Subject
+from tests.finance.noise import without_random_values
 
 from .conftest import make_client, make_release, make_server, sign_in
 
@@ -238,8 +239,9 @@ def test_a_plain_client_reader_gets_the_list_with_everything_hidden(clock):
     response = sign_in(clock, "list.plain@example.test", {"clients.view": "all"}).get(SUMMARY)
     assert response.status_code == 200
     assert all(response.json()["results"][0][name] == HIDDEN for name in FIELDS)
+    text = without_random_values(response.content.decode())  # a timestamp's microseconds may hold any digits
     for leaked in ("v1.3.1", "777", f"Package of {client.slug}"):
-        assert leaked not in response.content.decode()
+        assert leaked not in text
 
 
 @pytest.mark.parametrize("path", [SUMMARY, COUNTS])

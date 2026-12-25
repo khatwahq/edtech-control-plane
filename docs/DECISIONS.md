@@ -307,6 +307,9 @@ own list; that number is given in brackets. References in the code and docs use 
     videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
     `CLOUDFLARE_PANEL_ADDRESSES` are set. Once a day the worker re-reads each active zone and its four names (GET
     only, the same token and permissions); "check" reads them on request. The wizard's domain step uses that reading.
+    **Test connection** (Settings, Owners only): `web` queues a request, the worker verifies the token and reads one
+    zone and its DNS records (GET only), and a fixed code and the time are stored. It proves reading, not writing. The
+    token stays in the worker's environment: the page can only say that it is set on the host.
 51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
     backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
     (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
@@ -410,6 +413,27 @@ own list; that number is given in brackets. References in the code and docs use 
     amounts; it clears when the budget is raised above the cost or removed, or the month ends, and is not raised again
     that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
     cleared.
+    **Wallets of the prepaid providers** (owner, 2026-12-25; `aireviewer/wallets.py`, append-only `AiWalletEntry`): what
+    is left at Anthropic and DeepSeek and how many days it lasts, so that money is topped up little by little. A top-up
+    is recorded by hand as one expense of the Khatwa AI service and one entry, together; reversing the expense takes it
+    back. A reconcile keeps the balance the provider's page shows, its difference from ours, and the service's lifetime
+    total read in the same request. Remaining = that balance + later top-ups - the growth of the total, so no clock is
+    compared. It is unknown, never guessed, when more was spent than topped up before any reconcile, or once the total
+    was seen to go down (a restored service database): the panel records that as an entry of its own, and only a new
+    reconcile ends it. A fall between two readings that has grown back by the next one is not seen. Days left use the
+    average of the last seven days. Owners get one alert per provider: below 7 days a warning, below 3 critical, and a warning of its own
+    while only a reconcile can say what is left; the first ends
+    with a top-up or reconcile that brings 7 days or more, or from 10 days on, so it does not come and go with the hours
+    of a day. A reading is used for a minute; a reconcile always asks anew. Azure is billed after use: no wallet, and a warning above 80% of its budget. The
+    spend is the service's own estimate at list prices, so a reconcile normally shows a difference. **Two profits, two
+    questions:** the profit and loss counts recorded expenses, so a top-up counts when it is paid; the Money tab counts
+    what was used. Neither adds the two.
+    **Azure's free tier** (owner, 2026-12-25; `aireviewer/free_tier.py`): the Providers tab shows the tier in use and
+    how much of the month's free audio is used, counted against the service's guard, which is below Microsoft's
+    allowance; the month is a UTC one. Owners get a warning from 80%
+    on; a critical alert when Azure has taken no recording for ten minutes, whatever the reason; a warning when the free
+    key is refused (with `auto` everything is then paid); and one after five "too many requests" answers in 24 hours.
+    The panel changes no tier.
     **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
     `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
     charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the

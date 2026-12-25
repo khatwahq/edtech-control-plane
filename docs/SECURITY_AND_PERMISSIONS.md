@@ -817,7 +817,7 @@ Added after review:
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
 | `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
-| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`) | all | |
+| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`; the 12 steps' progress comes from these same checks each time, never stored, so a step a person may not know about is shown as not checked, never as done; only the step the person left at is stored, audited as `onboarding.step_kept`) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
@@ -838,9 +838,9 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 | `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget, reconcile a provider's balance; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider; record a provider's top-up, which also needs `finance.expenses.manage` and its step-up `finance.expenses`, because it is an expense) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
-| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
+| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -949,7 +949,7 @@ dangerous: reading an alert changes nothing, and acknowledging one records who h
 | --- | --- | --- |
 | list and read alerts, with the delivery state of their messages (`GET /api/alerts/`, `/api/alerts/<id>/`) | `alerts.view` or `alerts.ack` | — |
 | acknowledge an alert (`POST /api/alerts/<id>/acknowledge/`) | `alerts.ack` | the alert's version (428/409 `stale_version`); not resolved (409 `alert_resolved`); not already acknowledged (409 `already_acknowledged`); the actor's permission again after the lock |
-| the inbox (`GET /api/inbox/`, `/api/inbox/count/`, `/api/inbox/<id>/`) | every signed-in staff user, for the alerts their permissions show them **now** (the same rule as the list above, audiences included); empty without any | the typed fields and `subject_name` each need the reader's own permission on that object (servers, clients, finance, expenses) and are null without it; an invoice total that would reveal the commission also needs `clients.business_metrics` |
+| the inbox (`GET /api/inbox/`, `/api/inbox/count/`, `/api/inbox/<id>/`) | every signed-in staff user, for the alerts their permissions show them **now** (the same rule as the list above, audiences included), and the news that work finished well (`notifications.services.tell`: the alert readers; never emailed or sent, audited as `notification.told`); empty without any | the typed fields and `subject_name` each need the reader's own permission on that object (servers, clients, finance, expenses) and are null without it; an invoice total that would reveal the commission also needs `clients.business_metrics` |
 | mark an inbox item read, done, or not done (`POST /api/inbox/<id>/read/`, `/done/`, `/restore/`), or all read (`/api/inbox/read-all/`) | the person themselves, for items they may see now (404 otherwise) | the item's `revision` (428/409 `stale_version` with the item as it is); for all, the `items` the list showed, each `{id, revision}`: one that escalated meanwhile or was not shown stays unread. Personal state only: it changes no alert and no record of the business, so it needs no step-up and writes no audit event |
 | receive alert emails | every active, activated holder of `alerts.view` or `alerts.ack` | checked again when each email is sent: a deactivated user or one who lost both keys is skipped (`cancelled`) |
 
@@ -1091,10 +1091,10 @@ that would happen). Any role may hold it; no role holds it at install except the
 
 | Action | Who | Server checks |
 | --- | --- | --- |
-| read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
+| read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | a feature's `group` (and `groups`, their labels) is for display only: never in a package or a signed file; the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
 | create a package (`POST /api/features/packages/`) | `features.manage` + step-up | only catalog keys, released, never a control switch (`suspended_mode`), requirements in the set, core keys included, not empty (400 with a fixed code); a unique name (409 `name_taken`) |
 | edit, archive, restore (`PATCH …/<id>/`, `POST …/archive/`, `…/restore/`) | `features.manage` + step-up | the package's version (428 `version_required`, 409 `stale_version`); an archived package is not edited (409 `archived`); a package a client is meant to have is not archived (409 `package_in_use`) |
-| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`) |
+| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`); a set that turns on a feature whose screens are not on at the client (409 `screens_not_on`; the message names the screens, never a server) |
 
 - **Record only.** No route signs, writes or sends a features file, and nothing reaches a server: the chosen package
   is what the client is *meant* to have (the answer carries `delivered: false` and says so). Signing, delivery, days
@@ -1159,6 +1159,32 @@ request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner a
   mismatch is refused with a critical alert); a pending file (signed, not confirmed) blocks package changes and
   renewals; the envelope is at most 65 536 bytes. Refusal codes are stable (`requester_lacks_permission`,
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
+- **A feature that needs screens** (`features.screens`: `ai_speaking` needs the new student and staff screens) is
+  refused with `screens_not_on` when it is being turned on for a client whose servers do not all report them on
+  (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file and a move from
+  the Mac key, and again by the signer just before it signs. "Already has it" means the newest file a server of the
+  client **may hold** (`features.models.held_file`): one that can still be delivered, or that a server in service took
+  or may have taken. A file every server refused, that expired undelivered, or that only servers out of service
+  confirmed does not count (a replacement server starts without it); one that expired after some servers took it does. A renewal or key rotation is never refused by the rule, nor
+  a suspend or un-suspend of **any** client: that keeps the client's latest intent and re-signs what the client
+  has, as a renewal does. It leaves out only a feature that needs screens, that no server may hold **and** that the
+  client's newest confirmed file does not have (`features.models.had_features`), with what requires it, whatever the
+  reports say. So for these two kinds the confirmed file counts even while its server is out of service: that server
+  may come back and must not lose the feature. A replacement server whose screens are off may then get the feature by
+  an un-suspend, as by a renewal; the alert of that server (`features.screens_off`) tells it. Such a file names no
+  package (it shows as a custom set), the Owners' notice names what was left out, and the chosen package does not
+  change. Turning the feature on afterwards is a normal request.
+- **A suspension goes before a waiting request.** While a suspend or un-suspend is undecided, the signer refuses a
+  person's `sign` request of that client (`suspension_waiting`), so the suspension signs the set it was recorded and
+  told with; web refuses such a request at once (409 `suspension_waiting`), and any
+  such request of a suspended client (409 `end_suspension_first`; the status stays after a suspend is cancelled). The signer
+  refuses both too, whether or not the client has a file: only a suspend, with its hold, may put `suspended_mode` in a
+  client's file. A renewal of a suspended client is signed as before. The notice of an un-suspend names a feature of
+  the chosen package that is still left out, so that an Owner can have it asked for. If a feature that needs screens stops being
+  held before the suspension is signed (a file fails, a server leaves service), it is left out: the request takes the
+  signed set, `features.file_signed` records it and every Owner is told. The other way round nothing is added: a
+  feature the request or its hold left out stays out even if a server that holds it comes back. The hold is never
+  started again for either.
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
   rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
   suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
@@ -1422,6 +1448,10 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   `duplicate_contact`: never which prospect, its name or its assignee.
 - **The lookup** is a `POST` (the value in the body, never in a URL) and answers only the prospects the caller may see,
   in the list form. The reveal and the lookup answer with `Cache-Control: no-store`.
+- **The estimate and the package of interest** (design/crm.md §2.8) are read by whoever may see the lead and written with
+  `crm.manage` covering it. The totals per currency, `due_today` and the demo figures run on the caller's scoped
+  queryset, so they say nothing about a lead the caller cannot see. `GET /api/crm/options/` gives the active packages'
+  ids and names to `crm.manage` holders only (not their features, which stay with `features.manage`).
 - **Audit** (`crm.prospect_created`, `crm.prospect_updated`, `crm.prospect_assigned`, `crm.stage_changed`,
   `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
   name, a contact, notes or a description.
@@ -1509,6 +1539,11 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   `unallocated_minor`; a link to an invoice whose total the reader may not see is left out (`allocations_hidden`).
   A holder of `finance.record_payment` alone reads no invoice, but a refused link tells them that an amount is above what is
   open on the invoice they named.
+- **Known inference, accepted (decided 25 Dec 2026)**: without `clients.business_metrics`, one payment with
+  `allocations_hidden` beside one invoice whose `settlement` is `paid` still tells that invoice's hidden total, when the
+  client has no other invoice or payment to explain it. The audit entry of the link names the same payment and invoice.
+  Payments are shown to `finance.view` on purpose, because collecting needs them, so this is not closed. Never read an
+  invoice's total as a secret from someone who reads the client's payments.
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
   (payment id, client id, kind, method, `has_reference`, `has_fx_rate`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
@@ -1890,7 +1925,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 
 | Dataset | Needs | Rows | Filters |
 | --- | --- | --- | --- |
-| `finance` | `finance.export` and `finance.view` | invoices (last columns: `settlement`, `paid_amount`, `open_amount`, the amounts hidden with the total), credit notes, payments, refunds, reversals | `client`, `period` |
+| `finance` | `finance.export` and `finance.view` | invoices (`settlement`, `paid_amount`, `open_amount`, the amounts hidden with the total), credit notes, payments, refunds, reversals (last columns: `fx_rate`, `amount_egp`) | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
@@ -1917,7 +1952,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   ones that count now (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
-  added up or converted.
+  added up. None is converted, except a payment's `amount_egp`: its amount by the rate stored on it, empty without one.
 - **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
 - **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
   throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given), row count, sha256. No value from a row and none of the
@@ -1967,6 +2002,14 @@ What a form may offer for a server. No new permission key and nothing seeded: th
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
   a rename, servers with the old name are no longer counted.
 - Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
+
+### 6.2zl Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
+
+`GET /api/cloudflare/` and `POST /api/cloudflare/test/` are for **Owners only**; the POST confirms the role and the
+session again under the account lock. No step-up: a test only reads at Cloudflare, like a domain's "check". `web` queues
+a random request id; the default worker, the only process with the token, makes the calls and stores one fixed code, the
+time and a keyed fingerprint (HMAC) of the token and account, which no answer shows: once either is replaced, the
+worker's timed job drops the result within five minutes. Audit: `cloudflare.test_requested` (no details) and `cloudflare.tested` (`result`, the code).
 
 ### 6.3 Default roles at first install (4)
 

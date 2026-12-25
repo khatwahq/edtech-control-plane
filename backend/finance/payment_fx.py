@@ -4,8 +4,9 @@ before that rule, and its reversal, may have none, so the column stays nullable.
 (``expenses.ledger``: the same type, digits, refusals and rounding; a test compares the two), except that it is always
 to EGP, so no second currency is stored.
 
-It informs about its own payment only. No balance, allocation, settlement, share, revenue or profit figure reads it, and
-no two currencies are added with it. ``FxRate`` is another thing: the panel's rate of a month."""
+It says what its own payment was worth. The profit and loss (``expenses.profit_loss``) converts the payment by it, and
+by the month's ``FxRate`` only when the payment has none; the finance export shows it. No balance, allocation,
+settlement, share or invoiced revenue reads it."""
 
 from __future__ import annotations
 
@@ -36,16 +37,21 @@ def require(rate: Decimal | None, currency: str) -> None:
         raise Invalid("Give the exchange rate: what one unit of the currency was worth in EGP.", "fx_rate_required")
 
 
+def to_egp(amount_minor: int, currency: str, rate: Decimal) -> int:
+    """``amount_minor`` of ``currency`` in EGP minor units by ``rate``, rounded once, half up."""
+    with localcontext() as context:
+        context.prec = 60  # exact for any amount times any stored rate
+        scale = Decimal(10) ** (exponent(PAYMENT_FX_CURRENCY) - exponent(currency))
+        return int((Decimal(amount_minor) * rate * scale).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
 def in_egp(row: Payment) -> int | None:
-    """The amount in EGP minor units, above zero like the amount itself, rounded once, half up; None without a rate."""
+    """The amount in EGP minor units, above zero like the amount itself; None without a rate."""
     if row.currency == PAYMENT_FX_CURRENCY:
         return row.amount_minor
     if row.fx_rate is None:
         return None
-    with localcontext() as context:
-        context.prec = 60  # exact for any amount times any stored rate
-        scale = Decimal(10) ** (exponent(PAYMENT_FX_CURRENCY) - exponent(row.currency))
-        return int((Decimal(row.amount_minor) * row.fx_rate * scale).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return to_egp(row.amount_minor, row.currency, row.fx_rate)
 
 
 def data(row: Payment) -> dict:

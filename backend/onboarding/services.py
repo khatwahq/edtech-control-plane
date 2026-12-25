@@ -27,12 +27,13 @@ from rbac import services as rbac
 
 from . import brand_form, brand_rules
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ProblemsFound, StaleVersion, VersionRequired
-from .models import LIVE_STEPS, STEPS, AssetRole, Onboarding, OnboardingAsset
+from .models import BRAND_STEP, LIVE_STEPS, STEP_KEYS, STEPS, AssetRole, Onboarding, OnboardingAsset
+from .readiness import progress_of
 from .readiness import register as register_check  # noqa: F401  (for the apps that answer a wizard step)
 
 KEY = "clients.onboard"  # every route of the wizard, and the Today section, needs it at the ``all`` scope
 
-STEP = "brand"
+STEP = BRAND_STEP
 # One request may carry at most this many bytes of image: the platform's cap (1.5 MB), held under the panel's proxy
 # limit (``client_max_body_size 1m``) so an upload is refused here with a sentence, not by the proxy with a 413.
 MAX_UPLOAD = 900_000
@@ -128,6 +129,25 @@ def problems_of(onboarding: Onboarding) -> dict[str, list[str]]:
     return brand_form.problems(onboarding.client.slug, onboarding.brand, names, refused)
 
 
+def leave_at(actor, onboarding: Onboarding, step, *, version: int | None, request=None) -> Onboarding:
+    """Keeps the step the person is on, for the next visit. It says nothing about what is done. The step already kept:
+    nothing is written."""
+    if not isinstance(step, str) or step not in STEP_KEYS:
+        raise Invalid("Choose one of the wizard's steps.", "unknown_step")
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        row = _lock(onboarding.pk)
+        _check_version(version, row.version)
+        rbac.require_session(actor, request)
+        if row.current_step != step:
+            row.current_step = step
+            row.version += 1
+            row.save(update_fields=["current_step", "version", "updated_at"])
+            _record("onboarding.step_kept", request, actor, row.pk, {"step": step})
+    return row
+
+
 def save_brand(actor, onboarding: Onboarding, values: dict, *, version: int | None, request=None) -> Onboarding:
     """Saves the typed values (any of the form's fields). The draft may be incomplete: problems are returned by
     ``problems_of``, and only "Finish" refuses them. Editing a finished step opens it again."""
@@ -145,8 +165,9 @@ def save_brand(actor, onboarding: Onboarding, values: dict, *, version: int | No
         changed = sorted(name for name in merged if merged[name] != current[name])
         row.brand = brand_form.clean(merged)
         row.brand_done_at = None
+        row.current_step = STEP
         row.version += 1
-        row.save(update_fields=["brand", "brand_done_at", "version", "updated_at"])
+        row.save(update_fields=["brand", "brand_done_at", "current_step", "version", "updated_at"])
         found = sorted(problems_of(row))
         _record(
             "onboarding.brand_saved", request, actor, row.pk, {"step": STEP, "fields": changed, "problem_fields": found}
@@ -198,8 +219,9 @@ def upload(
         OnboardingAsset.objects.filter(onboarding=row, role=role).delete()
         asset = OnboardingAsset.objects.create(onboarding=row, role=role, suffix=suffix, content=data, size=len(data))
         row.brand_done_at = None
+        row.current_step = STEP
         row.version += 1
-        row.save(update_fields=["brand_done_at", "version", "updated_at"])
+        row.save(update_fields=["brand_done_at", "current_step", "version", "updated_at"])
         _record(
             "onboarding.asset_uploaded",
             request,
@@ -222,8 +244,9 @@ def remove_asset(actor, onboarding: Onboarding, role: str, *, version: int | Non
         if not removed:
             raise NotFound("There is no such file.", "not_found")
         row.brand_done_at = None
+        row.current_step = STEP
         row.version += 1
-        row.save(update_fields=["brand_done_at", "version", "updated_at"])
+        row.save(update_fields=["brand_done_at", "current_step", "version", "updated_at"])
         _record("onboarding.asset_removed", request, actor, row.pk, {"step": STEP, "role": role})
 
 
@@ -263,31 +286,43 @@ def export_zip(actor, onboarding: Onboarding, *, request=None) -> bytes:
 # --- reading: the wizard's steps and the list's rows ---------------------------------------------------------------
 
 
-def steps_of(row: Onboarding) -> list[dict]:
-    """done / current / next per step. Only Brand is live in W-1 (the others say "coming next"): it is done once its
-    step is finished, else it is the current one; every other step is next."""
-    out, current_set = [], False
+def resume_step(row: Onboarding, progress: dict) -> str | None:
+    """The step to open: where the person left, unless it is done meanwhile; then the first step not done. A step nobody
+    checked, or that this person may not know about, is not called open. None: nothing known is left to do."""
+    if row.current_step in STEP_KEYS and progress[row.current_step] is not True:
+        return row.current_step
+    return next((key for key in STEP_KEYS if progress[key] is False), None)
+
+
+def steps_of(row: Onboarding, progress: dict) -> list[dict]:
+    """The 12 steps. ``state``: done (its check says ``ok`` now), current (``resume_step``) or next. ``checked`` false:
+    whether it is done is not known (no check yet, or not for this person), so "next" is not "not done"."""
+    current = resume_step(row, progress)
+    out = []
     for key, title, hint, link in STEPS:
-        live = key in LIVE_STEPS
-        done = live and bool(row.brand_done_at)
-        if done:
-            state = "done"
-        elif live and not current_set:
-            state, current_set = "current", True
-        else:
-            state = "next"
-        out.append({"key": key, "title": title, "hint": hint, "live": live, "state": state, "link": link})
+        state = "done" if progress[key] is True else "current" if key == current else "next"
+        out.append(
+            {
+                "key": key,
+                "title": title,
+                "hint": hint,
+                "live": key in LIVE_STEPS,
+                "state": state,
+                "checked": progress[key] is not None,
+                "link": link,
+            }
+        )
     return out
 
 
-def summary_of(row: Onboarding) -> dict:
-    steps = steps_of(row)
+def summary_of(row: Onboarding, progress: dict) -> dict:
     return {
         "id": str(row.pk),
         "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
         "brand_done": bool(row.brand_done_at),
-        "steps_done": sum(1 for step in steps if step["state"] == "done"),
-        "steps_total": len(steps),
+        "steps_done": sum(1 for done in progress.values() if done is True),
+        "steps_total": len(STEPS),
+        "resume_step": resume_step(row, progress),
         "updated_at": row.updated_at,
         "created_at": row.created_at,
     }
@@ -296,17 +331,19 @@ def summary_of(row: Onboarding) -> dict:
 def today_onboardings(user, held, limit: int) -> dict | None:
     """The "Today" page's onboarding section (``GET /api/today/``): the onboardings in progress, the latest saved
     first, each with the step the wizard is on; ``None`` without ``clients.onboard`` (at the ``all`` scope, as the
-    wizard's own routes ask). Two queries whatever the number of rows."""
+    wizard's own routes ask). The number of queries does not depend on the number of rows."""
     if held.get(KEY) != ALL:
         return None
     rows = Onboarding.objects.for_user(user, KEY).order_by("-updated_at", "id")
+    page = list(rows.select_related("client")[:limit])
+    progress = progress_of(user, page, held)
+    titles = {key: title for key, title, *_ in STEPS}
     results = []
-    for row in rows.select_related("client")[:limit]:
-        steps = steps_of(row)
-        current = next((step for step in steps if step["state"] == "current"), None) or next(
-            (step for step in steps if step["state"] != "done"), steps[-1]
-        )
-        results.append({**summary_of(row), "current_step": current["title"]})
+    for row in page:
+        done = progress[row.pk]
+        # nothing known is left: the first step nobody could check, else the last one
+        current = resume_step(row, done) or next((key for key in STEP_KEYS if done[key] is None), STEP_KEYS[-1])
+        results.append({**summary_of(row, done), "current_step": titles[current]})
     return {"count": rows.count(), "results": results, "can_act": True}
 
 

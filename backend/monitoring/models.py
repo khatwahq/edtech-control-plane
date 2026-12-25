@@ -80,7 +80,7 @@ class ServerHealth(BaseModel):
 
 
 class ProbeSample(models.Model):
-    """One probe cycle of one server: the three results. Kept 30 days (design/observability.md §4)."""
+    """One probe cycle of one server: the three results. Kept (design/observability.md §4)."""
 
     id = models.BigAutoField(primary_key=True)
     server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
@@ -158,7 +158,7 @@ class ReportToken(BaseModel):
     """A server's report token (design/observability.md §5.1). The bearer string is ``<key_id>.<secret>``; the panel
     keeps only ``key_id`` (public, 12 characters) and the SHA-256 of the secret. At most two live per server: the
     current one and, during a rotation, its replacement (``replaces`` names the token it will retire on its first
-    report). Revoked rows are kept a year, then pruned."""
+    report). No row is deleted: a year after a token is revoked, its secret hash is blanked (``services.prune``)."""
 
     class End(models.TextChoices):
         ROTATED = "rotated"  # its replacement reported
@@ -243,7 +243,7 @@ FLAG_COLUMNS = ("reboot_required", "db_connected", "redis_connected", "nginx_up"
 
 
 class ReportSample(models.Model):
-    """One accepted report of one server (§4): kept 48 h. ``sampled_at`` is the panel's receive time minus the agent's
+    """One accepted report of one server (§4): kept. ``sampled_at`` is the panel's receive time minus the agent's
     ``age_s`` (§5.4), so a wrong server clock cannot move it. ``detail`` holds the schema-checked lists (mounts,
     containers, queues, ports, errors, the release); business values are never stored here (O5 takes them)."""
 
@@ -272,7 +272,7 @@ class ReportSample(models.Model):
 
 class RouteStatHour(models.Model):
     """Per server per hour per route template (the agent's top 50 by p95 over its last hour): the latest report of
-    that hour wins. Kept 30 days."""
+    that hour wins. No age-based deletion."""
 
     id = models.BigAutoField(primary_key=True)
     server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
@@ -297,8 +297,8 @@ class RouteStatHour(models.Model):
 
 
 class MetricHour(models.Model):
-    """Per server per hour: ``stats`` maps each number column to ``[min, mean, max]`` over the hour's samples. Kept 13
-    months. Rebuilt for the last hours on every run, so a late report still counts."""
+    """Per server per hour: ``stats`` maps each number column to ``[min, mean, max]`` over the hour's samples. Kept.
+    Rebuilt for the last hours on every run, so a late report still counts."""
 
     id = models.BigAutoField(primary_key=True)
     server = models.ForeignKey(Server, on_delete=models.CASCADE, related_name="+")
@@ -335,8 +335,8 @@ class MetricDay(models.Model):
 
 
 class BackupRun(models.Model):
-    """A backup run the agent reported (WORKFLOWS.md §9; decision 33): one row per server, kind and stamp, kept 13
-    months. The backup rules on these rows come with O3."""
+    """A backup run the agent reported (WORKFLOWS.md §9; decision 33): one row per server, kind and stamp, kept.
+    The backup rules on these rows come with O3."""
 
     class Kind(models.TextChoices):
         NIGHTLY = "nightly"
@@ -377,10 +377,11 @@ class BusinessDay(models.Model):
     only (``Client.business_source``), so nothing is counted twice.
 
     ``day`` is the Africa/Cairo date (the panel's ``TIME_ZONE``) of the report's sample time; the platform resets its
-    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the whole row
-    (totals and per-day counters alike) only if its sample time is not older than the stored one, so a late report
-    (at most 1 hour old, §5.5) can fill a day without a row but never overwrite a newer one. A ``null`` is "not
-    measured". Kept for the life of the client."""
+    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the values (totals
+    and per-day counters alike) only if its sample time is not older than the stored one, so a late report (at most 1
+    hour old, §5.5) can fill a day without a row but never overwrite a newer one. A value it did not measure leaves the
+    one measured earlier that day. A ``null`` is "not measured" by any report of the day.
+    Kept for the life of the client."""
 
     id = models.BigAutoField(primary_key=True)
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
@@ -392,11 +393,32 @@ class BusinessDay(models.Model):
     active_30d = models.BigIntegerField(null=True, blank=True)
     registrations = models.BigIntegerField(null=True, blank=True)
     # [{"currency": "EUR", "count": 3, "amount": 147.0}], at most 10 currencies (the schema's cap)
-    orders = models.JSONField(default=list, blank=True)
+    orders = models.JSONField(default=list, null=True, blank=True)  # null: no report of the day could read them
     watch_hours = models.FloatField(null=True, blank=True)
     exam_attempts = models.BigIntegerField(null=True, blank=True)
     interactive_answers = models.BigIntegerField(null=True, blank=True)
     daily_actions = models.BigIntegerField(null=True, blank=True)
+    # from edtech-report/4 (null: an older report, or not measured)
+    active_1d = models.BigIntegerField(null=True, blank=True)
+    paying_students = models.BigIntegerField(null=True, blank=True)
+    courses_published = models.BigIntegerField(null=True, blank=True)
+    enrollments_total = models.BigIntegerField(null=True, blank=True)
+    enrollments = models.BigIntegerField(null=True, blank=True)
+    lectures_watched = models.BigIntegerField(null=True, blank=True)
+    lecture_completions = models.BigIntegerField(null=True, blank=True)
+    exam_submissions = models.BigIntegerField(null=True, blank=True)
+    speaking_students = models.BigIntegerField(null=True, blank=True)
+    speaking_students_30d = models.BigIntegerField(null=True, blank=True)
+    speaking_students_month = models.BigIntegerField(null=True, blank=True)
+    speaking_students_total = models.BigIntegerField(null=True, blank=True)
+    speaking_attempts = models.BigIntegerField(null=True, blank=True)
+    speaking_refused_no_minutes = models.BigIntegerField(null=True, blank=True)
+    speaking_refused_service = models.BigIntegerField(null=True, blank=True)
+    speaking_minutes = models.FloatField(null=True, blank=True)
+    speaking_score_avg = models.FloatField(null=True, blank=True)  # 0 to 100
+    courses = models.JSONField(null=True, blank=True)  # [{"id", "title", "enrolled"}], at most 20
+    # [{"gateway", "status", "currency", "count", "amount"}], at most 60
+    orders_by = models.JSONField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(_BusinessScoped)()
 

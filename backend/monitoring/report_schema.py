@@ -1,20 +1,23 @@
-"""The agent's report, schema ``edtech-report/3`` (design/observability.md §2.2, §3, §5.3).
+"""The agent's report, schema ``edtech-report/4`` (design/observability.md §2.2, §3, §5.3).
 
 Strict: an unknown key, a missing key, a wrong type, a number out of its bounds, a string that is not an enum value or
 does not match its pattern, or a list over its cap refuses the whole report, with one fixed error code and never an
-echo of the input. Every object key is required; a number may be ``null`` (not measured). There is no free text: the
-only strings are enums, names with strict patterns, route templates, exception class names, image references and
-timestamps. Business values are counts and sums only (§3).
+echo of the input. Every object key is required; a number may be ``null`` (not measured). There is no free text but
+one, a course's public title (``/4``; ``null`` when it is not sent): the other strings are enums, names with strict
+patterns, route templates, exception class names, image references and timestamps. Business values are counts and sums
+only (§3).
 
-Versions (§5.3): ``edtech-report/3`` is the current one. It is ``/2`` plus ``release.ui``: the values the running
+Versions (§5.3): ``edtech-report/4`` is the current one. It is ``/3`` plus the detailed counts inside ``business``
+(``BUSINESS_DETAIL``: active and paying students, courses, enrolments, lectures, exams, orders by gateway and status,
+and Speaking). ``/3`` is ``/2`` plus ``release.ui``: the values the running
 backend really uses for its two screen flags (``student_v2`` is ``ui_v2``, ``staff_v2`` is ``staff_ui_v2``), or ``null``
 when the agent could not read them (never a guess). ``/2`` is ``/1`` plus three nullable database values
 (``backup_role_dedicated``, ``backup_session_s``, ``backup_overdue``) and a ``security.public_ports`` that may be
-``null`` (unknown: the agent could not read the ports). The panel accepts all three; a value an older version does not
+``null`` (unknown: the agent could not read the ports). The panel accepts all four; a value an older version does not
 have is absent, read as ``null``. Each version is strict on its own keys: one with a newer version's key, or without
 one of its own, is refused. So an agent may send a version only once its panel accepts it.
 
-The shared test vectors are ``monitoring/schema/report-v3.json`` (current), ``report-v2.json`` and ``report-v1.json``
+The shared test vectors are ``monitoring/schema/report-v4.json`` (current) and ``report-v3.json`` to ``report-v1.json``
 (the platform keeps a copy of this module and of the vectors, and its agent tests against the same files).
 """
 
@@ -28,11 +31,13 @@ from typing import Any
 
 SCHEMA_V1 = "edtech-report/1"
 SCHEMA_V2 = "edtech-report/2"
-SCHEMA = "edtech-report/3"  # the current version
+SCHEMA_V3 = "edtech-report/3"
+SCHEMA = "edtech-report/4"  # the current version
 BACKUP_SESSION = ("backup_role_dedicated", "backup_session_s", "backup_overdue")  # added in /2
 MAX_BYTES = 64 * 1024
 
 BIG = 2**53  # counts and byte sizes fit a JSON number exactly
+COLUMN = 2**31 - 1  # the limit of a count that is stored in a 32-bit column (RouteStatHour, BackupRun)
 PCT = (0, 100)
 
 
@@ -106,6 +111,58 @@ STREAM = _p(r"^[A-Za-z0-9_-]{16,64}$")
 UUID = _p(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 FEATURE = _p(r"^[a-z][a-z0-9_.]{0,63}$")
 CURRENCY = _p(r"^[A-Z]{3}$")
+# a course's public title: one line that is not blank, no control, invisible or direction-changing character, no angle
+# bracket
+TITLE = _p(
+    r"^(?=.*[^\s\u115f\u1160\u2800\u3164\uffa0\ufe00-\ufe0f])[^\x00-\x1f\x7f-\x9f<>\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+    r"\ud800-\udfff\U000e0000-\U000e007f]{1,120}$"
+)
+
+# added to ``business`` in /4. A ``*_day`` value is the Cairo day so far; every count of students is of distinct ones.
+BUSINESS_DETAIL = {
+    "active_1d": count(),
+    "paying_students": count(),
+    "courses_published": count(),
+    "enrollments_total": count(),
+    "enrollments_day": count(),
+    "lectures_watched_day": count(),
+    "lecture_completions_day": count(),
+    "exam_submissions_day": count(),
+    "courses": Seq(  # those with the most active enrolments
+        20,
+        Obj(
+            {"id": Num(1, BIG, integer=True, nullable=False), "title": Text(TITLE, nullable=True), "enrolled": count()}
+        ),
+        nullable=True,
+    ),
+    "orders_by": Seq(
+        60,
+        Obj(
+            {
+                "gateway": Text(NAME),
+                "status": Text(NAME),
+                "currency": Text(CURRENCY),
+                "count": count(),
+                "amount": Num(0, 1e12),
+            }
+        ),
+        nullable=True,
+    ),
+    "speaking": Obj(  # null: the module is off, or could not be read
+        {
+            "students_day": count(),
+            "students_30d": count(),
+            "students_month": count(),
+            "students_total": count(),
+            "attempts_day": count(),
+            "minutes_day": Num(0, 1e9),
+            "refused_no_minutes_day": count(),
+            "refused_service_day": count(),
+            "score_avg_day": pct(),
+        },
+        nullable=True,
+    ),
+}
 
 REPORT = Obj(
     {
@@ -210,12 +267,12 @@ REPORT = Obj(
                     Obj(
                         {
                             "route": Text(ROUTE),
-                            "requests": count(),
+                            "requests": count(COLUMN),
                             "p95_ms": ms(),
                             "mean_ms": ms(),
                             "max_ms": ms(),
-                            "http_4xx": count(),
-                            "http_5xx": count(),
+                            "http_4xx": count(COLUMN),
+                            "http_5xx": count(COLUMN),
                         }
                     ),
                 ),
@@ -263,7 +320,7 @@ REPORT = Obj(
                     "stamp": Stamp(),
                     "ok": Flag(nullable=False),
                     "size": count(),
-                    "dump_entries": count(),
+                    "dump_entries": count(COLUMN),
                 }
             ),
         ),
@@ -292,11 +349,13 @@ REPORT = Obj(
                 "orders": Seq(
                     10,
                     Obj({"currency": Text(CURRENCY), "count": count(), "amount": Num(0, 1e12)}),
+                    nullable=True,  # from /4: not measured ([] is "no paid order")
                 ),
                 "watch_hours_day": Num(0, 1e9),
                 "exam_attempts_day": count(),
                 "interactive_answers_day": count(),
                 "daily_actions": count(),
+                **BUSINESS_DETAIL,
             },
             nullable=True,
         ),
@@ -304,8 +363,17 @@ REPORT = Obj(
 )
 
 
+def _v3(report: Obj) -> Obj:
+    """``edtech-report/3``: the current report without the detailed business counts."""
+    business = report.fields["business"]
+    fields = {k: spec for k, spec in business.fields.items() if k not in BUSINESS_DETAIL}
+    fields["orders"] = replace(fields["orders"], nullable=False)
+    business = replace(business, fields=fields)
+    return replace(report, fields=dict(report.fields, schema=Enum((SCHEMA_V3,)), business=business))
+
+
 def _v2(report: Obj) -> Obj:
-    """``edtech-report/2``: the current report without the screen flags."""
+    """``edtech-report/2``: the ``/3`` report without the screen flags."""
     release = report.fields["release"]
     release = replace(release, fields={key: spec for key, spec in release.fields.items() if key != "ui"})
     return replace(report, fields=dict(report.fields, schema=Enum((SCHEMA_V2,)), release=release))
@@ -323,9 +391,10 @@ def _v1(report: Obj) -> Obj:
     return replace(report, fields=fields)
 
 
-REPORT_V2 = _v2(REPORT)
+REPORT_V3 = _v3(REPORT)
+REPORT_V2 = _v2(REPORT_V3)
 REPORT_V1 = _v1(REPORT_V2)
-SPECS = {SCHEMA_V1: REPORT_V1, SCHEMA_V2: REPORT_V2, SCHEMA: REPORT}
+SPECS = {SCHEMA_V1: REPORT_V1, SCHEMA_V2: REPORT_V2, SCHEMA_V3: REPORT_V3, SCHEMA: REPORT}
 
 
 class ReportInvalid(Exception):

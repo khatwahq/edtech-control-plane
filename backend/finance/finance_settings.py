@@ -15,6 +15,7 @@ step-up, the write and the audit event (last).
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from django.db import IntegrityError, transaction
 
@@ -45,7 +46,9 @@ TERMS_COLUMNS = {
 }
 DAY_FIELDS = ("payment_terms_days", "overdue_proposal_days")
 CURRENCY_RE = re.compile(CURRENCY)
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")  # the name goes into an email's subject: one line, no control character
+# the name goes into an email's subject and the footer under an invoice: one line, so no control character and no other
+# line break, and none of the marks that reorder what follows. Joiners and plain direction marks are part of Arabic text
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 
 
 def current() -> FinanceSettings:
@@ -102,6 +105,18 @@ def _checked_terms(terms) -> dict:
     return {column: terms.get(key) for key, column in TERMS_COLUMNS.items()}
 
 
+_BLANK_LETTERS = "\u115f\u1160\u3164\uffa0"  # Hangul fillers: letters to Unicode, nothing to a reader
+
+
+def _one_line(text, longest: int) -> bool:
+    """One line of text with a letter or a digit that a reader can see, or nothing at all."""
+    if not isinstance(text, str) or len(text.strip()) > longest or _CONTROL.search(text):
+        return False
+    return not text.strip() or any(
+        unicodedata.category(char)[0] in "LN" and char not in _BLANK_LETTERS for char in text
+    )
+
+
 def _checked(changes: dict) -> dict:
     values = {}
     if "commission_terms" in changes:
@@ -113,12 +128,12 @@ def _checked(changes: dict) -> dict:
         values["student_count_source"] = source
     if "company_name" in changes:
         name = changes["company_name"]
-        if not isinstance(name, str) or len(name.strip()) > COMPANY_NAME_MAX or _CONTROL.search(name):
+        if not _one_line(name, COMPANY_NAME_MAX):
             raise Invalid(f"Give the company's name: one line, at most {COMPANY_NAME_MAX} characters.", "invalid_name")
         values["company_name"] = name.strip()
     if "invoice_footer" in changes:
         footer = changes["invoice_footer"]
-        if not isinstance(footer, str) or len(footer.strip()) > INVOICE_FOOTER_MAX or _CONTROL.search(footer):
+        if not _one_line(footer, INVOICE_FOOTER_MAX):
             raise Invalid(
                 f"Give the invoice footer as one line of text, at most {INVOICE_FOOTER_MAX} characters.",
                 "invalid_footer",

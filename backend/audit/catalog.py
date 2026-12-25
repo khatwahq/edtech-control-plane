@@ -637,6 +637,7 @@ _register("alert.resolved", "Alert resolved (its condition cleared)", "kind", "s
 _register(
     "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
 )
+_register("notification.told", "Inbox message written: work finished well", "kind", "subject_type", "subject_id")
 _register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
@@ -694,7 +695,7 @@ _register(
 # Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
 # A refused reveal or duplicate check (the contact throttle) is recorded as refused with ``refusal`` "throttled".
 _register(
-    "crm.prospect_created", "Lead created", "assignee_id", "source", "stage", "contacts",
+    "crm.prospect_created", "Lead created", "assignee_id", "source", "stage", "contacts", "fields",
 )  # fmt: skip
 _register("crm.prospect_updated", "Lead edited", "fields")
 _register(
@@ -964,10 +965,14 @@ _register(
 _register("domain.ssl_strict", "SSL mode set to Full (strict)", "client_id", "domain")
 _register("domain.real_ip_confirmed", "Server's real-IP setup confirmed", "client_id", "domain", "server_id")
 _register("domain.failed", "Cloudflare step failed", "client_id", "domain", "step", "error")
+# the connection test (Owners): its result is a fixed code, never Cloudflare's words
+_register("cloudflare.test_requested", "Cloudflare connection test requested")
+_register("cloudflare.tested", "Cloudflare connection tested", "result")
 
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
 _register("onboarding.started", "Onboarding wizard started for a client", "client_id")
+_register("onboarding.step_kept", "Onboarding wizard left at a step", "step")
 _register("onboarding.brand_saved", "Brand step saved", "step", "fields", "problem_fields")
 _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
@@ -1065,6 +1070,9 @@ _register(
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 # the providers behind it (decision 57): never a budget's amount, a key or the service's words
 _register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+# a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
+_register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
+_register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------

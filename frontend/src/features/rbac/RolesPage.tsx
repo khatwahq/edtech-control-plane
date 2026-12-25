@@ -3,7 +3,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -118,7 +118,7 @@ function RoleForm({ role: currentRole, actorPermissions, onSaved }: {
         </div>
         <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
         <DialogFooter className="gap-2">
-          <DialogClose asChild><Button type="button" variant="outline" disabled={saving}>Cancel</Button></DialogClose>
+          <DialogClose asChild><Button type="button" variant="ghost" disabled={saving}>Cancel</Button></DialogClose>
           <Button type="submit" disabled={saving || !newName || !catalog.data || catalog.isError || (role && !Object.keys(changes).length)}>
             {saving ? (
               <>
@@ -172,10 +172,10 @@ function DeleteRole({ role }: { role: Role }) {
           {role.holders === 0 ? "No users hold this role." : `Take this role from its ${role.holders} ${role.holders === 1 ? "holder" : "holders"} first.`}
         </AlertDialogDescription>
         <FormError message={state.error ? describeApiError(state.error) : null} />
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-          <AlertDialogCancel asChild><Button type="button" variant="outline">Cancel</Button></AlertDialogCancel>
+        <AlertDialogFooter>
+          <AlertDialogCancel asChild><Button type="button" variant="ghost">Cancel</Button></AlertDialogCancel>
           <Button type="button" variant="destructive" disabled={role.holders > 0 || state.isLoading} onClick={() => void confirm()}>Delete role</Button>
-        </div>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );
