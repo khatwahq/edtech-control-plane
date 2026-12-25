@@ -94,7 +94,8 @@ export function PeriodSegments({ value, options, custom, onSelect, onCustom, cla
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <div className={cn("inline-flex", className)}>
+        {/* nine pills are wider than a phone: the row scrolls in its own box, never the page (the padding keeps the focus ring whole) */}
+        <div className={cn("-m-1 inline-flex min-w-0 max-w-[calc(100%+8px)] overflow-x-auto p-1", className)}>
           <SegmentedControl size="sm" className="[&>*]:h-[22px]" label={t("period.label")} value={value}
             options={options}
             onValueChange={(name) => {

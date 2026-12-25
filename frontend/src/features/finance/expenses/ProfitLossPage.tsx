@@ -143,8 +143,8 @@ export function ProfitLossPage() {
       <FinanceHeader current="profit" crumbs={[{ label: tx("Profit and loss") }]} title={tx("Profit and loss")}
         actions={<Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>} />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="max-w-full overflow-x-auto"><PeriodSegments value={choice} custom={custom} options={CHOICES.map((value) => ({ value, label: tx(LABEL[value]) }))}
-          onSelect={select} onCustom={(from, to) => { setCustom({ from, to }); setChoice("custom"); const params = paramsOf("custom", { from, to }); if (params) setApplied(params); }}/></div>
+        <PeriodSegments value={choice} custom={custom} options={CHOICES.map((value) => ({ value, label: tx(LABEL[value]) }))}
+          onSelect={select} onCustom={(from, to) => { setCustom({ from, to }); setChoice("custom"); const params = paramsOf("custom", { from, to }); if (params) setApplied(params); }}/>
         <span className="ms-auto text-[12.5px] text-t3">{range}</span>
       </div>
 
