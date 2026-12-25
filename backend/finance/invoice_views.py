@@ -160,7 +160,9 @@ def _line_data(line: InvoiceLine, sales: bool) -> dict:
     }
 
 
-def _credit_data(note: CreditNote, hide_totals: bool) -> dict:
+def _credit_data(note: CreditNote, hide_totals: bool, *, detail: bool = False) -> dict:
+    # as issued, from the note's own snapshot; null: not in it
+    issued = {"seller_name": invoices.seller_of(note), "footer": invoices.footer_of(note)} if detail else {}
     return {
         "id": str(note.pk),
         "number": note.number,
@@ -171,6 +173,7 @@ def _credit_data(note: CreditNote, hide_totals: bool) -> dict:
         "reason": note.reason,
         "for_reversed_orders": note.for_reversed_orders,
         "snapshot_sha256": note.snapshot_sha256,
+        **issued,
     }
 
 
@@ -216,7 +219,7 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
         "void_reason_code": row.void_reason_code or None,
         "version": row.version,
         "lines": [_line_data(line, sales) for line in lines],
-        "credit_notes": [_credit_data(note, hide_totals) for note in row.scoped_credit_notes],
+        "credit_notes": [_credit_data(note, hide_totals, detail=detail) for note in row.scoped_credit_notes],
     }
     if detail:
         # the issued content as issued (seller-side and client names, lines, totals): business numbers

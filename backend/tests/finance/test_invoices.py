@@ -39,6 +39,7 @@ TODAY = date(2027, 2, 3)
 PERIOD = date(2027, 1, 1)
 INVOICES = "/api/finance/invoices/"
 PURPOSE = "finance.invoice"
+SELLER = "Made-up Seller Co"  # the Settings' company name, set by ``contracted`` when there is none
 BASE_FEE = 123_456  # conftest.first_version
 HYBRID = terms()  # rate 777 bp, minimum 98 765
 SALES = 31_337 + 4_242  # monthly_kit.report_dict's two days
@@ -76,6 +77,10 @@ def boss(db, clock):
 
 def contracted(actor, clock, *, commission=HYBRID, **version) -> Platform:
     """A client with a ready server (for its reports) and a contract made through the API."""
+    row = finance_settings.current()
+    if not row.company_name:  # nothing is issued without the seller's name
+        row.company_name = SELLER
+        row.save()
     platform = Platform(contract_start=None)
     create(actor, clock, platform.client, version=first_version(**version), commission=commission)
     return platform
