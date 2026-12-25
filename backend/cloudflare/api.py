@@ -85,7 +85,7 @@ class Cloudflare:
             raise ApiError("rate_limited")
         try:
             data = json.loads(raw.decode()) if len(raw) <= MAX_BODY else None
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):  # the last: nested too deeply to read
             data = None
         numbers = ()
         if isinstance(data, dict) and isinstance(data.get("errors"), list):

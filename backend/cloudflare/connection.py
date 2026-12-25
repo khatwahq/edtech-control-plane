@@ -5,7 +5,8 @@ default worker, the only process with the token, runs :func:`run`: reads only, a
 time. The task's argument is the request's random id.
 
 A result speaks for the token and account it was made with. The worker keeps their keyed fingerprint beside it, and its
-timed job (``services.tick``, every five minutes) drops the result once they were replaced: "not tested" again.
+timed job (``services.tick``, every five minutes) drops the result once they were replaced: "not tested" again. While
+a worker with the old token still runs beside the new one, either may drop the other's result; the next test settles it.
 
 ``ok`` says that Cloudflare calls the token active and that it may read the account's zones (and the DNS records of one,
 when there is one). Whether it may also WRITE them cannot be known without a write, so it is not claimed.
@@ -106,6 +107,8 @@ def request_test(user, *, request=None) -> None:
         if _busy(row) and not _overdue(row):
             raise Conflict("A test is still running: wait for it to finish.", "busy")
         rbac.require_session(user, request)
+        if _overdue(row):  # the last test gave no answer: the result before it must not come back as today's
+            row.result, row.tested_at, row.made_with = "", None, ""
         row.state, row.run, row.requested_at, row.requested_by = S.QUEUED, uuid.uuid4(), timezone.now(), user
         row.save()
         audit.record(
