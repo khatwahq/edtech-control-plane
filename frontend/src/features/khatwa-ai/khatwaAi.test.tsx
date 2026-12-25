@@ -406,6 +406,8 @@ describe("Khatwa AI: numbers and words", () => {
     expect([amountDigits(400e6), amountDigits(12_345_678), amountDigits(-2_500_000), amountDigits(4353, 4), amountDigits(1_234_000_000)]).toEqual(["400", "12.35", "−2.50", "0.0044", "1,234"]);
     expect([parseAmount("0.29"), parseAmount("75"), parseAmount("1.234"), parseAmount("-3"), parseAmount("")]).toEqual([290_000, 75_000_000, null, null, null]);
     expect([parseMinutes("2,500"), parseMinutes("0"), parseMinutes("1.5")]).toEqual([2500, null, null]);
+    // a comma typed as a decimal point is refused, never dropped
+    expect([parseAmount("30,50"), parseAmount("0,29"), parseMinutes("2,5"), parseAmount("1,250.50")]).toEqual([null, null, null, 1_250_500_000]);
     expect([minutes(119_999), usedPercent(1, 0), usedPercent(null, 5), usedPercent(37, 100)]).toEqual(["1", null, null, 37]);
     expect([dayWords("20 Dec", "ar"), dayWords("20 Dec", "en"), dayWords("—", "ar")]).toEqual(["20 ديسمبر", "20 Dec", "—"]);
   });
