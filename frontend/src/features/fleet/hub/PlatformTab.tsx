@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { QueryError } from "@/components/ui/query-error";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Day } from "@/components/ui/day";
 import { Mono } from "@/pages/designV2/Board";
@@ -28,7 +29,9 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
           <Link to="/servers"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Link>
         </Button>
       }>
-        {rows.length === 0 ? (
+        {servers.error ? (
+          <QueryError title={tx("The servers could not be loaded")} error={servers.error} retry={() => servers.refetch()} />
+        ) : rows.length === 0 ? (
           <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>
         ) : (
           <div className="rounded-xl border border-line px-1.5 pt-1.5">

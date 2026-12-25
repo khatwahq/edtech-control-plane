@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
@@ -11,6 +12,7 @@ import { UnderlineTab, UnderlineTabs, UnderlineTabsList } from "@/components/ui/
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
+import { GoLiveDialog } from "./GoLiveDialog";
 import { clientSheetPath } from "../clientPath";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
@@ -47,6 +49,8 @@ export function ClientHubPage() {
   const readsBusiness = businessReaders.some((key) => hasPermission(me, key));
   const editsBrand = brandEditors.some((key) => hasPermission(me, key));
 
+  const canGoLive = hasPermission(me, "clients.go_live") && readsServers; // the server asks for the client readers and the code again
+  const [goingLive, setGoingLive] = useState(false);
   const wanted = params.get("tab");
   const tab = wanted === "platform" && readsServers ? "platform" : "overview";
 
@@ -64,11 +68,13 @@ export function ClientHubPage() {
           <>
             <StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge>
             {client.status !== "active" && <StatusBadge tone="warn" dot>{labelOf(CLIENT_STATUS_LABELS, client.status)}</StatusBadge>}
+            {client.offsite_backup_waived && <StatusBadge tone="warn" dot>{tx("Live without off-site backup")}</StatusBadge>}
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
           </>
         }
         actions={
           <>
+            {canGoLive && client.stage === "uat" && client.status === "active" && <Button onClick={() => setGoingLive(true)}>{tx("Go live")}</Button>}
             <Button variant="secondary" asChild><Link to={clientSheetPath(client.id)}>{tx("Manage client")}</Link></Button>
             {client.domain && (
               <Button variant="secondary" asChild>
@@ -91,6 +97,7 @@ export function ClientHubPage() {
           </UnderlineTabs>
         }
       />
+      {goingLive && <GoLiveDialog client={client} onClose={() => setGoingLive(false)} />}
       <div className="mt-6">
         {tab === "platform" ? <PlatformTab client={client} /> : <OverviewTab client={client} readsServers={readsServers} />}
       </div>

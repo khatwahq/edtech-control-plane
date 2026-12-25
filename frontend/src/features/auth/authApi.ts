@@ -147,6 +147,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "features.sign": "Sign a features file",
   "features.hold_cancel": "Cancel a held features file",
   "features.suspend_approve": "Approve a held suspension now",
+  "clients.go_live": "Take a client from UAT to Live",
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",

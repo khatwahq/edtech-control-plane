@@ -1,3 +1,4 @@
+import { QueryError } from "@/components/ui/query-error";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Day } from "@/components/ui/day";
 import { auditReaders } from "@/components/layout/navigation";
@@ -41,7 +42,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
         </div>
         {readsServers && (
           <Card title={tx("Platform")} action={<TextLink to={`/clients/${encodeURIComponent(client.id)}?tab=platform`}>{tx("Open Platform tab")}</TextLink>}>
-            {rows.length === 0 ? (
+            {servers.error ? (
+              <QueryError title={tx("The servers could not be loaded")} error={servers.error} retry={() => servers.refetch()} />
+            ) : rows.length === 0 ? (
               <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>
             ) : (
               <div className="-mt-1.5 flex flex-col">
@@ -58,7 +61,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
         )}
         {readsAudit && (
           <Card title={tx("Recent activity")} action={<TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}`}>{tx("See all")}</TextLink>}>
-            {events.length === 0 ? (
+            {audit.error ? (
+              <QueryError title={tx("The activity could not be loaded")} error={audit.error} retry={() => audit.refetch()} />
+            ) : events.length === 0 ? (
               <NotAvailable>{audit.isLoading ? "…" : tx("Nothing yet")}</NotAvailable>
             ) : (
               <div className="-mt-1.5 flex flex-col">
