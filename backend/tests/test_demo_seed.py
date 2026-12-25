@@ -506,6 +506,14 @@ def test_the_client_finance_page_has_every_kind_of_invoice_and_payment(seeded):
     assert reversed_row["reversed_by"] == reversal["id"] and reversed_row["reference"] == "DEMO-SEED-PAY-0003"
 
 
+def test_one_history_invoice_is_paid_and_one_partly_paid(seeded):
+    (paid,) = _get(seeded, "finance/invoices/?settlement=paid")["results"]
+    assert paid["number"] == "DEMO-SEED-H01-06" and (paid["open_minor"], paid["days_overdue"]) == (0, 0)
+    (part,) = _get(seeded, "finance/invoices/?settlement=partly_paid")["results"]
+    assert part["number"] == "DEMO-SEED-H02-02" and part["paid_minor"] > 0 and part["open_minor"] > 0
+    assert part["days_overdue"] > 0  # late, for what is open
+
+
 def test_the_client_finance_pages_read_only_tabs_have_rows(seeded):
     """PR F7b: the first client's Plan tab has its two versions, the one in force first with its commission terms; its
     Servers and Releases tabs a server with the release recorded as running on it and a monthly cost; and its deploy
@@ -589,6 +597,17 @@ def test_the_seeded_dry_runs_carry_the_engine_own_codes(seeded):
     rows = _get(seeded, "deployments/")["results"]
     results = {row["dry_run_result"] for row in rows}
     assert results == {"dry_run_ok", "preflight"}  # preflight: deploy.sh's exit 4 (deployments.exitmap)
+
+
+def test_the_expenses_part_fills_the_vendor_list_with_made_up_vendors(seeded):
+    """Every way of billing, each vendor with an owner and an expense, and the two cards over the list filled."""
+    rows = _get(seeded, "finance/vendors/")["results"]
+    assert {row["billing"] for row in rows} == {"subscription", "prepaid", "postpaid", "yearly"}
+    assert all(row["name"].startswith("Sample ") and row["owner"] and row["last_expense"] for row in rows)
+    assert all((row["next_due"] is None) == (row["billing"] == "prepaid") for row in rows)
+    cards = _get(seeded, "finance/vendors/due/")
+    assert cards["next_one"] and cards["subscriptions_due"]["count"] == 3
+    assert {row["currency"] for row in cards["subscriptions_due"]["expected"]} == {"EUR", "USD"}
 
 
 # --- the map follows the router --------------------------------------------------------------------------------------

@@ -38,6 +38,7 @@ from releases.models import RELEASE_READERS, Release
 from vault import services as vault
 
 from . import endpoints as endpoint_rules  # noqa: F401  (GAP 15: the panel-endpoints rules, for deployments and remote)
+from .client_list import Pages, client_rows, listed_clients, matching_clients  # noqa: F401  (for clientlist)
 from .eligibility import Eligibility
 from .eligibility import update_eligibility as _update_eligibility
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired

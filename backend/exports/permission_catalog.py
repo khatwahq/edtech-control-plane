@@ -5,7 +5,7 @@ read permissions of the matching page."""
 PERMISSIONS = [
     {
         "key": "finance.export",
-        "label": "Export invoices, credit notes and payments as a file (also needs finance.view)",
+        "label": "Export finance records as a file (also needs finance.view, or finance.expenses.view for expenses)",
         "dangerous": True,
     },
     {

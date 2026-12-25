@@ -47,6 +47,7 @@ import ipaddress
 import logging
 import tarfile
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from django.conf import settings
@@ -57,7 +58,7 @@ from audit import services as audit
 from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepareFile
 from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
-from fleet.models import Server, ServerCredential
+from fleet.models import Client, Server, ServerCredential
 from releases import services as releases
 from releases.models import MAX_RELEASE_JSON, Release
 from releases.models import MAX_RELEASE_SIG as MAX_SIG
@@ -80,6 +81,7 @@ __all__ = [
     "purge_demo_apply",
     "purge_demo_dry_run",
     "rotate_features",
+    "set_stage_live",
 ]
 
 logger = logging.getLogger(__name__)
@@ -100,6 +102,7 @@ TIMEOUTS = {
     RemoteAction.ENDPOINTS_UPDATE: 5 * 60,
     RemoteAction.PURGE_DEMO_DRY_RUN: 3 * 60,
     RemoteAction.PURGE_DEMO_APPLY: 20 * 60,  # a database backup first
+    RemoteAction.SET_STAGE_LIVE: 2 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -124,6 +127,7 @@ class _Target:
     credential: ServerCredential
     slug: str
     domain: str
+    live: bool  # the client is Live: a prepare marks its server so, never UAT
 
 
 # --- the checks before any connection --------------------------------------------------------------------------------
@@ -197,6 +201,7 @@ def _target(server_id, action: str, kind: str, *, states, mode: str | None = Non
             credential,
             client.slug if client is not None else "",
             client.domain if client is not None else "",
+            client is not None and (client.stage == Client.Stage.LIVE or client.went_live_at is not None),
         )
     if not target.pinned:
         _host_alarm(target.server_id, target.label, expected="", presented="", reason="unknown", command=action)
@@ -272,7 +277,7 @@ def _private_key(target: _Target) -> bytes:
         raise RemoteRefused("key_unreadable") from None
 
 
-def _connect_and_run(target: _Target, *, action: str, username: str, command: str, stdin: bytes):
+def _connect_and_run(target: _Target, *, action: str, username: str, command: str, stdin: bytes, **watch):
     private_key = _private_key(target)
     try:
         return transport.run(
@@ -284,6 +289,7 @@ def _connect_and_run(target: _Target, *, action: str, username: str, command: st
             command=command,
             stdin=stdin,
             timeout=TIMEOUTS[action],
+            **watch,
         )
     except transport.HostKeyRefused as exc:
         _host_alarm(
@@ -307,7 +313,7 @@ def _record_command(server_id, action: str, version: str, *, outcome=audit.SUCCE
         fleet.ssh_event("remote.command_run", actor=audit.SYSTEM, server_id=server_id, outcome=outcome, details=details)
 
 
-def _dispatch(server_id, release_id, action: str, password=None) -> transport.Outcome:
+def _dispatch(server_id, release_id, action: str, password=None, **watch) -> transport.Outcome:
     version = ""
     try:
         _require_ssh_worker()
@@ -321,7 +327,9 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
         builder = actions.deploy_command if action == RemoteAction.DEPLOY else actions.dry_run_command
         command = builder(version)
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
-        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin, **watch
+        )
     except RemoteRefused as exc:
         _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
         raise
@@ -334,11 +342,14 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
 # --- the surface: exactly these twelve --------------------------------------------------------------------------------
 
 
-def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
+def deploy(
+    server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes,
+    on_output: Callable[[bytes], None] | None = None,
+) -> transport.Outcome:  # fmt: skip
     """``ssh edtech-ops@<server> deploy <release tag>``; on stdin the frame (:func:`_frame`): the registry password as
     the token line, then the release's stored ``release.json`` and signature (none for an unsigned release), then
-    stdin closed."""
-    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, registry_password)
+    stdin closed. ``on_output`` sees stdout as it arrives (``remote.live_steps``): nothing sent or returned changes."""
+    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, registry_password, on_output=on_output)
 
 
 def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
@@ -625,7 +636,12 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
             else:
-                command = actions.prepare_command(target.slug, str(getattr(settings, "REMOTE_PREPARE_FROM", "") or ""))
+                # a setup without the flag (an older release) gets none: it would refuse it as unknown
+                stage = ""
+                if b"--stage)" in files["edtech-ops-setup.sh"]:
+                    stage = "live" if target.live else "uat"  # a live client's server is never marked UAT
+                cidr = str(getattr(settings, "REMOTE_PREPARE_FROM", "") or "")
+                command = actions.prepare_command(target.slug, cidr, stage)
             stdin = actions.check_prepare_stdin(_tar(files, ops_key.public_key))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
@@ -783,3 +799,29 @@ def purge_demo_apply(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outco
     """``ssh edtech-ops@<server> purge-demo apply``: the server backs its database up, then deletes. The digest sent is
     the one the row holds from its own dry run; refused (``job_not_found``) without one."""
     return _purge(server_id, row_id, apply=True)
+
+
+def set_stage_live(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> set-stage live`` with ONE line on stdin (``actions.set_stage_stdin``): the server is
+    marked Live. ``row_id`` names the panel's record of the purge on this server, which must say it was purged
+    (``job_not_found``)."""
+    action = RemoteAction.SET_STAGE_LIVE
+    try:
+        _require_ssh_worker()
+        # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+        row = DemoPurgeServer.objects.filter(pk=row_id, server_id=server_id, purged=True).first()
+        if row is None:
+            raise RemoteRefused("job_not_found")
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        try:
+            stdin = actions.set_stage_stdin(str(row.pk), target.slug)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER, command=actions.set_stage_command(), stdin=stdin,
+        )  # fmt: skip
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result

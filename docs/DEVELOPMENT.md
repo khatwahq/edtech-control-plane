@@ -115,8 +115,9 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   Mac key to the panel's key part way through (GAP 7): a made-up rotation with a FAKE signature, its paired file and a
   delivery whose answer was lost, written directly (no signer key in a local demo). For the revenue dashboard (PR F8) it adds
   12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
-  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". Payments carry no invoice link yet, so the daily overdue sweep will later mark
-  those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". One of them is paid and one partly paid (payments
+  linked to them). The daily overdue sweep will later mark the other past-due ones overdue and raise their alerts, as it
+  would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
@@ -124,6 +125,8 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   is converted through the conversion service into the seed's client `sample-client-06` (PR C6).
 - The onboarding part starts a wizard for Sample Client 03 and finishes its Brand step with a logo and favicon.
   The draft's legal name, `Sample Brand Demo LLC`, is its ownership mark.
+- The expenses part adds eight made-up vendors (every way of billing, with due days) and their expenses, two for a
+  vendor with a due date. A vendor's note is its mark; amounts and exchange rates are invented.
 - For a look at the Alerts page as someone other than the Owner: `demo-seed-staff3@example.test` (role
   `Sample Finance`, with `finance.view`) and `demo-seed-staff4@example.test` (`Sample Support`, without it) are
   invited, not activated. Open their invitation link from the backend's console mail and set them up yourself.
@@ -338,6 +341,7 @@ They fail CI. Each has a repository scan (or a runtime check) and a proof that i
 | endpoints | **runtime**, two checks. (1) Every URL route (router and ViewSet actions included, sample values for path parameters) gets an anonymous request with GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE and TRACE; any answer other than 401/403 outside the allowlist fails. A route it cannot sample fails too. (2) A 401/403 is not trusted by itself: for every route, method and action outside the allowlist, the authentication classes must be exactly the default and `IsAuthenticated` itself (not a subclass, not inside `\|`/`~`/`&`) must be among the permissions; other permission classes may only narrow it. A view that overrides `initial`, `check_permissions`, `perform_authentication` or `get_authenticators`, and any plain Django view, fails. The allowlist (`UNAUTHENTICATED_ALLOWLIST`) maps each path to a written reason; a stale entry or a reason under 10 characters fails |
 | owner role | **runtime**: no serializer in a project module declares or lists `is_owner` (the flag was removed in PR 3) and none can write `Role.is_system` (above); the model has no `is_owner` field. API tests check that no endpoint assigns, removes, edits or deletes the Owner role |
 | credential writers | a function in `accounts/services.py` or `rbac/staff.py` that writes credential state (a `RecoveryCode` or `AccountLink` create/update/delete, an `update()` or `save(update_fields=...)` of a password or TOTP field, or a call to a credential primitive) before calling `accounts.services.locked_account` or a gate built on it; a credential primitive called from any other app module; a stale name in the guard's lists (see "Lock order and credential writers" below) |
+| alert kinds | an alert kind any app can raise that has no line in `notifications/categories.py` (its inbox tab), a line no code raises, or a kind that cannot be traced to a constant (`tests/guards/alert_kinds.py` follows it from `open_alert` and the outbox rows' `alert_kind` through variables, branches, tuples and helper functions) |
 | audit writers | outside `audit/`, any name of `AuditEvent`/`AuditChainHead` or SQL on their tables (other apps call `audit.services.record`); inside `audit/`, a write (`save`, `create`, `update`, `delete`, `bulk_*`, a model constructor, SQL that writes the tables) anywhere but `audit.services._append`. At run time the model, its queryset and the database triggers refuse every change; the lock-order guard (step 5 below) refuses a lock after the head lock |
 | network code | an import of a network client (`socket`, `ssl`, `http`, `urllib.request`, `urllib3`, `requests`, `httpx`, `aiohttp`, `smtplib`, `ftplib`, `xmlrpc`, SSH clients, …, also through `__import__` or `importlib.import_module` with a literal) in any backend module but `releases/github.py`, since phase 3 PR 3a `notifications/telegram.py` (the Telegram channel, decision 12), since observability O1 `monitoring/probes.py` (the client servers' outside probe; its own scan refuses name resolution, URL-level clients, weakened certificate checks and credential headers, and needs `target()` before any connection), and since phase 3 PR 3e `remote/transport.py` (the SSH client, `asyncssh`; reached only through `remote/services.py`), and `aireviewer/client.py` (the AI Speaking Reviewer's admin API, decision 52) (`manage.py`, `config`, every app and any package added later; tests excluded); `urllib.parse` is allowed. An import-linter contract enforces the same for the top-level packages. Email goes through Django's mail backend. Decision 18 |
 | no credentials in models | a model field, in any app but `accounts`, whose name suggests a credential (password, secret, token, private, credential, cert, otp, seed, cookie, pem, nonce, cipher, hmac, api or access key, ssh_key, or the word `key`): a static scan of every `models.py` and a runtime check of every installed model. Reviewed exceptions, by exact name: `audit.key_id` (which ring key made the hash), `fleet.ssh_host_key_fingerprint` (public), and `monitoring.key_id` and `monitoring.secret_sha256` (a report token's public id and the one-way hash of its random secret, O2). Since phase 4 PR C1, `crm`'s `phone_*`, `whatsapp_*` and `email_*` `key_version`, `nonce` and `ciphertext` (a prospect's contacts: personal data encrypted under `DATA_KEK`, not credentials; docs/design/crm.md §2.6). One named model exception, and only one (a test checks the list): `fleet.ServerCredential`, the per-server SSH keys encrypted with `SSH_KEK` (decision 25, PR 3e). Decision 17 |
@@ -427,6 +431,11 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    row; the prospect services read those rows without a lock, so the two never wait on each other.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
    the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
+   The triggers of finance migration 0028 lock, inside a write on an `Invoice` or `CreditNote` row and after it, the
+   commission `InvoiceLine` rows of the invoice it credits, by ascending id (`FOR NO KEY UPDATE`). A service that
+   writes them holds the client's row already, so it never waits there; the lock is for a writer that skips the client.
+   The insert trigger of finance migration 0029 locks the allocated `Invoice` row, then the `Payment` row, for the same
+   reason; `finance.payments.allocate` takes them in that order, after the client.
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
    poll waits on the unique index and then compares instead of duplicating), then the one `ReleasePollState` row.
    The network call of a poll runs with no transaction open; the cooldown claim is its own short transaction.
@@ -460,7 +469,10 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    server's client, status or archive takes the client row first.
 2f. **expenses rows**: the vendor or category, or the reversed expense; for the partners, `Partner` rows by ascending
    id (a new share locks all of them, an entry or its reversal the one it names). A partner entry is only inserted and
-   read, never locked.
+   read, never locked. A new expense and the daily reminders take the vendor first, then its alerts (step 2d).
+2g. **inbox rows**: the person's own `InboxState` rows by ascending alert id (`notifications.inbox`). A mark takes no
+   other lock: it reads the alert without one, and names the revision it was made on.
+2h. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

@@ -162,6 +162,7 @@ def test_create_needs_a_fresh_single_use_step_up_and_is_audited_without_amounts(
         "bands": None,
         "minimum_minor": 98_765,
         "cap_minor": None,
+        "per_order_minor": None,
         "base": "paid_orders",
         "currency": "XXX",
         "has_rate": True,
@@ -218,6 +219,8 @@ def test_no_finance_audit_event_carries_an_amount_a_rate_or_free_text(manager, c
         ({"commission_terms": terms(rate_bp=7.5)}, "commission_terms"),
         ({"commission_terms": terms(rate_bp=10_001)}, "commission_terms"),
         ({"commission_terms": terms(model="secret")}, "commission_terms"),
+        ({"commission_terms": terms(model="per_order", per_order_minor=5.0)}, "commission_terms"),
+        ({"commission_terms": terms(model="per_order", per_order_minor=-1)}, "commission_terms"),
         ({"number": ""}, "number"),
         ({"number": "N" * 41}, "number"),
     ],
@@ -238,6 +241,9 @@ def test_inputs_are_closed_and_amounts_are_whole_numbers(manager, clock, change,
         (terms(model="tiered", tiers=[{"from_minor": 0, "rate_bp": 100}]), "commission_model_retired"),
         (terms(model="tiered", tiers=None), "commission_model_retired"),
         (terms(minimum_minor=100, cap_minor=99), "cap_below_minimum"),
+        (terms(per_order_minor=5), "amount_not_per_order"),
+        (terms(model="per_order", per_order_minor=5), "rate_with_per_order"),  # terms() has a rate
+        (terms(model="per_order", rate_bp=None, bands=[]), "bands_not_student_band"),
     ],
 )
 def test_commission_terms_shapes_are_checked(manager, clock, commission, code):
@@ -445,7 +451,9 @@ VERSION_FIELDS = {
     "created_at",
     "commission_terms",
 }
-TERMS_FIELDS = {"model", "rate_bp", "tiers", "bands", "minimum_minor", "cap_minor", "base", "currency", "has_rate"}
+LIST_FIELDS = {"status", "status_notes", "current"}  # the list's own (finance.contract_list; test_contract_list)
+NUMBERS = {"rate_bp", "tiers", "bands", "minimum_minor", "cap_minor", "per_order_minor"}
+TERMS_FIELDS = {"model", "base", "currency", "has_rate", *NUMBERS}
 
 
 def test_answers_carry_contract_terms_only_never_a_sales_figure(manager, clock):
@@ -457,14 +465,11 @@ def test_answers_carry_contract_terms_only_never_a_sales_figure(manager, clock):
     )
     answers = [actor.get(CONTRACTS).json()["results"] for actor in (plain, business)]
     for (contract,) in answers:
-        assert set(contract) == CONTRACT_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
+        assert set(contract) == CONTRACT_FIELDS | LIST_FIELDS and set(contract["client"]) == {"id", "name", "slug"}
         (version,) = contract["versions"]
         assert set(version) == VERSION_FIELDS
     assert answers[1][0]["commission"] == "shown"
     assert set(answers[1][0]["versions"][0]["commission_terms"]) == TERMS_FIELDS
-
-
-NUMBERS = {"rate_bp", "tiers", "bands", "minimum_minor", "cap_minor"}
 
 
 @pytest.mark.parametrize(

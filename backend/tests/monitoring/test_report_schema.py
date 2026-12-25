@@ -1,4 +1,4 @@
-"""The report schema (edtech-report/1 and /2): the shared test vectors parse, and each kind of deviation refuses the
+"""The report schema (edtech-report/1, /2 and /3): the shared test vectors parse, and each kind of deviation refuses the
 whole report with its one code. No database."""
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from monitoring.models import FLAG_COLUMNS, NUMBER_COLUMNS
 SCHEMA_DIR = Path(__file__).parents[2] / "monitoring/schema"
 VECTOR = json.loads((SCHEMA_DIR / "report-v1.json").read_text())
 VECTOR_V2 = json.loads((SCHEMA_DIR / "report-v2.json").read_text())
+VECTOR_V3 = json.loads((SCHEMA_DIR / "report-v3.json").read_text())
 BACKUP_KEYS = ("backup_role_dedicated", "backup_session_s", "backup_overdue")
 
 
@@ -63,7 +64,7 @@ def _drop(path):
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
-        (_set(["schema"], "edtech-report/3"), "schema_version"),
+        (_set(["schema"], "edtech-report/4"), "schema_version"),
         (_set(["schema"], ["edtech-report/1"]), "schema_version"),
         (_set(["security", "public_ports"], None), "bad_list"),  # /1 has no unknown ports
         (_set(["database", "backup_overdue"], False), "bad_shape"),  # a /2 key in a /1 report
@@ -115,7 +116,7 @@ def test_business_values_may_be_null():
 
 def test_the_v2_vector_parses_and_its_backup_values_reach_the_detail():
     report = schema.parse(body(vector=VECTOR_V2))
-    assert report["schema"] == schema.SCHEMA == "edtech-report/2"
+    assert report["schema"] == schema.SCHEMA_V2 == "edtech-report/2"
     detail = schema.detail(report)
     assert [detail[key] for key in BACKUP_KEYS] == [True, 1260, False]
     assert set(schema.columns(report)) == set(NUMBER_COLUMNS) | set(FLAG_COLUMNS)
@@ -151,6 +152,7 @@ def test_v2_ports_may_be_empty_and_are_still_checked_when_a_list():
     [
         (_set(["host", "extra"], 1), "bad_shape"),
         (_set(["database", "extra"], 1), "bad_shape"),
+        (_set(["release", "ui"], None), "bad_shape"),  # a /3 key in a /2 report
         (_drop(["database", "backup_session_s"]), "bad_shape"),  # /2 requires its keys
         (_drop(["database", "backup_role_dedicated"]), "bad_shape"),
         (_set(["database", "backup_role_dedicated"], "yes"), "bad_flag"),
@@ -168,7 +170,7 @@ def test_each_v2_deviation_refuses_the_whole_report(change, expected):
     assert refusal_of(change, VECTOR_V2) in (expected,)
 
 
-@pytest.mark.parametrize("vector", [VECTOR, VECTOR_V2], ids=["v1", "v2"])
+@pytest.mark.parametrize("vector", [VECTOR, VECTOR_V2, VECTOR_V3], ids=["v1", "v2", "v3"])
 def test_the_shared_vectors_round_trip(vector):
     """Parsed, written back as JSON and parsed again: the same report (what the platform's agent checks)."""
     first = schema.parse(body(vector=vector))
@@ -184,3 +186,51 @@ def test_the_v2_vector_is_the_v1_vector_plus_its_three_keys():
     for key in BACKUP_KEYS:
         del v2["database"][key]
     assert v2 == VECTOR
+
+
+# --- edtech-report/3 -------------------------------------------------------------------------------------------------
+
+
+def test_the_v3_vector_parses_and_its_screen_flags_reach_the_detail():
+    report = schema.parse(body(vector=VECTOR_V3))
+    assert report["schema"] == schema.SCHEMA == "edtech-report/3"
+    assert schema.screens(schema.detail(report)) == {"student_v2": True, "staff_v2": False}
+    assert set(schema.columns(report)) == set(NUMBER_COLUMNS) | set(FLAG_COLUMNS)
+
+
+def test_v3_accepts_null_screen_flags():
+    assert schema.screens(schema.detail(schema.parse(body(_set(["release", "ui"], None), VECTOR_V3)))) is None
+
+
+@pytest.mark.parametrize("vector", [VECTOR, VECTOR_V2], ids=["v1", "v2"])
+def test_an_older_report_is_stored_as_before_and_reads_its_screen_flags_as_null(vector):
+    detail = schema.detail(schema.parse(body(vector=vector)))
+    assert detail["release"] == vector["release"] and "ui" not in detail["release"]
+    assert schema.screens(detail) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (_drop(["release", "ui"]), "bad_shape"),  # /3 requires its key
+        (_set(["release", "ui"], {}), "bad_shape"),
+        (_set(["release", "ui"], True), "bad_shape"),
+        (_drop(["release", "ui", "staff_v2"]), "bad_shape"),
+        (_set(["release", "ui", "other"], True), "bad_shape"),
+        (_set(["release", "ui", "student_v2"], None), "bad_flag"),  # unknown is ``ui: null``, whole
+        (_set(["release", "ui", "student_v2"], 1), "bad_flag"),
+        (_set(["release", "ui", "staff_v2"], "true"), "bad_flag"),
+        (_drop(["database", "backup_overdue"]), "bad_shape"),  # and /2's keys
+        (_set(["schema"], "edtech-report/2"), "bad_shape"),
+        (_set(["schema"], "edtech-report/1"), "bad_shape"),
+    ],
+)
+def test_each_v3_deviation_refuses_the_whole_report(change, expected):
+    assert refusal_of(change, VECTOR_V3) in (expected,)
+
+
+def test_the_v3_vector_is_the_v2_vector_plus_the_screen_flags():
+    v3 = copy.deepcopy(VECTOR_V3)
+    v3["schema"] = schema.SCHEMA_V2
+    del v3["release"]["ui"]
+    assert v3 == VECTOR_V2

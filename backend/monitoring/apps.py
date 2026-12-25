@@ -14,4 +14,4 @@ class MonitoringConfig(AppConfig):
 
         from . import server_identity
 
-        onboarding.register_check("server_setup", server_identity.check)
+        onboarding.register_check("server_setup", server_identity.check, server_identity.statuses)

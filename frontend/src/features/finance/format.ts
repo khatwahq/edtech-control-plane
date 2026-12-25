@@ -38,12 +38,22 @@ export function formatAxis(minor: number, currency: string): string {
   return formatMinor(minor, currency).replace(/\.0+$/, "");
 }
 
+/**
+ * A typed number without its thousands commas ("1,500.50" is "1500.50"); null when a comma stands anywhere else. "48,50"
+ * is how many people write 48.50, so dropping that comma would make it a hundred times larger.
+ */
+export function withoutGroups(text: string): string | null {
+  const value = text.trim();
+  if (!value.includes(",")) return value;
+  return /^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(value) ? value.replace(/,/g, "") : null;
+}
+
 /** An amount typed in the currency's main unit ("1500", "1500.5", "1,500.50"), as whole minor units. */
 export function parseAmount(text: string, currency: string): { minor: number | null; error?: string } {
-  const value = text.trim().replace(/,/g, "");
-  if (!value) return { minor: null };
+  const value = withoutGroups(text);
+  if (value === "") return { minor: null };
   const places = exponent(currency);
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(value);
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value ?? "");
   if (!match) return { minor: null, error: "Write an amount in digits, with a dot before any decimals." };
   const fraction = match[2] ?? "";
   if (fraction.length > places) {
@@ -112,10 +122,14 @@ export const MODEL_TEXT: Record<string, string> = {
   flat: "Flat monthly fee",
   hybrid: "Minimum or percent",
   percent: "Percent of sales",
+  per_order: "Fixed amount per order",
   tiered: "Tiered (retired)",
 };
 
-/** The models a new default or new terms may use, in the owner's order; tiered is retired (commission_model_retired). */
+/**
+ * The models the terms form offers, in the owner's order; tiered is retired (commission_model_retired). per_order is set
+ * through the API only until the form has its amount field, and it is never a default (per_order_not_default).
+ */
 export const NEW_MODELS = ["student_band", "flat", "hybrid", "percent"] as const;
 
 /** What each model takes, in words (a hint under the model). */
@@ -124,6 +138,7 @@ export const MODEL_HINT: Record<string, string> = {
   flat: "A fixed fee each month, whatever the sales.",
   hybrid: "The larger of the minimum and the month's paid orders times the rate.",
   percent: "The month's paid orders times the rate.",
+  per_order: "A fixed amount for each paid order, in place of a percentage.",
   tiered: "Retired: kept readable for old contracts; new terms cannot use it.",
 };
 

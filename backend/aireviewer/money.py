@@ -45,6 +45,11 @@ from .models import COSTS, MANAGE, VIEW, AiPlan, AiSettings, AiTenant, AiUsageMo
 
 DEFAULT_BREAK_EVEN_MS = 15_000 * services.MS_PER_MINUTE  # until someone types another
 MICRO_PER_CENT = 10_000
+# what is offered until a row of the settings says otherwise
+STANDARD_PRICE_MICRO = 400_000_000  # $400 a month
+STANDARD_MINUTES = 20_000
+DEFAULT_PACK_PRICE_MICRO = 30_000_000  # $30
+DEFAULT_PACK_MINUTES = 1_000
 SETTINGS_LOCK = 734_571  # pg advisory lock: one change of the settings at a time (the table may hold no row to lock)
 
 # why a total is not the whole story
@@ -253,6 +258,7 @@ def report(actor, period: Period) -> dict:
     dated = [(row, timezone.localdate(row.decided_at)) for row in approved if row.decided_at]
     recorded = AiUsageMonth.objects.for_user(actor, VIEW).aggregate(first=Min("period_start"))["first"]
     starts = [step.starts_on for steps in plans.values() for step in steps] + [day for _, day in dated]
+    starts += [row.starts_on for row in settings if row.server_month_micro]  # the server was paid for before any client
     first = period.since(min([*starts, *([recorded] if recorded else [])], default=None))
     last = period.last
 
@@ -321,12 +327,50 @@ def may_change_settings(actor, *, request=None) -> None:
     services._require(actor, MANAGE)
 
 
+@dataclass(frozen=True)
+class Offer:
+    """What a new standard plan and a new pack start from. A client's own plan and packs keep their own numbers."""
+
+    standard_price_micro: int
+    standard_pool_ms: int
+    default_pack_price_micro: int
+    default_pack_ms: int
+
+    def is_standard(self, plan: AiPlan) -> bool | None:
+        """Whether a standard plan's own numbers are this offer's; None for a custom plan."""
+        if plan.kind != AiPlan.Kind.STANDARD:
+            return None
+        return (plan.price_micro, plan.pool_ms) == (self.standard_price_micro, self.standard_pool_ms)
+
+
+def offer_on(rows: Iterable[AiSettings], day: date) -> Offer:
+    """Each value from the last row, in force by ``day``, that says it; a row with null does not. With none, the
+    constants."""
+    rows = list(rows)
+
+    def value(name: str, otherwise: int) -> int:
+        row = in_force([row for row in rows if getattr(row, name) is not None], day)
+        return getattr(row, name) if row else otherwise
+
+    return Offer(
+        standard_price_micro=value("standard_price_micro", STANDARD_PRICE_MICRO),
+        standard_pool_ms=value("standard_pool_ms", STANDARD_MINUTES * services.MS_PER_MINUTE),
+        default_pack_price_micro=value("default_pack_price_micro", DEFAULT_PACK_PRICE_MICRO),
+        default_pack_ms=value("default_pack_ms", DEFAULT_PACK_MINUTES * services.MS_PER_MINUTE),
+    )
+
+
 def _settings_data(rows: list[AiSettings], day: date) -> dict:
     """The values in force on ``day``; ``version`` is of the whole list (0: none yet)."""
     row = in_force(rows, day)
+    offer = offer_on(rows, day)
     return {
         "break_even_minutes": (row.break_even_ms if row else DEFAULT_BREAK_EVEN_MS) // services.MS_PER_MINUTE,
         "server_month_micro": row.server_month_micro if row else None,
+        "standard_price_micro": offer.standard_price_micro,
+        "standard_minutes": offer.standard_pool_ms // services.MS_PER_MINUTE,
+        "default_pack_price_micro": offer.default_pack_price_micro,
+        "default_pack_minutes": offer.default_pack_ms // services.MS_PER_MINUTE,
         "starts_on": row.starts_on if row else None,
         "version": max((r.version for r in rows), default=0),
     }
@@ -342,7 +386,8 @@ def read_settings(actor) -> dict:
 @audit.refusals("aireviewer.settings_changed", target_type="ai_settings")
 def change_settings(actor, *, version: int, values: dict, starts_on: date | None = None, request=None) -> dict:
     """A new row from ``starts_on`` (today unless given) until the next row's day; what is not given stays as it was
-    on that day. Earlier rows stay. Returns the values in force today."""
+    on that day (an offer value is left null, so it counts until the next row that says it). Earlier rows stay, and no
+    client's plan or pack changes. Returns the values in force today."""
     services._require(actor, MANAGE)
     services._require_enabled()
     if not values:
@@ -369,6 +414,10 @@ def change_settings(actor, *, version: int, values: dict, starts_on: date | None
             fields["break_even_ms"] = values["break_even_minutes"] * services.MS_PER_MINUTE
         if "server_month_micro" in values:
             fields["server_month_micro"] = values["server_month_micro"]
+        for name in ("standard_price_micro", "default_pack_price_micro"):
+            fields[name] = values.get(name)
+        for name, minutes in (("standard_pool_ms", "standard_minutes"), ("default_pack_ms", "default_pack_minutes")):
+            fields[name] = values[minutes] * services.MS_PER_MINUTE if minutes in values else None
         row = AiSettings.objects.create(version=version + 1, starts_on=starts_on, created_by=actor, **fields)
         audit.record(
             "aireviewer.settings_changed",

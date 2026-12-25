@@ -13,6 +13,8 @@ Everything through finance's own services, with a step-up proof for each write t
   issued one, not yet due, with a credit note, and a void one (voided through ``invoices.void``); and an issued one
   of the fourth client with a commission line (its flat terms need no report), hidden from a reader without
   ``clients.business_metrics``;
+- payments linked to the invoices they pay (``_allocations``, through ``payments.allocate``): one invoice of the
+  history paid in full, and one paid in part;
 - one recorded email of the invoice overdue a day (PR F9), to that client's seed contact (``_sent``), and the finance
   Settings' company name that an email names (``_company``: ``COMPANY``, the seed's own made-up value, through
   ``finance_settings.change``, only while the name is empty: a name someone set is left alone and reported);
@@ -58,9 +60,10 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
 from django.utils import timezone
 
-from finance import finance_settings, fx, invoices, monthly, overdue, payments, services
+from finance import finance_settings, fx, invoices, monthly, overdue, payments, services, settlement
 from finance.models import (
     VIEW,
     Contract,
@@ -71,6 +74,7 @@ from finance.models import (
     InvoiceSend,
     MonthlyReport,
     Payment,
+    PaymentAllocation,
     ServerCostMonth,
 )
 from finance.server_costs import exponent
@@ -127,6 +131,7 @@ class Command(BaseCommand):
         self._sent()
         self._company()
         self._history()
+        self._allocations()
         self._costs()
         self._rate()
         self._missing()
@@ -270,6 +275,8 @@ class Command(BaseCommand):
             client = self.clients.get(number)
             if client is None:
                 continue
+            # guard: unscoped-ok: the seed's own client's contract invoices of the month (never a service charges one)
+            month = Invoice.objects.filter(client=client, period=period, charges_only=False)
             if reserved is not None:
                 # guard: unscoped-ok: the seed's own invoice of the month, by its reserved number, in any state
                 own = Invoice.objects.filter(client=client, period=period, number=reserved).first()
@@ -278,12 +285,11 @@ class Command(BaseCommand):
                     if own.status != void:
                         if state == "credited":
                             self._credit_note(client, own)
-                    # guard: unscoped-ok: another invoice of the month, once a person voided the seed's own
-                    elif Invoice.objects.filter(client=client, period=period).exclude(status=void).exists():
+                    # another invoice of the month, once a person voided the seed's own
+                    elif month.exclude(status=void).exists():
                         self.context.skipped.append(f"invoice ({client.name}, {period:%Y-%m})")
                     continue
-            # guard: unscoped-ok: the seed's own client's invoice of the month
-            invoice = Invoice.objects.filter(client=client, period=period).exclude(status=Invoice.Status.VOID).first()
+            invoice = month.exclude(status=Invoice.Status.VOID).first()
             made = invoice is None
             if made:
                 self._prove(invoices.PURPOSE)
@@ -383,7 +389,7 @@ class Command(BaseCommand):
                 period = months(self.month, -back)
                 reserved = f"{REFERENCE}H{number}-{back:02d}"
                 # guard: unscoped-ok: the seed's own client's invoices of the month
-                held = Invoice.objects.filter(client=client, period=period)
+                held = Invoice.objects.filter(client=client, period=period, charges_only=False)
                 if held.filter(number__startswith=REFERENCE).exists():  # the seed's own, in any state (a void stays)
                     continue
                 invoice = held.exclude(status=Invoice.Status.VOID).first()
@@ -397,6 +403,36 @@ class Command(BaseCommand):
                 )
                 if self._issue(client, invoice, number=reserved, issued_on=months(period, 1) + timedelta(days=4)):
                     self.context.count("issued invoices (history)")
+
+    def _allocations(self) -> None:
+        """One history invoice paid in full and one in part (past its due date, so overdue for what is open), each by
+        the seed's own payment. Once per invoice: a link someone cancelled is not made again."""
+        for number, invoice_number, reference, half in (
+            ("01", f"{REFERENCE}H01-06", f"{REFERENCE}PAY-0001", False),
+            ("02", f"{REFERENCE}H02-02", f"{REFERENCE}PAY-0002", True),
+        ):
+            client = self.clients.get(number)
+            if client is None:
+                continue
+            # guard: unscoped-ok: the seed's own invoice of its own client, by its reserved number
+            invoice = Invoice.objects.filter(client=client, number=invoice_number, status__in=invoices.LIVE).first()
+            # guard: unscoped-ok: the seed's own marked payment of its own client
+            own = Payment.objects.filter(client=client, reference=reference, note=MARK, reversed_by__isnull=True)
+            payment = own.filter(kind=Payment.Kind.PAYMENT).order_by("received_on").first()
+            if invoice is None or payment is None:
+                continue
+            # guard: unscoped-ok: whether an earlier run, or a person, linked either of them
+            if PaymentAllocation.objects.filter(Q(invoice=invoice) | Q(payment=payment)).exists():
+                continue
+            still_open = settlement.of(invoice).open_minor
+            amount = min(still_open // 2 if half else still_open, payment.amount_minor)
+            if amount <= 0:
+                continue
+            self._prove(payments.PURPOSE)
+            payments.allocate(
+                self.context.actor, payment.pk, invoice=invoice.pk, amount_minor=amount, request=self.context.request
+            )
+            self.context.count("payment allocations")
 
     def _costs(self) -> None:
         """Each seed server's cost for the last 12 closed months, at its current cost (direct: module docstring)."""

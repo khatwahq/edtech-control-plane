@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from .commission import TO_CONFIRM
 from .models import (
     COMPANY_NAME_MAX,
     CURRENCY,
+    INVOICE_FOOTER_MAX,
     MAX_BASIS_POINTS,
     MAX_DAYS_SETTING,
     NOTE_MAX,
@@ -20,6 +22,7 @@ from .models import (
     FinanceSettings,
     Invoice,
     Payment,
+    Service,
 )
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units (design/finance.md §2.2)
@@ -62,6 +65,7 @@ class TermsInput(Closed):
     bands = serializers.ListField(child=serializers.DictField(), required=False, allow_null=True)
     minimum_minor = _minor(required=False, allow_null=True)
     cap_minor = _minor(required=False, allow_null=True)
+    per_order_minor = _minor(required=False, allow_null=True)  # only for per_order (the service checks)
     base = serializers.ChoiceField(CommissionTerms.Base.choices)
     currency = _currency()
 
@@ -122,17 +126,49 @@ class TrustKeySerializer(KeyChangeSerializer):
 class RecordPaymentSerializer(Closed):
     kind = serializers.ChoiceField([Payment.Kind.PAYMENT, Payment.Kind.REFUND])
     method = serializers.ChoiceField(Payment.Method.choices)
+    # optional until the payment form has the field; without it the row is "not classified"
+    purpose = serializers.ChoiceField(Payment.Purpose.choices, required=False, allow_null=True)
+    # optional; without it the purpose decides, or it stays "not said" (finance.payment_service)
+    service = serializers.ChoiceField(Service.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
+    # a decimal string (the service: finance.payment_fx): EGP for one unit; optional, and refused for EGP
+    fx_rate = serializers.JSONField(required=False, allow_null=True)
     received_on = serializers.DateField()
     reference = serializers.CharField(max_length=REFERENCE_MAX, required=False, allow_null=True, allow_blank=True)
     note = serializers.CharField(max_length=NOTE_MAX, required=False, allow_blank=True)
     confirm_duplicate = StrictBoolean(required=False)
     duplicate_reason = serializers.ChoiceField(Payment.DuplicateReason.choices, required=False, allow_null=True)
+    # "mark paid": the invoice this payment pays, with its whole amount or ``allocate_minor`` of it (a payment only)
+    invoice = serializers.UUIDField(required=False, allow_null=True)
+    allocate_minor = WholeNumber(min_value=1, max_value=MAX_MINOR, required=False, allow_null=True)
+
+
+class AllocatePaymentSerializer(Closed):
+    invoice = serializers.UUIDField()
+    amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+
+
+class CancelAllocationSerializer(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX)
 
 
 class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
+
+
+class PaymentServiceSerializer(Closed):
+    """``service``: null takes the tag back. ``version``: the payment's ``service_version`` (missing: 428)."""
+
+    service = serializers.ChoiceField(Service.choices, allow_null=True)
+    version = WholeNumber(min_value=0, required=False)
+
+
+class PaymentPurposeSerializer(Closed):
+    """``purpose``: null takes the tag back. ``version``: the payment's ``purpose_version`` (missing: 428)."""
+
+    purpose = serializers.ChoiceField(Payment.Purpose.choices, allow_null=True)
+    version = WholeNumber(min_value=0, required=False)
 
 
 # --- Settings and invoices (PR F5a) ----------------------------------------------------------------------------------
@@ -161,6 +197,9 @@ class SettingsInput(Closed):
     company_name = serializers.CharField(
         max_length=COMPANY_NAME_MAX, required=False, allow_blank=True, trim_whitespace=False
     )
+    invoice_footer = serializers.CharField(
+        max_length=INVOICE_FOOTER_MAX, required=False, allow_blank=True, trim_whitespace=False
+    )
 
 
 class BuildDraftSerializer(Closed):
@@ -172,9 +211,24 @@ class InvoiceVersionSerializer(Closed):
     version = _version()
 
 
+class ReasonCodes(serializers.ListField):
+    """A list of the reasons ``commission.TO_CONFIRM``, or one of them as a plain string."""
+
+    child = serializers.ChoiceField(sorted(TO_CONFIRM))
+
+    def to_internal_value(self, data):
+        return super().to_internal_value([data] if isinstance(data, str) else data)
+
+
+class IssueSerializer(InvoiceVersionSerializer):
+    # issue without revenue share that the draft says is missing: every reason it gives, one code or a list of them
+    confirm_missing_commission = ReasonCodes(required=False, allow_null=True)
+
+
 class AdjustSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=-MAX_MINOR, max_value=MAX_MINOR)  # signed; zero is refused by the service
     reason = serializers.CharField(max_length=REASON_MAX)
+    service = serializers.ChoiceField(Service.choices, required=False)  # lms when not given
 
 
 class VoidSerializer(InvoiceVersionSerializer):
@@ -184,6 +238,12 @@ class VoidSerializer(InvoiceVersionSerializer):
 
 class CreditSerializer(InvoiceVersionSerializer):
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+    reason = serializers.CharField(max_length=REASON_MAX)
+    # asked only while the invoice has an open order credit (409 order_credit_open without it)
+    for_reversed_orders = StrictBoolean(required=False, allow_null=True)
+
+
+class ReverseChargeSerializer(Closed):
     reason = serializers.CharField(max_length=REASON_MAX)
 
 

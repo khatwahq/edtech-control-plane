@@ -10,6 +10,7 @@ those of the status page's TLS row."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime
 
 from django.utils import timezone
@@ -65,37 +66,78 @@ def _certificate(health: ServerHealth | None, now: datetime) -> dict:
     return data
 
 
-def summary(user, key: str, client_id, *, now: datetime | None = None) -> dict:
-    """The client's servers in service (the ones the probe watches), in a fixed number of queries."""
-    now = now or timezone.now()
-    servers = list(
-        Server.objects.for_user(user, key)
-        .filter(client_id=client_id, archived_at__isnull=True, status__in=PROBED)
-        .order_by("label")
-    )
-    ids = [server.pk for server in servers]
+def _read(user, key: str, servers, now: datetime) -> list[tuple]:
+    """``(server, health, open alert counts, status)`` for each of ``servers`` in service (the ones the probe watches),
+    in a fixed number of queries: the one place a server's status is decided, for one client or for all."""
+    found = list(servers.filter(archived_at__isnull=True, status__in=PROBED).order_by("label"))
+    ids = [server.pk for server in found]
     healths = {row.server_id: row for row in ServerHealth.objects.for_user(user, key).filter(server_id__in=ids)}
     counts = {pk: {"critical": 0, "warning": 0} for pk in ids}
     for alert in status.open_alerts(ids):
         if alert.severity in (Severity.CRITICAL, Severity.WARNING):
             counts[alert.subject_id][alert.severity] += 1
+    return [
+        (
+            server,
+            healths.get(server.pk),
+            counts[server.pk],
+            _status(healths.get(server.pk), counts[server.pk], server, now),
+        )
+        for server in found
+    ]
+
+
+def _worst(statuses) -> str | None:
+    return min(statuses, key=SERVER_ORDER.index, default=None)
+
+
+def client_states(user, key: str, client_ids=None, *, now: datetime | None = None) -> dict:
+    """``{client id: {"status", "running", "source", "versions"}}`` for the clients (``client_ids``, or every one) that
+    have a server in service: the ``status`` of ``summary``, and the version its servers run (``running_version``).
+    ``versions`` lists each different one; ``running`` is the only one, null when there are several or none.
+    ``source`` is ``reported`` only when every server that gives ``running`` reported it, else ``recorded``."""
+    now = now or timezone.now()
+    servers = Server.objects.for_user(user, key).filter(client_id__isnull=False).select_related("installed_release")
+    if client_ids is not None:
+        servers = servers.filter(client_id__in=client_ids)
+    grouped: dict = defaultdict(list)
+    for server, health, _alerts, state in _read(user, key, servers, now):
+        grouped[server.client_id].append((state, *status.running_version(server, health)))
+    answer = {}
+    for client_id, rows in grouped.items():
+        versions = sorted({version for _state, version, _source in rows if version})
+        sources = {source for _state, _version, source in rows if source}
+        one = len(versions) == 1
+        answer[client_id] = {
+            "status": _worst(state for state, _version, _source in rows),
+            "running": versions[0] if one else None,
+            "source": ("reported" if sources == {"reported"} else "recorded") if one else None,
+            "versions": versions,
+        }
+    return answer
+
+
+def summary(user, key: str, client_id, *, now: datetime | None = None) -> dict:
+    """The client's servers in service, in a fixed number of queries."""
+    now = now or timezone.now()
     rows = []
-    for server in servers:
-        health = healths.get(server.pk)
+    for server, health, alerts, state in _read(
+        user, key, Server.objects.for_user(user, key).filter(client_id=client_id), now
+    ):
         rows.append(
             {
                 "server": {"id": str(server.pk), "label": server.label},
-                "status": _status(health, counts[server.pk], server, now),
+                "status": state,
                 "state": health.state if health else State.UNKNOWN,
                 "last_report_at": health.last_report_at if health else None,
                 "last_checked_at": health.last_probe_at if health else None,
-                "alerts": counts[server.pk],
+                "alerts": alerts,
                 "certificate": _certificate(health, now),
             }
         )
     certificates = [row["certificate"] for row in rows]
     return {
-        "status": min((row["status"] for row in rows), key=SERVER_ORDER.index, default=None),
+        "status": _worst(row["status"] for row in rows),
         "last_report_at": max((row["last_report_at"] for row in rows if row["last_report_at"]), default=None),
         "last_checked_at": max((row["last_checked_at"] for row in rows if row["last_checked_at"]), default=None),
         # the worst one; among equals the one that expires first

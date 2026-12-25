@@ -24,6 +24,7 @@ from monitoring.models import (
     RouteStatHour,
     ServerHealth,
 )
+from monitoring.report_schema import screens
 from notifications import services as alerts
 from notifications.models import Alert
 
@@ -110,6 +111,16 @@ def test_a_valid_report_is_stored_and_answered_204_with_no_body(client, server, 
     assert row.first_used_at == T0 and row.last_used_at == T0
 
 
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_every_accepted_version_is_stored_with_its_release_as_sent(client, server, bearer, version):
+    vector = json.loads((Path(__file__).parents[2] / f"monitoring/schema/report-v{version}.json").read_text())
+    body = {**vector, **{key: report(server)[key] for key in ("server", "stream", "seq", "sent_at", "age_s", "late")}}
+    assert post(client, bearer, body).status_code == 204
+    for detail in (samples(server).get().detail, health(server).current["detail"]):
+        assert detail["release"] == vector["release"]
+        assert screens(detail) == ({"student_v2": True, "staff_v2": False} if version == 3 else None)
+
+
 def test_the_hours_routes_are_replaced_by_the_latest_report_of_that_hour(client, server, bearer, now):
     post(client, bearer, report(server))
     now.now = T0 + timedelta(minutes=1)
@@ -158,6 +169,19 @@ def test_a_wrong_secret_or_a_revoked_token_is_401(client, server, bearer):
     assert post(client, f"{key_id}.{'A' * 43}", report(server)).status_code == 401
     ReportToken.objects.filter(server=server).update(revoked_at=T0, ended="revoked")  # guard: unscoped-ok: test
     assert post(client, bearer, report(server)).status_code == 401
+
+
+def test_a_token_with_a_blanked_hash_never_authenticates(client, server, bearer):
+    key_id, secret = bearer.split(".")
+    rows = ReportToken.objects.filter(server=server)  # guard: unscoped-ok: test
+    rows.update(revoked_at=T0 - timedelta(days=366), ended="revoked")
+    assert services.prune(T0) == 1
+    assert post(client, bearer, report(server)).status_code == 401
+    # even if the row were live again, neither the old secret nor the blank value as a secret matches
+    rows.update(revoked_at=None, ended="")
+    for guess in (secret, services.BLANK_HASH[:43]):
+        assert post(client, f"{key_id}.{guess}", report(server)).status_code == 401
+    assert not samples(server).exists()
 
 
 @pytest.mark.parametrize("status", ["planned", "decommissioned"])
