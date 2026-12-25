@@ -21,24 +21,29 @@ from .models import SALES_VIEW, VIEW
 BUSINESS = "clients.business_metrics"
 
 
-class _HoldsView(BasePermission):
+class HoldsView(BasePermission):
     def has_permission(self, request, view):
         # "all" only: a client has no owner, so a narrower grant covers no client
         return rbac.effective_permissions(request.user).get(VIEW) == "all"
+
+
+def sees_sales(user) -> bool:
+    """Whether the caller reads every client's sales figures and what is worked out from them."""
+    held = rbac.effective_permissions(user)
+    return all(held.get(key) == "all" for key in (VIEW, SALES_VIEW, BUSINESS))
 
 
 class HubMoneyView(APIView):
     http_method_names = ["get", "head", "options"]
 
     def get_permissions(self):
-        return [IsAuthenticated(), _HoldsView()]
+        return [IsAuthenticated(), HoldsView()]
 
     def get(self, request, pk):
         # guard: unscoped-ok: whether the client named exists; the caller reads every client's contracts (scope all)
         if not Client.objects.filter(pk=pk).exists():
             raise NotFound
-        held = rbac.effective_permissions(request.user)
-        if held.get(SALES_VIEW) == "all" and held.get(BUSINESS) == "all":
+        if sees_sales(request.user):
             share = {"amounts": "shown", **hub_money.revenue_share(request.user, pk)}
         else:
             share = {"amounts": "hidden"}

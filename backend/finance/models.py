@@ -747,9 +747,8 @@ class Payment(BaseModel):
     A row is reversed at most once (a unique constraint on ``reverses``, and its lock), and a reversal is never
     reversed (the service and an insert trigger).
 
-    Recorded against a client only: invoices come with PR F5, which adds the invoice link with its overpayment and
-    currency checks. One payment will pay one invoice (no allocation table; a decision F4 records for the owner).
-    No balance or credit is computed here (F5).
+    Recorded against a client. Which invoices it pays is a person's later (or simultaneous) act, on rows beside it:
+    ``PaymentAllocation``. One payment may pay several invoices and one invoice may take several payments.
 
     ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction."""
 
@@ -1041,7 +1040,8 @@ class Invoice(BaseModel):
     currency): at most one that is not void per (client, month). A ``charges_only`` invoice carries the client's
     ``ServiceCharge`` rows in another currency (§4.6): currencies are never added, so it is a second invoice of the
     month. Over both, at most one that is not void per (client, month, currency). Partial unique indexes. No tax line
-    (§11.3). No ``paid`` status yet: payments carry no invoice link (PR F4), so nothing can say an invoice is paid."""
+    (§11.3). There is no ``paid`` status: whether it is paid is derived from ``PaymentAllocation`` rows
+    (``finance.settlement``), and ``overdue`` stays on an invoice paid late."""
 
     class Status(models.TextChoices):
         DRAFT = "draft"
@@ -1445,6 +1445,56 @@ class CreditNote(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise InvoiceChangeError("a credit note is never deleted")
+
+
+class AllocationQuerySet(PaymentQuerySet):
+    """Append-only as payments are, and read by whoever reads payments or invoices."""
+
+    scope_permissions = frozenset((*READERS, RECORD_PAYMENT))
+
+
+class PaymentAllocation(BaseModel):
+    """A part of a client's payment that pays one of its invoices (design/finance.md §1.9), said by a person, never
+    matched by itself. **Append-only** (the model, its queryset and database triggers, migration 0029): a mistake is
+    undone by a row that names the one it ``cancels``, with a reason, and copies its payment, invoice and amount.
+
+    The service and the triggers keep: a ``payment`` that is not reversed, an issued or overdue invoice of the same
+    client and currency, and never more than the payment has left or the invoice has open. What it means for the
+    invoice is derived (``finance.settlement``)."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="allocations")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="allocations")
+    amount_minor = models.BigIntegerField()  # in the payment's and the invoice's one currency
+    cancels = models.OneToOneField(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="cancelled_by"
+    )  # one-to-one: cancelled at most once
+    reason = models.CharField(max_length=REASON_MAX, blank=True, default="")  # a cancellation's; never audited
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(AllocationQuerySet)()
+
+    class Meta:
+        ordering = ["recorded_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_allocation_amount_positive"),
+            models.CheckConstraint(
+                condition=Q(cancels__isnull=True, reason="") | (Q(cancels__isnull=False) & ~Q(reason="")),
+                name="finance_allocation_cancel_shape",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.payment_id} on {self.invoice_id}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PaymentChangeError("an allocation is never changed: cancel it")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PaymentChangeError("an allocation is never deleted: cancel it")
 
 
 class ProposalDismissal(BaseModel):

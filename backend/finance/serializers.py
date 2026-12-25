@@ -136,6 +136,18 @@ class RecordPaymentSerializer(Closed):
     note = serializers.CharField(max_length=NOTE_MAX, required=False, allow_blank=True)
     confirm_duplicate = StrictBoolean(required=False)
     duplicate_reason = serializers.ChoiceField(Payment.DuplicateReason.choices, required=False, allow_null=True)
+    # "mark paid": the invoice this payment pays, with its whole amount or ``allocate_minor`` of it (a payment only)
+    invoice = serializers.UUIDField(required=False, allow_null=True)
+    allocate_minor = WholeNumber(min_value=1, max_value=MAX_MINOR, required=False, allow_null=True)
+
+
+class AllocatePaymentSerializer(Closed):
+    invoice = serializers.UUIDField()
+    amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
+
+
+class CancelAllocationSerializer(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX)
 
 
 class ReversePaymentSerializer(Closed):
