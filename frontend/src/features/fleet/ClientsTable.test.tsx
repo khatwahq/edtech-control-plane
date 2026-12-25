@@ -45,6 +45,13 @@ describe("Clients table", () => {
     expect(names()).toEqual(["Gamma", "Beta", "Alpha"]);
   });
 
+  it("goes back to the first page when the asked one does not exist any more", async () => {
+    const { router } = renderApp("/clients?page=9", meWith("clients.view"), serve((_request, url) =>
+      url.pathname === "/api/clients/summary/" && url.searchParams.get("page") === "9" ? Response.json({ code: "not_found", message: "", fields: {} }, { status: 404 }) : undefined));
+    expect(await screen.findByRole("link", { name: "Alpha" })).toHaveAttribute("title", "Alpha");
+    expect(router.state.location.search).toBe("");
+  });
+
   it("offers no sort when there are more clients than this page shows", async () => {
     renderApp("/clients", meWith("clients.view"), serve((_request, url) =>
       url.pathname === "/api/clients/summary/" ? Response.json({ ...page(ROWS, { next: "x" }), count: 60 }) : undefined));

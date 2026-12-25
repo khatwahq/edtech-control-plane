@@ -867,4 +867,5 @@ export const BOARD_AR: Record<string, string> = {
  "Paid · control": "مدفوع",
  "Suspension pending": "الإيقاف لسه مخلصش",
  "Un-suspension pending": "رجوع الشغل لسه مخلصش",
+ "Pending": "مستني",
 };

@@ -32,6 +32,7 @@ import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useFilterSet } from "@/lib/useFilterSet";
+import { usePageThatExists } from "@/lib/usePageThatExists";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -422,7 +423,9 @@ export function ClientsPage() {
   const archivedTab = values.status === "archived";
   const { stage, status, kind, support_policy, search } = values;
   const count = clients.currentData?.count;
-  const loading = !clients.currentData && !clients.isError;
+  const gone = usePageThatExists(clients.error, page, setPage);
+  const failed = clients.isError && !gone;
+  const loading = !clients.currentData && !failed;
   const hasFilters = Boolean(search || stage || status || kind || support_policy || health || updates_blocked);
   const pageSize = size ?? 50;
   const selectable = canManage;
@@ -498,10 +501,10 @@ export function ClientsPage() {
             clients={chosen.filter((client) => (client.status === "archived") === archivedTab)} />
         </BoardSelectionBar>
 
-        {clients.isError && (
+        {failed && (
           <ClientsError detail={language === "ar" ? "" : describeApiError(clients.error)} retry={() => void clients.refetch()} />
         )}
-        {clients.isError && !clients.data ? null
+        {failed && !clients.data ? null
           : clients.currentData && count === 0 ? (
             hasFilters ? (
               <ClientsEmpty icon="search" title={tx("No client matches")}
@@ -517,7 +520,7 @@ export function ClientsPage() {
                   </>
                 )} />
             )
-          ) : framed(clients.isError ? <div className="opacity-55">{table}</div> : table)}
+          ) : framed(failed ? <div className="opacity-55">{table}</div> : table)}
 
         {selected && (
           <ClientSheet

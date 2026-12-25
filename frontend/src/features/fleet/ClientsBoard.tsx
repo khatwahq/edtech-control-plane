@@ -339,12 +339,24 @@ function PackageCell({ client }: { client: ClientSummary }) {
   );
 }
 
+/** The same truth as the sheet (Supervisor 22:35): "Suspension pending" until the file is installed everywhere. */
+function usePendingSuspension(client: Client) {
+  const { currentData } = useGetSuspensionQuery(client.id, { skip: client.status === "archived" });
+  const pending = currentData && currentData.client === client.id && ["suspension_pending", "unsuspension_pending"].includes(currentData.state);
+  return pending ? SUSPENSION_STATE_TEXT[currentData.state] : null;
+}
+
+function PendingSuspension({ client }: { client: Client }) {
+  const tx = useBoardText();
+  const pending = usePendingSuspension(client);
+  return pending ? <span className="text-[12px] text-bad">{tx(pending)}</span> : null;
+}
+
 function StageCell({ client }: { client: Client }) {
   const tx = useBoardText();
-  // the same truth as the sheet (Supervisor 22:35): "Suspension pending" until the file is installed everywhere
-  const { currentData: suspension } = useGetSuspensionQuery(client.id, { skip: client.status === "archived" });
-  if (suspension && suspension.client === client.id && ["suspension_pending", "unsuspension_pending"].includes(suspension.state)) {
-    return <StatusBadge tone="bad">{tx(SUSPENSION_STATE_TEXT[suspension.state])}</StatusBadge>;
+  if (usePendingSuspension(client)) {
+    // the column has room for one word; the whole of it is under the name
+    return <StatusBadge tone="bad">{tx("Pending")}</StatusBadge>;
   }
   if (client.status === "archived") return <StatusBadge>{tx(CLIENT_STATUS_LABELS.archived)}</StatusBadge>;
   if (client.status === "suspended") return <StatusBadge>{tx("Stopped")}</StatusBadge>;
@@ -411,8 +423,10 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
       <div className="flex min-w-0 items-center gap-2.5">
         <span aria-hidden="true" className="flex size-7 flex-none items-center justify-center rounded-full bg-track text-[11px] font-semibold text-t2">{initialsOf(client.name)}</span>
         <div className="flex min-w-0 flex-col gap-px">
-          <Link to={clientPagePath(client.id)} className="truncate text-[13.5px] ar:text-[14px] font-medium text-t1 hover:underline">{client.name}</Link>
+          {/* its own direction, so a long Latin name is cut at its end in Arabic too */}
+          <span className="flex"><Link dir="auto" title={client.name} to={clientPagePath(client.id)} className="min-w-0 truncate text-[13.5px] ar:text-[14px] font-medium text-t1 hover:underline">{client.name}</Link></span>
           <Mono className="truncate text-[11px] text-t3">{client.slug}</Mono>
+          <PendingSuspension client={client} />
           <span className="flex flex-wrap items-center gap-x-2 min-[1180px]:hidden">
             <span className="min-[640px]:hidden"><HealthCell client={client} /></span>
             {shown.includes("version") && !client.version_running.hidden && client.version_running.running && <VersionCell client={client} />}
