@@ -19,6 +19,7 @@ from expenses.services import filter_expenses
 from finance.models import PAYMENT_FX_CURRENCY, SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
 from finance.services import as_they_are_settled, as_they_count, exponent, in_egp
 from fleet.models import Client, ClientContact
+from monitoring.models import ACTIVITY_FIELDS, BusinessDay
 
 from .exceptions import TooManyRows
 
@@ -70,6 +71,22 @@ class ExpenseFilters(_Filters):
         attrs = super().validate(attrs)
         given = {name: str(attrs[name]) for name in ("period", "from", "to") if name in attrs}
         parse_period(given)  # refuses what the page refuses
+        return attrs
+
+
+class ActivityFilters(_Filters):
+    """The period of the activity pages; without one the last 30 days."""
+
+    client = serializers.UUIDField(required=False)
+    period = serializers.ChoiceField(choices=PERIODS, required=False)
+    to = serializers.DateField(required=False)
+
+    def get_fields(self):
+        return {**super().get_fields(), "from": serializers.DateField(required=False)}  # a Python keyword
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        parse_period({name: str(attrs[name]) for name in ("period", "from", "to") if name in attrs})
         return attrs
 
 
@@ -427,6 +444,37 @@ def _vendor_rows(user, held: dict, filters: dict) -> list[dict]:
     ]
 
 
+# --- activity ---------------------------------------------------------------------------------------------------------
+
+
+def _activity_rows(user, held: dict, filters: dict) -> list[dict]:
+    """One row per client and day, as the client's activity page shows it: counts only, empty where nothing was
+    measured. The orders of a day are one text (``EGP 3 897.00; USD 1 20.00``: currency, count, amount), because a day
+    may have several currencies; courses and gateways are not in it."""
+    given = {name: str(filters[name]) for name in ("period", "from", "to") if name in filters}
+    period = parse_period(given or {"period": "30d"})
+    days = BusinessDay.objects.for_user(user, BUSINESS).filter(day__lte=period.last)
+    if period.first is not None:
+        days = days.filter(day__gte=period.first)
+    if "client" in filters:
+        days = days.filter(client=filters["client"])
+    found = _capped(days.select_related("client").order_by("day", "client__name", "client_id"))
+    return [
+        {
+            "day": row.day,
+            **_client(row.client),
+            "client_kind": row.client.kind,
+            **{name: getattr(row, name) for name in ACTIVITY_FIELDS},
+            "orders": "; ".join(
+                f"{o['currency']} {'' if o['count'] is None else o['count']} "
+                f"{'' if o['amount'] is None else format(o['amount'], '.2f')}".rstrip()
+                for o in sorted(row.orders, key=lambda order: order["currency"])
+            ),
+        }
+        for row in found
+    ]
+
+
 FINANCE = Dataset(
     key="finance",
     permission="finance.export",
@@ -545,4 +593,13 @@ VENDORS = Dataset(
     rows=_vendor_rows,
 )
 
-DATASETS = {dataset.key: dataset for dataset in (FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS)}
+ACTIVITY = Dataset(
+    key="activity",
+    permission="activity.export",
+    readers=(BUSINESS,),
+    filters=ActivityFilters,
+    columns=("day", "client_id", "client_slug", "client_name", "client_kind", *ACTIVITY_FIELDS, "orders"),
+    rows=_activity_rows,
+)
+
+DATASETS = {dataset.key: dataset for dataset in (FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS, ACTIVITY)}

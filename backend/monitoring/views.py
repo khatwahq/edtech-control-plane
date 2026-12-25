@@ -128,7 +128,7 @@ BUSINESS_CAP = 500
 
 class _BusinessView(APIView):
     """``clients.business_metrics`` and nothing else (decision 21): a server or client permission alone gets 403, and
-    holding one adds nothing here. Read only; nothing is exported (decision 22)."""
+    holding one adds nothing here. Read only; the file is the ``activity`` export (decision 56)."""
 
     def get_permissions(self):
         return [IsAuthenticated(), _Holds(BUSINESS)]
@@ -155,6 +155,24 @@ class BusinessClientsView(_BusinessView):
             for row in rows[:BUSINESS_CAP]
         ]
         return Response({"results": results, "truncated": len(rows) > BUSINESS_CAP})
+
+
+class CompanyBusinessView(_BusinessView):
+    """All clients together and each one, over ``period`` (the last 30 days when none is named). Our own internal
+    clients are left out unless ``internal=true``: their numbers are tests."""
+
+    def get(self, request):
+        internal = request.query_params.get("internal", "false")
+        if internal not in ("true", "false"):
+            raise ValidationError({"internal": ["true or false."]})
+        today = timezone.localdate()
+        period = parse_period(request.query_params, today) or parse_period({"period": "30d"}, today)
+        clients = Client.business.for_user(request.user, BUSINESS)
+        if internal == "false":
+            clients = clients.exclude(kind=Client.Kind.INTERNAL)
+        rows = list(clients.order_by("name", "id").values("id", "name", "status"))
+        days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client_id__in=[row["id"] for row in rows])
+        return Response(business.company(days, rows, today, period))
 
 
 class ClientBusinessView(_BusinessView):
