@@ -150,9 +150,10 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
     items.append(total)
     closing_detail = "This email is the invoice: it has no attachment."
     closing = f"Please pay by {due}, quoting {number}. {closing_detail}"
+    footer = doc.get("footer") or ""  # as issued; an invoice without one reads as it always did
     return Email(
         subject=f"Invoice {number} from {company}",
-        text=_text(title, facts, rows, closing),
+        text=_text(title, facts, rows, f"{closing}\n\n{footer}" if footer else closing),
         html=document_html(
             title,
             facts,
@@ -162,6 +163,7 @@ def render_invoice(snapshot_text: str, company: str) -> Email:
             subtitle=f"Your invoice for the period {period}.",
             periods=periods,
             closing_detail=closing_detail,
+            footnote=footer,
         ),
     )
 
