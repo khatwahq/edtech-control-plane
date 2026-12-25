@@ -19,6 +19,7 @@ from .models import (
     REFERENCE_MAX,
     CommissionTerms,
     ContractVersion,
+    CorrectionClosing,
     FinanceSettings,
     Invoice,
     Payment,
@@ -241,6 +242,16 @@ class CreditSerializer(InvoiceVersionSerializer):
     reason = serializers.CharField(max_length=REASON_MAX)
     # asked only while the invoice has an open order credit (409 order_credit_open without it)
     for_reversed_orders = StrictBoolean(required=False, allow_null=True)
+
+
+class CloseCorrectionSerializer(InvoiceVersionSerializer):
+    """What a person decides on an issued invoice's correction (``finance.corrections``). ``version``: the correction's,
+    not the invoice's (missing: 428; stale: 409). Which fields go together is the service's check."""
+
+    outcome = serializers.ChoiceField(CorrectionClosing.Outcome.choices)
+    credit_note = serializers.UUIDField(required=False, allow_null=True)
+    adjustment = serializers.UUIDField(required=False, allow_null=True)
+    reason = serializers.CharField(max_length=REASON_MAX, required=False, allow_blank=True, allow_null=True)
 
 
 class ReverseChargeSerializer(Closed):

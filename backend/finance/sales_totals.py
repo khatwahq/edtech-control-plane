@@ -28,7 +28,7 @@ from monitoring import services as monitoring
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
-from . import monthly, report_signature, sales, sales_reconciliation
+from . import corrections, monthly, report_signature, sales, sales_reconciliation
 from . import monthly_schema as schema
 from .models import VIEW, SalesTotalsReport
 
@@ -174,6 +174,7 @@ def _store(server: Server, client: Client, signer, envelope: dict, report: dict,
     )
     sales_reconciliation.evaluate_period(client, report["period"], now)
     sales_reconciliation.evaluate_delivery(client)
+    corrections.evaluate(client, report["period"])  # orders an issued invoice did not bill (design/finance.md §2.4)
     return sales.Answer(204)
 
 

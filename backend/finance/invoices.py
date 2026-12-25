@@ -1059,6 +1059,9 @@ def void(actor, invoice_id, *, reason: str, reason_code: str, version: int | Non
         invoice.version += 1
         invoice.save()
         overdue.clear(invoice)  # the warning and the proposal resolve with the void (design/finance.md §5)
+        from . import corrections  # here: corrections imports this module
+
+        corrections.clear(invoice)  # nothing is left to correct on a void invoice (§2.4)
         audit.record(
             "finance.invoice_voided",
             actor=actor,
