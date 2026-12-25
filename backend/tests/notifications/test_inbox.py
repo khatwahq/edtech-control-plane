@@ -10,11 +10,12 @@ from datetime import timedelta
 
 import pytest
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from accounts.models import StaffUser
+from audit import services as audit
 from audit.models import AuditEvent
 from notifications import inbox, services
 from notifications.models import OWNERS, Alert, InboxState
@@ -61,6 +62,17 @@ def unread(actor) -> int:
 
 def mark(actor, alert, what: str, revision: int = 1):
     return actor.send("post", f"{INBOX}{alert.pk}/{what}/", {"revision": revision})
+
+
+def shown(actor, query: str = "") -> list[dict]:
+    """What a screen sends back for "mark all": the items its list showed."""
+    return [{"id": row["id"], "revision": row["revision"]} for row in actor.get(f"{INBOX}{query}").json()["results"]]
+
+
+def read_all(actor, items: list[dict]) -> dict:
+    response = actor.send("post", f"{INBOX}read-all/", {"items": items})
+    assert response.status_code == 200, response.content
+    return response.json()
 
 
 # --- the state of an item -------------------------------------------------------------------------------------------
@@ -162,8 +174,7 @@ def test_a_permission_taken_away_hides_the_items_at_once_and_given_back_they_ret
     assert actor.get(COUNT).json()["tabs"]["all"] == {"total": 1, "unread": 0}
     assert actor.get(f"{INBOX}{plain.pk}/").status_code == 404
     assert mark(actor, plain, "read").status_code == 404
-    as_of = timezone.now().isoformat()
-    assert actor.send("post", f"{INBOX}read-all/", {"as_of": as_of}).json()["marked"] == 0
+    assert read_all(actor, [{"id": str(plain.pk), "revision": 1}])["marked"] == 0  # not theirs to see now
 
     actor.role.grants.filter(permission="finance.view").delete()
     assert ids(actor) == [] and unread(actor) == 0
@@ -230,23 +241,61 @@ def test_mark_all_reads_what_the_list_showed_of_one_tab_or_all(reader, other):
     site, money = _open(), _open("renewal.due")
     put_away = _open("tls.names")
     mark(reader, put_away, "done")
-    as_of = reader.get(INBOX).json()["as_of"]
+    tab, everything = shown(reader, "?category=money"), shown(reader)
     late = _open("clock.skew")  # came after the list was read
-    body = reader.send("post", f"{INBOX}read-all/", {"as_of": as_of, "category": "money"}).json()
+    body = read_all(reader, tab)
     assert body["marked"] == 1 and body["unread"] == 2 and item(reader, money)["state"] == "read"
-    body = reader.send("post", f"{INBOX}read-all/", {"as_of": as_of}).json()
+    body = read_all(reader, everything)
     assert body["marked"] == 1 and body["unread"] == 1
     assert [item(reader, alert)["state"] for alert in (site, late, put_away)] == ["read", "unread", "done"]
-    assert reader.send("post", f"{INBOX}read-all/", {"as_of": as_of}).json()["marked"] == 0
+    assert read_all(reader, everything)["marked"] == 0 == read_all(reader, [])["marked"]
     assert unread(other) == 4
+
+
+def test_mark_all_leaves_an_item_that_escalated_after_the_list_was_read(reader):
+    alert = _open()
+    seen = shown(reader)
+    _open(severity="critical")
+    assert read_all(reader, seen)["marked"] == 0 and item(reader, alert)["state"] == "unread"
+
+
+@RACE
+def test_mark_all_never_marks_an_alert_whose_transaction_commits_after_the_list_was_read(clock):
+    """Both are stamped before the list is read, a new alert and an escalation, and neither is in it."""
+    reader = sign_in(clock, "late@example.test", {"alerts.view": "all"})
+    known = _open(dedupe="known")
+    wrote, go, failures = threading.Event(), threading.Event(), []
+
+    def sweep():
+        try:
+            with transaction.atomic(), audit.batch():
+                _open("deploy.failed", dedupe="late", severity="critical")
+                _open(dedupe="known", severity="critical")
+                wrote.set()
+                go.wait(20)
+        except Exception as exc:
+            failures.append(exc)
+        finally:
+            connection.close()
+
+    worker = threading.Thread(target=sweep)
+    worker.start()
+    try:
+        assert wrote.wait(20), failures
+        seen = shown(reader)
+    finally:
+        go.set()
+        worker.join(timeout=30)
+    assert failures == [] and not worker.is_alive()
+    assert seen == [{"id": str(known.pk), "revision": 1}]
+    assert read_all(reader, seen)["marked"] == 0 and unread(reader) == 2
 
 
 def test_mark_all_marks_an_escalated_item_again(reader):
     alert = _open()
     mark(reader, alert, "done")
     _open(severity="critical")
-    as_of = reader.get(INBOX).json()["as_of"]
-    assert reader.send("post", f"{INBOX}read-all/", {"as_of": as_of}).json()["marked"] == 1
+    assert read_all(reader, shown(reader))["marked"] == 1
     row = InboxState.objects.get()
     assert (row.revision, row.done_at) == (2, None) and item(reader, alert)["state"] == "read"
 
@@ -264,7 +313,13 @@ def test_bad_input_is_refused(reader):
     alert = _open()
     for query in ("?state=gone", "?category=other"):
         assert reader.get(f"{INBOX}{query}").status_code == 400
-    for body in ({}, {"as_of": "soon"}, {"as_of": timezone.now().isoformat(), "category": "other"}, {"x": 1}):
+    one = {"id": str(alert.pk), "revision": 1}
+    for body in (
+        {},
+        {"items": [{"id": "x", "revision": 1}]},
+        {"items": [{"id": str(alert.pk)}]},
+        {"items": [one] * 201},
+    ):
         assert reader.send("post", f"{INBOX}read-all/", body).status_code == 400
     assert reader.send("post", f"{INBOX}{alert.pk}/read/", {"revision": 1, "user": "x"}).status_code == 400
     assert reader.send("delete", f"{INBOX}{alert.pk}/").status_code == 405
@@ -289,13 +344,13 @@ def test_marks_made_at_once_leave_one_row_and_lose_nothing(clock):
         finally:
             connection.close()
 
-    def read_all():
-        inbox.mark_all_read(user, as_of=timezone.now())
+    def all_read():
+        inbox.mark_all_read(user, [(alert.pk, 1) for alert in alerts])
 
     def put_away(alert):
         inbox.mark_done(user, alert.pk, revision=1)
 
-    calls = [read_all] * 4 + [lambda: put_away(alerts[0])] * 2 + [lambda: put_away(alerts[5])] * 2
+    calls = [all_read] * 4 + [lambda: put_away(alerts[0])] * 2 + [lambda: put_away(alerts[5])] * 2
     workers = [threading.Thread(target=run, args=(call,)) for call in calls]
     for worker in workers:
         worker.start()

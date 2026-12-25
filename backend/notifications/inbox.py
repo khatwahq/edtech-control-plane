@@ -17,8 +17,10 @@ leaves the list and the counts for everybody (``state=cleared`` lists them). Rai
 new, unread item. An acknowledgement changes nobody's inbox, and a mark here changes nothing on the alert.
 
 **Marks name the revision they were made on.** An alert that escalated meanwhile is refused (409 ``stale_version``, with
-the item as it is now) and stays unread: nobody marks what they have not seen. "Mark all" takes the list's ``as_of``
-for the same reason. A mark repeated, or made twice at once, is the same as made once.
+the item as it is now) and stays unread: nobody marks what they have not seen. "Mark all" takes the
+items the list showed, each with its revision, for the same reason. Never a time: an alert is stamped when it is written
+and seen when its transaction commits, which can be after the list was read. A mark repeated, or made twice at once, is
+the same as made once.
 
 A mark is personal: no permission beyond seeing the item, no step-up, and no audit event (it changes no record of the
 business, and one event per item read would bury the chain).
@@ -186,11 +188,12 @@ def restore(user, alert_id, *, revision: int | None) -> None:
 
 
 @transaction.atomic
-def mark_all_read(user, *, as_of: datetime, category: str | None = None) -> int:
-    """Marks read every unread item (of one tab) raised until ``as_of``, the time of the list the person looks at: an
-    item that came or escalated after it stays unread. Returns how many were marked."""
-    rows = listed(user, None, UNREAD, category).filter(raised_at__lte=as_of)
-    marks = dict(rows.order_by("pk").values_list("pk", "revision"))
+def mark_all_read(user, shown: list[tuple]) -> int:
+    """Marks read the items of ``shown``, ``(alert id, revision)`` as the person's list showed them. One that is not
+    unread any more, escalated meanwhile or is not theirs to see now is left as it is. Returns how many were marked."""
+    shown = set(shown)
+    rows = items(user).filter(FILTERS[UNREAD], pk__in={pk for pk, _revision in shown})
+    marks = {pk: revision for pk, revision in rows.values_list("pk", "revision") if (pk, revision) in shown}
     if marks:
         _mark(user, marks, timezone.now())
     return len(marks)

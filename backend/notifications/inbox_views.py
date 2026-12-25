@@ -2,9 +2,9 @@
 
 | Route | |
 | --- | --- |
-| ``GET /api/inbox/`` | the caller's list, newest first: ``?state=`` (``active``, the default; ``unread``; ``read``; ``done``; ``cleared``), ``?category=``, ``?page=``, ``?page_size=``; with ``as_of`` |
+| ``GET /api/inbox/`` | the caller's list, newest first: ``?state=`` (``active``, the default; ``unread``; ``read``; ``done``; ``cleared``), ``?category=``, ``?page=``, ``?page_size=`` |
 | ``GET /api/inbox/count/`` | the unread count and the count per tab |
-| ``POST /api/inbox/read-all/`` | ``{as_of, category?}``: marks read what the caller's list showed |
+| ``POST /api/inbox/read-all/`` | ``{items: [{id, revision}]}``: marks read what the caller's list showed (a page at most) |
 | ``GET /api/inbox/<id>/`` | one item |
 | ``POST /api/inbox/<id>/read/``, ``/done/``, ``/restore/`` | ``{revision}``: the item, marked |
 
@@ -14,7 +14,6 @@ Every signed-in staff user has an inbox, with what their permissions show them n
 
 from __future__ import annotations
 
-from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -33,9 +32,13 @@ class RevisionSerializer(ClosedSerializer):
     revision = serializers.IntegerField(min_value=1, required=False)  # missing: 428 version_required (the service)
 
 
+class ShownSerializer(ClosedSerializer):
+    id = serializers.UUIDField()
+    revision = serializers.IntegerField(min_value=1)
+
+
 class ReadAllSerializer(ClosedSerializer):
-    as_of = serializers.DateTimeField()
-    category = serializers.ChoiceField(choices=CATEGORIES, required=False)
+    items = ShownSerializer(many=True, max_length=Pages.max_page_size)
 
 
 def _valid(serializer_class, request) -> dict:
@@ -62,15 +65,12 @@ class _InboxView(APIView):
 
 class InboxListView(_InboxView):
     def get(self, request):
-        as_of = timezone.now()  # before the list is read: what comes later is not in it
         state = _choice(request.query_params, "state", inbox.FILTERS) or "active"
         category = _choice(request.query_params, "category", CATEGORIES)
         held = rbac.effective_permissions(request.user)
         paginator = Pages()
         page = paginator.paginate_queryset(inbox.listed(request.user, held, state, category), request, view=self)
-        response = paginator.get_paginated_response(inbox.data(request.user, held, page))
-        response.data["as_of"] = as_of
-        return response
+        return paginator.get_paginated_response(inbox.data(request.user, held, page))
 
 
 class InboxCountView(_InboxView):
@@ -80,7 +80,8 @@ class InboxCountView(_InboxView):
 
 class InboxReadAllView(_InboxView):
     def post(self, request):
-        marked = inbox.mark_all_read(request.user, **_valid(ReadAllSerializer, request))
+        shown = _valid(ReadAllSerializer, request)["items"]
+        marked = inbox.mark_all_read(request.user, [(item["id"], item["revision"]) for item in shown])
         return Response({"marked": marked, **inbox.counts(request.user)})
 
 
