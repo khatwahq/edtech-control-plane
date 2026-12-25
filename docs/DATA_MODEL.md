@@ -190,6 +190,7 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `Client` (added) | support_whatsapp_url (64 characters, null = not set; never "", a check constraint) | `https://chat.whatsapp.com/<invite code>` only (20 to 24 letters and digits). Set or cleared with `clients.manage` on the client's version; read on the client's detail by any client reader. Audited as `clients.created`/`clients.updated` with `support_whatsapp: "set"`/`"cleared"`, never the link: a join credential for the support group (SECURITY_AND_PERMISSIONS.md §6.2k) |
+| `Client` (added) | powered_by_khatwa (boolean, default true) | Whether the client's platform shows "Powered by Khatwa"; in the signed features file only when false (docs/design/phase-3.md §3.1). Set with `features.sign`, a step-up and a reason on the client's version |
 
 ### CRM prospects as built (phase 4 PR C1, app `crm`; docs/design/crm.md §2)
 

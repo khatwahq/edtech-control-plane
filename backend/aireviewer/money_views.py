@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from core.periods import parse_period
 
 from . import money, services
-from .serializers import MAX_MINUTES, MAX_PRICE_MICRO, Closed, WholeNumber
+from .serializers import MAX_MINUTES, MAX_PRICE_MICRO, Closed, WholeNumber, pack_price, plan_price
 from .views import COST_CURRENCY, COST_EXPONENT, _valid
 
 
@@ -25,6 +25,10 @@ class SettingsSerializer(Closed):
     version = WholeNumber(min_value=0)
     break_even_minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False)
     server_month_micro = WholeNumber(min_value=0, max_value=MAX_PRICE_MICRO, required=False, allow_null=True)
+    standard_price_micro = plan_price(required=False)
+    standard_minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False)
+    default_pack_price_micro = pack_price(required=False)
+    default_pack_minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False)
     starts_on = serializers.DateField(required=False)
 
 
