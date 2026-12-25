@@ -194,8 +194,8 @@ def _what_helps(client: Client, again: str) -> str:
         )
     if other := refused.get("wrong_client"):
         more += (
-            f". Server(s) {', '.join(other)} are still set up for another client: correct CLIENT_SLUG in the server's "
-            ".env first (RUNBOOK, a server moved to another client), then send the file"
+            f". Server(s) {', '.join(other)} are still set up for another client and refuse this client's files: "
+            "set them up again for this client (RUNBOOK, a server moved to another client)"
         )
     return more
 

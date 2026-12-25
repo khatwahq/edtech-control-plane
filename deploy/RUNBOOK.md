@@ -818,13 +818,13 @@ five values and recreate the worker. If a credential may have leaked, delete the
 
 ## 18d. A server moved to another client
 
-The panel changes the client of a server in its own records only. The server's own `/opt/<app>/.env` still has the old
-client's `CLIENT_SLUG`, and its installer refuses every features file of the new client (`wrong_client`). A new suspend
-does not help either. On the server, before the first features file of the new client:
+The panel changes the client of a server in its own records only. On the server the platform is still set up for the old
+client: its folder is `/opt/edtech/<old slug>` and the `.env` in it has the old `CLIENT_SLUG`. The installer refuses
+every features file of the new client (`wrong_client`), and a new suspend does not help.
 
-1. Check that no data of the old client is left on it (its database, uploads and backups).
-2. Set `CLIENT_SLUG` in the app's `.env` to the new client's slug, as shown on its page in the panel.
-3. In the panel, open the client's features and send its newest file.
+Changing `CLIENT_SLUG` alone is not enough: the host's scripts require the folder's name and the slug to be the same.
+Set the server up again for the new client, as a new server (`ONBOARDING-FIRST-SERVER.md`), after checking that nothing of
+the old client is needed any more (its database, uploads and backups). Then send the new client's newest features file.
 
 If the installer then answers `older_version`, the server had a newer file of the old client. Sign a new file for the
 new client: any change of its features, or for a suspended client suspend it again.

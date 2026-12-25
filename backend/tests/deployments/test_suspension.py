@@ -461,7 +461,7 @@ def test_a_waiting_ordinary_file_is_not_sent_by_hand_during_a_suspends_hold(plac
 
 @pytest.mark.parametrize(
     ("reason", "advice"),
-    [("older_version", "suspend the client again"), ("wrong_client", "correct CLIENT_SLUG in the server's .env"),
+    [("older_version", "suspend the client again"), ("wrong_client", "set them up again for this client"),
      ("config", "")],
 )  # fmt: skip
 def test_the_alert_says_what_helps_when_the_installer_refuses(place, suspender, clock, fake, monkeypatch, reason,

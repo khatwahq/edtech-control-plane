@@ -1291,8 +1291,8 @@ waits 24 h. One new step-up purpose: **`clients.suspend`**.
   even when the server had confirmed that same file before. A person can send only the client's newest file, and only
   one with the mode of the client's status (`file_not_current`). When the installer refused the file as older than the
   one the server had (`older_version`: it keeps one lowest version per server, not per client), only a new suspend or
-  un-suspend helps; when it refused it for another client (`wrong_client`), only a correct `CLIENT_SLUG` on the server
-  does (RUNBOOK). The alert says which. These lists and `servers_disagreeing` name servers only to a person who may
+  un-suspend helps; when it refused it for another client (`wrong_client`), only setting the server up
+  again for this client does (RUNBOOK). The alert says which. These lists and `servers_disagreeing` name servers only to a person who may
   see servers; anyone else gets the numbers (`servers_…_count`).
 - **Deploys** to a suspended client are refused (`client_suspended`, decision 23), at the request, the confirm, the
   run and again in the ssh-worker before it connects.

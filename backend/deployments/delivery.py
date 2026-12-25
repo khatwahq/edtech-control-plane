@@ -1406,7 +1406,7 @@ def installer_refusals(client: Client) -> dict[str, list[str]]:
     """Why the installer refused the client's newest confirmed file, on the servers whose last delivery of it ended
     so: the reason to their labels. Sending the same file again does not help for either reason kept here:
     ``older_version`` (the installer keeps one lowest version per server, also from another client's file) and
-    ``wrong_client`` (the server's own ``CLIENT_SLUG`` names another client)."""
+    ``wrong_client`` (the server is still set up for another client)."""
     # guard: unscoped-ok: the client's own files (a system read)
     file = FeatureFile.objects.filter(client=client, state=F.CONFIRMED).order_by("-version").first()
     # guard: unscoped-ok: the deliveries of that file (a system read)
