@@ -302,6 +302,9 @@ Left:
 - **3g: the deploy screen.** The API is `/api/clients/<id>/deployments/` (GET jobs, POST request),
   `/api/deployments/` and `/api/deployments/<id>/` (with parsed steps), and POST `confirm/`, `run/`, `cancel/`,
   `reconcile/` on a deployment. Step-up purposes: `deploy.request`, `deploy.confirm`, `deploy.reconcile`.
+  `/api/deployments/` is paged (100 rows by default, `page_size` up to 200) and filtered by `client`, `server`, `state`
+  (states, or the groups `active` and `failed`) and `since` (a day); its `summary.failed_30_days` counts the reader's
+  failed deployments requested in the last 30 days (narrowed by `client` and `server` only).
 - **Scope `own`** for `deploy.uat`/`deploy.live` is not offered (scope `all` only) until "own" is defined.
 
 ### From: The follow-ups to PR 3f (#58 review notes; recorded 2026-12-08)

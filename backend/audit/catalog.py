@@ -804,6 +804,14 @@ _register(
     "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
     "purpose", "previous_purpose", "version",
 )  # fmt: skip
+_register(
+    "finance.payment_allocated", "Payment linked to an invoice it pays", "allocation_id", "payment_id", "invoice_id",
+    "client_id", "number", "settled",
+)  # fmt: skip
+_register(
+    "finance.payment_allocation_cancelled", "Link of a payment to an invoice cancelled (a new row names it)",
+    "allocation_id", "cancelled_allocation_id", "payment_id", "invoice_id", "client_id", "number", "reason_given",
+)  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
 _register(
@@ -1085,6 +1093,7 @@ _register(
     "filter_category",
     "filter_service",
     "filter_recurring",
+    "filter_paid_from",
     "row_count",
     "sha256",
 )

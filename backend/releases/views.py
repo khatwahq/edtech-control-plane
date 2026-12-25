@@ -14,10 +14,15 @@ there is no DELETE route.
 
 A withdraw or restore names the ``version`` it was made on: missing, 428 ``version_required``; stale, 409
 ``stale_version`` with the current ``version`` and state (``current``).
+
+List filters: ``prerelease``, ``withdrawn``, ``integrity_alert`` and ``ready`` (``true`` or ``false``), and ``search``
+(in the tag). ``ready`` is the deploy pre-checks' own rule (``releases.readiness``). ``clients_count`` is in the two GET
+answers only, and only for someone who also reads servers.
 """
 
 from __future__ import annotations
 
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
@@ -25,9 +30,10 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from fleet.models import DELIVERY_STATUSES, SERVER_READERS, Client, Server
 from rbac import services as rbac
 
-from . import mirroring, rebuilds, services
+from . import mirroring, readiness, rebuilds, services
 from . import serializers as s
 from .exceptions import StaleVersion
 from .models import RELEASE_READERS, Release, ReleasePollState, ReleaseRebuild
@@ -59,6 +65,20 @@ def _flag(params, name: str) -> bool | None:
     if value not in ("true", "false"):
         raise ValidationError({name: ["true or false."]})
     return value == "true"
+
+
+def _clients_context(user, releases) -> dict:
+    """``{"clients": {release id: how many clients run it}}``, or ``{}`` for someone who may not read servers."""
+    held = rbac.effective_permissions(user)
+    key = next((key for key in SERVER_READERS if key in held), None)
+    if key is None:
+        return {}
+    servers = Server.objects.for_user(user, key).filter(
+        installed_release__in=[release.pk for release in releases], status__in=DELIVERY_STATUSES, archived_at=None
+    )
+    servers = servers.exclude(client__status=Client.Status.ARCHIVED).order_by().values("installed_release")
+    counts = servers.annotate(clients=Count("client", distinct=True))
+    return {"clients": dict(counts.values_list("installed_release", "clients"))}
 
 
 class HoldsAny(BasePermission):
@@ -95,14 +115,19 @@ class ReleaseListView(_ReleasesView):
                 releases = releases.filter(**{name: value})
         if search := params.get("search", "").strip()[:64]:
             releases = releases.filter(tag__icontains=search)
+        if (ready := _flag(params, "ready")) is not None:  # the rule itself decides, not a second copy of it in SQL
+            reasons = readiness.not_ready_reasons(releases.defer("release_json", "release_json_sig"))
+            releases = releases.filter(pk__in=[pk for pk, reason in reasons.items() if (not reason) == ready])
         paginator = Pages()
         page = paginator.paginate_queryset(releases, request, view=self)
-        return paginator.get_paginated_response(s.ReleaseSerializer(page, many=True).data)
+        context = {"not_ready": readiness.not_ready_reasons(page), **_clients_context(request.user, page)}
+        return paginator.get_paginated_response(s.ReleaseSerializer(page, many=True, context=context).data)
 
 
 class ReleaseDetailView(_ReleasesView):
     def get(self, request, pk):
-        return Response(s.ReleaseSerializer(self._release(request, pk)).data)
+        release = self._release(request, pk)
+        return Response(s.ReleaseSerializer(release, context=_clients_context(request.user, [release])).data)
 
 
 class PollView(_ReleasesView):

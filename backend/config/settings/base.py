@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "cloudflare",
     "selfupdate",
     "exports",
+    "clientlist",
 ]
 
 MIDDLEWARE = [

@@ -47,6 +47,7 @@ import ipaddress
 import logging
 import tarfile
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from django.conf import settings
@@ -276,7 +277,7 @@ def _private_key(target: _Target) -> bytes:
         raise RemoteRefused("key_unreadable") from None
 
 
-def _connect_and_run(target: _Target, *, action: str, username: str, command: str, stdin: bytes):
+def _connect_and_run(target: _Target, *, action: str, username: str, command: str, stdin: bytes, **watch):
     private_key = _private_key(target)
     try:
         return transport.run(
@@ -288,6 +289,7 @@ def _connect_and_run(target: _Target, *, action: str, username: str, command: st
             command=command,
             stdin=stdin,
             timeout=TIMEOUTS[action],
+            **watch,
         )
     except transport.HostKeyRefused as exc:
         _host_alarm(
@@ -311,7 +313,7 @@ def _record_command(server_id, action: str, version: str, *, outcome=audit.SUCCE
         fleet.ssh_event("remote.command_run", actor=audit.SYSTEM, server_id=server_id, outcome=outcome, details=details)
 
 
-def _dispatch(server_id, release_id, action: str, password=None) -> transport.Outcome:
+def _dispatch(server_id, release_id, action: str, password=None, **watch) -> transport.Outcome:
     version = ""
     try:
         _require_ssh_worker()
@@ -325,7 +327,9 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
         builder = actions.deploy_command if action == RemoteAction.DEPLOY else actions.dry_run_command
         command = builder(version)
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
-        result = _connect_and_run(target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin)
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER, command=command, stdin=stdin, **watch
+        )
     except RemoteRefused as exc:
         _record_command(server_id, action, version, outcome=audit.REFUSED, refusal=exc.code)
         raise
@@ -338,11 +342,14 @@ def _dispatch(server_id, release_id, action: str, password=None) -> transport.Ou
 # --- the surface: exactly these twelve --------------------------------------------------------------------------------
 
 
-def deploy(server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes) -> transport.Outcome:
+def deploy(
+    server_id: uuid.UUID, release_id: uuid.UUID, registry_password: bytes,
+    on_output: Callable[[bytes], None] | None = None,
+) -> transport.Outcome:  # fmt: skip
     """``ssh edtech-ops@<server> deploy <release tag>``; on stdin the frame (:func:`_frame`): the registry password as
     the token line, then the release's stored ``release.json`` and signature (none for an unsigned release), then
-    stdin closed."""
-    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, registry_password)
+    stdin closed. ``on_output`` sees stdout as it arrives (``remote.live_steps``): nothing sent or returned changes."""
+    return _dispatch(server_id, release_id, RemoteAction.DEPLOY, registry_password, on_output=on_output)
 
 
 def dry_run(server_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
