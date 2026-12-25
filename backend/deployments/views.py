@@ -49,7 +49,7 @@ from rest_framework.views import APIView
 from core.security import constant_time_equals
 from features import services as features_services
 from features.models import FeatureFile, SigningRequest, hold_minutes
-from fleet.models import CLIENT_READERS, Client
+from fleet.models import CLIENT_READERS, SERVER_READERS, Client
 from rbac import services as rbac
 
 from . import delivery, prechecks, services, suspension
@@ -363,7 +363,8 @@ class ClientSuspensionView(APIView):
     """What the status badge and the suspend dialog show: the state (``deployments.suspension``), the last suspend or
     un-suspend (kind, state, refusal, the end of its hold), its file's version and state, how many servers in service
     installed it, which ones report the other state, and whether the client has a set to sign and a support group link
-    (only whether it is set: never the link). Never a reason, a person, a file's bytes or a key."""
+    (only whether it is set: never the link). ``servers_behind`` and ``servers_unknown`` name servers to a person who
+    may see servers; anyone else gets their numbers only. Never a reason, a person, a file's bytes or a key."""
 
     def get_permissions(self):
         return [IsAuthenticated(), _Holds(*CLIENT_READERS)]
@@ -373,6 +374,8 @@ class ClientSuspensionView(APIView):
         if client is None:
             raise NotFound
         state = suspension.state_of(client)
+        held = rbac.effective_permissions(request.user)
+        names = any(key in held for key in SERVER_READERS)
         row, file = state.request, state.file
         undecided = (SigningRequest.State.PENDING, SigningRequest.State.HELD)
         return Response(
@@ -402,7 +405,10 @@ class ClientSuspensionView(APIView):
                 "servers_installed": state.servers_installed,
                 "servers_reporting": state.servers_reporting,
                 "servers_disagreeing": state.servers_disagreeing,
-                "servers_behind": state.servers_behind,
+                "servers_behind": state.servers_behind if names else [],
+                "servers_behind_count": len(state.servers_behind),
+                "servers_unknown": state.servers_unknown if names else [],
+                "servers_unknown_count": len(state.servers_unknown),
                 "waiting": row is not None and row.state in undecided,
                 "has_set": features_services.current_features(client) is not None,
                 "support_link_set": bool(client.support_whatsapp_url),

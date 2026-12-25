@@ -1283,8 +1283,13 @@ waits 24 h. One new step-up purpose: **`clients.suspend`**.
 - **A server that comes back** (restored, or assigned to the client again) after the others confirmed is checked by
   its own newest confirmed file (`deployments.delivery.on_the_other_mode`). While that file has the other
   `suspended_mode`, the client shows pending again (`servers_behind` names the server), the alert opens, and the
-  delivery tick sends it the client's confirmed file within a minute, then every hour until it is installed. A server
-  that confirmed no file of the client is left to a person: nothing says what it runs.
+  delivery tick sends it the client's confirmed file within a minute, then every hour until it is installed. That file
+  is sent also when a newer ordinary change was refused or not sent yet; an expired one is not, and the alert says to
+  suspend (or un-suspend) the client again. A server whose last confirmed file is not this client's (a new one,
+  or one that was another client's meanwhile) is sent nothing by itself: it may go on with the other file
+  (`servers_unknown`). A suspended client stays pending until a person sends it the file, which works
+  even when the server had confirmed that same file before. Both lists name servers only to a person who may see
+  servers; anyone else gets the numbers (`servers_behind_count`, `servers_unknown_count`).
 - **Deploys** to a suspended client are refused (`client_suspended`, decision 23), at the request, the confirm, the
   run and again in the ssh-worker before it connects.
 
