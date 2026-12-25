@@ -499,8 +499,11 @@ def create_tenant(body: dict) -> Tenant:
     return _parse(_tenant, _request("POST", "/admin/tenants", body, expect=201))
 
 
-def update_tenant(tenant_id: uuid.UUID, body: dict) -> Tenant:
-    return _parse(_tenant, _request("PATCH", f"/admin/tenants/{uuid.UUID(str(tenant_id))}", body))
+def update_tenant(tenant_id: uuid.UUID, body: dict, *, changed_by: str) -> Tenant:
+    """``changed_by``: the panel's opaque id of the person. The service keeps it with every change and refuses an edit
+    without one, so it is asked for here and no caller can leave it out."""
+    path = f"/admin/tenants/{uuid.UUID(str(tenant_id))}"
+    return _parse(_tenant, _request("PATCH", path, {**body, "changed_by": changed_by}))
 
 
 def list_keys(tenant_id: uuid.UUID) -> list[Key]:

@@ -4,7 +4,8 @@ import { plainRate, rateString, worthInEgp } from "./fx";
 
 describe("A payment's exchange rate", () => {
   it("is sent as the plain decimal string the API takes, and only above zero", () => {
-    expect([rateString(" 48.35 "), rateString("1,250.5"), rateString("48")]).toEqual(["48.35", "1250.5", "48"]);
+    expect([rateString(" 48.35 "), rateString("48")]).toEqual(["48.35", "48"]);
+    expect(["48,5", "48,50", "1,250.5", "1,250"].map(rateString)).toEqual(Array(4).fill(null)); // never 485
     expect(["", "0", "0.00", "-3", "4e1", "٤٨", "48.", "1.12345678901", "12345678901"].map(rateString)).toEqual(Array(9).fill(null));
   });
 

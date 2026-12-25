@@ -115,6 +115,7 @@ export const PAYMENTS_AR: Record<string, string> = {
   "The rate entered for this month. Change it if the bank used another one.": "ده السعر المتسجّل للشهر ده. غيّره لو البنك حسب بسعر تاني.",
   "What 1 {currency} was worth in EGP that day, from the bank statement.": "1 {currency} كان بكام جنيه يومها، من كشف البنك.",
   "Write what one unit of the currency was worth in EGP that day.": "اكتب الواحد من العملة دي كان بكام جنيه يومها.",
+  "Write the rate with a dot before any decimals, like 48.5, and no commas.": "اكتب السعر بنقطة قبل الكسور، زي 48.5، ومن غير فواصل.",
   "Give the exchange rate as a number above zero, with at most 10 decimals.": "اكتب سعر الصرف رقم أكبر من صفر، بـ 10 أرقام عشرية بالكتير.",
   "A payment in EGP has no exchange rate.": "الدفعة بالجنيه مالهاش سعر صرف.",
 };

@@ -13,7 +13,7 @@ def probe_cycle() -> None:
 
 @shared_task(ignore_result=True)
 def prune() -> None:
-    """Beat, daily: every monitoring table past its retention (design/observability.md §4)."""
+    """Beat, daily: blank the secret hash of report tokens revoked a year ago; no row is deleted (design §4)."""
     services.prune()
 
 

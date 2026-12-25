@@ -233,6 +233,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'domain.real_ip_confirmed': 'إعداد الـ real-IP للسيرفر اتأكّد',
   'domain.failed': 'خطوة Cloudflare فشلت',
   'onboarding.started': 'معالج الـ onboarding بدأ لعميل',
+  'onboarding.step_kept': 'معالج الـ onboarding اتساب عند خطوة',
   'onboarding.brand_saved': 'خطوة الهوية اتحفظت',
   'onboarding.brand_completed': 'خطوة الهوية خلصت',
   'onboarding.asset_uploaded': 'اللوجو أو الأيقونة اترفعت',

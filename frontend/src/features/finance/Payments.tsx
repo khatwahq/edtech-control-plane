@@ -36,7 +36,7 @@ import {
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
 import { amountText, parseAmount } from "./format";
-import { HOME, plainRate, rateString, worthInEgp } from "./fx";
+import { HOME, plainRate, rateProblem, rateString, worthInEgp } from "./fx";
 import { useGetOpenInvoicesQuery } from "./page/financePageApi";
 import { useFinanceText } from "./text";
 
@@ -312,7 +312,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     if (parsed.error) errors.amount_minor = parsed.error;
     else if (!parsed.minor) errors.amount_minor = "Give the amount above zero.";
     if (foreign && !rateText.trim()) errors.fx_rate = "Write what one unit of the currency was worth in EGP that day.";
-    else if (foreign && !rate) errors.fx_rate = "Give the exchange rate as a number above zero, with at most 10 decimals.";
+    else if (foreign && !rate) errors.fx_rate = rateProblem(rateText);
     if (!draft.received_on) errors.received_on = "Choose the day the money was received.";
     else if (draft.received_on > cairoToday()) errors.received_on = "The day received cannot be in the future.";
     if (warning) {

@@ -52,8 +52,10 @@ def _identity_problem(server: Server, others: list) -> str | None:
     return None
 
 
-def _provider(user, server: Server, servers: list) -> tuple[str, str]:
-    if "servers.provider" not in rbac.effective_permissions(user):
+def _snapshot(user, servers: list, held):
+    """The provider's part, read once for every server: an answer that holds for all of them, or
+    ``(rows, links, doubtful servers)``."""
+    if "servers.provider" not in held:
         return "hidden", OFF
     # guard: unscoped-ok: the system's own single state row
     state = ProviderSync.objects.filter(pk=1).first()
@@ -63,6 +65,13 @@ def _provider(user, server: Server, servers: list) -> tuple[str, str]:
         return "provider_never_read", WARN
     rows = list(ProviderInstance.objects.for_user(user, provider.PERMISSION))
     links, _, doubtful = provider.link(rows, servers)
+    return rows, links, doubtful
+
+
+def _provider(server: Server, snapshot) -> tuple[str, str]:
+    if len(snapshot) == 2:
+        return snapshot
+    rows, links, doubtful = snapshot
     if server.pk in doubtful:
         return "provider_ambiguous", WARN
     found = next((row for row in rows if row.pk in links and links[row.pk][0].pk == server.pk), None)
@@ -77,12 +86,29 @@ def _provider(user, server: Server, servers: list) -> tuple[str, str]:
     return "provider_matched", OK
 
 
-def check(user, client_id) -> tuple[str, str]:
+def _answers(user, client_ids, held) -> dict:
+    """``{client id: (code, status)}``, in a number of queries that does not depend on the number of clients."""
     servers = list(_in_service().order_by("-created_at"))
-    answers = []
-    for server in (row for row in servers if row.client_id == client_id):
+    answers: dict = {client_id: [] for client_id in client_ids}
+    snapshot = None
+    for server in (row for row in servers if row.client_id in answers):
         problem = _identity_problem(server, servers)
-        answers.append((problem, BLOCKED) if problem else _provider(user, server, servers))
-    if not answers:
-        return "server_missing", BLOCKED
-    return next((answer for answer in answers if answer[1] == OK), answers[0])
+        if problem:
+            answers[server.client_id].append((problem, BLOCKED))
+            continue
+        snapshot = snapshot or _snapshot(user, servers, held)
+        answers[server.client_id].append(_provider(server, snapshot))
+    return {
+        client_id: next((answer for answer in found if answer[1] == OK), found[0])
+        if found
+        else ("server_missing", BLOCKED)
+        for client_id, found in answers.items()
+    }
+
+
+def check(user, client_id) -> tuple[str, str]:
+    return _answers(user, [client_id], rbac.effective_permissions(user))[client_id]
+
+
+def statuses(user, client_ids, held) -> dict:
+    return {client_id: status for client_id, (_, status) in _answers(user, client_ids, held).items()}

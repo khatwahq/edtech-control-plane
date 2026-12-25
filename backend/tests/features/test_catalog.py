@@ -46,6 +46,7 @@ def test_the_copy_matches_the_platform_keys_and_rules():
         "interactive_questions": ((), True, False),
         "lecture_chapters": ((), True, False),
         "ai_speaking": (("exams",), False, False),
+        "vstream_video": (("lecture_studio",), False, False),
         "payment_gateway": (("online_sales",), False, False),
         "suspended_mode": ((), False, True),
         "lecture_studio": ((), True, False),
@@ -74,6 +75,8 @@ def test_the_copy_matches_the_platform_keys_and_rules():
         ((Feature("Bad-Key", "A", "a"),), "lower_snake_case"),
         ((Feature("a", "A", "a", gated_since="1.0"),), "gated_since"),
         ((Feature("a", "A", "a", core=True, requires=("b",)), Feature("b", "B", "b")), "not core"),
+        ((Feature("a", "A", "a"),), "known groups"),
+        ((Feature("a", "A", "a", group="nowhere"),), "known groups"),
     ],
 )
 def test_the_consistency_check_catches_broken_catalogs(features, expected):
@@ -93,6 +96,34 @@ def test_the_catalog_endpoint_needs_features_manage(clock):
     by_key = {row["key"]: row for row in body["features"]}
     assert by_key["suspended_mode"]["choosable"] is False and by_key["ai_speaking"]["choosable"] is False
     assert by_key["exams"]["choosable"] is True and by_key["ai_speaking"]["requires"] == ["exams"]
+    assert body["groups"][0] == {"key": "learning", "label": "Learning", "label_ar": "التعليم"}
+    assert {row["group"] for row in body["features"]} <= {group["key"] for group in body["groups"]}
+    assert by_key["exams"]["group"] == "learning" and by_key["parent_portal"]["group"] == "communication"
+
+
+def test_every_feature_has_a_group_and_every_group_is_named_and_used():
+    """A new catalog key without a group fails here (and at import: ``problems``). Moving one is a deliberate edit."""
+    assert {f.key: f.group for f in catalog.FEATURES} == {
+        "interactive_questions": "learning",
+        "lecture_chapters": "learning",
+        "ai_speaking": "learning",
+        "vstream_video": "learning",
+        "lecture_studio": "learning",
+        "exams": "learning",
+        "parent_portal": "communication",
+        "online_sales": "sales",
+        "payment_gateway": "sales",
+        "student_tracking": "follow_up",
+        "student_notes": "follow_up",
+        "reports": "follow_up",
+        "suspended_mode": "control",
+    }
+    keys = [group.key for group in catalog.GROUPS]
+    assert len(set(keys)) == len(keys) and set(keys) == {feature.group for feature in catalog.FEATURES}
+    assert all(re.fullmatch(r"[a-z][a-z_]*", key) for key in keys)
+    assert all(group.label.strip() and re.search(r"[\u0600-\u06ff]", group.label_ar) for group in catalog.GROUPS)
+    # a control switch, which no package may name, is never shown among the product features
+    assert {f.key for f in catalog.FEATURES if f.group == "control"} == {f.key for f in catalog.FEATURES if f.control}
 
 
 def test_three_modules_are_gated_from_v1_3_0_as_on_the_platform():

@@ -933,6 +933,11 @@ describe("A client's finance page: payments", () => {
     await user.type(dialog.getByLabelText("Rate to EGP"), "0");
     await user.click(dialog.getByRole("button", { name: "Record payment" }));
     expect(dialog.getByText("Give the exchange rate as a number above zero, with at most 10 decimals.")).toBeVisible();
+    await user.clear(dialog.getByLabelText("Rate to EGP"));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48,5");
+    expect(dialog.getByRole("status", { name: "Worth in EGP" })).toHaveTextContent("—");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByText("Write the rate with a dot before any decimals, like 48.5, and no commas.")).toBeVisible();
     expect(state.writes).toEqual([]);
     await user.clear(dialog.getByLabelText("Rate to EGP"));
     await user.type(dialog.getByLabelText("Rate to EGP"), "48.72");

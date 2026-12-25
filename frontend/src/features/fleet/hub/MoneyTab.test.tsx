@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
-import { apiError, chooseDay, chooseOption, meWith, requestsOf } from "@/test/api";
+import { NOT_SUSPENDED, apiError, chooseDay, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { Contract, Invoice, Payment } from "@/features/finance/financeApi";
@@ -55,6 +55,7 @@ function serve({ hub, contracts = [contract()], invoices = INVOICES, payments = 
   const handler = async (request: Request, url: URL) => {
     const p = url.pathname;
     if (p === "/api/clients/c1/") return Response.json(CLIENT);
+    if (p === "/api/clients/c1/suspension/") return Response.json(NOT_SUSPENDED);
     if (p === "/api/auth/step-up/") { proven = true; return new Response(null, { status: 204 }); }
     if (p === "/api/finance/clients/c1/hub-money/") return hub === "denied" ? apiError(403, "permission_denied") : Response.json(hub ?? HUB);
     if (p === "/api/finance/contracts/") return fail === "contracts" ? apiError(500, "server_error") : Response.json({ results: contracts });
