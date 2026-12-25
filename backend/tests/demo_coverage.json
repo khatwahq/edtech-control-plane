@@ -14,6 +14,7 @@
     "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
     "converted_client": {"from": "clients/?search=sample-client-06", "field": "id"},
     "rotation_client": {"from": "clients/?search=sample-client-04", "field": "id"},
+    "expense": {"from": "finance/expenses/", "field": "id"},
     "rebuilt_release": {"from": "releases/?search=v1.9.0", "field": "id"}
   },
   "routes": {
@@ -139,7 +140,10 @@
         "transactions": {"page": "/finance/contracts/{contract_client}?tab=transactions", "api": ["finance/invoices/?client={contract_client}", "finance/clients/{contract_client}/payments/"]}
       }
     },
-    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart here (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
+    "/finance/payments": {"page": "/finance/payments", "api": ["finance/payments/"]},
+    "/finance/invoices": {"page": "/finance/invoices", "api": ["finance/invoices/"]},
+    "/finance/revenue": {"page": "/finance/revenue", "note": "the Revenue tab: this month's share per client and the last 12 months", "api": [{"path": "finance/revenue-share/", "check": ["results", "series"]}]},
+    "/finance/revenue/by-month": {"page": "/finance/revenue/by-month", "note": "paid and outstanding are not shown apart here (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {
@@ -152,7 +156,13 @@
       }
     },
     "/finance/settings": {"page": "/finance/settings", "note": "the Settings row is the panel's one row, not the seed's: the seed changes only the company name, and only while it is empty (PR F9); the rest are its defaults", "sweep_allows": ["No default yet."], "api": [{"path": "finance/settings/", "check": ["payment_terms_days", "company_name"]}]},
+    "/finance/expenses": {"page": "/finance/expenses", "api": ["finance/expenses/"]},
+    "/finance/expenses/:expenseId": {"page": "/finance/expenses/{expense}", "api": ["finance/expenses/{expense}/"]},
+    "/finance/vendors": {"page": "/finance/vendors", "note": "eight made-up vendors, each way of billing", "api": ["finance/vendors/", {"path": "finance/vendors/due/", "check": ["subscriptions_due.vendors", "next_one"]}]},
+    "/finance/profit-and-loss": {"page": "/finance/profit-and-loss", "api": [{"path": "finance/profit-and-loss/", "check": ["converted.by_month"]}]},
+    "/finance/expense-categories": {"page": "/finance/expense-categories", "api": ["finance/expense-categories/"]},
     "/finance/rates": {"page": "/finance/rates", "api": ["finance/fx-rates/"]},
+    "/khatwa-ai": {"exempt": "every read comes live from the AI service over the network, which a demo panel is not connected to: the page says so"},
     "/audit": {"page": "/audit", "api": ["audit/"]},
     "*": {"exempt": "the not-found page"}
   }

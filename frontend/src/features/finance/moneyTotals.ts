@@ -1,4 +1,5 @@
 import type { Contract, Invoice, Payment } from "./financeApi";
+import { late, owing } from "./page/invoiceState";
 
 /**
  * What a client has paid, from its payment rows (a client's Money tab). A payment adds, a refund takes off, and a row that
@@ -20,14 +21,15 @@ export function netPaid(rows: Payment[], currency: string, more: boolean): { min
   return { minor, mixed, complete: !more };
 }
 
-/** The overdue invoices of `currency`: how many, the sum of their totals (null if any total is hidden) and the longest delay. */
+/** The overdue invoices of `currency`: how many, the sum of what is still open on them (null if any is hidden) and the longest delay. */
 export function overdueOf(invoices: Invoice[], currency: string): { count: number; minor: number | null; days: number; mixed: boolean } {
-  const rows = invoices.filter((invoice) => invoice.status === "overdue");
+  const rows = invoices.filter(late);
+  const open = (invoice: Invoice) => (invoice.open_minor === undefined ? invoice.total_minor : invoice.open_minor);
   const same = rows.filter((invoice) => invoice.currency === currency);
-  const hidden = same.some((invoice) => invoice.total_minor === null);
+  const hidden = same.some((invoice) => open(invoice) === null);
   return {
     count: rows.length,
-    minor: hidden ? null : same.reduce((sum, invoice) => sum + (invoice.total_minor ?? 0), 0),
+    minor: hidden ? null : same.reduce((sum, invoice) => sum + (open(invoice) ?? 0), 0),
     days: rows.reduce((max, invoice) => Math.max(max, invoice.days_overdue), 0),
     mixed: same.length !== rows.length,
   };
@@ -55,5 +57,5 @@ export function upfrontOf(contracts: Contract[], currency: string): number | nul
 
 /** How many invoices wait for money (open or overdue): the number on the client hub's Money tab. */
 export function openInvoiceCount(invoices: Invoice[] | undefined): number | undefined {
-  return invoices?.filter((invoice) => invoice.status === "issued" || invoice.status === "overdue").length;
+  return invoices?.filter(owing).length;
 }

@@ -34,8 +34,8 @@ export function SidebarRow({ icon: Icon, label, active, hover, count, className 
  * One sidebar entry: 30 px tall, radius 7, 13 px/500, a 15 px stroke icon in t3; the current page takes the soft fill and t1
  * text. A count (My follow-ups) is Geist Mono 11.5 px at the end of the line.
  */
-export function SidebarItem({ item: { icon, labelKey, to, except, matches: own }, matches = own, count, onNavigate }: {
-  item: Pick<NavItem, "icon" | "labelKey" | "to" | "except" | "matches">;
+export function SidebarItem({ item: { icon, labelKey, to, except }, matches, count, onNavigate }: {
+  item: Pick<NavItem, "icon" | "labelKey" | "to" | "except">;
   /** More paths that mark this item active (Settings stays active on every Settings page). */
   matches?: string[];
   /** A count after the label, and what it counts in words for the link's name; nothing at 0. */
