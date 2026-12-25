@@ -13,11 +13,11 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from core.periods import PERIODS, parse_period
+from expenses.models import LABEL_MAX, Expense, ExpenseAllocation, Service, Vendor
 from expenses.models import VIEW as EXPENSES_VIEW
-from expenses.models import Expense, ExpenseAllocation, Service, Vendor
 from expenses.services import filter_expenses
 from finance.models import SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
-from finance.services import as_they_count, exponent
+from finance.services import as_they_are_settled, as_they_count, exponent
 from fleet.models import Client, ClientContact
 
 from .exceptions import TooManyRows
@@ -61,6 +61,7 @@ class ExpenseFilters(_Filters):
     client = serializers.UUIDField(required=False)
     service = serializers.ChoiceField(choices=Service.values, required=False)
     recurring = serializers.BooleanField(required=False)
+    paid_from = serializers.CharField(required=False, allow_blank=True, max_length=LABEL_MAX)
 
     def get_fields(self):
         return {**super().get_fields(), "from": serializers.DateField(required=False)}  # a Python keyword
@@ -106,6 +107,15 @@ def _invoiced(invoice: Invoice) -> int:
     return 1 if invoice.status in (Invoice.Status.ISSUED, Invoice.Status.OVERDUE) else 0
 
 
+def _settled(invoice: Invoice, *, hide: bool) -> dict:
+    if hide or invoice.settlement is None:
+        return {}
+    return {
+        "paid_amount": _money(invoice.paid_sum, invoice.currency),
+        "open_amount": _money(invoice.open_sum, invoice.currency),
+    }
+
+
 def _received(payment: Payment) -> int:
     """1 for money in, -1 for money out; a reversal has the other sign of the row it cancels."""
     if payment.kind == Payment.Kind.REVERSAL:
@@ -136,9 +146,13 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
       with it. The dashboard goes by the day of issue: to match it, filter the ``date`` column, not ``period`` (an
       invoice's own month).
 
-    They are two columns because an invoice and the payment that settles it are the same money."""
+    They are two columns because an invoice and the payment that settles it are the same money.
+
+    ``settlement``, ``paid_amount`` and ``open_amount`` are an issued invoice's (``finance.settlement``), empty for any
+    other row; the two amounts are hidden with the invoice's own."""
     view = "finance.view"
-    invoices = Invoice.objects.for_user(user, view).select_related("client").order_by("period", "client_id", "id")
+    invoices = as_they_are_settled(Invoice.objects.for_user(user, view)).select_related("client")
+    invoices = invoices.order_by("period", "client_id", "id")
     notes = CreditNote.objects.for_user(user, view).select_related("invoice__client").order_by("issued_on", "number")
     payments = (
         as_they_count(Payment.objects.for_user(user, view))
@@ -193,6 +207,8 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             period=f"{item.period:%Y-%m}",
             date=item.issued_on,
             due_on=item.due_on,
+            settlement=item.settlement,
+            **_settled(item, hide=item.pk in hidden),
         )
         for item in invoices
     ]
@@ -302,7 +318,7 @@ def _client_rows(user, held: dict, filters: dict) -> list[dict]:
 def _expenses(user, filters: dict):
     """The rows the expenses page lists for these filters."""
     given = {name: str(filters[name]) for name in ("period", "from", "to") if name in filters}
-    names = ("vendor", "category", "client", "service", "recurring")
+    names = ("vendor", "category", "client", "service", "recurring", "paid_from")
     return filter_expenses(
         Expense.objects.for_user(user, EXPENSES_VIEW),
         period=parse_period(given),
@@ -423,6 +439,9 @@ FINANCE = Dataset(
         "net_cash",
         "amount_hidden",
         "related_id",
+        "settlement",
+        "paid_amount",
+        "open_amount",
     ),
     rows=_finance_rows,
 )

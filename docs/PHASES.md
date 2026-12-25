@@ -302,6 +302,9 @@ Left:
 - **3g: the deploy screen.** The API is `/api/clients/<id>/deployments/` (GET jobs, POST request),
   `/api/deployments/` and `/api/deployments/<id>/` (with parsed steps), and POST `confirm/`, `run/`, `cancel/`,
   `reconcile/` on a deployment. Step-up purposes: `deploy.request`, `deploy.confirm`, `deploy.reconcile`.
+  `/api/deployments/` is paged (100 rows by default, `page_size` up to 200) and filtered by `client`, `server`, `state`
+  (states, or the groups `active` and `failed`) and `since` (a day); its `summary.failed_30_days` counts the reader's
+  failed deployments requested in the last 30 days (narrowed by `client` and `server` only).
 - **Scope `own`** for `deploy.uat`/`deploy.live` is not offered (scope `all` only) until "own" is defined.
 
 ### From: The follow-ups to PR 3f (#58 review notes; recorded 2026-12-08)
@@ -626,8 +629,8 @@ Left by PR 3a, each for the PR named:
   alert only).
 - **The `integrity_alert` Telegram alert** (the PR 2b item above): open a critical alert when a poll sets it. Not in
   the 3a row; any later releases change can call `open_alert`.
-- `accounts.notify.owners()` still only logs its in-app notice: there is no per-user inbox, the alert list is the
-  in-app channel. Decide whether security notices (ARCHITECTURE.md §6, `security`) become alerts.
+- `accounts.notify.owners()` still only logs its in-app notice. The inbox per person now exists over the alerts
+  (DATA_MODEL.md, "The inbox as built"), but these notices are not in it. Decide whether security notices (ARCHITECTURE.md §6, `security`) become alerts.
 - Delivery is at least once: a worker that dies after Telegram or SMTP accepted a message, before its commit, sends it
   again on the next attempt. A duplicate, never a loss.
 - Done: decision 18 amended by the owner on 2026-12-06 (the four outbound destinations).
