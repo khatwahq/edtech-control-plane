@@ -388,11 +388,11 @@ def mac_rotation_of(file: FeatureFile) -> MacRotation | None:
     return MacRotation.objects.filter(request_id=file.request_id).first()
 
 
-def check_file(file: FeatureFile, *, rotation: MacRotation | None = None) -> None:
+def check_file(file: FeatureFile, *, rotation: MacRotation | None = None, returned: bool = False) -> None:
     """The file a delivery may send (and the only one a server's report may confirm): the client's newest, not failed
     or superseded, not expired, not a panel rotation's paired file. GAP 7: a Mac rotation's paired file only with that
     rotation (``rotation``), while it waits for its delivery and has not expired; a ``rotation`` never with another
-    file."""
+    file. ``returned``: for a server that came back (``returned_file``), the client's newest confirmed file."""
     if file.state in (F.FAILED, F.SUPERSEDED):
         prechecks.refuse("file_not_current")
     pair = mac_rotation_of(file)
@@ -401,8 +401,11 @@ def check_file(file: FeatureFile, *, rotation: MacRotation | None = None) -> Non
         pair = None  # the move is done: its file is an ordinary file for the client's other servers
     # guard: unscoped-ok: the client's newest file version, for the delivery pre-check
     newest = FeatureFile.objects.filter(client_id=file.client_id).order_by("-version").values_list("pk", flat=True)
-    if moved:
-        newest = newest.exclude(state=F.FAILED)  # a failed newer file runs nowhere: the move's file still goes on
+    if moved or file.state == F.CONFIRMED:
+        # a failed newer file runs nowhere: the one the client has still goes on
+        newest = newest.exclude(state=F.FAILED)
+    if returned:
+        newest = newest.filter(state=F.CONFIRMED)
     if pair is None and on_mac_key(file.client_id):
         # a partly moved client: a move under way for its Mac-key servers is not "newer" for the others' files
         newest = newest.exclude(request__mac_rotation__state__in=MacRotation.OPEN)
@@ -610,10 +613,13 @@ def request(actor, file: FeatureFile, *, request=None) -> list[FeatureDelivery]:
             # GAP 7 (owner answer Q1): sending a Mac rotation is an Owner's act
             raise Forbidden("Only an Owner can send the move to the panel's key.", "owner_required")
         check_file(file, rotation=pair)
-        done = _confirmed_on(file)
+        _check_mode(file, client)
         servers = list(targets(file).select_for_update(no_key=True).order_by("pk"))
         if not servers:
             prechecks.refuse("no_server")
+        # one that was another client's since it confirmed this file has to take it again
+        moved = {pk for pk, last in last_confirmed([s.pk for s in servers]).items() if last[0] != client.pk}
+        done = _confirmed_on(file) - moved
         servers = [server for server in servers if server.pk not in done]
         if not servers:
             prechecks.refuse("nothing_to_deliver")
@@ -689,7 +695,10 @@ def claim(delivery_id) -> Claim | None:
         refusal = _requester_refusal(row) if row.trigger == T.MANUAL else ""
         if not refusal:
             try:
-                check_file(file, rotation=_rotation_row(row))
+                returned = row.trigger == T.SUSPENSION_RETRY and file.state == F.CONFIRMED
+                check_file(file, rotation=_rotation_row(row), returned=returned)
+                if returned or row.trigger == T.MANUAL:
+                    _check_mode(file, client)  # a suspend or un-suspend may have been asked for meanwhile
                 check_delivery(client, row.server, delivery=row)
             except CheckRefused as exc:
                 refusal = exc.code
@@ -1319,6 +1328,7 @@ def _deliver_automatically(now) -> None:
 
 
 SUSPENSION_KINDS = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+SUSPENDED_MODE = "suspended_mode"
 
 
 def _due(file: FeatureFile, server: Server, renewal: bool, now) -> str:
@@ -1336,6 +1346,128 @@ def _due(file: FeatureFile, server: Server, renewal: bool, now) -> str:
     if now - ended < RETRY_EVERY:
         return ""
     return T.RENEWAL_RETRY if renewal else T.SUSPENSION_RETRY
+
+
+def last_confirmed(server_ids) -> dict:
+    """What each server last confirmed, from **any** client (it may have been another's meanwhile): its id to
+    ``(client id, file id, enabled)``. A server that confirmed no file is not in it."""
+    # guard: unscoped-ok: the newest confirmed file of the servers named (a system read)
+    rows = FeatureDelivery.objects.filter(server_id__in=server_ids, state=D.CONFIRMED)
+    rows = rows.order_by("server_id", "-created_at").distinct("server_id")
+    return {row[0]: row[1:] for row in rows.values_list("server_id", "file__client_id", "file_id", "file__enabled")}
+
+
+def on_the_other_mode(client: Client) -> list[Server]:
+    """The client's servers in service whose last confirmed file is this client's and has the other
+    ``suspended_mode`` than its status asks for: one that was out of service (archived, or not the client's) while the
+    others confirmed a suspend or un-suspend."""
+    want = client.status == Client.Status.SUSPENDED
+    servers = list(in_service(client.pk).order_by("label"))
+    last = last_confirmed([server.pk for server in servers])
+    return [
+        server
+        for server in servers
+        if server.pk in last and last[server.pk][0] == client.pk and (SUSPENDED_MODE in last[server.pk][2]) != want
+    ]
+
+
+def without_a_file(client: Client) -> list[Server]:
+    """The client's servers in service whose last confirmed file is not this client's, or that confirmed none: it may
+    go on with another client's file, features on. The panel sends them nothing by itself (a person does). Without those
+    still on the Mac key (``on_mac_key``: they have their own alert, and an ordinary file does not reach them)."""
+    servers = list(in_service(client.pk).exclude(pk__in=on_mac_key(client.pk)).order_by("label"))
+    last = last_confirmed([server.pk for server in servers])
+    return [server for server in servers if server.pk not in last or last[server.pk][0] != client.pk]
+
+
+def returned_file(client: Client) -> tuple[FeatureFile | None, str]:
+    """The file a server ``on_the_other_mode`` is sent, and why none is ("" when one is): the client's newest confirmed
+    file, whatever it was signed for (a renewal may have followed the suspend), while it has the status's mode. It is
+    sent even when a newer ordinary change waits for a person or was refused by the other servers: that one may never
+    come. A newer renewal, suspend or un-suspend goes to every server by itself (``_auto_files``), this one too."""
+    # guard: unscoped-ok: the client's own files (a system read)
+    files = FeatureFile.objects.filter(client=client).order_by("-version")
+    confirmed = files.filter(state=F.CONFIRMED).first()
+    if confirmed is None or not _fits_status(confirmed, client):
+        return None, "suspension_not_done"  # the suspend or un-suspend itself: its own file goes to every server
+    newer = files.filter(
+        version__gt=confirmed.version, state__in=(F.SIGNED, F.DELIVERED), expires_at__gt=timezone.now()
+    )
+    if newer.filter(request__kind__in=(SigningRequest.Kind.RENEWAL, *SUSPENSION_KINDS)).exists():
+        return None, "newer_file_on_its_way"
+    try:
+        check_file(confirmed, returned=True)
+    except CheckRefused as exc:
+        return None, exc.code
+    return confirmed, ""
+
+
+def installer_refusals(client: Client) -> dict[str, list[str]]:
+    """Why the installer refused the client's newest confirmed file, on the servers whose last delivery of it ended
+    so: the reason to their labels. Sending the same file again does not help for either reason kept here:
+    ``older_version`` (the installer keeps one lowest version per server, also from another client's file) and
+    ``wrong_client`` (the server is still set up for another client)."""
+    # guard: unscoped-ok: the client's own files (a system read)
+    file = FeatureFile.objects.filter(client=client, state=F.CONFIRMED).order_by("-version").first()
+    # guard: unscoped-ok: the deliveries of that file (a system read)
+    rows = FeatureDelivery.objects.filter(file=file, server__in=in_service(client.pk)) if file else []
+    if file:
+        rows = rows.order_by("server_id", "-created_at").distinct("server_id").select_related("server")
+    found: dict[str, list[str]] = {}
+    for row in rows:
+        if row.state == D.REFUSED and row.installer_reason in ("older_version", "wrong_client"):
+            found.setdefault(row.installer_reason, []).append(row.server.label)
+    return {reason: sorted(labels) for reason, labels in found.items()}
+
+
+def _fits_status(file: FeatureFile, client: Client) -> bool:
+    return (SUSPENDED_MODE in file.enabled) == (client.status == Client.Status.SUSPENDED)
+
+
+def _check_mode(file: FeatureFile, client: Client) -> None:
+    """A person sends only a file with the mode of the client's status, whatever its state: during a suspend's hold,
+    or after a suspend or un-suspend that failed, an older one would switch a server the wrong way, or keep it there. A
+    Mac rotation's paired file is let through: it moves the server to the panel's key, without which it can take no
+    suspend file at all."""
+    if open_rotation_of(file) is None and not _fits_status(file, client):
+        prechecks.refuse("file_not_current")
+
+
+def _deliver_to_returned(now) -> None:
+    """A server that came back into service after the others confirmed a suspend or un-suspend gets the client's
+    confirmed file (``returned_file``), and again every hour until it confirms: a confirmed file is no longer one of
+    ``_auto_files``. Until then the client is pending (``deployments.suspension``)."""
+    # guard: unscoped-ok: system sweep over the clients that were ever suspended or un-suspended
+    asked = SigningRequest.objects.filter(kind__in=SUSPENSION_KINDS).values("client_id")
+    # guard: unscoped-ok: the same system sweep
+    clients = Client.objects.filter(Q(pk__in=asked) | Q(status=Client.Status.SUSPENDED))
+    for candidate in clients.exclude(status=Client.Status.ARCHIVED).order_by("pk"):
+        try:
+            if not on_the_other_mode(candidate):
+                continue
+            with transaction.atomic(), audit.batch():
+                client = _lock_client(candidate.pk)
+                found, _ = returned_file(client)
+                if found is None:
+                    continue  # the pending alert says why (``deployments.suspension``)
+                file = _lock_file(found.pk)
+                behind = [server.pk for server in on_the_other_mode(client)]
+                for server in targets(file).filter(pk__in=behind).select_for_update(no_key=True).order_by("pk"):
+                    if _returned_due(file, server, now):
+                        _start(client, file, server, T.SUSPENSION_RETRY, now)
+        except Exception:
+            logger.exception("the delivery to the returned servers of client %s failed in the tick", candidate.pk)
+
+
+def _returned_due(file: FeatureFile, server: Server, now) -> bool:
+    # guard: unscoped-ok: this server's own deliveries of the client's files (a system read)
+    rows = FeatureDelivery.objects.filter(server=server, file__client_id=file.client_id)
+    if rows.filter(state__in=FeatureDelivery.ACTIVE).exists():
+        return False  # another file is on its way to it: the next tick looks again
+    if rows.filter(state=D.CONFIRMED, file__version__gt=file.version).exists():
+        return False  # its installer refuses an older file
+    last = rows.filter(file=file).order_by("-created_at").first()
+    return last is None or now - (last.finished_at or last.created_at) >= RETRY_EVERY
 
 
 def _start(client: Client, file: FeatureFile, server: Server, trigger: str, now) -> None:
@@ -1467,6 +1599,7 @@ def tick(now=None) -> None:
         _fail_expired,
         _fail_expired_rotations,
         _deliver_automatically,
+        _deliver_to_returned,
         _renewal_alerts,
         _mac_key_alerts,
     )

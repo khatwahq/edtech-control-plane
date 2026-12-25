@@ -210,6 +210,7 @@ def open_alert(
     dedupe: str | None = None,
     audience: str = "",
     link: str = "",
+    retext: bool = False,
 ) -> Alert:
     """Opens the alert, or records that its condition was seen again (and escalates it if ``severity`` is higher).
     Idempotent and safe under concurrency: two callers opening the same ``dedupe`` at once get one alert and one set
@@ -217,7 +218,8 @@ def open_alert(
     ``models.AUDIENCES`` when only its holders and Owners may see the alert, or ``models.OWNERS`` for Owners alone
     (kept from the first opening). ``link``: a
     path of the panel where the condition is handled, shown with the alert and in its messages (kept from the first
-    opening too)."""
+    opening too). ``retext``: an alert seen again takes the new text (what to do has changed), with no new message;
+    without it the first text stays."""
     text = _clean(kind, severity, subject_type, subject_id, text, audience, link)
     dedupe = (dedupe or default_dedupe(kind, subject_type, subject_id))[:200]
     with transaction.atomic(), audit.batch():
@@ -254,6 +256,10 @@ def open_alert(
             alert.revision += 1  # unread again in every inbox (notifications.inbox)
             alert.escalated_at = alert.last_seen_at
             fields += ["severity", "text", "version", "revision", "escalated_at"]
+        elif retext and alert.text != text:
+            alert.text = text
+            alert.version += 1
+            fields += ["text", "version"]
         alert.save(update_fields=fields)
         if escalated:
             _queue(alert, Notification.Event.ESCALATED)

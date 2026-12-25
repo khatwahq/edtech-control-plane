@@ -9,8 +9,12 @@ reports, and keeps the critical ``clients.suspension_pending`` alert open until 
 1. the client's newest **confirmed** file (``deployments.delivery``: every server in service installed it, ``installed``
    or ``unchanged`` with its version and sha256) has ``suspended_mode`` exactly when the status is ``suspended``, and
    is not older than the file of the client's last suspend or un-suspend (that request was signed, and its file, or a
-   newer one, confirmed); and
-2. no server in service reports the opposite: the server's own ``suspended`` (§3.6 (2), ``reported_features``) is
+   newer one, confirmed);
+2. no server in service last confirmed a file with the other ``suspended_mode`` (``delivery.on_the_other_mode``: it
+   was out of service while the others confirmed, and came back); the delivery tick sends it the file;
+3. for a suspended client, the last file every server in service confirmed is its own
+   (``delivery.without_a_file``: a newly assigned one may go on with another client's, and a person sends the file); and
+4. no server in service reports the opposite: the server's own ``suspended`` (§3.6 (2), ``reported_features``) is
    used when it is there and tolerated when it is absent (today no server sends it).
 
 Otherwise the client shows ``suspension_pending`` (status ``suspended``) or ``unsuspension_pending`` (status
@@ -41,11 +45,14 @@ from . import delivery
 logger = logging.getLogger(__name__)
 
 PENDING_ALERT = "clients.suspension_pending"  # the same kind and dedupe as features.suspension
-SUSPENDED_MODE = "suspended_mode"
-KINDS = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+SUSPENDED_MODE = delivery.SUSPENDED_MODE
+KINDS = delivery.SUSPENSION_KINDS
 NONE, SUSPENDED, ACTIVE = "none", "suspended", "active"
 SUSPENSION_PENDING, UNSUSPENSION_PENDING = "suspension_pending", "unsuspension_pending"
 STATES = (NONE, SUSPENDED, ACTIVE, SUSPENSION_PENDING, UNSUSPENSION_PENDING)
+
+# the file of the last suspend or un-suspend reached the servers in service then (a newer file may have followed)
+DONE = (FeatureFile.State.CONFIRMED, FeatureFile.State.SUPERSEDED)
 
 
 def pending_dedupe(client_id) -> str:
@@ -61,6 +68,8 @@ class State:
     servers: int = 0  # in service
     servers_installed: int = 0  # of those, the ones that confirmed the last suspend or un-suspend's file
     servers_disagreeing: list[str] = field(default_factory=list)  # labels of servers reporting the other state
+    servers_behind: list[str] = field(default_factory=list)  # labels of servers that came back with the other file
+    servers_unknown: list[str] = field(default_factory=list)  # labels of servers whose last file is not the client's
     servers_reporting: int = 0  # servers whose report carries ``suspended`` at all
 
     @property
@@ -97,6 +106,10 @@ def state_of(client: Client) -> State:
         done = delivery._confirmed_on(file)
         installed = sum(1 for server_id, _ in servers if server_id in done)
     confirmed_suspended = confirmed is not None and SUSPENDED_MODE in confirmed.enabled
+    behind = []
+    if request is None or (file is not None and file.state in DONE):  # before that, no server has the new mode yet
+        behind = [server.label for server in delivery.on_the_other_mode(client)]
+    unknown = [server.label for server in delivery.without_a_file(client)]
     result = State(
         NONE,
         request,
@@ -105,15 +118,19 @@ def state_of(client: Client) -> State:
         len(servers),
         installed,
         disagreeing,
+        behind,
+        unknown,
         reporting,
     )
-    if request is None and not want and not confirmed_suspended and not disagreeing:
+    if request is None and not want and not confirmed_suspended and not disagreeing and not behind:
         return result  # never suspended
     settled = (
         confirmed is not None
         and confirmed_suspended == want
         and (request is None or (file is not None and confirmed.version >= file.version))
         and not disagreeing
+        and not behind
+        and not (want and unknown)
     )
     if settled:
         result.state = SUSPENDED if want else ACTIVE
@@ -144,11 +161,43 @@ def _alert_text(client: Client, state: State) -> str:
         why = f"the signing request was {state.request.state}; act again to settle it"
     elif state.servers == 0:
         why = "the client has no server in service to install the file"
+    elif state.servers_behind and state.file is not None and state.file.state in DONE:
+        why = f"server(s) {', '.join(state.servers_behind)} came back into service with the file from before it; "
+        file, refusal = delivery.returned_file(client)
+        if file is not None or refusal in ("newer_file_on_its_way",):
+            why += "the panel sends the client's file, again every hour until it is installed"
+        else:
+            again = "suspend" if state.state == SUSPENSION_PENDING else "un-suspend"
+            reason = "it has expired" if refusal in ("file_expired",) else refusal
+            why += f"the client's file cannot be sent ({reason}): {again} the client again, so that a new one is signed"
+    elif state.servers_unknown and state.file is not None and state.file.state in DONE:
+        why = (
+            f"server(s) {', '.join(state.servers_unknown)} did not last confirm a features file of this client, so "
+            "nothing says whether they are suspended: send the client's newest features file"
+        )
     elif state.servers_disagreeing:
         why = f"server(s) {', '.join(state.servers_disagreeing)} report the other state"
     else:
         why = f"{state.servers_installed} of {state.servers} server(s) in service installed the file; retried hourly"
+    if state.file is not None and state.file.state in DONE:
+        why += _what_helps(client, "suspend" if state.state == SUSPENSION_PENDING else "un-suspend")
     return f"{what} of {client.name} ({client.slug}) pending: {why}."
+
+
+def _what_helps(client: Client, again: str) -> str:
+    """For a server whose installer refused the client's file for a reason that sending it again never mends."""
+    refused, more = delivery.installer_refusals(client), ""
+    if older := refused.get("older_version"):
+        more += (
+            f". Server(s) {', '.join(older)} had a newer file and refuse this one: {again} the client again, so that "
+            "a new one is signed"
+        )
+    if other := refused.get("wrong_client"):
+        more += (
+            f". Server(s) {', '.join(other)} are still set up for another client and refuse this client's files: "
+            "set them up again for this client (RUNBOOK, a server moved to another client)"
+        )
+    return more
 
 
 def watch(now=None) -> None:
@@ -174,8 +223,10 @@ def _watch_one(client: Client) -> None:
         return
     state = state_of(client)
     if state.pending:
+        # the file of the suspend is done and a server is not: the open alert, if any, says who asked and to wait
+        done = state.file is not None and state.file.state in DONE
         alerts.open_alert(PENDING_ALERT, Severity.CRITICAL, subject_type=Subject.CLIENT, subject_id=client.pk,
-                          text=_alert_text(client, state), dedupe=dedupe)  # fmt: skip
+                          text=_alert_text(client, state), dedupe=dedupe, retext=done)  # fmt: skip
         return
     resolved = alerts.resolve_alert(dedupe)
     if resolved is not None and state.request is not None and state.file is not None:

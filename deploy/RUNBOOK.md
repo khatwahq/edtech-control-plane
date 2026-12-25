@@ -816,6 +816,21 @@ To check: `GET /api/provider/instances/` (signed in, with `servers.provider` and
 `ok`; otherwise `unauthorized`, `tag_not_found`, `rate_limited`, `network` or `bad_response`. To turn it off, empty the
 five values and recreate the worker. If a credential may have leaked, delete the API user at Contabo.
 
+## 18d. A server moved to another client
+
+The panel changes the client of a server in its own records only. On the server the platform is still set up for the old
+client: its folder is `/opt/edtech/<old slug>` and the `.env` in it has the old `CLIENT_SLUG`. The installer refuses
+every features file of the new client (`wrong_client`), and a new suspend does not help.
+
+Changing `CLIENT_SLUG` alone is not enough: the host's scripts require the folder's name and the slug to be the same.
+Set the server up again for the new client, as a new server (`ONBOARDING-FIRST-SERVER.md`), after checking that nothing of
+the old client is needed any more (its database, uploads and backups). Then send the new client's newest features file.
+
+If the installer then answers `older_version`, the server had a newer file of the old client. Sign a new file for the
+new client: any change of its features, or for a suspended client suspend it again.
+
+---
+
 ## 19. Reading logs
 
 ```sh
