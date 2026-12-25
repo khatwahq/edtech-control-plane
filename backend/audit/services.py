@@ -200,9 +200,16 @@ def record(
 def batch():
     """Holds the events recorded inside the block and appends them, in order, when the block ends normally: the head
     lock is then the last lock of the transaction. Must run inside the transaction of the change; a block that raises
-    appends nothing. Nested blocks join the outermost."""
-    if getattr(_state, "pending", None) is not None:
-        yield
+    appends nothing. Nested blocks join the outermost; a nested one that raises takes its own events back, so a caller
+    that catches the error (its savepoint is undone) records nothing that did not happen."""
+    joined = getattr(_state, "pending", None)
+    if joined is not None:
+        before = len(joined)
+        try:
+            yield
+        except BaseException:
+            del joined[before:]
+            raise
         return
     if not connection.in_atomic_block:
         raise RuntimeError("audit.batch() runs inside the transaction of the change it records")

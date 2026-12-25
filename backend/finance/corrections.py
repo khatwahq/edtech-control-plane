@@ -34,6 +34,11 @@ data only, closed with the state. While it is open, more new data is counted on 
 the client's lock they hold). The beat (``evaluate_all``) looks at the invoices of the last 13 months whose data is no
 longer the data they were issued from; it takes a lock only where something is to be written.
 
+**A finding never stops the data it is about.** ``evaluate`` works in its own savepoint: an error in it is undone and
+logged, and the report, the totals or the resolution is stored all the same. The beat looks again, and there one invoice
+that fails does not stop the others. Only the database's own trouble (a deadlock, a lock timeout, a lost connection)
+goes on to the caller, whose transaction it is: the agent sends its report again.
+
 Lock order: the actor (step 1), the ``Client`` row (step 2b), then the session (step 3), the step-up, the writes, the
 alert (step 2d) and the audit event (last). Every write of a correction, a credit note, an adjustment and an invoice
 holds the client's lock.
@@ -41,10 +46,12 @@ holds the client's lock.
 
 from __future__ import annotations
 
+import logging
+import traceback
 from dataclasses import dataclass
 from datetime import datetime
 
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -76,6 +83,7 @@ from .models import (
 )
 from .server_costs import cairo_today, exponent
 
+logger = logging.getLogger(__name__)
 KIND = "finance.invoice_corrected"
 BUSINESS = "clients.business_metrics"
 MONTHS = 13  # how far back the beat looks, as the sales reconciliation's
@@ -268,11 +276,41 @@ def _is_new(held: InvoiceCorrection | None, found: Figures) -> bool:
 
 
 def evaluate(client: Client, period) -> None:
-    """Records what changed for the month's issued invoice, if anything did. The caller holds the client's row lock."""
+    """Records what changed for the month's issued invoice, if anything did. The caller holds the client's row lock,
+    and stores its own data whatever happens here (see "A finding never stops the data it is about")."""
+    invoice = None
+    try:
+        with transaction.atomic(), audit.batch():
+            invoice = _invoice_of(client, period)
+            if invoice is not None:
+                _find(invoice)
+    except OperationalError:
+        raise
+    except Exception as exc:
+        _failed(invoice, exc)
+
+
+def _failed(invoice: Invoice | None, exc: Exception) -> None:
+    """The invoice's id, the kind of error and where: never its message, which can hold a row with its amounts."""
+    ours = [frame for frame in traceback.extract_tb(exc.__traceback__) if "/finance/" in frame.filename]
+    where = f"{ours[-1].name}:{ours[-1].lineno}" if ours else "?"
+    logger.error(
+        "looking for a correction of invoice %s failed (%s in %s); the next check tries again",
+        invoice.pk if invoice is not None else "?",
+        type(exc).__name__,
+        where,
+    )
+
+
+def _invoice_of(client: Client, period) -> Invoice | None:
     # guard: unscoped-ok: system read by the ingest and the beat; at most one such invoice (a partial unique index)
     rows = Invoice.objects.filter(client=client, period=period, charges_only=False, status__in=LIVE)
-    invoice = rows.select_related("client").first()
-    if invoice is None or not (lines := commission_lines(invoice)):
+    return rows.select_related("client").first()
+
+
+def _find(invoice: Invoice) -> None:
+    lines = commission_lines(invoice)
+    if not lines:
         return
     found = figures_of(invoice, lines)
     held = latest(invoice)
@@ -364,9 +402,10 @@ def _due(oldest) -> list[Invoice]:
         if invoice is None:  # issued between the two reads: the next run
             continue
         month = (invoice.client_id, invoice.period)
-        if basis["model"] in (commission.PER_ORDER,):
+        model = basis.get("model")  # one that cannot be read is worked out too: its error is that invoice's own
+        if model in (commission.PER_ORDER,):
             changed = counted.get(month) != basis.get("sales_totals_id")
-        elif basis["model"] in (commission.FLAT,):
+        elif model in (commission.FLAT,):
             changed = False
         else:
             changed = accepted.get(month) != basis.get("report_id")
@@ -376,20 +415,26 @@ def _due(oldest) -> list[Invoice]:
 
 
 def evaluate_all(now: datetime | None = None) -> int:
-    """Beat: how many invoices had something to record. A lock and a transaction only for those."""
+    """Beat: how many invoices had something to record. A lock and a transaction only for those; one that fails is
+    logged and does not stop the others."""
     oldest = monthly.month_start(cairo_today(now))
     for _ in range(MONTHS):
         oldest = monthly.previous_month(oldest)
     written = 0
     for invoice in _due(oldest):
-        found = figures_of(invoice, commission_lines(invoice))
-        if found is None or not _is_new(latest(invoice), found):
-            continue
-        with transaction.atomic(), audit.batch():
-            # guard: unscoped-ok: system path; the lock the ingests and the invoice writes take
-            client = Client.objects.select_for_update(no_key=True).get(pk=invoice.client_id)
-            evaluate(client, invoice.period)  # read again under the lock
-        written += 1
+        try:
+            found = figures_of(invoice, commission_lines(invoice))
+            if found is None or not _is_new(latest(invoice), found):
+                continue
+            with transaction.atomic(), audit.batch():
+                # guard: unscoped-ok: system path; the lock the ingests and the invoice writes take
+                client = Client.objects.select_for_update(no_key=True).get(pk=invoice.client_id)
+                held = _invoice_of(client, invoice.period)  # read again under the lock: it may be void by now
+                if held is not None:
+                    _find(held)
+            written += 1
+        except Exception as exc:  # one invoice that fails must not stop the others
+            _failed(invoice, exc)
     return written
 
 
@@ -523,7 +568,7 @@ def readable(user, permission: str):
     decided = every.filter(closing__isnull=False).values("invoice_id").annotate(n=Count("id")).values("n")
     rows = rows.filter(~Exists(every.filter(number__gt=OuterRef("number"))))
     rows = rows.annotate(decision_version=F("number") + Coalesce(Subquery(decided), 0))
-    return rows.select_related("invoice__client", "report", "closing__credit_note")
+    return rows.select_related("invoice__client", "report", "closing__credit_note", "closing__adjustment")
 
 
 def in_state(rows, state: str):
@@ -569,17 +614,27 @@ def data(row: InvoiceCorrection, sales: bool) -> dict:
         "settled_minor": shown(row.settled_minor),
         "difference_minor": shown(row.difference_minor),
         "report": {"id": str(row.report_id), "version": row.report.version} if row.report_id else None,
-        "closed": _closing_data(closing) if closing is not None else None,
+        "closed": _closing_data(closing, sales) if closing is not None else None,
     }
 
 
-def _closing_data(closing: CorrectionClosing) -> dict:
-    note = closing.credit_note
+def _closing_data(closing: CorrectionClosing, sales: bool) -> dict:
+    """The decision. The document's own amount, which may be another than the difference, is hidden as the figures are:
+    it can tell the difference."""
+    note, adjustment = closing.credit_note, closing.adjustment
+
+    def amount(document):
+        return document.amount_minor if sales else None
+
     return {
         "outcome": closing.outcome,
         "at": closing.closed_at,
         "by": str(closing.closed_by_id),
-        "credit_note": {"id": str(note.pk), "number": note.number} if note is not None else None,
-        "adjustment": str(closing.adjustment_id) if closing.adjustment_id else None,
+        "credit_note": {"id": str(note.pk), "number": note.number, "amount_minor": amount(note)}
+        if note is not None
+        else None,
+        "adjustment": {"id": str(adjustment.pk), "amount_minor": amount(adjustment)}
+        if adjustment is not None
+        else None,
         "reason": closing.reason or None,
     }

@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from django.conf import settings
-from django.db import DatabaseError, close_old_connections, connection, transaction
+from django.db import DatabaseError, OperationalError, close_old_connections, connection, transaction
 from django.utils import timezone
 
 from finance import corrections, invoices, monthly, sales_totals, tasks
@@ -448,6 +448,81 @@ def test_the_beat_finds_an_order_whose_totals_matched_later(boss, platform, per_
     assert numbers(boss, bill) == ("open", FEE)
 
 
+# --- a finding that fails -------------------------------------------------------------------------------------------
+
+
+NEWER = [{"day": "2027-01-05", "currency": "XXX", "method": "CARD", "paid_count": 4, "paid_minor": 270_000}]
+
+
+def no_amount_logged(caplog, invoice) -> bool:
+    (line,) = [row for row in caplog.records if row.name == "finance.corrections"]
+    text = line.getMessage()
+    return str(invoice.pk) in text and "270000" not in text and "13500" not in text and line.exc_info is None
+
+
+@pytest.mark.parametrize("broken", ["figures_of", "clear_details", "the_row"])
+def test_an_error_in_a_finding_never_refuses_the_report(boss, share, client, monkeypatch, caplog, broken):
+    monkeypatch.setattr(monthly, "_now", lambda: datetime(2027, 2, 4, 9, tzinfo=UTC))
+
+    def fail(*_args, **_kwargs):
+        raise KeyError("270000 is not a message to log: 13500")
+
+    with monkeypatch.context() as bad:
+        if broken == "figures_of":
+            bad.setattr(corrections, "figures_of", fail)
+        elif broken == "clear_details":  # after the row and the alert were written
+            bad.setattr(corrections, "_ids", fail)
+        else:  # the database refuses the row: its message holds the figures
+            bad.setattr(
+                corrections.Figures,
+                "numbers",
+                lambda self: {"invoiced_minor": 1, "now_minor": 270_000, "difference_minor": 13_500},
+            )
+        response = share.send(client, share.report("2027-01", 3, days=NEWER))
+    assert response.status_code == 204
+    # guard: unscoped-ok: test
+    kept = MonthlyReport.objects.get(client=share.client, state="accepted")
+    (audited,) = events("finance.monthly_report_accepted")
+    assert kept.version == 3 and audited.details["report_id"] == str(kept.pk)
+    # nothing of the failed finding is left, not even in the audit log
+    assert rows() == 0 and alerts_of() == [] and events("alert.opened") == []
+    assert events("finance.invoice_correction_found") == [] and no_amount_logged(caplog, share.bill)
+
+    tasks.check_invoice_corrections()
+    assert numbers(boss, share.bill) == ("open", 3_000) and is_alerting()
+
+
+def test_the_databases_own_trouble_reaches_the_caller(share, monkeypatch):
+    def deadlock(*_args):
+        raise OperationalError("deadlock detected")
+
+    monkeypatch.setattr(corrections, "figures_of", deadlock)
+    with pytest.raises(OperationalError):
+        find(share)
+
+
+def test_one_invoice_that_fails_does_not_stop_the_beat(boss, clock, share, monkeypatch, caplog):
+    other = contracted(boss, clock, commission=FIVE_PERCENT)
+    sold(other, 1, 210_000)
+    other.bill = issued(boss, clock, other)
+    for one in (share, other):
+        sold(one, 3, 270_000)
+    first, second = sorted((share, other), key=lambda one: one.bill.pk)  # the beat's order
+    real = corrections.figures_of
+
+    def figures_of(invoice, lines):
+        if invoice.pk == first.bill.pk:
+            raise KeyError("model")
+        return real(invoice, lines)
+
+    with monkeypatch.context() as bad:
+        bad.setattr(corrections, "figures_of", figures_of)
+        assert corrections.evaluate_all() == 1
+    assert shown(boss, first.bill) is None and numbers(boss, second.bill) == ("open", 3_000)
+    assert no_amount_logged(caplog, first.bill)
+    assert corrections.evaluate_all() == 1 and numbers(boss, first.bill) == ("open", 3_000)
+
+
 # --- settled ----------------------------------------------------------------------------------------------------------
 
 
@@ -457,7 +532,11 @@ def test_settled_by_an_adjustment_and_a_second_correction_counts_only_the_rest(b
     response = close(boss, clock, share.bill, "settled", adjustment=str(row.pk))
     assert response.status_code == 200, response.content
     said = response.json()["correction"]
-    assert said["state"] == "settled" and said["version"] == 2 and said["closed"]["adjustment"] == str(row.pk)
+    assert (
+        said["state"] == "settled"
+        and said["version"] == 2
+        and said["closed"]["adjustment"] == {"id": str(row.pk), "amount_minor": 3_000}
+    )
     assert said["closed"]["by"] == str(boss.user.pk) and said["closed"]["reason"] is None
     assert not is_alerting()
     find(share)
@@ -480,7 +559,7 @@ def test_settled_by_a_credit_note_when_too_much_was_invoiced(boss, clock, share)
     assert credit(boss, clock, share.bill, 3_000).status_code == 201
     note = CreditNote.objects.get()  # guard: unscoped-ok: test
     said = close(boss, clock, share.bill, "settled", credit_note=str(note.pk)).json()["correction"]
-    assert said["closed"]["credit_note"] == {"id": str(note.pk), "number": note.number}
+    assert said["closed"]["credit_note"] == {"id": str(note.pk), "number": note.number, "amount_minor": 3_000}
     find(share)
     assert numbers(boss, share.bill)[0] == "settled"
 
@@ -508,7 +587,10 @@ def test_the_document_must_fit(boss, clock, share):
         assert answer(close(boss, clock, share.bill, "settled", step_up=False, **said)) == expected
     assert not CorrectionClosing.objects.exists()  # guard: unscoped-ok: test
     fits = adjusted(boss, clock, share, 2_900)  # another amount than the difference is the person's decision
-    assert close(boss, clock, share.bill, "settled", adjustment=str(fits.pk)).status_code == 200
+    said = close(boss, clock, share.bill, "settled", adjustment=str(fits.pk)).json()["correction"]
+    assert (said["difference_minor"], said["closed"]["adjustment"]["amount_minor"]) == (3_000, 2_900)
+    viewer = sign_in(clock, "finance.reader@example.test", {"finance.view": "all"})
+    assert shown(viewer, share.bill)["closed"]["adjustment"] == {"id": str(fits.pk), "amount_minor": None}
 
 
 def test_a_document_settles_one_correction_and_not_a_note_for_reversed_orders(boss, clock, platform, per_order):

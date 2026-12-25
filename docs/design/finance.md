@@ -371,12 +371,15 @@ document:** no invoice, draft or amount changes by itself.
   confirmed that.
 - **When it is looked at:** at each accepted report, each accepted sales total and each resolved conflict of the month,
   and every 15 minutes for the last 13 months. The job reads only invoices whose data changed since they were issued.
+- **A finding never stops the data it is about.** If it fails, the report, the totals or the resolution is stored all the
+  same, the error is logged with the invoice's id only, and the job looks again; there, one invoice that fails does not
+  stop the others. A deadlock, a lock timeout or a lost connection is not hidden: the agent sends its report again.
 - **Kept** as `InvoiceCorrection` (what was found, numbered per invoice) and `CorrectionClosing` (the decision), both
   append-only.
 
 | Route | What |
 | --- | --- |
-| `GET /api/finance/invoices/<id>/` | `correction`: null, or `{id, version, state, since, found_at, currency, exponent, figures, invoiced, now, order_credits_minor, settled_minor, difference_minor, report, closed}`; `invoiced` and `now` are `{sales_minor, orders, commission_minor}`; `closed` is `{outcome, at, by, credit_note, adjustment, reason}` or null |
+| `GET /api/finance/invoices/<id>/` | `correction`: null, or `{id, version, state, since, found_at, currency, exponent, figures, invoiced, now, order_credits_minor, settled_minor, difference_minor, report, closed}`; `invoiced` and `now` are `{sales_minor, orders, commission_minor}`; `closed` is `{outcome, at, by, credit_note: {id, number, amount_minor}, adjustment: {id, amount_minor}, reason}` or null (the document's own amount may be another than the difference) |
 | `GET /api/finance/corrections/?state=&client=&offset=` | the same, with `client`, `invoice` and `period`; `state` is `open` when not given; 200 a page and `more` |
 | `POST /api/finance/invoices/<id>/correction/close/` | `{version, outcome, credit_note?, adjustment?, reason?}`: the correction's own `version`; the answer is the invoice |
 
