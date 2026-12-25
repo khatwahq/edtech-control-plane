@@ -148,25 +148,25 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   const stats: ReactNode[] = [
     // 1. what the contract's upfront value is (never the monthly base fee)
     readsFinance
-      ? <Stat key="value" label={tx("Contract value")} value={loaded(contractsLoaded, <Amount minor={upfront} currency={currency} {...BIG} />)}
-        sub={!contractsLoaded ? "…" : !version ? tx("No contract yet") : upfront === null ? tx("Upfront not recorded") : tx(version.plan)} />
+      ? <Stat key="value" label={tx("Contract value")} value={loaded(contractsLoaded, <Amount minor={contracts.error ? null : upfront} currency={currency} {...BIG} />)}
+        sub={!contractsLoaded ? "…" : contracts.error ? tx("Could not load") : !version ? tx("No contract yet") : upfront === null ? tx("Upfront not recorded") : tx(version.plan)} />
       : <Stat key="value" label={tx("Contract value")} value="—" sub={tx("Hidden for your role")} />,
     // 2. what was paid, and what is left of the upfront value
     readsPayments
       ? <Stat key="paid" label={tx("Paid")} value={loaded(paymentsLoaded, <Amount minor={paid?.minor} currency={currency} {...BIG} />)} tone={settled ? "ok" : undefined}
-        sub={!paid ? "…" : `${settled ? tx("Upfront · paid in full")
+        sub={!paymentsLoaded ? "…" : payments.error ? tx("Could not load") : !paid ? tx("No payment yet") : `${settled ? tx("Upfront · paid in full")
           : balance !== null && currency ? `${tx("Balance")} ${moneyText(balance, currency)}`
             : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")}${unclassified}${over}`} />
       : <Stat key="paid" label={tx("Paid")} value="—" sub={tx("Hidden for your role")} />,
     // 3. what is overdue
     readsFinance
-      ? <Stat key="overdue" label={tx("Overdue")} value={loaded(invoicesLoaded, <Amount minor={overdue.count === 0 ? 0 : overdue.mixed ? null : overdue.minor} currency={currency} {...BIG} />)}
-        tone={overdue.count ? "bad" : "ok"} sub={!invoicesLoaded ? "…" : overdue.count ? `${invoicesWord(overdue.count)} · ${days(overdue.days)}` : tx("No overdue invoice")} />
+      ? <Stat key="overdue" label={tx("Overdue")} value={loaded(invoicesLoaded, <Amount minor={invoices.error ? null : overdue.count === 0 ? 0 : overdue.mixed ? null : overdue.minor} currency={currency} {...BIG} />)}
+        tone={overdue.count ? "bad" : invoices.error ? undefined : "ok"} sub={!invoicesLoaded ? "…" : invoices.error ? tx("Could not load") : overdue.count ? `${invoicesWord(overdue.count)} · ${days(overdue.days)}` : tx("No overdue invoice")} />
       : <Stat key="overdue" label={tx("Overdue")} value="—" sub={tx("Hidden for your role")} />,
     // 4. the board's "Support share" card: this month's revenue share (owner-approved, never part of the balance)
     <Stat key="share" label={shareShown ? `${tx("Support share")} · ${formatMonthNameIn(shareShown.period, language)}` : tx("Support share")}
       value={!readsHub ? "—" : loaded(Boolean(hub.currentData) || Boolean(hub.error), <Amount minor={shareShown?.due_minor} currency={shareShown?.currency} {...BIG} />)}
-      sub={!readsHub || (hub.currentData && !shareShown) ? tx("Hidden for your role") : hub.error ? tx("Not available yet") : !shareShown ? "…"
+      sub={!readsHub || (hub.currentData && !shareShown) ? tx("Hidden for your role") : hub.error ? tx("Could not load") : !shareShown ? "…"
         : shareShown.due_minor !== null ? tx("On paid sales") : tx(SHARE_REASON[shareShown.reasons[0] ?? ""] ?? "Not available yet")} />,
   ];
 
@@ -203,7 +203,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
           </div>
         )}
         <Card title={tx("Invoices")} action={<Soon><Button variant="secondary" size="compact" disabled>{plus}{tx("New invoice")}</Button></Soon>}>
-          {!readsFinance ? hidden : !invoices.currentData ? <NotAvailable>{invoices.error ? tx("Not available yet") : "…"}</NotAvailable> : (
+          {!readsFinance ? hidden : !invoices.currentData ? <NotAvailable>{invoices.error ? tx("Could not load") : "…"}</NotAvailable> : (
             <div className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
               <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3")}>
                 {head(tx("Invoice"))}{head(tx("For"))}{head(tx("Due"))}{head(tx("Amount"))}{head(tx("Status"))}<span />
@@ -243,7 +243,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
       </div>
       <div className="flex min-w-0 flex-col gap-5">
         <Card title={tx("Contract")}>
-          {!readsFinance ? hidden : !contracts.currentData ? <NotAvailable>{contracts.error ? tx("Not available yet") : "…"}</NotAvailable>
+          {!readsFinance ? hidden : !contracts.currentData ? <NotAvailable>{contracts.error ? tx("Could not load") : "…"}</NotAvailable>
             : !version ? <NotAvailable>{tx("No contract yet")}</NotAvailable>
               : <ContractRows version={version} upfront={upfront} contract={contractRows.find((row) => row.versions.some((entry) => entry.id === version.id))!} />}
         </Card>
@@ -255,7 +255,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
             <span tabIndex={0} className="inline-flex"><Button variant="secondary" size="compact" disabled>{plus}{tx("Record payment · rule")}</Button></span>
           </Tooltip></TooltipProvider>
         )}>
-          {!readsPayments ? hidden : !payments.currentData ? <NotAvailable>{payments.error ? tx("Not available yet") : "…"}</NotAvailable>
+          {!readsPayments ? hidden : !payments.currentData ? <NotAvailable>{payments.error ? tx("Could not load") : "…"}</NotAvailable>
             : shownPayments.length === 0 ? <NotAvailable>{tx("No payment yet")}</NotAvailable> : (
               <div className="flex flex-col gap-3.5">
                 {shownPayments.map((row) => <PaymentRow key={row.id} row={row} dayText={dayText} />)}

@@ -47,10 +47,12 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
     { skip: !readsAudit },
   );
   const health = useClientHealth(client.id);
+  const canCreate = hasPermission(me, "servers.manage") && client.status !== "archived"; // as the Platform tab offers it
   const readsPlan = financeReaders.some((key) => hasPermission(me, key));
   const plan = useGetClientPlanQuery(client.id, { skip: !readsPlan });
   const version = inForce(plan.currentData?.results);
-  const packageName = version?.package ?? undefined;
+  const packageName = version?.plan || undefined;
+  const noPlan = <span className="text-[12.5px] text-t3">{plan.isError ? tx("Could not load") : "—"}</span>;
   const share = version ? shareText(version, language) : null;
   const rows = servers.currentData?.results ?? [];
   const live = rows.filter((row) => row.status === "ready" || row.status === "maintenance");
@@ -99,11 +101,13 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                 <div className="flex min-h-[51px] items-center gap-3 border-t border-line">
                   <span className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3" />
                   <span className="text-[13px] text-t3">{tx("Production · not created")}</span>
-                  <span className="ms-auto">
-                    <Button variant="secondary" size="compact" asChild>
-                      <Link to="/servers"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Link>
-                    </Button>
-                  </span>
+                  {canCreate && (
+                    <span className="ms-auto">
+                      <Button variant="secondary" size="compact" asChild>
+                        <Link to="/servers"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Link>
+                      </Button>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -132,14 +136,14 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
         <Card title={tx("Details")}>
           <div className="flex flex-col">
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
-            <Row label={tx("Package")}>{packageName ? <StatusBadge>{packageLabel(packageName, tx)}</StatusBadge> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Package")}>{packageName ? <StatusBadge>{packageLabel(packageName, tx)}</StatusBadge> : noPlan}</Row>
             <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Owner")}>{owner ? <span className="text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             {/* the group's join link is a credential: selectable text, never a link */}
             <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <span title={client.support_whatsapp_url} className="inline-flex min-w-0 max-w-full"><Mono className="max-w-full truncate text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Mono></span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
             {/* the owner-approved extra row: the board has four KPI cards, so the contract's commission is shown here */}
-            <Row label={tx("Revenue share")}>{share ? <bdi dir="ltr" className="text-[12.5px] text-t3">{share}</bdi> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Revenue share")}>{share ? <bdi dir="ltr" className="text-[12.5px] text-t3">{share}</bdi> : noPlan}</Row>
           </div>
         </Card>
         <Card title={tx("People")}>
