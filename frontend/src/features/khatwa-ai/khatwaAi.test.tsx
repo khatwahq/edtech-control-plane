@@ -576,6 +576,21 @@ describe("Khatwa AI: the providers' balances", () => {
     expect(await (await card("Azure Speech")).findByText("Azure's free key does not work, so everything goes to the paid tier.")).toBeVisible();
   });
 
+  it("says how many recordings wait for Azure, also without a free tier", async () => {
+    const answer = walletsOf();
+    Object.assign(answer.providers[0]!, { azure_tier: { tier: "S0", setting: "S0", waiting_count: 4, waiting_since: "2026-12-25T08:10:00Z", free: null } });
+    walletApp(BUYER, answer);
+    expect(await (await card("Azure Speech")).findByText(/^Recordings waiting for Azure: 4\. The oldest has waited since /)).toBeVisible();
+    expect(screen.getByText("recordings waiting: 4")).toBeVisible();
+  });
+
+  it("shows a fourth provider once the service names it", async () => {
+    const answer = walletsOf();
+    const claude = answer.providers.find((row) => row.id === "anthropic")!;
+    walletApp(BUYER, { ...answer, providers: [...answer.providers, { ...claude, id: "openai" }] });
+    expect(await screen.findByRole("button", { name: "Record a top-up · OpenAI" })).toBeVisible();
+  });
+
   it("a payment in pounds needs the dollars that were credited", async () => {
     const user = userEvent.setup();
     const { sent } = walletApp(BUYER, walletsOf());

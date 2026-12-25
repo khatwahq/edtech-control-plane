@@ -67,6 +67,8 @@ export function BalanceStrip({ wallets, names }: { wallets: AiWallets; names: Re
   return (
     <>
     <Kpis items={rows.map((row) => {
+      const tier = row.prepaid ? null : row.azure_tier;
+      if (tier?.waiting_count) return { label: tx("{name}: spent this month", { name: names[row.id] }), value: big(row.spend_month_micro), sub: tx("recordings waiting: {n}", { n: tier.waiting_count }), tone: "bad" as const };
       if (!row.prepaid) return { label: tx("{name}: spent this month", { name: names[row.id] }), value: big(row.spend_month_micro), sub: row.azure_tier?.free ? tx("free: {used} of {limit} min", { used: minutes(row.azure_tier.free.used_ms), limit: minutes(row.azure_tier.free.guard_ms) }) : tx("on the card, after use"), tone: row.azure_tier?.free?.waiting || (row.azure_tier?.free?.used_percent ?? 0) >= 100 ? "bad" as const : row.azure_tier?.free?.near ? "warn" as const : undefined };
       const { remaining_micro: left, days_left: n } = row;
       return {
@@ -81,10 +83,11 @@ export function BalanceStrip({ wallets, names }: { wallets: AiWallets; names: Re
 }
 
 /** How much of Azure's free minutes the month has used, and what comes after them. */
-function FreeMinutes({ tier }: { tier: AiAzureTier }) {
+function FreeMinutes({ tier, when }: { tier: AiAzureTier; when: (instant: string) => string }) {
   const { tx } = useAiText();
-  const { free } = tier;
-  if (!free) return null;
+  const { free, waiting_count: waiting, waiting_since: since } = tier;
+  const queue = waiting ? <p role="alert" className="m-0 text-[12px] leading-[1.6] text-bad">{tx("Recordings waiting for Azure: {n}.", { n: waiting })}{since && ` ${tx("The oldest has waited since {when}.", { when: when(since) })}`}</p> : null;
+  if (!free) return queue;
   const full = free.used_percent >= 100;
   return (
     <div className="flex flex-col gap-2">
@@ -93,10 +96,11 @@ function FreeMinutes({ tier }: { tier: AiAzureTier }) {
         {(free.waiting || full || free.near) && <StatusBadge dot className="h-[22px]" tone={free.waiting || full ? "bad" : "warn"}>{tx(free.waiting ? "Recordings are waiting" : full ? "Used up" : "Almost used up")}</StatusBadge>}
         <span className="ms-auto text-[12.5px] text-t2">{tx("{used} of {limit} min", { used: minutes(free.used_ms), limit: minutes(free.guard_ms) })}</span>
       </div>
-      <Meter percent={free.used_percent} tone={free.waiting || full ? "bad" : free.near ? "warn" : undefined} label={tx("Azure free minutes this month")} />
+      <Meter percent={free.used_percent} tone={full ? "bad" : free.near ? "warn" : undefined} label={tx("Azure free minutes this month")} />
       <p className="m-0 text-[12px] leading-[1.6] text-t3">
         {tx(tier.setting === "F0" ? "After them, recordings wait for the next month's free minutes." : "After them, the paid tier is used.")} {tx("Azure gives {n}; the AI service stops a little earlier to be safe.", { n: minutes(free.cap_ms) })}
       </p>
+      {queue}
       {free.error_code && <p role="alert" className="m-0 text-[12px] leading-[1.6] text-bad">{tx(tier.setting === "auto" ? "Azure's free key does not work, so everything goes to the paid tier." : "Azure's free key does not work. Check it on the AI server.")}</p>}
       {free.throttled_24h > 0 && <p className="m-0 text-[12px] leading-[1.6] text-warn-text">{tx("Azure answered “too many requests” in the last 24 hours. Times: {n}.", { n: free.throttled_24h })}</p>}
     </div>
@@ -124,7 +128,7 @@ export function WalletBlock({ wallet, wallets, name }: { wallet: AiWallet | AiPo
     return (
       <div className="flex flex-col gap-3 border-t border-line pt-3.5">
         <dl className={grid}>{spend}</dl>
-        {wallet.azure_tier && <FreeMinutes tier={wallet.azure_tier} />}
+        {wallet.azure_tier && <FreeMinutes tier={wallet.azure_tier} when={when} />}
         <p className="m-0 text-[12px] leading-[1.6] text-t3">{tx("Billed on the card after use, so there is no balance to top up.")}</p>
         {stale}
       </div>

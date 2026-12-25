@@ -14,8 +14,10 @@ import { refusal, useAiText } from "./text";
 import { Amount, Card, FieldLabel, ManageButton, Mono, NotConnected, Note, Problem, ReadState, ShownValue, UnitInput } from "./ui";
 import { BalanceStrip, CashCard, WalletBlock } from "./Wallets";
 
-const NAME: Record<AiProviderId, string> = { azure_speech: "Azure Speech", anthropic: "Claude (Anthropic)", deepseek: "DeepSeek" };
-const ORDER: AiProviderId[] = ["azure_speech", "anthropic", "deepseek"];
+const NAME: Record<AiProviderId, string> = { azure_speech: "Azure Speech", anthropic: "Claude (Anthropic)", deepseek: "DeepSeek", openai: "OpenAI" };
+/** The board's order; a provider that is not in it comes after, as the service lists it. */
+const ORDER: AiProviderId[] = ["azure_speech", "anthropic", "deepseek", "openai"];
+const place = (id: AiProviderId) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
 const STATUS: Record<AiProvider["status"], { tone: BadgeTone; label: string }> = {
   connected: { tone: "ok", label: "Connected" },
   failing: { tone: "bad", label: "Not connected" },
@@ -47,7 +49,7 @@ export function ProvidersTab() {
     <div className="grid grid-cols-1 items-start gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-5">
         {wallets.error && !wallets.data && <WalletsProblem retry={() => void wallets.refetch()} />}
-        {ORDER.flatMap((id) => providers.find((row) => row.id === id) ?? []).map((provider) => <ProviderCard key={provider.id} provider={provider} wallets={wallets.data} />)}
+        {[...providers].sort((a, b) => place(a.id) - place(b.id)).map((provider) => <ProviderCard key={provider.id} provider={provider} wallets={wallets.data} />)}
       </div>
       <div className="flex min-w-0 flex-col gap-5">
         <OrderCard providers={providers} />
@@ -88,7 +90,7 @@ function OrderCard({ providers }: { providers: AiProvider[] }) {
   const { tx } = useAiText();
   const writers = (["primary", "fallback"] as const).flatMap((role) => providers.filter((row) => row.role === role));
   if (writers[0]?.role !== "primary") return null; // the service did not say: no order is claimed
-  const names = [...writers.map((row) => ({ name: NAME[row.id], role: tx(ROLE[row.role!]) })), { name: tx("Ready-made text"), role: tx(writers.length === 1 ? "When it fails" : "When both fail") }];
+  const names = [...writers.map((row) => ({ name: NAME[row.id], role: tx(ROLE[row.role!]) })), { name: tx("Ready-made text"), role: tx(writers.length === 1 ? "When it fails" : writers.length === 2 ? "When both fail" : "When all fail") }];
   return (
     <Card title={tx("Primary provider")} action={<TooltipProvider delayDuration={150}><Tooltip content={tx("Soon")}><span tabIndex={0} className="inline-flex items-center gap-2"><StatusBadge className="h-[22px]">{tx("Soon")}</StatusBadge><Button size="compact" variant="secondary" disabled>{tx("Change")}</Button></span></Tooltip></TooltipProvider>}>
       <ol aria-label={tx("Order for the feedback text")} className="m-0 flex list-none flex-col p-0">

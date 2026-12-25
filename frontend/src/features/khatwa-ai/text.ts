@@ -56,7 +56,7 @@ export const AI_AR: Record<string, string> = {
   "Keep it": "سيبها", "Remove pack": "احذف الباقة",
   "Write whole minutes, above zero.": "اكتب دقايق صحيحة، أكبر من صفر.", "Write a price, like 30 or 30.50.": "اكتب سعر، زي 30 أو 30.50.",
   // money
-  "Revenue": "الإيراد", "Cost": "التكلفة", "Azure + Claude + DeepSeek + server": "Azure + Claude + DeepSeek + server",
+  "Revenue": "الإيراد", "Cost": "التكلفة", "Azure + Claude + DeepSeek + server": "Azure + Claude + DeepSeek + server", "Azure + Claude + DeepSeek + OpenAI + server": "Azure + Claude + DeepSeek + OpenAI + server",
   "Gross profit": "إجمالي الربح", "after provider and server cost": "بعد تكلفة المزودين والسيرفر", "Margin": "الهامش",
   "Cost vs revenue, per client": "التكلفة قصاد الإيراد، لكل عميل", "Server": "السيرفر", "Total": "الإجمالي",
   "Amounts are in USD. The Azure cost is our estimate, not its invoice. The server cost is split by minutes used. No exchange rate is applied.": "المبالغ بالدولار. تكلفة Azure تقديري، مش فاتورتها. تكلفة السيرفر بتتقسم حسب الدقايق المستخدمة. مفيش سعر صرف متحسب.",
@@ -107,7 +107,7 @@ export const AI_AR: Record<string, string> = {
   "Azure scores it only for: {list}.": "Azure بيقيّمه للهجات دي بس: {list}.",
   "Prosody is on for {name}.": "اتفعّل Prosody لـ {name}.", "Prosody is off for {name}.": "اتقفل Prosody لـ {name}.",
   // wallets
-  "Primary provider": "المزوّد الأساسي", "Order for the feedback text": "ترتيب كتابة نص التقييم", "Ready-made text": "نص جاهز", "When both fail": "لو الاتنين وقفوا", "When it fails": "لو وقف", "Soon": "قريباً", "Change": "غيّر",
+  "Primary provider": "المزوّد الأساسي", "Order for the feedback text": "ترتيب كتابة نص التقييم", "Ready-made text": "نص جاهز", "When both fail": "لو الاتنين وقفوا", "When it fails": "لو وقف", "When all fail": "لو كلهم وقفوا", "Recordings waiting for Azure: {n}.": "تسجيلات مستنية Azure: {n}.", "The oldest has waited since {when}.": "أقدم واحد مستني من {when}.", "recordings waiting: {n}": "تسجيلات مستنية: {n}", "Soon": "قريباً", "Change": "غيّر",
   "Azure's free key does not work, so everything goes to the paid tier.": "مفتاح Azure المجاني مش شغّال، فكل حاجة بتروح على الباقة المدفوعة.",
   "Azure's free key does not work. Check it on the AI server.": "مفتاح Azure المجاني مش شغّال. راجعه على سيرفر الـ AI.",
   "Azure's free tier has no place or minutes now. This is not a fault.": "باقة Azure المجانية مفيهاش مكان أو دقايق دلوقتي. ده مش عطل.",

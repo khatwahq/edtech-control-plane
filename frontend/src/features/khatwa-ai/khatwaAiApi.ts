@@ -64,6 +64,8 @@ export interface AiMoneyRow {
   azure_micro: number | null;
   /** The feedback text: Claude and DeepSeek together. */
   llm_micro: number | null;
+  /** The feedback text by provider; openai only where the service uses it. */
+  llm?: { openai_micro?: number | null };
   server_micro: number | null;
   cost_micro: number | null;
   profit_micro: number | null;
@@ -94,7 +96,7 @@ export interface AiMoneyReport {
   gpu: { used_ms: number | null; break_even_ms: number; break_even_month_ms: number; reached: boolean | null };
 }
 
-export type AiProviderId = "azure_speech" | "anthropic" | "deepseek";
+export type AiProviderId = "azure_speech" | "anthropic" | "deepseek" | "openai";
 export interface AiProvider {
   id: AiProviderId;
   /** "off": the service's current settings do not use it. */
@@ -139,6 +141,9 @@ export interface AiAzureTier {
   tier: "F0" | "S0";
   /** auto: the paid tier follows the free one. F0: recordings wait for the next month instead. */
   setting: "F0" | "S0" | "auto" | null;
+  /** Recordings Azure could not take yet, for any reason, and since when the oldest waits; null: the service does not say. */
+  waiting_count?: number | null;
+  waiting_since?: string | null;
   free: { used_ms: number; guard_ms: number; cap_ms: number; used_percent: number; near: boolean; waiting: boolean; /** "too many requests" answers in the last 24 hours */ throttled_24h: number; /** set when the free key does not work */ error_code?: string | null } | null;
 }
 /** Paid after use: it has spend and no wallet. */
