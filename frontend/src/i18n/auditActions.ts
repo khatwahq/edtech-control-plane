@@ -195,7 +195,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'finance.cost_months_computed': 'تكلفة السيرفر الشهرية اتحسبت (من الجدولة أو من أمر الـ host)',
   'finance.payment_recorded': 'دفعة اتسجّلت لعميل',
   'finance.payment_allocated': 'دفعة اتربطت بالفاتورة اللي بتدفعها',
-  'finance.payment_allocation_cancelled': 'ربط دفعة بفاتورة اتلغى (بصف جديد بيشاور عليه)',
+  'finance.payment_allocation_cancelled': 'ربط الدفعة بالفاتورة اتلغى',
   'finance.refund_recorded': 'استرداد اتسجّل لعميل',
   'finance.payment_reversed': 'دفعة اتعكست (وصف عكس بيشاور عليها)',
   'finance.settings_changed': 'إعدادات المالية اتغيّرت (أسماء الحقول بس)',
