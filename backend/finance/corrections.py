@@ -544,13 +544,11 @@ def close(
             target_type="invoice",
             target_id=invoice.pk,
             request=request,
-            details={  # never an amount, nor the reason (free text)
+            details={  # never an amount, the reason (free text) or the document, which shows the amount
                 "correction_id": str(row.pk),
                 "closing_id": str(closing.pk),
                 **_ids(invoice),
                 "outcome": closing.outcome,
-                "credit_note_id": str(closing.credit_note_id) if closing.credit_note_id else None,
-                "adjustment_id": str(closing.adjustment_id) if closing.adjustment_id else None,
                 "reason_given": bool(reason),
             },
         )
@@ -619,22 +617,15 @@ def data(row: InvoiceCorrection, sales: bool) -> dict:
 
 
 def _closing_data(closing: CorrectionClosing, sales: bool) -> dict:
-    """The decision. The document's own amount, which may be another than the difference, is hidden as the figures are:
-    it can tell the difference."""
-    note, adjustment = closing.credit_note, closing.adjustment
-
-    def amount(document):
-        return document.amount_minor if sales else None
-
+    """The decision. Without the sales permission neither its document nor its reason is given, only that something is
+    hidden (``figures``): the document's number or id finds it on another invoice, with its amount, and a person may
+    write the amount in the reason."""
+    note, adjustment = (closing.credit_note, closing.adjustment) if sales else (None, None)
     return {
         "outcome": closing.outcome,
         "at": closing.closed_at,
         "by": str(closing.closed_by_id),
-        "credit_note": {"id": str(note.pk), "number": note.number, "amount_minor": amount(note)}
-        if note is not None
-        else None,
-        "adjustment": {"id": str(adjustment.pk), "amount_minor": amount(adjustment)}
-        if adjustment is not None
-        else None,
-        "reason": closing.reason or None,
+        "credit_note": {"id": str(note.pk), "number": note.number, "amount_minor": note.amount_minor} if note else None,
+        "adjustment": {"id": str(adjustment.pk), "amount_minor": adjustment.amount_minor} if adjustment else None,
+        "reason": (closing.reason or None) if sales else None,
     }

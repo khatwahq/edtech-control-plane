@@ -590,7 +590,9 @@ def test_the_document_must_fit(boss, clock, share):
     said = close(boss, clock, share.bill, "settled", adjustment=str(fits.pk)).json()["correction"]
     assert (said["difference_minor"], said["closed"]["adjustment"]["amount_minor"]) == (3_000, 2_900)
     viewer = sign_in(clock, "finance.reader@example.test", {"finance.view": "all"})
-    assert shown(viewer, share.bill)["closed"]["adjustment"] == {"id": str(fits.pk), "amount_minor": None}
+    closed = shown(viewer, share.bill)["closed"]  # its id would find the amount on the invoice that charges it
+    assert closed["adjustment"] is None and closed["credit_note"] is None and closed["outcome"] == "settled"
+    assert str(fits.pk) not in json.dumps(shown(viewer, share.bill))
 
 
 def test_a_document_settles_one_correction_and_not_a_note_for_reversed_orders(boss, clock, platform, per_order):
@@ -617,6 +619,8 @@ def test_a_dismissal_and_then_a_new_correction(boss, clock, share):
     assert answer(close(boss, clock, share.bill, step_up=False, reason=" ")) == (400, "reason_required")
     said = close(boss, clock, share.bill, step_up=False, reason="Too small to ask for").json()["correction"]
     assert (said["state"], said["closed"]["reason"]) == ("dismissed", "Too small to ask for")
+    viewer = sign_in(clock, "finance.reader@example.test", {"finance.view": "all"})
+    assert "Too small" not in json.dumps(shown(viewer, share.bill)["closed"])  # a reason may name the amount
     assert not is_alerting()
     corrected(share, 4, 270_000)  # a newer report with the same numbers
     tasks.check_invoice_corrections()
@@ -721,8 +725,7 @@ def test_the_audit_log_has_no_amount_and_no_reason(boss, clock, share):
     }  # fmt: skip
     (closed,) = events("finance.invoice_correction_closed")
     assert closed.actor_id == boss.user.pk and closed.details == {
-        **ids, "closing_id": str(row.closing.pk), "outcome": "dismissed", "credit_note_id": None,
-        "adjustment_id": None, "reason_given": True,
+        **ids, "closing_id": str(row.closing.pk), "outcome": "dismissed", "reason_given": True,
     }  # fmt: skip
 
 

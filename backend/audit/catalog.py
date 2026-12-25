@@ -915,7 +915,7 @@ _register(
 )  # fmt: skip
 _register(
     "finance.invoice_correction_closed", "Correction of an issued invoice settled or dismissed", "correction_id",
-    "closing_id", "invoice_id", "client_id", "number", "period", "outcome", "credit_note_id", "adjustment_id",
+    "closing_id", "invoice_id", "client_id", "number", "period", "outcome",
     "reason_given",
 )  # fmt: skip
 _register(

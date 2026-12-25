@@ -383,7 +383,9 @@ document:** no invoice, draft or amount changes by itself.
 | `GET /api/finance/corrections/?state=&client=&offset=` | the same, with `client`, `invoice` and `period`; `state` is `open` when not given; 200 a page and `more` |
 | `POST /api/finance/invoices/<id>/correction/close/` | `{version, outcome, credit_note?, adjustment?, reason?}`: the correction's own `version`; the answer is the invoice |
 
-Without `clients.business_metrics` every figure is null and `figures` is `"hidden"`.
+Without `clients.business_metrics` every figure is null and `figures` is `"hidden"`. Then `closed` says the outcome,
+when and by whom only: the document (its id or number finds its amount on another invoice) and the reason (free text) are
+null. The audit event names neither; the decision's own row does.
 
 ### 2.5 Periods and late reports
 
