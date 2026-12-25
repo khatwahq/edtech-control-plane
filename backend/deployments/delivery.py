@@ -1319,6 +1319,7 @@ def _deliver_automatically(now) -> None:
 
 
 SUSPENSION_KINDS = (SigningRequest.Kind.SUSPEND, SigningRequest.Kind.UNSUSPEND)
+SUSPENDED_MODE = "suspended_mode"
 
 
 def _due(file: FeatureFile, server: Server, renewal: bool, now) -> str:
@@ -1336,6 +1337,56 @@ def _due(file: FeatureFile, server: Server, renewal: bool, now) -> str:
     if now - ended < RETRY_EVERY:
         return ""
     return T.RENEWAL_RETRY if renewal else T.SUSPENSION_RETRY
+
+
+def on_the_other_mode(client: Client) -> list[Server]:
+    """The client's servers in service whose own newest confirmed file has the other ``suspended_mode`` than the
+    client's status asks for: one that was out of service (archived, or not the client's) while the others confirmed a
+    suspend or un-suspend. A server that confirmed no file of this client is not one of them: nothing says what it
+    runs, and its first file is a person's act."""
+    want = client.status == Client.Status.SUSPENDED
+    servers = {server.pk: server for server in in_service(client.pk).order_by("label")}
+    # guard: unscoped-ok: what each of the client's own servers last confirmed (a system read)
+    last = FeatureDelivery.objects.filter(server_id__in=servers, file__client=client, state=D.CONFIRMED)
+    last = last.order_by("server_id", "-file__version").distinct("server_id").values_list("server_id", "file__enabled")
+    other = {server_id for server_id, enabled in last if (SUSPENDED_MODE in enabled) != want}
+    return [server for pk, server in servers.items() if pk in other]
+
+
+def _deliver_to_returned(now) -> None:
+    """A server that came back into service after the others confirmed a suspend or un-suspend gets the client's
+    confirmed file, whatever that file was signed for (a renewal may have followed), and again every hour until it
+    confirms: a confirmed file is no longer one of ``_auto_files``. Until then the client is pending
+    (``deployments.suspension``)."""
+    # guard: unscoped-ok: system sweep over the clients that were ever suspended or un-suspended
+    asked = SigningRequest.objects.filter(kind__in=SUSPENSION_KINDS).values("client_id")
+    # guard: unscoped-ok: the same system sweep
+    clients = Client.objects.filter(Q(pk__in=asked) | Q(status=Client.Status.SUSPENDED))
+    for candidate in clients.exclude(status=Client.Status.ARCHIVED).order_by("pk"):
+        try:
+            if not on_the_other_mode(candidate):
+                continue
+            with transaction.atomic(), audit.batch():
+                client = _lock_client(candidate.pk)
+                # guard: unscoped-ok: the client's newest confirmed file, under the client's lock
+                confirmed = FeatureFile.objects.filter(client=client, state=F.CONFIRMED).order_by("-version").first()
+                want = client.status == Client.Status.SUSPENDED
+                if confirmed is None or (SUSPENDED_MODE in confirmed.enabled) != want:
+                    continue  # the suspend or un-suspend itself is not done: its own file goes to every server
+                file = _lock_file(confirmed.pk)
+                try:
+                    check_file(file)
+                except CheckRefused:
+                    continue  # a newer file is on its way to every server, or this one expired
+                behind = [server.pk for server in on_the_other_mode(client)]
+                for server in targets(file).filter(pk__in=behind).select_for_update(no_key=True).order_by("pk"):
+                    # guard: unscoped-ok: the deliveries of this file to this server (a system read)
+                    last = FeatureDelivery.objects.filter(file=file, server=server).order_by("-created_at").first()
+                    ended = (last.finished_at or last.created_at) if last is not None else None
+                    if last is None or (last.state in TERMINAL and now - ended >= RETRY_EVERY):
+                        _start(client, file, server, T.SUSPENSION_RETRY, now)
+        except Exception:
+            logger.exception("the delivery to the returned servers of client %s failed in the tick", candidate.pk)
 
 
 def _start(client: Client, file: FeatureFile, server: Server, trigger: str, now) -> None:
@@ -1467,6 +1518,7 @@ def tick(now=None) -> None:
         _fail_expired,
         _fail_expired_rotations,
         _deliver_automatically,
+        _deliver_to_returned,
         _renewal_alerts,
         _mac_key_alerts,
     )

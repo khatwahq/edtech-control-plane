@@ -1280,6 +1280,11 @@ waits 24 h. One new step-up purpose: **`clients.suspend`**.
   it sends one; tolerated when absent). Until then the client shows "Suspension pending" / "Un-suspension pending",
   the alert stays open, and the file is sent again every hour (`suspension_retry`). Then `client.suspension_confirmed`
   (request, kind, file version) is recorded and the alert resolved.
+- **A server that comes back** (restored, or assigned to the client again) after the others confirmed is checked by
+  its own newest confirmed file (`deployments.delivery.on_the_other_mode`). While that file has the other
+  `suspended_mode`, the client shows pending again (`servers_behind` names the server), the alert opens, and the
+  delivery tick sends it the client's confirmed file within a minute, then every hour until it is installed. A server
+  that confirmed no file of the client is left to a person: nothing says what it runs.
 - **Deploys** to a suspended client are refused (`client_suspended`, decision 23), at the request, the confirm, the
   run and again in the ssh-worker before it connects.
 

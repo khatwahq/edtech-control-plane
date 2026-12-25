@@ -402,6 +402,7 @@ class ClientSuspensionView(APIView):
                 "servers_installed": state.servers_installed,
                 "servers_reporting": state.servers_reporting,
                 "servers_disagreeing": state.servers_disagreeing,
+                "servers_behind": state.servers_behind,
                 "waiting": row is not None and row.state in undecided,
                 "has_set": features_services.current_features(client) is not None,
                 "support_link_set": bool(client.support_whatsapp_url),

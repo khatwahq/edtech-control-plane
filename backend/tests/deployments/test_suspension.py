@@ -182,6 +182,84 @@ def test_the_servers_own_report_must_agree_when_it_has_one(place, suspender, clo
     assert state(client) == "suspended"
 
 
+def leave(server, how) -> None:
+    server.archived_at, server.client = (timezone.now(), server.client) if how == "archived" else (None, None)
+    server.save()
+
+
+def back(server, client) -> None:
+    server.archived_at, server.client = None, client
+    server.save()
+
+
+@pytest.mark.parametrize("how", ["archived", "unassigned"])
+def test_a_server_that_comes_back_gets_the_suspension_it_missed(place, suspender, clock, fake, monkeypatch, how):
+    """Two servers; one is out of service while the other confirms. It must not go on as before."""
+    client, one = place
+    two = running_server(client=client)
+    add_key(two)
+    choose(client, suspender.user)
+    for action, before, pending, after in (
+        ("suspend", None, "suspension_pending", "suspended"),
+        ("unsuspend", "suspended", "unsuspension_pending", "active"),
+    ):
+        if before is None:  # both servers run an ordinary file first
+            first = ordinary_file(client)
+            for server in (one, two):
+                FeatureDelivery.objects.create(  # guard: unscoped-ok: test
+                    file=first, client=client, server=server, trigger="manual", state=D.CONFIRMED
+                )
+        leave(two, how)
+        now = timezone.now()
+        file = after_hold(monkeypatch, act(suspender, clock, client, action))
+        delivery.tick(now)
+        run(fake, latest_delivery(file), [result_line(file)])
+        delivery.tick(now)
+        assert state(client) == after and not pending_alerts(client)
+        assert not FeatureDelivery.objects.filter(file=file, server=two).exists()
+
+        back(two, client)
+        assert state(client) == pending
+        assert reading(suspender, client)["servers_behind"] == [two.label]
+        delivery.tick(now)
+        (alert,) = pending_alerts(client)
+        assert alert.severity == "critical" and two.label in alert.text and "came back" in alert.text
+        row = latest_delivery(file)
+        assert (row.server_id, row.trigger, row.state) == (two.pk, "suspension_retry", D.QUEUED)
+        run(fake, row, exit_status=126)
+        delivery.tick(now + timedelta(minutes=30))
+        assert FeatureDelivery.objects.filter(file=file, server=two).count() == 1  # not before the hour
+        now += timedelta(hours=1, minutes=1)
+        delivery.tick(now)
+        run(fake, latest_delivery(file), [result_line(file)])
+        delivery.tick(now)
+        assert state(client) == after and not pending_alerts(client)
+        now += timedelta(hours=2)
+        delivery.tick(now)
+        assert FeatureDelivery.objects.filter(file=file, server=two).count() == 2
+
+
+def ordinary_file(client) -> FeatureFile:
+    """An ordinary confirmed file, older than any the signer signs now."""
+    now = timezone.now()
+    request = SigningRequest.objects.create(client=client, kind="sign", state="signed")  # guard: unscoped-ok: test
+    return FeatureFile.objects.create(  # guard: unscoped-ok: test
+        client=client, version=1, issued_at=now, expires_at=now + timedelta(days=30), enabled=[A, B], request=request,
+        content=b"{}", sha256="0" * 64, state="superseded", signer_fingerprint="x",
+    )  # fmt: skip
+
+
+def test_a_server_that_comes_back_without_any_file_is_not_sent_one(place, suspender, clock, fake, monkeypatch):
+    client, _ = place
+    choose(client, suspender.user)
+    file = after_hold(monkeypatch, act(suspender, clock, client))
+    delivery.tick()
+    run(fake, latest_delivery(file), [result_line(file)])
+    running_server(client=client)
+    delivery.tick()
+    assert state(client) == "suspended" and FeatureDelivery.objects.filter(file=file).count() == 1
+
+
 def test_an_un_suspension_returns_the_set_and_is_pending_until_confirmed(place, suspender, clock, fake, monkeypatch):
     client, _ = place
     choose(client, suspender.user)
