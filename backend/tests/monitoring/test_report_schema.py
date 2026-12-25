@@ -1,4 +1,4 @@
-"""The report schema (edtech-report/1, /2 and /3): the shared test vectors parse, and each kind of deviation refuses the
+"""The report schema (edtech-report/1 to /4): the shared test vectors parse, and each kind of deviation refuses the
 whole report with its one code. No database."""
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ SCHEMA_DIR = Path(__file__).parents[2] / "monitoring/schema"
 VECTOR = json.loads((SCHEMA_DIR / "report-v1.json").read_text())
 VECTOR_V2 = json.loads((SCHEMA_DIR / "report-v2.json").read_text())
 VECTOR_V3 = json.loads((SCHEMA_DIR / "report-v3.json").read_text())
+VECTOR_V4 = json.loads((SCHEMA_DIR / "report-v4.json").read_text())
 BACKUP_KEYS = ("backup_role_dedicated", "backup_session_s", "backup_overdue")
 
 
@@ -64,7 +65,7 @@ def _drop(path):
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
-        (_set(["schema"], "edtech-report/4"), "schema_version"),
+        (_set(["schema"], "edtech-report/5"), "schema_version"),
         (_set(["schema"], ["edtech-report/1"]), "schema_version"),
         (_set(["security", "public_ports"], None), "bad_list"),  # /1 has no unknown ports
         (_set(["database", "backup_overdue"], False), "bad_shape"),  # a /2 key in a /1 report
@@ -170,7 +171,7 @@ def test_each_v2_deviation_refuses_the_whole_report(change, expected):
     assert refusal_of(change, VECTOR_V2) in (expected,)
 
 
-@pytest.mark.parametrize("vector", [VECTOR, VECTOR_V2, VECTOR_V3], ids=["v1", "v2", "v3"])
+@pytest.mark.parametrize("vector", [VECTOR, VECTOR_V2, VECTOR_V3, VECTOR_V4], ids=["v1", "v2", "v3", "v4"])
 def test_the_shared_vectors_round_trip(vector):
     """Parsed, written back as JSON and parsed again: the same report (what the platform's agent checks)."""
     first = schema.parse(body(vector=vector))
@@ -193,7 +194,7 @@ def test_the_v2_vector_is_the_v1_vector_plus_its_three_keys():
 
 def test_the_v3_vector_parses_and_its_screen_flags_reach_the_detail():
     report = schema.parse(body(vector=VECTOR_V3))
-    assert report["schema"] == schema.SCHEMA == "edtech-report/3"
+    assert report["schema"] == schema.SCHEMA_V3 == "edtech-report/3"
     assert schema.screens(schema.detail(report)) == {"student_v2": True, "staff_v2": False}
     assert set(schema.columns(report)) == set(NUMBER_COLUMNS) | set(FLAG_COLUMNS)
 
@@ -234,3 +235,85 @@ def test_the_v3_vector_is_the_v2_vector_plus_the_screen_flags():
     v3["schema"] = schema.SCHEMA_V2
     del v3["release"]["ui"]
     assert v3 == VECTOR_V2
+
+
+# --- edtech-report/4 -------------------------------------------------------------------------------------------------
+
+
+def _b(*path):
+    return ["business", *path]
+
+
+def test_the_v4_vector_is_the_v3_vector_plus_the_detailed_counts():
+    assert schema.parse(body(vector=VECTOR_V4))["schema"] == schema.SCHEMA == "edtech-report/4"
+    v4 = copy.deepcopy(VECTOR_V4)
+    v4["schema"] = schema.SCHEMA_V3
+    for key in schema.BUSINESS_DETAIL:
+        del v4["business"][key]
+    assert v4 == VECTOR_V3
+
+
+def test_every_new_value_may_be_null_and_no_detail_reaches_the_sample():
+    def unknown(data):
+        data["business"].update(dict.fromkeys(schema.BUSINESS_DETAIL))
+
+    report = schema.parse(body(unknown, VECTOR_V4))
+    assert "speaking" not in json.dumps(schema.detail(report))
+    assert schema.parse(body(_set(_b("speaking", "score_avg_day"), None), VECTOR_V4))
+    assert schema.parse(body(_set(["business"], None), VECTOR_V4))["business"] is None
+
+
+ODD_TITLES = [f"a{odd}b" for odd in "\u061c\u00ad\u180e\ufff9\U000e0041"]
+
+
+@pytest.mark.parametrize("title", ["Sample 101: A & B (2027)", "\u0643\u0648\u0631\u0633 1", "x" * 120])
+def test_a_course_title_is_one_plain_line(title):
+    assert schema.parse(body(_set(_b("courses", 0, "title"), title), VECTOR_V4))
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["", "x" * 121, "a\nb", "<b>", "a\u202eb", "a\u200bb", "a\x00", "a\ud800", "  \u00a0", "\u3164\u2800", *ODD_TITLES],
+)
+def test_any_other_title_is_refused(title):
+    assert refusal_of(_set(_b("courses", 0, "title"), title), VECTOR_V4) in ("bad_text",)
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (_drop(_b("active_1d")), "bad_shape"),
+        (_drop(_b("speaking", "attempts_day")), "bad_shape"),
+        (_set(_b("speaking", "names"), []), "bad_shape"),
+        (_set(_b("courses", 0, "teacher"), "x"), "bad_shape"),
+        (_set(_b("paying_students"), 1.5), "bad_number"),
+        (_set(_b("speaking", "score_avg_day"), 101), "out_of_range"),
+        (_set(_b("courses", 0, "id"), None), "bad_number"),
+        (_set(_b("orders_by", 0, "gateway"), "Pay Mob"), "bad_text"),
+        (_set(_b("orders_by", 0, "status"), None), "bad_text"),
+        (_set(_b("courses"), [{"id": 1, "title": None, "enrolled": 1}] * 21), "bad_list"),
+        (_set(["schema"], "edtech-report/3"), "bad_shape"),  # a newer key in an older version
+    ],
+)
+def test_each_v4_deviation_refuses_the_whole_report(change, expected):
+    assert refusal_of(change, VECTOR_V4) in (expected,)
+
+
+def test_the_largest_v4_report_fits_the_limit():
+    """Full lists with the longest Arabic titles, beside full routes and errors, stay under the 64 KB."""
+    title = "\u0643" * 120
+    order = {"gateway": "g" * 64, "status": "s" * 64, "currency": "EGP", "count": 2**53, "amount": 1e12}
+
+    def full(data):
+        data["business"]["courses"] = [{"id": 2**53, "title": title, "enrolled": 2**53}] * 20
+        data["business"]["orders_by"] = [order] * 60
+
+    data = copy.deepcopy(VECTOR_V4)
+    full(data)
+    added = len(json.dumps(data["business"], ensure_ascii=False, separators=(",", ":")).encode())
+    assert added < 24 * 1024
+
+
+def test_orders_may_be_unknown_from_version_4_on():
+    assert schema.parse(body(_set(_b("orders"), None), VECTOR_V4))
+    assert refusal_of(_set(_b("orders"), None), VECTOR_V3) == "bad_list"
