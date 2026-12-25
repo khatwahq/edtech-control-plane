@@ -1044,7 +1044,7 @@ def _tell_succeeded(now) -> None:
     deploy until its features file is installed. A rollback is ``verified_rolled_back``, never this."""
     try:
         # guard: unscoped-ok: system sweep over just-verified deployments
-        alerted = DeployEvent.objects.filter(deployment=OuterRef("pk"), alert_kind__in=(FAILED,))
+        alerted = DeployEvent.objects.filter(deployment=OuterRef("pk"), alert_kind__in=(FAILED, NOT_REVOKED))
         # guard: unscoped-ok: the same sweep: the first gated deploy's own delivery
         installed = FeatureDelivery.objects.filter(deployment=OuterRef("pk"), state=FeatureDelivery.State.CONFIRMED)
         rows = (

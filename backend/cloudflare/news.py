@@ -4,8 +4,8 @@ The moment is the wizard's own (``wizard_check``: ``dns_pointed``): the zone is 
 client's server, as Cloudflare last answered. The tick looks after it, a few minutes behind the step, the poll or the
 daily read that found it, and never asks Cloudflare anything for it.
 
-Once per domain of a client, for good (``notifications.services.tell``). ``RECENT`` keeps it news: only a domain that
-someone worked on lately is looked at, so the domains connected long before this existed say nothing.
+Once per domain of a client, for good (``notifications.services.tell``). ``RECENT`` keeps it news: only a domain whose
+setup began lately is looked at. One connected long ago says nothing, also after a later step (a check, the proxy).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .models import DomainSetup
 logger = logging.getLogger(__name__)
 
 CONNECTED = "clients.domain_connected"
-RECENT = timedelta(days=30)  # since the last step a person asked for; new nameservers take days at most
+RECENT = timedelta(days=30)  # since the domain's setup began; new nameservers take days at most
 
 
 def _dedupe(setup: DomainSetup) -> str:
@@ -37,7 +37,7 @@ def tell_connected(now) -> None:
     try:
         # guard: unscoped-ok: the worker's own sweep
         found = DomainSetup.objects.filter(
-            zone_status="active", action_at__gte=now - RECENT, domain=F("client__domain")
+            zone_status="active", created_at__gte=now - RECENT, domain=F("client__domain")
         ).exclude(client__status=Client.Status.ARCHIVED)
         setups = {_dedupe(setup): setup for setup in found.select_related("client")}
         told = notifications.told(setups)
