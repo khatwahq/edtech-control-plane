@@ -115,8 +115,9 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   Mac key to the panel's key part way through (GAP 7): a made-up rotation with a FAKE signature, its paired file and a
   delivery whose answer was lost, written directly (no signer key in a local demo). For the revenue dashboard (PR F8) it adds
   12 months of issued invoices (`DEMO-SEED-H…`), each seed server's cost per month and a made-up exchange rate
-  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". Payments carry no invoice link yet, so the daily overdue sweep will later mark
-  those past-due history invoices overdue and raise their alerts, as it would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
+  (EUR to EGP) for each of the 12 closed months but one, which shows "No rate". One of them is paid and one partly paid (payments
+  linked to them). The daily overdue sweep will later mark the other past-due ones overdue and raise their alerts, as it
+  would for real ones. The names are `Sample …`, emails `@example.test`, phones `+20 100 000 0xxx`, domains
   `*.example.test`, and addresses come from the documentation ranges.
 - It writes through the apps' own services, so the audit log fills itself. It opens one session for the Owner and
   revokes it at the end. The module docstring of `monitoring/panel_demo.py` lists the few direct writes and what is
@@ -432,6 +433,8 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    The triggers of finance migration 0028 lock, inside a write on an `Invoice` or `CreditNote` row and after it, the
    commission `InvoiceLine` rows of the invoice it credits, by ascending id (`FOR NO KEY UPDATE`). A service that
    writes them holds the client's row already, so it never waits there; the lock is for a writer that skips the client.
+   The insert trigger of finance migration 0029 locks the allocated `Invoice` row, then the `Payment` row, for the same
+   reason; `finance.payments.allocate` takes them in that order, after the client.
 2c. **releases rows**: `Release` rows by ascending tag (a poll inserts each tag in its own savepoint, so a concurrent
    poll waits on the unique index and then compares instead of duplicating), then the one `ReleasePollState` row.
    The network call of a poll runs with no transaction open; the cooldown claim is its own short transaction.

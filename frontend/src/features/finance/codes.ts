@@ -131,6 +131,7 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   orders_credited: "A later invoice credits reversed orders of this one. Credit the rest instead, or void that invoice first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
+  has_payments: "A payment is linked to this invoice, so it is not voided. Write a credit note, or cancel the link first.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
   order_credit_open: "This invoice has an open credit for reversed orders. Say whether this credit note is for them.",
   no_order_credit: "This invoice has no open credit for reversed orders.",
@@ -175,7 +176,7 @@ export function sendErrorText(error: unknown): string {
 }
 
 /**
- * Every code a payment write is refused with (backend finance/payments.py, finance/exceptions.py), in plain words. A
+ * Every code a payment write is refused with (backend finance/payments.py, allocations.py, exceptions.py), in plain words. A
  * test (codes.test.ts) reads those files and fails when a code there has no sentence here. The two duplicate warnings
  * are not refusals: the dialog shows them with the server's words (the first match's day) and asks for a reason.
  */
@@ -206,6 +207,21 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   reason_required: "Give the reason for the reversal.",
   already_reversed: "This payment has already been reversed. The list has been reloaded.",
   cannot_reverse_reversal: "A reversal cannot be reversed. Record the payment again instead.",
+  invoice_required: "Choose the invoice this part of the payment is for.",
+  refund_pays_nothing: "Only a payment pays an invoice, not a refund.",
+  invoice_not_found: "This invoice no longer exists. Reload the page.",
+  other_client: "This invoice belongs to another client.",
+  business_numbers_hidden:
+    "This invoice carries a commission line, which shows the client's sales: you also need the clients.business_metrics permission.",
+  invoice_void: "This invoice is void, so nothing is owed on it.",
+  not_issued: "Only an issued invoice is paid. Issue this draft first.",
+  currency_mismatch: "The payment and the invoice are in two currencies, and nothing is converted.",
+  not_a_payment: "Only a payment pays an invoice, not a refund or a reversal.",
+  payment_reversed: "This payment was reversed, so it pays no invoice.",
+  exceeds_payment: "This is more than the payment has left.",
+  exceeds_open: "This is more than the invoice has open.",
+  already_cancelled: "This link has already been cancelled.",
+  cannot_cancel_cancellation: "A cancellation is not cancelled. Link the payment again instead.",
 };
 
 export function paymentErrorText(error: unknown): string {

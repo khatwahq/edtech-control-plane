@@ -1284,7 +1284,7 @@ yet). No role holds them at install except the Owner (who holds everything); who
 
 | Action | Who | Server checks |
 | --- | --- | --- |
-| read contracts, versions and commission terms (`GET /api/finance/contracts/`, `?client=<id>`, `…/<id>/`) | `finance.view` (or `finance.manage`), through `for_user` | — |
+| read contracts, versions and commission terms (`GET /api/finance/contracts/`, `?client=<id>`, `…/<id>/`) | `finance.view` (or `finance.manage`), through `for_user` | the list's filters are closed (400). A contract's status reads the client's payments only for `finance.view`; `finance.manage` alone gets the note `payments_hidden` (design/finance.md §1.1) |
 | record a contract with its first version (`POST /api/finance/contracts/`) | `finance.manage` + step-up `finance.contract` | a client that exists and is not archived (404, 409 `archived`); a number unique per client (409 `number_taken`); no overlap with the client's earlier contracts (409 `contract_overlap`); the client's support end not before the start (409 `support_before_contract`); a known package (400 `unknown_package`) |
 | add a version (`POST …/<id>/versions/`) | `finance.manage` + step-up | the contract's version (428 `version_required`, 409 `stale_version`); a start strictly after the newest version's (409 `version_overlap`); not an ended contract (409 `contract_ended`) |
 | end a contract (`POST …/<id>/end/`) | `finance.manage` + step-up | the contract's version; a reason; once (409 `already_ended`); on or after the newest version's start (400 `ends_before_version`) |
@@ -1482,10 +1482,14 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | Action | Who | Server checks |
 | --- | --- | --- |
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
+| read the payments of all clients (`GET /api/finance/payments/`) | the same | filters are closed (400); the rows of the per-client list, read only |
 | record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
 | say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
+| link a payment to an invoice it pays (`POST /api/finance/payments/<id>/allocations/`), or while recording it (`invoice`, `allocate_minor` on the record request: one transaction) | `finance.record_payment` + step-up `finance.payment`; for an invoice with a commission line, `clients.business_metrics` too (403 `business_numbers_hidden`, before any amount is compared) | checked first (403, audited); 404 `not_found`, `invoice_not_found`; one client (409 `other_client`) and currency (409 `currency_mismatch`); a payment (409 `not_a_payment`; recording: 400 `refund_pays_nothing`, `invoice_required`) not reversed (409 `payment_reversed`); an issued invoice (409 `not_issued`, `invoice_void`); within the payment (409 `exceeds_payment`) and what is open (409 `exceeds_open`). No version: it changes no row, and the sums are read under the locks (design/finance.md §1.9) |
+| cancel such a link (`POST /api/finance/allocations/<id>/cancel/`) | the same | a reason (400); once (409 `already_cancelled`); never a cancellation (409 `cannot_cancel_cancellation`); not of a reversed payment, whose links no longer count (409 `payment_reversed`) |
+| read what a payment could pay (`GET /api/finance/clients/<id>/open-invoices/?amount_minor=&currency=`) | `finance.view` | suggestions only; an invoice whose total is hidden gives no open amount and never says it matches |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
   UPDATE, DELETE and TRUNCATE, finance migration 0007). A mistake is undone by a `reversal` row that names it, with a
@@ -1495,13 +1499,17 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   (403 `step_up_required`); a refusal before the write (400, 404, 409) keeps it. The client row is locked for every
   write, so two submissions cannot both pass the duplicate checks.
 - **Amounts.** `finance.view` sees a payment's amount (design/finance.md §7.1 lists payments among what it reads; a
-  payment is not a client's sales figure). No balance or credit is computed yet (F5), and there is no invoice link
-  (F5 adds it with its overpayment and currency checks).
+  payment is not a client's sales figure). A payment also shows its links to invoices and
+  `unallocated_minor`; a link to an invoice whose total the reader may not see is left out (`allocations_hidden`).
+  A holder of `finance.record_payment` alone reads no invoice, but a refused link tells them that an amount is above what is
+  open on the invoice they named.
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
   (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
   `reason_given`), `finance.payment_service_tagged` (payment id, client id, the service and the previous one as codes,
-  the version), `finance.payment_purpose_tagged` (the same with the purposes). A refusal (403) is audited as refused under the same action.
+  the version), `finance.payment_purpose_tagged` (the same with the purposes), `finance.payment_allocated` and
+  `finance.payment_allocation_cancelled` (allocation, payment, invoice and client ids and the invoice number; `settled`,
+  `reason_given`). A refusal (403) is audited as refused under the same action.
 
 ### 6.2v As built in phase 4 PR C3 (crm: the prospects list and the prospect sheet)
 
@@ -1576,14 +1584,14 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 | --- | --- | --- |
 | read the Settings (`GET /api/finance/settings/`) | `finance.view` or `finance.manage` | — |
 | change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365. A change that changes nothing spends no step-up |
-| read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`) |
+| read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`), and so do the paid, open and overpaid amounts and the linked payments; the word `settlement` stays (design/finance.md §1.9) |
 | build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one contract invoice per month (409 `draft_exists`, `already_issued`) and one invoice per month and currency (409 `currency_invoice_exists`); only a draft is rebuilt (409 `not_a_draft`); the version |
 | read a client's service charges (`GET /api/finance/clients/<id>/charges/`) | `finance.view` or `finance.manage`, through `for_user` | each with its state: `pending`, `invoiced` or `reversed` (design/finance.md §4.6) |
 | reverse a service charge (`POST /api/finance/charges/<id>/reverse/`) | `finance.manage` + step-up `finance.invoice` | checked first (403, audited); a reason (400); once (409 `already_reversed`); on no issued invoice (409 `charge_invoiced`) |
 | record a service charge | no route: another app's service calls `finance.charges.record` | that app has checked its own permission, session and step-up; the same source and reference give one charge; audited `finance.charge_recorded` |
 | add an adjustment to a draft (`…/adjustments/`) | `finance.manage` + step-up `finance.invoice` | a whole, signed, non-zero amount and a reason (400); a draft (409 `not_a_draft`); the version |
 | issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); up to date: its lines are worked out again, and a difference marks the draft and refuses (409 `stale_draft`: rebuild it); revenue share missing for a reason the contract has terms for is confirmed by naming every reason (409 with that reason; design/finance.md §3.3); the version |
-| void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); no later invoice crediting its orders (409 `orders_credited`); the version |
+| void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); no payment linked (409 `has_payments`); no later invoice crediting its orders (409 `orders_credited`); the version |
 | issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); with an open order credit, whether the note is for it (409 `order_credit_open`, `credit_exceeds_order_credit`; 400 `no_order_credit`); the version |
 
 - **Immutable once issued** (model and database triggers, finance migration 0009): an issued invoice keeps every
@@ -1640,11 +1648,11 @@ table `finance_proposaldismissal` (finance migration 0013).
 | the suspension proposal (the sweep, from `FinanceSettings.overdue_proposal_days`, read at each run) | read and emailed: **Owners only** (audience `owners`): no permission, `alerts.*` and `finance.*` included, reaches it | once per invoice; in-app and email, never Telegram; never an amount; links to `/clients/<id>` (the Clients page with the client's sheet and its Suspend action); audited `finance.suspension_proposal_opened` (ids, number, days) |
 | dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
 
-- **Clearing.** A void, or the credit note that brings the credited sum to the invoice's total, resolves both alerts in
-  its own transaction; a fully credited invoice is never warned about. Nothing marks an invoice paid yet (payments
-  carry no invoice link, F4): once allocation exists, marking one paid calls the same `finance.overdue.clear`.
+- **Clearing.** A void, or the credit note or payment link that leaves nothing open on the invoice, resolves both alerts
+  in its own transaction (`finance.overdue.clear`); an invoice with nothing open (paid or credited,
+  design/finance.md §1.9) is never swept or warned about. A reversed payment opens it again: the next sweep warns.
 - **Return.** A dismissed proposal is raised again 7 days after the dismissal (not before) if the invoice is still
-  overdue and not fully credited.
+  overdue with something open.
 - **Never automatic.** Nothing in `finance` suspends a client, signs a features file or changes `Client.status`; an
   import-linter contract forbids any import chain, direct or indirect, from `finance` to `features.suspension`,
   `features.signer` and the features code that drives them (tested against the real import graph). An Owner who
@@ -1658,6 +1666,8 @@ No new env key. `finance.revenue` is no longer reserved. New step-up purpose `fi
 | Action | Who | Server checks |
 | --- | --- | --- |
 | the revenue dashboard (`GET /api/finance/revenue/`) | `finance.revenue` **and** `clients.business_metrics` (403 without either, before anything is read) | the cost, margin and per-provider values, and the unassigned row, only with `servers.costs` too **and** the cost API's rule (`cost_scope`: `servers.costs` alone, with no server read permission, reads no server's cost): without them the answer has **no such field** (not hidden in the browser; margin minus revenue would give the cost) and no cost or rate is read |
+| the Finance page's cards (`GET /api/finance/overview/`) | `finance.view` or `finance.record_payment` (scope `all`) | the money collected, per currency; the revenue share only with `finance.view`, `sales.view` **and** `clients.business_metrics`, else `{"amounts": "hidden"}` and no sales row is read |
+| our share per client and month (`GET /api/finance/revenue-share/`) | `finance.view` (scope `all`) | as the card: without `sales.view` and `clients.business_metrics` only `{"amounts": "hidden"}`. Read only |
 | list the rates (`GET /api/finance/fx-rates/`, `?month=YYYY-MM`) | `finance.view` or `finance.manage`, through `for_user` | — |
 | enter a month's rate (`POST /api/finance/fx-rates/`) | `finance.manage` + step-up `finance.fx` | checked first (403, audited); closed input; the rate a decimal **string** (a JSON number is a 400), above zero, at most 10 significant digits and 10 decimals (400 `invalid_rate`); a month up to the current one (400 `month_in_future`); two different ISO codes (400 `same_currency`, `invalid_currency`); the rate it replaces (428 `version_required` without `replaces`, 409 `stale_version` when another rate is newest) |
 
@@ -1869,7 +1879,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 
 | Dataset | Needs | Rows | Filters |
 | --- | --- | --- | --- |
-| `finance` | `finance.export` and `finance.view` | invoices, credit notes, payments, refunds, reversals | `client`, `period` |
+| `finance` | `finance.export` and `finance.view` | invoices (last columns: `settlement`, `paid_amount`, `open_amount`, the amounts hidden with the total), credit notes, payments, refunds, reversals | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
