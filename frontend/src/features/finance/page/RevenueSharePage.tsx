@@ -60,9 +60,9 @@ function ShareChart({ series }: { series: Shown["series"][number] }) {
         <h2 className="m-0 text-[14px] font-semibold text-t1 ar:text-[14.5px]">{tx(thousands ? "Our share per month · {currency} thousands" : "Our share per month · {currency}", { currency: unit(currency) })}</h2>
         <span className="ms-auto whitespace-nowrap text-[12px] text-t3">{tx("Last 12 months")}</span>
       </div>
-      <div className="flex gap-2.5" dir="ltr">
+      <div className="@container flex gap-2.5">
         <div aria-hidden="true" className="relative h-[170px] w-[38px] flex-none">
-          {[0, max / 2, max].map((value, index) => <span key={index} style={{ bottom: `${index * 50}%` }} className="absolute inset-x-0 flex h-0 items-center justify-end font-mono text-[11px] text-t3">{line(value)}</span>)}
+          {[0, max / 2, max].map((value, index) => <span key={index} style={{ bottom: `${index * 50}%` }} className="absolute inset-x-0 flex h-0 items-center justify-end font-mono text-[11px] text-t3"><bdi dir="ltr">{line(value)}</bdi></span>)}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <ul aria-label={tx("Our share per month")} className="relative m-0 h-[170px] list-none p-0">
@@ -77,7 +77,7 @@ function ShareChart({ series }: { series: Shown["series"][number] }) {
             </ul></li>
           </ul>
           <div aria-hidden="true" className="flex gap-[3px]">
-            {points.map((point) => <span key={point.month} className="flex-1 overflow-hidden text-center text-[11px] text-t3 max-[480px]:text-[9.5px]">{formatMonthNameIn(point.month, language).slice(0, 3)}</span>)}
+            {points.map((point) => <span key={point.month} className="min-w-0 flex-1 text-center text-[11px] text-t3"><span className="hidden @min-[480px]:inline">{formatMonthNameIn(point.month, language).slice(0, 3)}</span><span className="@min-[480px]:hidden">{Number(point.month.slice(5, 7))}</span></span>)}
           </div>
         </div>
       </div>
@@ -127,12 +127,14 @@ function ShareTable({ data }: { data: Shown }) {
         const badge = <StatusBadge dot tone={tone}>{row.reconciliation === "matched" && <Check aria-hidden="true" strokeWidth={2} className="size-[11px]" />}{wrong && <TriangleAlert aria-hidden="true" strokeWidth={2} className="size-[11px]" />}{tx(word)}</StatusBadge>;
         const gap = wrong && row.gap?.length ? row.gap.map((one) => tx("{amount} gap", { amount: money(Math.abs(one.amount_minor), one.currency).replace(/\.0+(?=\D*$)/, "") })).join(" · ") : "";
         const { share } = row;
+        const why = share.amount_minor === null ? tx(WHY[share.reasons[0] ?? ""] ?? "not known") : "";
+        const said = row.reconciliation === "no_report" && ["report_missing", "orders_not_reported"].includes(share.reasons[0] ?? ""); // the badge says it already
         return (
           <ListRow key={row.client.id} cols={COLS} tone={wrong ? "warn" : undefined}>
-            <ClientCell name={row.client.name} sub={<><span className="min-[760px]:hidden">{badge}</span>{gap && <span className="text-[12px] text-warn-text min-[1180px]:hidden">{gap}</span>}</>} />
+            <ClientCell name={row.client.name} sub={<><span className="min-[760px]:hidden">{badge}</span>{gap && <span className="text-[12px] text-warn-text min-[1180px]:hidden">{gap}</span>}{why && !said && <span className="text-[12px] text-t3 min-[760px]:hidden">{why}</span>}</>} />
             <div role="cell" className={cn("flex flex-col items-end pe-[18px]", MID)}>{row.sales.length ? row.sales.map((one) => <CellAmount key={one.currency} minor={one.paid_minor} currency={one.currency} />) : <span className="text-[12.5px] text-t3">—</span>}</div>
-            <div role="cell" className="flex flex-col items-end pe-[18px] max-[760px]:pe-0">
-              {share.amount_minor !== null ? <CellAmount minor={share.amount_minor} currency={share.currency} /> : <span className="text-end text-[12px] text-t3">{tx(WHY[share.reasons[0] ?? ""] ?? "not known")}</span>}
+            <div role="cell" className={cn("flex flex-col items-end pe-[18px] max-[760px]:pe-0", why && MID)}>
+              {share.amount_minor !== null ? <CellAmount minor={share.amount_minor} currency={share.currency} /> : <span className="text-end text-[12px] text-t3">{why}</span>}
               {mixed && share.amount_minor !== null && share.source === "estimated" && <span className="text-[11.5px] text-t3">{tx("estimate")}</span>}
             </div>
             <div role="cell" className={MID}>{badge}</div>

@@ -81,7 +81,7 @@ export function PaymentsPage() {
                   <span role="cell" className={cn("text-meta text-t2", MID)}><DateText>{dayText(row.received_on)}</DateText></span>
                   <ClientCell name={row.client.name} sub={(
                     <>
-                      <span className="truncate text-[12px] text-t3 min-[1180px]:hidden"><span className="min-[760px]:hidden">{dayText(row.received_on)} · </span>{tx(labelOf(METHOD_TEXT, row.method))}{note && <> · <bdi title={note}>{note}</bdi></>}</span>
+                      <span className="flex min-w-0 max-w-full gap-1 text-[12px] text-t3 min-[1180px]:hidden"><span className="flex-none"><span className="min-[760px]:hidden">{dayText(row.received_on)} · </span>{tx(labelOf(METHOD_TEXT, row.method))}{note && " ·"}</span>{note && <span dir="auto" title={note} className="min-w-0 truncate">{note}</span>}</span>
                       <span className="min-[760px]:hidden"><PaymentFlags row={row} /></span>
                     </>
                   )} />
