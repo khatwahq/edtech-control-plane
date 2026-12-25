@@ -37,7 +37,7 @@ from rbac import services as rbac
 
 from . import catalog, screens
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package, held_features
+from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package, had_features
 
 PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PACKAGE_FIELDS = ("name", "description", "features")
@@ -90,9 +90,9 @@ def current_features(client: Client) -> Current | None:
     never one a confirmed file superseded), else the chosen package's; None when the client has neither. The signer
     reads the same source again under its locks (``signer.intent_of``).
 
-    A feature that needs screens and that no server of the client may hold yet (``models.held_file``) is left out: a
-    suspension never turns it on. The set is then not the package's any more, so it names none (the file shows as a
-    custom set)."""
+    A feature that needs screens is left out when no server of the client may hold it and the newest confirmed file does
+    not have it (``models.had_features``): a suspension never turns it on, and never takes away what the client has.
+    The set is then not the package's any more, so it names none (the file shows as a custom set)."""
     # guard: unscoped-ok: the client's newest file, read under its lock (system read for the request)
     files = FeatureFile.objects.filter(client=client).exclude(state=FeatureFile.State.SUPERSEDED)
     newest = files.order_by("-version").first()
@@ -107,8 +107,17 @@ def current_features(client: Client) -> Current | None:
     return None
 
 
+def still_left_out(client: Client, features: list[str]) -> list[str]:
+    """What the client's chosen package has and ``features`` (an un-suspend's set) does not, because it needs screens:
+    the un-suspend's notice names it, so that somebody asks for it."""
+    # guard: unscoped-ok: the client's chosen package, read under the client's lock
+    chosen = ChosenPackage.objects.filter(client=client).values_list("features", flat=True).first() or []
+    kept = screens.without(chosen, features)
+    return [key for key in chosen if key not in kept]
+
+
 def _current(client: Client, keys: list[str], source: FeatureFile | ChosenPackage) -> Current:
-    kept = screens.without(keys, held_features(client.pk))
+    kept = screens.without(keys, had_features(client.pk))
     if left_out := [key for key in keys if key not in kept]:
         return Current(kept, None, None, left_out)
     return Current(kept, source.package_id, source.package_version, [])

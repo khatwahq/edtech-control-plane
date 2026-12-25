@@ -11,9 +11,10 @@ from types import SimpleNamespace
 import pytest
 from django.utils import timezone
 
+from deployments.models import FeatureDelivery
 from features import screens as rule
 from features.models import FeatureFile, SigningRequest
-from fleet.models import MaintenanceWindow
+from fleet.models import MaintenanceWindow, Server
 from monitoring import screens, services
 from monitoring.models import ReportSample, ServerHealth
 from notifications.models import Alert
@@ -42,13 +43,26 @@ def as_v2(body):
     body.update({**V2, **kept})
 
 
+ANSWERS = {"confirmed": ("confirmed", "installed"), "failed": ("refused", "installer_refused")}
+
+
 def signed(client, enabled, version=100, state="confirmed"):
+    """A file of the client in ``state``: confirmed by, or refused by, each of its servers; ``signed``: not sent."""
     request = SigningRequest.objects.create(client=client, kind="sign", state="signed")  # guard: unscoped-ok: test
-    FeatureFile.objects.create(  # guard: unscoped-ok: test setup
+    file = FeatureFile.objects.create(  # guard: unscoped-ok: test setup
         client=client, version=version, issued_at=timezone.now(), enabled=enabled, request=request,
         expires_at=timezone.now() + timedelta(days=30),
         content=b"test-only", sha256="0" * 64, state=state, signer_fingerprint="x",
     )  # fmt: skip
+    for one in Server.objects.filter(client=client) if state in ANSWERS else ():  # guard: unscoped-ok: test
+        answered(file, one, *ANSWERS[state])
+    return file
+
+
+def answered(file, server, state, result=""):  # noqa: F811
+    FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
+        file=file, client=file.client, server=server, trigger="manual", state=state, result=result
+    )
 
 
 def alerts(server) -> list[Alert]:  # noqa: F811
@@ -123,9 +137,46 @@ def test_it_closes_when_the_feature_is_gone_even_with_flags_not_known(agent, ser
     signed(server.client, ["ai_speaking", "exams"])
     agent.send(0, ui(STAFF_OFF))
     assert len(alerts(server)) == 1
-    signed(server.client, ["exams"], version=101, state="signed")
+    file = signed(server.client, ["exams"], version=101, state="signed")
     agent.send(1, ui(None))
+    assert len(alerts(server)) == 1  # not sent yet: the server still runs the first one
+    answered(file, server, "unknown", "lost")
+    agent.send(2, ui(None))
+    assert len(alerts(server)) == 1  # it may run either
+    answered(file, server, "confirmed", "installed")
+    agent.send(3, ui(None))
     assert alerts(server) == []
+
+
+@pytest.mark.parametrize("newer_state", ["confirmed", "delivered"])
+def test_each_server_is_judged_by_its_own_file(agent, server, newer_state):  # noqa: F811
+    """The server refused the newer file without the feature, another one took it; and the other way round."""
+    other = make_server(client=server.client, label="other-server")
+    signed(server.client, ["ai_speaking", "exams"])
+    without = signed(server.client, ["exams"], version=101, state="signed")
+    FeatureFile.objects.filter(pk=without.pk).update(state=newer_state)  # guard: unscoped-ok: test
+    answered(without, server, "refused", "installer_refused")
+    answered(without, other, "confirmed", "installed")
+    agent.send(0, ui(STAFF_OFF))
+    assert len(alerts(server)) == 1
+    screens.watch(other, {"release": {"ui": STAFF_OFF}})
+    assert alerts(other) == []
+    again = signed(server.client, ["ai_speaking", "exams"], version=102, state="signed")
+    answered(without, server, "confirmed", "installed")
+    answered(again, server, "refused", "installer_refused")
+    answered(again, other, "confirmed", "installed")
+    agent.send(1, ui(STAFF_OFF))
+    assert alerts(server) == []
+    screens.watch(other, {"release": {"ui": STAFF_OFF}})
+    assert len(alerts(other)) == 1
+
+
+def test_a_server_that_missed_newer_files_is_judged_by_the_superseded_one_it_runs(agent, server):  # noqa: F811
+    file = signed(server.client, ["ai_speaking", "exams"])
+    FeatureFile.objects.filter(pk=file.pk).update(state="superseded")  # guard: unscoped-ok: test
+    signed(server.client, ["exams"], version=101, state="signed")
+    agent.send(0, ui(STAFF_OFF))
+    assert len(alerts(server)) == 1
 
 
 def test_a_client_without_the_feature_or_a_file_opens_nothing(agent, server):  # noqa: F811

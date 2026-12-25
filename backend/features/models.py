@@ -290,17 +290,18 @@ NEEDS_SCREENS: dict[str, tuple[str, ...]] = {"ai_speaking": ("student_v2", "staf
 
 
 def held_file(client_id) -> FeatureFile | None:
-    """The newest features file a server of the client may hold: the confirmed one, or a newer one that can still be
-    delivered (the client's newest file, signed or delivered, not expired) or that a server of the client in service
-    took, or may have taken (``FeatureDelivery.may_hold``). A failed file counts only then: one no server took (all
-    refused it, or it expired undelivered) is a choice that never happened; one that expired after some servers took
-    it is still on those. Its state is the panel's word: the signer also verifies its bytes."""
+    """The newest features file a server of the client may hold: one that can still be delivered (the client's newest
+    file, signed or delivered, not expired), or one that a server of the client in service took, or may have taken
+    (``FeatureDelivery.may_hold``). A failed file no server took (all refused it, or it expired undelivered) is a
+    choice that never happened; one that expired after some servers took it is still on those. A confirmed file whose
+    servers all left service is on none of the client's any more: a replacement server starts without it. Its state is
+    the panel's word: the signer also verifies its bytes."""
     states = FeatureFile.State
     # guard: unscoped-ok: a system read of one client's files, for the screens rule and its alert
     files = FeatureFile.objects.filter(client_id=client_id).exclude(state=states.SUPERSEDED).order_by("-version")
     for place, file in enumerate(files.defer("content")):
         deliverable = file.state in (states.SIGNED, states.DELIVERED) and file.expires_at > timezone.now()
-        if file.state == states.CONFIRMED or (place == 0 and deliverable) or _on_a_server(file):
+        if (place == 0 and deliverable) or _on_a_server(file):
             return file
     return None
 
@@ -323,11 +324,41 @@ def held_features(client_id) -> list[str]:
     return list(file.enabled) if file is not None else []
 
 
-def screens_needed(client_id) -> dict[str, list[str]]:
-    """The screens the features file on the client's servers needs (``held_file``): ``{flag: labels of the features
-    that need it}``; empty when it has no such feature, or there is none."""
+def had_features(client_id) -> set[str]:
+    """What a suspend or un-suspend re-signs without asking, as a renewal does: the client's newest confirmed file,
+    even when no server in service holds it now (its server may come back), and what a server may hold
+    (``held_features``). The signer reads the same from its verified files (``signer.plan``)."""
+    # guard: unscoped-ok: a system read of one client's newest confirmed file, for its suspension
+    confirmed = FeatureFile.objects.filter(client_id=client_id, state=FeatureFile.State.CONFIRMED)
+    enabled = confirmed.order_by("-version").values_list("enabled", flat=True).first()
+    return {*(enabled or []), *held_features(client_id)}
+
+
+def features_on(server) -> set[str]:
+    """What ``server`` may have on now: the features of the newest file of its client it confirmed, and of every newer
+    one it may have taken (its answer is not known yet, ``FeatureDelivery.may_hold``). A file it refused, or was not
+    sent yet, changes nothing on it, whatever the client's other servers did."""
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # guard: unscoped-ok: the deliveries of one server's client's files to it (a system read, for its alert)
+    sent = FeatureDelivery.objects.filter(server_id=server.pk, file__client_id=server.client_id)
+    confirmed = set(sent.filter(state=FeatureDelivery.State.CONFIRMED).values_list("file_id", flat=True))
+    found: set[str] = set()
+    # guard: unscoped-ok: the same system read
+    files = FeatureFile.objects.filter(pk__in=sent.order_by().values("file_id")).order_by("-version")
+    for file_id, enabled in files.values_list("pk", "enabled").iterator():
+        if FeatureDelivery.may_hold(file_id, server.pk):
+            found.update(enabled)
+            if file_id in confirmed:
+                break
+    return found
+
+
+def screens_needed(server) -> dict[str, list[str]]:
+    """The screens that what ``server`` may have on (``features_on``) needs: ``{flag: labels of the features that need
+    it}``; empty when it has no such feature."""
     labels = {key: feature.label for key, feature in catalog.by_key().items()}
-    keys = [key for key in held_features(client_id) if key in NEEDS_SCREENS]
+    keys = sorted(key for key in features_on(server) if key in NEEDS_SCREENS)
     needed = {flag: [labels[key] for key in keys if flag in NEEDS_SCREENS[key]] for flag in SCREEN_NAMES}
     return {flag: found for flag, found in needed.items() if found}
 

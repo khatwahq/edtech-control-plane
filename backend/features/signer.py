@@ -676,13 +676,10 @@ def _check_screens(req: SigningRequest, client: Client, the_plan: Plan) -> None:
     (``features.screens``), as they are now: the choice, the request and its hold may be old. A renewal and a rotation
     re-sign exactly what the client has, and a suspend or un-suspend turns nothing on (``plan`` leaves such a feature
     out), so none of them ever asks. The other kinds ask for what the newest file a server of the client may hold
-    (``held_by_servers``) does not have; a move from the Mac key also counts what the client's other servers run (its
-    base)."""
+    (``held_by_servers``) does not have."""
     if req.kind in (Kind.RENEWAL, Kind.ROTATION, Kind.SUSPEND, Kind.UNSUSPEND) or not screens.needing(the_plan.enabled):
         return
     have = set(held_by_servers(client))
-    if req.kind in (Kind.MAC_ROTATION,):
-        have.update(the_plan.base.enabled or ())
     if screens.problem(client.pk, [key for key in the_plan.enabled if key not in have]):
         raise Refusal("screens_not_on")
 
@@ -787,12 +784,16 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     if req.kind in (Kind.MAC_ROTATION,):
         return _with_link(client, _plan_mac_rotation(req, client, base))
     suspended = client.status == Client.Status.SUSPENDED
+    if req.kind in (Kind.SIGN,):
+        # a suspension goes first: a normal file would change the set it was asked for, recorded and told to the
+        # Owners with. And a normal file never carries suspended_mode, with or without a base: only a suspend may cut a
+        # client off, with its hold (the status alone stays "suspended" after a suspend is cancelled)
+        if _suspension_waits(client):
+            raise Refusal("suspension_waiting")
+        if suspended:
+            raise Refusal("end_suspension_first")
     if req.kind in (Kind.SIGN, Kind.RENEWAL) and base.enabled is not None and base.suspended != suspended:
         raise Refusal("suspended_mode_mismatch", alert=True)  # only a suspend or un-suspend may change it
-    if req.kind in (Kind.SIGN,) and _suspension_waits(client):
-        # the client has no file yet (or its status already agreed): this file would change the set the suspension was
-        # asked for, recorded and told to the Owners with. The suspension goes first; ask again after it
-        raise Refusal("suspension_waiting")
     left_out: tuple[str, ...] = ()
     if req.kind in (Kind.RENEWAL,):
         if base.enabled is None:
@@ -811,11 +812,17 @@ def plan(req: SigningRequest, client: Client) -> Plan:
             # notice measures "removes" against: a suspension changes nothing but suspended_mode
             compared = intent_of(client, base)
             # no file yet: the chosen package as the request has it. A feature that needs screens is never turned on
-            # here: one that no server may hold is left out, and "removes" is not counted for it (no hold for that)
+            # here: one that no server may hold and the confirmed file (the base) does not have is left out, and
+            # "removes" is not counted for it (no hold for that). What the confirmed file has is re-signed, as by a
+            # renewal, even when no server in service holds it now: its server may come back (``models.had_features``).
+            # One the request does not name stays out even if a server that holds it came back since: the Owners were
+            # told without it (``_start_hold`` keeps the request at what the hold shows), so less is signed, never more
             wanted = tuple(compared if compared is not None else req.features)
-            source = screens.without(wanted, held_by_servers(client))
-            left_out = tuple(key for key in wanted if key not in source)
-            compared = source if compared is not None else None
+            had = {*(base.enabled or ()), *held_by_servers(client)}
+            source = screens.without(wanted, had & set(req.features or []))
+            if compared is not None:  # with no file, the request alone says the set, and its hold corrects it: no part
+                left_out = tuple(key for key in wanted if key not in source)  # of the seal may depend on the difference
+                compared = source
         else:
             compared, source = base.enabled, req.features
         enabled = catalog.ordered([*_product(source), *([SUSPENDED_MODE] if suspended else [])])
@@ -932,7 +939,7 @@ def _start_hold(req: SigningRequest, client: Client, the_plan: Plan, now: dateti
     _clear_approval(req)
     req.save(update_fields=["hold_started_at", "hold_seal", "hold_link_seal", "state", "risky", *APPROVAL_FIELDS,
                             "updated_at"])  # fmt: skip
-    text = _describe(req, client, the_plan)
+    text = f"{_describe(req, client, the_plan)} {_correct_request(req, client, the_plan)}".strip()
     _event(
         "features.hold_started",
         actor="system",
@@ -1116,8 +1123,9 @@ def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime, *,
 
 def _correct_request(req: SigningRequest, client: Client, the_plan: Plan) -> str:
     """A suspend or un-suspend signs the set the signer reads now (``plan``), which may differ from the one it was
-    asked with (a file failed or arrived since). The request then takes the signed set and names no package, so the
-    record and the file always say the same; returns what the Owners are told, empty when nothing differs."""
+    asked with (a file failed or arrived since). The request then takes that set and names no package, when its hold
+    starts and again when it is signed, so the record, the hold and the file say the same; returns what the Owners are
+    told, empty when nothing differs."""
     if req.kind not in (Kind.SUSPEND, Kind.UNSUSPEND):
         return ""
     signed = [key for key in the_plan.enabled if key != SUSPENDED_MODE]
@@ -1138,8 +1146,8 @@ def _correct_request(req: SigningRequest, client: Client, the_plan: Plan) -> str
     )
     what = "suspension" if req.kind in (Kind.SUSPEND,) else "un-suspension"
     return (
-        f"The {what} of {client.name} ({client.slug}) was signed with other features than it was asked with, because "
-        f"the client's files changed since. {said}"
+        f"The {what} of {client.name} ({client.slug}) has other features than it was asked with, because the client's "
+        f"files changed since. {said}"
     )
 
 

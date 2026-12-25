@@ -5,15 +5,17 @@ client's server is refused when it is being turned on for that client.
 it needs. AI speaking has no screens while the student's or the staff's new ones are off.
 
 **Turning on only.** A key that the newest features file a server of the client may hold (``models.held_file``) already
-has is never refused here; a file that failed on every server, or expired undelivered, does not count. A renewal and a
-key rotation re-sign what the client has and never ask: a missing report must never let a file expire. The callers:
+has is never refused here; a file that failed on every server, expired undelivered, or is confirmed only on servers
+that left service does not count. A renewal and a key rotation re-sign what the client has and never ask: a missing
+report must never let a file expire. The callers:
 ``features.services`` (choosing and re-applying a package, a custom set), ``features.signing`` (asking for a file; the
 move from the Mac key, whose file turns on every released module), ``features.signer`` just before it signs, since the
 choice and the request may be old.
 
 **A suspension is never refused or delayed by this rule.** A suspend or un-suspend signs the client's latest intent (its
-newest file, else its chosen package) without the features that need screens and that no server may hold yet
-(``without``), whatever the reports say. Turning one on stays a normal request.
+newest file, else its chosen package) without the features that need screens, that no server may hold and that its
+newest confirmed file does not have (``without``, ``models.had_features``), whatever the reports say. Turning one on
+stays a normal request.
 
 This app may not read ``monitoring`` (import-linter), so ``monitoring`` registers the reader at startup
 (``register_reader``, as the wizard's checks do). With none registered, every screen counts as not reported.
@@ -75,14 +77,13 @@ def problem(client_id, turned_on: Iterable[str]) -> str:
     return " ".join(f"{word}: {', '.join(SCREEN_NAMES[flag] for flag in flags)}." for flags, word in parts if flags)
 
 
-def check(client, features: Iterable[str], *, already: Iterable[str] = ()) -> None:
+def check(client, features: Iterable[str]) -> None:
     """Refuses (``Conflict``, ``CODE``) a set that would turn on, for ``client``, a feature whose screens are not on.
-    What the newest file its servers may hold has (or ``already``: what they are known to run) is not being turned
-    on."""
+    What the newest file its servers may hold has is not being turned on."""
     wanted = needing(features)
     if not wanted:
         return
-    have = {*held_features(client.pk), *already}
+    have = set(held_features(client.pk))
     turned_on = [key for key in wanted if key not in have]
     if why := problem(client.pk, turned_on):
         labels = " and ".join(catalog.by_key()[key].label for key in turned_on)
