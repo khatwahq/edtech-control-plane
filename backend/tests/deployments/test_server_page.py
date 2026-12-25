@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from deployments.models import DeployJob, Deployment
+from tests.accounts.conftest import make_user
 
 from .conftest import PERMS, make_client, make_release, sign_in
 
@@ -58,6 +62,25 @@ def test_started_runs_newest_first_with_outcome_and_duration(clock, server):
 def test_each_permission_is_needed(clock, server, missing):
     who = sign_in(clock, "partial@example.test", {k: v for k, v in PERMS.items() if k != missing})
     assert who.get(url(server)).status_code == 403
+
+
+def test_the_query_count_does_not_grow_with_the_rows(clock, server):
+    who = sign_in(clock, "deployer@example.test", PERMS)
+
+    def add(n):  # each row has its own requester, job and release
+        requester = SimpleNamespace(user=make_user(f"requester{n}@example.test")[0])
+        deployment(server, requester, state="verified", started_at=timezone.now() - timedelta(hours=n))
+
+    add(0)
+    who.get(url(server))  # warm: session and permission caches
+    with CaptureQueriesContext(connection) as small:
+        first = who.get(url(server))
+    for n in range(1, 6):
+        add(n)
+    with CaptureQueriesContext(connection) as large:
+        second = who.get(url(server))
+    assert (first.json()["count"], second.json()["count"]) == (1, 6)
+    assert len(large) == len(small)
 
 
 def test_anonymous_and_unknown_server(clock, server, client):
