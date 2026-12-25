@@ -895,6 +895,10 @@ PR 2b registers two keys in `releases/permission_catalog.py`, scope `all`, not d
 | `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`), and a release's client rebuilds (`GET /api/releases/<id>/rebuilds/`, GAP 8b; accepting one is an Owner's, §4.3) |
 | `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`); since the mirror PR, ask the worker to mirror a release's images into the registry (`POST /api/releases/<id>/mirror/`, 202; §4.3) |
 
+A release also says whether it is `ready` to deploy (`not_ready_reason` when it is not): the release part of the deploy
+pre-checks (`releases.readiness`, one rule for both), at its strictest, as for a live client. `clients_count` (the
+clients with a server in service that runs it) needs a server permission as well; without one the key is left out.
+
 The design's `releases.sync` is `releases.manage` here, and `releases.withdraw` (dangerous in the design, because a
 withdrawal will stop deployments) is also `releases.manage` for now: a release gates nothing yet. When deployments
 read releases, withdrawal gets its own dangerous key (PHASES.md).
