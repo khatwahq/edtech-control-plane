@@ -44,10 +44,10 @@ export function MoneyAmount({ money, ...rest }: { money: AiMoney | null } & Omit
 /** The KPI strip: cells between two hairlines, a line between each two. */
 export function Kpis({ items }: { items: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "warn" }[] }) {
   return (
-    <dl className="m-0 grid grid-cols-1 border-y border-line sm:grid-cols-2 sm:gap-x-7 lg:flex lg:gap-7">
+    <dl className="m-0 grid grid-cols-1 border-y border-line sm:grid-cols-2 sm:gap-x-7 xl:flex xl:gap-7">
       {items.map((item, index) => (
         <Fragment key={item.label}>
-          {index > 0 && <span aria-hidden="true" className="hidden w-px flex-none bg-line lg:block" />}
+          {index > 0 && <span aria-hidden="true" className="hidden w-px flex-none bg-line xl:block" />}
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
             <dt className="text-[12.5px] font-medium text-t3">{item.label}</dt>
             <dd className="m-0 whitespace-nowrap text-[26px] font-semibold tabular-nums leading-[1.1] tracking-[-0.03em] text-t1">{item.value}</dd>
@@ -73,13 +73,14 @@ export function Card({ title, action, children }: { title: string; action?: Reac
 
 /**
  * The boards' table: a box with a header line and rounded rows. `cols` is the grid's columns, the same for every row, and
- * `width` the least the columns need to stay readable: in a narrower place the box scrolls sideways.
+ * `width` the least the columns need to stay readable: in a narrower place the box scrolls sideways. A table without a
+ * `width` does not scroll: its rows stack below 720px (their `cols` say how), and its heads are then only read out.
  */
-export function Table({ label, cols, width, heads, children }: { label: string; cols: string; width: string; heads: string[]; children: ReactNode }) {
+export function Table({ label, cols, width, heads, children }: { label: string; cols: string; width?: string; heads: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-line">
+    <div className={cn("rounded-xl border border-line", width ? "overflow-x-auto" : "@container")}>
     <div role="table" aria-label={label} className={cn("px-1.5 pb-2 pt-1.5", width)}>
-      <div role="row" className={cn("grid gap-x-4 border-b border-line px-4 py-2.5", cols)}>
+      <div role="row" className={cn("grid gap-x-4 border-b border-line px-4 py-2.5", cols, !width && "@max-[720px]:sr-only")}>
         {heads.map((head, index) => <div key={head || index} role="columnheader" className="text-[12px] font-medium text-t3">{head}</div>)}
       </div>
       <div role="rowgroup" className="flex flex-col gap-0.5 pt-1">{children}</div>

@@ -15,7 +15,10 @@ import { Packs } from "./Packs";
 import { refusal, type Tx, useAiText } from "./text";
 import { Card, Cell, ClientName, Kpis, ManageButton, Meter, Modal, MoneyAmount, Mono, NotConnected, Note, Quiet, ReadState, Row, Table } from "./ui";
 
-const REQUEST_COLS = "grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,.9fr)_minmax(0,1.1fr)_190px]";
+/** In a narrow place a request is a small block: client and pack, date and pool, then its buttons on a line of their own. */
+const REQUEST_COLS = "grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,.9fr)_minmax(0,1.1fr)_190px] @max-[720px]:grid-cols-2";
+const REQUEST_ROW = "min-h-[50px] @max-[720px]:gap-y-2 @max-[720px]:py-3";
+const REQUEST_ACTIONS = "justify-end @max-[720px]:col-span-2";
 const CLIENT_COLS = "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_100px_minmax(0,1.3fr)_90px_150px]";
 
 /** A client's one status: what needs a person first. */
@@ -68,9 +71,10 @@ export function ClientsTab() {
 
       <Card title={tx("Pending minute requests")}>
         {!waiting ? <ReadState error={requests.error} retry={() => void requests.refetch()} /> : (
-          <Table label={tx("Pending minute requests")} cols={REQUEST_COLS} width="min-w-[760px]" heads={[tx("Client"), tx("Pack"), tx("Requested"), tx("Pool now"), ""]}>
+          <Table label={tx("Pending minute requests")} cols={REQUEST_COLS} heads={[tx("Client"), tx("Pack"), tx("Requested"), tx("Pool now"), ""]}>
             {waiting.length === 0 && <Quiet>{tx("No requests are waiting.")}</Quiet>}
             {waiting.map((row) => <RequestRow key={row.id} row={row} manages={manages} tx={tx} language={language} />)}
+            {unbilled.length > 0 && <p className="m-0 border-t border-line px-4 pb-1 pt-3 text-[12px] font-medium text-t3">{tx("Already approved, price not invoiced yet")}</p>}
             {unbilled.map((row) => <UnbilledRow key={row.id} row={row} manages={manages} />)}
           </Table>
         )}
@@ -113,12 +117,12 @@ function RequestRow({ row, manages, tx, language }: { row: AiRequest; manages: b
   }
 
   return (
-    <Row cols={REQUEST_COLS} className="min-h-[50px]">
+    <Row cols={REQUEST_COLS} className={REQUEST_ROW}>
       <Cell><ClientName>{row.client?.name ?? tx("Unknown")}</ClientName></Cell>
       <PackCell row={row} />
       <Cell><span className={`font-mono ${small}`}>{dayWords(formatInstantDayShort(row.created_at), language)}</span></Cell>
       <Cell><span className={`font-mono ${small}`}>{percent === null ? "—" : tx("pool {p} used", { p: language === "ar" ? `\u2066${percent}%\u2069` : `${percent}%` })}</span></Cell>
-      <Cell className="justify-end gap-2">
+      <Cell className={`gap-2 ${REQUEST_ACTIONS}`}>
         <ManageButton allowed={manages} variant="ghost" loading={state.isLoading && chosen === "reject"} disabled={state.isLoading} onClick={() => void run("reject")}>{tx("Decline")}</ManageButton>
         <ManageButton allowed={manages} loading={state.isLoading && chosen === "approve"} disabled={state.isLoading} onClick={() => setAsking(true)}>{tx("Approve")}</ManageButton>
       </Cell>
@@ -181,12 +185,12 @@ function UnbilledRow({ row, manages }: { row: AiRequest; manages: boolean }) {
   }
 
   return (
-    <Row cols={REQUEST_COLS} className="min-h-[50px]">
+    <Row cols={REQUEST_COLS} className={REQUEST_ROW}>
       <Cell><ClientName>{row.client?.name ?? tx("Unknown")}</ClientName></Cell>
       <PackCell row={row} />
       <Cell><span className="font-mono text-[12px] text-t3 ar:font-sans ar:text-[12.5px]">{dayWords(formatInstantDayShort(row.created_at), language)}</span></Cell>
       <Cell><StatusBadge dot tone="warn">{tx(row.invoice_item === "missing" ? "Approved, not on the invoice" : "Approved, waiting for a contract")}</StatusBadge></Cell>
-      <Cell className="justify-end">{row.invoice_item === "missing" && <ManageButton allowed={manages} variant="secondary" loading={state.isLoading} onClick={() => setAsking(true)}>{tx("Add to the invoice")}</ManageButton>}</Cell>
+      <Cell className={row.invoice_item === "missing" ? REQUEST_ACTIONS : "@max-[720px]:hidden"}>{row.invoice_item === "missing" && <ManageButton allowed={manages} variant="secondary" loading={state.isLoading} onClick={() => setAsking(true)}>{tx("Add to the invoice")}</ManageButton>}</Cell>
       {asking && <ConfirmCharge row={row} title={tx("Add the price to the invoice?")} action={tx("Add to the invoice")} onClose={() => setAsking(false)} onConfirm={() => void add()}
         text={tx("The client already has the minutes. If you billed them by hand, do not add the price: they would pay twice.")} />}
     </Row>
