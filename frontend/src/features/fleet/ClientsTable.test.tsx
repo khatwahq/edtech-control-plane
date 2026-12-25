@@ -138,9 +138,11 @@ describe("Clients table", () => {
     const row = within(((await screen.findByRole("link", { name: "Beta" })).closest("[role=row]")) as HTMLElement);
     expect(row.getAllByText("Warning").length).toBeGreaterThan(0);
     expect(row.getAllByText("v1.3.0").length).toBeGreaterThan(0);
-    for (const text of ["Share 8%", "Growth", "Older version of the package", "Allowed"]) expect(row.getByText(text)).toBeInTheDocument();
+    for (const text of ["Growth", "Older version of the package"]) expect(row.getAllByText(text).length).toBeGreaterThan(0); // also under the name, for a narrow window
+    for (const text of ["Share 8%", "Allowed"]) expect(row.getByText(text)).toBeInTheDocument();
     const other = within(screen.getByRole("link", { name: "Alpha" }).closest("[role=row]") as HTMLElement);
-    for (const text of ["None", "Custom features"]) expect(other.getByText(text)).toBeInTheDocument();
+    expect(other.getByText("None")).toBeInTheDocument();
+    expect(other.getAllByText("Custom features").length).toBeGreaterThan(0);
     expect(requestsOf(fetch).filter((line) => /hub-money|finance\/invoices|onboarding|monitoring\/fleet/.test(line))).toEqual([]);
   });
 

@@ -61,7 +61,7 @@
   "features/finance/Transactions.tsx": 3,
   "features/fleet/BulkArchive.tsx": 4,
   "features/fleet/ClientForm.tsx": 1,
-  "features/fleet/ClientsPage.tsx": 7,
+  "features/fleet/ClientsPage.tsx": 5,
   "features/fleet/HostHold.tsx": 7,
   "features/fleet/HostKeyDialog.tsx": 2,
   "features/fleet/HostWarning.tsx": 4,

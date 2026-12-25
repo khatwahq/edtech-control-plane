@@ -29,7 +29,7 @@ import { SUSPENSION_STATE_TEXT } from "./suspensionCodes";
 import { useGetSuspensionQuery } from "./suspensionApi";
 import { clientPagePath } from "./clientPath";
 import { type Client, type ClientSummary, type HealthStatus, useGetClientSummaryQuery } from "./fleetApi";
-import { ALL_IDS, DEFAULT_COLUMNS, PAGE_SIZES, activeFilters, byId, gridOf, type ColumnId, type FilterDraft } from "./clientsBoardData";
+import { ALL_IDS, DEFAULT_COLUMNS, FOLDED, PAGE_SIZES, activeFilters, byId, gridOf, type ColumnId, type FilterDraft } from "./clientsBoardData";
 import { initialsOf } from "./hub/hubData";
 import { CLIENT_STATUS_LABELS, ELIGIBILITY_TEXT, KIND_LABELS, POLICY_LABELS, STAGE_LABELS, labelOf, options } from "./labels";
 
@@ -202,7 +202,7 @@ export function FilterMenu({ values, search, readsHealth, onApply }: { values: F
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <Button type="button" variant="ghost" size="compact" onClick={() => setDraft(NONE)}>{tx("Clear all")}</Button>
           <Button type="button" size="compact" className="ms-auto" onClick={() => { onApply(draft); setOpen(false); }}>
-            {tx("Show")}{shown === undefined ? "" : ` ${shown}`} {tx("clients · control")}
+            {tx("Show")}{shown === undefined ? "" : ` ${shown}`} {tx(shown === 1 ? "client" : "clients · control")}
           </Button>
         </div>
       </PopoverContent>
@@ -365,7 +365,9 @@ function UpdatesCell({ client }: { client: Client }) {
 
 /** On a phone a row is the client, its stage and the menu; health and version go under the name. */
 const PHONE_COLUMNS: ColumnId[] = ["client", "stage"];
-const GRID = "grid grid-cols-(--columns) max-[640px]:grid-cols-(--phone)";
+/** Under 1180 px the version and the package go under the name. */
+const GRID = "grid grid-cols-(--columns) max-[1180px]:grid-cols-(--narrow) max-[640px]:grid-cols-(--phone)";
+const dropped = (id: ColumnId) => cn(FOLDED.includes(id) && "max-[1180px]:hidden", !PHONE_COLUMNS.includes(id) && "max-[640px]:hidden");
 const HEAD = "flex min-w-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-t3";
 
 export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, onSort, label }: {
@@ -389,7 +391,7 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, o
             </div>
           );
         }
-        return <div key={id} role="columnheader" className={cn(HEAD, column.align === "end" && "justify-end")}>{text}</div>;
+        return <div key={id} role="columnheader" className={cn(HEAD, column.align === "end" && "justify-end", dropped(id))}>{text}</div>;
       })}
       <div role="columnheader" className={cn(HEAD, "justify-end")}><span className="sr-only">{tx("Actions")}</span></div>
     </div>
@@ -409,7 +411,11 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
         <div className="flex min-w-0 flex-col gap-px">
           <Link to={clientPagePath(client.id)} className="truncate text-[13.5px] ar:text-[14px] font-medium text-t1 hover:underline">{client.name}</Link>
           <Mono className="truncate text-[11px] text-t3">{client.slug}</Mono>
-          <span className="flex flex-wrap items-center gap-x-2.5 min-[640px]:hidden"><HealthCell client={client} /><VersionCell client={client} /></span>
+          <span className="flex flex-wrap items-center gap-x-2 min-[1180px]:hidden">
+            <span className="min-[640px]:hidden"><HealthCell client={client} /></span>
+            {shown.includes("version") && !client.version_running.hidden && client.version_running.running && <VersionCell client={client} />}
+            {shown.includes("package") && !client.package.hidden && (client.package.package || client.package.custom) && <PackageCell client={client} />}
+          </span>
         </div>
       </div>
     ),
@@ -425,10 +431,10 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
     created: <span className="text-[12.5px] text-t2">{formatInstantDayIn(client.created_at, language)}</span>,
   };
   return (
-    <div role="row" aria-selected={selectable ? selected : undefined} className={cn(GRID, "min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[640px]:py-2", selected && "bg-blue-tint")}
+    <div role="row" aria-selected={selectable ? selected : undefined} className={cn(GRID, "min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
       style={gridOf(order, shown, selectable)}>
       {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={`Select ${client.name}`} /></div>}
-      {order.filter((id) => shown.includes(id)).map((id) => <div key={id} role="cell" className={cn("flex min-w-0 items-center [&>*]:min-w-0", !PHONE_COLUMNS.includes(id) && "max-[640px]:hidden")}>{cells[id]}</div>)}
+      {order.filter((id) => shown.includes(id)).map((id) => <div key={id} role="cell" className={cn("flex min-w-0 items-center [&>*]:min-w-0", dropped(id))}>{cells[id]}</div>)}
       <div role="cell" className="flex min-w-0 items-center justify-end">
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
@@ -454,7 +460,7 @@ export function SkeletonRows({ order, shown, selectable }: { order: ColumnId[]; 
           {selectable && <Skeleton aria-hidden className="size-4 rounded-[4px]" />}
           {order.filter((id) => shown.includes(id)).map((id) => id === "client"
             ? <div key={id} className="flex items-center gap-2.5"><Skeleton aria-hidden className="size-[26px] rounded-full" /><Skeleton aria-hidden className="h-3 rounded-md" style={{ width }} /></div>
-            : <Skeleton key={id} aria-hidden className={cn("h-3 w-16 rounded-md", !PHONE_COLUMNS.includes(id) && "max-[640px]:hidden", id === "stage" && "h-[18px] w-11 rounded-[9px]")} />)}
+            : <Skeleton key={id} aria-hidden className={cn("h-3 w-16 rounded-md", dropped(id), id === "stage" && "h-[18px] w-11 rounded-[9px]")} />)}
         </div>
       ))}
     </div>
@@ -480,7 +486,7 @@ export function TableFooter({ page, pageSize, rows, count, hasPrevious, hasNext,
     <div className="mt-1.5 flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">
       <span>{first}–{first + Math.max(0, rows - 1)} {tx("of · rule")} {count} {tx(count === 1 ? "client" : "clients · rule")}</span>
       <span className="ms-auto inline-flex flex-wrap items-center gap-2.5">
-        <SelectField aria-label={tx("Rows per page")} value={String(pageSize)} onValueChange={onPageSize} className="h-8 w-[132px] rounded-md border-line-panel text-[13.5px]"
+        <SelectField aria-label={tx("Rows per page")} value={String(pageSize)} onValueChange={onPageSize} className="h-8 w-[132px] ar:w-[152px] rounded-md border-line-panel text-[13.5px]"
           options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} ${tx("per page")}` }))} />
         <Button type="button" variant="secondary" size="compact" disabled={!hasPrevious} onClick={() => onPage(page - 1)}>{tx("Previous")}</Button>
         <span className="inline-flex gap-0.5">

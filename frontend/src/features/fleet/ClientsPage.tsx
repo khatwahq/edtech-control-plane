@@ -29,6 +29,7 @@ import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
 import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
+import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
@@ -380,6 +381,7 @@ function ClientSheet({
 export function ClientsPage() {
   const me = useMe();
   const tx = useBoardText();
+  const { language } = useT();
   const canManage = hasPermission(me, "clients.manage");
   const readsLeads = crmReaders.some((key) => hasPermission(me, key));
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
@@ -437,7 +439,7 @@ export function ClientsPage() {
 
   const table = (
     <div className={clients.isFetching && !loading ? "opacity-55 transition-opacity" : undefined}>
-      <div className="overflow-x-auto"><div role="table" aria-label="Clients" className="min-[640px]:min-w-[860px]">
+      <div className="relative overflow-x-auto"><div role="table" aria-label="Clients" className="min-[640px]:min-w-[660px]">
         <ClientsTableHead order={order} shown={shown} selectable={selectable} all={allChosen} sort={sort} label={tx("Sort by")}
           onAll={(on) => setSelection(on ? Object.fromEntries(rows.map((client) => [client.id, true])) : {})}
           onSort={() => setSort(sort === "" ? "asc" : sort === "asc" ? "desc" : "")} />
@@ -481,9 +483,9 @@ export function ClientsPage() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <StatusTabs label="Client status" value={tabOf(values)} dim={loading}
+          <div className="max-w-full overflow-x-auto"><StatusTabs label="Client status" value={tabOf(values)} dim={loading}
             tabs={TABS.map((tab) => ({ value: tab.value, name: tx(tab.label), count: counts?.[tab.value] }))}
-            onChange={(value) => { const tab = TABS.find((candidate) => candidate.value === value); if (tab) set(tab.filter); }} />
+            onChange={(value) => { const tab = TABS.find((candidate) => candidate.value === value); if (tab) set(tab.filter); }} /></div>
           <FilterMenu values={{ stage, status, support_policy, kind, health, updates_blocked }} search={search} readsHealth={readsHealth}
             onApply={(next) => set(next)} />
           <ColumnsMenu order={order} shown={shown} onOrder={setOrder} onShown={setShown} />
@@ -495,7 +497,7 @@ export function ClientsPage() {
         </BoardSelectionBar>
 
         {clients.isError && (
-          <ClientsError detail={describeApiError(clients.error)} retry={() => void clients.refetch()} />
+          <ClientsError detail={language === "ar" ? "" : describeApiError(clients.error)} retry={() => void clients.refetch()} />
         )}
         {clients.isError && !clients.data ? null
           : clients.currentData && count === 0 ? (

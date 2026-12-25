@@ -22,11 +22,15 @@ export const DEFAULT_COLUMNS: ColumnId[] = ["client", "stage", "health", "versio
 export const ALL_IDS = COLUMNS.map((column) => column.id);
 export const byId = (id: ColumnId) => COLUMNS.find((column) => column.id === id)!;
 
+/** On a narrow window these are said under the client's name. */
+export const FOLDED: ColumnId[] = ["version", "package"];
+
 /** The table's grid: a checkbox (only for a person who may select), the shown columns in the chosen order, the row menu. */
 export function gridOf(order: ColumnId[], shown: ColumnId[], selectable: boolean, skeleton = false): CSSProperties {
   const cells = order.filter((id) => shown.includes(id)).map((id) => byId(id).width);
   const row = (columns: string[]) => [selectable ? "22px" : null, ...columns, skeleton ? null : "30px"].filter(Boolean).join(" ");
-  return { "--columns": row(cells), "--phone": row(["minmax(0,1fr)", shown.includes("stage") ? "auto" : ""].filter(Boolean)) } as CSSProperties;
+  const narrow = order.filter((id) => shown.includes(id) && !FOLDED.includes(id)).map((id) => byId(id).width);
+  return { "--columns": row(cells), "--narrow": row(narrow), "--phone": row(["minmax(0,1fr)", shown.includes("stage") ? "auto" : ""].filter(Boolean)) } as CSSProperties;
 }
 
 export interface FilterDraft { stage: string; status: string; support_policy: string; kind: string; health: string; updates_blocked: string }
