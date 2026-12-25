@@ -169,6 +169,11 @@ export function formatInstantDayIn(value: string | null | undefined, language: "
   return at && !Number.isNaN(at.getTime()) ? AR_DAY.format(at) : "—";
 }
 
+/** The exact moment in the panel's language: `formatExact`, with the Arabic month in Arabic. */
+export function formatExactIn(value: string | null | undefined, language: "en" | "ar"): string {
+  return language === "ar" && value ? `${formatInstantDayIn(value, "ar")}، ${formatClock(value)}` : formatExact(value);
+}
+
 /** `formatDay` (a Cairo calendar day, YYYY-MM-DD) in the panel's language. */
 export function formatDayIn(day: string | null | undefined, language: "en" | "ar"): string {
   if (language !== "ar") return formatDay(day);

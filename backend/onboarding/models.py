@@ -6,20 +6,25 @@ from core.querysets import ScopedManager, ScopedQuerySet
 
 READERS = ("clients.onboard",)
 
-# The wizard's steps, in order (INBOX_CP, Supervisor 16 Dec 11:45). Only "brand" is live in W-1; ``link`` is where a
-# step that is not live yet can be done today (the panel's existing screen), or None.
+# The wizard's 12 steps, in order (panel-v2 handoff §14.1): the keys of ``readiness.CHECKS``, which decide what is done.
+# ``link`` is where a step with no form in the wizard yet is done today (the panel's existing screen), or None.
 STEPS = (
     ("client", "Client details", "Name and contacts of the new client", "/clients"),
-    ("contract", "Contract and commission", "Dates, plan and the commission terms", "/finance/contracts"),
-    ("server", "Server record", "Address, provider and renewal date", "/servers"),
-    ("domain", "Domain and DNS", "Check that the four names point to the server", None),
-    ("brand", "Brand", "Name, colours, fonts, logo and contact details", None),
+    ("contract", "Contract", "Dates, plan and the commission terms", "/finance/contracts"),
+    ("payment", "First payment", "Record the client's first payment", "/finance/contracts"),
+    ("server", "Create server", "Provider, plan, region and address", "/servers"),
+    ("server_setup", "Server set up by Contabo", "Contabo builds the server", "/servers"),
+    ("server_confirm", "Confirm the server", "The panel reads the server's fingerprint", "/servers"),
+    ("domain", "Domain and Cloudflare", "Point the client's four names to the server", "/clients"),
+    ("team_access", "Team access", "Choose who can log in to the server", None),
+    ("recovery_key", "Company recovery key", "The company's own key on the server", None),
     ("prepare", "Prepare the server", "Make the server ready to host the client", "/servers"),
-    ("package", "Package and features", "Choose, sign and deliver the client's features", "/packages"),
+    ("brand", "Brand", "Name, colours, fonts, logo and contact details", None),
     ("deploy", "First deploy", "Put the client's platform on its server", "/deployments"),
-    ("support", "Support link", "The client's WhatsApp support group", "/clients"),
-    ("live", "Live", "Hand over: the client goes live", None),
 )
+STEP_KEYS = tuple(key for key, *_ in STEPS)
+BRAND_STEP = "brand"
+# the steps with their own form inside the wizard; says nothing about progress
 LIVE_STEPS = ("brand",)
 
 
@@ -30,7 +35,11 @@ class OnboardingQuerySet(ScopedQuerySet):
 class Onboarding(BaseModel):
     """One wizard per client: its draft, saved after each step. ``brand`` holds the Brand step's form values as the
     person typed them (flat, plain text); the brand.json is built from them and offered once the platform's
-    checker accepts it."""
+    checker accepts it.
+
+    Whether a step is done is never stored: it is read from the records each time (``readiness``), for what the reader
+    may know. ``current_step`` is only where the person left the wizard (a key of ``STEPS``; empty: nowhere chosen).
+    ``db_default``: a release from before the column can still insert rows (a rollback)."""
 
     client = models.OneToOneField("fleet.Client", on_delete=models.PROTECT, related_name="onboarding")
     created_by = models.ForeignKey(
@@ -38,6 +47,7 @@ class Onboarding(BaseModel):
     )
     brand = models.JSONField(default=dict, blank=True)
     brand_done_at = models.DateTimeField(null=True, blank=True)
+    current_step = models.CharField(max_length=20, blank=True, default="", db_default="")
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(OnboardingQuerySet)()

@@ -567,7 +567,9 @@ audit log (decision 16). The invoice page renders the snapshot, never the live r
 name does not change an issued invoice. The Settings' **invoice footer** (one line of plain text, one text for every
 reader, no Arabic and English pair, like the company name) is copied in as `footer` when an invoice is issued; with no
 footer set the key is left out, and a snapshot without it, older ones included, reads as "no footer". A credit note has
-none. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
+none. The **company name** is copied the same way, as `seller.name`, and the email names that seller even after the
+Settings' name changes. An invoice without one in its snapshot (every older one) and a credit note use the Settings' name
+of today. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
 
 **Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
@@ -614,7 +616,7 @@ contacts are personal data, decision 20).
   `not_issued`; a void one: `invoice_void`), or one of its credit notes, sent the same way;
 - **the email:** rendered from the issued snapshot only (§4.3), never from live rows: plain text and HTML, inline
   styles, no image, no tracking pixel, no link. Subject "Invoice <number> from <company name>" (a credit note: "Credit
-  note <number> from ..."), never an amount. The company name is a finance Setting, empty until the owner sets it;
+  note <number> from ..."), never an amount. The company name is the snapshot's (§4.3), else the finance Setting, empty until the owner sets it;
   nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
   "Please pay by <due date>, quoting <number>";
 - **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the

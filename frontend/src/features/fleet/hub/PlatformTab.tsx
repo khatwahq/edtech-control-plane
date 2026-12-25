@@ -48,8 +48,8 @@ function LastDeployRow({ clientId, fallback }: { clientId: string; fallback: str
   if (!ran) return fallback ? <span className="text-[12px] text-t3">{formatInstantDayIn(fallback, language)}</span> : <NotAvailable>{tx("No deploy yet")}</NotAvailable>;
   const info = STATE_INFO[ran.state];
   return (
-    <span className="inline-flex items-center gap-2">
-      <Mono className="text-[12px] text-t3">{`${ran.tag} · ${whenText(ran.finished_at ?? ran.started_at!, language)}`}</Mono>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
+      <Mono className="whitespace-normal text-[12px] text-t3">{`${ran.tag} · ${whenText(ran.finished_at ?? ran.started_at!, language)}`}</Mono>
       {info && info.tone === "bad" && <StatusBadge tone="bad" dot>{tx("Failed")}</StatusBadge>}
     </span>
   );
