@@ -722,6 +722,13 @@ _register("crm.followup_cancelled", "Follow-up cancelled (automatic: the lead wa
 _register("crm.stage_saved", "Pipeline stage added or edited", "slug", "fields", "created")
 _register("crm.lost_reason_saved", "Lost reason added or edited", "slug", "fields", "created")
 _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "created")
+# --- catalogs: the providers, regions and server plans a form offers (§6.2zk) ----------------------------------------
+# One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
+# entry's name or a plan's price.
+_register(
+    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
+    "created",
+)  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
 # (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).
@@ -786,11 +793,11 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service", "has_fx_rate",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service", "has_fx_rate",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",

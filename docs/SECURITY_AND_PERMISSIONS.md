@@ -1489,7 +1489,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | --- | --- | --- |
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
 | read the payments of all clients (`GET /api/finance/payments/`) | the same | filters are closed (400); the rows of the per-client list, read only |
-| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
+| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; `fx_rate`, optional, a decimal string above zero (400 `invalid_fx_rate`) and never for EGP (400 `same_currency`); a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
 | say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
@@ -1510,7 +1510,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   A holder of `finance.record_payment` alone reads no invoice, but a refused link tells them that an amount is above what is
   open on the invoice they named.
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
-  (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
+  (payment id, client id, kind, method, `has_reference`, `has_fx_rate`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
   `reason_given`), `finance.payment_service_tagged` (payment id, client id, the service and the previous one as codes,
   the version), `finance.payment_purpose_tagged` (the same with the purposes), `finance.payment_allocated` and
@@ -1589,7 +1589,7 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 | Action | Who | Server checks |
 | --- | --- | --- |
 | read the Settings (`GET /api/finance/settings/`) | `finance.view` or `finance.manage` | — |
-| change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365. A change that changes nothing spends no step-up |
+| change the Settings (`PATCH /api/finance/settings/`) | `finance.manage` + step-up `finance.settings` | checked first (403, audited); closed input; the version (428, 409 `stale_version`); default terms: not `tiered` (400 `commission_model_retired`), bands checked (400 `invalid_bands`, `bands_not_student_band`); day counts 1–365; the company name and the invoice footer are one line of plain text (400 `invalid_name`, `invalid_footer`), escaped where an invoice is rendered; the audit names the field, never the text. A change that changes nothing spends no step-up |
 | read invoices (`GET /api/finance/invoices/`, `/api/finance/invoices/<id>/`) | `finance.view` or `finance.manage`, through `for_user` | a commission line's amount and basis, the totals that would reveal it and the snapshot need `clients.business_metrics` too (else `"commission": "hidden"`), and so do the paid, open and overpaid amounts and the linked payments; the word `settlement` stays (design/finance.md §1.9) |
 | build a month's draft (`POST /api/finance/invoices/`), rebuild one (`…/rebuild/`) | `finance.manage` + step-up `finance.invoice` | a closed month (400 `period_open`); a contract version in force (409 `no_contract`); one contract invoice per month (409 `draft_exists`, `already_issued`) and one invoice per month and currency (409 `currency_invoice_exists`); only a draft is rebuilt (409 `not_a_draft`); the version |
 | read a client's service charges (`GET /api/finance/clients/<id>/charges/`) | `finance.view` or `finance.manage`, through `for_user` | each with its state: `pending`, `invoiced` or `reversed` (design/finance.md §4.6) |
@@ -1947,6 +1947,26 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 - `health` takes one or more statuses with commas, and `none` for no server in service. Without a server reader the
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
+
+### 6.2zk Settings, Catalogs: providers, regions and server plans (`catalogs/`)
+
+What a form may offer for a server. No new permission key and nothing seeded: the lists start empty.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the three lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| add (`POST /api/catalogs/<list>/`), edit, hide, show, make default (`PATCH .../<id>/`), order (`POST .../order/`) | `servers.manage` | checked first (403, audited); closed input; an edit names its version, an order the version of every entry of one list (428 `version_required`, 409 `stale_version`); a name once per list (409 `name_taken`); 100 entries a list (409 `list_full`) |
+| read or write a plan's `monthly_price_minor` and `currency` | the above **and** `servers.costs` | without it the two fields are absent from every answer, and a request that names one is refused (403, audited); both or neither (400 `price_incomplete`) |
+
+- **No step-up**, like the pipeline's lists (`pipeline.configure`) and a server's own cost.
+- **Nothing is deleted**: there is no DELETE route, an entry is hidden (`is_active` false). A region or a plan stays
+  with its provider.
+- **One default** among the providers, and one among each provider's regions and plans; never a hidden one
+  (409 `default_hidden`). A new default clears the old one.
+- **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
+  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
+  a rename, servers with the old name are no longer counted.
+- Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
 
 ### 6.3 Default roles at first install (4)
 

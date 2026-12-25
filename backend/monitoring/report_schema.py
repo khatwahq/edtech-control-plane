@@ -1,4 +1,4 @@
-"""The agent's report, schema ``edtech-report/2`` (design/observability.md §2.2, §3, §5.3).
+"""The agent's report, schema ``edtech-report/3`` (design/observability.md §2.2, §3, §5.3).
 
 Strict: an unknown key, a missing key, a wrong type, a number out of its bounds, a string that is not an enum value or
 does not match its pattern, or a list over its cap refuses the whole report, with one fixed error code and never an
@@ -6,14 +6,16 @@ echo of the input. Every object key is required; a number may be ``null`` (not m
 only strings are enums, names with strict patterns, route templates, exception class names, image references and
 timestamps. Business values are counts and sums only (§3).
 
-Versions (§5.3): ``edtech-report/2`` is the current one, what the agent sends. It is ``/1`` plus three nullable
-database values (``backup_role_dedicated``, ``backup_session_s``, ``backup_overdue``) and a ``security.public_ports``
-that may be ``null`` (unknown: the agent could not read the ports). The panel accepts both during the transition; a
-``/1`` report has the three values absent, read as ``null``. Each version is strict on its own keys: ``/1`` with a
-``/2`` key, or ``/2`` without one, is refused.
+Versions (§5.3): ``edtech-report/3`` is the current one. It is ``/2`` plus ``release.ui``: the values the running
+backend really uses for its two screen flags (``student_v2`` is ``ui_v2``, ``staff_v2`` is ``staff_ui_v2``), or ``null``
+when the agent could not read them (never a guess). ``/2`` is ``/1`` plus three nullable database values
+(``backup_role_dedicated``, ``backup_session_s``, ``backup_overdue``) and a ``security.public_ports`` that may be
+``null`` (unknown: the agent could not read the ports). The panel accepts all three; a value an older version does not
+have is absent, read as ``null``. Each version is strict on its own keys: one with a newer version's key, or without
+one of its own, is refused. So an agent may send a version only once its panel accepts it.
 
-The shared test vectors are ``monitoring/schema/report-v2.json`` (current) and ``report-v1.json`` (the platform's agent
-tests against the same files).
+The shared test vectors are ``monitoring/schema/report-v3.json`` (current), ``report-v2.json`` and ``report-v1.json``
+(the platform keeps a copy of this module and of the vectors, and its agent tests against the same files).
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 SCHEMA_V1 = "edtech-report/1"
-SCHEMA = "edtech-report/2"  # the current version: what the agent sends
+SCHEMA_V2 = "edtech-report/2"
+SCHEMA = "edtech-report/3"  # the current version
 BACKUP_SESSION = ("backup_role_dedicated", "backup_session_s", "backup_overdue")  # added in /2
 MAX_BYTES = 64 * 1024
 
@@ -277,6 +280,7 @@ REPORT = Obj(
                     },
                     nullable=True,
                 ),
+                "ui": Obj({"student_v2": Flag(nullable=False), "staff_v2": Flag(nullable=False)}, nullable=True),
             }
         ),
         "business": Obj(
@@ -300,8 +304,15 @@ REPORT = Obj(
 )
 
 
+def _v2(report: Obj) -> Obj:
+    """``edtech-report/2``: the current report without the screen flags."""
+    release = report.fields["release"]
+    release = replace(release, fields={key: spec for key, spec in release.fields.items() if key != "ui"})
+    return replace(report, fields=dict(report.fields, schema=Enum((SCHEMA_V2,)), release=release))
+
+
 def _v1(report: Obj) -> Obj:
-    """``edtech-report/1``: the current report without the backup-session values and with a port list never null."""
+    """``edtech-report/1``: the ``/2`` report without the backup-session values and with a port list never null."""
     fields = dict(report.fields, schema=Enum((SCHEMA_V1,)))
     database, security = fields["database"], fields["security"]
     fields["database"] = replace(
@@ -312,8 +323,9 @@ def _v1(report: Obj) -> Obj:
     return replace(report, fields=fields)
 
 
-REPORT_V1 = _v1(REPORT)
-SPECS = {SCHEMA_V1: REPORT_V1, SCHEMA: REPORT}
+REPORT_V2 = _v2(REPORT)
+REPORT_V1 = _v1(REPORT_V2)
+SPECS = {SCHEMA_V1: REPORT_V1, SCHEMA_V2: REPORT_V2, SCHEMA: REPORT}
 
 
 class ReportInvalid(Exception):
@@ -329,7 +341,7 @@ def _no_constant(value: str):
 
 
 def parse(body: bytes) -> dict:
-    """The report, checked against ``REPORT``. Raises ``ReportInvalid``."""
+    """The report, checked against its own version's spec. Raises ``ReportInvalid``."""
     if len(body) > MAX_BYTES:
         raise ReportInvalid("too_large")
     try:
@@ -483,7 +495,8 @@ def columns(report: dict) -> dict:
 
 def detail(report: dict) -> dict:
     """The lists a sample keeps as JSON (no business values, no route statistics: those go to their own tables), and
-    the backup-session values of ``/2`` (``None`` when absent: a ``/1`` report). ``public_ports`` ``None`` = unknown."""
+    the backup-session values of ``/2`` (``None`` when absent: a ``/1`` report). ``public_ports`` ``None`` = unknown.
+    ``release`` is kept as sent: read its screen flags with ``screens``."""
     database = report["database"]
     return {
         "os": report["host"]["os"],
@@ -498,3 +511,9 @@ def detail(report: dict) -> dict:
         "release": report["release"],
         **{key: database.get(key) for key in BACKUP_SESSION},
     }
+
+
+def screens(detail: dict) -> dict | None:
+    """The screen flags (``release.ui``) of a stored detail: ``{"student_v2": bool, "staff_v2": bool}``, or None when
+    the agent could not read them or the report is older than ``/3``."""
+    return (detail.get("release") or {}).get("ui")

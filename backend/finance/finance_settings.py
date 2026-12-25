@@ -4,8 +4,9 @@
 minimum, a band or a currency value.
 
 The default commission terms start empty (no number in code or a migration); the student count source starts empty
-(FQ14 is open); the company name (the seller an emailed invoice names, PR F9) starts empty; the payment terms (14
-days) and the overdue days before a suspension proposal (30) are the owner's.
+(FQ14 is open); the company name (the seller an emailed invoice names, PR F9) and the invoice footer (copied into an
+invoice's snapshot at issue) start empty; the payment terms (14 days) and the overdue days before a suspension proposal
+(30) are the owner's.
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the Settings row, then the session (step 3), the
 step-up, the write and the audit event (last).
@@ -22,7 +23,15 @@ from audit import services as audit
 from rbac import services as rbac
 
 from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import COMPANY_NAME_MAX, CURRENCY, MANAGE, MAX_DAYS_SETTING, CommissionTerms, FinanceSettings
+from .models import (
+    COMPANY_NAME_MAX,
+    CURRENCY,
+    INVOICE_FOOTER_MAX,
+    MANAGE,
+    MAX_DAYS_SETTING,
+    CommissionTerms,
+    FinanceSettings,
+)
 from .services import check_bands, check_model
 
 BUSINESS = "clients.business_metrics"
@@ -107,6 +116,14 @@ def _checked(changes: dict) -> dict:
         if not isinstance(name, str) or len(name.strip()) > COMPANY_NAME_MAX or _CONTROL.search(name):
             raise Invalid(f"Give the company's name: one line, at most {COMPANY_NAME_MAX} characters.", "invalid_name")
         values["company_name"] = name.strip()
+    if "invoice_footer" in changes:
+        footer = changes["invoice_footer"]
+        if not isinstance(footer, str) or len(footer.strip()) > INVOICE_FOOTER_MAX or _CONTROL.search(footer):
+            raise Invalid(
+                f"Give the invoice footer as one line of text, at most {INVOICE_FOOTER_MAX} characters.",
+                "invalid_footer",
+            )
+        values["invoice_footer"] = footer.strip()
     for name in DAY_FIELDS:
         if name in changes:
             days = changes[name]

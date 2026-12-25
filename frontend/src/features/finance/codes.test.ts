@@ -126,7 +126,7 @@ describe("exchange rate refusals in plain words", () => {
 
 /** (F7a) The invoice and payment writes' codes, and the fixed lists the screens name, read from the backend. */
 const INVOICES = readFrontendFile("../backend/finance/invoices.py");
-const PAYMENTS = readFrontendFile("../backend/finance/payments.py") + readFrontendFile("../backend/finance/allocations.py");
+const PAYMENTS = ["payments", "allocations", "payment_fx"].map((name) => readFrontendFile(`../backend/finance/${name}.py`)).join("");
 
 /** A TextChoices class's values, after its docstring if it has one: `start` matches the class line. */
 function choiceValues(text: string, start: RegExp): string[] {

@@ -201,6 +201,7 @@ def test_recording_needs_a_fresh_step_up_and_is_audited_without_an_amount(clock,
         "purpose": None,
         "service": None,
         "has_reference": True,
+        "has_fx_rate": False,
         "duplicate_confirmed": False,
         "duplicate_reason": None,
     }
