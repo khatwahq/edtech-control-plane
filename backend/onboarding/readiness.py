@@ -8,7 +8,8 @@ not checked (no check for this step yet, or the caller may not know).
 Contract and payment facts are finance's: without its read permissions both steps answer ``off``/``hidden`` whatever is
 recorded. The other facts (a contact, a domain, a server) are answered to every holder of ``clients.onboard``.
 
-The keys are the design's steps, not ``models.STEPS`` (the older 10-step list the detail answer still shows).
+The keys are ``models.STEPS``. ``progress_of`` answers the same checks for many onboardings at once, as done, not done
+or not known: the wizard's own progress, never stored. A step is done only while its check says ``ok``.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from finance.models import PAYMENT_READERS, READERS, Contract, Payment
 from fleet.models import ClientContact, Server, cairo_day
 from rbac import services as rbac
 
-from .models import Onboarding
+from .models import BRAND_STEP, STEP_KEYS, Onboarding
 
 OK = "ok"
 BLOCKED = "blocked"
@@ -28,24 +29,35 @@ WARN = "warn"
 OFF = "off"
 
 
-# step -> check(user, client_id), for a step that another app answers (onboarding may not import deployments)
+# step -> (check, statuses), for a step that another app answers (onboarding may not import deployments)
 _REGISTERED: dict = {}
 
 
-def register(step: str, check) -> None:
-    _REGISTERED[step] = check
+def register(step: str, check, statuses) -> None:
+    """``check(user, client_id) -> (code, status)``. ``statuses(user, client_ids, held) -> {client_id: status}``
+    answers for many clients in a fixed number of queries (``held``: the user's effective permissions); only whether it
+    is ``ok``, ``off`` or neither has to agree with ``check``."""
+    _REGISTERED[step] = (check, statuses)
 
 
 def _not_checked() -> tuple[str, str]:
     return "not_checked", OFF
 
 
+def _contacts(client_ids):
+    """The contacts one can reach."""
+    # guard: unscoped-ok: existence only, for clients whose onboarding the caller may read
+    return ClientContact.objects.filter(~Q(email="") | ~Q(phone=""), client_id__in=client_ids)
+
+
 def _client(row, user, held) -> tuple[str, str]:
-    # guard: unscoped-ok: existence only, for a client whose onboarding the caller may read
-    contacts = ClientContact.objects.filter(client_id=row.client_id)
-    if contacts.filter(~Q(email="") | ~Q(phone="")).exists():
+    if _contacts([row.client_id]).exists():
         return "contact_recorded", OK
     return "contact_missing", WARN
+
+
+def _with_contact(client_ids, user, held) -> set:
+    return set(_contacts(client_ids).values_list("client_id", flat=True))
 
 
 def _reader(held, readers):
@@ -53,50 +65,91 @@ def _reader(held, readers):
     return next((key for key in readers if key in held), None)
 
 
+def _running(contracts):
+    return contracts.filter(Q(ends_on__isnull=True) | Q(ends_on__gte=cairo_day(timezone.now())))
+
+
 def _contract(row, user, held) -> tuple[str, str]:
     reader = _reader(held, READERS)
     if reader is None:
         return "hidden", OFF
     contracts = Contract.objects.for_user(user, reader).filter(client_id=row.client_id)
-    if contracts.filter(Q(ends_on__isnull=True) | Q(ends_on__gte=cairo_day(timezone.now()))).exists():
+    if _running(contracts).exists():
         return "contract_recorded", OK
     return ("contract_ended" if contracts.exists() else "contract_missing"), WARN
+
+
+def _with_contract(client_ids, user, held) -> set | None:
+    reader = _reader(held, READERS)
+    if reader is None:
+        return None
+    contracts = Contract.objects.for_user(user, reader).filter(client_id__in=client_ids)
+    return set(_running(contracts).values_list("client_id", flat=True))
+
+
+def _standing(user, reader, client_ids):
+    # reversed rows count for nothing; a refund takes money back
+    return Payment.objects.for_user(user, reader).filter(
+        client_id__in=client_ids, kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True
+    )
+
+
+def _paid(standing) -> set:
+    """The clients with money left in some currency. The net is per currency and never leaves here."""
+    refunded = When(kind=Payment.Kind.REFUND, then=-F("amount_minor"))
+    signed = Case(refunded, default=F("amount_minor"), output_field=BigIntegerField())
+    nets = standing.order_by("client_id", "currency").values("client_id", "currency").annotate(net=Sum(signed))
+    return {line["client_id"] for line in nets if line["net"] > 0}
+
+
+def _with_payment(client_ids, user, held) -> set | None:
+    reader = _reader(held, PAYMENT_READERS)
+    return None if reader is None else _paid(_standing(user, reader, client_ids))
 
 
 def _payment(row, user, held) -> tuple[str, str]:
     reader = _reader(held, PAYMENT_READERS)
     if reader is None:
         return "hidden", OFF
-    # reversed rows count for nothing; a refund takes money back. The net is per currency and never leaves here
-    standing = Payment.objects.for_user(user, reader).filter(
-        client_id=row.client_id, kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True
-    )
-    refunded = When(kind=Payment.Kind.REFUND, then=-F("amount_minor"))
-    signed = Case(refunded, default=F("amount_minor"), output_field=BigIntegerField())
-    nets = standing.order_by("currency").values("currency").annotate(net=Sum(signed))
-    if any(line["net"] > 0 for line in nets):
+    standing = _standing(user, reader, [row.client_id])
+    if _paid(standing):
         return "payment_recorded", OK
     paid = standing.filter(kind=Payment.Kind.PAYMENT).exists()
     return ("payment_refunded" if paid else "payment_missing"), WARN
 
 
-def _servers(row):
-    # guard: unscoped-ok: existence only, for a client whose onboarding the caller may read
-    return Server.objects.filter(client_id=row.client_id, archived_at__isnull=True).exclude(
+def _servers(client_ids):
+    # guard: unscoped-ok: existence only, for clients whose onboarding the caller may read
+    return Server.objects.filter(client_id__in=client_ids, archived_at__isnull=True).exclude(
         status=Server.Status.DECOMMISSIONED
     )
 
 
+def _addressed(client_ids):
+    return _servers(client_ids).exclude(address="")
+
+
+def _pinned(client_ids):
+    return _addressed(client_ids).exclude(ssh_host_key_fingerprint="")  # the same server must have both
+
+
+def _with_server(client_ids, user, held) -> set:
+    return set(_addressed(client_ids).values_list("client_id", flat=True))
+
+
+def _with_host_key(client_ids, user, held) -> set:
+    return set(_pinned(client_ids).values_list("client_id", flat=True))
+
+
 def _server(row, user, held) -> tuple[str, str]:
-    servers = _servers(row)
-    if servers.exclude(address="").exists():
+    servers = _servers([row.client_id])
+    if _addressed([row.client_id]).exists():
         return "server_recorded", OK
     return ("address_missing" if servers.exists() else "server_missing"), BLOCKED
 
 
 def _server_confirm(row, user, held) -> tuple[str, str]:
-    # the same server must have both
-    if _servers(row).exclude(address="").exclude(ssh_host_key_fingerprint="").exists():
+    if _pinned([row.client_id]).exists():
         return "host_key_recorded", OK
     return "host_key_missing", BLOCKED
 
@@ -120,6 +173,14 @@ CHECKS = (
     ("brand", _brand),
     ("deploy", None),
 )
+# the same checks for many clients: the clients whose step is done, or None when the caller may not know
+_DONE = {
+    "client": _with_contact,
+    "contract": _with_contract,
+    "payment": _with_payment,
+    "server": _with_server,
+    "server_confirm": _with_host_key,
+}
 
 
 def checks_of(user, row: Onboarding) -> list[dict]:
@@ -130,8 +191,33 @@ def checks_of(user, row: Onboarding) -> list[dict]:
         if check:
             code, status = check(row, user, held)
         elif step in _REGISTERED:
-            code, status = _REGISTERED[step](user, row.client_id)
+            code, status = _REGISTERED[step][0](user, row.client_id)
         else:
             code, status = _not_checked()
         results.append({"step": step, "code": code, "status": status})
     return results
+
+
+def progress_of(user, rows: list[Onboarding], held=None) -> dict:
+    """``{onboarding pk: {step: True, False or None}}``: done, not done, or not known (not checked yet, or not for this
+    person). It agrees with ``checks_of`` (``ok`` = True, ``off`` = None) in a number of queries that does not depend on
+    the number of rows. ``rows`` are ones the caller was allowed to read."""
+    if not rows:
+        return {}
+    held = rbac.effective_permissions(user) if held is None else held
+    ids = [row.client_id for row in rows]
+    found: dict = {row.pk: dict.fromkeys(STEP_KEYS) for row in rows}
+    for step in STEP_KEYS:
+        if step in _DONE:
+            done = _DONE[step](ids, user, held)
+            answers = {} if done is None else {pk: pk in done for pk in ids}
+        elif step in _REGISTERED:
+            statuses = _REGISTERED[step][1](user, ids, held)
+            answers = {pk: None if status == OFF else status == OK for pk, status in statuses.items()}
+        else:
+            continue
+        for row in rows:
+            found[row.pk][step] = answers.get(row.client_id)
+    for row in rows:
+        found[row.pk][BRAND_STEP] = bool(row.brand_done_at)
+    return found
