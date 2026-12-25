@@ -1,6 +1,6 @@
 import { useMe } from "@/features/auth/useMe";
 import { hasPermission } from "@/features/auth/permissions";
-import { financeReaders, revenueReaders } from "@/components/layout/navigation";
+import { financeReaders, paymentReaders, revenueReaders } from "@/components/layout/navigation";
 import { useId } from "react";
 
 import { exponent } from "../format";
@@ -70,18 +70,20 @@ export function serviceName(service: Service, tx: (en: string) => string): strin
   return tx(service === "lms" ? "LMS" : service === "khatwa_ai" ? "Khatwa AI" : "VStream");
 }
 
-/** The pages of the Finance tab bar the person may open. A page nothing backs yet (Payments, Invoices) is shown disabled. */
+/** The pages of the Finance tab bar the person may open. */
 export function useFinanceTabs() {
   const me = useMe();
   const tx = useBoardText();
   const finance = financeReaders.some((key) => hasPermission(me, key));
+  const payments = paymentReaders.some((key) => hasPermission(me, key));
+  const share = hasPermission(me, "finance.view"); // our share of the sales; the API also wants sales.view and business metrics
   const revenue = revenueReaders.every((key) => hasPermission(me, key));
   const expenses = EXPENSE_VIEWERS.some((key) => hasPermission(me, key));
   return [
     { id: "contracts", label: tx("Contracts"), to: "/finance/contracts", shown: finance },
-    { id: "payments", label: tx("Payments · section"), soon: true, shown: finance },
-    { id: "invoices", label: tx("Invoices · section"), soon: true, shown: finance },
-    { id: "revenue", label: tx("Revenue"), to: "/finance/revenue", shown: revenue },
+    { id: "payments", label: tx("Payments · section"), to: "/finance/payments", shown: payments },
+    { id: "invoices", label: tx("Invoices · section"), to: "/finance/invoices", shown: finance },
+    { id: "revenue", label: tx("Revenue"), to: "/finance/revenue", shown: share || revenue },
     { id: "expenses", label: tx("Expenses"), to: EXPENSES_PATH, shown: expenses },
     { id: "vendors", label: tx("Vendors"), to: VENDORS_PATH, shown: expenses },
     { id: "profit", label: tx("Profit and loss"), to: PROFIT_PATH, shown: expenses && revenue },

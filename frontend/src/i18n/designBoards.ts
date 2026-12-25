@@ -1,9 +1,11 @@
 import { EXPENSES_AR } from "./designBoardsExpenses";
+import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
 import { PAYMENTS_AR } from "./designBoardsPayments";
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
 const BASE_AR: Record<string, string> = {
+  ...FINANCE_LISTS_AR,
   ...INVOICES_AR,
   ...PAYMENTS_AR,
   ...SHARED_PIECES_AR,

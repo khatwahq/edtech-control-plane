@@ -148,7 +148,7 @@ export const NAV_GROUPS: NavGroup[] = [
 export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon; alsoActive?: string[] }[] }
 
 /** The pages under the Finance tab bar, which all keep Finance marked in the sidebar. */
-const FINANCE_PAGES = ["/finance/revenue", EXPENSES_PATH, "/finance/vendors", "/finance/profit-and-loss"];
+const FINANCE_PAGES = ["/finance/payments", "/finance/invoices", "/finance/revenue", EXPENSES_PATH, "/finance/vendors", "/finance/profit-and-loss"];
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
   { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }] },

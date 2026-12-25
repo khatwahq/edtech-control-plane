@@ -19,6 +19,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { hasPermission } from "@/features/auth/permissions";
+import { useMe } from "@/features/auth/useMe";
 import { useT } from "@/i18n";
 import { cairoToday, formatDay } from "@/lib/datetime";
 import { useNarrow } from "@/lib/useNarrow";
@@ -26,12 +28,14 @@ import { useNarrow } from "@/lib/useNarrow";
 import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
+import { ClientPicker } from "./ContractDialogs";
 import { CurrencyField } from "./CurrencyField";
 import {
-  type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useRecordPaymentMutation,
+  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
-import { parseAmount } from "./format";
+import { amountText, parseAmount } from "./format";
+import { useGetOpenInvoicesQuery } from "./page/financePageApi";
 import { useFinanceText } from "./text";
 
 const KIND_BADGE: Record<PaymentKind, BadgeTone> = { payment: "ok", refund: "warn", reversal: "neutral" };
@@ -238,16 +242,35 @@ export function RecordPaymentDialog({ clientId, currency, rows, trigger }: { cli
   );
 }
 
-function RecordForm({ clientId, currency, rows, done }: { clientId: string; currency: string; rows: Payment[]; done: () => void }) {
-  const { tx, day } = useFinanceText();
+/** The invoice "Mark paid" was pressed on. */
+export type PaidInvoice = Pick<Invoice, "id" | "number" | "currency" | "open_minor">;
+
+/**
+ * The form itself. Without a `clientId` it asks for the client first. A payment can say which open invoice it pays: the
+ * API's suggestions are offered and none is chosen for the person.
+ */
+export function RecordForm({ clientId: known, currency, rows: given, invoice, done }: { clientId?: string; currency: string; /** The client's payments; read here when the client is chosen in the form. */ rows?: Payment[]; invoice?: PaidInvoice; done: () => void }) {
+  const [picked, setPicked] = useState("");
+  const clientId = known ?? picked;
+  const theirs = useGetClientPaymentsQuery(clientId, { skip: Boolean(given) || !clientId });
+  const rows = given ?? theirs.currentData?.results ?? [];
+  const readsInvoices = hasPermission(useMe(), "finance.view");
+  const [pays, setPays] = useState(invoice?.id ?? "");
+  const { tx, day, money } = useFinanceText();
   const { language } = useT();
-  const [draft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: "", currency: currency || "EGP", received_on: "", reference: "", note: "" });
+  const [draft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency || "EGP", received_on: "", reference: "", note: "" });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
   const [reason, setReason] = useState<DuplicateReason | "">("");
   const [record, recording] = useRecordPaymentMutation();
   const fields = fieldErrors(error);
+  const typed = parseAmount(draft.amount, draft.currency).minor ?? undefined;
+  const open = useGetOpenInvoicesQuery({ clientId, currency: draft.currency, amount_minor: typed }, { skip: !clientId || !readsInvoices || Boolean(invoice) || draft.kind !== "payment" });
+  const offered = draft.kind === "payment" ? open.data?.results.filter((row) => row.currency === draft.currency) ?? [] : [];
+  const target = draft.kind !== "payment" ? undefined : invoice ?? offered.find((row) => row.id === pays);
+  // more than the invoice has open: only what is open is linked to it, the rest of the payment stays free
+  const extra = Boolean(target?.open_minor && typed && typed > target.open_minor);
 
   const set = (patch: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -266,6 +289,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
 
   function read() {
     const errors: Record<string, string> = {};
+    if (!clientId) errors.client = "Choose a client.";
     if (!draft.purpose) errors.purpose = "Choose what the money is for.";
     if (asksService && !service) errors.service = "Choose the service, or that it is for none.";
     if (!draft.method) errors.method = "Choose how the money came.";
@@ -279,6 +303,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
       if (!reason) errors.duplicate_reason = "Choose why this is not a duplicate.";
       else if (reason === "other" && !draft.note.trim()) errors.note = "Explain the reason in the note.";
     }
+    if (target && target.currency !== code) errors.currency = "The payment and the invoice are in two currencies, and nothing is converted.";
     return { errors, minor: parsed.minor, code };
   }
 
@@ -300,6 +325,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
       received_on: draft.received_on,
       reference: draft.reference.trim() || null,
       note: draft.note.trim(),
+      ...(target ? { invoice: target.id, ...(extra ? { allocate_minor: target.open_minor! } : {}) } : {}),
       ...(warning && reason ? { confirm_duplicate: true as const, duplicate_reason: reason } : {}),
     });
     if (result.error) {
@@ -321,8 +347,15 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
     <SheetForm onSubmit={submit} busy={recording.isLoading} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
       note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
       error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
-      <SegmentField required label={tx("Kind")} value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })} error={errorFor("kind")}
-        options={[{ value: "payment", label: tx("Payment received") }, { value: "refund", label: tx("Refund paid out") }]} />
+      {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
+      {invoice && (
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl bg-soft px-3.5 py-3 text-[13px] text-t2">
+          <span>{tx("Pays invoice {number}", { number: invoice.number ?? "" })}</span>
+          {invoice.open_minor != null && <span className="ms-auto font-semibold text-t1">{tx("{amount} open", { amount: money(invoice.open_minor, invoice.currency) })}</span>}
+        </div>
+      )}
+      {!invoice && <SegmentField required label={tx("Kind")} value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })} error={errorFor("kind")}
+        options={[{ value: "payment", label: tx("Payment received") }, { value: "refund", label: tx("Refund paid out") }]} />}
       <FieldPair>
         <Field required label={tx("Received on")} error={errorFor("received_on")}>
           <DatePicker placeholder={tx("Pick a date")} value={draft.received_on} onChange={(received_on) => set({ received_on })} />
@@ -343,6 +376,11 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
         </Field>
         <CurrencyField value={draft.currency} own={currency} onChange={(next) => set({ currency: next })} error={errorFor("currency")} />
       </FieldPair>
+      {extra && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("This is more than the invoice has open. {amount} pays the invoice; the rest stays on the client's payment, linked to nothing.", { amount: money(target!.open_minor, target!.currency) })}</p>}
+      {!invoice && offered.length > 0 && (
+        <LabeledSelect label={tx("Which invoice it pays")} value={pays} onValueChange={setPays} error={errorFor("invoice")} hint={tx("Leave it if you do not know. You can link it later from the payment.")}
+          options={[{ value: "", label: tx("No invoice yet · control") }, ...offered.map((row) => ({ value: row.id, label: [row.number, row.open_minor === null ? null : money(row.open_minor, row.currency), row.exact ? tx("same amount") : null].filter(Boolean).join(" · ") }))]} />
+      )}
       <SegmentField required label={tx("Method")} value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })} error={errorFor("method")}
         options={Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label: tx(label) }))} />
       <Field label={tx("Reference")} hint={tx("The bank or transfer reference, if there is one.")} error={errorFor("reference")}>

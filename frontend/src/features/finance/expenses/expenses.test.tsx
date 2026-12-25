@@ -113,13 +113,11 @@ describe("Expenses: access", () => {
 });
 
 describe("Expenses: the list", () => {
-  it("shows the finance tab bar with the pieces that have no backend disabled", async () => {
+  it("shows the finance tab bar with every page the person may open", async () => {
     renderApp("/finance/expenses", meWith("finance.expenses.view", "finance.view"), serve().handler);
     await screen.findByText("Claude API");
     const tabs = screen.getByRole("navigation", { name: "Finance" });
-    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Contracts", "Expenses", "Vendors"]);
-    expect(within(tabs).getByText("Payments")).toHaveAttribute("aria-disabled", "true");
-    expect(within(tabs).getByText("Invoices")).toHaveAttribute("aria-disabled", "true");
+    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Contracts", "Payments", "Invoices", "Revenue", "Expenses", "Vendors"]);
     expect(screen.getByRole("button", { name: /Export/ })).toBeDisabled();
   });
 

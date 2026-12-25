@@ -132,19 +132,20 @@ describe("Client hub: Money tab, laid out as the board", () => {
     expect((await screen.findByText(/is 13 days overdue/)).closest("[role=status]")).toHaveTextContent("INV-0021 is 13 days overdue. A reminder can go out on WhatsApp from here. Nothing is sent until you press the button.");
   });
 
-  it("the header carries the board's two buttons: New invoice (disabled, Soon) and Record payment; the Money tab counts open and overdue invoices", async () => {
+  it("the header carries the board's two buttons: New invoice (finance.manage) and Record payment; the Money tab counts open and overdue invoices", async () => {
     const user = userEvent.setup();
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     expect((await screen.findAllByRole("button", { name: "Record payment" }))[0]).toBeEnabled();
     const [newInvoice] = screen.getAllByRole("button", { name: "New invoice" });
-    expect(newInvoice).toBeDisabled();
     expect(screen.queryByRole("link", { name: /Manage client/ })).toBeNull(); // the board's header on this tab has these two only
-    await user.hover(newInvoice!.parentElement!);
-    expect((await screen.findAllByText("Soon")).length).toBeGreaterThan(0);
+    await user.click(newInvoice!);
+    const form = within(await screen.findByRole("dialog", { name: "New invoice" }));
+    expect(form.queryByRole("combobox", { name: "Client" })).toBeNull(); // it is this client's
+    await user.click(form.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("tab", { name: /^Money/ })).toHaveTextContent("Money3")); // INV-0014 and INV-0024 open, INV-0021 overdue
   });
 
-  it("the invoices table has the board's columns; Due is a short day, the overdue row is highlighted, New invoice sits disabled in its place", async () => {
+  it("the invoices table has the board's columns; Due is a short day, the overdue row is highlighted, New invoice sits in its place", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     await screen.findByText("INV-0021");
     const card = screen.getByRole("heading", { name: "Invoices" }).closest("section")!;

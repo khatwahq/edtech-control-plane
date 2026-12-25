@@ -78,14 +78,14 @@ describe("the revenue dashboard", () => {
     [["finance.revenue", "servers.costs"]],
     [["clients.business_metrics", "servers.costs", "finance.view", "finance.manage"]],
   ])("without finance.revenue AND clients.business_metrics (%j): no nav item, the page is refused and nothing is asked", async (keys) => {
-    const { fetch } = renderApp("/finance/revenue", meWith(...keys), serve(WITH_COSTS));
+    const { fetch } = renderApp("/finance/revenue/by-month", meWith(...keys), serve(WITH_COSTS));
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Revenue" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
   });
 
   it("shows revenue only, each currency apart, without cost or margin, and says paid / outstanding is not available", async () => {
-    const { fetch } = renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
+    const { fetch } = renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
     const table = await screen.findByRole("table", { name: "Revenue per client and month" });
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
       ["Client", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Total revenue"],
@@ -108,7 +108,7 @@ describe("the revenue dashboard", () => {
   });
 
   it("with servers.costs shows cost, margin, the converted mark, no rate, the unassigned row and the providers", async () => {
-    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
+    renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
     const table = await screen.findByRole("table", { name: "Revenue per client and month" });
     expect(within(table).getAllByRole("columnheader").at(-1)).toHaveTextContent("Total cost");
     const client = within(table).getByRole("row", { name: /Client A/ });
@@ -126,7 +126,7 @@ describe("the revenue dashboard", () => {
   });
 
   it("keeps the Client column fixed and opaque over the scrolled months, in both themes and on hover", async () => {
-    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
+    renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
     const table = await screen.findByRole("table", { name: "Revenue per client and month" });
     const fixed = [within(table).getByRole("columnheader", { name: "Client" }), within(table).getByRole("rowheader", { name: /Client A/ })];
     for (const cell of fixed) {
@@ -141,7 +141,7 @@ describe("the revenue dashboard", () => {
   });
 
   it("says so when there is nothing yet", async () => {
-    renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve({ ...REVENUE_ONLY, clients: [], fleet: { revenue: [] } }));
+    renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics"), serve({ ...REVENUE_ONLY, clients: [], fleet: { revenue: [] } }));
     expect(await screen.findByText("No revenue yet")).toBeVisible();
   });
 
@@ -180,7 +180,7 @@ describe("the revenue dashboard", () => {
       ["This year", "?period=this_year"], ["Lifetime", "?period=lifetime"],
     ])("choosing %s asks for %s; the default asks for none", async (label, query) => {
       const user = userEvent.setup();
-      const { fetch } = renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
+      const { fetch } = renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
       expect(await screen.findByRole("radio", { name: "Last 12 months" })).toBeChecked();
       await user.click(screen.getByRole("radio", { name: label }));
       await screen.findByRole("table", { name: "Revenue per client and month" });
@@ -206,7 +206,7 @@ describe("the revenue dashboard", () => {
 
     it("a custom range asks only once both days are chosen", async () => {
       const user = userEvent.setup();
-      const { fetch } = renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
+      const { fetch } = renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics"), serve(REVENUE_ONLY));
       await user.click(await screen.findByRole("radio", { name: "Custom" }));
       await user.click(screen.getByRole("button", { name: "From" }));
       await chooseDay(user, "2026-03-01");
@@ -222,7 +222,7 @@ describe("the revenue dashboard", () => {
 
     it("lifetime shows the period, the complete months' cost and an open month's revenue alone", async () => {
       const user = userEvent.setup();
-      renderApp("/finance/revenue", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"),
+      renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"),
         (_request, url) => (url.pathname === "/api/finance/revenue/" ? Response.json(url.search ? PERIOD_ANSWER : WITH_COSTS) : undefined));
       await user.click(await screen.findByRole("radio", { name: "Lifetime" }));
       const table = await screen.findByRole("table", { name: "Revenue per client and month" });

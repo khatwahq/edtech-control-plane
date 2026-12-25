@@ -89,19 +89,12 @@ export function RepeatPill({ cycle }: { cycle: "monthly" | "yearly" }) {
 const TAB = "-mb-px me-[22px] inline-flex shrink-0 whitespace-nowrap h-[42px] items-center border-b-2 text-[13.5px] ar:text-[14px] ";
 
 /** The Finance tab bar of the board: Contracts, Payments, Invoices, Revenue, Expenses, Vendors, Profit and loss. */
-export function FinanceTabs({ current }: { current: "contracts" | "revenue" | "expenses" | "vendors" | "profit" }) {
+export function FinanceTabs({ current }: { current: "contracts" | "payments" | "invoices" | "revenue" | "expenses" | "vendors" | "profit" }) {
   const tabs = useFinanceTabs();
   const tx = useBoardText();
   return (
     <nav aria-label={tx("Finance")} className="flex border-b border-line max-[899px]:overflow-x-auto max-[899px]:overflow-y-hidden">
       {tabs.map((tab) => {
-        if (!tab.to) {
-          return (
-            <Soon key={tab.id}>
-              <span aria-disabled="true" className={cn(TAB, "cursor-not-allowed border-transparent font-medium text-t3")}>{tab.label}</span>
-            </Soon>
-          );
-        }
         const active = tab.id === current;
         return (
           <Link key={tab.id} to={tab.to} aria-current={active ? "page" : undefined}

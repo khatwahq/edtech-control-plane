@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, packageManagers,
+  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, paymentReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -26,7 +26,10 @@ import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
 import { ClientFinanceRoute } from "@/features/finance/ClientFinanceRoute";
-import { ContractsPage } from "@/features/finance/ContractsPage";
+import { ContractsPage } from "@/features/finance/page/ContractsPage";
+import { InvoicesPage } from "@/features/finance/page/InvoicesPage";
+import { PaymentsPage } from "@/features/finance/page/PaymentsPage";
+import { RevenueRoute } from "@/features/finance/page/RevenueSharePage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { FxRatesPage } from "@/features/finance/FxRatesPage";
 import { RevenuePage } from "@/features/finance/RevenuePage";
@@ -118,6 +121,8 @@ export const routes: RouteObject[] = [
               },
               // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
               { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              { path: "finance/payments", element: <RequirePermission anyOf={paymentReaders}><PaymentsPage /></RequirePermission> },
+              { path: "finance/invoices", element: <RequirePermission anyOf={financeReaders}><InvoicesPage /></RequirePermission> },
               // someone who reads clients goes to the client's Money tab (panel v2); a finance role alone keeps this page.
               // a client's finance page (F7a: Contract, Invoices, Payments; ?tab=), kept at F5b's address so its links
               // still land: a reader of any tab (finance.record_payment reads Payments alone)
@@ -125,8 +130,10 @@ export const routes: RouteObject[] = [
                 path: "finance/contracts/:clientId",
                 element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinanceRoute /></RequirePermission>,
               },
-              // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
-              { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
+              // our share of each client's sales (finance.view; the API hides the amounts without sales.view and business metrics),
+              // and the monthly revenue, cost and margin (PR F8): finance.revenue AND clients.business_metrics, as the API asks
+              { path: "finance/revenue", element: <RevenueRoute /> },
+              { path: "finance/revenue/by-month", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
               // expenses (backend finance.expenses.view / .manage): the ledger, one expense, the vendors and the profit and loss
               { path: "finance/expenses", element: <RequirePermission anyOf={expenseReaders}><ExpensesPage /></RequirePermission> },
               { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },
