@@ -230,14 +230,21 @@ class AiWalletEntry(_Record):
 
     ``reconcile``: the balance the provider's own page showed. ``total_micro``: all the service had ever charged for
     this provider at that moment, read from it in the same request. ``expected_micro``: what the panel thought was
-    left just before (null: it could not say)."""
+    left just before (null: it could not say). ``read_at``: the time of that reading, by the service's clock.
+
+    ``reset``: the panel saw a lifetime total lower than an earlier one, so the service's ledger is another (a restored
+    or new database) and what was spent meanwhile is unknown. Nothing is said to be left until somebody reconciles."""
 
     class Kind(models.TextChoices):
         TOPUP = "topup"
         RECONCILE = "reconcile"
+        RESET = "reset"
 
     provider = models.CharField(max_length=12, choices=ProviderId.choices)
-    version = models.PositiveIntegerField()  # 1, 2, ... per provider, both kinds
+    version = models.PositiveIntegerField()  # 1, 2, ... per provider, every kind
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )  # null: the panel itself, a reset only
     kind = models.CharField(max_length=9, choices=Kind.choices)
     credit_micro = models.PositiveBigIntegerField(null=True, blank=True)
     paid_on = models.DateField(null=True, blank=True)
@@ -248,6 +255,7 @@ class AiWalletEntry(_Record):
     balance_micro = models.PositiveBigIntegerField(null=True, blank=True)
     expected_micro = models.BigIntegerField(null=True, blank=True)
     total_micro = models.PositiveBigIntegerField(null=True, blank=True)
+    read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["provider", "version"]
@@ -258,6 +266,8 @@ class AiWalletEntry(_Record):
             models.CheckConstraint(
                 condition=Q(
                     kind="topup",
+                    created_by__isnull=False,
+                    read_at__isnull=True,
                     credit_micro__gt=0,
                     paid_on__isnull=False,
                     expense__isnull=False,
@@ -267,12 +277,26 @@ class AiWalletEntry(_Record):
                 )
                 | Q(
                     kind="reconcile",
+                    created_by__isnull=False,
+                    read_at__isnull=False,
                     credit_micro__isnull=True,
                     paid_on__isnull=True,
                     expense__isnull=True,
                     in_balance=False,
                     balance_micro__isnull=False,
                     total_micro__isnull=False,
+                )
+                | Q(
+                    kind="reset",
+                    created_by__isnull=True,
+                    credit_micro__isnull=True,
+                    paid_on__isnull=True,
+                    expense__isnull=True,
+                    in_balance=False,
+                    balance_micro__isnull=True,
+                    expected_micro__isnull=True,
+                    total_micro__isnull=False,
+                    read_at__isnull=False,
                 ),
                 name="aireviewer_wallet_shape",
             ),

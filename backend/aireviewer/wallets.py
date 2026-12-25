@@ -6,9 +6,10 @@ of two totals is the spend. So a call at the very moment of a reconcile is count
 is all top-ups - the lifetime total.
 
 It is null, with a ``reason``, when it cannot be said: no entry yet (``not_set_up``); more spent than was ever topped
-up, or spend that names no provider, and never reconciled (``reconcile_first``); a lifetime total lower than the one
-kept, so the service's ledger is another (``reconcile_again``); a service without this report (``not_reported``) or one
-that never answered (``unavailable``).
+up, or spend that names no provider, and never reconciled (``reconcile_first``); a lifetime total that was seen to go
+down, so the service's ledger is another (``reconcile_again``: a ``reset`` entry keeps it so until somebody reconciles,
+even when the total has grown past the old one again); a service without this report (``not_reported``) or one
+that never answered, or not for this provider (``unavailable``).
 
 **A top-up** is one expense under the Khatwa AI service and one entry, in one transaction. One dated before the last
 reconcile's day is in that balance already; on the same day the person says whether it is. Reversing the expense takes
@@ -17,12 +18,16 @@ it back.
 **Days left** = remaining / the average of today and the six days before it, over the time really gone (from the
 provider's first day of spend if that is later, a day at least). With no spend there is no such number.
 
-**When the service does not answer** the last good reading is shown with its time (``stale``), all figures as of then.
-It opens and resolves no alert and is never used for a reconcile.
+**Readings.** One is used for FRESH_SECONDS, so that a page view does not ask the service each time; a reconcile and
+the hourly check always ask. When the service does not answer, the last good reading is shown with its time
+(``stale``), all figures as of then: it moves no alert. A reading older than the last reconcile, or than one already
+kept (a slow answer), is never used.
 
 **The alert** (``aireviewer.wallet_low``, Owners only, no amounts): one per provider. A warning below WARNING_DAYS, it
-becomes critical below URGENT_DAYS or with nothing left, and is resolved when neither holds. Checked after each read
-and by the hourly ``aireviewer_usage_snapshot``, both in ``web`` (decision 52).
+becomes critical below URGENT_DAYS or with nothing left. The average moves with the hours of a day, so it is resolved
+only from RESOLVE_DAYS on, without any spend, or when a top-up or reconcile made after it brought more than
+WARNING_DAYS; one that brought less than that turns a critical alert into a new warning. Checked after each read and by
+the hourly ``aireviewer_usage_snapshot``, both in ``web`` (decision 52).
 
 Lock order (DEVELOPMENT.md): the actor (step 1), the wallet's advisory lock, then the vendor and the rest of a new
 expense, or the session (step 3) or the alert (step 2d); the audit events last. No lock is held while the service is
@@ -44,7 +49,7 @@ from expenses import services as expenses
 from expenses.models import MANAGE as EXPENSES_MANAGE
 from expenses.models import Expense, Service
 from notifications import services as alerts
-from notifications.models import OWNERS, Severity, Subject
+from notifications.models import OWNERS, Alert, Severity, Subject
 from rbac import services as rbac
 
 from . import client as service
@@ -57,13 +62,18 @@ logger = logging.getLogger(__name__)
 
 LOW_KIND = "aireviewer.wallet_low"
 WARNING_DAYS, URGENT_DAYS = 7, 3
+RESOLVE_DAYS = 10
 WINDOW_DAYS = 7
 DAY_SECONDS = 24 * 60 * 60
 MICRO_PER_CENT = 10_000
 HISTORY = 100
 _LOCK_BASE = 734_520  # pg advisory locks: base + the provider's place in PREPAID
-_LAST_READING = "aireviewer.provider_spend.v1"
+MAX_MICRO = 10**12  # a million US dollars: a typing guard
+_LAST_READING = "aireviewer.provider_spend.v2"  # (the report, when it was asked for)
+_FAILED = "aireviewer.provider_spend_failed.v2"  # why the last request failed
+_HIGHEST = "aireviewer.provider_total.v2:"  # + provider: the highest lifetime total seen, and when
 _KEEP_SECONDS = 30 * DAY_SECONDS
+FRESH_SECONDS = 60
 
 NOT_SET_UP, RECONCILE_FIRST, RECONCILE_AGAIN = "not_set_up", "reconcile_first", "reconcile_again"
 NOT_REPORTED, UNAVAILABLE = "not_reported", "unavailable"
@@ -76,21 +86,33 @@ Kind = AiWalletEntry.Kind
 
 
 def _read() -> service.SpendReport:
+    """The service's report now. It becomes the last reading unless a newer one was kept meanwhile."""
     today = timezone.localdate()
     first = min(month_of(today), today - timedelta(days=WINDOW_DAYS - 1))
     report = service.provider_spend(first, today)
-    cache.set(_LAST_READING, report, _KEEP_SECONDS)
+    kept = cache.get(_LAST_READING)
+    if kept is None or kept[0].as_of <= report.as_of:
+        cache.set(_LAST_READING, (report, timezone.now()), _KEEP_SECONDS)
+    cache.delete(_FAILED)
     return report
 
 
 def _reading() -> tuple[service.SpendReport | None, str | None]:
-    """The report now, or the last good one with the reason it is not new; ``(None, reason)`` when there is none."""
-    try:
-        return _read(), None
-    except service.ServiceError as exc:
-        # guard: not-a-secret: compares the service client's fixed error code
-        reason = NOT_REPORTED if exc.code == service.NOT_FOUND else UNAVAILABLE
-    return cache.get(_LAST_READING), reason
+    """The report, at most FRESH_SECONDS old, or the last good one with the reason it is not new; ``(None, reason)``
+    when there is none. A failed request is not repeated within the same time: each reader would wait for it."""
+    kept = cache.get(_LAST_READING)
+    if kept is not None and timezone.now() - kept[1] < timedelta(seconds=FRESH_SECONDS):
+        return kept[0], None
+    reason = cache.get(_FAILED)
+    if reason is None:
+        try:
+            _read()
+            return cache.get(_LAST_READING)[0], None  # a newer one, if this answer was slow
+        except service.ServiceError as exc:
+            # guard: not-a-secret: compares the service client's fixed error code
+            reason = NOT_REPORTED if exc.code == service.NOT_FOUND else UNAVAILABLE
+            cache.set(_FAILED, reason, FRESH_SECONDS)
+    return (kept[0] if kept else None), reason
 
 
 # --- arithmetic -----------------------------------------------------------------------------------------------------
@@ -111,17 +133,24 @@ def _taken_back(entries) -> set:
     return {topups[pk] for pk in undone}
 
 
-def _remaining(entries, spend: service.ProviderSpend, unsplit: int) -> tuple[int | None, str | None]:
+def _remaining(entries, name: str, report: service.SpendReport) -> tuple[int | None, str | None]:
+    spend = report.providers.get(name)
+    if spend is None:
+        return None, UNAVAILABLE if entries else NOT_SET_UP
+    if any(entry.kind == Kind.RESET for entry in entries):
+        return None, RECONCILE_AGAIN
     undone = _taken_back(entries)
     added = sum(e.credit_micro for e in entries if e.kind == Kind.TOPUP and not e.in_balance and e.pk not in undone)
     base = entries[0] if entries and entries[0].kind == Kind.RECONCILE else None
     if base is not None:
+        if report.as_of < base.read_at:
+            return None, UNAVAILABLE  # a slow answer, from before the balance was typed
         if spend.total_micro_usd < base.total_micro:
             return None, RECONCILE_AGAIN
         return base.balance_micro + added - (spend.total_micro_usd - base.total_micro), None
     if not added:
         return None, NOT_SET_UP
-    if unsplit or spend.total_micro_usd > added:
+    if report.unsplit_micro_usd or spend.total_micro_usd > added:
         return None, RECONCILE_FIRST
     return added - spend.total_micro_usd, None
 
@@ -160,9 +189,11 @@ def _entry_data(entry: AiWalletEntry, undone: set) -> dict:
         "kind": entry.kind,
         "version": entry.version,
         "recorded_at": entry.created_at,
-        "recorded_by": str(entry.created_by_id),
-        "recorded_by_name": entry.created_by.name,
+        "recorded_by": str(entry.created_by_id) if entry.created_by_id else None,
+        "recorded_by_name": entry.created_by.name if entry.created_by_id else None,
     }
+    if entry.kind == Kind.RESET:
+        return data
     if entry.kind == Kind.TOPUP:
         return {
             **data,
@@ -182,7 +213,7 @@ def _entry_data(entry: AiWalletEntry, undone: set) -> dict:
 
 
 def _wallet(rows, name: str, report: service.SpendReport | None, why: str | None) -> dict:
-    spend = report.providers[name] if report else None
+    spend = report.providers.get(name) if report else None
     today = timezone.localdate(report.as_of) if report else None
     data = {
         "id": name,
@@ -195,9 +226,7 @@ def _wallet(rows, name: str, report: service.SpendReport | None, why: str | None
     if name not in PREPAID:
         return data
     entries = _entries(rows, name)
-    remaining, reason = _remaining(entries, spend, report.unsplit_micro_usd) if spend else (None, why)
-    if spend is None and not entries:
-        reason = NOT_SET_UP
+    remaining, reason = _remaining(entries, name, report) if report else (None, why if entries else NOT_SET_UP)
     cost, seconds = _window(spend, report.as_of) if spend else (0, DAY_SECONDS)
     days = _days_left(remaining, cost, seconds) if remaining is not None else None
     newest = rows.filter(provider=name).select_related("expense", "created_by").order_by("-version")
@@ -265,29 +294,69 @@ def _text(name: str, level: str, remaining: int) -> str:
     return f"{NAMES[name]} credit lasts less than {days} days at the spend of the last week. Top it up."
 
 
+def _note_reset(name: str, entries: list, report: service.SpendReport) -> None:
+    """Keeps, once until the next reconcile, that the lifetime total went down: below the one of the last reconcile,
+    or below the highest seen since (in the cache, so best effort). Only readings taken after those count."""
+    spend = report.providers[name]
+    base = entries[0] if entries and entries[0].kind == Kind.RECONCILE else None
+    seen = [(base.total_micro, base.read_at)] if base else []
+    highest = cache.get(_HIGHEST + name)
+    if highest is not None and (base is None or highest[1] >= base.read_at):
+        seen.append(highest)
+    fell = any(at <= report.as_of and spend.total_micro_usd < total for total, at in seen)
+    if fell and entries and all(entry.kind != Kind.RESET for entry in entries):
+        entry = AiWalletEntry.objects.create(  # guard: unscoped-ok: system write, under the wallet's lock
+            provider=name,
+            version=entries[-1].version + 1,
+            kind=Kind.RESET,
+            total_micro=spend.total_micro_usd,
+            read_at=report.as_of,
+        )
+        entries.append(entry)
+    if fell or highest is None or (highest[1] <= report.as_of and spend.total_micro_usd >= highest[0]):
+        cache.set(_HIGHEST + name, (spend.total_micro_usd, report.as_of), _KEEP_SECONDS)
+
+
 def _check(report: service.SpendReport) -> None:
     for name in PREPAID:
-        spend = report.providers[name]
-        with transaction.atomic():
+        spend = report.providers.get(name)
+        if spend is None:
+            continue
+        with transaction.atomic(), audit.batch():
             _lock(name)  # against a top-up being recorded, and another check
             # guard: unscoped-ok: system path; the wallet is compared here and shown to nobody
             entries = _entries(AiWalletEntry.objects.all(), name)
-            remaining, _ = _remaining(entries, spend, report.unsplit_micro_usd)
-            if remaining is None:
-                continue  # nobody can say: nothing is opened, nothing is resolved
-            level = _level(remaining, _days_left(remaining, *_window(spend, report.as_of)))
-            if level == OK:
-                alerts.resolve_alert(f"{LOW_KIND}:{name}")
-                continue
-            alerts.open_alert(
-                LOW_KIND,
-                Severity.CRITICAL if level == URGENT else Severity.WARNING,
-                subject_type=Subject.PANEL,
-                text=_text(name, level, remaining),
-                dedupe=f"{LOW_KIND}:{name}",
-                audience=OWNERS,
-                link=SCREEN,
-            )
+            _note_reset(name, entries, report)
+            remaining, reason = _remaining(entries, name, report)
+            days = _days_left(remaining, *_window(spend, report.as_of)) if remaining is not None else None
+            _alert(name, entries, remaining, days, reason)
+
+
+def _alert(name: str, entries: list, remaining: int | None, days: int | None, reason: str | None) -> None:
+    dedupe = f"{LOW_KIND}:{name}"
+    if reason == NOT_SET_UP:  # the only top-up was taken back
+        alerts.resolve_alert(dedupe)
+    if remaining is None:
+        return  # nobody can say: nothing is opened, nothing else is resolved
+    level = _level(remaining, days)
+    # guard: unscoped-ok: system path; the wallet's own open alert
+    alert = Alert.objects.filter(dedupe=dedupe, resolved_at__isnull=True).first()
+    refilled = alert is not None and entries[-1].created_at > (alert.escalated_at or alert.opened_at)
+    if level == OK:
+        if refilled or days is None or days >= RESOLVE_DAYS:
+            alerts.resolve_alert(dedupe)
+        return
+    if refilled and level == LOW and alert.severity == Severity.CRITICAL:
+        alerts.resolve_alert(dedupe)  # its words are no longer true: a new warning follows
+    alerts.open_alert(
+        LOW_KIND,
+        Severity.CRITICAL if level == URGENT else Severity.WARNING,
+        subject_type=Subject.PANEL,
+        text=_text(name, level, remaining),
+        dedupe=dedupe,
+        audience=OWNERS,
+        link=SCREEN,
+    )
 
 
 def check_quietly(report: service.SpendReport | None = None) -> str | None:
@@ -365,11 +434,13 @@ def _in_balance(provider: str, paid_on, said: bool | None) -> bool:
 
 
 def _credit(credit_micro: int | None, amount_minor: int, currency: str) -> int:
-    if credit_micro is not None:
-        return credit_micro
-    if currency != "USD":
-        raise Invalid("Say how many US dollars the provider credited.", "credit_required")
-    return amount_minor * MICRO_PER_CENT  # a positive whole number (the view); the ledger bounds it
+    if credit_micro is None:
+        if currency != "USD":
+            raise Invalid("Say how many US dollars the provider credited.", "credit_required")
+        credit_micro = amount_minor * MICRO_PER_CENT
+    if credit_micro > MAX_MICRO:
+        raise Invalid("At most a million US dollars at once.", "invalid_amount")
+    return credit_micro
 
 
 @audit.refusals("aireviewer.wallet_topped_up", target_type="ai_provider")
@@ -448,7 +519,9 @@ def reconcile(actor, provider: str, *, balance_micro: int, version: int | None, 
         report = _read()
     except service.ServiceError as exc:
         raise _failed(exc) from None
-    spend = report.providers[provider]
+    spend = report.providers.get(provider)
+    if spend is None:
+        raise _failed(service.ServiceError(service.BAD_RESPONSE))
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         if MANAGE not in permissions:
@@ -458,7 +531,7 @@ def reconcile(actor, provider: str, *, balance_micro: int, version: int | None, 
         rbac.require_session(actor, request)
         accounts.require_step_up(getattr(request, "staff_session", None), TENANT_PURPOSE)
         entries = _entries(AiWalletEntry.objects.for_user(actor, MANAGE), provider)
-        expected, _ = _remaining(entries, spend, report.unsplit_micro_usd)
+        expected, _ = _remaining(entries, provider, report)
         entry = AiWalletEntry.objects.create(
             provider=provider,
             version=number,
@@ -466,6 +539,7 @@ def reconcile(actor, provider: str, *, balance_micro: int, version: int | None, 
             balance_micro=balance_micro,
             expected_micro=expected,
             total_micro=spend.total_micro_usd,
+            read_at=report.as_of,
             created_by=actor,
         )
         audit.record(
@@ -479,5 +553,9 @@ def reconcile(actor, provider: str, *, balance_micro: int, version: int | None, 
     return entry
 
 
-def entry_data(entry: AiWalletEntry) -> dict:
-    return _entry_data(entry, set())
+def entry_data(actor, entry: AiWalletEntry) -> dict:
+    """A new entry, for who made it. What the panel expected is a cost, so only for who may see those."""
+    data = _entry_data(entry, set())
+    if COSTS not in rbac.effective_permissions(actor):
+        data = {**data, **{key: None for key in ("expected_micro", "difference_micro") if key in data}}
+    return data

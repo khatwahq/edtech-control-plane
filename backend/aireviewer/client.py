@@ -20,7 +20,7 @@ import re
 import ssl
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
@@ -29,6 +29,7 @@ KEY_ENV = "AI_REVIEWER_ADMIN_KEY"
 TIMEOUT_SECONDS = 8  # two calls still fit inside gunicorn's 30 s
 TEST_TIMEOUT_SECONDS = 20  # the service itself waits up to 10 s for the provider; still inside gunicorn's 30 s
 MAX_BODY = 1024 * 1024
+MAX_CLOCK_SKEW = timedelta(days=1)  # a report "as of" a time further from ours is not one
 MAX_WHOLE = 2**63 - 1
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
 _ADMIN_KEY = re.compile(r"[\x21-\x7e]{16,255}")
@@ -189,7 +190,7 @@ class ProviderSpend:
 class SpendReport:
     as_of: datetime
     unsplit_micro_usd: int  # charged before the service kept the parts: no provider can be named
-    providers: dict[str, ProviderSpend]
+    providers: dict[str, ProviderSpend]  # without one whose row could not be read
 
 
 @dataclass(frozen=True)
@@ -390,25 +391,42 @@ def _aware_moment(value) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-def _spend(row: dict) -> tuple[str, ProviderSpend]:
+def _own_balance(value) -> tuple[int, datetime] | None:
+    """What the provider says is left, and when. It is information only, so one that cannot be read is no balance and
+    never spoils the report; nor is one in another currency, because nothing is converted here."""
+    try:
+        return (_micro(value["amount"]), _aware_moment(value["read_at"])) if value["currency"] == "USD" else None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _spend(row: dict) -> ProviderSpend:
     days = {_day(d["day"]): _whole(d["micro_usd"]) for d in _rows(row["days"])}
-    balance = row.get("balance")
-    if balance is not None and balance["currency"] != "USD":
-        balance = None  # the wallet is counted in US dollars, and nothing is converted here
-    return _one_of(row["id"], PROVIDER_IDS), ProviderSpend(
+    balance = _own_balance(row.get("balance"))
+    return ProviderSpend(
         total_micro_usd=_whole(row["total_micro_usd"]),
         first_day=_maybe(_day, row["first_day"]),
         days=days,
-        balance_micro=_micro(balance["amount"]) if balance else None,
-        balance_read_at=_aware_moment(balance["read_at"]) if balance else None,
+        balance_micro=balance[0] if balance else None,
+        balance_read_at=balance[1] if balance else None,
     )
 
 
 def _spend_report(data: dict) -> SpendReport:
-    providers = dict(_spend(row) for row in _rows(data["providers"]))
-    if set(providers) != set(PROVIDER_IDS):
-        raise ValueError("providers")
-    return SpendReport(_aware_moment(data["as_of"]), _whole(data["unsplit_total_micro_usd"]), providers)
+    """A provider whose row cannot be read is left out, and one the panel does not know is not looked at: neither
+    takes the others down with it."""
+    providers = {}
+    for row in _rows(data["providers"]):
+        name = row.get("id") if isinstance(row, dict) else None
+        if name in PROVIDER_IDS:
+            try:
+                providers[name] = _spend(row)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+    as_of = _aware_moment(data["as_of"])
+    if not providers or abs(as_of - datetime.now(UTC)) > MAX_CLOCK_SKEW:
+        raise ValueError("report")
+    return SpendReport(as_of, _whole(data["unsplit_total_micro_usd"]), providers)
 
 
 def _extra(row: dict) -> ExtraRequest:

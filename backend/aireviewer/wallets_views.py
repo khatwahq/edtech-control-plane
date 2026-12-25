@@ -19,8 +19,6 @@ from . import services, wallets
 from .serializers import Closed, WholeNumber, YesNo
 from .views import _valid, _View
 
-MAX_BALANCE_MICRO = 10**12  # a million US dollars: a typing guard
-
 
 class TopUpSerializer(Closed):
     version = WholeNumber(min_value=0, max_value=2**31 - 2, required=False)
@@ -28,7 +26,7 @@ class TopUpSerializer(Closed):
     vendor = serializers.UUIDField()
     amount_minor = WholeNumber(min_value=1)
     currency = serializers.CharField(max_length=3)
-    credit_micro = WholeNumber(min_value=1, max_value=MAX_BALANCE_MICRO, required=False, allow_null=True)
+    credit_micro = WholeNumber(min_value=1, max_value=wallets.MAX_MICRO, required=False, allow_null=True)
     category = serializers.UUIDField(required=False, allow_null=True)
     fx_rate = serializers.CharField(max_length=21, required=False, allow_null=True)
     fx_currency = serializers.CharField(max_length=3, required=False, allow_blank=True)
@@ -38,7 +36,7 @@ class TopUpSerializer(Closed):
 
 
 class ReconcileSerializer(Closed):
-    balance_micro = WholeNumber(min_value=0, max_value=MAX_BALANCE_MICRO)
+    balance_micro = WholeNumber(min_value=0, max_value=wallets.MAX_MICRO)
     version = WholeNumber(min_value=0, max_value=2**31 - 2, required=False)
 
 
@@ -60,7 +58,7 @@ class TopUpView(_View):
         wallets.may_top_up(request.user, request=request._request)
         values = {"version": None, **_valid(TopUpSerializer, request)}
         entry = wallets.top_up(request.user, provider, **values, request=request._request)
-        return Response(wallets.entry_data(entry), status=status.HTTP_201_CREATED)
+        return Response(wallets.entry_data(request.user, entry), status=status.HTTP_201_CREATED)
 
 
 class ReconcileView(_View):
@@ -68,4 +66,4 @@ class ReconcileView(_View):
         wallets.may_reconcile(request.user, request=request._request)
         values = {"version": None, **_valid(ReconcileSerializer, request)}
         entry = wallets.reconcile(request.user, provider, **values, request=request._request)
-        return Response(wallets.entry_data(entry), status=status.HTTP_201_CREATED)
+        return Response(wallets.entry_data(request.user, entry), status=status.HTTP_201_CREATED)

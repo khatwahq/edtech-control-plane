@@ -31,8 +31,10 @@ SPEND = "/admin/reports/provider-spend"
 
 
 @pytest.fixture(autouse=True)
-def fresh():
+def fresh(monkeypatch):
+    """Each read asks the service again; the minute a reading is kept has its own test."""
     cache.clear()
+    monkeypatch.setattr(wallets, "FRESH_SECONDS", 0)
 
 
 @pytest.fixture
@@ -171,12 +173,48 @@ def test_a_top_up_held_by_no_balance_cannot_say_so(fake, keeper, clock, vendor):
     assert Expense.objects.count() == 0  # guard: unscoped-ok: test
 
 
-def test_a_lower_lifetime_total_never_makes_money(fake, keeper, clock):
+@pytest.mark.parametrize("seen_by", ["page", "hourly check"])
+def test_a_total_that_fell_asks_for_a_reconcile_until_somebody_does(fake, keeper, clock, seen_by):
+    spent(fake, 100 * USD)
+    reconcile(keeper, clock, 50 * USD)
+    spent(fake, 20 * USD)
+    if seen_by == "page":
+        assert wallet(keeper)["reason"] == "reconcile_again"
+    else:
+        assert wallets.check_quietly() is None
+    for total in (100, 120):  # past the old total again: what was spent meanwhile is still unknown
+        spent(fake, total * USD)
+        row = wallet(keeper)
+        assert (row["remaining_micro"], row["reason"], row["version"], alerts()) == (None, "reconcile_again", 2, [])
+    newest_entry = keeper.get(f"{LIST}deepseek/entries/").json()["results"][0]
+    assert (newest_entry["kind"], newest_entry["recorded_by"]) == ("reset", None)
+    made = reconcile(keeper, clock, 30 * USD).json()
+    assert made["expected_micro"] is None
+    spent(fake, 121 * USD)
+    assert wallet(keeper)["remaining_micro"] == 29 * USD
+
+
+def test_a_fall_from_the_highest_total_seen_counts_too(fake, keeper, clock):
+    spent(fake, 100 * USD)
+    reconcile(keeper, clock, 50 * USD)
+    spent(fake, 130 * USD)
+    wallets.check_quietly()
+    spent(fake, 110 * USD)
+    assert wallet(keeper)["reason"] == "reconcile_again"
+
+
+def test_a_slow_answer_from_before_the_reconcile_changes_nothing(fake, keeper, clock):
     spent(fake, 5 * USD)
+    fake.spend["as_of"] = (timezone.now() - timedelta(minutes=5)).isoformat()
+    slow = service.provider_spend(today(), today())
+    spent(fake, 6 * USD)
+    fake.spend["as_of"] = timezone.now().isoformat()
     reconcile(keeper, clock, 9 * USD)
-    spent(fake, 4 * USD)
-    row = wallet(keeper)
-    assert (row["remaining_micro"], row["reason"], alerts()) == (None, "reconcile_again", [])
+    assert wallets.check_quietly(slow) is None
+    assert newest() == 1 and wallet(keeper)["remaining_micro"] == 9 * USD
+    fake.spend = {**fake.spend, "as_of": slow.as_of.isoformat()}
+    wallets._read()  # it does not replace the newer reading
+    assert cache.get(wallets._LAST_READING)[0].as_of > slow.as_of
 
 
 # --- days left ------------------------------------------------------------------------------------------------------
@@ -245,10 +283,54 @@ def test_an_older_service_reports_nothing(fake, keeper):
     assert wallets.check_quietly() is None
 
 
-@pytest.mark.parametrize("broken", [{"total_micro_usd": 1.5}, {"id": "other"}, {"first_day": "x"}])
-def test_a_broken_report_is_not_used(fake, keeper, broken):
-    spent(fake, 5, **broken)
+@pytest.mark.parametrize("broken", [{"total_micro_usd": 1.5}, {"first_day": "x"}, {"id": "a_fourth"}])
+def test_one_broken_provider_leaves_the_others(fake, keeper, clock, broken):
+    spent(fake, 5 * USD, name="anthropic")
+    reconcile(keeper, clock, 9 * USD, name="anthropic")
+    fake.spend["providers"] = [{**row, **broken} if row["id"] == "deepseek" else row for row in fake.spend["providers"]]
+    assert wallet(keeper, "anthropic")["remaining_micro"] == 9 * USD
+    row = wallet(keeper)
+    assert (row["remaining_micro"], row["spend_today_micro"]) == (None, None)
+    assert reconcile(keeper, clock, USD).status_code == 502
+
+
+@pytest.mark.parametrize(
+    "balance",
+    [{"amount": "1_000"}, {"amount": " 12"}, {"amount": "1." + "1" * 13}, {"amount": 5}, {"currency": None}, "x", []],
+)
+def test_an_odd_balance_spoils_nothing(fake, keeper, balance):
+    fine = {"amount": "12.34", "currency": "USD", "read_at": "2026-03-02T09:00:00Z"}
+    spent(fake, 5, {0: 5}, balance={**fine, **balance} if isinstance(balance, dict) else balance)
+    row = wallet(keeper)
+    assert (row["provider_balance_micro"], row["spend_today_micro"]) == (None, 5)
+
+
+@pytest.mark.parametrize("as_of", ["0001-01-01T00:00:00", "9999-12-31T23:59:59Z", "x", None])
+def test_a_report_of_another_time_is_not_used(fake, keeper, as_of):
+    spent(fake, 5)
+    fake.spend["as_of"] = as_of
     assert keeper.get(LIST).json()["stale_reason"] == "unavailable"
+
+
+def test_a_reading_is_used_for_a_minute_and_a_failure_too(fake, keeper, clock, monkeypatch):
+    monkeypatch.setattr(wallets, "FRESH_SECONDS", 60)
+    asked = lambda: sum(call[1] == SPEND for call in fake.calls)  # noqa: E731
+    fake.fail[("GET", SPEND)] = OSError()
+    assert [keeper.get(LIST).json()["stale_reason"] for _ in range(2)] == ["unavailable"] * 2
+    assert asked() == 1
+    cache.clear()
+    del fake.fail[("GET", SPEND)]
+    spent(fake, 5 * USD)
+    keeper.get(LIST)
+    keeper.get(LIST)
+    assert asked() == 2
+    spent(fake, 7 * USD)
+    keeper.step_up(clock, "aireviewer.tenant")  # clears the cache in tests: put the old reading back
+    wallets._read()
+    before = asked()
+    keeper.send("post", f"{LIST}deepseek/reconcile/", {"balance_micro": USD, "version": 0})
+    assert asked() == before + 1  # a reconcile always asks
+    assert AiWalletEntry.objects.get().total_micro == 7 * USD  # guard: unscoped-ok: test
 
 
 # --- the top-up's expense -------------------------------------------------------------------------------------------
@@ -318,6 +400,19 @@ def test_permissions(fake, clock, vendor, viewer, operator):
     assert newest() == 1
 
 
+def test_what_was_expected_is_a_cost(fake, clock):
+    spent(fake, 5)
+    actor = sign_in(clock, "manager@example.test", {"aireviewer.view": "all", "aireviewer.manage": "all"})
+    reconcile(actor, clock, 100)
+    made = reconcile(actor, clock, 90).json()
+    assert (made["balance_micro"], made["expected_micro"], made["difference_micro"]) == (90, None, None)
+
+
+def test_a_top_up_of_more_than_a_million_dollars_is_a_typing_mistake(fake, keeper, clock, vendor):
+    refused = top_up(keeper, clock, vendor, 1_000_001)
+    assert (refused.status_code, refused.json()["code"], newest()) == (400, "invalid_amount", 0)
+
+
 def test_off_is_empty(keeper, viewer, monkeypatch):
     monkeypatch.delenv(service.URL_ENV, raising=False)
     assert keeper.get(LIST).json() == {"enabled": False, "providers": []}
@@ -349,6 +444,9 @@ def test_one_alert_that_escalates_and_ends_with_a_top_up(fake, keeper, clock, ve
     keeper.get(LIST)
     (alert,) = alerts()
     assert (alert.severity, alert.audience, alert.link) == ("warning", "owners", "/khatwa-ai")
+    spent(fake, 1, {0: 5_500_000})  # 8 days: the average moves with the hours, so not yet the end of it
+    keeper.get(LIST)
+    assert wallet(keeper)["level"] == "ok" and alerts()[0].resolved_at is None
     spent(fake, 4 * USD + 1, {0: 6_500_000})
     assert wallets.check_quietly() is None
     (alert,) = alerts()
@@ -357,6 +455,36 @@ def test_one_alert_that_escalates_and_ends_with_a_top_up(fake, keeper, clock, ve
     keeper.get(LIST)
     (alert,) = alerts()
     assert alert.resolved_at is not None
+
+
+def test_an_alert_ends_when_the_spend_really_slows_down(fake, keeper, clock):
+    spent(fake, 1, {0: 6_500_000})
+    reconcile(keeper, clock, 6 * USD)
+    keeper.get(LIST)
+    spent(fake, 1, {0: 3_900_000})  # ten days
+    keeper.get(LIST)
+    assert alerts()[0].resolved_at is not None
+
+
+def test_a_small_top_up_makes_an_urgent_alert_a_warning(fake, keeper, clock, vendor):
+    spent(fake, 1, {0: 6_500_000})
+    reconcile(keeper, clock, USD)
+    keeper.get(LIST)
+    top_up(keeper, clock, vendor, 4, in_balance=False)
+    keeper.get(LIST)
+    old, new = alerts()
+    assert (old.severity, old.resolved_at is not None) == ("critical", True)
+    assert (new.severity, new.resolved_at) == ("warning", None) and "less than 7 days" in new.text
+
+
+def test_taking_the_only_top_up_back_ends_the_alert(fake, keeper, clock, vendor):
+    spent(fake, 0, {0: 6_500_000})
+    made = top_up(keeper, clock, vendor, 2).json()
+    keeper.get(LIST)
+    assert alerts()[0].resolved_at is None
+    keeper.step_up(clock, "finance.expenses")
+    keeper.send("post", f"/api/finance/expenses/{made['expense']['id']}/reverse/", {"reason": "Typed wrong"})
+    assert wallet(keeper)["reason"] == "not_set_up" and alerts()[0].resolved_at is not None
 
 
 def test_nothing_left_is_urgent_whatever_the_spend(fake, keeper, clock):
