@@ -45,6 +45,8 @@ describe("finance numbers", () => {
 
   it("says commission terms in one line", () => {
     expect(termsLine(null, "XXX")).toBe("No commission terms");
+    expect(termsLine({ model: "per_order", rate_bp: null, minimum_minor: null, bands: null, per_order_minor: 2000 }, "XXX")).toBe("Fixed amount per order · XXX 20.00");
+    expect(termsLine({ model: "per_order", rate_bp: null, minimum_minor: 5000, bands: null, per_order_minor: null }, "XXX")).toBe("Fixed amount per order · amount not set · minimum per month XXX 50.00");
     expect(termsLine({ model: "hybrid", rate_bp: null, minimum_minor: 5000, bands: null }, "XXX")).toBe("Minimum or percent · rate not set · minimum per month XXX 50.00");
     expect(termsLine({ model: "student_band", rate_bp: 100, minimum_minor: null, bands: [{}] }, "XXX")).toBe("Student bands · 1 band");
   });
