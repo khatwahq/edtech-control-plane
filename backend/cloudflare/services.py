@@ -424,6 +424,7 @@ def tick(api_factory=Cloudflare) -> None:
     if not enabled():
         return
     now = timezone.now()
+    news.tell_connected(now)
     # guard: unscoped-ok: the worker's own sweep
     for row in DomainSetup.objects.filter(action_state=S.QUEUED, action_at__lt=now - timedelta(minutes=2))[:20]:
         _send(str(row.pk))
@@ -431,7 +432,6 @@ def tick(api_factory=Cloudflare) -> None:
     DomainSetup.objects.filter(action_state=S.RUNNING, action_at__lt=now - STUCK).update(
         action_state=S.FAILED, error="timeout"
     )
-    news.tell_connected(now)
     for row in _waiting().order_by(F("zone_checked_at").asc(nulls_first=True))[:POLLED]:
         try:
             zone = api_factory().get_zone(row.zone_id)
