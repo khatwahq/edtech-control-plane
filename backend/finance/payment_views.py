@@ -21,6 +21,8 @@ reversal, 0 once reversed). An invoice whose total is hidden (a commission line,
 is not named beside a payment, whose amount would tell that total: such a link is left out, ``allocations_hidden`` is
 true and ``unallocated_minor`` is null.
 
+``receipts``: the proofs kept with it (``finance.payment_receipt_views``), withdrawn ones marked, never their files.
+
 ``fx_rate`` (a decimal string) and ``converted`` (the amount in EGP) are shown wherever the amount is; both are null for
 another currency without a rate, and an EGP payment is its own ``converted`` (``finance.payment_fx``).
 """
@@ -40,7 +42,15 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from . import allocations, payment_fx, payments
-from .models import CURRENCY, PAYMENT_READERS, VIEW, Payment, PaymentAllocation
+from .models import (
+    CURRENCY,
+    PAYMENT_READERS,
+    VIEW,
+    Payment,
+    PaymentAllocation,
+    PaymentReceipt,
+    PaymentReceiptWithdrawal,
+)
 from .payment_service import with_service
 from .serializers import (
     MAX_MINOR,
@@ -54,6 +64,7 @@ from .serializers import (
 from .server_costs import exponent
 
 BUSINESS = "clients.business_metrics"
+RECEIPT_PEOPLE = ("added_by", "withdrawal__withdrawn_by")  # what ``receipt_data`` reads beside the receipt
 PAGE = 200
 
 
@@ -80,7 +91,12 @@ def _readable(user):
                 "allocations",
                 queryset=allocations.with_parties(PaymentAllocation.objects.for_user(user, reader)),
                 to_attr="links",
-            )
+            ),
+            Prefetch(
+                "receipts",  # never their bytes
+                queryset=PaymentReceipt.objects.for_user(user, reader).select_related(*RECEIPT_PEOPLE).defer("content"),
+                to_attr="scoped_receipts",
+            ),
         )
     )
 
@@ -115,6 +131,28 @@ def _allocation_part(row: Payment, hidden: set) -> dict:
     }
 
 
+def receipt_data(row: PaymentReceipt) -> dict:
+    """A receipt without its file, as an expense's is shown."""
+    try:
+        withdrawal = row.withdrawal
+    except PaymentReceiptWithdrawal.DoesNotExist:
+        withdrawal = None
+    return {
+        "id": str(row.pk),
+        "type": row.file_type,
+        "size": row.size,
+        "sha256": row.sha256,
+        "added_at": row.added_at,
+        "added_by": str(row.added_by_id),
+        "added_by_name": row.added_by.name,
+        "withdrawn": withdrawal is not None,
+        "withdrawn_at": withdrawal.withdrawn_at if withdrawal else None,
+        "withdrawn_by": str(withdrawal.withdrawn_by_id) if withdrawal else None,
+        "withdrawn_by_name": withdrawal.withdrawn_by.name if withdrawal else None,
+        "withdrawn_reason": withdrawal.reason if withdrawal else "",
+    }
+
+
 def _data(row: Payment, hidden: set) -> dict:
     return {
         "id": str(row.pk),
@@ -141,6 +179,7 @@ def _data(row: Payment, hidden: set) -> dict:
         "duplicate_reason": row.duplicate_reason or None,
         "recorded_by": str(row.recorded_by_id),
         "recorded_at": row.recorded_at,
+        "receipts": [receipt_data(receipt) for receipt in row.scoped_receipts],
         **_allocation_part(row, hidden),
     }
 

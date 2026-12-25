@@ -167,6 +167,7 @@ for size in 15000 17000 31000 33000 63000 67000 900000 1100000 2000000 5300000 6
 done
 chmod -R a+rX "$bodies"
 receipts=/api/finance/expenses/00000000-0000-4000-8000-000000000042/receipts/
+payment_receipts=/api/finance/payments/00000000-0000-4000-8000-000000000042/receipts/
 sent="$secret"  # the hop secret each request below carries
 # description, expected status, client address, base URL, host, path, size, more curl arguments
 body() {
@@ -178,11 +179,14 @@ limits() { # what stands in front, client address, base URL, more curl arguments
     local what="$1" ip="$2" base="$3"; shift 3
     body "$what" 200 "$ip" "$base" "$panel" "$receipts" 5300000 "$@"
     body "$what" 413 "$ip" "$base" "$panel" "$receipts" 6400000 "$@"
+    body "$what" 200 "$ip" "$base" "$panel" "$payment_receipts" 5300000 "$@"
+    body "$what" 413 "$ip" "$base" "$panel" "$payment_receipts" 6400000 "$@"
     body "$what, PUT" 413 "$ip" "$base" "$panel" "$receipts" 2000000 "$@" -X PUT
     body "$what" 200 "$ip" "$base" "$panel" /api/finance/expenses/ 900000 "$@"
     local path
     for path in / /api/finance/expenses/ "${receipts}00000000-0000-4000-8000-000000000043/withdraw/" \
-        "${receipts}x" "/x$receipts" /api/finance/expenses/not-an-id/receipts/; do
+        "${receipts}x" "/x$receipts" /api/finance/expenses/not-an-id/receipts/ \
+        /api/finance/invoices/00000000-0000-4000-8000-000000000042/receipts/; do
         body "$what" 413 "$ip" "$base" "$panel" "$path" 2000000 "$@"
     done
     body "$what" 200 "$ip" "$base" "$hooks" /hooks/report/ 63000 "$@"

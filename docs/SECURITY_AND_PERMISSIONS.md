@@ -1712,6 +1712,12 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | mark a receipt withdrawn (`POST .../receipts/<id>/withdraw/`) | the same | a reason; once (409 `already_withdrawn`); the receipt and its file are kept |
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
+- **Receipts of a payment** (owner, 25 Dec) work the same way at `/api/finance/payments/<id>/receipts/`: the same file
+  check (`core/receipt_files.py`), limits, codes and download headers, private and with no address of their own.
+  Adding and withdrawing need `finance.record_payment` + step-up `finance.payment`; reading needs `finance.view` or
+  `finance.record_payment`, through `for_user`. A refund takes one too, a reversal none. They and their withdrawals
+  refuse UPDATE, DELETE and TRUNCATE (finance migration 0032). A receipt may hold the payer's personal data; the audit
+  keeps ids, the type and the size only.
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
   migration 0004). Receipts and their withdrawals do too (migration 0008). Each row
   has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter

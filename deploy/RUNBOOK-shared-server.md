@@ -658,7 +658,8 @@ between the nginx reload and the edge's restart (seconds).
 
 ### Receipts above 1 MB on an installed panel
 
-Once, after the update that contains expense receipts. The edge comes with the update. The panel's live nginx site file
+Once, after the update that contains the receipts of expenses and of payments (again, if you ran it when only expenses
+had them: it then widens that one line). The edge comes with the update. The panel's live nginx site file
 does not: it was rendered at install and certbot edited it since. Until this is done, nginx refuses a receipt above
 1 MB with 413; smaller ones work. The command adds one `location`, for the receipt upload only: a copy of the file's own
 `location /` with a 6 MB limit. Every other route keeps 1 MB. The file holds the hop secret: it stays root-only and
@@ -666,11 +667,14 @@ nothing of it is printed.
 
 ```sh
 F=/etc/nginx/sites-available/control-plane-panel.conf; B=/root/control-plane-panel.conf.before-receipts
-if grep -q '/receipts/' "$F"; then echo "ALREADY THERE"; else
+if grep -q '(expenses|payments)' "$F"; then echo "ALREADY THERE"; elif grep -q '/receipts/' "$F"; then
+  cp -p "$F" "$B" && chmod 600 "$F" "$B" \
+  && sed 's#\^/api/finance/expenses/\[#^/api/finance/(expenses|payments)/[#' "$B" > "$F" && echo "WIDENED"
+else
   cp -p "$F" "$B" && chmod 600 "$F" "$B" \
   && awk '
     $1 == "location" && $2 == "/" && $3 == "{" { inside = 1; own = $0 "\n"
-      print "    location ~ \"^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$\" {"
+      print "    location ~ \"^/api/finance/(expenses|payments)/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$\" {"
       print "        client_max_body_size 6m;"; next }
     inside { own = own $0 "\n"; print; if ($1 == "}") { inside = 0; printf "\n%s", own }; next }
     { print }' "$B" > "$F" \
@@ -679,7 +683,7 @@ fi
 nginx -t
 ```
 
-**You should see:** `1 upload location, 1 limit of 6m, mode 600`, then `test is successful`. If not, put the file back
+**You should see:** `1 upload location, 1 limit of 6m, mode 600` (or `WIDENED`), then `test is successful`. If not, put the file back
 without reloading: `cp -p /root/control-plane-panel.conf.before-receipts
 /etc/nginx/sites-available/control-plane-panel.conf`, then `nginx -t`, and send the error lines to the developer. Only
 if it is, after checking with the server's owner as in step 9 that nobody has pending nginx edits in another site's file:

@@ -743,7 +743,7 @@ class PaymentQuerySet(ScopedQuerySet):
 
 class Payment(BaseModel):
     """Money received from a client (``payment``), returned to it (``refund``), or the cancellation of an earlier row
-    (``reversal``), recorded by hand (decision 5): no gateway, no card data, no receipt file. **Immutable from
+    (``reversal``), recorded by hand (decision 5): no gateway, no card data. **Immutable from
     creation** (design/finance.md §1.3; the model, its queryset and database triggers, migration 0007): a mistake is
     undone by a ``reversal`` that names the row it cancels, with a reason, and copies its amount, currency and method.
     A row is reversed at most once (a unique constraint on ``reverses``, and its lock), and a reversal is never
@@ -921,6 +921,77 @@ class PaymentPurposeTag(_PaymentTag):
                 name="finance_payment_purpose_tag_known",
             ),
         ]
+
+
+class _PaymentProof(BaseModel):
+    """A row kept beside a payment for good. **Append-only**: the model, its queryset and database triggers."""
+
+    objects = ScopedManager.from_queryset(PaymentTagQuerySet)()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PaymentChangeError("a payment's receipt is never changed: withdraw it and add another")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PaymentChangeError("a payment's receipt is never deleted: withdraw it")
+
+
+class PaymentReceipt(_PaymentProof):
+    """The proof of a payment or refund: a PDF or a photo, kept **in the database** as an expense's is, so it is
+    private, in the panel's encrypted backups and served only by the permission-checked download. It can hold the
+    payer's personal data. Never changed, replaced or deleted (triggers: migration 0032); a wrong one is marked by a
+    ``PaymentReceiptWithdrawal``.
+
+    ``file_type`` is what the bytes say (``core.receipt_files``). The name of the uploaded file is not kept."""
+
+    class FileType(models.TextChoices):
+        PDF = "pdf"
+        PNG = "png"
+        JPG = "jpg"
+        WEBP = "webp"
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="receipts")
+    file_type = models.CharField(max_length=4, choices=FileType.choices)
+    content = models.BinaryField(editable=False)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["payment_id", "added_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(file_type__in=["pdf", "png", "jpg", "webp"]), name="finance_receipt_type_known"
+            ),
+            models.CheckConstraint(
+                condition=Q(size__gte=1, size__lte=5 * 1024 * 1024), name="finance_receipt_size_bounded"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.payment_id} {self.pk}"
+
+
+class PaymentReceiptWithdrawal(_PaymentProof):
+    """Says that a receipt no longer counts, and why. The receipt and its file stay. Once, and never taken back."""
+
+    receipt = models.OneToOneField(PaymentReceipt, on_delete=models.PROTECT, related_name="withdrawal")
+    reason = models.CharField(max_length=NOTE_MAX)
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    withdrawn_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["withdrawn_at", "id"]
+        constraints = [models.CheckConstraint(condition=~Q(reason=""), name="finance_receipt_withdrawal_reason")]
+
+    def __str__(self) -> str:
+        return f"{self.receipt_id}"
 
 
 # --- Settings, invoices and credit notes (design/finance.md §1.2, §4, §11; PR F5a) -----------------------------------

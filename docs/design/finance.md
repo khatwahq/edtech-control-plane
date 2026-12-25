@@ -136,7 +136,8 @@ export shows both fields. Balances, allocations, settlement, shares and invoiced
 200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
 (client name). Reversed payments, refunds and reversals stay in it, marked by `reversed_by` and `kind`.
 
-No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
+A payment or refund may carry receipts (owner, 25 Dec): a PDF or an image, 5 MB at most, kept in the database, never
+changed or deleted, only marked withdrawn (`finance/payment_receipts.py`; SECURITY_AND_PERMISSIONS.md §6.2ze).
 The bank reference is enough to find it in the bank.
 
 ### 1.4 MonthlyReport (the client's signed report, with its verification)

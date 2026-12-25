@@ -157,6 +157,10 @@ class ReversePaymentSerializer(Closed):
     reason = serializers.CharField(max_length=NOTE_MAX)
 
 
+class WithdrawReceiptSerializer(Closed):
+    reason = serializers.CharField(max_length=NOTE_MAX, allow_blank=True)  # blank: 400 ``reason_required``
+
+
 class PaymentServiceSerializer(Closed):
     """``service``: null takes the tag back. ``version``: the payment's ``service_version`` (missing: 428)."""
 
