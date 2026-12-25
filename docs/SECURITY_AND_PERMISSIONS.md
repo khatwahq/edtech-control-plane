@@ -945,6 +945,8 @@ dangerous: reading an alert changes nothing, and acknowledging one records who h
 | --- | --- | --- |
 | list and read alerts, with the delivery state of their messages (`GET /api/alerts/`, `/api/alerts/<id>/`) | `alerts.view` or `alerts.ack` | — |
 | acknowledge an alert (`POST /api/alerts/<id>/acknowledge/`) | `alerts.ack` | the alert's version (428/409 `stale_version`); not resolved (409 `alert_resolved`); not already acknowledged (409 `already_acknowledged`); the actor's permission again after the lock |
+| the inbox (`GET /api/inbox/`, `/api/inbox/count/`, `/api/inbox/<id>/`) | every signed-in staff user, for the alerts their permissions show them **now** (the same rule as the list above, audiences included); empty without any | the typed fields and `subject_name` each need the reader's own permission on that object (servers, clients, finance, expenses) and are null without it; an invoice total that would reveal the commission also needs `clients.business_metrics` |
+| mark an inbox item read, done, or not done (`POST /api/inbox/<id>/read/`, `/done/`, `/restore/`), or all read (`/api/inbox/read-all/`) | the person themselves, for items they may see now (404 otherwise) | the item's `revision` (428/409 `stale_version` with the item as it is); for all, the list's `as_of`. Personal state only: it changes no alert and no record of the business, so it needs no step-up and writes no audit event |
 | receive alert emails | every active, activated holder of `alerts.view` or `alerts.ack` | checked again when each email is sent: a deactivated user or one who lost both keys is skipped (`cancelled`) |
 
 No route opens, resolves or deletes an alert: the code that watches a condition does. Locks: the actor's row (step 1),

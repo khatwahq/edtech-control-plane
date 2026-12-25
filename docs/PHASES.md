@@ -626,8 +626,8 @@ Left by PR 3a, each for the PR named:
   alert only).
 - **The `integrity_alert` Telegram alert** (the PR 2b item above): open a critical alert when a poll sets it. Not in
   the 3a row; any later releases change can call `open_alert`.
-- `accounts.notify.owners()` still only logs its in-app notice: there is no per-user inbox, the alert list is the
-  in-app channel. Decide whether security notices (ARCHITECTURE.md §6, `security`) become alerts.
+- `accounts.notify.owners()` still only logs its in-app notice. The inbox per person now exists over the alerts
+  (DATA_MODEL.md, "The inbox as built"), but these notices are not in it. Decide whether security notices (ARCHITECTURE.md §6, `security`) become alerts.
 - Delivery is at least once: a worker that dies after Telegram or SMTP accepted a message, before its commit, sends it
   again on the next attempt. A duplicate, never a loss.
 - Done: decision 18 amended by the owner on 2026-12-06 (the four outbound destinations).
