@@ -222,6 +222,7 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
         # the issued content as issued (seller-side and client names, lines, totals): business numbers
         data["snapshot"] = (row.snapshot or None) if sales else None
         data["footer"] = invoices.footer_of(row)  # as issued: the seller's own text, no business number
+        data["seller_name"] = invoices.seller_of(row)  # as issued; null: not in the snapshot
         # an invoice that billed orders by the piece: what later reversals gave back, and what is still open
         data["order_credits"] = order_credits.summary(row) if sales else None
     return data
