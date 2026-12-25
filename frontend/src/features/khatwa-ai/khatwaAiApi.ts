@@ -64,6 +64,8 @@ export interface AiMoneyRow {
   azure_micro: number | null;
   /** The feedback text: Claude and DeepSeek together. */
   llm_micro: number | null;
+  /** The feedback text by provider; openai only where the service uses it. */
+  llm?: { openai_micro?: number | null };
   server_micro: number | null;
   cost_micro: number | null;
   profit_micro: number | null;
@@ -94,7 +96,7 @@ export interface AiMoneyReport {
   gpu: { used_ms: number | null; break_even_ms: number; break_even_month_ms: number; reached: boolean | null };
 }
 
-export type AiProviderId = "azure_speech" | "anthropic" | "deepseek";
+export type AiProviderId = "azure_speech" | "anthropic" | "deepseek" | "openai";
 export interface AiProvider {
   id: AiProviderId;
   /** "off": the service's current settings do not use it. */
@@ -125,6 +127,63 @@ export interface AiProviders {
   providers: AiProvider[];
   server: { status: "healthy" | "failing" | "unknown"; month_cost_micro: number | null };
 }
+
+/** One line of a prepaid provider's wallet: money added there, or a balance typed from the provider's own page. */
+interface AiWalletEntry { id: string; version: number; recorded_at: string; recorded_by_name: string }
+export interface AiTopUp extends AiWalletEntry { credit_micro: number; paid_on: string; expense: { id: string; number: string | number } }
+export interface AiReconcile extends AiWalletEntry { balance_micro: number; expected_micro: number | null; /** what we counted against what the provider showed; null when we could not say */ difference_micro: number | null }
+
+/** Why nobody can say what is left (backend aireviewer.wallets). */
+export type AiWalletReason = "not_set_up" | "reconcile_first" | "reconcile_again" | "not_reported" | "unavailable";
+interface AiSpend { id: AiProviderId; /** US dollars in millionths, by the AI service's own count */ spend_today_micro: number | null; spend_month_micro: number | null }
+/** Azure's free audio of the month (a UTC one). The service stops using it at `guard_ms`, below Microsoft's own allowance (`cap_ms`); the percent counts against the guard and can pass 100. */
+export interface AiAzureTier {
+  tier: "F0" | "S0";
+  /** auto: the paid tier follows the free one. F0: recordings wait for the next month instead. */
+  setting: "F0" | "S0" | "auto" | null;
+  /** Recordings Azure could not take yet, for any reason, and since when the oldest waits; null: the service does not say. */
+  waiting_count?: number | null;
+  waiting_since?: string | null;
+  free: { used_ms: number; guard_ms: number; cap_ms: number; used_percent: number; near: boolean; waiting: boolean; /** "too many requests" answers in the last 24 hours */ throttled_24h: number; /** set when the free key does not work */ error_code?: string | null } | null;
+}
+/** Paid after use: it has spend and no wallet. */
+export interface AiPostpaid extends AiSpend { prepaid: false; /** missing or null: the service does not say */ azure_tier?: AiAzureTier | null }
+export interface AiWallet extends AiSpend {
+  prepaid: true;
+  remaining_micro: number | null;
+  reason: AiWalletReason | null;
+  average_day_micro: number | null;
+  days_left: number | null;
+  days_left_reason: "no_spend" | null;
+  level: "ok" | "low" | "urgent" | null;
+  last_topup: AiTopUp | null;
+  last_reconcile: AiReconcile | null;
+  /** The vendor of the last top-up. */
+  vendor: string | null;
+  /** What the provider itself says is left, where it has such a report. */
+  provider_balance_micro: number | null;
+  provider_balance_read_at: string | null;
+  version: number;
+}
+export interface AiWallets {
+  enabled: boolean;
+  as_of?: string | null;
+  /** true: the AI service does not answer, and the figures are the last ones it gave, at `as_of`. */
+  stale?: boolean;
+  providers: (AiWallet | AiPostpaid)[];
+}
+export interface AiTopUpInput {
+  provider: AiProviderId; version: number; paid_on: string; vendor: string; amount_minor: number; currency: string;
+  /** What the provider added in US dollars: less than what was paid when tax or a fee was taken. */
+  credit_micro?: number;
+  fx_rate?: string; fx_currency?: string; paid_from?: string; note?: string;
+  /** Asked for only when the balance was typed on the very day of the payment. */
+  in_balance?: boolean;
+}
+/** The parts of a vendor (Finance, Vendors) a top-up needs. */
+export interface AiVendor { id: string; name: string; paid_from: string; active: boolean }
+/** The part of profit and loss (finance/profit-and-loss/) the cash card shows: money received less expenses recorded. */
+export interface AiCash { converted: { currency: string; total: { rates_missing: boolean; services: { khatwa_ai: { revenue_minor: number; expenses_minor: number; profit_minor: number } } } } }
 
 const settled = (error: ApiError | undefined) => !error || ["stale_version", "already_decided", "outcome_unknown", "plan_not_recorded", "cycle_moved", "prosody_not_supported"].includes(error.code);
 const id = encodeURIComponent;
@@ -181,7 +240,21 @@ export const khatwaAiApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
-    testAiProvider: build.mutation<{ status: AiProvider["status"] }, AiProviderId>({
+    getAiWallets: build.query<AiWallets, void>({ query: () => "ai-reviewer/wallets/", providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
+    /** Records the expense and the wallet's line together; the step-up is finance.expenses. */
+    topUpAiWallet: build.mutation<AiTopUp, AiTopUpInput>({
+      query: ({ provider, ...body }) => ({ url: `ai-reviewer/wallets/${id(provider)}/topups/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    reconcileAiWallet: build.mutation<AiReconcile, { provider: AiProviderId; balance_micro: number; version: number }>({
+      query: ({ provider, ...body }) => ({ url: `ai-reviewer/wallets/${id(provider)}/reconcile/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), extraOptions: { silent: true } }),
+    getAiCash: build.query<AiCash, void>({ query: () => ({ url: "finance/profit-and-loss/", params: { period: "this_month" } }), providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
+    testAiProvider: build.mutation<{ status: AiProvider["status"]; /** "waiting": Azure's free tier has no place or minutes now, which is no fault */ code?: string | null }, AiProviderId>({
       query: (provider) => ({ url: `ai-reviewer/providers/${id(provider)}/test/`, method: "POST", body: {} }),
       extraOptions: { silent: true },
       invalidatesTags: ["KhatwaAi"],
@@ -192,4 +265,5 @@ export const khatwaAiApi = api.injectEndpoints({
 export const {
   useGetAiOverviewQuery, useGetAiRequestsQuery, useDecideAiRequestMutation, useAddAiClientMutation, useSetAiProsodyMutation, useGetAiPacksQuery,
   useSaveAiPacksMutation, useAddAiPlanMutation, useGetAiMoneyQuery, useGetAiProvidersQuery, useSetAiBudgetMutation, useTestAiProviderMutation,
+  useGetAiWalletsQuery, useTopUpAiWalletMutation, useReconcileAiWalletMutation, useGetAiVendorsQuery, useGetAiCashQuery,
 } = khatwaAiApi;

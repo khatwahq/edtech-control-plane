@@ -45,7 +45,7 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
       {reasons.length > 0 && <Note>{reasons.map((reason) => tx(INCOMPLETE[reason] ?? "Some amounts of this period are not complete.")).join(" ")}</Note>}
       <Kpis items={[
         { label: tx("Revenue"), value: kpi(totals.revenue_micro), sub: tc(data.clients.length) },
-        { label: tx("Cost"), value: kpi(totals.cost_micro), sub: tx("Azure + Claude + DeepSeek + server") },
+        { label: tx("Cost"), value: kpi(totals.cost_micro), sub: tx(totals.llm?.openai_micro ? "Azure + Claude + DeepSeek + OpenAI + server" : "Azure + Claude + DeepSeek + server") },
         { label: tx("Gross profit"), value: kpi(totals.profit_micro), sub: tx("after provider and server cost"), tone: totals.profit_micro !== null && totals.profit_micro >= 0 ? "ok" : undefined },
         { label: tx("Margin"), value: percent(totals.margin_bp), sub: params.period === "custom" ? `${params.from} – ${params.to}` : t(params.period ?? "this_month") },
       ]} />

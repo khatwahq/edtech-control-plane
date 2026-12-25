@@ -32,7 +32,7 @@ export function Amount({ micro, currency, places, suffix = "", className, unitCl
   return (
     <bdi dir="rtl" className="inline-flex items-baseline gap-[5px] whitespace-nowrap">
       <Mono className={face}>{amountDigits(micro, places)}</Mono>
-      <span className={cn("whitespace-nowrap font-sans font-medium", className, "tracking-normal", unitClassName)}>{currency === "USD" ? "دولار" : currency}{suffix && ` ${suffix}`}</span>
+      <span className={cn("whitespace-nowrap font-sans font-medium", className, "tracking-normal", unitClassName)}>{currency === "USD" ? "دولار" : currency === "EGP" ? "ج.م" : currency}{suffix && ` ${suffix}`}</span>
     </bdi>
   );
 }
@@ -42,7 +42,7 @@ export function MoneyAmount({ money, ...rest }: { money: AiMoney | null } & Omit
 }
 
 /** The KPI strip: cells between two hairlines, a line between each two. */
-export function Kpis({ items }: { items: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "warn" }[] }) {
+export function Kpis({ items }: { items: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "warn" | "bad"; /** a button under the figures */ action?: ReactNode }[] }) {
   return (
     <dl className="m-0 grid grid-cols-1 border-y border-line sm:grid-cols-2 sm:gap-x-7 xl:flex xl:gap-7">
       {items.map((item, index) => (
@@ -51,7 +51,8 @@ export function Kpis({ items }: { items: { label: string; value: ReactNode; sub:
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
             <dt className="text-[12.5px] font-medium text-t3">{item.label}</dt>
             <dd className="m-0 whitespace-nowrap text-[26px] font-semibold tabular-nums leading-[1.1] tracking-[-0.03em] text-t1">{item.value}</dd>
-            <dd className={cn("m-0 text-[12.5px]", item.tone === "ok" ? "text-ok-text" : item.tone === "warn" ? "text-warn-text" : "text-t3")}>{item.sub}</dd>
+            <dd className={cn("m-0 text-[12.5px]", item.tone === "ok" ? "text-ok-text" : item.tone === "warn" ? "text-warn-text" : item.tone === "bad" ? "text-bad" : "text-t3")}>{item.sub}</dd>
+            {item.action && <dd className="m-0 mt-1.5">{item.action}</dd>}
           </div>
         </Fragment>
       ))}
@@ -101,13 +102,13 @@ export function ClientName({ children, strong }: { children: ReactNode; strong?:
   return <span className={cn("min-w-0 break-words text-[13.5px] text-t1 ar:text-[14px]", strong ? "font-bold" : "font-semibold")}>{children}</span>;
 }
 
-/** A grey track with the brand blue over the used part. */
-export function Meter({ percent, height = 5, label }: { percent: number; height?: 5 | 8; label: string }) {
+/** A grey track with the brand blue over the used part, or a warning colour. */
+export function Meter({ percent, height = 5, label, tone }: { percent: number; height?: 5 | 8; label: string; tone?: "warn" | "bad" }) {
   const size = height === 8 ? "h-2 rounded-lg" : "h-[5px] rounded-[5px]";
   const shown = Math.min(100, Math.max(0, percent));
   return (
     <span role="progressbar" aria-label={label} aria-valuenow={shown} aria-valuemin={0} aria-valuemax={100} className={cn("block w-full bg-track", size)}>
-      <span className={cn("block bg-primary", size)} style={{ width: `${shown}%` }} />
+      <span className={cn("block", tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn-text" : "bg-primary", size)} style={{ width: `${shown}%` }} />
     </span>
   );
 }
