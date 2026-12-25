@@ -24,6 +24,7 @@ from monitoring.models import (
     RouteStatHour,
     ServerHealth,
 )
+from monitoring.report_schema import screens
 from notifications import services as alerts
 from notifications.models import Alert
 
@@ -108,6 +109,16 @@ def test_a_valid_report_is_stored_and_answered_204_with_no_body(client, server, 
     assert (run.kind, run.ok, run.size_bytes) == ("nightly", True, VECTOR["backups"][0]["size"])
     row = ReportToken.objects.get(server=server)  # guard: unscoped-ok: test
     assert row.first_used_at == T0 and row.last_used_at == T0
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_every_accepted_version_is_stored_with_its_release_as_sent(client, server, bearer, version):
+    vector = json.loads((Path(__file__).parents[2] / f"monitoring/schema/report-v{version}.json").read_text())
+    body = {**vector, **{key: report(server)[key] for key in ("server", "stream", "seq", "sent_at", "age_s", "late")}}
+    assert post(client, bearer, body).status_code == 204
+    for detail in (samples(server).get().detail, health(server).current["detail"]):
+        assert detail["release"] == vector["release"]
+        assert screens(detail) == ({"student_v2": True, "staff_v2": False} if version == 3 else None)
 
 
 def test_the_hours_routes_are_replaced_by_the_latest_report_of_that_hour(client, server, bearer, now):
