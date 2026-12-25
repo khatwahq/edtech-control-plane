@@ -2,8 +2,7 @@
 
 Permission as the audit page (``audit.view``; scope ``own`` shows the events the reader did) plus a server reader.
 Each item is a code and whitelisted values for the panel to word: never free text, an address or an address of a
-caller. An event is about the server when it targets it, when an alert event names it or its alert is the server's (an
-acknowledgement names the alert only), or when a deployment event's details name it.
+caller. An event is about the server when it targets it, one of its alerts or one of its deployments.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ from django.db.models import CharField, Q
 from django.db.models.functions import Cast
 
 from audit import services as audit
+from deployments.models import Deployment
 from fleet.models import Server
 from notifications.models import Alert, Subject
 
@@ -33,27 +33,33 @@ def _category(action: str) -> str:
     return "access" if action.startswith(_ACCESS) else "other"
 
 
-def _events(user, server: Server, chosen: str):
-    pk = str(server.pk)
-    # guard: unscoped-ok: ids only, to find the audit events of this server's alerts; the reader's own events rule holds
-    alerts = Alert.objects.filter(subject_type=Subject.SERVER, subject_id=server.pk).annotate(
-        ref=Cast("pk", CharField())
-    )
-    about = (
-        Q(target_type="server", target_id=pk)
-        | Q(action__startswith="alert.", details__subject_id=pk)
-        | Q(action="alert.acknowledged", target_type="alert", target_id__in=alerts.values("ref"))
-        | Q(action__startswith="deployment.", details__server_id=pk)
-    )
-    rows = audit.visible_events(user).filter(about)
+def _events(user, server: Server, chosen: str) -> list:
+    """One query per kind of target, each on the audit log's index of targets: an alert's or a deployment's event has it
+    as its target, and neither is ever deleted. A refused approval, whose details name no server, is found too."""
+    events = audit.visible_events(user)
+    # guard: unscoped-ok: ids only, to find the audit events of this server's deployments; the events keep their rule
+    deployments = Deployment.objects.filter(server=server)
+    # guard: unscoped-ok: the same for this server's alerts
+    alerts = Alert.objects.filter(subject_type=Subject.SERVER, subject_id=server.pk)
+    about = events.filter(target_type="server", target_id=str(server.pk))
+    deploys = events.filter(target_type="deployment", target_id__in=_refs(deployments))
     if chosen == "deploy":
-        rows = rows.filter(action__startswith="deployment.")
-    elif chosen == "access":
+        return [deploys]
+    if chosen == "access":
         prefixes = Q()
         for prefix in _ACCESS:
             prefixes |= Q(action__startswith=prefix)
-        rows = rows.filter(prefixes)
-    return rows
+        return [about.filter(prefixes)]
+    return [
+        about,
+        deploys,
+        events.filter(target_type="alert", target_id__in=_refs(alerts), action__startswith="alert."),
+    ]
+
+
+def _refs(rows):
+    """Their ids as the audit log writes them."""
+    return rows.annotate(ref=Cast("pk", CharField())).values("ref")
 
 
 def _event(row) -> dict:
@@ -87,8 +93,11 @@ def activity(user, key: str, server: Server, *, chosen: str, page: int) -> dict:
     wanted = page * PAGE + 1
     items = []
     if chosen != "backup":
-        for row in _events(user, server, chosen).order_by("-created_at", "-seq")[:wanted]:
-            items.append((row.created_at, _event(row)))
+        rows = [
+            row for source in _events(user, server, chosen) for row in source.order_by("-created_at", "-seq")[:wanted]
+        ]
+        rows.sort(key=lambda row: (row.created_at, row.seq), reverse=True)
+        items = [(row.created_at, _event(row)) for row in rows]
     if chosen in ("all", "backup"):
         runs = BackupRun.objects.for_user(user, key).filter(server=server)
         items += [(run.stamp, _run(run)) for run in runs.order_by("-stamp", "kind")[:wanted]]
