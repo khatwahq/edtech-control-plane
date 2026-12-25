@@ -276,4 +276,6 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'finance.charge_reversed': 'رسوم خدمة اتلغت قبل ما تتفوتر',
   'aireviewer.budget_set': 'ميزانية مزوّد AI اتغيّرت',
   'aireviewer.provider_tested': 'الاتصال بمزوّد AI اتجرّب',
+  'cloudflare.test_requested': 'اتطلب تجربة الاتصال بـ Cloudflare',
+  'cloudflare.tested': 'الاتصال بـ Cloudflare اتجرّب',
 };
