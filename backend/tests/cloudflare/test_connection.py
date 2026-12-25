@@ -197,6 +197,24 @@ def test_a_test_the_worker_never_answers(owner, cf, queued):
     assert owner.get(URL).json()["status"] == "connected"
 
 
+def test_an_unanswered_test_ends_the_result_before_it(owner, cf, queued, monkeypatch):
+    """A later test that could not even be sent does not bring the older "connected" back."""
+    assert result_of(owner, queued, cf) == ("connected", "ok")
+    ask(owner)
+    late = timezone.now() - connection.STUCK
+    ConnectionTest.objects.update(requested_at=late)  # guard: unscoped-ok: test
+    assert owner.get(URL).json()["test"]["code"] == "no_answer"
+
+    def down(*args, **kwargs):
+        raise ConnectionError
+
+    monkeypatch.setattr(connection, "_send", REAL_SEND)
+    monkeypatch.setattr("celery.current_app.send_task", down)
+    assert ask(owner).json()["code"] == "not_started"
+    body = owner.get(URL).json()
+    assert (body["status"], body["test"]) == ("not_tested", {"code": "", "at": None})
+
+
 def test_a_test_is_over_before_it_counts_as_unanswered():
     assert connection.SOFT_LIMIT < connection.HARD_LIMIT
     assert connection.EXPIRES + connection.HARD_LIMIT < connection.STUCK
@@ -273,6 +291,38 @@ def test_the_next_check_follows_the_sweep(site):
     assert next_check() == seen(now + services.REFRESH_RETRY)
     DomainSetup.objects.update(action_state="running", action_at=now)  # guard: unscoped-ok: test
     assert next_check() is None  # the sweep leaves a zone with a step in progress alone
+    stuck = now - services.STUCK - timedelta(minutes=1)
+    DomainSetup.objects.update(action_at=stuck)  # guard: unscoped-ok: test
+    assert next_check() == seen(now + services.REFRESH_RETRY)  # the next tick ends a stuck step
+
+
+def test_waiting_zones_take_turns_and_a_new_one_goes_first(site):
+    """One tick asks about ``POLLED`` zones: the next check counts the ticks before a zone's turn, and a zone that was
+    never asked about is not left behind the others."""
+    site.do("zone")
+    mine = DomainSetup.objects.get()  # guard: unscoped-ok: test
+    before = timezone.now() - timedelta(hours=1)
+    for number in range(services.POLLED):
+        other = make_client(slug=f"waiting-{number}")
+        # guard: unscoped-ok: test
+        DomainSetup.objects.create(
+            client=other, domain=f"w{number}.example.test", zone_id=f"{number:032x}", zone_status="pending",
+            zone_checked_at=before,
+        )  # fmt: skip
+    due = mine.zone_checked_at + services.TICK
+    assert services.next_check_at(mine) == due + services.TICK  # a whole tick of others is ahead
+    DomainSetup.objects.filter(pk=mine.pk).update(zone_checked_at=None)  # guard: unscoped-ok: test
+    mine.refresh_from_db()
+    assert services.next_check_at(mine) < timezone.now() + timedelta(seconds=5)
+    asked = []
+
+    class Pending:
+        def get_zone(self, zone_id):
+            asked.append(zone_id)
+            return {"status": "pending", "name_servers": []}
+
+    services.tick(Pending)
+    assert asked[0] == mine.zone_id and len(asked) == services.POLLED
 
 
 def test_no_next_check_while_cloudflare_is_off(site, settings):
@@ -336,3 +386,36 @@ def test_a_message_that_cannot_be_sent_leaves_no_test_running(owner, cf, queued,
     assert (response.status_code, response.json()["code"]) == (409, "not_started")
     assert owner.get(URL).json()["status"] == "connected"  # the last finished one, and it may be asked again
     assert "ConnectionError" in caplog.text and TOKEN not in caplog.text + response.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("error", "asked", "refreshed"),
+    [("unauthorized", 4, 1), ("rejected", 4, 1), ("bad_response", 4, 1), ("network", 1, 1), ("rate_limited", 1, 0)],
+)
+def test_one_refused_zone_never_holds_back_the_others(site, monkeypatch, error, asked, refreshed):
+    """A zone deleted at Cloudflare: it goes to the back of the line, and the daily check of the active zones runs."""
+    zones = [f"{number:032x}" for number in range(1, 5)]
+    for number, zone in enumerate(zones):
+        client = make_client(slug=f"line-{number}")
+        # guard: unscoped-ok: test
+        DomainSetup.objects.create(client=client, domain=client.domain, zone_id=zone, zone_status="pending")
+    first = zones[0]
+    # guard: unscoped-ok: test
+    DomainSetup.objects.exclude(zone_id=first).update(zone_checked_at=timezone.now() - timedelta(hours=1))
+    calls, refreshes = [], []
+
+    class Refusing:
+        def get_zone(self, zone_id):
+            calls.append(zone_id)
+            if zone_id == first:
+                raise ApiError(error)
+            return {"status": "pending", "name_servers": []}
+
+    monkeypatch.setattr(services, "_refresh_active", lambda *args: refreshes.append(args))
+    services.tick(Refusing)
+    assert calls[0] == first and len(calls) == asked and len(refreshes) == refreshed
+    refused = DomainSetup.objects.get(zone_id=first)  # guard: unscoped-ok: test
+    assert refused.zone_checked_at is None and refused.zone_tried_at  # tried, and never shown as an answer
+    services.tick(Refusing)
+    assert calls[asked] != first or asked == 4  # after a sweep cut short, the others come first
+    assert set(calls) == set(zones)
