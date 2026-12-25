@@ -149,6 +149,7 @@ The `Alert` and `Notification` row above is the design. PR 3a builds it as an al
 | `Notification` | → Alert (null for a plain message), event (`opened`/`escalated`/`resolved`/`message`), severity, channel (`email`/`telegram`), recipient (→ StaffUser for email, null for Telegram; database check), dedupe (for a plain message, e.g. the day's audit anchor), subject, body, state (`pending`/`sent`/`failed`/`cancelled`), attempts, next_attempt_at, sent_at, last_error (a fixed code) | an outbox row written in the transaction of the alert change. Unique per (alert, event, severity, channel, recipient): no duplicate message. The recipient's id is stored, never the address; never the Telegram token or chat |
 | `Alert` (added, finance) | audience (`""`: every alert reader; `finance.view`: its holders and Owners, F2; `finance.expenses.view`: whoever may read expenses, `finance.expenses.manage` included, and Owners; `owners`: Owners alone, F6, no permission reaches it), link (a panel path, FQ12) | database checks on both (notifications migrations 0002–0005). An alert with an audience is never sent to Telegram |
 | `Alert` (added, inbox) | revision (from 1; an escalation adds one, an acknowledgement does not), escalated_at (the last escalation, or null) | notifications migration 0006. An alert escalated before it keeps revision 1 |
+| `Alert` (added, news) | message (false; true: news that a piece of work finished well, not a condition) | notifications migration 0007, with a database default so the release before can still insert. A message is `info`, already resolved when written and never acknowledged (database check), and unique by dedupe for good (partial unique index) |
 
 #### The inbox as built (panel v2, screen 26; `notifications.inbox`)
 
@@ -170,7 +171,14 @@ The `Alert` and `Notification` row above is the design. PR 3a builds it as an al
 - **Category** (`needs_action`, `money`, `platform`): one table, `notifications/categories.py`, one line per kind.
 - **Typed fields** (`client`, `server`, `invoice`, `vendor`, `period`) are read from the objects at each request, by the
   reader's permission (`notifications.details`); never stored.
-- **The count** reads the open alerts only, in one query, so it does not grow with the history.
+- **News** (`notifications.services.tell`): a server was prepared (`server.prepared`), a deployment succeeded
+  (`deploy.succeeded`: verified by the server's own report), a client's domain is connected (`clients.domain_connected`:
+  the wizard's `dns_pointed`). An item with `source` `message`, under `platform`, for whoever reads alerts. It is
+  written already resolved, so nothing that reads open alerts (health, Today, the counts of problems) sees it, and
+  `/api/alerts/` leaves it out; no email and no Telegram. It stays in the list until put away, at most 30 days.
+  Writing it never fails the work: it is logged and the work stands.
+- **The count** reads the current items only (the open alerts and the news of the last 30 days),
+  in one query, so it does not grow with the history.
 
 ### Monitoring base as built (observability O1, app `monitoring`; design/observability.md §1–§6)
 
