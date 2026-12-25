@@ -34,6 +34,7 @@ export const FINANCE_REFUSAL_TEXT: Record<string, string> = {
   invalid_count_source: "Choose which student count picks the band.",
   invalid_days: "Give a whole number of days from 1 to 365.",
   invalid_name: "Give the company's name on one line, at most 200 characters.",
+  invalid_footer: "Give the invoice footer on one line, at most 300 characters.",
   stale_version: "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: review it and save again.",
   version_required: "This page is out of date. Reload it and try again.",
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",

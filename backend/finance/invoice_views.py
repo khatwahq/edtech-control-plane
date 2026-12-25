@@ -113,6 +113,7 @@ def _settings_data(row: FinanceSettings, sales: bool) -> dict:
         "payment_terms_days": row.payment_terms_days,
         "overdue_proposal_days": row.overdue_proposal_days,
         "company_name": row.company_name or None,
+        "invoice_footer": row.invoice_footer or None,
         "version": row.version,
         "updated_at": row.updated_at,
     }
@@ -220,6 +221,7 @@ def _invoice_data(row: Invoice, sales: bool, *, detail: bool = False) -> dict:
     if detail:
         # the issued content as issued (seller-side and client names, lines, totals): business numbers
         data["snapshot"] = (row.snapshot or None) if sales else None
+        data["footer"] = invoices.footer_of(row)  # as issued: the seller's own text, no business number
         # an invoice that billed orders by the piece: what later reversals gave back, and what is still open
         data["order_credits"] = order_credits.summary(row) if sales else None
     return data

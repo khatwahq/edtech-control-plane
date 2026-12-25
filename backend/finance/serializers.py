@@ -11,6 +11,7 @@ from .commission import TO_CONFIRM
 from .models import (
     COMPANY_NAME_MAX,
     CURRENCY,
+    INVOICE_FOOTER_MAX,
     MAX_BASIS_POINTS,
     MAX_DAYS_SETTING,
     NOTE_MAX,
@@ -193,6 +194,9 @@ class SettingsInput(Closed):
     overdue_proposal_days = _days()
     company_name = serializers.CharField(
         max_length=COMPANY_NAME_MAX, required=False, allow_blank=True, trim_whitespace=False
+    )
+    invoice_footer = serializers.CharField(
+        max_length=INVOICE_FOOTER_MAX, required=False, allow_blank=True, trim_whitespace=False
     )
 
 

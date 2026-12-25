@@ -555,7 +555,10 @@ The snapshot is the complete issued content (seller and client legal names, line
 as JSON, **with a random 32-byte salt** (so that `snapshot_sha256` in the audit log cannot be brute-forced back to a
 small invoice's amount); `snapshot_sha256` is written into the audit event `finance.invoice_issued`, which is in the hash-chained
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
-name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
+name does not change an issued invoice. The Settings' **invoice footer** (one line of plain text, one text for every
+reader, no Arabic and English pair, like the company name) is copied in as `footer` when an invoice is issued; with no
+footer set the key is left out, and a snapshot without it, older ones included, reads as "no footer". A credit note has
+none. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
 
 **Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
@@ -977,6 +980,8 @@ non-money fields only, and never an amount or a rate in the audit):
 | student count source (FQ14) | empty |
 | payment terms (days) | 14 |
 | overdue days before a suspension proposal | 30 |
+| company name (the seller an emailed invoice names) | empty |
+| invoice footer (one line, at most 300 characters; copied at issue, §4.3) | empty |
 
 The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
 value at issue time is copied onto the invoice.
