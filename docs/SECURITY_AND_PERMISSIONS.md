@@ -1501,6 +1501,11 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 - **Amounts.** `finance.view` sees a payment's amount (design/finance.md §7.1 lists payments among what it reads; a
   payment is not a client's sales figure). A payment also shows its links to invoices and
   `unallocated_minor`; a link to an invoice whose total the reader may not see is left out (`allocations_hidden`).
+- **Known inference, accepted (decided 25 Dec 2026)**: without `clients.business_metrics`, one payment with
+  `allocations_hidden` beside one invoice whose `settlement` is `paid` still tells that invoice's hidden total, when the
+  client has no other invoice or payment to explain it. The audit entry of the link names the same payment and invoice.
+  Payments are shown to `finance.view` on purpose, because collecting needs them, so this is not closed. Never read an
+  invoice's total as a secret from someone who reads the client's payments.
   A holder of `finance.record_payment` alone reads no invoice, but a refused link tells them that an amount is above what is
   open on the invoice they named.
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
