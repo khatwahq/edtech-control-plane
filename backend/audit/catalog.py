@@ -968,6 +968,7 @@ _register("domain.failed", "Cloudflare step failed", "client_id", "domain", "ste
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
 _register("onboarding.started", "Onboarding wizard started for a client", "client_id")
+_register("onboarding.step_kept", "Onboarding wizard left at a step", "step")
 _register("onboarding.brand_saved", "Brand step saved", "step", "fields", "problem_fields")
 _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")

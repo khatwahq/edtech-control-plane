@@ -9,7 +9,10 @@ runs low), and neither has a vendor that is switched off or whose due day was no
 next one starts, so every day belongs to exactly one due date: a payment up to that many days early pays the coming
 date, and any other one the date already past. Any expense of the vendor counts, unless reversed: the ledger does not
 say what a charge was for. ``next_due`` is the first due date on or after today, or the one after it once this cycle
-is paid.
+is paid. ``cycle_starts`` is the first day whose payment counts for ``next_due``, and ``following_due`` the due date
+after it. So the due date once an expense of a chosen day is recorded is ``following_due`` when that day is on or
+after ``cycle_starts``, else ``next_due``. This is exact for every day an expense can be recorded on (up to today, on
+the day of the read), as ``tests/expenses/test_billing.py`` compares.
 
 **The expected amount is an estimate**: the newest expense's own amount and currency, for ``subscription`` and
 ``yearly`` only. The other two vary with use. The cards also give it in EGP, by the rate stored on that same expense
@@ -100,8 +103,11 @@ def _egp(amount: int) -> dict:
 
 def due_data(vendor: Vendor, last: Expense | None, today: date) -> dict:
     """The computed fields of a vendor's read."""
+    due = next_due(vendor, last.spent_on if last else None, today)
     return {
-        "next_due": next_due(vendor, last.spent_on if last else None, today),
+        "next_due": due,
+        "cycle_starts": cycle_start(vendor, due) if due else None,
+        "following_due": following(vendor, due) if due else None,
         "last_expense": {"id": str(last.pk), "spent_on": last.spent_on, **_money(last)} if last else None,
         "expected_amount": (
             {**_money(last), "estimated_from": "last_expense"} if last and vendor.billing in ESTIMATED else None

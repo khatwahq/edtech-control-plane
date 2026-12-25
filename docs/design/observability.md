@@ -146,20 +146,20 @@ New app `monitoring` (proposed name). Wide rows, one per server per minute, so 5
 | `UptimeDay` | per server per day: uptime % from the probe | for the life of the client |
 | `BusinessDay` | per **client** per day: the business counts of §2.2, from the client's business source server only (§7.3) | for the life of the client |
 | `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | all |
-| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | revoked rows 1 year |
+| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | all (the hash of a revoked token is blanked after 1 year) |
 | `MaintenanceWindow` | per server: start, planned end, actual end, reason, by whom | for the life of the client |
 
 **ServerHealth states, one list used everywhere** (the pages' badges are the same list): `unknown` (no probe or
 report yet), `ok`, `degraded`, `down`, `silent` (probe ok, agent silent), `maintenance`.
 
-**Owner's rule, 24 Dec:** measured and reported data is kept. The nightly delete covers only revoked report tokens; a
-retention for any other table needs the Supervisor's OK. The sizes below are what the first design assumed with
+**Owner's rule, 24 Dec:** measured and reported data is kept. No nightly job deletes a row: a year after a report token is
+revoked, only its secret hash is blanked. A retention for any table needs the Supervisor's OK. The sizes below are what the first design assumed with
 deletion; without it the samples grow by roughly 20 to 25 GB a year for each 25 servers (estimate from these row
 sizes), so the panel database's disk and backup size need watching.
 
 Charts read: 24 h from `ReportSample` (1,440 points), 7 d and 30 d from `MetricHour` (168 and 720 points). Rollups
-run in the worker every hour and nightly; deletes run nightly in batches (or by daily partitions if needed later).
-Rollups and deletes never touch `ServerHealth`; a late report never changes it either (§5.5).
+run in the worker every hour and nightly; the token-hash blanking runs nightly in batches.
+Rollups and the nightly job never touch `ServerHealth`; a late report never changes it either (§5.5).
 
 **Size for 50 servers** (row sizes estimated with indexes):
 
@@ -529,6 +529,10 @@ platform resets its per-day counters at Cairo midnight. The row is a rollup: a r
 counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
 fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
+
+**Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last
+day that measured one, with `day`, `sampled_at`, `source_set` and `source_missing`. Same permission as the business
+page (`clients.business_metrics`). The count comes from the server reports; the finance reports carry none.
 
 **The source rule (owner's decision, 2026-12-07).** The candidates are the client's servers in service: `ready` or
 `maintenance` (a server in maintenance still reports), not archived. A client that is not archived, has no source and

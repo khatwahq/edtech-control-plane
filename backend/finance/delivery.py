@@ -11,8 +11,9 @@ crediting it does (its total reveals the client's sales: §7.1).
 
 **What.** An issued or overdue invoice (a draft: 409 ``not_issued``; a void one: 409 ``invoice_void``), or one of its
 credit notes, rendered **from its issued snapshot only**, never from the live rows: a later change to the client's
-name changes no email. The subject names the document and the seller, **never an amount** (§6.4, §9.4): "Invoice
-INV-2027-0001 from <the company name of the finance Settings>". While that name is not set, nothing is sent (409
+name, or to the seller's, changes no email. The subject names the document and the seller, **never an amount** (§6.4,
+§9.4): "Invoice INV-2027-0001 from <company name>". The name is the one in the invoice's snapshot; an invoice issued
+without one, and a credit note, use the finance Settings' name of today. With neither, nothing is sent (409
 ``company_name_missing``). The body has no image, no tracking pixel and no link at all.
 
 **The record.** Every send is one ``InvoiceSend`` row (a resend too): the invoice, the credit note or none, the
@@ -276,7 +277,8 @@ def send(actor, invoice_id, *, contact_id, credit_note_id=None, request=None) ->
         contact = _contacts(actor, permissions, client.pk).filter(pk=contact_id).first()
         if contact is None:
             raise Invalid("Choose one of this client's contacts that has an email address.", "invalid_contact")
-        company = finance_settings.current().company_name
+        # the invoice names the seller it was issued by; without one in the snapshot (and for a credit note): today's
+        company = (None if note else invoices.seller_of(invoice)) or finance_settings.current().company_name
         if not company:
             raise Conflict(
                 "Set the company name in the finance settings first: the email names the seller.",

@@ -253,7 +253,7 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
             )
             applies = in_force([*rows, row], today) is row
             if applies:
-                after = service.update_tenant(link.remote_id, {"pool_minutes": minutes})
+                after = service.update_tenant(link.remote_id, {"pool_minutes": minutes}, changed_by=str(actor.pk))
                 if after.pool_ms != row.pool_ms:
                     raise service.ServiceError(service.BAD_RESPONSE)
             row.save()
