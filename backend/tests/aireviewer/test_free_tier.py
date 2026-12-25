@@ -52,6 +52,8 @@ def test_the_tab_counts_against_the_guard(fake, operator):
             "near": False,
             "waiting": False,
             "throttled_24h": 2,
+            "error_code": None,
+            "error_at": None,
         },
     }
     assert shown(operator, "anthropic")["azure_tier"] is None
@@ -126,3 +128,27 @@ def test_the_wallets_answer_does_not_wait_for_a_service_that_is_down(fake, opera
     before = len(fake.calls)
     rows = operator.get(f"{API}wallets/").json()["providers"]
     assert [row["azure_tier"] for row in rows] == [None] * 3 and len(fake.calls) == before + 1
+
+
+@pytest.mark.parametrize(("sent", "said"), [("auth", "auth"), ("something_new", "error")])
+def test_a_free_key_that_fails_is_shown(fake, operator, sent, said):
+    azure(fake, 1, free_error_code=sent, free_error_at="2026-03-02T10:00:00Z")
+    free = shown(operator, "azure_speech")["azure_tier"]["free"]
+    assert (free["error_code"], free["error_at"]) == (said, "2026-03-02T10:00:00Z")
+
+
+def test_a_free_tier_without_a_place_now_is_not_a_failure(fake, operator):
+    answer = b'{"ok": false, "code": "waiting", "checked_at": "2026-03-02T10:00:00Z"}'
+    fake.fail[("POST", "/admin/providers/azure_speech/test")] = (200, answer)
+    body = operator.send("post", f"{LIST}azure_speech/test/").json()
+    assert (body["status"], body["code"]) == ("unknown", "waiting")
+
+
+def test_a_provider_the_panel_does_not_know_hides_none_of_the_others(fake, operator):
+    azure(fake, 1)
+    fake.providers.append(provider("a_newer_one"))
+    body = operator.get(LIST).json()
+    assert body["details_available"] is True
+    assert [row["id"] for row in body["providers"]] == ["azure_speech", "anthropic", "deepseek"]
+    fake.providers.append(provider(None))
+    assert operator.get(LIST).json()["details_available"] is False

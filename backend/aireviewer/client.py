@@ -52,6 +52,22 @@ REQUEST_STATUSES = ("pending", "approved", "rejected")
 PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
 PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
 TIERS = ("F0", "S0")  # Azure: free, paid
+# the service's fixed codes; anything else becomes "error", so no text of its answer reaches the screen
+ERROR_CODES = frozenset(
+    {
+        "timeout",
+        "network",
+        "auth",
+        "no_credit",
+        "not_found",
+        "rate_limited",
+        "server_error",
+        "rejected",
+        "bad_reply",
+        "refused",
+        "error",
+    }
+)
 FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
@@ -202,6 +218,8 @@ class FreeTier:
     guard_ms: int  # where the service stops using it
     cap_ms: int  # what Microsoft allows
     throttled_24h: int  # 429 answers in the last 24 hours
+    error_code: str | None = None  # why the free key's last call failed; None: it works, or an older service
+    error_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -481,6 +499,10 @@ def _code(value) -> str:
     return value
 
 
+def known_code(code: str | None) -> str | None:
+    return code if code is None or code in ERROR_CODES else "error"
+
+
 def _last4(value) -> str:
     # exactly four characters: a service that sent more would be sending the key
     if not isinstance(value, str) or not _LAST4.fullmatch(value):
@@ -532,7 +554,13 @@ def _tenant_cost(row: dict) -> TenantCost:
 
 def _free_tier(row: dict) -> FreeTier | None:
     values = [row.get(name) for name in ("free_used_ms", "free_guard_ms", "free_cap_ms", "throttled_24h")]
-    return None if None in values else FreeTier(*map(_whole, values))
+    if None in values:
+        return None
+    return FreeTier(
+        *map(_whole, values),
+        error_code=_maybe(_code, row.get("free_error_code")),
+        error_at=_maybe(_moment, row.get("free_error_at")),
+    )
 
 
 def _provider(row: dict) -> Provider:
@@ -664,7 +692,15 @@ def provider_spend(first: date, last: date) -> SpendReport:
 
 
 def list_providers() -> list[Provider]:
-    return _parse_list(_provider, _parse(lambda row: row["providers"], _request("GET", "/admin/providers")))
+    """The providers the panel knows. The service may have a newer one: it is left out, and hides none of the others."""
+    rows = _parse(lambda row: row["providers"], _request("GET", "/admin/providers"))
+    if isinstance(rows, list):
+        rows = [row for row in rows if not (isinstance(row, dict) and _newer_provider(row.get("id")))]
+    return _parse_list(_provider, rows)
+
+
+def _newer_provider(value) -> bool:
+    return isinstance(value, str) and value not in PROVIDER_IDS and _CODE.fullmatch(value) is not None
 
 
 def test_provider(provider_id: str) -> ProviderTest:

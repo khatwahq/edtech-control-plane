@@ -52,6 +52,9 @@ def data(row: service.Provider | None) -> dict | None:
             "near": _percent(free) >= NEAR_PERCENT,
             "waiting": _waits(row),
             "throttled_24h": free.throttled_24h,
+            # with "auto" a wrong free key sends everything to the paid tier, and nothing else says so
+            "error_code": service.known_code(free.error_code),
+            "error_at": free.error_at,
         }
         if free
         else None,
