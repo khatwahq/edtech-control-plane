@@ -252,9 +252,13 @@ def test_the_dialog_lists_the_contacts_with_an_address_masked(sender, clock, rea
     assert ADDRESS not in response.content.decode()
 
 
-def test_nothing_is_sent_until_the_company_name_is_set(sender, boss, clock):
+def test_nothing_is_sent_while_neither_the_document_nor_the_settings_name_the_seller(sender, boss, clock, monkeypatch):
     platform = contracted(boss, clock, commission=None)
+    monkeypatch.setattr(invoices, "_seller_part", lambda settings_now: {})  # an older invoice
     invoice, contact = plain(platform, boss, clock)
+    row = finance_settings.current()
+    row.company_name = ""
+    row.save()
     response = send(sender, clock, invoice, contact)
     assert response.status_code == 409 and response.json()["code"] == "company_name_missing"
     assert mail.outbox == [] and sends() == []

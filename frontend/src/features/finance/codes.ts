@@ -115,6 +115,7 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   invalid_amount: "Give an amount above zero.",
   invalid_service: "Choose one of the services: LMS, Khatwa AI or VStream.",
   invalid_reason_code: "Choose why the invoice is void.",
+  company_name_missing: "Set the company name in the finance settings first: every invoice and credit note carries it.",
   issuing_disabled: "Issuing invoices is switched off on this panel, so nothing was issued.",
   not_a_draft: "This invoice has been issued already: it no longer takes this change.",
   empty_invoice: "This draft has no line, so there is nothing to issue.",
