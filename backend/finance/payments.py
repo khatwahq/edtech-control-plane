@@ -16,6 +16,9 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
 - **service** (``finance.payment_service`` has the rule): ``lms``, ``khatwa_ai``, ``vstream`` or none ("not said"),
   kept beside the row as a ``PaymentServiceTag``, so ``tag_service`` can correct it later without changing the row or
   its money: a new tag, the newest counts. The correction names the version it saw (428/409).
+- **fx_rate** (``finance.payment_fx``): what one unit of the currency was worth in EGP that day, optional, not for EGP.
+  A refund states its own; a reversal copies its row's. No other figure reads it, and the audit says only whether one
+  was given.
 - **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
   (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
   reversals never count.
@@ -24,7 +27,7 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
   - without one: a ``payment`` of the same amount, currency and method, or any ``refund`` (refunds match on kind, not
     on amount), received within 7 days either side: 409 ``possible_duplicate``.
 - **reverse** a payment or a refund: a ``reversal`` row names it, with a reason, and copies its amount, currency,
-  method and purpose. A row is reversed at most once (409 ``already_reversed``: its lock here, a unique constraint
+  method, purpose and rate. A row is reversed at most once (409 ``already_reversed``: its lock here, a unique constraint
   below) and a reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Its allocations stop
   counting by themselves, so the invoices it paid are open again. Nothing is ever edited or deleted (the model, its
   queryset and triggers).
@@ -49,7 +52,7 @@ from audit import services as audit
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import allocations
+from . import allocations, payment_fx
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     CURRENCY,
@@ -161,7 +164,7 @@ def _text(value, limit: int) -> str:
     return text
 
 
-def _checked(*, kind, method, purpose, amount_minor, currency, received_on, reference, note) -> dict:
+def _checked(*, kind, method, purpose, amount_minor, currency, fx_rate, received_on, reference, note) -> dict:
     if kind not in RECORDABLE:
         raise Invalid("Record a payment or a refund; a reversal has its own action.", "invalid_kind")
     if method not in Payment.Method.values:
@@ -180,6 +183,7 @@ def _checked(*, kind, method, purpose, amount_minor, currency, received_on, refe
         "purpose": purpose,
         "amount_minor": _whole(amount_minor),
         "currency": currency,
+        "fx_rate": payment_fx.checked(fx_rate, currency),
         "received_on": received_on,
         "reference": _text(reference, REFERENCE_MAX),
         "note": _text(note, NOTE_MAX),
@@ -258,6 +262,7 @@ def record(
     amount_minor,
     currency: str,
     received_on,
+    fx_rate=None,
     purpose: str | None = None,
     service: str | None = None,
     reference: str | None = None,
@@ -277,6 +282,7 @@ def record(
         purpose=purpose,
         amount_minor=amount_minor,
         currency=currency,
+        fx_rate=fx_rate,
         received_on=received_on,
         reference=reference,
         note=note,
@@ -346,6 +352,7 @@ def _record(
             "purpose": payment.purpose,
             "service": service or None,
             "has_reference": bool(payment.reference),
+            "has_fx_rate": payment.fx_rate is not None,
             "duplicate_confirmed": flagged,
             "duplicate_reason": payment.duplicate_reason or None,
         }
@@ -447,6 +454,7 @@ def reverse(actor, payment_id, *, reason: str, request=None) -> Payment:
                     purpose=original.purpose,
                     amount_minor=original.amount_minor,
                     currency=original.currency,
+                    fx_rate=original.fx_rate,
                     received_on=cairo_today(),
                     reverses=original,
                     reason=reason,

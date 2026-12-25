@@ -392,3 +392,11 @@ def test_a_service_with_only_refunds_or_costs_needs_no_note(reader, books):
     books.pay(date(2026, 11, 5), 100, "lms", kind="refund")
     books.spend(date(2026, 11, 7), 30, [("vstream", 30)])
     assert read(reader)["notes"] == []
+
+
+def test_a_payment_is_converted_by_the_rate_of_its_month_and_never_by_its_own(books, reader):
+    books.pay(date(2026, 12, 3), 1_000, "lms", currency="XTS", fx_rate=Decimal("99"))
+    without = read(reader)["converted"]
+    assert (without["total"]["revenue_minor"], without["revenue_rows"]["rows_without_rate"]) == (0, 1)
+    books.rate(date(2026, 12, 1), "2")
+    assert read(reader)["converted"]["total"]["revenue_minor"] == 2_000
