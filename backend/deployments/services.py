@@ -572,9 +572,9 @@ def parse_steps(lines: list[str]) -> list[exitmap.Step]:
 def save_live_steps(deployment_id, start: int, steps: list[exitmap.Step]) -> bool:
     """Steps ``start``, ``start + 1``... of a run still going on (``remote.live_steps``), for the page only: no state,
     result or event depends on them, and ``record_run`` replaces them. False, and nothing written, once the deployment
-    is no longer ``running``. The row lock keeps this apart from ``record_run`` and the tick. They come first: this
-    never waits for the lock (an error, for the caller to ignore), and the limits below end a save that hangs, so it
-    cannot hold the lock against them."""
+    is no longer ``running``. They stay when the run's output was lost. The row lock keeps this apart from
+    ``record_run`` and the tick. They come first: this never waits for the lock (an error, for the caller to ignore),
+    and the limits below end a save that hangs, so it cannot hold the lock against them."""
     with transaction.atomic():
         with connection.cursor() as cursor:  # guard: unscoped-ok: two settings of this transaction; reads no row
             cursor.execute("SET LOCAL statement_timeout = '2s'")
@@ -749,9 +749,12 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
                 _event(row, "deployment.pull_password_revoked", {"confirmed": True})
             return
         now = timezone.now()
-        # guard: unscoped-ok: a system write of the locked deployment's own steps
-        DeploymentStep.objects.filter(deployment=row, phase=DeploymentStep.Phase.RUN).delete()  # save_live_steps'
-        _steps(row, DeploymentStep.Phase.RUN, parsed)  # the whole output's: the truth
+        if parsed.steps or (outcome is not None and not outcome.lost):
+            # guard: unscoped-ok: a system write of the locked deployment's own steps
+            DeploymentStep.objects.filter(deployment=row, phase=DeploymentStep.Phase.RUN).delete()  # save_live_steps'
+            _steps(row, DeploymentStep.Phase.RUN, parsed)  # the whole output's: the truth
+        # else the output was lost with the session or the worker: the steps saved while it ran are all that tells the
+        # person who reconciles how far it got, so they stay
         rebuild_missed = prechecks.same_version_deploy(row) and mapped.state in ("unchanged",)
         if rebuild_missed:  # GAP 8b: the rebuilt images were not picked up: never recorded as delivered
             mapped = exitmap.Mapped(S.FAILED_NOTHING_CHANGED, "rebuild_not_delivered", Severity.WARNING)

@@ -100,6 +100,26 @@ def test_the_final_write_corrects_what_was_saved(deployer, clock, world, fake, m
     assert Deployment.objects.get(pk=row.pk).state == "failed_nothing_changed"
 
 
+@pytest.mark.parametrize("broken", ["session", "worker"])
+def test_a_run_whose_output_is_lost_keeps_the_steps_it_showed(deployer, clock, world, fake, monkeypatch, broken):
+    """The person who reconciles sees how far it got; the state and the alert are those of any lost run."""
+    row = to_queued(deployer, clock, fake, world)
+
+    def running(**kwargs):
+        kwargs["on_output"](text(line("backup"), line("migrate")))
+        assert eventually(lambda: len(steps(row)) == 2)
+        if broken == "worker":
+            raise RuntimeError("the worker broke off")
+        return transport.Outcome(None, [], True, 5)
+
+    monkeypatch.setattr(transport, "run", running)
+    deploy_jobs.run(str(row.pk))
+    row.refresh_from_db()
+    assert (row.state, row.lost) == ("unknown", broken == "session")
+    assert steps(row) == [(0, "backup", "ok"), (1, "migrate", "ok")]
+    assert Alert.objects.filter(kind__startswith="deploy.", resolved_at__isnull=True).exists()
+
+
 def test_a_failure_to_save_is_logged_and_changes_nothing(deployer, clock, world, fake, monkeypatch, caplog):
     row = to_queued(deployer, clock, fake, world)
     tried = []
