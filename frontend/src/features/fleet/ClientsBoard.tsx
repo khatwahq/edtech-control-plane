@@ -31,6 +31,7 @@ import { clientPagePath } from "./clientPath";
 import { type Client, type ClientSummary, type HealthStatus, useGetClientSummaryQuery } from "./fleetApi";
 import { ALL_IDS, DEFAULT_COLUMNS, FOLDED, PAGE_SIZES, activeFilters, byId, gridOf, type ColumnId, type FilterDraft } from "./clientsBoardData";
 import { initialsOf } from "./hub/hubData";
+import { Cut } from "./hub/parts";
 import { CLIENT_STATUS_LABELS, ELIGIBILITY_TEXT, KIND_LABELS, POLICY_LABELS, STAGE_LABELS, labelOf, options } from "./labels";
 
 /* ------------------------------------------------------------------ small pieces */
@@ -370,7 +371,7 @@ function UpdatesCell({ client }: { client: Client }) {
   return (
     <>
       {allowed ? <StatusBadge tone="ok" dot>{tx("Allowed")}</StatusBadge> : <StatusBadge dot>{tx("Blocked")}</StatusBadge>}
-      <span className="sr-only">{ELIGIBILITY_TEXT[client.update_eligibility?.reason] ?? ""}</span>
+      <span className="sr-only">{tx(ELIGIBILITY_TEXT[client.update_eligibility?.reason] ?? "")}</span>
     </>
   );
 }
@@ -425,7 +426,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
         <div className="flex min-w-0 flex-col gap-px">
           {/* its own direction, so a long Latin name is cut at its end in Arabic too */}
           <span className="flex"><Link dir="auto" title={client.name} to={clientPagePath(client.id)} className="min-w-0 truncate text-[13.5px] ar:text-[14px] font-medium text-t1 hover:underline">{client.name}</Link></span>
-          <Mono className="max-w-full self-start truncate text-[11px] text-t3">{client.slug}</Mono>
+          <Cut className="self-start text-[11px] text-t3">{client.slug}</Cut>
           <PendingSuspension client={client} />
           <span className="flex flex-wrap items-center gap-x-2 min-[1180px]:hidden">
             <span className="min-[640px]:hidden"><HealthCell client={client} /></span>

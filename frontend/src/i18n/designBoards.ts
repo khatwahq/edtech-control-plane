@@ -868,7 +868,10 @@ export const BOARD_AR: Record<string, string> = {
  "Has a balance due": "عليهم متبقي",
  "Updates blocked": "التحديثات ممنوعة",
  "Paid · control": "مدفوع",
- "Suspension pending": "الإيقاف لسه مخلصش",
- "Un-suspension pending": "رجوع الشغل لسه مخلصش",
+ "Support is active: this client may receive updates.": "الدعم شغّال: العميل ده مسموح له بالتحديثات.",
+ "Support has ended, and the contract says to keep updating: this client may receive updates.": "الدعم خلص، والعقد بيقول نكمّل تحديثات: العميل ده مسموح له بالتحديثات.",
+ "Support has ended, and the contract says to stop updates: this client gets no updates.": "الدعم خلص، والعقد بيقول نوقف التحديثات: العميل ده مش بياخد تحديثات.",
+ "The client is suspended: no updates.": "العميل موقوف: مفيش تحديثات.",
+ "The client is archived: no updates.": "العميل متأرشف: مفيش تحديثات.",
  "Pending": "مستني",
 };
