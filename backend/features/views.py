@@ -9,7 +9,7 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 | ``/api/features/packages/`` | packages (``?archived=true|false|all``, default not archived) | create | |
 | ``/api/features/packages/<id>/`` | a package, and the clients on an older version of it | | edit |
 | ``/api/features/packages/<id>/archive/``, ``restore/`` | | archive, restore | |
-| ``/api/clients/<id>/package/`` | the package the client is meant to have (not delivered) | choose | |
+| ``/api/clients/<id>/package/`` | the package the client is meant to have; is it the confirmed set | choose | |
 | ``/api/clients/<id>/package/reapply/`` | | move it to the package's current version | |
 | ``/api/clients/<id>/features/powered-by/`` | the "Powered by Khatwa" switch | set it (``features.sign``) | |
 | ``/api/clients/<id>/suspend/``, ``unsuspend/`` | | suspend or un-suspend (``clients.suspend``, step-up; PR 3i) | |
@@ -62,10 +62,14 @@ from .serializers import (
     VersionSerializer,
 )
 
-NOT_DELIVERED = (
-    "Chosen package: what this client is meant to have. Not delivered yet: signing and delivery come in PRs 3d and "
-    "3h, so the client's server does not run this set."
-)
+# ``delivery`` of a chosen package: what the client's newest confirmed features file says of the chosen set
+NOTHING, OTHER, CURRENT = "nothing", "other_set", "current"
+DELIVERY_NOTES = {
+    NOTHING: "Chosen package: what this client is meant to have. No features file is confirmed by its server yet.",
+    OTHER: "Chosen package: what this client is meant to have. Its server confirmed another set, and runs "
+    "that one until a features file with this set is signed and confirmed.",
+    CURRENT: "The client's server confirmed exactly this set.",
+}
 
 
 class _Holds(BasePermission):
@@ -225,6 +229,24 @@ class PackageRestoreView(PackageArchiveView):
 # --- a client's chosen package ---------------------------------------------------------------------------------------
 
 
+def _delivery(user, client: Client, choice: ChosenPackage | None, permission: str) -> dict:
+    """Whether the chosen set is the one the client's servers confirmed: its newest confirmed features file, without
+    ``suspended_mode``, which a suspension adds and no person chooses."""
+    files = FeatureFile.objects.for_user(user, permission).filter(client=client, state=FeatureFile.State.CONFIRMED)
+    file = files.defer("content").order_by("-version").first()
+    if file is None:
+        state = NOTHING
+    else:
+        confirmed = set(file.enabled) - {"suspended_mode"}
+        state = CURRENT if choice is not None and confirmed == set(choice.features) else OTHER
+    return {
+        "delivered": state == CURRENT,
+        "delivery": state,
+        "confirmed_file": None if file is None else {"id": str(file.pk), "version": file.version},
+        "note": DELIVERY_NOTES[state],
+    }
+
+
 def _choice_data(request, client: Client, permission: str = PERMISSION) -> dict:
     choice = _choices(request.user, permission).filter(client=client).select_related("package").first()
     chosen = None
@@ -252,8 +274,7 @@ def _choice_data(request, client: Client, permission: str = PERMISSION) -> dict:
         "client": str(client.pk),
         "version": choice.version if choice else 0,
         "chosen_package": chosen,
-        "delivered": False,
-        "note": NOT_DELIVERED,
+        **_delivery(request.user, client, choice, permission),
     }
 
 

@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import ast
 import builtins
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from django.conf import settings
+from django.utils import timezone
 
-from features.models import ChosenPackage
+from features.models import ChosenPackage, FeatureFile, SigningRequest
 
 from .conftest import PURPOSE, client_path, create, events, make_client, package_path, sign_in
 
@@ -44,7 +46,8 @@ def test_a_client_starts_with_no_chosen_package_and_the_answer_says_nothing_is_d
     client = make_client()
     body = manager.get(client_path(client)).json()
     assert body["chosen_package"] is None and body["version"] == 0
-    assert body["delivered"] is False and "Not delivered yet" in body["note"]
+    assert body["delivered"] is False and body["confirmed_file"] is None
+    assert body["delivery"] == "nothing" and "No features file is confirmed" in body["note"]
 
 
 @pytest.mark.parametrize(
@@ -100,6 +103,33 @@ def test_choosing_a_package_needs_a_step_up_and_a_reason_and_is_audited(manager,
         "delivered": False,
     }
     assert "Signed the small plan" not in str(event.details)
+
+
+def test_the_answer_compares_the_chosen_set_with_the_confirmed_file(manager, clock, package):
+    client = make_client()
+
+    def file(version, state, enabled):
+        now = timezone.now()
+        request = SigningRequest.objects.create(client=client, kind="sign", state="signed")  # guard: unscoped-ok: test
+        return FeatureFile.objects.create(  # guard: unscoped-ok: test
+            client=client, version=version, issued_at=now, expires_at=now + timedelta(days=30), enabled=enabled,
+            request=request, content=b"{}", sha256="0" * 64, state=state, signer_fingerprint="x",
+        )  # fmt: skip
+
+    def said():
+        body = manager.get(client_path(client)).json()
+        return body["delivered"], body["delivery"], (body["confirmed_file"] or {}).get("version")
+
+    assert choose(manager, clock, client, package=package["id"]).status_code == 200
+    file(1, "signed", ["interactive_questions", "lecture_chapters"])
+    assert said() == (False, "nothing", None)  # signed, and on no server yet
+    file(2, "confirmed", ["lecture_chapters", "interactive_questions", "suspended_mode"])
+    assert said() == (True, "current", 2)  # a suspension's own switch is no choice of a person
+    edit(manager, clock, package["id"], 1, ["interactive_questions"])
+    assert said() == (True, "current", 2)  # the client's choice is still the older version
+    assert choose(manager, clock, client, version=1, package=package["id"]).status_code == 200
+    file(3, "failed", ["interactive_questions"])
+    assert said() == (False, "other_set", 2)
 
 
 def test_a_custom_set_follows_the_package_rules(manager, clock):
