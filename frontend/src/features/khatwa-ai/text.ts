@@ -107,6 +107,12 @@ export const AI_AR: Record<string, string> = {
   "Azure scores it only for: {list}.": "Azure بيقيّمه للهجات دي بس: {list}.",
   "Prosody is on for {name}.": "اتفعّل Prosody لـ {name}.", "Prosody is off for {name}.": "اتقفل Prosody لـ {name}.",
   // wallets
+  "Azure free minutes this month": "دقايق Azure المجانية الشهر ده", "{used} of {limit} min": "{used} من {limit} دقيقة", "free: {used} of {limit} min": "المجاني: {used} من {limit} دقيقة",
+  "Recordings are waiting": "فيه تسجيلات مستنية", "Used up": "خلصت", "Almost used up": "قربت تخلص",
+  "After them, recordings wait for the next month's free minutes.": "بعدها، التسجيلات بتستنى دقايق الشهر الجاي المجانية.", "After them, the paid tier is used.": "بعدها، بنستخدم الباقة المدفوعة.",
+  "Azure gives {n}; the AI service stops a little earlier to be safe.": "Azure بيدّي {n} دقيقة، وخدمة الـ AI بتقف قبلها بشوية للأمان.",
+  "Azure answered “too many requests” in the last 24 hours. Times: {n}.": "Azure رد «طلبات كتير» في آخر 24 ساعة. عدد المرات: {n}.",
+  "If the provider took tax or a fee, write the dollars it really added.": "لو المزوّد خصم ضريبة أو رسوم، اكتب الدولارات اللي ضافها فعلًا.",
   "{name}: left": "الباقي في {name}", "{name}: spent this month": "مصروف {name} الشهر ده", "on the card, after use": "على الكارت، بعد الاستخدام",
   "not known yet": "لسه مش معروف", "nothing left": "مفيش باقي", "no spend this week": "مفيش مصروف الأسبوع ده", "about {days}": "حوالي {days}", "less than a day": "أقل من يوم",
   "Balance left": "الباقي في الرصيد",

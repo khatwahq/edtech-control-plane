@@ -134,8 +134,15 @@ export interface AiReconcile extends AiWalletEntry { balance_micro: number; expe
 /** Why nobody can say what is left (backend aireviewer.wallets). */
 export type AiWalletReason = "not_set_up" | "reconcile_first" | "reconcile_again" | "not_reported" | "unavailable";
 interface AiSpend { id: AiProviderId; /** US dollars in millionths, by the AI service's own count */ spend_today_micro: number | null; spend_month_micro: number | null }
+/** Azure's free audio of the month (a UTC one). The service stops using it at `guard_ms`, below Microsoft's own allowance (`cap_ms`); the percent counts against the guard and can pass 100. */
+export interface AiAzureTier {
+  tier: "F0" | "S0";
+  /** auto: the paid tier follows the free one. F0: recordings wait for the next month instead. */
+  setting: "F0" | "S0" | "auto" | null;
+  free: { used_ms: number; guard_ms: number; cap_ms: number; used_percent: number; near: boolean; waiting: boolean; /** "too many requests" answers in the last 24 hours */ throttled_24h: number } | null;
+}
 /** Paid after use: it has spend and no wallet. */
-export interface AiPostpaid extends AiSpend { prepaid: false }
+export interface AiPostpaid extends AiSpend { prepaid: false; /** missing or null: the service does not say */ azure_tier?: AiAzureTier | null }
 export interface AiWallet extends AiSpend {
   prepaid: true;
   remaining_micro: number | null;
@@ -162,7 +169,7 @@ export interface AiWallets {
 }
 export interface AiTopUpInput {
   provider: AiProviderId; version: number; paid_on: string; vendor: string; amount_minor: number; currency: string;
-  /** What the provider credited in US dollars; needed when the payment was in another currency. */
+  /** What the provider added in US dollars: less than what was paid when tax or a fee was taken. */
   credit_micro?: number;
   fx_rate?: string; fx_currency?: string; paid_from?: string; note?: string;
   /** Asked for only when the balance was typed on the very day of the payment. */

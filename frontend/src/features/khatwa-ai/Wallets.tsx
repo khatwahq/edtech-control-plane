@@ -14,13 +14,13 @@ import { cairoToday, formatClock, formatDayShort, formatInstantDayShort } from "
 import type { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
-import { dayWords, parseAmount } from "./format";
+import { dayWords, minutes, parseAmount } from "./format";
 import {
-  AI_COSTS, AI_MANAGE, type AiPostpaid, type AiProviderId, type AiReconcile, type AiWallet, type AiWalletReason, type AiWallets,
+  AI_COSTS, AI_MANAGE, type AiAzureTier, type AiPostpaid, type AiProviderId, type AiReconcile, type AiWallet, type AiWalletReason, type AiWallets,
   useGetAiCashQuery, useGetAiVendorsQuery, useReconcileAiWalletMutation, useTopUpAiWalletMutation,
 } from "./khatwaAiApi";
 import { refusal, useAiText, useAmountText } from "./text";
-import { Amount, Card, FieldLabel, Kpis, ManageButton, Modal, Mono, Picker, Problem, ReadState, UnitInput } from "./ui";
+import { Amount, Card, FieldLabel, Kpis, ManageButton, Meter, Modal, Mono, Picker, Problem, ReadState, UnitInput } from "./ui";
 
 const EXPENSES_MANAGE = "finance.expenses.manage";
 const EXPENSE_READERS = ["finance.expenses.view", EXPENSES_MANAGE];
@@ -62,13 +62,35 @@ export function BalanceStrip({ wallets, names }: { wallets: AiWallets; names: Re
   const rows = [...wallets.providers].sort((a, b) => Number(b.prepaid) - Number(a.prepaid));
   return (
     <Kpis items={rows.map((row) => {
-      if (!row.prepaid) return { label: tx("{name}: spent this month", { name: names[row.id] }), value: big(row.spend_month_micro), sub: tx("on the card, after use") };
+      if (!row.prepaid) return { label: tx("{name}: spent this month", { name: names[row.id] }), value: big(row.spend_month_micro), sub: row.azure_tier?.free ? tx("free: {used} of {limit} min", { used: minutes(row.azure_tier.free.used_ms), limit: minutes(row.azure_tier.free.guard_ms) }) : tx("on the card, after use"), tone: row.azure_tier?.free?.waiting ? "bad" as const : row.azure_tier?.free?.near ? "warn" as const : undefined };
       const { remaining_micro: left, days_left: n } = row;
       return {
         label: tx("{name}: left", { name: names[row.id] }), value: big(left), tone: row.level ? LEVEL[row.level].tone as "ok" | "warn" | "bad" : undefined,
         sub: left === null ? tx("not known yet") : left <= 0 ? tx("nothing left") : n === null ? tx("no spend this week") : tx("about {days}", { days: n === 0 ? tx("less than a day") : days(n) }),
       };
     })} />
+  );
+}
+
+/** How much of Azure's free minutes the month has used, and what comes after them. */
+function FreeMinutes({ tier }: { tier: AiAzureTier }) {
+  const { tx } = useAiText();
+  const { free } = tier;
+  if (!free) return null;
+  const full = free.used_percent >= 100;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="text-[12.5px] font-medium text-t2">{tx("Azure free minutes this month")}</span>
+        {(free.waiting || full || free.near) && <StatusBadge dot className="h-[22px]" tone={free.waiting ? "bad" : "warn"}>{tx(free.waiting ? "Recordings are waiting" : full ? "Used up" : "Almost used up")}</StatusBadge>}
+        <span className="ms-auto text-[12.5px] text-t2">{tx("{used} of {limit} min", { used: minutes(free.used_ms), limit: minutes(free.guard_ms) })}</span>
+      </div>
+      <Meter percent={free.used_percent} label={tx("Azure free minutes this month")} />
+      <p className="m-0 text-[12px] leading-[1.6] text-t3">
+        {tx(tier.setting === "F0" ? "After them, recordings wait for the next month's free minutes." : "After them, the paid tier is used.")} {tx("Azure gives {n}; the AI service stops a little earlier to be safe.", { n: minutes(free.cap_ms) })}
+      </p>
+      {free.throttled_24h > 0 && <p className="m-0 text-[12px] leading-[1.6] text-warn-text">{tx("Azure answered “too many requests” in the last 24 hours. Times: {n}.", { n: free.throttled_24h })}</p>}
+    </div>
   );
 }
 
@@ -93,6 +115,7 @@ export function WalletBlock({ wallet, wallets, name }: { wallet: AiWallet | AiPo
     return (
       <div className="flex flex-col gap-3 border-t border-line pt-3.5">
         <dl className={grid}>{spend}</dl>
+        {wallet.azure_tier && <FreeMinutes tier={wallet.azure_tier} />}
         <p className="m-0 text-[12px] leading-[1.6] text-t3">{tx("Billed on the card after use, so there is no balance to top up.")}</p>
         {stale}
       </div>
@@ -147,7 +170,7 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
   const [day, setDay] = useState(cairoToday());
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("USD");
-  const [credit, setCredit] = useState("");
+  const [typedCredit, setTypedCredit] = useState<string | null>(null);
   const [typedRate, setTypedRate] = useState<string | null>(null);
   const [card, setCard] = useState<string | null>(null);
   const [held, setHeld] = useState<"yes" | "no" | "">("");
@@ -159,6 +182,8 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
   const cards = [...new Set(list.map((row) => row.paid_from).filter(Boolean))].sort();
   const paidFrom = card ?? vendor?.paid_from ?? "";
   const known = rates.data?.results.find((row) => row.current && row.month.slice(0, 7) === day.slice(0, 7) && row.from_currency === "USD" && row.to_currency === HOME)?.rate;
+  // the provider may add less than was paid (tax, a card fee), so it can be corrected
+  const credit = typedCredit ?? (currency === "USD" ? amount : "");
   const rate = typedRate ?? (known ? String(Number(known)) : "");
 
   async function submit() {
@@ -166,15 +191,15 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
     if (day > cairoToday()) return setProblem({ text: "Choose today or a day before it." });
     const paid = parseMoney(amount, currency);
     if (!paid.minor) return setProblem({ text: "Write how much you paid, like 25 or 25.50.", field: "amount" });
-    const credited = currency === "USD" ? undefined : parseAmount(credit) || null;
-    if (credited === null) return setProblem({ text: "Write how many dollars the provider added.", field: "credit" });
+    const credited = parseAmount(credit);
+    if (!credited) return setProblem({ text: "Write how many dollars the provider added.", field: "credit" });
     const fx = currency === "USD" ? rate.trim() : "";
     if (fx && !(/^\d{1,6}(\.\d{1,8})?$/.test(fx) && Number(fx) > 0)) return setProblem({ text: "Write the rate as a number with a dot, like 48.5.", field: "rate" });
     if (asks && !held) return setProblem({ text: "Say whether the matched balance already had this top-up." });
     setProblem(null);
     const result = await send({
       provider: wallet.id, version: wallet.version, paid_on: day, vendor: vendor.id, amount_minor: paid.minor, currency,
-      ...(credited ? { credit_micro: credited } : {}), ...(fx ? { fx_rate: fx, fx_currency: HOME } : {}), ...(paidFrom ? { paid_from: paidFrom } : {}),
+      credit_micro: credited, ...(fx ? { fx_rate: fx, fx_currency: HOME } : {}), ...(paidFrom ? { paid_from: paidFrom } : {}),
       ...(asks ? { in_balance: held === "yes" } : {}),
     });
     if (result.error) {
@@ -194,12 +219,12 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Paid on")}</FieldLabel><DatePicker aria-label={tx("Paid on")} value={day} display={(chosen) => dayWords(formatDayShort(chosen), language)} onChange={(next) => { if (next) { setDay(next); setAsks(false); setHeld(""); } }} className="h-8 w-full rounded-md border-line-panel px-2.5 text-[13.5px] shadow-none" /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-amount`}>{tx("Amount paid")}</FieldLabel><UnitInput id={`${field}-amount`} autoFocus inputMode="decimal" unit={currency === HOME && language === "ar" ? "ج.م" : currency} value={amount} invalid={problem?.field === "amount"} onChange={(event) => setAmount(event.target.value)} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Currency")}</FieldLabel><SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} className="self-start" options={["USD", HOME].map((code) => ({ value: code, label: language === "ar" ? (code === HOME ? "ج.م" : "دولار") : code }))} /></div>
+            <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-credit`}>{tx("Dollars the provider added")}</FieldLabel><UnitInput id={`${field}-credit`} inputMode="decimal" unit="USD" value={credit} invalid={problem?.field === "credit"} onChange={(event) => setTypedCredit(event.target.value)} /></div>
             {currency === "USD"
-              ? <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-rate`}>{tx("Pounds for one dollar")}</FieldLabel><UnitInput id={`${field}-rate`} inputMode="decimal" unit={language === "ar" ? "ج.م" : HOME} value={rate} invalid={problem?.field === "rate"} onChange={(event) => setTypedRate(event.target.value)} /></div>
-              : <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-credit`}>{tx("Dollars the provider added")}</FieldLabel><UnitInput id={`${field}-credit`} inputMode="decimal" unit="USD" value={credit} invalid={problem?.field === "credit"} onChange={(event) => setCredit(event.target.value)} /></div>}
+              && <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-rate`}>{tx("Pounds for one dollar")}</FieldLabel><UnitInput id={`${field}-rate`} inputMode="decimal" unit={language === "ar" ? "ج.م" : HOME} value={rate} invalid={problem?.field === "rate"} onChange={(event) => setTypedRate(event.target.value)} /></div>}
             {cards.length > 0 && <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Paid from")}</FieldLabel><Picker label={tx("Paid from")} value={paidFrom} onValueChange={setCard} placeholder={tx("Choose")} options={cards.map((label) => ({ value: label, label }))} /></div>}
           </div>
-          {currency === "USD" && <p className="-mt-1.5 m-0 text-[12px] leading-[1.6] text-t3">{tx("Without a rate, this expense is not counted in the pound totals.")}</p>}
+          {currency === "USD" && <p className="-mt-1.5 m-0 text-[12px] leading-[1.6] text-t3">{tx("If the provider took tax or a fee, write the dollars it really added.")} {tx("Without a rate, this expense is not counted in the pound totals.")}</p>}
           {asks && (
             <fieldset className="m-0 flex flex-col gap-2 rounded-lg border border-line p-3">
               <legend className="px-1 text-[12.5px] font-medium text-t2">{tx("The balance was matched that same day. Did it already have this top-up?")}</legend>

@@ -477,6 +477,7 @@ function walletApp(keys: string[], answer: object, refuse?: (path: string, body:
   });
   return { ...app, sent };
 }
+const azureTier = (over: object, setting = "auto") => { const answer = walletsOf(); Object.assign(answer.providers[0]!, { azure_tier: { tier: "F0", setting, free: { used_ms: 96 * MIN, guard_ms: 280 * MIN, cap_ms: 300 * MIN, used_percent: 34, near: false, waiting: false, throttled_24h: 0, ...over } } }); return answer; };
 const card = async (name: string) => within(await screen.findByRole("region", { name }));
 
 describe("Khatwa AI: the providers' balances", () => {
@@ -519,8 +520,38 @@ describe("Khatwa AI: the providers' balances", () => {
     await user.type(box.getByLabelText("Pounds for one dollar"), "48.5");
     await user.click(box.getByRole("button", { name: "Record a top-up" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({ path: "/api/ai-reviewer/wallets/anthropic/topups/", body: { version: 3, paid_on: cairoToday(), vendor: "v1", amount_minor: 102_550, currency: "USD", fx_rate: "48.5", fx_currency: "EGP", paid_from: "Visa 4417" } });
+    expect(sent[0]).toEqual({ path: "/api/ai-reviewer/wallets/anthropic/topups/", body: { version: 3, paid_on: cairoToday(), vendor: "v1", amount_minor: 102_550, currency: "USD", credit_micro: 1_025_500_000, fx_rate: "48.5", fx_currency: "EGP", paid_from: "Visa 4417" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("a dollar payment can add less than was paid, when a tax or a fee was taken", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    await user.type(await box.findByLabelText("Amount paid"), "28.50");
+    const added = box.getByLabelText("Dollars the provider added");
+    expect(added).toHaveValue("28.50");
+    await user.clear(added);
+    await user.type(added, "25");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ amount_minor: 2_850, currency: "USD", credit_micro: 25_000_000 }));
+  });
+
+  it("shows Azure's free minutes against the limit the service stops at, and what comes after them", async () => {
+    walletApp(BUYER, azureTier({}));
+    const azure = await card("Azure Speech");
+    expect(await azure.findByText("96 of 280 min")).toBeVisible();
+    expect(azure.getByText(/After them, the paid tier is used\. Azure gives 300;/)).toBeVisible();
+    expect(azure.queryByText("Almost used up")).not.toBeInTheDocument();
+  });
+
+  it("says that recordings wait once the free minutes are used up", async () => {
+    walletApp(BUYER, azureTier({ used_ms: 281 * MIN, used_percent: 100, near: true, waiting: true, throttled_24h: 6 }, "F0"));
+    const azure = await card("Azure Speech");
+    expect(await azure.findByText("Recordings are waiting")).toBeVisible();
+    expect(azure.getByText(/recordings wait for the next month's free minutes/)).toBeVisible();
+    expect(azure.getByText(/too many requests.*Times: 6\./)).toBeVisible();
   });
 
   it("a payment in pounds needs the dollars that were credited", async () => {
