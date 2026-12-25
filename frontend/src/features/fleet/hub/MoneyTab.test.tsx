@@ -107,9 +107,9 @@ describe("Client hub: Money tab, laid out as the board", () => {
     const base = contract("shown");
     const fee = { ...base, versions: base.versions.map((version) => ({ ...version, commission_terms: { ...version.commission_terms, model: "per_order", rate_bp: null, per_order_minor: 2_000, currency: "XXX", has_rate: true } })) } as unknown as typeof base;
     renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [fee], hub: { ...HUB, revenue_share: { ...HUB.revenue_share, model: "per_order", rate_bp: null, per_order_minor: 2_000, order_count: 115 } } }).handler);
-    const badge = await screen.findByText("Fixed amount per order");
+    const badge = await screen.findByText("Fixed amount per order", undefined, { timeout: 5000 }); // the first test here also loads the page
     expect(text(badge.parentElement!)).toMatch(/20(\.00)?\b/);
-    expect(await screen.findByText("Paid orders this month: 115")).toBeVisible();
+    expect(await screen.findByText("Paid orders: 115")).toBeVisible();
   });
   it("the plan name is the Arabic label in Arabic (twice), the stored name when unknown; Next statement stays a dash", async () => {
     renderApp("/clients/c1?tab=money", { ...ALL, language: "ar" } as typeof ALL, serve().handler);

@@ -672,7 +672,7 @@ export const BOARD_AR: Record<string, string> = {
  "Payments minus refunds": "الدفعات ناقص المرتجعات",
  "Fixed amount per order": "مبلغ ثابت على كل أوردر",
  "Amount not set": "المبلغ مش متحدد",
- "Paid orders this month: {n}": "الأوردرات المدفوعة الشهر ده: {n}",
+ "Paid orders: {n}": "أوردرات مدفوعة: {n}",
  "Rate not set": "النسبة مش متحددة",
  "Refund": "مرتجع",
  "Reversal": "إلغاء",
