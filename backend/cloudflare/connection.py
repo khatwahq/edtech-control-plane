@@ -4,6 +4,9 @@ The web side only records that an Owner asked and queues the task: it has no tok
 default worker, the only process with the token, runs :func:`run`: reads only, and it stores one fixed code and the
 time. The task's argument is the request's random id.
 
+A result speaks for the token and account it was made with. The worker keeps their keyed fingerprint beside it, and its
+timed job (``services.tick``, every five minutes) drops the result once they were replaced: "not tested" again.
+
 ``ok`` says that Cloudflare calls the token active and that it may read the account's zones (and the DNS records of one,
 when there is one). Whether it may also WRITE them cannot be known without a write, so it is not claimed.
 """
@@ -24,7 +27,7 @@ from audit import services as audit
 from rbac import services as rbac
 
 from . import services
-from .api import ApiError, Cloudflare
+from .api import ApiError, Cloudflare, setup_mark
 from .exceptions import Conflict
 from .models import ConnectionTest, DomainSetup
 
@@ -108,14 +111,20 @@ def request_test(user, *, request=None) -> None:
         audit.record(
             "cloudflare.test_requested", actor=user, target_type="cloudflare_connection", target_id=1, request=request
         )
-        run_id = str(row.run)
-        transaction.on_commit(lambda: _send(run_id))
+    # committed: the worker finds the request, and a message that cannot be sent is the caller's answer (not a hook's)
+    _send(str(row.run))
 
 
 def _send(run_id: str) -> None:
     from celery import current_app
 
-    current_app.send_task(TASK, args=[run_id], expires=int(EXPIRES.total_seconds()))
+    try:
+        current_app.send_task(TASK, args=[run_id], expires=int(EXPIRES.total_seconds()))
+    except Exception as exc:
+        logger.error("cloudflare connection test not queued: %s", type(exc).__name__)  # never its text
+        # guard: unscoped-ok: the request just made, which no worker will ever see
+        ConnectionTest.objects.filter(pk=1, run=run_id, state=S.QUEUED).update(state=S.IDLE)
+        raise Conflict("The test could not be started. Try again in a minute.", "not_started") from None
 
 
 # --- the worker's side ---------------------------------------------------------------------------------------------
@@ -127,6 +136,7 @@ def run(run_id: str, api_factory=Cloudflare) -> None:
     mine = ConnectionTest.objects.filter(pk=1, run=run_id)
     if not mine.filter(state=S.QUEUED).update(state=S.RUNNING):
         return
+    made_with = setup_mark(settings.CLOUDFLARE_ACCOUNT_ID)
     try:
         result = _test(api_factory, settings.CLOUDFLARE_ACCOUNT_ID)
     except SoftTimeLimitExceeded:
@@ -138,12 +148,19 @@ def run(run_id: str, api_factory=Cloudflare) -> None:
         row = mine.select_for_update().filter(state=S.RUNNING).first()
         if row is None:
             return
-        row.state, row.result, row.tested_at = S.IDLE, result, timezone.now()
+        row.state, row.result, row.tested_at, row.made_with = S.IDLE, result, timezone.now(), made_with
         row.save()
         audit.record(
             "cloudflare.tested", actor=row.requested_by or "system", target_type="cloudflare_connection", target_id=1,
             details={"result": result},
         )  # fmt: skip
+
+
+def forget_replaced() -> None:
+    """The worker's timed job: a result made with another token or account says nothing about today's."""
+    # guard: unscoped-ok: the system's own single row
+    old = ConnectionTest.objects.filter(pk=1, state=S.IDLE).exclude(result="")
+    old.exclude(made_with=setup_mark(settings.CLOUDFLARE_ACCOUNT_ID)).update(result="", tested_at=None, made_with="")
 
 
 def _test(api_factory, account: str) -> str:

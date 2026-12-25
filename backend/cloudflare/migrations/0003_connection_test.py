@@ -28,6 +28,7 @@ class Migration(migrations.Migration):
                 ("run", models.UUIDField(blank=True, null=True)),
                 ("requested_at", models.DateTimeField(blank=True, null=True)),
                 ("result", models.CharField(blank=True, default="", max_length=20)),
+                ("made_with", models.CharField(blank=True, default="", max_length=64)),
                 ("tested_at", models.DateTimeField(blank=True, null=True)),
                 (
                     "requested_by",

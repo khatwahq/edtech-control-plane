@@ -14,6 +14,8 @@ import re
 import ssl
 from urllib.parse import urlencode
 
+from django.utils.crypto import salted_hmac
+
 HOST = "api.cloudflare.com"
 PORT = 443
 BASE = "/client/v4"
@@ -39,6 +41,14 @@ def _id(value) -> str:
     if not isinstance(value, str) or not _ID.fullmatch(value):
         raise ApiError("bad_response")
     return value
+
+
+def setup_mark(account: str) -> str:
+    """A keyed fingerprint of this process's token and account: it tells that either was replaced, and nothing else of
+    them. Only the worker can make it (the web side has no token)."""
+    return salted_hmac(
+        "cloudflare.setup", f"{os.environ.get(TOKEN_ENV, '')}\n{account}", algorithm="sha256"
+    ).hexdigest()
 
 
 class Cloudflare:

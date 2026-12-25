@@ -17,6 +17,7 @@ def run(pk: str) -> None:
 
 @shared_task(name="cloudflare.tasks.tick", ignore_result=True)
 def tick() -> None:
+    connection.forget_replaced()
     services.tick()
 
 

@@ -25,6 +25,7 @@ pytestmark = pytest.mark.django_db
 
 URL = "/api/cloudflare/"
 TOKEN = "cfut_" + "s" * 40
+REAL_SEND = connection._send  # the ``queued`` fixture replaces it
 
 
 @pytest.fixture
@@ -286,3 +287,52 @@ def test_the_sweep_runs_as_often_as_the_next_check_says():
 
 def test_an_api_error_has_no_text():
     assert str(ApiError("network")) == "network"
+
+
+def test_a_result_is_dropped_once_the_token_or_the_account_is_replaced(owner, cf, queued, monkeypatch, settings):
+    """ "Connected" never speaks for a token that was not tested. The worker notices at its next timed job."""
+    monkeypatch.setattr(services, "tick", lambda: None)  # the zones' part, not under test
+    changes = [
+        lambda: monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN[::-1]),
+        lambda: monkeypatch.delenv("CLOUDFLARE_API_TOKEN"),
+        lambda: setattr(settings, "CLOUDFLARE_ACCOUNT_ID", "c" * 32),
+    ]
+    for change in changes:
+        monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+        assert result_of(owner, queued, cf) == ("connected", "ok")
+        tasks.tick()
+        assert owner.get(URL).json()["status"] == "connected"  # the same setup: kept
+        change()
+        tasks.tick()
+        body = owner.get(URL).json()
+        assert (body["status"], body["test"]) == ("not_tested", {"code": "", "at": None})
+    row = str(ConnectionTest.objects.values().get())  # guard: unscoped-ok: test
+    assert TOKEN not in row and TOKEN[::-1] not in row
+
+
+def test_a_running_test_is_not_dropped_and_keeps_what_it_was_made_with(owner, cf, queued, monkeypatch):
+    monkeypatch.setattr(services, "tick", lambda: None)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+    ask(owner)
+    tasks.tick()
+    assert owner.get(URL).json()["status"] == "testing"
+    connection.run(queued[-1], cf)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN[::-1])  # the worker starts again with another token
+    tasks.tick()
+    assert owner.get(URL).json()["status"] == "not_tested"
+
+
+def test_a_message_that_cannot_be_sent_leaves_no_test_running(owner, cf, queued, monkeypatch, caplog):
+    from celery import current_app
+
+    assert result_of(owner, queued, cf) == ("connected", "ok")
+
+    def down(*args, **kwargs):
+        raise ConnectionError(TOKEN)
+
+    monkeypatch.setattr(connection, "_send", REAL_SEND)
+    monkeypatch.setattr(current_app, "send_task", down)
+    response = ask(owner)
+    assert (response.status_code, response.json()["code"]) == (409, "not_started")
+    assert owner.get(URL).json()["status"] == "connected"  # the last finished one, and it may be asked again
+    assert "ConnectionError" in caplog.text and TOKEN not in caplog.text + response.content.decode()
