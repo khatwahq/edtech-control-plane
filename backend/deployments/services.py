@@ -74,7 +74,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -106,6 +106,7 @@ CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirma
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
 MUTE_AFTER = timedelta(minutes=5)
 VERIFY_WINDOW = timedelta(minutes=10)
+TELL_WINDOW = timedelta(hours=1)  # how long after a deployment settled its inbox message may still be written
 READY_WINDOW = timedelta(hours=1)  # how long a verified deployment may still move its server to ready
 RECONCILE_WINDOW = timedelta(minutes=15)  # WORKFLOWS.md §2.4: at least 2 x HEALTH_TIMEOUT + margin
 STABLE_REPORTS = 3
@@ -118,6 +119,7 @@ TOO_OLD = (
     "This server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup (or the server already "
     "runs these images)."
 )
+SUCCEEDED = "deploy.succeeded"  # the inbox message of a deployment that ended well (no problem: alerts.tell)
 FAILED, VERIFY_FAILED, UNSETTLED, NOT_REVOKED = (
     "deploy.failed", "deploy.verify_failed", "deploy.unknown", "deploy.pull_password_not_revoked",
 )  # fmt: skip
@@ -1032,6 +1034,38 @@ def tick(now=None) -> None:
         except Exception:
             logger.exception("deploy tick failed for deployment %s", pk)
     _ready_verified_servers(now)
+    _tell_succeeded(now)
+
+
+def _tell_succeeded(now) -> None:
+    """The inbox message of each deployment that succeeded: ``verified``, so the server itself reported the version.
+    Once per deployment (``alerts.tell``), after the loop and outside its transactions: it can undo nothing. None for
+    one whose run opened an alert (a warning step included), which has said how it ended, and none for a first gated
+    deploy until its features file is installed. A rollback is ``verified_rolled_back``, never this."""
+    try:
+        # guard: unscoped-ok: system sweep over just-verified deployments
+        alerted = DeployEvent.objects.filter(deployment=OuterRef("pk"), alert_kind__in=(FAILED,))
+        # guard: unscoped-ok: the same sweep: the first gated deploy's own delivery
+        installed = FeatureDelivery.objects.filter(deployment=OuterRef("pk"), state=FeatureDelivery.State.CONFIRMED)
+        rows = (
+            # guard: unscoped-ok: the same sweep
+            Deployment.objects.filter(state=S.VERIFIED, settled_at__gte=now - TELL_WINDOW)
+            .exclude(Exists(alerted))
+            .filter(Q(first_gated_file__isnull=True) | Exists(installed))
+            .select_related("server", "client")
+            .order_by("settled_at", "pk")
+        )
+        found = {f"{SUCCEEDED}:deployment:{row.pk}": row for row in rows}
+        told = alerts.told(found)
+        for dedupe, row in found.items():
+            if dedupe not in told:
+                alerts.tell(
+                    SUCCEEDED, subject_type=Subject.SERVER, subject_id=row.server_id, dedupe=dedupe,
+                    text=f"Deployment finished: server {_label(row)} runs {row.expected_version}.",
+                    link=f"/deployments/{row.pk}",
+                )  # fmt: skip
+    except Exception:
+        logger.exception("could not look for deployments that succeeded")
 
 
 def _ready_verified_servers(now) -> None:
