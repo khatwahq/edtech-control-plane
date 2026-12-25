@@ -9,7 +9,8 @@ first months, so that a question nobody asked yet can be answered from data that
 ## 1. The short version
 
 1. **What is urgent is recording, not exporting.** Raw rows stay on the client's server, so an export can start later
-   and still reach back. What is not recorded today is lost for good. Four gaps are listed in §3, and they come first.
+   and still reach back. What is not recorded today is lost for good. The gaps are listed in §3 and come first. The largest, which minutes were watched, is
+   already closed in code that waits for its release.
 2. **Pseudonyms are random, not a keyed hash.** With a hash, whoever holds the key can compute the pseudonym again from
    the student's id, so nothing can be "dropped". A random id in a table on the client's own server can (§6).
 3. **The store is PostgreSQL 17, partitioned by month, next to compressed files that are never changed.** ClickHouse
@@ -33,15 +34,17 @@ first months, so that a question nobody asked yet can be answered from data that
 
 | | Today | Why it matters | Proposal (platform) |
 | --- | --- | --- | --- |
-| S1 | **Watch beats are not stored.** Each one updates one `LectureProgress` row per student and lecture (`courses/progress.py`), so only the last state remains, and the study seconds per student and day (`StudyDay`). | no way to say which minutes were watched, watched twice or skipped, or when | a new append-only `WatchSegment`: student, course, lecture, from second, to second, speed, start time; one row per stretch of play, not one per beat |
-| S2 | The redesigned student page sends no beat at all until platform PR #319 is released; the older screens send none. | watch time before that is missing, not zero | release #319; write the date down per client (§8) |
+| S1 | **Watch beats are not stored on `main`.** Each one updates one `LectureProgress` row per student and lecture (`courses/progress.py`), so only the last state remains, and the study seconds per student and day (`StudyDay`). | no way to say which minutes were watched, watched twice or skipped, or when | **already built, not released:** platform PR #321 (on top of #319) adds `WatchBeat`, append-only: one row about every 15 s of play, with the parts played since the last one. Release both |
+| S2 | The redesigned student page sends no beat at all until #319 is released; the older screens send none, also after it. Older players send no parts. | watch time before that is missing, not zero | write the date down per client (§8) |
 | S3 | **Every scroll tick is one event** (`frontend/src/lib/tracker.ts`), with no limit. | this can become most of the largest table, and it answers one question only: how far down | one event per page view with the deepest point |
 | S4 | A click stores up to 50 characters of what was clicked, and a copy up to 100 characters of the text. | can hold a name or an answer | keep the element's kind and a fixed name; never the text |
+| S5 | `WatchBeat` does not hold the playback speed. It can be estimated from the parts and the time between beats. | "do they watch faster?" is answered roughly | one more field, if the owner wants it exact (Question O6); better early |
 
 Two more facts to know:
 
 - Behaviour rows, sessions, progress, attempts, speaking attempts, enrolments and orders are deleted with the user
-  (`on_delete=CASCADE`); only the sales events stay. "Kept for ever" therefore means "until the account is deleted".
+  (`on_delete=CASCADE`); only the sales events stay, and `WatchBeat` rows, which then name no student. For the rest, "kept for ever" means "until
+  the account is deleted".
 - Behaviour events exist only while the client's `behavior_tracking` flag is on. Rows without an `event_id` (all the
   older ones) may hold the same event twice after a bad connection.
 
@@ -62,12 +65,15 @@ Two more facts to know:
 | `speaking_attempt`, `speaking_refusal` | speaking | state, event | status, seconds, score and the score of each criterion, refusal code | recording, transcript, feedback text |
 | `lecture_progress` | `LectureProgress` | state | watched seconds, furthest point, opened, completed | |
 | `study_day` | `StudyDay` | state | study seconds per student and day | |
-| `watch_segment` | S1 | event | see S1 | |
+| `watch_segment` | `WatchBeat` | event | course, lecture, from second, to second, start, and how many beats it joins | |
 | `session` | `BehaviorSession` | state | start, end, idle seconds, device class (phone, tablet, computer), system and browser family | IP address, the full user agent, versions |
 | `event` | `BehaviorEvent` | event | kind, page **type** with its course and lecture ids, position | scroll ticks, click and copy text, the full address |
 
 - **An allow-list, not a block-list.** A column that is not named in the schema is not exported. A test on the platform fails
   when a text field is added to the export.
+- **Beats are joined:** following beats of one student and lecture become one row per stretch of play. An hour of video is
+  about 240 beats and only a few stretches. The parts are what the player said; what the server believed (at most twice
+  the real time) is `LectureProgress.covered` and goes with `lecture_progress`.
 - **Times are cut to the minute**, a registration to the day. Staff, parents and demo students are not exported.
 - An event is written once and never changes. A state is sent again on each night that it changed; the store keeps every
   version with its night, so "what did it look like in March" has an answer.
@@ -92,6 +98,8 @@ report does. It is **not** the report's token: the two hold different rights.
 ### 4.3 Proof that nothing is missing
 
 - Each night, for each table: rows on the server and rows in the store. A difference raises an alert and is shown per client.
+  For `watch_segment` the beats it joins are compared. Rows that name no student any more, or one who opted out, are counted
+  apart: they are not sent.
 - The manifest also carries that day's final business numbers, made by the same code as the daily report. The store counts
   them again from its own rows: registrations, active students, paid orders and their sum per currency, exam submissions,
   completions, speaking attempts and minutes.
@@ -116,9 +124,10 @@ first week of real counts replaces them.
 | Two clients, 6 months | Normal | High |
 | --- | --- | --- |
 | students active a day, per client | 1,000 | 3,000 |
-| events kept for each, a day (without scroll ticks) | 150 | 300 |
+| events kept for each, a day (without scroll ticks; watching already joined into stretches) | 150 | 300 |
 | events | 54 million | 324 million |
 | events in PostgreSQL | 8 GB | 48 GB |
+| beats on the clients' servers, at 40 minutes of video a day | 58 million | 173 million |
 | the other tables (answers, progress, orders, speaking) | about 1 GB | about 3 GB |
 | the files, at 20 bytes an event, others included | under 2 GB | under 8 GB |
 
@@ -153,7 +162,7 @@ database can be built again from them at any time; a test does that every quarte
 
 Prices are from public listings in 2026, before tax. Check them on the order page.
 
-- **Retention:** no automatic deletion anywhere (the owner's rule). See Question L3 before calling it "for ever".
+- **Retention:** no automatic deletion of data anywhere (the owner's rule); only the dumps, which are copies, rotate. See Question L3 before calling it "for ever".
 - **Backups:** the archive files are one copy of everything; a nightly dump of the database is the second; both are
   encrypted, and one of them is with another provider. A restore is tried every quarter.
 - The disk is watched: a warning at 70% leaves months to act.
@@ -171,10 +180,13 @@ Prices are from public listings in 2026, before tax. Check them on the order pag
 | --- | --- |
 | a client says no, or stops | the switch is off: nothing more is sent. What was sent follows its contract (Question O3) |
 | a student opts out | no new rows; then as a deletion |
-| a student is deleted | the server sends a removal mark; the store clears the `student` row (band, governorate, track) and the session's device; then the mapping row is deleted. What stays are events with a number that leads to nobody |
+| a student is deleted | the server sends a removal mark; the store clears the `student` row (band, governorate, track) and the session's device; then the mapping row is deleted. The mark is sent also when beats without a student remain on the server. What stays are events with a number that leads to nobody |
 
 - The files cannot be changed, except for this: the `student` and `session` files are kept apart and are written again without
   that student.
+- **The store's own backups** hold the `student` row too: nightly dumps are kept for 30 days, so a removal is complete after
+  30 days. The removal marks are kept in a list of their own, outside the dumps, and **every restore runs them again** before
+  anyone may read.
 - The client's own backups still hold the mapping until they expire. The answer to the student has to say so.
 - **Whether unlinking is enough, or every row has to go, is Question L4.** The design can do both: rows are found by the
   pseudonym as long as the mapping exists, so the full removal must also run **before** the mapping is dropped.
@@ -222,7 +234,7 @@ unless asked.
 | registrations, enrolments, orders, exam attempts with their answers | the client's first day | deleted accounts are missing |
 | when an order was paid or reversed | the release with `SaleEvent` | only the present status and the payment time |
 | watch time and completion | the release with #319 | missing, **not zero** |
-| which minutes were watched | S1 | cannot be rebuilt; play, pause and seek events give a rough idea |
+| which minutes were watched | the release with #321 | cannot be rebuilt; play, pause and seek events give a rough idea |
 | progress as it was on a date | the first export | only the present state |
 | behaviour events | the day the flag went on; exact since events have an id | possible doubles |
 | speaking | the day the module went on | |
@@ -234,17 +246,17 @@ unless asked.
 | --- | --- | --- | --- |
 | 1 | Of the students who registered in a month, how many are still active 1, 4, 8 and 12 weeks later? | student, session, watch_segment | tracking on |
 | 2 | How long from registration to the first paid order, and how many never pay? | student, order | now |
-| 3 | At which point of a lecture do students stop? | watch_segment, lecture | S1 |
+| 3 | At which point of a lecture do students stop? | watch_segment, lecture | #321 |
 | 4 | Which lectures of a course are never opened or never finished? | lecture_progress, enrollment, course | #319 |
-| 5 | Which parts are watched twice? (hard, or good) | watch_segment | S1 |
+| 5 | Which parts are watched twice? (hard, or good) | watch_segment | #321 |
 | 6 | Which questions are too hard, too easy, or do not separate strong students from weak ones? | answer, exam_attempt, question | now |
 | 7 | Does a second attempt help, and how much? | exam_attempt | now |
 | 8 | Do students who practise speaking get better scores, compared with students who began at the same level? | speaking_attempt, exam_attempt, student | speaking on |
 | 9 | How do speaking scores move from the 1st to the 20th attempt, for each criterion? | speaking_attempt | speaking on |
 | 10 | How many paying students are not active, and since when? | enrollment, order, session | tracking on |
-| 11 | What do students do in the two weeks before they stop? | session, watch_segment, exam_attempt | S1 |
+| 11 | What do students do in the two weeks before they stop? | session, watch_segment, exam_attempt | #321 |
 | 12 | At which hours and on which days do they study, by grade? | session, watch_segment, student | tracking on |
-| 13 | Phone or computer: watch time, completion and scores? | session, watch_segment, exam_attempt | S1 |
+| 13 | Phone or computer: watch time, completion and scores? | session, watch_segment, exam_attempt | #321 |
 | 14 | Which course is bought after which, and what is the income per student over time? | order_item, order, sale_event | now |
 | 15 | Does an exam date, a new lecture or a payment method change registrations, study and payments? | exam, lecture, order, student, session | tracking on |
 
@@ -264,7 +276,7 @@ unless asked.
 
 | | Step | Where | Needs |
 | --- | --- | --- | --- |
-| 1 | S1 to S4, and #319 | platform | the owner's yes; **every week without S1 is lost** |
+| 1 | release #319 and #321, then S3 and S4 | platform | #319 and #321: a release, **every week without it is lost**; S3 and S4: the owner's yes |
 | 2 | a week of row counts per table (counts only), to replace the assumptions of §5 | platform | |
 | 3 | the schema and its test vector, as a contract between the two repositories | both | this document approved |
 | 4 | the export command, against demo data; off by default | platform | 3 |
@@ -278,8 +290,9 @@ unless asked.
 
 | | Question | Recommendation |
 | --- | --- | --- |
-| O1 | Record watch segments and stop storing scroll ticks and copied text (S1, S3, S4)? | yes, now; it does not wait for the rest |
+| O1 | Stop storing every scroll tick and the clicked and copied text (S3, S4)? | yes, soon; it does not wait for the rest |
 | O2 | Course titles in the store? | yes when the client agrees, else ids |
 | O3 | A client leaves: does its data stay? | what was sent stays without names, if the contract says so |
 | O4 | Gender and governorate? | yes, never shown for fewer than 10 students |
 | O5 | Who may write free SQL? | two named people at most |
+| O6 | Store the playback speed with each beat (S5)? | yes if question 5 or 13 matters to you; it is a small field |
