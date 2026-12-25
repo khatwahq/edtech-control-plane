@@ -90,7 +90,7 @@ export function ClientHubPage() {
         meta={
           <>
             <StatusBadge tone="blue" dot className={BADGE}>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge>
-            {client.status !== "active" && <StatusBadge tone="warn" dot className={BADGE}>{labelOf(CLIENT_STATUS_LABELS, client.status)}</StatusBadge>}
+            {client.status !== "active" && <StatusBadge tone="warn" dot className={BADGE}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</StatusBadge>}
             <HealthChip clientId={client.id} className={BADGE} />
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
             {client.pinned_release_tag && <span className="text-t3">·</span>}

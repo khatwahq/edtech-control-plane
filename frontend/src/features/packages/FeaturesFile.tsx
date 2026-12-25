@@ -17,7 +17,9 @@ import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
-import { formatExact } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatExact, formatExactIn } from "@/lib/datetime";
+import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
@@ -182,15 +184,15 @@ function SignDialog({ clientId, clientName, catalog }: { clientId: string; clien
   );
 }
 
-function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined): ReactNode {
-  if (row.kind === "suspend") return "Suspends the client: the file switches the platform to suspended mode.";
-  if (row.kind === "unsuspend") return "Un-suspends the client: the file switches suspended mode off.";
-  if (row.kind === "rotation") return "Rotates the signing key the client's server trusts.";
-  if (row.kind === "mac_rotation") return "Moves the client from the Mac key to the panel's key, with every module ON.";
+function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined, tx: FilledText): ReactNode {
+  if (row.kind === "suspend") return tx("Suspends the client: the file switches the platform to suspended mode.");
+  if (row.kind === "unsuspend") return tx("Un-suspends the client: the file switches suspended mode off.");
+  if (row.kind === "rotation") return tx("Rotates the signing key the client's server trusts.");
+  if (row.kind === "mac_rotation") return tx("Moves the client from the Mac key to the panel's key, with every module ON.");
   if (row.removed?.length) {
-    return <span className="inline-flex flex-wrap items-center gap-1.5">Removes <FeatureBadges catalog={catalog} features={row.removed} /></span>;
+    return <span className="inline-flex flex-wrap items-center gap-1.5">{tx("Removes")} <FeatureBadges catalog={catalog} features={row.removed} /></span>;
   }
-  return "Changes the client's suspended mode.";
+  return tx("Changes the client's suspended mode.");
 }
 
 /**
@@ -199,36 +201,33 @@ function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined):
  * features.hold_cancel). The server checks again.
  */
 export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: CatalogFeature[] | undefined }) {
+  const tx = useFilledBoardText();
+  const { language } = useT();
   const me = useMe();
   const [cancel] = useCancelSigningRequestMutation();
   const owner = isOwner(me);
   return (
-    <section aria-label="Held features file" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">
+    <section aria-label={tx("Held features file")} className="space-y-2 rounded-xl bg-warn-tint p-3 text-sm text-t1">
       <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warn-text" />
         <div className="min-w-0 space-y-1">
           <h4 className="font-semibold">
-            Features file held until <time dateTime={row.hold_ends_at ?? undefined}>{formatExact(row.hold_ends_at)}</time> (Cairo time)
+            {tx("Features file held until")} <time dateTime={row.hold_ends_at ?? undefined}>{formatExactIn(row.hold_ends_at, language)}</time> {tx("(Cairo time)")}
           </h4>
-          <div>{holdChange(row, catalog)}</div>
+          <div>{holdChange(row, catalog, tx)}</div>
           <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
-            <dt className="text-gray-600">Asked by</dt>
-            <dd className="min-w-0 break-words">{row.requested_by ?? "the system"}</dd>
-            <dt className="text-gray-600">Reason</dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words">{row.reason || "—"}</dd>
+            <dt className="text-t3">{tx("Asked by")}</dt>
+            <dd className="min-w-0 break-words"><bdi>{row.requested_by ?? tx("the system")}</bdi></dd>
+            <dt className="text-t3">{tx("Reason")}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap break-words"><bdi>{row.reason || "—"}</bdi></dd>
           </dl>
-          {row.kind === "suspend" ? (
-            <p>
-              {row.approved_by
-                ? `Approved by ${row.approved_by}: the signer checks everything again and signs it now.`
-                : "When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details."}
-            </p>
-          ) : (
-            <p>
-              The hold always runs its full time; then the signer checks everything again and signs. Any Owner may
-              cancel it.
-            </p>
-          )}
+          <p>
+            {row.kind !== "suspend"
+              ? tx("The hold always runs its full time; then the signer checks everything again and signs. Any Owner may cancel it.")
+              : row.approved_by
+                ? tx("Approved by {name}: the signer checks everything again and signs it now.", { name: row.approved_by })
+                : tx("When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details.")}
+          </p>
         </div>
       </div>
       {owner && (
@@ -240,8 +239,8 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
           success="Cancelled. Nothing will be signed for this request."
           description={
             <>
-              <p>The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.</p>
-              <p>You will be asked for a fresh code from your authenticator app.</p>
+              <p>{tx("The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
+              <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
             </>
           }
           version={0}

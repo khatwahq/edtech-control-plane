@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, requestsOf } from "@/test/api";
+import { NOT_SUSPENDED, apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 import { cairoToday } from "@/lib/datetime";
 
@@ -41,6 +41,7 @@ type Opts = { audit?: (url: URL) => Response; business?: ClientBusiness | Respon
 function serve({ audit, business }: Opts = {}) {
   return (request: Request, url: URL) => {
     if (url.pathname === "/api/clients/c1/" && request.method === "GET") return Response.json(CLIENT);
+    if (url.pathname === "/api/clients/c1/suspension/") return Response.json(NOT_SUSPENDED);
     if (url.pathname === "/api/audit/") return audit ? audit(url) : Response.json({ next: null, previous: null, results: EVENTS });
     if (url.pathname === "/api/clients/c1/business/") return business instanceof Response ? business : Response.json(business ?? BUSINESS);
     return undefined;
@@ -148,6 +149,14 @@ describe("Client hub Activity tab", () => {
     renderApp("/clients/c1?tab=activity", AUDITOR, serve({ audit: () => Response.json({ next: null, previous: null, results: [] }) }));
     expect(await screen.findByText("Nothing has changed for this client yet.")).toBeVisible();
     expect(screen.getByRole("radiogroup", { name: "Filter" })).toBeVisible();
+  });
+
+  it("shows the person's name, with the email on hover; the email when the server gives no name", async () => {
+    const named = [{ ...EVENTS[0]!, actor_name: "Pat Doe" }, { ...EVENTS[0]!, seq: 2, actor_label: "gone@example.test", actor_name: null }];
+    renderApp("/clients/c1?tab=activity", AUDITOR, serve({ audit: () => Response.json({ next: null, previous: null, results: named }) }));
+    expect(await screen.findByText("Pat Doe")).toHaveAttribute("title", "pat@example.test");
+    expect(screen.queryByText("pat@example.test")).toBeNull();
+    expect(screen.getByText("gone@example.test")).toBeVisible();
   });
 
   it("a failed read shows the error with Try again", async () => {

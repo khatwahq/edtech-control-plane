@@ -1,5 +1,8 @@
+import { SUSPENSION_AR } from "./designBoardsSuspension";
+
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
 export const BOARD_AR: Record<string, string> = {
+  ...SUSPENSION_AR,
  "Open · state": "مفتوحة",
  "Switch · control": "مفتاح",
  "KHATWA CONTROL · DESIGN SYSTEM · BRAND V1": "خطوة كنترول · نظام التصميم · البراند v1",
