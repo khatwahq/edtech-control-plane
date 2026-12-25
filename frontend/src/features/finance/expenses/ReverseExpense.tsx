@@ -82,7 +82,7 @@ export function ReverseDialog({ expense, open, onOpenChange, onDone }: { expense
 function Line({ label, top, children }: { label: string; top?: boolean; children: React.ReactNode }) {
   return (
     <div className={`flex min-h-10 items-center gap-3 ${top ? "border-t border-line" : ""}`}>
-      <span className="w-[190px] flex-none text-[12.5px] text-t3">{label}</span>
+      <span className="w-[190px] flex-none max-sm:w-auto max-sm:flex-1 text-[12.5px] text-t3">{label}</span>
       <span className="inline-flex min-w-0 flex-wrap items-center gap-2">{children}</span>
     </div>
   );

@@ -20,8 +20,8 @@ import { PaymentAction, PaymentFlags, PaymentSheet } from "./PaymentSheet";
 import { RecordPaymentButton } from "./RecordPayment";
 
 const COLS = "min-[760px]:grid-cols-[84px_minmax(0,1fr)_124px_150px_30px] min-[1180px]:grid-cols-[92px_minmax(0,1.3fr)_124px_120px_minmax(0,1.3fr)_150px_30px]";
-const WIDE = "max-[1179px]:hidden";
-const MID = "max-[759px]:hidden";
+const WIDE = "max-[1180px]:hidden";
+const MID = "max-[760px]:hidden";
 const FILTERS = ["search", "offset", "payment"] as const;
 
 /** Finance, Payments (Screen 22): every client's payments and refunds, newest first; a reversed one stays, struck out. */
@@ -85,7 +85,7 @@ export function PaymentsPage() {
                       <span className="min-[760px]:hidden"><PaymentFlags row={row} /></span>
                     </>
                   )} />
-                  <div role="cell" className="flex justify-end pe-5 max-[759px]:pe-0"><CellAmount minor={row.amount_minor} currency={row.currency} struck={Boolean(row.reversed_by)} negative={row.kind === "refund"} /></div>
+                  <div role="cell" className="flex justify-end pe-5 max-[760px]:pe-0"><CellAmount minor={row.amount_minor} currency={row.currency} struck={Boolean(row.reversed_by)} negative={row.kind === "refund"} /></div>
                   <span role="cell" className={cn("truncate text-meta text-t2", WIDE)}>{tx(labelOf(METHOD_TEXT, row.method))}</span>
                   <span role="cell" title={note} className={cn("truncate text-meta text-t3", WIDE)}>{note || "—"}</span>
                   <div role="cell" className={MID}><PaymentFlags row={row} /></div>

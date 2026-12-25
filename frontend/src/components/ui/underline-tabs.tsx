@@ -15,7 +15,7 @@ export function UnderlineTabs(props: React.ComponentPropsWithoutRef<typeof TabsP
 }
 
 export const UnderlineTabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>>(
-  ({ className, ...props }, ref) => <TabsPrimitive.List ref={ref} className={cn("flex border-b border-line max-[899px]:overflow-x-auto max-[899px]:overflow-y-hidden", className)} {...props} />,
+  ({ className, ...props }, ref) => <TabsPrimitive.List ref={ref} className={cn("flex border-b border-line max-[900px]:overflow-x-auto max-[900px]:overflow-y-hidden", className)} {...props} />,
 );
 UnderlineTabsList.displayName = "UnderlineTabsList";
 

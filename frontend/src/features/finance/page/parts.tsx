@@ -111,7 +111,7 @@ export function ClientCell({ name, sub }: { name: string; sub?: ReactNode }) {
 export function ListTable({ label, cols, head, foot, children }: { label: string; cols: string; head: ReactNode; foot?: ReactNode; children: ReactNode }) {
   return (
     <div role="table" aria-label={label} className="rounded-xl border border-line px-1.5 pt-1.5">
-      <div role="row" className={cn("grid gap-x-3 border-b border-line px-3.5 py-2.5 max-[759px]:hidden", cols)}>{head}</div>
+      <div role="row" className={cn("grid gap-x-3 border-b border-line px-3.5 py-2.5 max-[760px]:hidden", cols)}>{head}</div>
       <div role="rowgroup" className={cn("flex flex-col gap-0.5 pt-1", foot === undefined && "pb-1.5")}>{children}</div>
       {foot !== undefined && <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 text-meta text-t3">{foot}</div>}
     </div>
@@ -131,7 +131,7 @@ export function Head({ children, end, className, sort }: { children?: ReactNode;
 export function ListRow({ cols, tall, tone, active, rowRef, onOpen, children }: { cols: string; tall?: boolean; tone?: "warn"; active?: boolean; rowRef?: (element: HTMLElement | null) => void; onOpen?: () => void; children: ReactNode }) {
   return (
     <div role="row" ref={rowRef} onClick={onOpen} aria-selected={active || undefined}
-      className={cn("grid items-center gap-x-3 rounded-lg px-3.5 max-[759px]:grid-cols-[minmax(0,1fr)_auto_24px] max-[759px]:py-2.5", tall ? "min-h-[50px]" : "min-h-12", tone === "warn" ? "bg-warn-tint" : active ? "bg-brand-soft" : onOpen && "hover:bg-brand-soft", onOpen && "cursor-pointer", cols)}>
+      className={cn("grid items-center gap-x-3 rounded-lg px-3.5 max-[760px]:grid-cols-[minmax(0,1fr)_auto_24px] max-[760px]:py-2.5", tall ? "min-h-[50px]" : "min-h-12", tone === "warn" ? "bg-warn-tint" : active ? "bg-brand-soft" : onOpen && "hover:bg-brand-soft", onOpen && "cursor-pointer", cols)}>
       {children}
     </div>
   );
@@ -173,7 +173,7 @@ export function ClientSearch({ value, onChange }: { value: string; onChange: (va
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return (
-    <div className="relative ms-auto w-[260px] max-w-full max-[759px]:w-full">
+    <div className="relative ms-auto w-[260px] max-w-full max-[760px]:w-full">
       <Input ref={field} type="search" aria-label={tx("Search by client")} placeholder={tx("Search by client")} value={text} onChange={(event) => setText(event.target.value)} className="h-8 w-full pe-10" />
       <kbd aria-hidden="true" className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 rounded-[5px] border border-line-panel bg-soft px-1.5 py-0.5 font-mono text-[11px] font-normal leading-normal text-t3">/</kbd>
     </div>

@@ -25,8 +25,8 @@ import { BigAmounts, CellAmount, ClientCell, ClientSearch, FinanceError, Finance
 
 /** The board's columns; below 1280 px the plan goes under the client and the signing day is left out, below 760 px a row is a card. */
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_116px_108px_150px_30px] min-[1280px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_116px_108px_108px_130px_30px]";
-const WIDE = "max-[1279px]:hidden";
-const MID = "max-[759px]:hidden";
+const WIDE = "max-[1280px]:hidden";
+const MID = "max-[760px]:hidden";
 
 const STATUS: Record<ContractStatus, { tone: BadgeTone; dot: boolean; word: string }> = {
   active: { tone: "ok", dot: true, word: "Active · state" },
@@ -167,7 +167,7 @@ export function ContractsPage() {
                 <ListRow key={row.id} cols={COLS} tall active={props.selected} rowRef={props.rowRef} onOpen={() => open(row)}>
                   <ClientCell name={row.client.name} sub={<><span className="truncate text-[12px] text-t3 min-[1280px]:hidden">{tx(current?.plan ?? "")}</span><span className="min-[760px]:hidden"><ContractStatusBadge row={row} /></span></>} />
                   <span role="cell" className={cn("truncate text-meta text-t2", WIDE)}>{current ? tx(current.plan) : "—"}</span>
-                  <div role="cell" className="flex min-w-0 flex-col items-end pe-5 max-[759px]:pe-0">
+                  <div role="cell" className="flex min-w-0 flex-col items-end pe-5 max-[760px]:pe-0">
                     {current?.value_kind ? <CellAmount minor={current.value_minor} currency={current.value_currency} /> : <span className="text-[12.5px] text-t3">—</span>}
                     {monthly && <span className="text-[11.5px] text-t3">{tx("per month")}</span>}
                   </div>

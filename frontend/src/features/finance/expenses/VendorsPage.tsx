@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 import { toast } from "sonner";
 
-import { Amount, FinanceHeader, Mono, Soon, TotalText, VendorAvatar } from "./bits";
+import { Amount, FinanceHeader, Mono, PaidFrom, Soon, TotalText, VendorAvatar } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { HOME, currencyWord, perCurrency } from "./expenseMath";
 import { type Billing, type Vendor, useGetVendorsDueQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
@@ -21,22 +21,23 @@ import { EmptyBlock, ErrorBanner, LoadingLine, Bar } from "./states";
 import { Users } from "lucide-react";
 import { useAutoRetry, useExpenseAccess, useExpensePage } from "./useExpenseData";
 import { VendorForm } from "./VendorForm";
-import { BILLING_TEXT, amountText, dayOfMonth } from "./helpers";
+import { BILLING_TEXT, amountColumn, amountText, dayOfMonth } from "./helpers";
 
 
-const COLS = "grid gap-x-2.5 grid-cols-[minmax(0,1fr)_148px_58px_54px_100px_100px_24px] min-[1280px]:grid-cols-[minmax(0,1fr)_148px_66px_54px_90px_56px_100px_100px_24px] min-[1400px]:gap-x-3 min-[1400px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_148px_74px_62px_92px_66px_92px_112px_26px]";
-/** Under the board's 1440: what a vendor is for moves under its name, then the card and the owner are left out; on a phone the table scrolls in its own box. */
-const WIDE = "max-[1399px]:hidden";
-const CARD = "max-[1279px]:hidden";
-const TABLE = "min-w-[660px]";
+const COLS = "grid gap-x-2.5 grid-cols-[minmax(0,1fr)_148px_100px_var(--amount,100px)_24px] max-[640px]:grid-cols-[minmax(0,1fr)_auto_24px] min-[1280px]:grid-cols-[minmax(0,1fr)_148px_66px_54px_90px_56px_100px_var(--amount,100px)_24px] min-[1400px]:gap-x-3 min-[1400px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1.2fr)_148px_74px_62px_92px_66px_92px_var(--amount,112px)_26px]";
+/** Under the board's 1440: what a vendor is for moves under its name, then the due day (the next due date says it), the currency, the card and the owner; on a phone a row is the vendor and what it took this month. */
+const WIDE = "max-[1400px]:hidden";
+const CARD = "max-[1280px]:hidden";
+const PHONE = "max-[640px]:hidden";
+const TABLE = "min-[640px]:min-w-[660px]";
 const THIS_MONTH = { period: "this_month" } as const;
 const BILLING: Billing[] = ["subscription", "prepaid", "postpaid", "yearly"];
 
 function Kpi({ label, value, sub }: { label: string; value: React.ReactNode; sub: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-[7px] rounded-xl border border-line px-[18px] py-4">
+    <div className="@container flex min-w-0 flex-col gap-[7px] rounded-xl border border-line px-[18px] py-4">
       <span className="text-[12.5px] font-medium text-t3">{label}</span>
-      <span className="flex min-h-[34px] items-center text-[24px] font-semibold tracking-[-0.03em] text-t1 [&_bdi]:font-sans">{value}</span>
+      <span className="flex min-h-[34px] items-center text-[clamp(16px,10.5cqi,24px)] font-semibold tracking-[-0.03em] text-t1 [&_bdi]:font-sans">{value}</span>
       <span className="text-[12.5px] leading-[1.5] text-t3 [&_bdi]:font-sans">{sub}</span>
     </div>
   );
@@ -137,15 +138,15 @@ export function VendorsPage() {
       {vendors.isError && <ErrorBanner title={tx("We could not load vendors")} since={null} retrying onRetry={() => void vendors.refetch()} />}
       {loading ? (
         <div className="flex flex-col gap-4"><LoadingLine>{tx("Loading vendors…")}</LoadingLine>
-          <div className="overflow-hidden rounded-xl border border-line px-1.5 pt-1.5" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className={cn(COLS, "h-[50px] items-center px-3.5", i > 0 && "border-t border-line")}><Bar className="h-3 w-24" /><Bar className={cn(WIDE, "h-3 w-28")} /><Bar className="h-[18px] w-24" /></div>)}</div></div>
+          <div className="overflow-hidden rounded-xl border border-line px-1.5 pt-1.5" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className={cn(COLS, "h-[50px] items-center px-3.5 max-[640px]:[&>*:nth-child(n+3)]:hidden", i > 0 && "border-t border-line")}><Bar className="h-3 w-24" /><Bar className={cn(WIDE, "h-3 w-28")} /><Bar className="h-[18px] w-24" /></div>)}</div></div>
       ) : !vendors.isError && rows.length === 0 ? (
         <EmptyBlock icon={Users} title={tx("No vendors yet")} text={tx("A vendor is anyone the company pays. Add one once and its currency, card and due day fill in every time.")}>
           {access.manages && <Button onClick={() => show("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>}
         </EmptyBlock>
       ) : (
-        <div className={cn("overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")}><div className={TABLE}>
-          <div role="row" className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
-            <span>{tx("Name")}</span><span className={WIDE}>{tx("What it is for")}</span><span>{tx("Billing")}</span><span>{tx("Due day")}</span><span>{tx("Currency")}</span><span className={CARD}>{tx("Card")}</span><span className={CARD}>{tx("Owner · section")}</span>
+        <div className={cn("overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")} style={amountColumn([...inPounds.values()])}><div className={TABLE}>
+          <div role="row" className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
+            <span>{tx("Name")}</span><span className={WIDE}>{tx("What it is for")}</span><span>{tx("Billing")}</span><span className={CARD}>{tx("Due day")}</span><span className={CARD}>{tx("Currency")}</span><span className={CARD}>{tx("Card")}</span><span className={CARD}>{tx("Owner · section")}</span>
             <Button variant="bare" size="bare" aria-pressed={latestFirst} onClick={() => setLatestFirst(!latestFirst)} className="justify-start gap-1 text-[12px] font-semibold text-t2">{tx("Next due")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></Button><span className="text-end">{tx("This month")}</span><span />
           </div>
           <div className="flex flex-col gap-0.5 pt-1">
@@ -153,19 +154,23 @@ export function VendorsPage() {
               const mine = byVendor.get(vendor.id) ?? [];
               const sum = inPounds.get(vendor.id) ?? 0;
               const unrated = perCurrency(mine.filter((row) => !row.converted)); // no rate to pounds: shown in their own currency
-              const card = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(vendor.paid_from);
+              const next = vendor.next_due ? dayText(vendor.next_due) : vendor.billing === "prepaid" && vendor.active ? tx("When it runs low") : "";
+              // on a narrow window the columns left out are said under the name
+              const under = [vendor.paid_from, vendor.owner?.name, vendor.currency && currencyWord(vendor.currency, language)].filter(Boolean).join(" · ");
               return (
-                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-lg px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
-                  <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>{vendor.purpose && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{vendor.purpose}</span>}</span>
+                <div key={vendor.id} role="row" className={cn(COLS, "min-h-[50px] items-center rounded-lg px-3.5 max-[1280px]:py-2 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
+                  <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>{vendor.purpose && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{vendor.purpose}</span>}
+                    {(vendor.billing || next) && <span className="text-[12px] text-t3 min-[640px]:hidden">{[vendor.billing && tx(BILLING_TEXT[vendor.billing]), next].filter(Boolean).join(" · ")}</span>}
+                    {under && <span className="break-words text-[12px] text-t3 min-[1280px]:hidden">{under}</span>}</span>
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
                   <span className={cn(WIDE, "truncate text-[12.5px] text-t2")}>{vendor.purpose || "—"}</span>
-                  <div>{vendor.billing ? <StatusBadge>{tx(BILLING_TEXT[vendor.billing])}</StatusBadge> : <span className="text-t3">—</span>}</div>
-                  {vendor.due_day ? <span className="font-mono text-meta text-t2 ar:font-sans">{dayOfMonth(vendor.due_day, language)}</span> : <span className="text-t3">—</span>}
-                  {language === "ar" ? <span className="text-[13px] text-t2">{vendor.currency ? currencyWord(vendor.currency, language) : "—"}</span> : <Mono className="text-[12.5px] text-t2">{vendor.currency || "—"}</Mono>}
-                  <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-meta text-t2")}>{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
+                  <div className={PHONE}>{vendor.billing ? <StatusBadge>{tx(BILLING_TEXT[vendor.billing])}</StatusBadge> : <span className="text-t3">—</span>}</div>
+                  {vendor.due_day ? <span className="max-[1280px]:hidden font-mono text-meta text-t2 ar:font-sans">{dayOfMonth(vendor.due_day, language)}</span> : <span className={cn(CARD, "text-t3")}>—</span>}
+                  {language === "ar" ? <span className={cn(CARD, "text-[13px] text-t2")}>{vendor.currency ? currencyWord(vendor.currency, language) : "—"}</span> : <Mono className={cn(CARD, "text-[12.5px] text-t2")}>{vendor.currency || "—"}</Mono>}
+                  <span className={cn(CARD, "inline-flex min-w-0 items-center text-meta text-t2")}>{vendor.paid_from ? <PaidFrom label={vendor.paid_from} /> : "—"}</span>
                   <span title={vendor.owner?.name} className={cn(CARD, "truncate text-meta", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
-                  {vendor.next_due ? <span className="whitespace-nowrap font-mono text-meta text-t2 ar:font-sans">{dayText(vendor.next_due)}</span>
-                    : <span className="whitespace-nowrap text-meta text-t3">{vendor.billing === "prepaid" && vendor.active ? tx("When it runs low") : "—"}</span>}
+                  {vendor.next_due ? <span className="max-[640px]:hidden whitespace-nowrap font-mono text-meta text-t2 ar:font-sans">{dayText(vendor.next_due)}</span>
+                    : <span className={cn(PHONE, "whitespace-nowrap text-meta text-t3")}>{next || "—"}</span>}
                   <div className="flex flex-col items-end justify-center">
                     {sum ? <Amount minor={sum} currency={HOME} className="text-[13px] font-medium text-t1" unitClassName="text-[12px]" /> : unrated.length === 0 && <span className="text-t3">{report || mine.length === 0 ? "—" : "…"}</span>}
                     {unrated.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} className={sum ? "text-[11.5px] text-t3" : "text-[13px] font-medium text-t1"} unitClassName="text-[11px]" />)}

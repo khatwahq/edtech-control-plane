@@ -1024,9 +1024,9 @@ describe("A client's finance page: on a phone", () => {
     renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
     const table = await screen.findByRole("table", { name: "Invoices" });
     const label = within(table).getByTitle("INV-2026-0007");
-    expect(label).toHaveClass("max-[479px]:truncate", "max-[479px]:max-w-[28vw]");
+    expect(label).toHaveClass("max-[480px]:truncate", "max-[480px]:max-w-[28vw]");
     const total = within(table).getAllByText("XXX 1,750.50")[0]?.closest("td");
-    expect(total).toHaveClass("whitespace-nowrap", "max-[479px]:px-2");
+    expect(total).toHaveClass("whitespace-nowrap", "max-[480px]:px-2");
   });
 
   it("shows each payment as a card with its amount, purpose and Reverse button, without a table to scroll", async () => {

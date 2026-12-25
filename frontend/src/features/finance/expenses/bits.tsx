@@ -93,7 +93,7 @@ export function FinanceTabs({ current }: { current: "contracts" | "payments" | "
   const tabs = useFinanceTabs();
   const tx = useBoardText();
   return (
-    <nav aria-label={tx("Finance")} className="flex border-b border-line max-[899px]:overflow-x-auto max-[899px]:overflow-y-hidden">
+    <nav aria-label={tx("Finance")} className="flex border-b border-line max-[900px]:overflow-x-auto max-[900px]:overflow-y-hidden">
       {tabs.map((tab) => {
         const active = tab.id === current;
         return (
@@ -140,6 +140,9 @@ export function FinanceHeader({ current, crumbs, title, actions }: {
 /** "Visa ·· 4417": the card's name, then the label's own number part in mono (a label never holds a whole number). */
 export function PaidFrom({ label }: { label: string }) {
   const match = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(label);
-  if (!match) return <>{label}</>;
-  return <>{match[1]}<Mono className="text-[12px] text-t3">{match[2]}</Mono></>;
+  return (
+    <span title={label} className="inline-flex min-w-0 max-w-full items-center gap-[5px]">
+      <span className="truncate">{match ? match[1] : label}</span>{match && <Mono className="shrink-0 text-[12px] text-t3">{match[2]}</Mono>}
+    </span>
+  );
 }

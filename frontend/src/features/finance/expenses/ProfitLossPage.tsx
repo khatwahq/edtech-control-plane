@@ -30,9 +30,9 @@ const thousands = (minor: number) => (minor / 100 / 1000).toFixed(1);
 
 function Kpi({ label, children, sub }: { label: string; children: ReactNode; sub: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-[7px] rounded-xl border border-line px-[18px] py-4">
+    <div className="@container flex min-w-0 flex-col gap-[7px] rounded-xl border border-line px-[18px] py-4">
       <span className="text-[12.5px] font-medium text-t3">{label}</span>
-      <span className="flex min-h-[34px] items-center text-[24px] font-semibold tracking-[-0.03em] text-t1 [&_bdi]:font-sans">{children}</span>
+      <span className="flex min-h-[34px] items-center text-[clamp(16px,10.5cqi,24px)] font-semibold tracking-[-0.03em] text-t1 [&_bdi]:font-sans">{children}</span>
       <span className="text-[12.5px] leading-[1.5] text-t3 [&_bdi]:font-sans">{sub}</span>
     </div>
   );

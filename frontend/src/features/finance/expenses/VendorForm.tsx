@@ -114,7 +114,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
               <V2Field label={tx("What it is for")} htmlFor={`${id}-purpose`}><V2Input id={`${id}-purpose`} value={purpose} maxLength={200} onChange={(event) => setPurpose(event.target.value)} /></V2Field>
             </div>
             <V2Field label={tx("Billing")} required error={problem.billing}>
-              <SegmentedControl label={tx("Billing")} value={billing ?? ""} onValueChange={(next) => { setBilling(next as Billing); setProblem({}); }} className="self-start max-sm:flex-wrap"
+              <SegmentedControl label={tx("Billing")} value={billing ?? ""} onValueChange={(next) => { setBilling(next as Billing); setProblem({}); }} className="max-w-full flex-wrap self-start"
                 options={KINDS.map((kind) => ({ value: kind, label: tx(BILLING_TEXT[kind]) }))} />
             </V2Field>
             <div className="grid grid-cols-2 items-start gap-3.5">

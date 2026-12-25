@@ -145,7 +145,7 @@ export function ExpenseDetailPage() {
                   </span>
                 )}
               </Row>
-              <Row label={tx("Paid from")}><span className="inline-flex items-center gap-[5px] text-[12.5px] text-t1">{expense.paid_from ? <PaidFrom label={expense.paid_from} /> : "—"}</span></Row>
+              <Row label={tx("Paid from")}><span className="inline-flex min-w-0 items-center text-[12.5px] text-t1">{expense.paid_from ? <PaidFrom label={expense.paid_from} /> : "—"}</span></Row>
               <Row label={tx("Repeats")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{expense.cycle ? tx(expense.cycle === "monthly" ? "Monthly" : "Yearly") : tx("No")}</span></Row>
             </div>
           </Card>

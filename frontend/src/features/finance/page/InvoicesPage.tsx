@@ -25,8 +25,8 @@ import { CellAmount, ClientCell, ClientSearch, FinanceError, FinanceFrame, Head,
 import { MarkPaidSheet } from "./RecordPayment";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_120px_100px_96px_30px] min-[1180px]:grid-cols-[120px_minmax(0,1.5fr)_120px_112px_92px_150px_30px]";
-const WIDE = "max-[1179px]:hidden";
-const MID = "max-[759px]:hidden";
+const WIDE = "max-[1180px]:hidden";
+const MID = "max-[760px]:hidden";
 const FILTERS = ["search", "state", "invoice"] as const;
 
 const KEPT: Record<string, (row: Invoice) => boolean> = {
@@ -103,7 +103,7 @@ export function InvoicesPage() {
                       <span className="flex items-center gap-2 min-[760px]:hidden" onClick={(event) => event.stopPropagation()}><InvoiceStateBadge invoice={row} />{step(row)}</span>
                     </>
                   )} />
-                  <div role="cell" className="flex flex-col items-end pe-5 max-[759px]:pe-0">
+                  <div role="cell" className="flex flex-col items-end pe-5 max-[760px]:pe-0">
                     <CellAmount minor={row.total_minor} currency={row.currency} />
                   </div>
                   <div role="cell" className={MID}><InvoiceStateBadge invoice={row} /></div>

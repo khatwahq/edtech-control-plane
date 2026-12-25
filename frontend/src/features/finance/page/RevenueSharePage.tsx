@@ -23,8 +23,8 @@ import { useCount } from "./hooks";
 import { CellAmount, ClientCell, FinanceError, FinanceFrame, Head, ListRow, ListTable } from "./parts";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_124px_110px_120px_70px] min-[1180px]:grid-cols-[minmax(0,1.4fr)_140px_124px_130px_160px_84px]";
-const WIDE = "max-[1179px]:hidden";
-const MID = "max-[759px]:hidden";
+const WIDE = "max-[1180px]:hidden";
+const MID = "max-[760px]:hidden";
 export const REVENUE_BY_MONTH_PATH = "/finance/revenue/by-month";
 
 const RECONCILIATION: Record<ShareRow["reconciliation"], { tone: BadgeTone; word: string }> = {
@@ -77,7 +77,7 @@ function ShareChart({ series }: { series: Shown["series"][number] }) {
             </ul></li>
           </ul>
           <div aria-hidden="true" className="flex gap-[3px]">
-            {points.map((point) => <span key={point.month} className="flex-1 overflow-hidden text-center text-[11px] text-t3 max-[479px]:text-[9.5px]">{formatMonthNameIn(point.month, language).slice(0, 3)}</span>)}
+            {points.map((point) => <span key={point.month} className="flex-1 overflow-hidden text-center text-[11px] text-t3 max-[480px]:text-[9.5px]">{formatMonthNameIn(point.month, language).slice(0, 3)}</span>)}
           </div>
         </div>
       </div>
@@ -131,7 +131,7 @@ function ShareTable({ data }: { data: Shown }) {
           <ListRow key={row.client.id} cols={COLS} tone={wrong ? "warn" : undefined}>
             <ClientCell name={row.client.name} sub={<><span className="min-[760px]:hidden">{badge}</span>{gap && <span className="text-[12px] text-warn-text min-[1180px]:hidden">{gap}</span>}</>} />
             <div role="cell" className={cn("flex flex-col items-end pe-[18px]", MID)}>{row.sales.length ? row.sales.map((one) => <CellAmount key={one.currency} minor={one.paid_minor} currency={one.currency} />) : <span className="text-[12.5px] text-t3">—</span>}</div>
-            <div role="cell" className="flex flex-col items-end pe-[18px] max-[759px]:pe-0">
+            <div role="cell" className="flex flex-col items-end pe-[18px] max-[760px]:pe-0">
               {share.amount_minor !== null ? <CellAmount minor={share.amount_minor} currency={share.currency} /> : <span className="text-end text-[12px] text-t3">{tx(WHY[share.reasons[0] ?? ""] ?? "not known")}</span>}
               {mixed && share.amount_minor !== null && share.source === "estimated" && <span className="text-[11.5px] text-t3">{tx("estimate")}</span>}
             </div>
