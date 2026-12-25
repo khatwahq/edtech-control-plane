@@ -101,6 +101,7 @@ from .models import (
 
 BULK_MAX = 50
 TEXT_FIELDS = ("name", "brand_name", "subject", "notes")
+ESTIMATE_FIELDS = ("estimate_minor", "estimate_currency")
 OWN_SCOPED = ("crm.view", "crm.manage")  # the CRM permissions that allow 'own' (rule 3 compares these)
 BACKDATE_MAX = timedelta(days=30)  # an activity may be logged up to 30 days late, never ahead (§2.3)
 
@@ -211,6 +212,35 @@ def _source(slug: str | None, current: str | None = None) -> str | None:
     return slug
 
 
+def packages():
+    """The features packages a lead may point at (§2.8), read through the relation, so crm imports no features code
+    (as finance does)."""
+    # guard: unscoped-ok: reference data (package names) for a lead's form; callers show the id and the name only
+    return Prospect._meta.get_field("package").related_model.objects.all()
+
+
+def _package(package_id, current=None):
+    """An archived package stays on a lead that has it (``current``) and cannot be newly chosen. Unknown and archived
+    answer the same."""
+    if package_id is None or package_id == current:
+        return package_id
+    if not packages().filter(pk=package_id, archived_at__isnull=True).exists():
+        raise ValidationError({"package": ["Choose an active package."]})
+    return package_id
+
+
+def _estimate(data: dict, prospect: Prospect | None = None) -> dict:
+    """The estimate after ``data`` (what it leaves out stays as on ``prospect``): an amount and its currency, or
+    neither."""
+    amount = data.get("estimate_minor", prospect.estimate_minor if prospect else None)
+    currency = data.get("estimate_currency", prospect.estimate_currency if prospect else "") or ""
+    if amount is None and currency:
+        raise ValidationError({"estimate_minor": ["Give the amount and its currency together, or neither."]})
+    if amount is not None and not currency:
+        raise ValidationError({"estimate_currency": ["Give the amount and its currency together, or neither."]})
+    return {"estimate_minor": amount, "estimate_currency": currency}
+
+
 def _lost_reason(slug: str, description: str) -> LostReason:
     # guard: unscoped-ok: reference data (a lost reason), the same for everyone
     reason = LostReason.objects.filter(slug=slug, is_active=True).first()
@@ -290,8 +320,9 @@ _DEFAULT = object()  # no assignee chosen: the creator
 @audit.refusals("crm.prospect_created", target_type="prospect")
 def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) -> Prospect:
     """``data``: ``name`` and optionally ``brand_name``, ``subject``, ``notes``, ``source`` (slug), ``stage`` (an
-    active open stage's slug; default the first), ``phone``, ``whatsapp``, ``email`` (normalised). ``assignee_id``:
-    leave it out for the creator, None for unassigned, or a staff user's id."""
+    active open stage's slug; default the first), ``phone``, ``whatsapp``, ``email`` (normalised), ``estimate_minor``
+    with ``estimate_currency``, and ``package`` (an active package's id). ``assignee_id``: leave it out for the
+    creator, None for unassigned, or a staff user's id."""
     chosen = assignee_id is not _DEFAULT and assignee_id != actor.pk
     target = _assignee(assignee_id) if chosen and assignee_id is not None else None
     with transaction.atomic():
@@ -305,6 +336,8 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
         rbac.require_session(actor, request)
         stage = _open_stage(data["stage"]) if data.get("stage") else first_open_stage()
         source = _source(data.get("source"))
+        estimate = _estimate(data)
+        package_id = _package(data.get("package"))
         values = {field: data.get(field) or "" for field in CONTACT_FIELDS}
         _check_duplicates(values)
         pk = uuid.uuid4()
@@ -315,12 +348,16 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
             id=pk,
             **{name: data.get(name) or "" for name in TEXT_FIELDS},
             source_id=source,
+            package_id=package_id,
+            **estimate,
             stage=stage,
             assignee_id=(target.pk if target else None) if chosen else actor.pk,
             created_by=actor,
             **sealed,
         )
         _system(prospect, "created", actor, to_stage=stage.slug, assignee_id=prospect.assignee_id)
+        given = [name for name in ESTIMATE_FIELDS if estimate[name] not in (None, "")]
+        given += ["package"] if package_id else []
         _record(
             "crm.prospect_created",
             request,
@@ -331,6 +368,7 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
                 "source": source,
                 "stage": stage.slug,
                 "contacts": sorted(field for field, value in values.items() if value),
+                **({"fields": sorted(given)} if given else {}),  # names only: never the amount
             },
         )
     return prospect
@@ -338,7 +376,8 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
 
 @audit.refusals("crm.prospect_updated", target_type="prospect", target_arg="prospect")
 def update_prospect(actor, prospect: Prospect, *, changes: dict, version: int | None, request=None) -> Prospect:
-    """``changes``: any of the text fields, ``source`` (slug or None) and the contacts (normalised; "" clears one).
+    """``changes``: any of the text fields, ``source`` (slug or None), the estimate (``_estimate``), ``package`` (an id
+    or None) and the contacts (normalised; "" clears one).
     The stage, the assignee and the lost fields have their own actions."""
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
@@ -351,6 +390,13 @@ def update_prospect(actor, prospect: Prospect, *, changes: dict, version: int | 
         if "source" in changes and (changes["source"] or None) != prospect.source_id:
             prospect.source_id = _source(changes["source"], prospect.source_id)
             fields.append("source")
+        for name, value in _estimate(changes, prospect).items():
+            if value != getattr(prospect, name):
+                setattr(prospect, name, value)
+                fields.append(name)
+        if "package" in changes and changes["package"] != prospect.package_id:
+            prospect.package_id = _package(changes["package"], prospect.package_id)
+            fields.append("package")
         updated = {
             field: changes[field] or ""
             for field in CONTACT_FIELDS
@@ -368,7 +414,7 @@ def update_prospect(actor, prospect: Prospect, *, changes: dict, version: int | 
         fields = sorted([*fields, *updated])
         if fields:
             prospect.version += 1
-            stored = [name for name in fields if name in (*TEXT_FIELDS, "source")] + list(sealed)
+            stored = [name for name in fields if name not in CONTACT_FIELDS] + list(sealed)
             prospect.save(update_fields=[*stored, "version", "updated_at"])
             _record("crm.prospect_updated", request, actor, prospect.pk, {"fields": fields})
     return prospect
@@ -907,7 +953,8 @@ def convert(
     through ``fleet.create_client`` (customer, UAT, active, support policy ``stop``; a taken slug is fleet's 409
     ``slug_taken`` and nothing is written); 4. with ``copy_contact``, one contact through ``fleet.add_contact`` on the
     new client's version; 5. the prospect to ``converted`` with its client, time and person, the ``converted``
-    activity, and ``crm.prospect_converted`` (ids and a flag only). Its open follow-ups stay open (§2.4)."""
+    activity, and ``crm.prospect_converted`` (ids and a flag only). Its open follow-ups stay open (§2.4). Its estimate
+    and package stay on the prospect, as history: no contract, charge or chosen package is made from them (§2.8)."""
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         prospect = _lock([prospect.pk])[prospect.pk]
