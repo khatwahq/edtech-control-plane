@@ -32,7 +32,7 @@ export function Amount({ micro, currency, places, suffix = "", className, unitCl
   return (
     <bdi dir="rtl" className="inline-flex items-baseline gap-[5px] whitespace-nowrap">
       <Mono className={face}>{amountDigits(micro, places)}</Mono>
-      <span className={cn("whitespace-nowrap font-sans font-medium", className, "tracking-normal", unitClassName)}>{currency === "USD" ? "دولار" : currency}{suffix && ` ${suffix}`}</span>
+      <span className={cn("whitespace-nowrap font-sans font-medium", className, "tracking-normal", unitClassName)}>{currency === "USD" ? "دولار" : currency === "EGP" ? "ج.م" : currency}{suffix && ` ${suffix}`}</span>
     </bdi>
   );
 }
@@ -42,7 +42,7 @@ export function MoneyAmount({ money, ...rest }: { money: AiMoney | null } & Omit
 }
 
 /** The KPI strip: cells between two hairlines, a line between each two. */
-export function Kpis({ items }: { items: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "warn" }[] }) {
+export function Kpis({ items }: { items: { label: string; value: ReactNode; sub: ReactNode; tone?: "ok" | "warn" | "bad" }[] }) {
   return (
     <dl className="m-0 grid grid-cols-1 border-y border-line sm:grid-cols-2 sm:gap-x-7 xl:flex xl:gap-7">
       {items.map((item, index) => (
@@ -51,7 +51,7 @@ export function Kpis({ items }: { items: { label: string; value: ReactNode; sub:
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
             <dt className="text-[12.5px] font-medium text-t3">{item.label}</dt>
             <dd className="m-0 whitespace-nowrap text-[26px] font-semibold tabular-nums leading-[1.1] tracking-[-0.03em] text-t1">{item.value}</dd>
-            <dd className={cn("m-0 text-[12.5px]", item.tone === "ok" ? "text-ok-text" : item.tone === "warn" ? "text-warn-text" : "text-t3")}>{item.sub}</dd>
+            <dd className={cn("m-0 text-[12.5px]", item.tone === "ok" ? "text-ok-text" : item.tone === "warn" ? "text-warn-text" : item.tone === "bad" ? "text-bad" : "text-t3")}>{item.sub}</dd>
           </div>
         </Fragment>
       ))}

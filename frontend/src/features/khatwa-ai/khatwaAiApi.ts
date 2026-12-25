@@ -126,6 +126,53 @@ export interface AiProviders {
   server: { status: "healthy" | "failing" | "unknown"; month_cost_micro: number | null };
 }
 
+/** One line of a prepaid provider's wallet: money added there, or a balance typed from the provider's own page. */
+interface AiWalletEntry { id: string; version: number; recorded_at: string; recorded_by_name: string }
+export interface AiTopUp extends AiWalletEntry { credit_micro: number; paid_on: string; expense: { id: string; number: string | number } }
+export interface AiReconcile extends AiWalletEntry { balance_micro: number; expected_micro: number | null; /** what we counted against what the provider showed; null when we could not say */ difference_micro: number | null }
+
+/** Why nobody can say what is left (backend aireviewer.wallets). */
+export type AiWalletReason = "not_set_up" | "reconcile_first" | "reconcile_again" | "not_reported" | "unavailable";
+interface AiSpend { id: AiProviderId; /** US dollars in millionths, by the AI service's own count */ spend_today_micro: number | null; spend_month_micro: number | null }
+/** Paid after use: it has spend and no wallet. */
+export interface AiPostpaid extends AiSpend { prepaid: false }
+export interface AiWallet extends AiSpend {
+  prepaid: true;
+  remaining_micro: number | null;
+  reason: AiWalletReason | null;
+  average_day_micro: number | null;
+  days_left: number | null;
+  days_left_reason: "no_spend" | null;
+  level: "ok" | "low" | "urgent" | null;
+  last_topup: AiTopUp | null;
+  last_reconcile: AiReconcile | null;
+  /** The vendor of the last top-up. */
+  vendor: string | null;
+  /** What the provider itself says is left, where it has such a report. */
+  provider_balance_micro: number | null;
+  provider_balance_read_at: string | null;
+  version: number;
+}
+export interface AiWallets {
+  enabled: boolean;
+  as_of?: string | null;
+  /** true: the AI service does not answer, and the figures are the last ones it gave, at `as_of`. */
+  stale?: boolean;
+  providers: (AiWallet | AiPostpaid)[];
+}
+export interface AiTopUpInput {
+  provider: AiProviderId; version: number; paid_on: string; vendor: string; amount_minor: number; currency: string;
+  /** What the provider credited in US dollars; needed when the payment was in another currency. */
+  credit_micro?: number;
+  fx_rate?: string; fx_currency?: string; paid_from?: string; note?: string;
+  /** Asked for only when the balance was typed on the very day of the payment. */
+  in_balance?: boolean;
+}
+/** The parts of a vendor (Finance, Vendors) a top-up needs. */
+export interface AiVendor { id: string; name: string; paid_from: string; active: boolean }
+/** The part of profit and loss (finance/profit-and-loss/) the cash card shows: money received less expenses recorded. */
+export interface AiCash { converted: { currency: string; total: { rates_missing: boolean; services: { khatwa_ai: { revenue_minor: number; expenses_minor: number; profit_minor: number } } } } }
+
 const settled = (error: ApiError | undefined) => !error || ["stale_version", "already_decided", "outcome_unknown", "plan_not_recorded", "cycle_moved", "prosody_not_supported"].includes(error.code);
 const id = encodeURIComponent;
 
@@ -181,6 +228,20 @@ export const khatwaAiApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
+    getAiWallets: build.query<AiWallets, void>({ query: () => "ai-reviewer/wallets/", providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
+    /** Records the expense and the wallet's line together; the step-up is finance.expenses. */
+    topUpAiWallet: build.mutation<AiTopUp, AiTopUpInput>({
+      query: ({ provider, ...body }) => ({ url: `ai-reviewer/wallets/${id(provider)}/topups/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    reconcileAiWallet: build.mutation<AiReconcile, { provider: AiProviderId; balance_micro: number; version: number }>({
+      query: ({ provider, ...body }) => ({ url: `ai-reviewer/wallets/${id(provider)}/reconcile/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), extraOptions: { silent: true } }),
+    getAiCash: build.query<AiCash, void>({ query: () => ({ url: "finance/profit-and-loss/", params: { period: "this_month" } }), providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
     testAiProvider: build.mutation<{ status: AiProvider["status"] }, AiProviderId>({
       query: (provider) => ({ url: `ai-reviewer/providers/${id(provider)}/test/`, method: "POST", body: {} }),
       extraOptions: { silent: true },
@@ -192,4 +253,5 @@ export const khatwaAiApi = api.injectEndpoints({
 export const {
   useGetAiOverviewQuery, useGetAiRequestsQuery, useDecideAiRequestMutation, useAddAiClientMutation, useSetAiProsodyMutation, useGetAiPacksQuery,
   useSaveAiPacksMutation, useAddAiPlanMutation, useGetAiMoneyQuery, useGetAiProvidersQuery, useSetAiBudgetMutation, useTestAiProviderMutation,
+  useGetAiWalletsQuery, useTopUpAiWalletMutation, useReconcileAiWalletMutation, useGetAiVendorsQuery, useGetAiCashQuery,
 } = khatwaAiApi;

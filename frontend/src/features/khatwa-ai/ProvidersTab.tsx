@@ -2,14 +2,16 @@ import { Lock } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { useMe } from "@/features/auth/useMe";
 import { hasPermission } from "@/features/auth/permissions";
 
 import { amountDigits, parseAmount } from "./format";
-import { AI_COSTS, AI_MANAGE, type AiProvider, type AiProviderId, useGetAiProvidersQuery, useSetAiBudgetMutation, useTestAiProviderMutation } from "./khatwaAiApi";
+import { AI_COSTS, AI_MANAGE, type AiProvider, type AiProviderId, type AiWallets, useGetAiProvidersQuery, useGetAiWalletsQuery, useSetAiBudgetMutation, useTestAiProviderMutation } from "./khatwaAiApi";
 import { refusal, useAiText } from "./text";
 import { Amount, Card, FieldLabel, ManageButton, Mono, NotConnected, Note, Problem, ReadState, ShownValue, UnitInput } from "./ui";
+import { BalanceStrip, CashCard, WalletBlock } from "./Wallets";
 
 const NAME: Record<AiProviderId, string> = { azure_speech: "Azure Speech", anthropic: "Claude (Anthropic)", deepseek: "DeepSeek" };
 const ORDER: AiProviderId[] = ["azure_speech", "anthropic", "deepseek"];
@@ -33,16 +35,21 @@ const MODEL: Record<string, string> = { "claude-haiku-5-5": "Haiku 5.5" };
 export function ProvidersTab() {
   const { tx } = useAiText();
   const query = useGetAiProvidersQuery();
+  const wallets = useGetAiWalletsQuery(undefined, { skip: !hasPermission(useMe(), AI_COSTS) });
   if (!query.data) return <ReadState error={query.error} retry={() => void query.refetch()} />;
   if (!query.data.enabled) return <NotConnected />;
   const { providers, server } = query.data;
   const health = SERVER_STATUS[server.status];
   return (
+    <>
+    {wallets.data?.enabled && <BalanceStrip wallets={wallets.data} names={NAME} />}
     <div className="grid grid-cols-1 items-start gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-5">
-        {ORDER.flatMap((id) => providers.find((row) => row.id === id) ?? []).map((provider) => <ProviderCard key={provider.id} provider={provider} />)}
+        {wallets.error && !wallets.data && <WalletsProblem retry={() => void wallets.refetch()} />}
+        {ORDER.flatMap((id) => providers.find((row) => row.id === id) ?? []).map((provider) => <ProviderCard key={provider.id} provider={provider} wallets={wallets.data} />)}
       </div>
-      <div className="flex flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
+        <CashCard />
         <Card title={tx("Khatwa AI server")}>
           <dl className="m-0 flex flex-col">
             <Line first label={tx("Status")}><StatusBadge dot tone={health.tone}>{tx(health.label)}</StatusBadge></Line>
@@ -57,6 +64,7 @@ export function ProvidersTab() {
         <Note>{tx("The service can add another provider later, for example our own GPU engine, without changing the LMS.")}</Note>
       </div>
     </div>
+    </>
   );
 }
 
@@ -73,13 +81,20 @@ function Strong({ children }: { children: ReactNode }) {
   return <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{children}</span>;
 }
 
-function ProviderCard({ provider }: { provider: AiProvider }) {
+/** The balances failed to load; the cards under it still work. */
+function WalletsProblem({ retry }: { retry: () => void }) {
+  const { tx } = useAiText();
+  return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] text-t2">{tx("The balances could not be loaded.")}<Button size="compact" variant="secondary" className="ms-auto" onClick={retry}>{tx("Try again")}</Button></div>;
+}
+
+function ProviderCard({ provider, wallets }: { provider: AiProvider; wallets?: AiWallets }) {
   const { tx } = useAiText();
   const me = useMe();
   const manages = hasPermission(me, AI_MANAGE);
   const [test, testing] = useTestAiProviderMutation();
   const speech = provider.id === "azure_speech";
   const status = STATUS[provider.status];
+  const wallet = wallets?.enabled ? wallets.providers.find((row) => row.id === provider.id) : undefined;
   const code = "text-[12.5px] text-t2";
 
   async function run() {
@@ -104,6 +119,7 @@ function ProviderCard({ provider }: { provider: AiProvider }) {
           ? <Line label={tx("Service")}><Mono className={code}>{provider.prosody ? "Speech to Text + prosody" : "Speech to Text"}</Mono></Line>
           : <Line label={tx("Model")}>{provider.model ? <Mono className={code}>{MODEL[provider.model] ?? provider.model}</Mono> : "—"}</Line>}
       </dl>
+      {wallet && wallets && <WalletBlock wallet={wallet} wallets={wallets} name={NAME[provider.id]} />}
       <div className="flex flex-col gap-3 border-t border-line pt-3.5">
         <div className="flex flex-col gap-1.5">
           <span className="text-[12.5px] font-medium text-t2">{tx("API key")}</span>
@@ -114,13 +130,13 @@ function ProviderCard({ provider }: { provider: AiProvider }) {
         </div>
         <div className="flex gap-2"><ManageButton allowed={manages} variant="secondary" loading={testing.isLoading} onClick={() => void run()}>{tx("Test connection")}</ManageButton></div>
         {/* a new version means the budget was saved here or changed elsewhere: the field starts again from it */}
-        <Budget key={provider.version} provider={provider} manages={manages} shown={hasPermission(me, AI_COSTS)} />
+        <Budget key={provider.version} provider={provider} manages={manages} shown={hasPermission(me, AI_COSTS)} spendShown={Boolean(wallet) && wallet?.spend_month_micro !== null} />
       </div>
     </Card>
   );
 }
 
-function Budget({ provider, manages, shown }: { provider: AiProvider; manages: boolean; shown: boolean }) {
+function Budget({ provider, manages, shown, spendShown }: { provider: AiProvider; manages: boolean; shown: boolean; /** the month's spend is already on the card */ spendShown: boolean }) {
   const { tx } = useAiText();
   const field = useId();
   const saved = provider.budget_micro === null ? "" : amountDigits(provider.budget_micro);
@@ -144,10 +160,10 @@ function Budget({ provider, manages, shown }: { provider: AiProvider; manages: b
         <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <UnitInput id={field} inputMode="decimal" unit="USD" className="w-[180px]" value={value} readOnly={!manages} invalid={Boolean(problem)} onChange={(event) => setValue(event.target.value)} />
           {manages && value !== saved && <ManageButton allowed type="submit" loading={state.isLoading}>{tx("Save")}</ManageButton>}
-          <span className="ms-1 inline-flex items-center gap-1.5 text-[12.5px] text-t3">
+          {!spendShown && <span className="ms-1 inline-flex items-center gap-1.5 text-[12.5px] text-t3">
             {tx("This month:")} <Amount micro={provider.month_cost_micro} currency="USD" className="text-[12.5px] text-t2" />
             {provider.month_cost_micro === null && provider.month_cost_reason && <span>({tx(NO_COST[provider.month_cost_reason])})</span>}
-          </span>
+          </span>}
           {provider.over_budget && <StatusBadge dot className="h-[22px]" tone="bad">{tx("Over budget")}</StatusBadge>}
         </form>
       )}
