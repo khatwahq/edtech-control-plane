@@ -153,3 +153,10 @@ def test_the_connection_tests_reads(client):
 def test_the_client_cannot_delete():
     source = Path(api.__file__).read_text(encoding="utf-8")
     assert '"DELETE"' not in source and not [n for n in dir(api.Cloudflare) if "delete" in n.lower()]
+
+
+def test_an_answer_nested_too_deeply_is_a_bad_response(client):
+    Connection.replies = [(200, b"[" * 200_000)]
+    with pytest.raises(api.ApiError) as caught:
+        client.get_zone(ZONE)
+    assert caught.value.code == "bad_response"  # guard: not-a-secret: a fixed error code

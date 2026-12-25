@@ -33,6 +33,7 @@ BACKUP_SESSION = ("backup_role_dedicated", "backup_session_s", "backup_overdue")
 MAX_BYTES = 64 * 1024
 
 BIG = 2**53  # counts and byte sizes fit a JSON number exactly
+COLUMN = 2**31 - 1  # the limit of a count that is stored in a 32-bit column (RouteStatHour, BackupRun)
 PCT = (0, 100)
 
 
@@ -210,12 +211,12 @@ REPORT = Obj(
                     Obj(
                         {
                             "route": Text(ROUTE),
-                            "requests": count(),
+                            "requests": count(COLUMN),
                             "p95_ms": ms(),
                             "mean_ms": ms(),
                             "max_ms": ms(),
-                            "http_4xx": count(),
-                            "http_5xx": count(),
+                            "http_4xx": count(COLUMN),
+                            "http_5xx": count(COLUMN),
                         }
                     ),
                 ),
@@ -263,7 +264,7 @@ REPORT = Obj(
                     "stamp": Stamp(),
                     "ok": Flag(nullable=False),
                     "size": count(),
-                    "dump_entries": count(),
+                    "dump_entries": count(COLUMN),
                 }
             ),
         ),

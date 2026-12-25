@@ -41,7 +41,8 @@ class DomainSetup(BaseModel):
     zone_status = models.CharField(max_length=20, blank=True, default="")
     name_servers = models.JSONField(default=list, blank=True)
     zone_created_by_panel = models.BooleanField(default=False)
-    zone_checked_at = models.DateTimeField(null=True, blank=True)
+    zone_checked_at = models.DateTimeField(null=True, blank=True)  # when Cloudflare last answered about the zone
+    zone_tried_at = models.DateTimeField(null=True, blank=True)  # the sweep's last try while it waits, answered or not
     ssl_strict = models.BooleanField(default=False)
     has_cache_rule = models.BooleanField(default=False)
 
