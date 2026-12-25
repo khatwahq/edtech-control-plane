@@ -9,6 +9,7 @@ import json
 import pytest
 from django.core import mail
 from django.core.management import call_command
+from django.db import connection
 
 from audit.models import AuditEvent
 from finance import delivery, finance_settings, invoices
@@ -84,6 +85,18 @@ def test_it_is_one_line_with_a_limit(boss, clock):
     assert change(boss, clock, None).status_code == 400
     assert finance_settings.current().invoice_footer == ""
     assert change(boss, clock, "ش" * INVOICE_FOOTER_MAX).status_code == 200
+
+
+def test_the_release_before_the_column_still_makes_the_settings_row():
+    """After a rollback the old code creates the row on first use, without naming a column it does not know."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO finance_financesettings (id, created_at, updated_at, singleton, payment_terms_days, "
+            "company_name, overdue_proposal_days, version) "
+            "VALUES (gen_random_uuid(), now(), now(), true, 14, '', 30, 1)"
+        )
+    row = finance_settings.current()
+    assert row.invoice_footer == "" and row.version == 1
 
 
 # --- copied at issue ------------------------------------------------------------------------------------------------
