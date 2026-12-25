@@ -95,7 +95,7 @@ function DefaultPreview() {
   const terms = settings.commission_terms;
   if (!terms) return <FormError message={tx("The finance settings have no default commission terms yet. Give this version its own terms, or none.")} />;
   return (
-    <div className="rounded-[10px] border border-line bg-soft p-4" aria-label={tx("The default terms to copy")} role="group">
+    <div className="rounded-lg border border-line bg-soft p-4" aria-label={tx("The default terms to copy")} role="group">
       <p className="mb-2 text-sm font-medium">{tx("The default to copy")}</p>
       {settings.commission === "hidden" ? (
         <dl className="divide-y divide-border text-sm">
@@ -214,7 +214,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         error={errorFor("commission")} />
       {draft.commission === "settings" && <DefaultPreview />}
       {draft.commission === "custom" && (
-        <fieldset className="grid gap-4 rounded-[10px] border border-line p-4">
+        <fieldset className="grid gap-4 rounded-lg border border-line p-4">
           <legend className="px-1 text-sm font-medium">{tx("This version's commission terms")}</legend>
           <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} />
           <p className="text-[12.5px] leading-[1.65] text-t3">{tx("Amounts are in the version's currency, on the month's paid orders.")}</p>

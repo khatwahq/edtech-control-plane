@@ -258,6 +258,13 @@ describe("A client's finance page: the tabs", () => {
     if (from.includes("invoice=")) expect(await screen.findByRole("dialog", { name: /^Invoice INV-2026-0007/ })).toBeVisible();
   });
 
+  it("sends someone who records payments and reads clients to the Money tab, with the payments and no invoice read", async () => {
+    const { fetch, router } = renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment", "clients.view"), serve().handler);
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/clients/c1?tab=money"));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/finance/clients/c1/payments/"));
+    expect(requestsOf(fetch).filter((line) => line.includes("/finance/invoices/"))).toEqual([]);
+  });
+
   it("links back to the client's page for a client reader", async () => {
     renderApp("/finance/contracts/c1?tab=contract", meWith("finance.view", "clients.view"), serve().handler);
     expect(await screen.findByRole("link", { name: "Client page" })).toHaveAttribute("href", "/clients?client=c1");
