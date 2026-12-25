@@ -48,7 +48,7 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
   const soon = tx("Soon");
 
   return (
-    <div className="grid grid-cols-1 items-start gap-6 [line-height:normal] lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid grid-cols-1 items-start gap-6 min-[1360px]:grid-cols-[minmax(0,1fr)_340px] [line-height:normal]">
       <div className="flex min-w-0 flex-col gap-5">
         <Card
           title={tx("People on the platform")}
@@ -62,7 +62,7 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
           {client.contacts.length === 0 ? (
             <NotAvailable>{tx("No contacts yet")}</NotAvailable>
           ) : (
-            <div role="table" aria-label={tx("People on the platform")} className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
+            <div role="table" aria-label={tx("People on the platform")} className="overflow-x-auto rounded-xl border border-line px-1.5 pb-2 pt-1.5"><div role="presentation" className="min-w-[640px]">
               <div role="row" className={cn(cols, "border-b border-line px-4 py-2.5")}>
                 <div role="columnheader" className={head}>{tx("Person")}</div>
                 <div role="columnheader" className={head}>{tx("Role")}</div>
@@ -98,11 +98,11 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
                   </div>
                 ))}
               </div>
-            </div>
+            </div></div>
           )}
         </Card>
       </div>
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
         <Card
           title={tx("Support")}
           action={(
