@@ -16,7 +16,7 @@ import uuid
 
 from django.db.models import Prefetch
 
-from . import charges, invoices, monthly, overdue, sales, sales_reconciliation, sales_totals
+from . import charges, invoices, monthly, overdue, sales, sales_reconciliation, sales_totals, settlement
 from .models import READERS, SALES_LINES, Contract, Invoice, InvoiceLine
 from .server_costs import cairo_today, exponent
 
@@ -75,6 +75,7 @@ def resolve(user, held, alerts) -> dict:
     if wanted:
         lines = InvoiceLine.objects.for_user(user, key).order_by("position")
         found = Invoice.objects.for_user(user, key).filter(pk__in=set(wanted.values()))
+        found = settlement.with_settlement(found)  # what days_overdue reads, for every invoice at once
         # guard: unscoped-ok: the lines come from for_user, two lines up
         found = found.prefetch_related(Prefetch("lines", queryset=lines, to_attr="scoped_lines"))
         rows = {row.pk: row for row in found}
