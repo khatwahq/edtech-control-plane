@@ -747,3 +747,13 @@ def report_body_problem(request, max_bytes: int):
     from . import ingest
 
     return ingest.body_problem(request, max_bytes)
+
+
+# --- the clients list (clientlist) -----------------------------------------------------------------------------------
+
+
+def client_states(user, key: str, client_ids=None, *, now: datetime | None = None) -> dict:
+    """The health status and the running version of many clients (``client_health.client_states``)."""
+    from . import client_health  # client_health imports this module
+
+    return client_health.client_states(user, key, client_ids, now=now)

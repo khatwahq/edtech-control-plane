@@ -23,8 +23,8 @@ and wholly inside the period: cost is stored per month); any other month says ``
   the month it is made in (FQ3); a void invoice's credit notes are left out with it. A month can therefore be
   negative;
 - payments, refunds and reversals never change revenue: they are cash, not invoicing. **Paid and outstanding are not
-  shown apart**: payments carry no invoice link (PR F4), so nothing can say which invoice is paid (deferred until
-  payments are linked to invoices; ``payments_linked`` is false).
+  shown apart here** (``payments_linked`` is false): what is paid on an invoice is ``finance.settlement``'s, on the
+  invoice pages.
 
 The sums run in the database (``SUM`` of integer minor units grouped by client, currency and month): no float.
 
@@ -307,7 +307,7 @@ def dashboard(user, *, last_closed: date | None = None, period: Period | None = 
     answer: dict = {
         "months": [f"{m:%Y-%m}" for m in shown],
         "columns": ["revenue", "cost", "margin"] if costs else ["revenue"],
-        "payments_linked": False,  # paid / outstanding: not available until payments are linked to invoices
+        "payments_linked": False,  # paid / outstanding are not shown apart here
         "clients": rows,
         "fleet": fleet,
     }

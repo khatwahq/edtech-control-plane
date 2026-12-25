@@ -451,6 +451,10 @@ One table, one row per server: client, server, state badge (the six states of §
 p95, 5xx %, uptime 30 days, last live report, open alerts (count by severity), features days left, renewal date, and
 (with `servers.costs`) monthly cost. Filters by state, client, provider; a summary row of stat cards (servers by state,
 open critical alerts, servers renewing in 14 days). Sorted by the worst first. Needs `servers.view`.
+Each row of the answer also has the address and the specs (`address`, `vcpu`, `ram_mb`, `disk_gb`, as `/api/servers/`
+shows them to the same readers) and `certificate_days_left`: whole days to the expiry of the last certificate the probe
+read, null when none is known, negative when it has expired. The list is not paged, so the page searches it by name,
+client or address itself.
 
 **Polished after O5 (owner's review of the demo, 2026-12-07).** The state measures whether the server answers the
 probe and its agent reports, not whether every value is fine, so a server could read "Healthy" with a critical alert

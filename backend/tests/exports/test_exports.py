@@ -14,7 +14,15 @@ from django.utils import timezone
 
 from exports import csvfile, datasets
 from finance import revenue
-from finance.models import CreditNote, Invoice, InvoiceLine, Payment, PaymentPurposeTag, PaymentServiceTag
+from finance.models import (
+    CreditNote,
+    Invoice,
+    InvoiceLine,
+    Payment,
+    PaymentAllocation,
+    PaymentPurposeTag,
+    PaymentServiceTag,
+)
 from fleet.models import Client
 from rbac import catalog
 from tests.finance.conftest import create
@@ -191,6 +199,31 @@ def test_each_whole_net_column_adds_up_over_a_mixed_file(owner, clock):
     hidden = [row for row in table(export(reader, clock, "finance")) if row["amount_hidden"] == "yes"]
     assert {row["record_type"] for row in hidden} == {"invoice", "credit_note"}
     assert {(row["amount"], row["net_invoiced"], row["net_cash"]) for row in hidden} == {("", "", "")}
+
+
+def test_an_invoice_says_what_is_paid_at_the_end_of_its_row(owner, clock):
+    sales, plain = money(owner, clock)
+    for row, number in ((sales, 1), (plain, 2)):
+        for field, value in {
+            "status": "issued", "number": f"INV-2027-000{number}", "issued_on": date(2027, 2, 1),
+            "due_on": date(2027, 2, 15), "payment_terms_days": 14, "snapshot": "{}", "snapshot_sha256": "0",
+            "issued_by": owner.user, "issued_at": timezone.now(),
+        }.items():  # fmt: skip
+            setattr(row, field, value)
+        row.save()
+        payment = Payment.objects.create(  # guard: unscoped-ok: test
+            client=row.client, kind="payment", method="cash", amount_minor=405, currency="XXX",
+            received_on=date(2027, 2, 3), recorded_by=owner.user, recorded_at=timezone.now(),
+        )  # fmt: skip
+        PaymentAllocation.objects.create(  # guard: unscoped-ok: test
+            payment=payment, invoice=row, amount_minor=405, recorded_by=owner.user, recorded_at=timezone.now()
+        )
+    reader = sign_in(clock, "exporter@example.test", FINANCE)
+    rows = {row["id"]: row for row in table(export(reader, clock, "finance"))}
+    assert list(rows[str(plain.pk)])[-3:] == ["settlement", "paid_amount", "open_amount"]
+    assert list(rows[str(plain.pk)].values())[-3:] == ["partly_paid", "4.05", "1230.00"]
+    assert list(rows[str(sales.pk)].values())[-3:] == ["partly_paid", "", ""]  # hidden with its total
+    assert {tuple(row.values())[-3:] for row in rows.values() if row["record_type"] == "payment"} == {("", "", "")}
 
 
 def test_the_net_invoiced_is_the_revenue_dashboard_s_figure(owner, clock):

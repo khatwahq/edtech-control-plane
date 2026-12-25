@@ -4,8 +4,10 @@ Every write needs ``finance.record_payment`` and a **fresh step-up** (purpose ``
 only on a write that would happen), and is audited with ids, the kind, the method and flags. **Never an amount, a
 reference or a free text** (§7.3: ``audit.view`` holders are not finance readers).
 
-- **record** a ``payment`` or a ``refund`` against a client (invoices come with F5, which adds the link and its
-  overpayment and currency checks). A refund needs no earlier payment: the panel does not define that rule yet.
+- **record** a ``payment`` or a ``refund`` against a client. With ``invoice``, a payment is allocated to that invoice in
+  the same transaction ("mark paid"). A refund needs no earlier payment: the panel does not define that rule yet.
+- **allocate** a part of a payment to an invoice, or **cancel** an allocation with a reason: append-only rows beside the
+  payment, always a person's act (``finance.allocations`` has the rules, ``finance.settlement`` what they mean).
 - **purpose** (owner, 24 Dec): ``upfront``, ``revenue_share``, ``other``, or none ("not classified"), chosen when the
   row is recorded. Optional while the payment form has no field for it; never guessed. The row never changes, but
   ``tag_purpose`` classifies or corrects it with an append-only ``PaymentPurposeTag``: the newest counts, and every read
@@ -23,11 +25,13 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
     on amount), received within 7 days either side: 409 ``possible_duplicate``.
 - **reverse** a payment or a refund: a ``reversal`` row names it, with a reason, and copies its amount, currency,
   method and purpose. A row is reversed at most once (409 ``already_reversed``: its lock here, a unique constraint
-  below) and a reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Nothing is ever
-  edited or deleted (the model, its queryset and triggers).
+  below) and a reversal is never reversed (409 ``cannot_reverse_reversal``; an insert trigger too). Its allocations stop
+  counting by themselves, so the invoices it paid are open again. Nothing is ever edited or deleted (the model, its
+  queryset and triggers).
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the ``Client`` row (step 2b), the reversed ``Payment``
-row, then the session (step 3), the step-up, the write and the audit event (last). The client lock serialises every
+row, or the allocated ``Invoice`` row then the ``Payment`` row, then the session (step 3), the step-up, the write, an
+invoice's alerts (step 2d) and the audit event (last). The client lock serialises every
 write of one client, so two submissions cannot both pass the duplicate checks.
 """
 
@@ -45,6 +49,7 @@ from audit import services as audit
 from fleet.models import Client
 from rbac import services as rbac
 
+from . import allocations
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     CURRENCY,
@@ -52,6 +57,7 @@ from .models import (
     RECORD_PAYMENT,
     REFERENCE_MAX,
     Payment,
+    PaymentAllocation,
     PaymentPurposeTag,
     PaymentServiceTag,
     Service,
@@ -93,6 +99,16 @@ def may_tag_service(actor, *, request=None) -> None:
 
 @audit.refusals("finance.payment_purpose_tagged", target_type="payment")
 def may_tag_purpose(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.payment_allocated", target_type="payment")
+def may_allocate(actor, *, request=None) -> None:
+    _gate(actor)
+
+
+@audit.refusals("finance.payment_allocation_cancelled", target_type="payment")
+def may_cancel_allocation(actor, *, request=None) -> None:
     _gate(actor)
 
 
@@ -248,10 +264,13 @@ def record(
     note: str = "",
     confirm_duplicate: bool = False,
     duplicate_reason: str | None = None,
+    invoice=None,
+    allocate_minor: int | None = None,
     request=None,
 ) -> Payment:
-    """Records money received from (``payment``) or returned to (``refund``) a client. Nothing is computed from it
-    here: no balance, no credit and no invoice status (F5)."""
+    """Records money received from (``payment``) or returned to (``refund``) a client. ``invoice`` (an id): the payment
+    pays it, in this transaction, with its whole amount or with ``allocate_minor`` of it; more than the invoice has open
+    is refused and nothing is recorded, so what is left over is always said by the person."""
     values = _checked(
         kind=kind,
         method=method,
@@ -272,14 +291,29 @@ def record(
         raise Invalid("Say why this is not a duplicate.", "duplicate_reason_required")
     if confirm_duplicate and reason == Payment.DuplicateReason.OTHER and not values["note"]:
         raise Invalid("Explain the reason in the note.", "note_required")
+    if invoice is None and allocate_minor is not None:
+        raise Invalid("Name the invoice this part of the payment is for.", "invoice_required")
+    if invoice is not None and kind != Kind.PAYMENT:
+        raise Invalid("Only a payment pays an invoice.", "refund_pays_nothing")
+    part = values["amount_minor"] if allocate_minor is None else _whole(allocate_minor)
+    pays = None if invoice is None else (invoice, part)
     writer = _record_refund if kind == Kind.REFUND else _record_payment
     return writer(
-        actor, client_id, values, service=said, confirm=bool(confirm_duplicate), reason=reason, request=request
+        actor,
+        client_id,
+        values,
+        service=said,
+        confirm=bool(confirm_duplicate),
+        reason=reason,
+        pays=pays,
+        request=request,
     )
 
 
-def _record(actor, client_id, values: dict, *, service: str, confirm: bool, reason: str, request) -> Payment:
-    with transaction.atomic():
+def _record(
+    actor, client_id, values: dict, *, service: str, confirm: bool, reason: str, pays: tuple | None, request
+) -> Payment:
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client = _lock_client(client_id)
@@ -287,6 +321,10 @@ def _record(actor, client_id, values: dict, *, service: str, confirm: bool, reas
         if found and not confirm:
             raise _possible_duplicate(values, found)  # a warning, never a silent block: confirm with a reason
         flagged = bool(found)
+        paid = None
+        if pays is not None:
+            paid = allocations.lock_invoice(permissions, client, pays[0])
+            allocations.check(permissions, paid, pays[1], currency=values["currency"], left=values["amount_minor"])
         _step_up(actor, request)
         # guard: unscoped-ok: system write under the client lock
         payment = Payment.objects.create(
@@ -329,7 +367,53 @@ def _record(actor, client_id, values: dict, *, service: str, confirm: bool, reas
                 request=request,
                 details=details,
             )
+        if paid is not None:
+            allocations.write(actor, payment, paid, pays[1], request=request)
     return payment
+
+
+# --- which invoices it pays ------------------------------------------------------------------------------------------
+
+
+@audit.refusals("finance.payment_allocated", target_type="payment")
+def allocate(actor, payment_id, *, invoice, amount_minor, request=None) -> PaymentAllocation:
+    """``amount_minor`` of the payment pays ``invoice`` (an id). It names no version: an allocation changes no row, and
+    what is left of the payment and open on the invoice is read under their locks."""
+    amount = _whole(amount_minor)
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        # guard: unscoped-ok: the payment the caller named; the caller holds finance.record_payment (scope all)
+        client_id = Payment.objects.filter(pk=payment_id).values_list("client_id", flat=True).first()
+        if client_id is None:
+            raise NotFound("This payment does not exist.", "not_found")
+        target = allocations.lock_invoice(permissions, _lock_client(client_id), invoice)
+        payment = _lock_payment(payment_id)
+        left = allocations.left_of(permissions, payment)
+        allocations.check(permissions, target, amount, currency=payment.currency, left=left)
+        _step_up(actor, request)
+        return allocations.write(actor, payment, target, amount, request=request)
+
+
+@audit.refusals("finance.payment_allocation_cancelled", target_type="payment")
+def cancel_allocation(actor, allocation_id, *, reason: str, request=None) -> PaymentAllocation:
+    """Takes an allocation back, once: a new row names it. The amount is free on the payment and open on the invoice
+    again; if that is past its due date, the next sweep warns again."""
+    reason = _text(reason, NOTE_MAX)
+    if not reason:
+        raise Invalid("Give the reason.", "reason_required")
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions)
+        # guard: unscoped-ok: the allocation the caller named; the caller holds finance.record_payment (scope all)
+        named = PaymentAllocation.objects.filter(pk=allocation_id).select_related("payment").first()
+        if named is None:
+            raise NotFound("This link does not exist.", "not_found")
+        target = allocations.lock_invoice(permissions, _lock_client(named.payment.client_id), named.invoice_id)
+        payment = _lock_payment(named.payment_id)
+        allocations.check_cancel(named)
+        _step_up(actor, request)
+        return allocations.cancel(actor, payment, target, named, reason, request=request)
 
 
 # --- reverse ---------------------------------------------------------------------------------------------------------
