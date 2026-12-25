@@ -1,5 +1,6 @@
 import { MoreHorizontal, Landmark, Plus, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 
 import { financeReaders, paymentReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,11 @@ import {
 } from "@/features/finance/financeApi";
 import { MODEL_TEXT, formatAxis, modelUses, rateText } from "@/features/finance/format";
 import { InvoiceDetail } from "@/features/finance/Invoices";
-import { RecordPaymentDialog } from "@/features/finance/Payments";
+import { NewContractDialog, NewVersionDialog } from "@/features/finance/ContractDialogs";
+import { ClassifyDialog, RecordPaymentDialog, ReverseDialog } from "@/features/finance/Payments";
 import { netPaid, overdueOf, upfrontOf } from "@/features/finance/moneyTotals";
+import { invoiceWord, late } from "@/features/finance/page/invoiceState";
+import { NewInvoiceButton } from "@/features/finance/page/NewInvoice";
 import { cairoToday, formatDayIn, formatDayShortIn, formatMonthNameIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -38,7 +42,7 @@ const plus = <Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
  * An amount in its own currency: the board's "EGP 30,000" (Arabic: the number, then ج.م), and the currency's code for any
  * other. No amount (a number the API does not give this reader, or no currency yet) is a dash, never a zero.
  */
-function Amount({ minor, currency, num, unit }: { minor: number | null | undefined; currency: string | null | undefined; num: string; unit: string }) {
+export function Amount({ minor, currency, num, unit }: { minor: number | null | undefined; currency: string | null | undefined; num: string; unit: string }) {
   const { language } = useT();
   if (minor === null || minor === undefined || !currency) return <span className="text-t3">—</span>;
   const digits = formatAxis(minor, currency).slice(currency.length + 1);
@@ -57,7 +61,6 @@ function Soon({ children }: { children: ReactNode }) {
   );
 }
 
-const STATUS_WORD: Record<Invoice["status"], string> = { draft: "Draft", issued: "Open · state", overdue: "Overdue · state", void: "Void" };
 const KIND_WORD: Record<string, string> = { base_fee: "Base fee", commission: "Support share", adjustment: "Adjustment" };
 const METHOD_WORD: Record<string, string> = { bank_transfer: "Bank transfer", instapay: "InstaPay", wallet: "Mobile wallet", cash: "Cash", other: "Other" };
 const SHARE_REASON: Record<string, string> = {
@@ -85,7 +88,7 @@ function useMoneyData(clientId: string) {
   return { me, readsFinance, readsPayments, readsHub, contracts, invoices, payments, hub, contractRows, newest, version, invoiceRows, paymentRows, currency };
 }
 
-/** The header's two buttons on this tab, as the board draws them: New invoice (nothing backs it yet) and Record payment. */
+/** The header's two buttons on this tab, as the board draws them: New invoice and Record payment. */
 export function MoneyActions({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const data = useMoneyData(client.id);
@@ -93,9 +96,9 @@ export function MoneyActions({ client }: { client: ClientDetail }) {
   const record = <Button disabled={!canRecord}>{tx("Record payment · rule")}</Button>;
   return (
     <>
-      <Soon><Button variant="secondary" disabled>{plus}{tx("New invoice")}</Button></Soon>
+      <NewInvoiceButton client={client} variant="secondary" />
       {canRecord
-        ? <RecordPaymentDialog clientId={client.id} currency={data.paymentRows[0]?.currency ?? data.currency ?? ""} trigger={<Button>{tx("Record payment · rule")}</Button>} />
+        ? <RecordPaymentDialog clientId={client.id} currency={data.paymentRows[0]?.currency ?? data.currency ?? ""} rows={data.paymentRows} trigger={<Button>{tx("Record payment · rule")}</Button>} />
         : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex">{record}</span></Tooltip></TooltipProvider>}
     </>
   );
@@ -105,10 +108,17 @@ export function MoneyActions({ client }: { client: ClientDetail }) {
 export function MoneyTab({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const { language } = useT();
-  const { me, readsFinance, readsPayments, readsHub, contracts, invoices, payments, hub, contractRows, version, invoiceRows, paymentRows, currency } = useMoneyData(client.id);
+  const { me, readsFinance, readsPayments, readsHub, contracts, invoices, payments, hub, contractRows, newest, version, invoiceRows, paymentRows, currency } = useMoneyData(client.id);
   const canManage = hasPermission(me, "finance.manage");
   const canRecord = hasPermission(me, "finance.record_payment");
-  const [opened, setOpened] = useState<string | null>(null);
+  // the open invoice is in the address, so a link from Today or an old bookmark opens it
+  const [params, setParams] = useSearchParams();
+  const opened = readsFinance ? params.get("invoice") : null;
+  const setOpened = (id: string | null) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (id) next.set("invoice", id); else next.delete("invoice");
+    return next;
+  }, { replace: true });
   const hidden = <NotAvailable>{tx("Hidden for your role")}</NotAvailable>;
 
   const numberOf = (invoice: Invoice) => invoice.number ?? tx("Draft");
@@ -135,7 +145,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
     ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(owedRow.unclassified_count)).replace("{amount}", moneyText(owedRow.unclassified_net_minor ?? 0, owedRow.currency).replaceAll(" ", "\u00a0"))}` : "";
   const over = owedRow && owedRow.paid_minor < 0 ? ` · ${tx("more was refunded than paid")}` : "";
   const overdue = overdueOf(invoiceRows, currency ?? "");
-  const overdueRows = invoiceRows.filter((invoice) => invoice.status === "overdue");
+  const overdueRows = invoiceRows.filter(late);
   const share = hub.currentData?.revenue_share;
   const shareShown = share && share.amounts === "shown" ? share : null;
   const settled = balance !== null && balance <= 0;
@@ -178,9 +188,12 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
     const present = ["base_fee", "commission", "adjustment"].filter((kind) => invoice.lines.some((line) => line.kind === kind));
     return [present.map((kind) => tx(KIND_WORD[kind]!)).join(" + "), formatMonthNameIn(invoice.period, language)].filter(Boolean).join(" · ");
   };
-  /** Payments are not linked to invoices (a purpose field is to come): an issued invoice of a contract paid in full is not shown as waiting. */
-  const chip = (invoice: Invoice): [BadgeTone, string] =>
-    invoice.status === "issued" ? (settled ? ["neutral", tx("Issued")] : ["warn", tx("Open · state")]) : [invoice.status === "overdue" ? "bad" : "neutral", tx(STATUS_WORD[invoice.status])];
+  /** What was paid on it comes first. An issued one nobody linked a payment to waits, unless the contract is paid in full. */
+  const chip = (invoice: Invoice): [BadgeTone, string] => {
+    const [tone, word] = invoiceWord(invoice);
+    if (word !== "Issued · state") return [tone, tx(word)];
+    return settled ? ["neutral", tx("Issued")] : ["warn", tx("Open · state")];
+  };
   const head = (label: string) => <div>{label}</div>;
   const errors = [
     contracts.error && <QueryError key="c" title={tx("Could not load this client's contracts")} error={contracts.error} retry={contracts.refetch} />,
@@ -200,7 +213,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
             <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{banner}</span>
           </div>
         )}
-        <Card title={tx("Invoices")} action={<Soon><Button variant="secondary" size="compact" disabled>{plus}{tx("New invoice")}</Button></Soon>}>
+        <Card title={tx("Invoices")} action={<NewInvoiceButton client={client} variant="secondary" size="compact" />}>
           {!readsFinance ? hidden : !invoices.currentData ? <NotAvailable>{invoices.error ? tx("Could not load") : "…"}</NotAvailable> : (
             <div className="overflow-x-auto rounded-xl border border-line px-1.5 pb-2 pt-1.5"><div className="min-w-[720px]">
               <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3")}>
@@ -211,7 +224,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                 {shownInvoices.map((invoice) => {
                   const [tone, word] = chip(invoice);
                   return (
-                    <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-lg px-4", invoice.status === "overdue" && "bg-brand-soft")}>
+                    <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-lg px-4", late(invoice) && "bg-brand-soft")}>
                       <Cut className="text-[12.5px] font-medium text-t1">{numberOf(invoice)}</Cut>
                       <span className="text-[13.5px] text-t2">{kinds(invoice)}</span>
                       <span className="font-mono text-[11.5px] text-t3">{invoice.due_on ? dayText(invoice.due_on) : "—"}</span>
@@ -240,14 +253,17 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
         </Card>
       </div>
       <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
-        <Card title={tx("Contract")}>
+        <Card title={tx("Contract")} action={!canManage || !contracts.currentData ? undefined : newest
+          ? <NewVersionDialog contract={newest} trigger={<Button variant="secondary" size="compact">{tx("New version")}</Button>} />
+          : <NewContractDialog clientId={client.id} clientName={client.name} trigger={<Button variant="secondary" size="compact">{plus}{tx("New contract")}</Button>} />}>
           {!readsFinance ? hidden : !contracts.currentData ? <NotAvailable>{contracts.error ? tx("Could not load") : "…"}</NotAvailable>
             : !version ? <NotAvailable>{tx("No contract yet")}</NotAvailable>
               : <ContractRows version={version} upfront={upfront} contract={contractRows.find((row) => row.versions.some((entry) => entry.id === version.id))!} />}
+          {readsFinance && newest && <Link to={`/finance/contracts/${encodeURIComponent(client.id)}?tab=contract`} className="text-[12.5px] font-medium text-primary-text hover:underline">{tx("All terms and versions")}</Link>}
         </Card>
         <Card title={tx("Payments")} action={canRecord && payments.currentData ? (
           <RecordPaymentDialog clientId={client.id} currency={paymentRows[0]?.currency ?? currency ?? ""}
-            trigger={<Button variant="secondary" size="compact">{plus}{tx("Record payment · rule")}</Button>} />
+            rows={paymentRows} trigger={<Button variant="secondary" size="compact">{plus}{tx("Record payment · rule")}</Button>} />
         ) : (
           <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}>
             <span tabIndex={0} className="inline-flex"><Button variant="secondary" size="compact" disabled>{plus}{tx("Record payment · rule")}</Button></span>
@@ -256,7 +272,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
           {!readsPayments ? hidden : !payments.currentData ? <NotAvailable>{payments.error ? tx("Could not load") : "…"}</NotAvailable>
             : shownPayments.length === 0 ? <NotAvailable>{tx("No payment yet")}</NotAvailable> : (
               <div className="flex flex-col gap-3.5">
-                {shownPayments.map((row) => <PaymentRow key={row.id} row={row} dayText={dayText} />)}
+                {shownPayments.map((row) => <PaymentRow key={row.id} row={row} dayText={dayText} canRecord={canRecord} />)}
               </div>
             )}
         </Card>
@@ -266,8 +282,12 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   );
 }
 
-function PaymentRow({ row, dayText }: { row: Payment; dayText: (day: string) => string }) {
+const PURPOSE_WORD: Record<string, string> = { upfront: "Upfront", revenue_share: "Support share", other: "Other" };
+
+function PaymentRow({ row, dayText, canRecord }: { row: Payment; dayText: (day: string) => string; canRecord: boolean }) {
   const tx = useBoardText();
+  const [action, setAction] = useState<"classify" | "reverse" | null>(null);
+  const live = row.kind !== "reversal" && !row.reversed_by;
   const mark = row.reversed_by ? tx("Reversed") : row.kind === "refund" ? tx("Refund") : row.kind === "reversal" ? tx("Reversal") : null;
   const plain = row.kind === "payment" && !row.reversed_by;
   return (
@@ -277,9 +297,25 @@ function PaymentRow({ row, dayText }: { row: Payment; dayText: (day: string) => 
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
         <Amount minor={row.amount_minor} currency={row.currency} num="font-mono text-[13px] font-medium text-t1" unit="text-[11px] font-medium text-t1" />
-        <span className="flex items-center gap-1.5 text-[12px] text-t3">{tx(METHOD_WORD[row.method] ?? "Other")}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
+        {row.converted && row.converted.currency !== row.currency && <Amount minor={row.converted.amount_minor} currency={row.converted.currency} num="font-mono text-[11.5px] text-t3" unit="text-[11px] text-t3" />}
+        <span className="flex items-center gap-1.5 text-[12px] text-t3">{[tx(METHOD_WORD[row.method] ?? "Other"), row.purpose && live ? tx(PURPOSE_WORD[row.purpose] ?? "Other") : null].filter(Boolean).join(" · ")}{live && !row.purpose && <StatusBadge className="h-[22px]" tone="warn">{tx("Not classified")}</StatusBadge>}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
       </div>
       <span className="ms-auto whitespace-nowrap font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
+      {canRecord && live && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={`${tx("Actions")} ${dayText(row.received_on)}`} className="-me-1.5 size-6 shrink-0">
+              <MoreHorizontal aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setAction("classify")}>{tx(row.purpose ? "Change what it is for" : "Classify")}</DropdownMenuItem>
+            <DropdownMenuItem className="text-bad" onSelect={() => setAction("reverse")}>{tx("Reverse")}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {action === "classify" && <ClassifyDialog payment={row} close={() => setAction(null)} />}
+      {action === "reverse" && <ReverseDialog payment={row} close={() => setAction(null)} />}
     </div>
   );
 }

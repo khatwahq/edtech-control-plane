@@ -39,6 +39,7 @@ TODAY = date(2027, 2, 3)
 PERIOD = date(2027, 1, 1)
 INVOICES = "/api/finance/invoices/"
 PURPOSE = "finance.invoice"
+SELLER = "Made-up Seller Co"  # the Settings' company name, set by ``contracted`` when there is none
 BASE_FEE = 123_456  # conftest.first_version
 HYBRID = terms()  # rate 777 bp, minimum 98 765
 SALES = 31_337 + 4_242  # monthly_kit.report_dict's two days
@@ -74,8 +75,17 @@ def boss(db, clock):
     )
 
 
+def name_seller() -> None:
+    """The Settings' company name, unless there is one: nothing is issued without it."""
+    row = finance_settings.current()
+    if not row.company_name:
+        row.company_name = SELLER
+        row.save()
+
+
 def contracted(actor, clock, *, commission=HYBRID, **version) -> Platform:
     """A client with a ready server (for its reports) and a contract made through the API."""
+    name_seller()
     platform = Platform(contract_start=None)
     create(actor, clock, platform.client, version=first_version(**version), commission=commission)
     return platform
@@ -434,6 +444,7 @@ def test_the_due_date_uses_the_versions_payment_terms_else_the_settings_copied_a
     plain = contracted(boss, clock, commission=None)
     invoice = issued(boss, clock, plain)
     assert invoice.payment_terms_days == 30 and invoice.due_on == TODAY + timedelta(days=30)
+    row.refresh_from_db()
     row.payment_terms_days = 5
     row.save()
     assert draft_of(plain).due_on == TODAY + timedelta(days=30)  # copied: a later change never reaches it

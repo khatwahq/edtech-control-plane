@@ -1,6 +1,7 @@
 import { useGrabScroll } from "@/lib/useGrabScroll";
 import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 import {
   closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from "@dnd-kit/core";
@@ -145,6 +146,7 @@ export function CrmDataTable<T>({
   sorting?: SortingState;
   onSortingChange?: (sorting: SortingState) => void;
 }) {
+  const tx = useBoardText();
   const [ownSorting, setSorting] = useState<SortingState>([]);
   const sorting = serverSorting ?? ownSorting;
   const [visibility, setVisibility] = useState<VisibilityState>(() => initialVisibility(columns));
@@ -237,7 +239,7 @@ export function CrmDataTable<T>({
             <div ref={scroller} className="scroll-x-visible flex-1 overflow-auto max-h-[70vh]">
               <Table aria-label={label} className="relative" overflow={false}>
                 <TableHeader className="sticky top-0 bg-gray-50 z-20 shadow-sm border-b border-border">
-                  <DndContext sensors={sensors} collisionDetection={closestCenter}
+                  <DndContext accessibility={{ container: document.body }} sensors={sensors} collisionDetection={closestCenter}
                     onDragStart={({ active }) => setDragging(String(active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
                     <SortableContext items={movable} strategy={horizontalListSortingStrategy}>
                       {table.getHeaderGroups().map((group) => (
@@ -271,7 +273,7 @@ export function CrmDataTable<T>({
                     </TableRow>
                   )) : (
                     <TableRow><TableCell colSpan={table.getVisibleLeafColumns().length} className="h-24 text-center bg-white">
-                      No results.
+                      {tx("No results.")}
                     </TableCell></TableRow>
                   )}
                 </TableBody>
@@ -286,12 +288,13 @@ export function CrmDataTable<T>({
           <div className="flex items-center space-x-2">
             {busy ? <Skeleton className="h-8 w-40 bg-gray-100" /> : count !== undefined &&
               <div className="text-sm text-gray-500">
-                Showing {data.length ? (page - 1) * pageSize + 1 : 0} to {data.length ? Math.min(page * pageSize, count) : 0} of {count} {noun}
+                {tx("Showing {from} to {to} of {count} {noun}").replace("{from}", String(data.length ? (page - 1) * pageSize + 1 : 0))
+                  .replace("{to}", String(data.length ? Math.min(page * pageSize, count) : 0)).replace("{count}", String(count)).replace("{noun}", tx(noun))}
               </div>}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="flex items-center justify-between space-x-2 shadow-none bg-transparent" size="sm">
-                  <span>Columns</span><ChevronUp className="w-5 h-5" />
+                  <span>{tx("Columns")}</span><ChevronUp className="w-5 h-5" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">

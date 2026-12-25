@@ -1,7 +1,16 @@
+import { EXPENSES_AR } from "./designBoardsExpenses";
+import { FINANCE_LISTS_AR } from "./designBoardsFinance";
+import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
+import { INVOICES_AR } from "./designBoardsInvoices";
+import { PAYMENTS_AR } from "./designBoardsPayments";
 import { SUSPENSION_AR } from "./designBoardsSuspension";
 
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
-export const BOARD_AR: Record<string, string> = {
+const BASE_AR: Record<string, string> = {
+  ...FINANCE_LISTS_AR,
+  ...INVOICES_AR,
+  ...PAYMENTS_AR,
+  ...SHARED_PIECES_AR,
   ...SUSPENSION_AR,
  "Open · state": "مفتوحة",
  "Switch · control": "مفتاح",
@@ -810,6 +819,33 @@ export const BOARD_AR: Record<string, string> = {
  "It is archived. Restore it first.": "متأرشف. رجّعه الأول.",
  "This page is out of date. Reload it and try again.": "الصفحة دي قديمة. حمّلها تاني وجرّب.",
  "Your session has ended. Sign in again.": "الجلسة خلصت. سجّل دخول تاني.",
+ "Messages": "الرسايل",
+ "Alerts": "التنبيهات",
+ "Needs action": "محتاج إجراء",
+ "Mark all as read": "علّم الكل مقروء",
+ "Send reminder on WhatsApp": "ابعت تذكير على واتساب",
+ "Open client": "افتح العميل",
+ "Open server": "افتح السيرفر",
+ "Mark as done": "علّمها تمت",
+ "Late": "التأخير",
+ "Month": "الشهر",
+ "Vendor": "المورّد",
+ "Service charge": "رسوم خدمة",
+ "Credit for reversed orders": "خصم طلبات اترجّعت",
+ "Unread": "مش مقروءة",
+ "The panel": "اللوحة",
+ "Open where it is handled": "افتح مكان التعامل معاها",
+ "Back to the list": "ارجع للقايمة",
+ "Show": "اعرض",
+ "Previous": "السابق",
+ "Next": "التالي",
+ "Marked as done.": "اتعلّمت تمت.",
+ "This alert changed just now. Have another look at it.": "التنبيه ده اتغيّر دلوقتي. بص عليه تاني.",
+ "That was not saved. Try again.": "متحفظتش. جرّب تاني.",
+ "We could not load your inbox": "مقدرناش نحمّل الوارد",
+ "Nothing needs you here": "مفيش حاجة محتاجاك هنا",
+ "New messages appear here on their own. Everything that happened is under Alerts.": "الرسايل الجديدة بتظهر هنا لوحدها. وكل اللي حصل موجود في التنبيهات.",
+ "This message is not in this list any more: it cleared, or you marked it as done.": "الرسالة دي مبقتش في القايمة: المشكلة اتحلّت أو انت علّمتها تمت.",
  "A client is a company that runs its own platform. Start with the first one and the panel sets up the rest.": "العميل شركة بتشغّل منصتها الخاصة. ابدأ بأول عميل والبانل بيجهّز الباقي.",
  "Allowed": "مسموح",
  "Any kind": "أي نوع",
@@ -832,21 +868,17 @@ export const BOARD_AR: Record<string, string> = {
  "Loading clients…": "بنحمّل العملاء…",
  "Move": "حرّك",
  "New client": "عميل جديد",
- "Next": "التالي",
  "No client matches": "مفيش عميل مطابق",
  "None": "بدون",
  "Nothing matches · rule": "مفيش حاجة مطابقة لـ",
- "Open client": "افتح العميل",
  "Open leads": "افتح العملاء المحتملين",
  "Page": "صفحة",
- "Previous": "السابق",
  "Quick details": "تفاصيل سريعة",
  "Reset": "رجّع الافتراضي",
  "Restore": "رجّع",
  "Rows per page": "عدد الصفوف في الصفحة",
  "Search by name or slug": "دوّر بالاسم أو الـ slug",
  "Share": "نسبة",
- "Show": "اعرض",
  "Show only": "اعرض بس",
  "Sort by": "رتّب بـ",
  "Stopped": "موقوف",
@@ -875,3 +907,6 @@ export const BOARD_AR: Record<string, string> = {
  "The client is archived: no updates.": "العميل متأرشف: مفيش تحديثات.",
  "Pending": "مستني",
 };
+
+/** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
+export const BOARD_AR: Record<string, string> = { ...EXPENSES_AR, ...BASE_AR };

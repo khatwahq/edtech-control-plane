@@ -140,12 +140,6 @@
  "components/ui/switch.tsx": {
   "bg-white": 1
  },
- "components/ui/table.tsx": {
-  "bg-muted": 3,
-  "pr-0": 2,
-  "text-left": 1,
-  "text-muted-foreground": 2
- },
  "components/ui/tabs.tsx": {
   "text-gray-600": 1,
   "text-white": 1
@@ -418,10 +412,6 @@
   "text-muted-foreground": 4,
   "text-red-700": 5
  },
- "features/deployments/DeploymentsPage.tsx": {
-  "text-gray-500": 4,
-  "text-gray-600": 2
- },
  "features/deployments/FirstGatedDialog.tsx": {
   "bg-blue-50": 1,
   "bg-white": 1,
@@ -444,7 +434,6 @@
   "bg-gray-50": 1,
   "bg-white": 8,
   "border-gray-200": 2,
-  "ml-2": 2,
   "text-gray-600": 1,
   "text-muted-foreground": 3
  },
@@ -477,15 +466,6 @@
   "text-white": 1,
   "text-yellow-500": 1
  },
- "features/finance/ContractDialogs.tsx": {
-  "bg-gray-50": 1,
-  "border-gray-200": 2,
-  "text-muted-foreground": 6
- },
- "features/finance/ContractsPage.tsx": {
-  "text-gray-500": 3,
-  "text-left": 1
- },
  "features/finance/FinanceSettingsPage.tsx": {
   "bg-white": 1,
   "border-gray-100": 1,
@@ -498,20 +478,9 @@
   "text-gray-600": 1,
   "text-muted-foreground": 4
  },
- "features/finance/Invoices.tsx": {
-  "border-gray-200": 1,
-  "text-muted-foreground": 11
- },
  "features/finance/MoneyChart.tsx": {
   "bg-white": 1,
   "text-gray-800": 1
- },
- "features/finance/Payments.tsx": {
-  "bg-orange-50": 1,
-  "border-orange-300": 1,
-  "text-muted-foreground": 4,
-  "text-orange-600": 1,
-  "text-right": 3
  },
  "features/finance/Plan.tsx": {
   "bg-white": 1,
@@ -530,19 +499,15 @@
   "text-white": 1
  },
  "features/finance/ServerTabs.tsx": {
-  "ml-2": 1,
-  "text-muted-foreground": 3,
-  "text-right": 2
+  "text-muted-foreground": 3
  },
  "features/finance/Terms.tsx": {
   "border-gray-200": 1,
-  "mr-1": 1,
   "text-foreground": 1,
   "text-muted-foreground": 3
  },
  "features/finance/Transactions.tsx": {
-  "text-muted-foreground": 3,
-  "text-right": 3
+  "text-muted-foreground": 3
  },
  "features/fleet/BulkArchive.tsx": {
   "bg-gray-50": 1,

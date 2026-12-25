@@ -131,16 +131,22 @@ def test_an_invoice_issued_without_one_has_no_footer_ever(boss, clock):
     assert FOOTER not in email.text + email.html
 
 
-def test_a_draft_has_no_footer_and_a_credit_note_carries_none(boss, clock):
+def test_a_draft_has_no_footer_and_a_credit_note_carries_its_own(boss, clock):
     put(FOOTER)
     platform = contracted(boss, clock, commission=None)
     invoices.generate_drafts(kit.PERIOD)
     assert read(boss, draft_of(platform))["footer"] is None
     invoice = issued(boss, clock, platform)
     credit(boss, clock, invoice, 5)
-    note = invoice.credit_notes.get()  # guard: unscoped-ok: test
-    assert "footer" not in json.loads(note.snapshot)
-    assert FOOTER not in delivery.render_credit_note(note.snapshot, "Example Seller Co").text
+    put("")
+    credit(boss, clock, invoice, 6)
+    with_footer, without = invoice.credit_notes.order_by("number")  # guard: unscoped-ok: test
+    assert json.loads(with_footer.snapshot)["footer"] == FOOTER
+    email = delivery.render_credit_note(with_footer.snapshot, "Example Seller Co")
+    assert FOOTER in email.text and FOOTER in email.html
+    assert "footer" not in json.loads(without.snapshot)
+    email = delivery.render_credit_note(without.snapshot, "Example Seller Co")
+    assert FOOTER not in email.text + email.html
 
 
 # --- where it is rendered -------------------------------------------------------------------------------------------

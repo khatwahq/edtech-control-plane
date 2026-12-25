@@ -1422,6 +1422,10 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   `duplicate_contact`: never which prospect, its name or its assignee.
 - **The lookup** is a `POST` (the value in the body, never in a URL) and answers only the prospects the caller may see,
   in the list form. The reveal and the lookup answer with `Cache-Control: no-store`.
+- **The estimate and the package of interest** (design/crm.md §2.8) are read by whoever may see the lead and written with
+  `crm.manage` covering it. The totals per currency, `due_today` and the demo figures run on the caller's scoped
+  queryset, so they say nothing about a lead the caller cannot see. `GET /api/crm/options/` gives the active packages'
+  ids and names to `crm.manage` holders only (not their features, which stay with `features.manage`).
 - **Audit** (`crm.prospect_created`, `crm.prospect_updated`, `crm.prospect_assigned`, `crm.stage_changed`,
   `crm.prospect_lost`, `crm.prospect_reopened`, `crm.contact_revealed`): ids, slugs and field names only; never a
   name, a contact, notes or a description.
