@@ -37,7 +37,7 @@ from notifications.models import OWNERS, Alert, Severity, Subject
 from rbac import services as rbac
 
 from . import client as service
-from . import money
+from . import free_tier, money
 from .exceptions import Conflict, NotFound, ServiceFailed, StaleVersion, TooSoon, VersionRequired
 from .models import COSTS, MANAGE, VIEW, AiProviderBudget, AiSettings
 from .services import TENANT_PURPOSE, _failed, _require, _require_enabled
@@ -55,22 +55,7 @@ _LOCK_BASE = 734_500  # pg advisory locks of this module: base + the provider's 
 
 CONNECTED, FAILING, NOT_CONFIGURED, UNKNOWN = "connected", "failing", "not_configured", "unknown"
 UNSPLIT, NOT_REPORTED, UNAVAILABLE = "unsplit", "not_reported", "unavailable"  # why a month cost is null
-# the service's fixed codes; anything else becomes "error", so no text of its answer reaches the screen
-TEST_CODES = frozenset(
-    {
-        "timeout",
-        "network",
-        "auth",
-        "no_credit",
-        "not_found",
-        "rate_limited",
-        "server_error",
-        "rejected",
-        "bad_reply",
-        "refused",
-        "error",
-    }
-)
+WAITING = "waiting"  # Azure's free tier has no free place or minutes now: nothing was asked, nothing failed
 LOST_MESSAGE = "The answer was lost, so the result of the test is unknown. Wait a minute and test again."
 
 
@@ -152,6 +137,8 @@ def overview(actor) -> dict:
     )
     healthy = healthy and costs.error is None
     check_budgets_quietly(costs)
+    if details:
+        free_tier.check_quietly(list(details.values()))
 
     held = rbac.effective_permissions(actor)
     may_see = COSTS in held
@@ -181,6 +168,7 @@ def overview(actor) -> dict:
                 "month_cost_reason": costs.reason if may_see else None,
                 "over_budget": costs.over(name, amount) if may_see and amount is not None else None,
                 "checked_at": checked_at,
+                "azure_tier": free_tier.data(row),
                 "version": budget.version if budget else 0,
             }
         )
@@ -359,5 +347,8 @@ def test_connection(actor, provider: str, *, request=None) -> dict:
         _test_event(actor, request, provider, "failed", refusal=error.code)
         raise error from None
     _test_event(actor, request, provider, "done", works=result.ok)
-    code = None if result.ok else (result.code if result.code in TEST_CODES else "error")
-    return {"status": CONNECTED if result.ok else FAILING, "code": code, "checked_at": _aware(result.checked_at)}
+    # guard: not-a-secret: compares the service's fixed result code
+    waiting = not result.ok and result.code == WAITING
+    code = None if result.ok else WAITING if waiting else service.known_code(result.code or "error")
+    status = CONNECTED if result.ok else UNKNOWN if waiting else FAILING
+    return {"status": status, "code": code, "checked_at": _aware(result.checked_at)}

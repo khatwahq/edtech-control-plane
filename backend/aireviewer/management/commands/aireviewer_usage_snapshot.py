@@ -3,12 +3,13 @@
 Run from cron **in the web container** (deploy/RUNBOOK.md step 16b): only web holds the service's admin key
 (decision 52), so this is not a Celery task. Safe to run as often as wanted. Prints counts and error codes only.
 
-Then it checks the providers' monthly budgets and wallets (``aireviewer.providers``, ``aireviewer.wallets``). The exit
-code and the summary line are the snapshot's alone: a check that failed adds one line on stderr and changes neither."""
+Then it checks the providers' monthly budgets, their wallets and Azure's free minutes (``aireviewer.providers``,
+``aireviewer.wallets``, ``aireviewer.free_tier``). The exit code and the
+summary line are the snapshot's alone: a check that failed adds one line on stderr and changes neither."""
 
 from django.core.management.base import BaseCommand, CommandError
 
-from aireviewer import providers, services, wallets
+from aireviewer import free_tier, providers, services, wallets
 
 
 class Command(BaseCommand):
@@ -25,6 +26,9 @@ class Command(BaseCommand):
         problem = wallets.check_quietly()
         if problem:
             self.stderr.write(f"ai wallet check: failed ({problem})")
+        problem = free_tier.check_quietly()
+        if problem:
+            self.stderr.write(f"ai free tier check: failed ({problem})")
         summary = f"ai usage snapshot: {added} recorded, {unchanged} unchanged, {len(failed)} failed"
         if failed:
             raise CommandError(f"{summary} ({', '.join(sorted(set(failed)))})")

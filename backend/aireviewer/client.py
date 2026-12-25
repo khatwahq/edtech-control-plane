@@ -51,6 +51,23 @@ TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
 PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
 PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
+TIERS = ("F0", "S0")  # Azure: free, paid
+# the service's fixed codes; anything else becomes "error", so no text of its answer reaches the screen
+ERROR_CODES = frozenset(
+    {
+        "timeout",
+        "network",
+        "auth",
+        "no_credit",
+        "not_found",
+        "rate_limited",
+        "server_error",
+        "rejected",
+        "bad_reply",
+        "refused",
+        "error",
+    }
+)
 FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
@@ -194,6 +211,18 @@ class SpendReport:
 
 
 @dataclass(frozen=True)
+class FreeTier:
+    """Azure's free audio of this calendar month (UTC), in milliseconds."""
+
+    used_ms: int  # reserved minutes included
+    guard_ms: int  # where the service stops using it
+    cap_ms: int  # what Microsoft allows
+    throttled_24h: int  # 429 answers in the last 24 hours
+    error_code: str | None = None  # why the free key's last call failed; None: it works, or an older service
+    error_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Provider:
     id: str
     configured: bool
@@ -209,6 +238,13 @@ class Provider:
     price_micro_per_hour: int | None = None
     prosody_extra_micro_per_hour: int | None = None
     prosody_locales: tuple[str, ...] | None = None
+    tier: str | None = None  # azure_speech only: the one in use now
+    tier_setting: str | None = None
+    free: FreeTier | None = None  # None: no free tier is set up, an older service, or not free_readable
+    free_readable: bool = True
+    waiting: int | None = None  # recordings the provider could not take yet, for any reason; None: it does not say
+    waiting_since: datetime | None = None  # when the oldest of them came in
+    waiting_readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -467,6 +503,10 @@ def _code(value) -> str:
     return value
 
 
+def known_code(code: str | None) -> str | None:
+    return code if code is None or code in ERROR_CODES else "error"
+
+
 def _last4(value) -> str:
     # exactly four characters: a service that sent more would be sending the key
     if not isinstance(value, str) or not _LAST4.fullmatch(value):
@@ -516,7 +556,32 @@ def _tenant_cost(row: dict) -> TenantCost:
     return cost
 
 
+def _loose(parse, value):
+    """For what is shown and nothing more: a value that cannot be read is None, and spoils nothing else."""
+    try:
+        return _maybe(parse, value)
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return None
+
+
+def _free_tier(row: dict) -> tuple[FreeTier | None, bool]:
+    """The free tier, and whether the answer about it could be read (no free tier at all can be)."""
+    values = [row.get(name) for name in ("free_used_ms", "free_guard_ms", "free_cap_ms", "throttled_24h")]
+    if None in values:
+        return None, True
+    try:
+        numbers = [_whole(value) for value in values]
+    except ValueError:
+        return None, False
+    code, moment = _loose(_code, row.get("free_error_code")), _loose(_moment, row.get("free_error_at"))
+    if code is None and row.get("free_error_code") is not None:
+        code = "error"
+    return FreeTier(*numbers, error_code=code, error_at=moment), True
+
+
 def _provider(row: dict) -> Provider:
+    free, readable = _free_tier(row)
+    waiting = _loose(_whole, row.get("waiting"))
     return Provider(
         id=_one_of(row["id"], PROVIDER_IDS),
         configured=_yes_no(row["configured"]),
@@ -531,6 +596,13 @@ def _provider(row: dict) -> Provider:
         price_micro_per_hour=_maybe(_whole, row.get("price_micro_usd_per_hour")),
         prosody_extra_micro_per_hour=_maybe(_whole, row.get("prosody_extra_micro_usd_per_hour")),
         prosody_locales=_maybe(lambda v: tuple(_text(code, 20) for code in _rows(v)), row.get("prosody_locales")),
+        tier=_loose(lambda v: _one_of(v, TIERS), row.get("tier")),
+        tier_setting=_loose(lambda v: _one_of(v, (*TIERS, "auto")), row.get("tier_setting")),
+        free=free,
+        free_readable=readable,
+        waiting=waiting,
+        waiting_readable=waiting is not None or row.get("waiting") is None,
+        waiting_since=_loose(_aware_moment, row.get("waiting_since")),
     )
 
 
@@ -642,7 +714,19 @@ def provider_spend(first: date, last: date) -> SpendReport:
 
 
 def list_providers() -> list[Provider]:
-    return _parse_list(_provider, _parse(lambda row: row["providers"], _request("GET", "/admin/providers")))
+    """The providers the panel knows. A newer one, or a row that cannot be read, is left out and hides none of the
+    others."""
+    rows = _parse(lambda row: _rows(row["providers"]), _request("GET", "/admin/providers"))
+    known = [row for row in rows if isinstance(row, dict) and row.get("id") in PROVIDER_IDS]
+    found = []
+    for row in known:
+        try:
+            found.append(_parse(_provider, row))
+        except ServiceError:
+            continue
+    if rows and not found:
+        raise ServiceError(BAD_RESPONSE)
+    return found
 
 
 def test_provider(provider_id: str) -> ProviderTest:
