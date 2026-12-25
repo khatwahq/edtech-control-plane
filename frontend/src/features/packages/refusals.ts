@@ -1,3 +1,5 @@
+import { en } from "@/i18n/en";
+
 /**
  * GAP 7: why an uploaded Mac rotation is refused, one plain sentence per code (backend features/signing.py
  * MAC_ROTATION_MESSAGES: a test checks both say the same).
@@ -113,6 +115,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
   set_unreleased_feature: "The set asked for names a feature that is not released yet.",
   set_missing_requirement: "The set asked for leaves out a feature another one needs.",
   set_core_missing: "The set asked for leaves out a core feature every package includes.",
+  // a feature that needs screens its client's servers do not have on (backend features/screens.py)
+  screens_not_on: en["features.code.screens_not_on"],
   // the signer's key and its secret
   sign_kek_missing: "The signer is not set up: its key-encryption secret is missing. An alert was raised.",
   no_active_key: "The signer has no active signing key. An alert was raised.",

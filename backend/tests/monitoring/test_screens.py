@@ -1,0 +1,150 @@
+"""The alert for a screen that goes off while the client's features file needs it (monitoring.screens), through the
+ingest endpoint with faked ``edtech-report/3`` reports."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from django.utils import timezone
+
+from features import screens as rule
+from features.models import FeatureFile, SigningRequest
+from fleet.models import MaintenanceWindow
+from monitoring import screens, services
+from monitoring.models import ReportSample, ServerHealth
+from notifications.models import Alert
+
+from .conftest import make_server
+from .test_ingest import post, report
+from .test_rules import T0, agent, bearer, now, server  # noqa: F401  (fixtures)
+
+pytestmark = pytest.mark.django_db
+V2 = json.loads((Path(__file__).parents[2] / "monitoring/schema/report-v2.json").read_text())
+V3 = json.loads((Path(__file__).parents[2] / "monitoring/schema/report-v3.json").read_text())
+ON = {"student_v2": True, "staff_v2": True}
+STAFF_OFF = {"student_v2": True, "staff_v2": False}
+
+
+def ui(flags):
+    def change(body):
+        kept = {key: body[key] for key in ("server", "stream", "seq", "sent_at", "age_s", "late")}
+        body.update({**V3, **kept, "release": {**V3["release"], "ui": flags}})
+
+    return change
+
+
+def as_v2(body):
+    kept = {key: body[key] for key in ("server", "stream", "seq", "sent_at", "age_s", "late")}
+    body.update({**V2, **kept})
+
+
+def signed(client, enabled, version=100, state="confirmed"):
+    request = SigningRequest.objects.create(client=client, kind="sign", state="signed")  # guard: unscoped-ok: test
+    FeatureFile.objects.create(  # guard: unscoped-ok: test setup
+        client=client, version=version, issued_at=timezone.now(), expires_at=timezone.now(), enabled=enabled,
+        request=request, content=b"test-only", sha256="0" * 64, state=state, signer_fingerprint="x",
+    )  # fmt: skip
+
+
+def alerts(server) -> list[Alert]:  # noqa: F811
+    rows = Alert.objects.filter(kind=services.SCREENS_OFF, subject_id=server.pk, resolved_at__isnull=True)
+    return list(rows)  # guard: unscoped-ok: test
+
+
+def test_it_opens_when_a_screen_goes_off_and_closes_when_both_are_on(agent, server):  # noqa: F811
+    signed(server.client, ["ai_speaking", "exams"])
+    agent.send(0, ui(ON))
+    assert alerts(server) == []
+    agent.send(1, ui(STAFF_OFF))
+    (alert,) = alerts(server)
+    assert alert.severity == "warning" and alert.subject_type == "server" and alert.audience == ""
+    assert "the new staff screens off" in alert.text and "student" not in alert.text
+    assert "AI speaking review" in alert.text and server.label in alert.text
+    agent.send(2, ui(STAFF_OFF))
+    assert [row.pk for row in alerts(server)] == [alert.pk]
+    agent.send(3, ui(ON))
+    assert alerts(server) == []
+
+
+def test_flags_that_are_not_known_neither_open_nor_close_it(agent, server):  # noqa: F811
+    signed(server.client, ["ai_speaking", "exams"])
+    agent.send(0, ui(None))
+    agent.send(1)  # a /1 report
+    assert alerts(server) == []
+    agent.send(2, ui(STAFF_OFF))
+    agent.send(3, ui(None))
+    agent.send(4)
+    assert len(alerts(server)) == 1
+
+
+@pytest.mark.parametrize("newest", [ON, STAFF_OFF], ids=["on", "off"])
+@pytest.mark.parametrize("older", ["v2", STAFF_OFF, ON], ids=["v2", "v3_off", "v3_on"])
+def test_an_older_report_arriving_later_changes_neither_the_flags_nor_the_alert(
+    client, agent, server, bearer, now, monkeypatch, newest, older  # noqa: F811
+):  # fmt: skip
+    """After a platform update the agent may still send spooled ``/2`` reports next to new ``/3`` ones."""
+    signed(server.client, ["ai_speaking", "exams"])
+    agent.send(0, ui(newest))
+    before = [(row.pk, row.times_seen) for row in alerts(server)]
+    assert len(before) == (newest is not ON)
+    monkeypatch.setattr(screens, "timezone", SimpleNamespace(now=now))
+
+    def spooled(seq, **changes):
+        body = report(server, seq, at=now.now, late=True, age=600)
+        (as_v2 if older == "v2" else ui(older))(body)
+        body.update(changes)
+        assert post(client, bearer, body).status_code == 204
+
+    now.now = T0 + timedelta(minutes=2)
+    spooled(2)  # late: captured before the newest one, whatever its sequence number
+    spooled(2, late=False)  # a number already seen: ignored
+    assert ReportSample.objects.filter(server=server).count() == 2  # guard: unscoped-ok: test
+    assert screens.of_client(server.client_id) == [newest]
+    assert (rule.problem(server.client_id, ["ai_speaking"]) == "") is (newest is ON)  # may be turned on, or not
+    assert [(row.pk, row.times_seen) for row in alerts(server)] == before
+
+
+def test_it_closes_when_the_feature_is_gone_even_with_flags_not_known(agent, server):  # noqa: F811
+    signed(server.client, ["ai_speaking", "exams"])
+    agent.send(0, ui(STAFF_OFF))
+    assert len(alerts(server)) == 1
+    signed(server.client, ["exams"], version=101, state="signed")
+    agent.send(1, ui(None))
+    assert alerts(server) == []
+
+
+def test_a_client_without_the_feature_or_a_file_opens_nothing(agent, server):  # noqa: F811
+    agent.send(0, ui(STAFF_OFF))
+    signed(server.client, ["exams"])
+    agent.send(1, ui(STAFF_OFF))
+    assert alerts(server) == []
+
+
+def test_it_is_not_muted_in_maintenance_and_ends_when_the_server_leaves_service(agent, server):  # noqa: F811
+    signed(server.client, ["ai_speaking", "exams"])
+    server.status = "maintenance"
+    server.save(update_fields=["status"])
+    MaintenanceWindow.objects.create(  # guard: unscoped-ok: test setup
+        server=server, started_at=T0, planned_end=T0 + timedelta(hours=2), reason="Planned work"
+    )
+    agent.send(0, ui(STAFF_OFF))
+    assert len(alerts(server)) == 1
+    server.status = "decommissioned"
+    server.save(update_fields=["status"])
+    services._sweep_others(set(), T0)
+    assert alerts(server) == []
+
+
+def test_the_reader_answers_one_entry_per_server_in_service(agent, server):  # noqa: F811
+    agent.send(0, ui(STAFF_OFF))
+    make_server(client=server.client, status="maintenance")
+    make_server(client=server.client, status="planned")
+    row = ServerHealth.objects.filter(server=server)  # guard: unscoped-ok: test
+    row.update(last_report_at=timezone.now())
+    assert sorted(screens.of_client(server.client_id), key=str) == [None, STAFF_OFF]
+    row.update(last_report_at=timezone.now() - services.SILENT_STATE)
+    assert screens.of_client(server.client_id) == [None, None]

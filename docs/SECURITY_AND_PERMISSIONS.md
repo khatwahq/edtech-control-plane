@@ -1092,7 +1092,7 @@ that would happen). Any role may hold it; no role holds it at install except the
 | read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | a feature's `group` (and `groups`, their labels) is for display only: never in a package or a signed file; the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
 | create a package (`POST /api/features/packages/`) | `features.manage` + step-up | only catalog keys, released, never a control switch (`suspended_mode`), requirements in the set, core keys included, not empty (400 with a fixed code); a unique name (409 `name_taken`) |
 | edit, archive, restore (`PATCH …/<id>/`, `POST …/archive/`, `…/restore/`) | `features.manage` + step-up | the package's version (428 `version_required`, 409 `stale_version`); an archived package is not edited (409 `archived`); a package a client is meant to have is not archived (409 `package_in_use`) |
-| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`) |
+| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`); a set that turns on a feature whose screens are not on at the client (409 `screens_not_on`; the message names the screens, never a server) |
 
 - **Record only.** No route signs, writes or sends a features file, and nothing reaches a server: the chosen package
   is what the client is *meant* to have (the answer carries `delivered: false` and says so). Signing, delivery, days
@@ -1157,6 +1157,11 @@ request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner a
   mismatch is refused with a critical alert); a pending file (signed, not confirmed) blocks package changes and
   renewals; the envelope is at most 65 536 bytes. Refusal codes are stable (`requester_lacks_permission`,
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
+- **A feature that needs screens** (`features.screens`: `ai_speaking` needs the new student and staff screens) is
+  refused with `screens_not_on` when it is being turned on for a client whose servers do not all report them on
+  (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file, a move from the
+  Mac key and a suspend or un-suspend of a client with no file yet, and again by the signer just before it signs. A
+  renewal, suspend, un-suspend or key rotation of a client whose newest file has the feature is never refused by it.
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
   rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
   suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest

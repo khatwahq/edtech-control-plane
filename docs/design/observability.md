@@ -255,6 +255,15 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
   `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
   `report-v2.json` only in the version and this key.
+- **What `release.ui` is for.** `features.screens` holds one small table: a feature and the screens it needs
+  (`ai_speaking`: both). Turning such a feature on for a client is refused (`screens_not_on`) unless the newest live
+  report of **every** server of the client in service (`fleet` `IN_SERVICE`: ready or in maintenance) says each screen
+  is on; no server in service, no report, `ui: null`, a `/1` or `/2` report, or a report 5 minutes old or more (the
+  state rule of a silent agent, §5.5) counts as not on. A client whose newest features file already has the feature is
+  never refused. When a screen goes off later, the next report opens the warning `features.screens_off` on the server
+  (never muted); it closes when every screen needed is on again, the feature is gone from the newest file, or the
+  server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
+  or replayed report (a spooled `/2` one after an update) changes neither the flags nor the alert (§5.4, §5.5).
 - **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
   goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps
   a copy of `report_schema.py` and of the vectors and takes both whole when its agent moves to a new version.
@@ -309,6 +318,7 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
 | TLS days left | < 14 | < 3 | daily |
 | TLS name missing from the certificate | any | — | daily |
 | agent silent | 15 min | 60 min | — |
+| a screen off that the client's features file needs (`features.screens_off`) | any | — | 1 report |
 | CPU % | 80 | 95 | 5 min |
 | memory % | 85 | 95 | 5 min |
 | disk % (any mount) | 80 | 90 | 1 report |

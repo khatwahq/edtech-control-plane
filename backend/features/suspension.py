@@ -31,7 +31,9 @@ never one a confirmed file superseded), else its chosen package (#48). A pending
 suspension: the suspension is built on top of it, so the un-suspension restores it (PR 3i review). The signer reads the
 same source again under its locks (``signer.intent_of``: the newest file above its base, verified, else the base), so
 this is what the request asks for and what the Owners are told. A client with neither is refused
-(``no_features_set``): there is nothing to sign.
+(``no_features_set``): there is nothing to sign. A client with a file is never refused for its servers' screens
+(``features.screens``); one with only a chosen package is, when that first file would turn on a feature whose screens
+are not on (``screens_not_on``).
 
 Lock order: the actor (step 1), the ``Client`` row, the reads of the client's requests, files and choice (step 2), the
 session (step 3), the step-up, the audit event, then the alert.
@@ -51,6 +53,7 @@ from notifications import services as notifications
 from notifications.models import Severity, Subject
 from rbac import services as rbac
 
+from . import screens
 from .exceptions import Conflict, Forbidden, StaleVersion, VersionRequired
 from .models import APPROVE_PURPOSE, SUSPEND, SigningRequest, hold_minutes
 from .services import current_features
@@ -131,6 +134,8 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
                 "no_features_set",
             )
         features, package_id, package_version = found
+        # refuses only a client with no features file yet: its first file would turn its chosen package on
+        screens.check(client, features)
         rbac.require_session(actor, request)
         session = getattr(request, "staff_session", None)
         step_up_at = accounts.take_step_up(session, PURPOSE)

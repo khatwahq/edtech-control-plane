@@ -13,7 +13,8 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
    re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and holds ``features.sign``
    (``clients.suspend`` for a suspend or un-suspend); the step-up was fresh **when the request was made**; every key
    is in the catalog and released; the client is not archived and not on hold; the ``suspended_mode`` rule; the
-   pending rule; the size;
+   pending rule; the size; and, just before it signs, that a feature being turned on has its screens on
+   (``_check_screens``);
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
@@ -70,7 +71,7 @@ from fleet.models import DELIVERY_STATUSES, SUPPORT_WHATSAPP_MAX_LENGTH, Client,
 from rbac import services as rbac
 from vault import services as vault
 
-from . import catalog
+from . import catalog, screens
 from .exceptions import Invalid
 from .models import (
     APPROVE_PURPOSE,
@@ -654,6 +655,21 @@ def _product(keys) -> list[str]:
         return check_set([key for key in keys if key != SUSPENDED_MODE])
     except Invalid as exc:
         raise Refusal(f"set_{exc.code}") from None
+
+
+def _check_screens(req: SigningRequest, client: Client, the_plan: Plan) -> None:
+    """A feature this file would turn on needs its screens on, on every server of the client in service
+    (``features.screens``), as they are now: the choice, the request and its hold may be old. A renewal and a rotation
+    re-sign exactly what the client has, so they never ask; the other kinds ask only for what the client's newest file
+    (verified, ``intent_of``) does not have, so a suspend or un-suspend of a client with a file never waits for a
+    report. A move from the Mac key also counts what the client's other servers run (its base)."""
+    if req.kind in (Kind.RENEWAL, Kind.ROTATION) or not screens.needing(the_plan.enabled):
+        return
+    have = set(intent_of(client, the_plan.base) or ())
+    if req.kind in (Kind.MAC_ROTATION,):
+        have.update(the_plan.base.enabled or ())
+    if screens.problem(client.pk, [key for key in the_plan.enabled if key not in have]):
+        raise Refusal("screens_not_on")
 
 
 def _rotation_keys() -> tuple[SigningKey, SigningKey]:
@@ -1244,6 +1260,7 @@ def sign(request_id) -> str:
                     approver = _approver(req, client, now)  # a suspend's second Owner, verified again here
                     if approver is None:
                         return State.HELD
+            _check_screens(req, client, the_plan)
             with transaction.atomic():  # a savepoint: a refusal while signing leaves no half-written pair
                 if req.kind in (Kind.ROTATION,):
                     _sign_rotation(req, client, the_plan, now)

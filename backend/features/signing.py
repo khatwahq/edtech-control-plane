@@ -29,7 +29,7 @@ from notifications import services as notifications
 from notifications.models import Severity, Subject
 from rbac import services as rbac
 
-from . import tasks
+from . import screens, tasks
 from .exceptions import Conflict, Forbidden, RotationRefused
 from .models import SIGN, MacRotation, SignEvent, SigningRequest
 from .services import _check_version, _clean_reason, _lock_choice, _lock_client, _require, _require_client_reader
@@ -70,6 +70,7 @@ def request_signing(actor, client: Client, *, reason: str, version: int | None, 
             raise Conflict("Choose a package for this client first.", "no_chosen_package")
         reason = _clean_reason(reason)
         features = _check_set(list(choice.features))  # the catalog may have changed since it was chosen
+        screens.check(client, features)  # and so may the screens of its servers
         rbac.require_session(actor, request)
         session = getattr(request, "staff_session", None)
         step_up_at = accounts.take_step_up(session, SIGN_PURPOSE)
@@ -257,9 +258,11 @@ def _rotation_modules(client: Client) -> list[str]:
     from . import signer
 
     try:
-        return signer.rotation_modules(client)
+        modules, base = signer.rotation_modules(client), signer.base_of(client)
     except signer.Refusal as refusal:  # the client's confirmed file does not verify: the signer alerts on it too
         raise _rotation_refused(refusal.code) from None
+    screens.check(client, modules, already=base.enabled or ())  # a first move turns on every released module
+    return modules
 
 
 def _rotation_bytes(text) -> bytes:

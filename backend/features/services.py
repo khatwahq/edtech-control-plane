@@ -10,7 +10,9 @@ reader (``clients.view`` or ``clients.manage``) and a written reason (§3.3).
 
 A set (a package's keys, or a client's custom set) is valid when every key is in the catalog (``features.catalog``),
 is a released product feature (never a control switch: ``suspended_mode`` follows ``Client.status`` only, §3.5), has
-its requirements in the set, and includes every core key; and the set is not empty.
+its requirements in the set, and includes every core key; and the set is not empty. A set that becomes a client's is
+also refused when it turns on a feature whose screens are not on there (``features.screens``); a package on its own is
+about no client, and an edit of one reaches a client only through ``choose`` or ``reapply``.
 
 The one setting here that does reach a server is the client's "Powered by Khatwa" switch (``set_powered_by``): the
 signer writes it into the next file it signs. It needs ``features.sign`` and its step-up instead.
@@ -32,7 +34,7 @@ from audit import services as audit
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import catalog
+from . import catalog, screens
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
 from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package
 
@@ -395,6 +397,7 @@ def choose(
             features,
         ):
             raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        screens.check(client, features)
         _step_up(actor, request)
         before = _before(choice)
         choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
@@ -424,6 +427,7 @@ def reapply(actor, client: Client, *, reason: str, version: int | None, request=
             raise Conflict("This client already has the package's current version.", "not_outdated")
         reason = _clean_reason(reason)
         features = check_set(list(package.features))
+        screens.check(client, features)
         _step_up(actor, request)
         before = _before(choice)
         choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
