@@ -327,14 +327,15 @@ class Command(BaseCommand):
         lines = invoices._lines_of(invoice)
         if not lines or invoice.total_minor < 0:
             return False
-        terms = invoices._payment_terms(invoice)
+        settings_now = finance_settings.current()
+        terms = invoices._payment_terms(invoice, settings_now)
         invoice.number = number
         invoice.issued_on = issued_on
         invoice.due_on = issued_on + timedelta(days=terms)
         invoice.payment_terms_days = terms
         invoice.issued_by = self.context.actor
         invoice.issued_at = timezone.now()
-        invoice.snapshot = invoices.canonical(invoices._snapshot(invoice, client, lines))
+        invoice.snapshot = invoices.canonical(invoices._snapshot(invoice, client, lines, settings_now))
         invoice.snapshot_sha256 = invoices.sha256_hex(invoice.snapshot)
         invoice.status = Invoice.Status.ISSUED
         invoice.newer_data = False
@@ -346,7 +347,7 @@ class Command(BaseCommand):
         """Issued due ``days`` ago (``_issue``); then overdue as the sweep makes it, with the sweep's own alerts for
         this invoice."""
         today = self.context.today
-        terms = invoices._payment_terms(invoice)
+        terms = invoices._payment_terms(invoice, finance_settings.current())
         if not self._issue(client, invoice, number, issued_on=today - timedelta(days=days + terms)):
             return
         invoice.status = Invoice.Status.OVERDUE
