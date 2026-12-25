@@ -174,7 +174,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
     renderApp("/clients/c1?tab=money", ALL, serve().handler);
     const card = (await screen.findByRole("heading", { name: "Contract" })).closest("section")!;
     await within(card).findByText("Lifetime Standard");
-    expect(text(card)).toBe("Contract New version Package Lifetime Standard Upfront XXX 30,000 Support share 8% Percent of sales Next statement — Signed 2 Dec 2026");
+    expect(text(card)).toBe("Contract New version Package Lifetime Standard Upfront XXX 30,000 Support share 8% Percent of sales Next statement — Signed 2 Dec 2026 All terms and versions");
   });
 
   it("the payments card lists each row with a short day; a refund and a reversed row are marked; Record payment is in its place", async () => {

@@ -40,7 +40,7 @@ export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" |
     <Dialog open={open} onOpenChange={(next) => { setError(null); setDay(followUp.due_on); setTime(shortTime(followUp.due_time)); setOpen(next); }}>
       <DialogTrigger asChild><Button variant="outline" size="sm">Reschedule</Button></DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <DialogHeader><DialogTitle>Reschedule “{followUp.title}”</DialogTitle></DialogHeader>
           <DialogDescription>Now due {formatDay(followUp.due_on)}{followUp.due_time ? `, ${shortTime(followUp.due_time)}` : ""}.</DialogDescription>
           <form className="grid gap-4" onSubmit={submit}>

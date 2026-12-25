@@ -91,7 +91,7 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
 function ContactDialogContent({ client, contact, onDone }: { client: ClientDetail; contact?: Contact; onDone: () => void }) {
   const tx = useBoardText();
   return (
-    <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
+    <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{contact ? tx("Edit contact") : tx("Add a contact to {name}").replace("{name}", client.name)}</DialogTitle>
       </DialogHeader>

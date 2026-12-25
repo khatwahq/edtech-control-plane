@@ -28,7 +28,7 @@ export function DateRangePicker({ label, from, to, onSelect }: {
       <Popover>
         <PopoverTrigger asChild>
           <Button id={id} type="button" variant="outline" className={cn("w-full h-8 justify-start text-start font-normal")}>
-            <CalendarIcon className="mr-2 h-4 w-4" />
+            <CalendarIcon className="me-2 h-4 w-4" />
             {range.from || range.to ? (
               range.from && range.to ? (
                 <>{format(range.from, "LLL dd, y")} - {format(range.to, "LLL dd, y")}</>

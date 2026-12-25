@@ -65,7 +65,7 @@ export function FilterDrawer<K extends string>({ groups, values, onApply, count 
           <Button className="relative h-8" aria-label={active ? `Filter, ${active} active` : "Filter"}>
             <FaFilter aria-hidden="true" className="size-3" />
             <span>Filter</span>
-            {active > 0 && <Badge variant="gold" className="absolute -top-2 -right-2">{active}</Badge>}
+            {active > 0 && <Badge variant="gold" className="absolute -top-2 -end-2">{active}</Badge>}
           </Button>
         </SheetTrigger>
         {active > 0 && <div className="capitalize flex items-center space-x-2">
@@ -78,7 +78,7 @@ export function FilterDrawer<K extends string>({ groups, values, onApply, count 
           if (event.target instanceof Element && event.target.closest('[role="combobox"]')) event.preventDefault();
         }}>
         <SheetHeader className="mb-4"><SheetTitle>Filter</SheetTitle></SheetHeader>
-        <div id="filterLeads" className="max-h-[80vh] overflow-y-auto pr-1">
+        <div id="filterLeads" className="max-h-[80vh] overflow-y-auto pe-1">
           {groups.map(({ title, fields }) => (
             <FilterCategory key={title} title={title}>
               {fields.map((field) => {

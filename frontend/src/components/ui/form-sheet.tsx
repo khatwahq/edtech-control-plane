@@ -23,7 +23,7 @@ export function SheetFrame({ title, description, children }: { title: string; /*
   const nested = useContext(InSheet);
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={cn("fixed inset-2 z-50 rounded-2xl lg:start-[232px]", !nested && "bg-[var(--scrim)]")} />
+      <DialogPrimitive.Overlay className={cn("fixed inset-2 z-50 rounded-2xl lg:start-[232px]", !nested && "bg-(--scrim)")} />
       <DialogPrimitive.Content onOpenAutoFocus={restOnSheet}
         className="fixed bottom-2 end-2 top-2 z-50 flex w-[540px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-e-2xl border-s border-line-panel bg-raised text-t2 shadow-float outline-none max-[556px]:rounded-s-2xl">
         <div className="flex items-start gap-3 border-b border-line px-6 py-5">

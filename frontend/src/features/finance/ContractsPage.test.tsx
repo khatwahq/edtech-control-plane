@@ -330,7 +330,7 @@ describe("Contracts", () => {
   it("a client without a contract: its name from the client list, and a new contract for it", async () => {
     const user = userEvent.setup();
     const { handler, bodies } = serve({ write: () => Response.json(A, { status: 201 }) });
-    renderApp("/finance/contracts/c9", meWith("finance.manage", "clients.view"), handler);
+    renderApp("/finance/contracts/c9?tab=contract", meWith("finance.manage", "clients.view"), handler);
     expect(await screen.findByText("No contract yet")).toBeVisible();
     expect(await screen.findByRole("heading", { name: "Demo Client D: finance" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "New contract" }));

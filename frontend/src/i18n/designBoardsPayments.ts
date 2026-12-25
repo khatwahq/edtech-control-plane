@@ -46,6 +46,7 @@ export const PAYMENTS_AR: Record<string, string> = {
   "The newest 200 rows are shown.": "ظاهر أحدث 200 حركة.",
   "Money received from the client, or returned to it.": "فلوس وصلت من العميل أو رجعتله.",
   "After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.": "بعد الحفظ مش هتقدر تعدّل الحركة دي. لو فيه حاجة غلط، بتلغيها وتسجّلها من جديد. الحفظ هيطلب كود من تطبيق المصادقة.",
+  "All terms and versions": "كل الشروط والنسخ",
   "Record refund": "سجّل الاسترداد",
   "Money received from the client, or returned to it. A recorded row is never edited: a mistake is reversed. Saving asks for a code from your authenticator.": "فلوس وصلت من العميل أو رجعتله. الحركة المتسجّلة مش بتتعدّل: لو فيها غلط بتتلغي. الحفظ هيطلب كود من تطبيق المصادقة.",
   "Payment received": "دفعة وصلت",

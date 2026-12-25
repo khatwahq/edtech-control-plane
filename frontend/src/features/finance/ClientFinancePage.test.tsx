@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { apiError, chooseDay, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
+import type { ClientDetail } from "@/features/fleet/fleetApi";
+
 import type { Contract, Invoice, InvoiceSend, Payment, Recipient } from "./financeApi";
 
 // Made-up client, invoices and payments, in the test currency XXX. Amounts are whole minor units.
@@ -80,6 +82,15 @@ const RECIPIENTS: Recipient[] = [
   { id: "ct2", name: "Made-up Owner", role_label: "", email: "o•••@•••" },
 ];
 
+/** The client page's own read: a client reader is sent from the old address to that page's Money tab. */
+const DETAIL: ClientDetail = {
+  ...CLIENT, kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: null, contract_end: null, notes: "", domain: "", version: 1,
+  pinned_release: null, pinned_release_tag: null, pin_attention: null,
+  update_eligibility: { allowed: true, reason: "support_active" },
+  created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", contacts: [],
+};
+
 interface Options {
   invoices?: Invoice[];
   payments?: Payment[];
@@ -106,6 +117,7 @@ function serve({
       proven = true;
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/api/clients/c1/") return Response.json(DETAIL);
     if (url.pathname === "/api/finance/contracts/") return Response.json({ results: [CONTRACT] });
     if (url.pathname === "/api/finance/invoices/" && request.method === "GET") {
       // the list carries no snapshot: only one invoice's answer does
@@ -235,8 +247,19 @@ describe("A client's finance page: the tabs", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
   });
 
+  it.each([
+    ["", "?tab=money"],
+    ["?tab=payments", "?tab=money"],
+    ["?tab=invoices&invoice=i-issued", "?tab=money&invoice=i-issued"],
+  ])("sends a client reader from %s to the client's Money tab", async (from, to) => {
+    const { router } = renderApp(`/finance/contracts/c1${from}`, meWith("finance.view", "clients.view"), serve().handler);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/clients/c1"));
+    expect(router.state.location.search).toBe(to);
+    if (from.includes("invoice=")) expect(await screen.findByRole("dialog", { name: /^Invoice INV-2026-0007/ })).toBeVisible();
+  });
+
   it("links back to the client's page for a client reader", async () => {
-    renderApp("/finance/contracts/c1", meWith("finance.view", "clients.view"), serve().handler);
+    renderApp("/finance/contracts/c1?tab=contract", meWith("finance.view", "clients.view"), serve().handler);
     expect(await screen.findByRole("link", { name: "Client page" })).toHaveAttribute("href", "/clients?client=c1");
   });
 });

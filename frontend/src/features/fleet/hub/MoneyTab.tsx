@@ -1,5 +1,6 @@
 import { MoreHorizontal, Landmark, Plus, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 
 import { financeReaders, paymentReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
@@ -109,7 +110,14 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
   const { me, readsFinance, readsPayments, readsHub, contracts, invoices, payments, hub, contractRows, newest, version, invoiceRows, paymentRows, currency } = useMoneyData(client.id);
   const canManage = hasPermission(me, "finance.manage");
   const canRecord = hasPermission(me, "finance.record_payment");
-  const [opened, setOpened] = useState<string | null>(null);
+  // the open invoice is in the address, so a link from Today or an old bookmark opens it
+  const [params, setParams] = useSearchParams();
+  const opened = readsFinance ? params.get("invoice") : null;
+  const setOpened = (id: string | null) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (id) next.set("invoice", id); else next.delete("invoice");
+    return next;
+  }, { replace: true });
   const hidden = <NotAvailable>{tx("Hidden for your role")}</NotAvailable>;
 
   const numberOf = (invoice: Invoice) => invoice.number ?? tx("Draft");
@@ -249,6 +257,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
           {!readsFinance ? hidden : !contracts.currentData ? <NotAvailable>{contracts.error ? tx("Not available yet") : "…"}</NotAvailable>
             : !version ? <NotAvailable>{tx("No contract yet")}</NotAvailable>
               : <ContractRows version={version} upfront={upfront} contract={contractRows.find((row) => row.versions.some((entry) => entry.id === version.id))!} />}
+          {readsFinance && newest && <Link to={`/finance/contracts/${encodeURIComponent(client.id)}?tab=contract`} className="text-[12.5px] font-medium text-primary-text hover:underline">{tx("All terms and versions")}</Link>}
         </Card>
         <Card title={tx("Payments")} action={canRecord && payments.currentData ? (
           <RecordPaymentDialog clientId={client.id} currency={paymentRows[0]?.currency ?? currency ?? ""}

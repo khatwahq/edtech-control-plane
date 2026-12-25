@@ -147,7 +147,7 @@ const ALL = ["finance.view", "finance.record_payment", "clients.business_metrics
 describe("A client's finance page: the read-only tabs (PR F7b)", () => {
   it("shows the seven tabs in the note's order to a reader of every API, and keeps the tab in the address", async () => {
     const user = userEvent.setup();
-    const { router, fetch } = open("", ...ALL);
+    const { router, fetch } = open("?tab=contract", ...ALL);
     await screen.findByRole("heading", { name: "Demo Client A: finance" });
     expect(tabNames()).toEqual(["Contract", "Plan", "Servers", "Releases", "Transactions", "Invoices", "Payments"]);
     for (const [tab, search] of [["Plan", "?tab=plan"], ["Servers", "?tab=servers"], ["Releases", "?tab=releases"], ["Transactions", "?tab=transactions"]]) {
