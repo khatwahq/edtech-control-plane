@@ -94,6 +94,7 @@ class ProviderId(models.TextChoices):
     AZURE_SPEECH = "azure_speech"
     ANTHROPIC = "anthropic"
     DEEPSEEK = "deepseek"
+    OPENAI = "openai", "OpenAI"
 
 
 class RecordQuerySet(ScopedQuerySet):
@@ -208,7 +209,7 @@ class AiProviderBudget(_Record):
         constraints = [
             models.UniqueConstraint(fields=["provider", "version"], name="aireviewer_budget_version_once"),
             models.CheckConstraint(
-                condition=Q(provider__in=["azure_speech", "anthropic", "deepseek"]),
+                condition=Q(provider__in=["azure_speech", "anthropic", "deepseek", "openai"]),
                 name="aireviewer_budget_provider_known",
             ),
             models.CheckConstraint(
@@ -218,7 +219,7 @@ class AiProviderBudget(_Record):
         ]
 
 
-PREPAID = ("anthropic", "deepseek")  # paid from a balance; Azure is billed after use, so it has no wallet
+PREPAID = ("anthropic", "deepseek", "openai")  # paid from a balance; Azure is billed after use, so it has no wallet
 
 
 class AiWalletEntry(_Record):

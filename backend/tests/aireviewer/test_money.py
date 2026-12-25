@@ -166,7 +166,7 @@ def test_a_month_that_adds_up_by_hand(fake, operator, example):
     assert _some(bluebird, *names) == tuple(n * USD for n in (540, 30, 570, 161, 14, 36, 211, 359))
     assert _some(sample, *names) == tuple(n * USD for n in (150, 0, 150, 10, 1, 4, 15, 135))
     assert _some(body["totals"], *names) == tuple(n * USD for n in (690, 30, 720, 171, 15, 40, 226, 494))
-    assert bluebird["llm"] == {"anthropic_micro": 10 * USD, "deepseek_micro": 4 * USD}
+    assert bluebird["llm"] == {"anthropic_micro": 10 * USD, "deepseek_micro": 4 * USD, "openai_micro": 0}
     assert (bluebird["margin_bp"], sample["margin_bp"], body["totals"]["margin_bp"]) == (6298, 9000, 6861)
     assert body["cost_per_assessment_micro"] == 3767  # 226 USD / 60,000
     assert body["seconds_per_assessment"] == 10

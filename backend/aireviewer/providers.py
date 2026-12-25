@@ -50,7 +50,7 @@ NEAR_PERCENT = 80
 NEAR_PROVIDERS = ("azure_speech",)
 SCREEN = "/khatwa-ai"  # an alert's link is a path without a query, so it cannot name the tab
 TEST_EVERY_SECONDS = 60
-NAMES = {"azure_speech": "Azure Speech", "anthropic": "Anthropic", "deepseek": "DeepSeek"}
+NAMES = {"azure_speech": "Azure Speech", "anthropic": "Anthropic", "deepseek": "DeepSeek", "openai": "OpenAI"}
 _LOCK_BASE = 734_500  # pg advisory locks of this module: base + the provider's place in PROVIDER_IDS
 
 CONNECTED, FAILING, NOT_CONFIGURED, UNKNOWN = "connected", "failing", "not_configured", "unknown"
@@ -93,7 +93,7 @@ def _month_costs() -> MonthCosts:
         return MonthCosts(month, UNAVAILABLE, error=exc.code)
     known = {
         "azure_speech": sum(row.speech_micro_usd for row in rows),
-        **{name: sum(row.feedback.get(name, 0) for row in rows) for name in ("anthropic", "deepseek")},
+        **{name: sum(row.feedback.get(name, 0) for row in rows) for name in service.FEEDBACK_IDS},
     }
     return MonthCosts(month, UNSPLIT if any(row.unsplit_micro_usd for row in rows) else None, known)
 
@@ -151,6 +151,8 @@ def overview(actor) -> dict:
         status, checked_at = _status(row) if row else (UNKNOWN, None)
         budget = _newest_budget(budgets, name)
         amount = budget.budget_micro if budget else None
+        if name in service.OPTIONAL_IDS and not (row or budget or costs.known.get(name)):
+            continue
         providers.append(
             {
                 "id": name,
