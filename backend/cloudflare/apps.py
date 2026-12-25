@@ -9,4 +9,4 @@ class CloudflareConfig(AppConfig):
 
         from . import wizard_check
 
-        onboarding.register_check("domain", wizard_check.check)
+        onboarding.register_check("domain", wizard_check.check, wizard_check.statuses)
