@@ -11,7 +11,7 @@ per-day counters at Cairo midnight. The row is a rollup of the day's reports: a 
 totals and per-day counters alike, only if its sample time is not older than the stored one. **A value it does not have
 (``null``, or an older schema) leaves the day's last measured one**: a module that could not be read once must not lose
 the day. A measured 0 replaces. Only when the client's source changed to another server is the whole row replaced. A
-late report can fill a day that has no row, never overwrite a newer one.
+late report can fill a day that has no row, or a value nobody measured that day, never overwrite a newer one.
 
 **Read** (``overview``) with ``clients.business_metrics`` only: the latest row, the last 30 days and the last 12 months.
 Month values: per-day counters and orders are summed over the month's rows; the totals (students, active 7 d / 30 d)
@@ -61,7 +61,7 @@ def _values(business: dict) -> dict:
         "active_7d": business["active_7d"],
         "active_30d": business["active_30d"],
         "registrations": business["registrations_day"],
-        "orders": [dict(order) for order in business["orders"]],
+        "orders": None if business["orders"] is None else [dict(order) for order in business["orders"]],
         "watch_hours": business["watch_hours_day"],
         "exam_attempts": business["exam_attempts_day"],
         "interactive_answers": business["interactive_answers_day"],
@@ -134,9 +134,17 @@ def record(server: Server, report: dict, sampled_at: datetime) -> bool:
             return True
         except IntegrityError:
             row = rows.first()
-    if row is None or sampled_at < row.sampled_at:
-        return False  # an older report never overwrites a newer one
+    if row is None:
+        return False
     same_source = row.server_id == server.pk
+    if sampled_at < row.sampled_at:  # an older report never overwrites a newer one; it may know what that one did not
+        missing = [name for name in _values(business) if getattr(row, name) is None and values[name] is not None]
+        if not same_source or not missing:
+            return False
+        for name in missing:
+            setattr(row, name, values[name])
+        row.save()
+        return True
     for name, value in values.items():
         setattr(row, name, _kept(name, value, getattr(row, name)) if same_source else value)
     row.save()
@@ -159,9 +167,10 @@ def _day(row: BusinessDay | None, day: date) -> dict:
             {"currency": o["currency"], "count": o["count"], "amount": _amount(o["amount"])}
             for o in sorted(row.orders, key=lambda order: order["currency"])
         ]
-        if row is not None
+        if row is not None and row.orders is not None
         else []
     )
+    data["orders_known"] = row is not None and row.orders is not None  # False: [] is "not measured", not "none"
     return data
 
 
@@ -183,7 +192,7 @@ def _month(rows: list[BusinessDay], first: date) -> dict:
         data[name] = round(total, 2) if isinstance(total, float) else total
     orders: dict[str, dict] = {}
     for row in rows:
-        for order in row.orders:
+        for order in row.orders or []:
             entry = orders.setdefault(order["currency"], {"currency": order["currency"], "count": None, "amount": None})
             entry["count"] = _add(entry["count"], order["count"])
             entry["amount"] = _add(entry["amount"], order["amount"])

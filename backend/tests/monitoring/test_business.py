@@ -232,6 +232,32 @@ def test_what_a_later_report_does_not_know_stays_as_measured_that_day(client, ow
     assert (row.speaking_minutes, row.enrollments) == (before.speaking_minutes, before.enrollments)
 
 
+def test_orders_that_could_not_be_read_erase_nothing(client, owner_client, source, now, clock):
+    unread = {**VECTOR_V4["business"], "orders": None}
+    source.send(client, now, vector=VECTOR_V4, business=unread)
+    [row] = rows(owner_client)
+    assert row.orders is None
+    reader = sign_in(clock, "numbers@example.test", {"clients.business_metrics": "all"})
+    latest = reader.get(f"/api/clients/{owner_client.pk}/business/").json()["latest"]
+    assert (latest["orders"], latest["orders_known"]) == ([], False)
+    for later, expected in (({}, VECTOR_V4["business"]["orders"]), ({"orders": None}, None), ({"orders": []}, [])):
+        now.now += timedelta(minutes=1)
+        source.send(client, now, vector=VECTOR_V4, business={**VECTOR_V4["business"], **later})
+        [row] = rows(owner_client)
+        assert row.orders == (VECTOR_V4["business"]["orders"] if expected is None else expected)
+
+
+def test_a_late_report_adds_only_what_nobody_measured(client, owner_client, source, now):
+    source.send(client, now, vector=VECTOR_V4, business={**VECTOR_V4["business"], "speaking": None, "active_1d": 3})
+    seen = now.now
+    now.now += timedelta(minutes=1)
+    source.send(client, now, vector=VECTOR_V4, late=True, age=600, at=now.now - timedelta(minutes=10))
+    [row] = rows(owner_client)
+    assert (row.speaking_minutes, row.active_1d, row.sampled_at) == (
+        VECTOR_V4["business"]["speaking"]["minutes_day"], 3, seen,
+    )  # fmt: skip
+
+
 def test_a_measured_zero_replaces(client, owner_client, source, now):
     source.send(client, now, vector=VECTOR_V4)
     now.now += timedelta(minutes=1)

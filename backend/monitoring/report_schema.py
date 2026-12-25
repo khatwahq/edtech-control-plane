@@ -114,7 +114,7 @@ CURRENCY = _p(r"^[A-Z]{3}$")
 # a course's public title: one line that is not blank, no control, invisible or direction-changing character, no angle
 # bracket
 TITLE = _p(
-    r"^(?=.*\S)[^\x00-\x1f\x7f-\x9f<>\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+    r"^(?=.*[^\s\u115f\u1160\u2800\u3164\uffa0\ufe00-\ufe0f])[^\x00-\x1f\x7f-\x9f<>\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
     r"\ud800-\udfff\U000e0000-\U000e007f]{1,120}$"
 )
 
@@ -349,6 +349,7 @@ REPORT = Obj(
                 "orders": Seq(
                     10,
                     Obj({"currency": Text(CURRENCY), "count": count(), "amount": Num(0, 1e12)}),
+                    nullable=True,  # from /4: not measured ([] is "no paid order")
                 ),
                 "watch_hours_day": Num(0, 1e9),
                 "exam_attempts_day": count(),
@@ -365,7 +366,9 @@ REPORT = Obj(
 def _v3(report: Obj) -> Obj:
     """``edtech-report/3``: the current report without the detailed business counts."""
     business = report.fields["business"]
-    business = replace(business, fields={k: spec for k, spec in business.fields.items() if k not in BUSINESS_DETAIL})
+    fields = {k: spec for k, spec in business.fields.items() if k not in BUSINESS_DETAIL}
+    fields["orders"] = replace(fields["orders"], nullable=False)
+    business = replace(business, fields=fields)
     return replace(report, fields=dict(report.fields, schema=Enum((SCHEMA_V3,)), business=business))
 
 
