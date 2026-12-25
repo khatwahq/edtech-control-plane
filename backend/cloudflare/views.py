@@ -8,8 +8,12 @@
 | ``/api/clients/<id>/cloudflare/proxy/`` | POST | SSL strict, cache rule, proxying (``{server, confirm, ...}``) |
 | ``/api/clients/<id>/cloudflare/unproxy/`` | POST | DNS only again |
 | ``/api/clients/<id>/cloudflare/real-ip/`` | POST | an Owner confirms the server's nginx (``{server, label}``) |
+| ``/api/cloudflare/`` | GET | the last connection test and how many zones are set up |
+| ``/api/cloudflare/test/`` | POST | test the connection (the worker does it; read the result with GET) |
 
-Every write needs ``clients.domain.manage`` and a step-up (``clients.domain_manage``); ``real-ip`` needs an Owner.
+``/api/cloudflare/`` and its test are for Owners only; the token itself is on the host and never in an answer.
+Every write to a domain needs ``clients.domain.manage`` and a step-up (``clients.domain_manage``); ``real-ip`` needs an
+Owner.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from rest_framework.views import APIView
 from core.querysets import ALL
 from rbac import services as rbac
 
-from . import gate, services
+from . import connection, gate, services
 from .exceptions import Invalid, NotFound
 from .models import DomainRecord
 
@@ -73,6 +77,7 @@ def _state(client) -> dict:
             "name_servers": row.name_servers if row else [],
             "created_by_panel": bool(row and row.zone_created_by_panel),
             "checked_at": row.zone_checked_at if row else None,
+            "next_check_at": services.next_check_at(row),
         },
         "instructions": instructions(row),
         "ssl_strict": bool(row and row.ssl_strict),
@@ -187,3 +192,20 @@ class DomainRealIpView(APIView):
             request=request._request,
         )  # fmt: skip
         return _no_store(Response(_state(client)))
+
+
+class ConnectionView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), IsOwner()]
+
+    def get(self, request):
+        return _no_store(Response(connection.state()))
+
+
+class ConnectionTestView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated(), IsOwner()]
+
+    def post(self, request):
+        connection.request_test(request.user, request=request._request)
+        return _no_store(Response(connection.state(), status=status.HTTP_202_ACCEPTED))

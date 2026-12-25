@@ -112,6 +112,44 @@ def test_an_id_from_the_database_is_checked_before_it_reaches_a_path(client):
     assert Connection.log == []
 
 
+REFUSED = (401, {"success": False, "errors": [{"code": 1000, "message": TOKEN}]})
+
+
+def test_a_users_token_and_an_accounts_token_are_verified_with_reads(client):
+    Connection.replies = [ok({"id": ZONE, "status": "active"}), REFUSED, ok({"status": "expired"})]
+    assert client.verify_token("b" * 32) == "active"  # guard: not-a-secret: a status word, not the token
+    assert client.verify_token("b" * 32) == "expired"  # guard: not-a-secret: a status word, not the token
+    assert [(m, p) for m, p, _, _ in Connection.log] == [
+        ("GET", "/client/v4/user/tokens/verify"),
+        ("GET", "/client/v4/user/tokens/verify"),
+        ("GET", f"/client/v4/accounts/{'b' * 32}/tokens/verify"),
+    ]
+
+
+@pytest.mark.parametrize(("account", "replies"), [("b" * 32, [REFUSED, REFUSED]), ("../../zones", [REFUSED])])
+def test_a_token_nobody_accepts_is_a_fixed_code(client, account, replies):
+    Connection.replies = list(replies)
+    with pytest.raises(api.ApiError) as raised:
+        client.verify_token(account)
+    assert constant_time_equals(raised.value.code, "unauthorized")
+    assert Connection.replies == [] and TOKEN not in str(raised.value)
+
+
+def test_a_busy_cloudflare_is_not_asked_twice(client):
+    Connection.replies = [(429, {})]
+    with pytest.raises(api.ApiError) as raised:
+        client.verify_token("b" * 32)
+    assert constant_time_equals(raised.value.code, "rate_limited")
+
+
+def test_the_connection_tests_reads(client):
+    Connection.replies = [ok([]), ok([{"id": ZONE}]), ok([{"content": "192.0.2.1"}])]
+    assert client.any_zone("b" * 32) is None
+    assert client.any_zone("b" * 32) == ZONE
+    assert client.read_dns(ZONE) is None
+    assert {m for m, _, _, _ in Connection.log} == {"GET"}
+
+
 def test_the_client_cannot_delete():
     source = Path(api.__file__).read_text(encoding="utf-8")
     assert '"DELETE"' not in source and not [n for n in dir(api.Cloudflare) if "delete" in n.lower()]

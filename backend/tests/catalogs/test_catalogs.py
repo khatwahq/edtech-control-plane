@@ -169,6 +169,22 @@ def test_names_are_unique_in_their_list_only(manager):
     refused(taken, 409, "name_taken")
 
 
+def test_a_name_only_the_database_finds_taken_is_the_same_refusal(manager, monkeypatch):
+    """The database folds a few letters unlike Python: a name the service lets through is still a 409, never a 500."""
+    one, two = add(manager, "providers", name="Host One"), add(manager, "providers", name="Host Two")
+    region = add(manager, "regions", name="North", provider=one["id"])
+    plan = add(manager, "plans", name="Small", provider=one["id"], **SPECS)
+    before = [listed(manager, name) for name in ("providers", "regions", "plans")]
+    monkeypatch.setattr(services, "_same", lambda value: object())  # Python never finds a clash
+    refused(manager.send("post", f"{URL}providers/", {"name": "HOST ONE"}), 409, "name_taken")
+    refused(edit(manager, "providers", two, name="host one"), 409, "name_taken")
+    for name, row, specs in (("regions", region, {}), ("plans", plan, SPECS)):
+        body = {"name": row["name"].upper(), "provider": one["id"], **specs}
+        refused(manager.send("post", f"{URL}{name}/", body), 409, "name_taken")
+    monkeypatch.undo()
+    assert [listed(manager, name) for name in ("providers", "regions", "plans")] == before
+
+
 def test_bad_input_is_refused(manager):
     one, two = (add(manager, "providers", name=name) for name in ("Host One", "Host Two"))
     region = add(manager, "regions", provider=one["id"], name="North")
