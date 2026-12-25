@@ -159,6 +159,12 @@ class Deployment(BaseModel):
         State.DRY_RUNNING, State.AWAITING_CONFIRMATION, State.APPROVED, State.QUEUED, State.RUNNING, State.VERIFYING,
         State.UNKNOWN, State.NEEDS_HUMAN,
     )  # fmt: skip
+    # ended without the requested release running and verified (the list's ``failed``). Not here: ``cancelled``,
+    # ``expired`` and ``closed`` (nobody ran it), ``reconciled``, and ``unknown`` and ``needs_human``, still active.
+    FAILED = (
+        State.DRY_RUN_FAILED, State.FAILED_NOTHING_CHANGED, State.BLOCKED_BY_MIGRATION_GATE,
+        State.FAILED_AFTER_MIGRATE, State.VERIFIED_ROLLED_BACK, State.DEGRADED,
+    )  # fmt: skip
 
     class Meta:
         ordering = ["-created_at", "id"]
