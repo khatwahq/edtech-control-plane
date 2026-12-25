@@ -469,6 +469,7 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 2f. **expenses rows**: the vendor or category, or the reversed expense; for the partners, `Partner` rows by ascending
    id (a new share locks all of them, an entry or its reversal the one it names). A partner entry is only inserted and
    read, never locked. A new expense and the daily reminders take the vendor first, then its alerts (step 2d).
+2g. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

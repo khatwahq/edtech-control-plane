@@ -1946,6 +1946,26 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
+### 6.2zk Settings, Catalogs: providers, regions and server plans (`catalogs/`)
+
+What a form may offer for a server. No new permission key and nothing seeded: the lists start empty.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the three lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| add (`POST /api/catalogs/<list>/`), edit, hide, show, make default (`PATCH .../<id>/`), order (`POST .../order/`) | `servers.manage` | checked first (403, audited); closed input; an edit names its version, an order the version of every entry of one list (428 `version_required`, 409 `stale_version`); a name once per list (409 `name_taken`); 100 entries a list (409 `list_full`) |
+| read or write a plan's `monthly_price_minor` and `currency` | the above **and** `servers.costs` | without it the two fields are absent from every answer, and a request that names one is refused (403, audited); both or neither (400 `price_incomplete`) |
+
+- **No step-up**, like the pipeline's lists (`pipeline.configure`) and a server's own cost.
+- **Nothing is deleted**: there is no DELETE route, an entry is hidden (`is_active` false). A region or a plan stays
+  with its provider.
+- **One default** among the providers, and one among each provider's regions and plans; never a hidden one
+  (409 `default_hidden`). A new default clears the old one.
+- **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
+  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
+  a rename, servers with the old name are no longer counted.
+- Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |

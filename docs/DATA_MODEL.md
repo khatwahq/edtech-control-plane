@@ -278,6 +278,14 @@ bands with it. It is refused as the Settings' default.
 | `finance.DocumentCounter` | series (`INV`/`CN`), year, last | one row per series and year, locked in the issuing transaction; only moves up by one (trigger), so a failed issue never burns a number |
 | `finance.ProposalDismissal` | → Invoice, alert_id (the suspension proposal set aside), dismissed_by (→ StaffUser, an Owner), dismissed_on (Cairo day), reason (500) | PR F6: immutable from creation (model and trigger, finance migration 0013); the reason is never audited. The proposal returns 7 days after `dismissed_on` while the invoice is still overdue |
 
+### Catalogs as built (app `catalogs`; SECURITY_AND_PERMISSIONS.md §6.2zk)
+
+| Entity | Main fields | Notes |
+| --- | --- | --- |
+| `catalogs.Provider` | name (unique, whatever its case), order, is_active, is_default, version | never deleted: hidden. At most one default, never a hidden one |
+| `catalogs.Region` | → Provider (`PROTECT`), the same fields | unique name and one default per provider |
+| `catalogs.Plan` | → Provider (`PROTECT`), the same fields, vcpu, ram_mb, disk_gb, monthly_price_minor (integer minor units, null: not said), currency | the price only with `servers.costs`. No foreign key to or from `Server`, which keeps its own text and specs |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3
