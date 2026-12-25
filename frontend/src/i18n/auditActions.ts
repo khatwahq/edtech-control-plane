@@ -210,6 +210,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'finance.invoice_issued': 'فاتورة اتصدرت (برقم؛ وhash اللقطة بتاعتها)',
   'finance.invoice_voided': 'فاتورة اتلغت (ورقمها اتحفظ)',
   'finance.credit_note_issued': 'إشعار دائن اتصدر على فاتورة',
+  'finance.invoice_correction_found': 'أرقام الشهر الجديدة اختلفت عن فاتورة صادرة، أو رجعت زيّها',
+  'finance.invoice_correction_closed': 'تصحيح فاتورة صادرة اتقفل (اتسوّى أو اترفض)',
   'finance.invoice_overdue': 'فاتورة اتأخّرت (ميعاد استحقاقها عدّى)',
   'finance.invoice_send_started': 'إرسال فاتورة أو إشعار دائن بالإيميل بدأ (بيتسجّل قبل ما يتبعت)',
   'finance.invoice_sent': 'فاتورة أو إشعار دائن اتبعت بالإيميل لجهة اتصال العميل (أو فشل)',

@@ -2,7 +2,7 @@
 
 from celery import shared_task
 
-from . import charges, invoices, monthly, sales_reconciliation, server_costs
+from . import charges, corrections, invoices, monthly, sales_reconciliation, server_costs
 
 
 @shared_task(ignore_result=True)
@@ -45,3 +45,10 @@ def reconcile_sales() -> None:
     """Beat, every 5 minutes: compares each month's current sales totals again, so a report that arrived before its
     events is compared once they are here, or alerts after an hour. Idempotent; nothing is corrected."""
     sales_reconciliation.evaluate_all()
+
+
+@shared_task(ignore_result=True)
+def check_invoice_corrections() -> None:
+    """Beat, every 15 minutes: issued invoices whose month has newer numbers since (design/finance.md §2.4). Idempotent;
+    no invoice, draft or amount is changed."""
+    corrections.evaluate_all()

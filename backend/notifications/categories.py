@@ -67,6 +67,7 @@ KINDS: dict[str, str] = {
     "finance.sales_checks": MONEY,
     "finance.sales_undelivered": MONEY,
     "finance.charge_waiting": MONEY,  # a service charge no contract can bill yet
+    "finance.invoice_corrected": MONEY,  # an issued invoice's month has newer numbers: a person decides
     "finance.vendor_due": MONEY,
     "aireviewer.budget_exceeded": MONEY,
     "aireviewer.budget_near": MONEY,

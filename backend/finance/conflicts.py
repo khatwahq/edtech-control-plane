@@ -18,7 +18,8 @@ Then every conflict alert of that version is resolved, and ``finance.monthly_rep
 the ids, the period, the version, the choice, the SHA-256 of both sides and whether the period is already invoiced:
 **never an amount**. An issued invoice is never changed by a resolution, as by a correction (design/finance.md §2.4):
 it keeps citing the report it was issued from; the screen says the period is invoiced before the person confirms, and
-a ``finance.manage`` holder decides on a credit note or an adjustment (F5a's tools).
+the difference is shown and alerted (``finance.corrections``), and a ``finance.manage`` holder decides on a credit
+note or an adjustment (F5a's tools).
 
 **The conflict's version** (optimistic locking): the number of its candidates plus the number already decided. A new
 candidate or a resolution raises it, so two people resolving at once cannot both win: the second gets ``409
@@ -40,7 +41,7 @@ from notifications import services as alerts
 from notifications.models import Alert
 from rbac import services as rbac
 
-from . import monthly
+from . import corrections, monthly
 from . import monthly_schema as schema
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import MANAGE, VIEW, Invoice, MonthlyReport, MonthlyReportCandidate, ReportSigningKey
@@ -144,6 +145,7 @@ def resolve(actor, report_id, *, choice: str, version: int | None, request=None)
         counts = kept if chosen is None else _replace(actor, client, kept, chosen, request)
         for dedupe in dedupes:
             alerts.resolve_alert(dedupe)
+        corrections.evaluate(client, kept.period)  # the month's numbers are certain again (design/finance.md §2.4)
         audit.record(
             "finance.monthly_report_conflict_resolved",
             actor=actor,

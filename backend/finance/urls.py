@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import (
     charge_views,
+    correction_views,
     cost_views,
     hub_money_views,
     invoice_views,
@@ -39,6 +40,13 @@ urlpatterns = [
     path("finance/conflicts/", views.ConflictListView.as_view(), name="finance-conflicts"),
     path("finance/conflicts/<uuid:pk>/", views.ConflictDetailView.as_view(), name="finance-conflict"),
     path("finance/conflicts/<uuid:pk>/resolve/", views.ConflictResolveView.as_view(), name="finance-conflict-resolve"),
+    # issued invoices whose month has newer numbers (design/finance.md §2.4): a state, closed by a person's decision
+    path("finance/corrections/", correction_views.CorrectionListView.as_view(), name="finance-corrections"),
+    path(
+        "finance/invoices/<uuid:pk>/correction/close/",
+        correction_views.CorrectionCloseView.as_view(),
+        name="finance-correction-close",
+    ),
     # server cost (PR F3): read-only; the cost itself is written by POST /api/servers/<id>/cost/
     path(
         "finance/servers/<uuid:pk>/cost-history/",

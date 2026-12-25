@@ -339,10 +339,53 @@ key per server and reuses everything else of the agent's channel.
 - **A higher version:** a correction. Accepted; the older version becomes `superseded` and stays stored. If an
   invoice already cites the older version, the invoice is **not** changed: the finance page shows "report corrected
   after invoicing" with the difference, and a `finance.manage` holder decides on a credit note or an adjustment line on
-  the next invoice (§4.1). Nothing is changed automatically.
+  the next invoice (§4.1). Nothing is changed automatically. How: §2.4.1.
 - **A lower version than the newest:** `204`, ignored, counted.
 - **Replay from another server or client:** refused by the token's server, the `server` field and the `client` slug,
   all three checked against the token's row.
+
+#### 2.4.1 Corrected after invoicing, as built (`finance.corrections`)
+
+For each issued or overdue invoice with a commission line, the lines are worked out again from the newest accepted data
+of the month, each with its own contract version, days, minimum and cap, and compared with what was issued. It covers
+the orders of a per-order commission too (§3.5): an order that arrives after the issue. **A difference is a state, not a
+document:** no invoice, draft or amount changes by itself.
+
+- **What is a difference.** One of money, in the invoice's currency and in minor units. Other sales under the same
+  minimum or over the same cap are none. `difference = now - invoiced - order credits - settled`.
+- **Order credits (§3.6) are no difference.** A billed order that is reversed is given back by itself. An order added is
+  worked out beside it, so both together under a cap still add up. An order that another issued invoice billed is not
+  added. An invoice from before finance migration 0026 has no such credit, so its whole count is compared.
+- **Data in doubt changes nothing.** An open conflict of the accepted report's version, totals that do not match the
+  events, or a sale in another currency leave the state as it was.
+- **A student band** keeps the student count the line was issued with: the count is no part of the signed report.
+- **The states:** `open`; `cleared` (the difference is gone, by itself); `settled`; `dismissed`.
+- **Settled** by one credit note or one adjustment the person names: of the same client and currency, made after the
+  difference was found, in its direction, used for no other correction, and not a note for reversed orders. Its amount
+  may be another than the difference: that is the person's decision, and the whole difference then counts as settled.
+  Later data opens it again with what is left only.
+- **Dismissed** with a reason. Later data with another difference opens it again with all of it.
+- **A void** ends it. What was settled for a voided invoice still counts for the month's next one: its adjustment is
+  charged all the same.
+- **Not covered:** an invoice issued without a commission line because its revenue share was missing (§3.3); a person
+  confirmed that.
+- **When it is looked at:** at each accepted report, each accepted sales total and each resolved conflict of the month,
+  and every 15 minutes for the last 13 months. The job reads only invoices whose data changed since they were issued.
+- **A finding never stops the data it is about.** If it fails, the report, the totals or the resolution is stored all the
+  same, the error is logged with the invoice's id only, and the job looks again; there, one invoice that fails does not
+  stop the others. A deadlock, a lock timeout or a lost connection is not hidden: the agent sends its report again.
+- **Kept** as `InvoiceCorrection` (what was found, numbered per invoice) and `CorrectionClosing` (the decision), both
+  append-only.
+
+| Route | What |
+| --- | --- |
+| `GET /api/finance/invoices/<id>/` | `correction`: null, or `{id, version, state, since, found_at, currency, exponent, figures, invoiced, now, order_credits_minor, settled_minor, difference_minor, report, closed}`; `invoiced` and `now` are `{sales_minor, orders, commission_minor}`; `closed` is `{outcome, at, by, credit_note: {id, number, amount_minor}, adjustment: {id, amount_minor}, reason}` or null (the document's own amount may be another than the difference) |
+| `GET /api/finance/corrections/?state=&client=&offset=` | the same, with `client`, `invoice` and `period`; `state` is `open` when not given; 200 a page and `more` |
+| `POST /api/finance/invoices/<id>/correction/close/` | `{version, outcome, credit_note?, adjustment?, reason?}`: the correction's own `version`; the answer is the invoice |
+
+Without `clients.business_metrics` every figure is null and `figures` is `"hidden"`. Then `closed` says the outcome,
+when and by whom only: the document (its id or number finds its amount on another invoice) and the reason (free text) are
+null. The audit event names neither; the decision's own row does.
 
 ### 2.5 Periods and late reports
 
@@ -819,7 +862,7 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 `finance.invoice_drafted`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version or null),
 `finance.invoice_voided` (number, reason code from a fixed list; the free text stays on the invoice, not in the audit event, so it cannot carry an amount into the log), `finance.credit_note_issued` (number, invoice number, `snapshot_sha256`),
 `finance.adjustment_added` (client, the draft's invoice id; no amount), `finance.charge_recorded` / `finance.charge_reversed` (charge id, client id, service, kind; no amount or quantity), `finance.payment_recorded` (payment id, invoice number or null, method),
-`finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.payment_allocated` / `finance.payment_allocation_cancelled` (allocation, payment, invoice and client ids, the number; no amount or reason), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
+`finance.invoice_correction_found` / `finance.invoice_correction_closed` (§2.4.1: ids, number, month, whether it differs or the outcome; no amount or reason), `finance.payment_reversed` (payment id, the reversed payment id; no amount), `finance.payment_allocated` / `finance.payment_allocation_cancelled` (allocation, payment, invoice and client ids, the number; no amount or reason), `finance.invoice_send_started`, `finance.invoice_sent`, `finance.monthly_report_accepted` (client id, period, version,
 `payload_sha256`, check), `finance.monthly_report_refused` (server id, code), `finance.report_key_trusted` /
 `retired` / `revoked`, `finance.fx_rate_set` (month, currencies), `finance.suspension_proposal_opened` / `dismissed`,
 `fleet.server_cost_changed` (server id). Refusals of money writes are recorded as refused.
@@ -829,7 +872,8 @@ retire, revoke). Drafts are not money writes and need no step-up. Every write ca
 Finance alerts (report missing, report conflict, invoice overdue) go **only to holders of `finance.view` and to
 Owners**, in-app and email, with the client's name and the invoice number and never an amount. The 3a alert model
 sends to `alerts.view` holders today; F6 adds a recipient permission to an alert kind, so operators do not see a
-client's payment state. The suspension proposal goes to Owners only (§5). The "monthly report conflict" alert is
+client's payment state. "Corrected after invoicing" (§2.4.1) goes to holders of `finance.manage` and to Owners, with the
+client and the month only. The suspension proposal goes to Owners only (§5). The "monthly report conflict" alert is
 critical (a possible forgery), so it also goes to Telegram (3a sends every critical alert there) with the client's name
 only, and also reaches `servers.secrets` holders.
 

@@ -342,6 +342,9 @@ def _store(server, client, signer, envelope: dict, report: dict, now: datetime) 
         },
     )
     alerts.resolve_alert(_dedupe(MISSING, client.pk, period))
+    from . import corrections  # here: corrections reads invoices, which import this module
+
+    corrections.evaluate(client, period)  # an invoice of the month keeps its numbers: the difference is shown (§2.4)
     # A conflict alert stays open: a newer version does not say which report of the older one was right (FQ12).
     return NO_CONTENT
 

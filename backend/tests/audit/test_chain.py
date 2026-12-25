@@ -389,6 +389,21 @@ def test_no_catalog_action_declares_a_forbidden_field():
         assert catalog.forbidden_field(word), word
 
 
+@pytest.mark.django_db
+def test_a_nested_batch_that_fails_and_is_caught_records_nothing():
+    def step(purpose: str) -> None:
+        audit.record("auth.step_up", actor=audit.SYSTEM, details={"purpose": purpose})
+
+    with transaction.atomic(), audit.batch():
+        step("before")
+        with pytest.raises(RuntimeError), transaction.atomic(), audit.batch():
+            step("undone")
+            raise RuntimeError
+        step("after")
+    # guard: unscoped-ok: test
+    assert [row.details["purpose"] for row in AuditEvent.objects.order_by("seq")] == ["before", "after"]
+
+
 # --- (g) the head lock is the last lock -----------------------------------------------------------------------------
 
 

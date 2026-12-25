@@ -40,6 +40,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "notifications.channel_failing": { en: "Alert messages are not going out", ar: "رسائل التنبيهات مش بتوصل" },
   // money
   "finance.invoice_overdue": { en: "Invoice is overdue", ar: "فاتورة متأخرة" },
+  "finance.invoice_corrected": { en: "An invoiced month has newer numbers", ar: "شهر متفوتر أرقامه اتغيّرت" },
   "finance.suspension_proposal": { en: "Consider suspending this client", ar: "فكّر في إيقاف العميل ده" },
   "finance.report_missing": { en: "Monthly report is missing", ar: "التقرير الشهري ناقص" },
   "finance.report_conflict": { en: "Two monthly reports disagree", ar: "تقريرين شهريين مختلفين" },
