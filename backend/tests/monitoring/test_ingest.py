@@ -459,3 +459,16 @@ def test_the_probe_cycles_sweep_keeps_a_reporting_provisioned_servers_report_ale
     ReportToken.objects.filter(server=server).update(revoked_at=T0, ended="revoked")  # guard: unscoped-ok: test
     services._sweep_others(set(), T0)
     assert not open_alerts("agent.reset") and health(server).rules == {}
+
+
+@pytest.mark.parametrize("name", ["dump_entries", "requests", "http_4xx", "http_5xx"])
+def test_a_count_larger_than_its_column_is_refused_and_the_largest_is_stored(client, server, bearer, name):
+    """2^53 fits the report's JSON but not a 32-bit column: a 422, never a 500, and nothing is stored."""
+    body = report(server)
+    row = body["backups"][0] if name == "dump_entries" else body["app"]["routes"][0]
+    for value in (2**53, 2**31):
+        row[name] = value
+        assert post(client, bearer, body).status_code == 422
+    assert not samples(server)
+    row[name] = 2**31 - 1
+    assert post(client, bearer, body).status_code == 204

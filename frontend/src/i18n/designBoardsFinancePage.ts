@@ -130,6 +130,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "1 paid order × {amount}": "أوردر واحد مدفوع × {amount}",
   "{n} paid orders × {amount}": "{n:أوردر مدفوع:أوردرات مدفوعة} × {amount}",
   "changed by the month's minimum or cap": "اتغيّر بالحد الأدنى أو الأقصى للشهر",
+  "Set the company name in the finance settings first: every invoice and credit note carries it.": "اكتب اسم الشركة في إعدادات المالية الأول: بيظهر على كل فاتورة وكل إشعار خصم.",
   "Cap per month": "الحد الأقصى في الشهر",
   "no bands": "من غير شرايح",
   "1 band": "شريحة واحدة",

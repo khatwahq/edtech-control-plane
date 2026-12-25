@@ -42,6 +42,8 @@ from fleet.models import Client
 
 PROSPECT_READERS = ("crm.view", "crm.manage")
 CONTACT_FIELDS = ("phone", "whatsapp", "email")
+CURRENCY = r"^[A-Z]{3}$"  # ISO 4217, upper case
+ESTIMATE_MAX = 999_999_999_999  # minor units
 WON, LOST = "converted", "lost"  # the system stages' slugs
 # The system stages' fixed places, after every open stage (open stages are numbered 10, 20, ... and at most
 # ``crm.pipeline.LIST_MAX`` exist), so the board and the pills show them last whatever the open stages' order.
@@ -173,6 +175,13 @@ class Prospect(BaseModel):
     # set when the personal data was erased (§2.1, §2.7; PR C8 erases). The conversion refuses an erased prospect
     # (409 ``prospect_erased``, PR C6).
     erased_at = models.DateTimeField(null=True, blank=True)
+    # what the seller expects the deal to be worth (§2.8): integer minor units and a currency, both or neither. A guess
+    # for the pipeline's totals: no contract, invoice or report reads it, and the conversion copies it nowhere.
+    estimate_minor = models.BigIntegerField(null=True, blank=True)
+    estimate_currency = models.CharField(max_length=3, blank=True, default="", db_default="")
+    # the features package the lead is interested in (§2.8): display only; choosing one gives no client anything. By
+    # name, as finance's ContractVersion.package: crm imports no features code.
+    package = models.ForeignKey("features.Package", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     # contacts: AES-256-GCM under DATA_KEK, with a keyed digest each (crm.contacts). Never in an API list, the audit
     # log, a log line or a URL; the detail shows them masked, the reveal returns one, audited and throttled.
     phone_key_version = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -218,6 +227,11 @@ class Prospect(BaseModel):
                     & Q(converted_by__isnull=True)
                 ),
                 name="crm_prospect_converted_by_set",
+            ),
+            models.CheckConstraint(
+                condition=Q(estimate_minor__isnull=True, estimate_currency="")
+                | Q(estimate_minor__isnull=False, estimate_minor__gte=0, estimate_currency__regex=CURRENCY),
+                name="crm_prospect_estimate_complete",
             ),
             *(
                 models.CheckConstraint(condition=_sealed(field), name=f"crm_prospect_{field}_sealed")
@@ -530,3 +544,10 @@ def strip_days(now: datetime | None = None) -> list[date]:
     """The 7 Cairo days of the strip, today first."""
     today = timezone.localtime(now or timezone.now()).date()
     return [today + timedelta(days=offset) for offset in range(STRIP_DAYS)]
+
+
+def week_of(day: date) -> tuple[date, date]:
+    """The first and last day of the Cairo calendar week holding ``day``: Sunday to Saturday, as the panel's calendar
+    draws it (the weekend, Friday and Saturday, ends it)."""
+    first = day - timedelta(days=(day.weekday() + 1) % 7)
+    return first, first + timedelta(days=6)
