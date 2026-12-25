@@ -1,4 +1,4 @@
-import { SquarePlus } from "lucide-react";
+import { Plus, SquarePlus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
@@ -130,14 +130,21 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
 }
 
 /** Create a client (no `client`) or edit one, in a dialog. Only for clients.manage; the server checks again. */
-export function ClientEditor({ client }: { client?: ClientDetail }) {
+export function ClientEditor({ client, newLabel }: { client?: ClientDetail; /** The Clients list's own "New client" button (the board's 28 px primary with a plus), in the viewer's language. */ newLabel?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant={client ? "outline" : "default"} size={client ? "sm" : "lg"}>
-          {client ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2 " /><span>Create client</span></>}
-        </Button>
+        {newLabel && !client ? (
+          <Button type="button">
+            <Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
+            <span>{newLabel}</span>
+          </Button>
+        ) : (
+          <Button type="button" variant={client ? "outline" : "default"} size={client ? "sm" : "lg"}>
+            {client ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2 " /><span>Create client</span></>}
+          </Button>
+        )}
       </DialogTrigger>
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">

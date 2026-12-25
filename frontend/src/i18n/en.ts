@@ -343,6 +343,8 @@ export const en = {
   "reminder.snooze": "Snooze 1 h",
   "reminder.open": "Open lead",
 
+  "features.code.screens_not_on": "A feature being turned on needs the new student and staff screens, and they are off or not reported on this client's servers. Turn both on, wait for the next report, then try again.",
+
   "purge.code.aborted": "Not run: the demo data removal stopped on another server.",
   "purge.code.requester_not_allowed": "The person who asked for go-live is no longer active or no longer has the go-live permission.",
   "purge.code.server_not_of_client": "This server does not belong to this client.",

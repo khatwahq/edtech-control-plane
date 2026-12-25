@@ -374,6 +374,8 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "reminder.snooze": "أجّلها ساعة",
   "reminder.open": "افتح العميل المحتمل",
 
+  "features.code.screens_not_on": "فيه ميزة بتتفعّل ومحتاجة شاشات الطالب والموظفين الجديدة، والشاشات دي مقفولة أو لسه ما اتبلّغش عنها من سيرفرات العميل. شغّل الاتنين، واستنى التقرير الجاي، وبعدين جرّب تاني.",
+
   "purge.code.aborted": "ما اتنفذش: حذف البيانات التجريبية وقف على سيرفر تاني.",
   "purge.code.requester_not_allowed": "اللي طلب الانتقال لـ Live حسابه مبقاش نشط أو مبقاش معاه صلاحية الانتقال.",
   "purge.code.server_not_of_client": "السيرفر ده مش تابع للعميل ده.",

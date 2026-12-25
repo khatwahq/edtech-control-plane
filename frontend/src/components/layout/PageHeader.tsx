@@ -24,8 +24,8 @@ export function HomeHeader({ eyebrow, title, lead, actions, className }: { eyebr
 
 export function ListHeader({ title, count, actions, className }: { title: ReactNode; count?: number; actions?: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex items-center gap-3.5", className)}>
-      <h1 className="m-0 text-[28px] font-semibold leading-[1.3] en:tracking-[-0.03em] text-t1">{title}</h1>
+    <div className={cn("flex flex-wrap items-center gap-3.5", className)}>
+      <h1 className="m-0 text-[28px] ar:text-[26px] font-semibold leading-[1.3] en:tracking-[-0.03em] text-t1">{title}</h1>
       {count !== undefined && <Num className="font-mono text-[14px] text-t3">{count}</Num>}
       {actions && <div className="ms-auto flex items-center gap-2">{actions}</div>}
     </div>
