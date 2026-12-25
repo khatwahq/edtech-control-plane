@@ -20,7 +20,7 @@ import { activityText } from "./activityText";
 import { HEALTH_TEXT, ROLE_BOARD_TEXT, healthOf, initialsOf, ownerOf, useClientHealth } from "./hubData";
 import { BalanceStat, NextStepBanner, StudentsStat, SupportStat } from "./OverviewData";
 import { inForce, shareText } from "./money";
-import { Card, NotAvailable, Row, Stat, TextLink } from "./parts";
+import { Card, Cut, NotAvailable, PackageBadge, Row, Stat, StatStrip, TextLink } from "./parts";
 
 /** A package the panel knows by name shows its Arabic label; any other keeps the name as stored. */
 const KNOWN_PACKAGES: Record<string, string> = { "lifetime deal": "Lifetime deal", lifetime: "Lifetime deal" };
@@ -60,21 +60,18 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
   const owner = ownerOf(client.contacts);
 
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid grid-cols-1 items-start gap-6 min-[1360px]:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-5">
         <NextStepBanner clientId={client.id} />
-        <div className="flex gap-7 border-y border-line">
+        <StatStrip>
           <BalanceStat clientId={client.id} />
-          <span className="w-px bg-line" />
           <Stat label={tx("Platform")}
             value={!readsServers || servers.isError ? "—" : servers.currentData ? <Mono className="font-sans">{`${live.length} / ${rows.length}`}</Mono> : "…"}
             sub={!readsServers ? tx("Not available for your role") : servers.isError ? <QueryError compact title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
               : `${tx("servers")}${client.pinned_release_tag ? ` · ${client.pinned_release_tag}` : ""}`} />
-          <span className="w-px bg-line" />
           <StudentsStat clientId={client.id} />
-          <span className="w-px bg-line" />
           <SupportStat />
-        </div>
+        </StatStrip>
         <Card title={tx("Platform")} action={readsServers ? <TextLink to={`/clients/${encodeURIComponent(client.id)}?tab=platform`}>{tx("Open Platform tab")}</TextLink> : undefined}>
           {!readsServers ? (
             <NotAvailable>{tx("Not available for your role")}</NotAvailable>
@@ -87,9 +84,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
               {rows.map((row) => {
                 const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state);
                 return (
-                  <div key={row.id} className="flex min-h-[45px] items-center gap-3 border-t border-line">
+                  <div key={row.id} className="flex min-h-[45px] flex-wrap items-center gap-x-3 border-t border-line py-1">
                     <span className={row.status === "ready" ? "size-[7px] flex-none rounded-full bg-success" : "box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3"} />
-                    <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
+                    <Cut className="text-[12.5px] font-medium text-t1">{row.label}</Cut>
                     <StatusBadge>{tx(labelOf(SERVER_STATUS_LABELS, row.status))}</StatusBadge>
                     {state && <span className="text-[12.5px] text-t3">{tx(HEALTH_TEXT[state])}</span>}
                     <span className="ms-auto text-[12.5px] text-t3">{[row.plan, row.region].filter(Boolean).join(" · ")}</span>
@@ -125,22 +122,22 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                 {events.map((event) => (
                   <div key={event.seq} className={`flex min-h-[39px] items-center gap-3.5 border-t border-line`}>
                     <span className="font-mono text-[11.5px] text-t3"><time dateTime={event.created_at} title={formatExact(event.created_at)}>{formatFeedTimeIn(event.created_at, new Date(), language)}</time></span>
-                    <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language, { servers: rows })}</span>
+                    <span title={activityText(event, language, { servers: rows })} className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language, { servers: rows })}</span>
                   </div>
                 ))}
               </div>
             )}
         </Card>
       </div>
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
         <Card title={tx("Details")}>
           <div className="flex flex-col">
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
-            <Row label={tx("Package")}>{packageName ? <StatusBadge>{packageLabel(packageName, tx)}</StatusBadge> : noPlan}</Row>
-            <Row label={tx("Domain")}>{client.domain ? <Mono className="text-[12px] text-t3">{client.domain}</Mono> : <span className="text-[12.5px] text-t3">—</span>}</Row>
-            <Row label={tx("Owner")}>{owner ? <span className="text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Package")}>{packageName ? <PackageBadge>{packageLabel(packageName, tx)}</PackageBadge> : noPlan}</Row>
+            <Row label={tx("Domain")}>{client.domain ? <Cut className="text-[12px] text-t3">{client.domain}</Cut> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("Owner")}>{owner ? <span className="break-words text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             {/* the group's join link is a credential: selectable text, never a link */}
-            <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <span title={client.support_whatsapp_url} className="inline-flex min-w-0 max-w-full"><Mono className="max-w-full truncate text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Mono></span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
+            <Row label={tx("WhatsApp")}>{client.support_whatsapp_url ? <Cut className="text-[12px] text-t3 select-all">{client.support_whatsapp_url}</Cut> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Client since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.created_at, language)}</span></Row>
             {/* the owner-approved extra row: the board has four KPI cards, so the contract's commission is shown here */}
             <Row label={tx("Revenue share")}>{share ? <bdi dir="ltr" className="text-[12.5px] text-t3">{share}</bdi> : noPlan}</Row>

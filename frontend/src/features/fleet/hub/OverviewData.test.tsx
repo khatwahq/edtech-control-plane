@@ -88,7 +88,7 @@ describe("Overview KPIs on real data", () => {
     expect(balance).not.toHaveTextContent("5%");
     expect(balance).not.toHaveTextContent("Revenue share");
     expect(stat("Support")).toHaveTextContent("Not available yet");
-    expect(stat("Support").parentElement).toHaveAttribute("title", "Soon");
+    expect(stat("Support")).toHaveAttribute("title", "Soon");
   });
 
   it("the upfront comes from the server's hub-money, never from the monthly base fee", async () => {

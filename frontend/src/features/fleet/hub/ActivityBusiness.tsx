@@ -138,7 +138,7 @@ export function BusinessView({ client }: { client: ClientDetail }) {
           {updated}
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-4 min-[900px]:grid-cols-3">
         <Tile label={tx("Orders")} value={count(orderCount(latest.orders))}
           sub={mainOrder && <span className="flex flex-col gap-[3px]"><Earned order={mainOrder} tx={tx} main />{others.map((order) => <Earned key={order.currency} order={order} tx={tx} main={false} />)}</span>} />
         <Tile label={tx("New registrations")} value={count(latest.registrations)} />
@@ -152,18 +152,18 @@ export function BusinessView({ client }: { client: ClientDetail }) {
         <span>{tx("No exchange rate is applied. The main figure is in EGP and other currencies show below it as their own amounts. To confirm: the rate source, if a combined total is ever wanted.")}</span>
       </div>
       <div className="rounded-xl border border-line">
-        <Button variant="bare" size="bare" type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-2.5 h-[42px] px-4 text-start leading-[normal]">
+        <Button variant="bare" size="bare" type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-2.5 min-h-[42px] whitespace-normal py-2 px-4 text-start leading-[normal]">
           <ChevronRight aria-hidden="true" strokeWidth={1.75} className={`size-3.5 text-t3 ${more ? "rotate-90" : "rtl:rotate-180"}`} />
           <span className="text-[13.5px] font-medium text-t2 ar:text-[14px]">{tx("More numbers")}</span>
           <span className="ms-auto text-[12px] font-normal text-t3 ar:text-[12.5px]">{tx("Student actions, answers inside videos, and their charts")}</span>
         </Button>
         {more && (
           <div className="flex flex-col gap-4 border-t border-line p-4">
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4 min-[900px]:grid-cols-3">
               <Tile label={tx("Student actions")} value={count(latest.daily_actions)} />
               <Tile label={tx("Answers inside videos")} value={count(latest.interactive_answers)} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 min-[900px]:grid-cols-2">
               {chart("Student actions", (point) => point.daily_actions)}
               {chart("Answers inside videos", (point) => point.interactive_answers)}
             </div>
@@ -174,7 +174,7 @@ export function BusinessView({ client }: { client: ClientDetail }) {
         <span className="text-[17px] font-semibold text-t1 ar:text-[18px]">{tx("History")}</span>
         <span className="ms-auto"><SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Period")} value={range} onValueChange={setRange} options={[{ value: "days", label: tx("30 days") }, { value: "months", label: tx("12 months") }]} /></span>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 min-[900px]:grid-cols-2">
         {chart("Orders", (point) => orderCount(point.orders))}
         {chart("New registrations", (point) => point.registrations)}
         {chart("Active students (30 days)", (point) => point.active_30d)}

@@ -99,7 +99,7 @@ function text(element: Element): string {
 }
 
 const stripOf = async () => (await screen.findByText("Contract value")).closest("div.border-y")! as HTMLElement;
-const cellsOf = (strip: HTMLElement) => [...strip.children].filter((cell) => cell.tagName === "DIV").map((cell) => text(cell));
+const cellsOf = (strip: HTMLElement) => [...strip.firstElementChild!.children].map((cell) => text(cell));
 
 describe("Client hub: Money tab, laid out as the board", () => {
   it("the plan name is the Arabic label in Arabic (twice), the stored name when unknown; Next statement stays a dash", async () => {
@@ -150,7 +150,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
     await screen.findByText("INV-0021");
     const card = screen.getByRole("heading", { name: "Invoices" }).closest("section")!;
     expect(text(card).startsWith("Invoices New invoice Invoice For Due Amount Status")).toBe(true);
-    const rows = ["INV-0014", "INV-0021", "INV-0024"].map((number) => screen.getByText(number).parentElement!);
+    const rows = ["INV-0014", "INV-0021", "INV-0024"].map((number) => screen.getByText(number).parentElement!.parentElement!);
     // newest month first; ties by number, newest number first
     expect(rows.map((row) => text(row))).toEqual([
       "INV-0014 Base fee · Dec 4 Dec XXX 30,000 Open",
@@ -164,7 +164,7 @@ describe("Client hub: Money tab, laid out as the board", () => {
   it("while the contract is paid in full an issued invoice is neutral (Issued), not Open: payments are not linked to invoices yet", async () => {
     renderApp("/clients/c1?tab=money", ALL, serve({ payments: [payment({ amount_minor: 3_000_000 })], hub: { ...HUB, balance: owed({ paid_minor: 3_000_000, balance_minor: 0 }) } }).handler);
     await screen.findByText("INV-0014");
-    const row = (name: string) => screen.getByText(name).parentElement!;
+    const row = (name: string) => screen.getByText(name).parentElement!.parentElement!;
     await waitFor(() => expect(text(row("INV-0014"))).toContain("Issued"));
     expect(text(row("INV-0024"))).toContain("Issued");
     expect(text(row("INV-0021"))).toContain("Overdue");
@@ -187,6 +187,18 @@ describe("Client hub: Money tab, laid out as the board", () => {
     expect(text(card)).toContain("XXX 500 Cash · Upfront Refund 6 Dec");
     expect(text(card)).toContain("XXX 7,777 Bank transfer Reversed 7 Dec");
     expect(text(card)).toContain("Bank transfer Reversal 8 Dec");
+  });
+
+  it("a payment with a rate says what it was worth in EGP, from the server; one in EGP or without a rate says nothing more", async () => {
+    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [
+      payment({ id: "p1", currency: "USD", amount_minor: 100_000, fx_rate: "48.35", converted: { currency: "EGP", amount_minor: 4_835_000, exponent: 2 } }),
+      payment({ id: "p2", currency: "EGP", amount_minor: 700_000, fx_rate: null, converted: { currency: "EGP", amount_minor: 700_000, exponent: 2 } }),
+      payment({ id: "p3", currency: "USD", amount_minor: 30_000, fx_rate: null, converted: null }),
+    ] }).handler);
+    const card = (await screen.findByRole("heading", { name: "Payments" })).closest("section")!;
+    await waitFor(() => expect(text(card)).toContain("USD 1,000 EGP 48,350"));
+    expect(text(card).match(/EGP 7,000/g)).toHaveLength(1);
+    expect(text(card).match(/EGP/g)).toHaveLength(2);
   });
 
   it("EGP is written as the board does", async () => {
@@ -334,6 +346,7 @@ describe("Client hub: Money tab flows", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
     await user.click(dialog.getByRole("radio", { name: "InstaPay" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.click(dialog.getByRole("button", { name: "Record payment" }));
@@ -342,7 +355,7 @@ describe("Client hub: Money tab flows", () => {
     await user.click(stepUp.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
-      body: { kind: "payment", purpose: "revenue_share", method: "instapay", amount_minor: 150_000, currency: "XXX", received_on: "2026-12-01", reference: null, note: "" },
+      body: { kind: "payment", purpose: "revenue_share", method: "instapay", amount_minor: 150_000, currency: "XXX", fx_rate: "48.35", received_on: "2026-12-01", reference: null, note: "" },
     }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment recorded."));
   });

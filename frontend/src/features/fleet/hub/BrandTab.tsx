@@ -49,7 +49,7 @@ function RequestButton() {
 function ViewRow({ clientId, editsBrand }: { clientId: string; editsBrand: boolean }) {
   const tx = useBoardText();
   return (
-    <div className="mb-6 flex items-center gap-3">
+    <div className="mb-6 flex flex-wrap items-center gap-3">
       <SegmentedControl label={tx("Brand")} className="[&>button]:h-[22px]" value="brand" onValueChange={() => undefined}
         options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: <span title={tx("Soon")} className="cursor-not-allowed">{tx("Interface")}</span> }]} />
       <span className="text-meta text-t3">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
@@ -140,8 +140,8 @@ function FileRow({ icon: Icon, name, hint, state, first, waiting }: {
   return (
     <div className={cn("flex items-center gap-3", first ? "min-h-[44px]" : "min-h-[45px] border-t border-line")}>
       <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-soft"><Icon aria-hidden="true" strokeWidth={1.75} className="size-4 text-t2" /></span>
-      <div className="flex min-w-0 flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{name}</span><span className="truncate text-[12px] text-t3">{hint}</span></div>
-      <span className="ms-auto flex items-center gap-2.5">
+      <div className="flex min-w-0 flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{name}</span><span title={typeof hint === "string" ? hint : undefined} className="truncate text-[12px] text-t3">{hint}</span></div>
+      <span className="ms-auto flex max-w-[50%] items-center gap-2.5">
         {state === "done" ? <StatusBadge tone="ok" dot>{tx("Done")}</StatusBadge>
           : state === "waiting" ? <StatusBadge tone="warn" dot>{waiting}</StatusBadge>
           : <StatusBadge>{tx("Not set")}</StatusBadge>}
@@ -161,7 +161,7 @@ function BrandView({ client, detail, canSave }: { client: ClientDetail; detail: 
   const waiting = `${tx("Waiting for")} ${client.name}`;
   const logoHint = logo.present ? [logo.suffix.replace(/^\./, "").toUpperCase(), sizeText(logo.size)].filter(Boolean).join(" · ") : tx("SVG or PNG.");
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid grid-cols-1 items-start gap-6 min-[1360px]:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-5">
         <Card title={tx("Brand files")} action={<RequestButton />}>
           <FileRow first icon={FolderOpen} name={tx("Logo")} hint={logoHint} state={logo.present ? "done" : "waiting"} waiting={waiting} />
