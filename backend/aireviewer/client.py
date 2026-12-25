@@ -240,7 +240,10 @@ class Provider:
     prosody_locales: tuple[str, ...] | None = None
     tier: str | None = None  # azure_speech only: the one in use now
     tier_setting: str | None = None
-    free: FreeTier | None = None  # None: no free tier is set up, or an older service
+    free: FreeTier | None = None  # None: no free tier is set up, an older service, or not free_readable
+    free_readable: bool = True
+    waiting: int | None = None  # recordings the provider could not take yet, for any reason; None: it does not say
+    waiting_since: datetime | None = None  # when the oldest of them came in
 
 
 @dataclass(frozen=True)
@@ -552,18 +555,31 @@ def _tenant_cost(row: dict) -> TenantCost:
     return cost
 
 
-def _free_tier(row: dict) -> FreeTier | None:
+def _loose(parse, value):
+    """For what is shown and nothing more: a value that cannot be read is None, and spoils nothing else."""
+    try:
+        return _maybe(parse, value)
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return None
+
+
+def _free_tier(row: dict) -> tuple[FreeTier | None, bool]:
+    """The free tier, and whether the answer about it could be read (no free tier at all can be)."""
     values = [row.get(name) for name in ("free_used_ms", "free_guard_ms", "free_cap_ms", "throttled_24h")]
     if None in values:
-        return None
-    return FreeTier(
-        *map(_whole, values),
-        error_code=_maybe(_code, row.get("free_error_code")),
-        error_at=_maybe(_moment, row.get("free_error_at")),
-    )
+        return None, True
+    try:
+        numbers = [_whole(value) for value in values]
+    except ValueError:
+        return None, False
+    code, moment = _loose(_code, row.get("free_error_code")), _loose(_moment, row.get("free_error_at"))
+    if code is None and row.get("free_error_code") is not None:
+        code = "error"
+    return FreeTier(*numbers, error_code=code, error_at=moment), True
 
 
 def _provider(row: dict) -> Provider:
+    free, readable = _free_tier(row)
     return Provider(
         id=_one_of(row["id"], PROVIDER_IDS),
         configured=_yes_no(row["configured"]),
@@ -578,9 +594,12 @@ def _provider(row: dict) -> Provider:
         price_micro_per_hour=_maybe(_whole, row.get("price_micro_usd_per_hour")),
         prosody_extra_micro_per_hour=_maybe(_whole, row.get("prosody_extra_micro_usd_per_hour")),
         prosody_locales=_maybe(lambda v: tuple(_text(code, 20) for code in _rows(v)), row.get("prosody_locales")),
-        tier=_maybe(lambda v: _one_of(v, TIERS), row.get("tier")),
-        tier_setting=_maybe(lambda v: _one_of(v, (*TIERS, "auto")), row.get("tier_setting")),
-        free=_free_tier(row),
+        tier=_loose(lambda v: _one_of(v, TIERS), row.get("tier")),
+        tier_setting=_loose(lambda v: _one_of(v, (*TIERS, "auto")), row.get("tier_setting")),
+        free=free,
+        free_readable=readable,
+        waiting=_loose(_whole, row.get("waiting")),
+        waiting_since=_loose(_aware_moment, row.get("waiting_since")),
     )
 
 
@@ -692,15 +711,19 @@ def provider_spend(first: date, last: date) -> SpendReport:
 
 
 def list_providers() -> list[Provider]:
-    """The providers the panel knows. The service may have a newer one: it is left out, and hides none of the others."""
-    rows = _parse(lambda row: row["providers"], _request("GET", "/admin/providers"))
-    if isinstance(rows, list):
-        rows = [row for row in rows if not (isinstance(row, dict) and _newer_provider(row.get("id")))]
-    return _parse_list(_provider, rows)
-
-
-def _newer_provider(value) -> bool:
-    return isinstance(value, str) and value not in PROVIDER_IDS and _CODE.fullmatch(value) is not None
+    """The providers the panel knows. A newer one, or a row that cannot be read, is left out and hides none of the
+    others."""
+    rows = _parse(lambda row: _rows(row["providers"]), _request("GET", "/admin/providers"))
+    known = [row for row in rows if isinstance(row, dict) and row.get("id") in PROVIDER_IDS]
+    found = []
+    for row in known:
+        try:
+            found.append(_parse(_provider, row))
+        except ServiceError:
+            continue
+    if rows and not found:
+        raise ServiceError(BAD_RESPONSE)
+    return found
 
 
 def test_provider(provider_id: str) -> ProviderTest:

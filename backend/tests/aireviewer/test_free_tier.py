@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from django.core.cache import cache
+from django.utils import timezone
 
 from aireviewer import free_tier
 from notifications.models import Alert
@@ -44,6 +47,8 @@ def test_the_tab_counts_against_the_guard(fake, operator):
     assert shown(operator, "azure_speech")["azure_tier"] == {
         "tier": "F0",
         "setting": "auto",
+        "waiting_count": None,
+        "waiting_since": None,
         "free": {
             "used_ms": 159 * MINUTE,
             "guard_ms": 200 * MINUTE,
@@ -63,7 +68,9 @@ def test_the_tab_counts_against_the_guard(fake, operator):
 def test_the_paid_tier_alone_has_no_free_minutes_and_no_alert(fake, operator):
     none = dict.fromkeys(("free_used_ms", "free_guard_ms", "free_cap_ms", "throttled_24h"))
     azure(fake, 0, tier="S0", setting="S0", **none)
-    assert shown(operator, "azure_speech")["azure_tier"] == {"tier": "S0", "setting": "S0", "free": None}
+    assert shown(operator, "azure_speech")["azure_tier"] == {
+        "tier": "S0", "setting": "S0", "waiting_count": None, "waiting_since": None, "free": None,
+    }  # fmt: skip
     assert alerts() == []
 
 
@@ -73,7 +80,7 @@ def test_one_warning_a_month_that_does_not_flap(fake, operator):
         operator.get(LIST)
         assert alerts() == [("warning", True)]
     text = Alert.objects.get(kind=free_tier.LOW_KIND)  # guard: unscoped-ok: test
-    assert (text.audience, "the paid tier is used" in text.text) == ("owners", True)
+    assert (text.audience, "More than 80%" in text.text) == ("owners", True)
     azure(fake, 3)  # the new month
     operator.get(LIST)
     assert alerts() == [("warning", False)]
@@ -82,14 +89,62 @@ def test_one_warning_a_month_that_does_not_flap(fake, operator):
     assert alerts() == [("warning", False), ("warning", True)]
 
 
-def test_recordings_that_wait_are_critical(fake, operator):
-    azure(fake, 160, setting="F0")
+def ago(minutes: int) -> str:
+    return (timezone.now() - timedelta(minutes=minutes)).isoformat()
+
+
+@pytest.mark.parametrize("setting", ["F0", "auto", "S0"])
+def test_recordings_that_wait_are_critical_whatever_the_reason(fake, operator, setting):
+    azure(fake, 166, setting=setting, waiting=2, waiting_since=ago(3))
+    tier = shown(operator, "azure_speech")["azure_tier"]
+    assert (tier["waiting_count"], tier["free"]["waiting"]) == (2, True)
+    assert alerts(free_tier.WAITING_KIND) == []  # not for a moment's wait
+    azure(fake, 166, setting=setting, waiting=2, waiting_since=ago(11))
     operator.get(LIST)
+    assert alerts(free_tier.WAITING_KIND) == [("critical", True)]
+    azure(fake, 166, setting=setting, waiting=0, waiting_since=None)
+    operator.get(LIST)
+    assert alerts(free_tier.WAITING_KIND) == [("critical", False)]
     assert alerts() == [("warning", True)]
+
+
+def test_a_service_that_does_not_count_them_waits_at_the_guard(fake, operator):
     azure(fake, 200, setting="F0")
     assert shown(operator, "azure_speech")["azure_tier"]["free"]["waiting"] is True
-    assert alerts() == [("critical", True)]
-    assert "used up" in Alert.objects.get(kind=free_tier.LOW_KIND).text  # guard: unscoped-ok: test
+    assert alerts(free_tier.WAITING_KIND) == [("critical", True)]
+    azure(fake, 200)  # the setting changed to auto: the paid tier goes on
+    operator.get(LIST)
+    assert alerts(free_tier.WAITING_KIND) == [("critical", False)]
+
+
+def test_a_refused_free_key_warns_when_it_lasts(fake, operator, monkeypatch):
+    kind, start = free_tier.KEY_KIND, timezone.now()
+    for minutes, code, expected in (
+        (0, "auth", []),
+        (11, "auth", [("warning", True)]),
+        (12, None, [("warning", False)]),
+        (13, "timeout", [("warning", False)]),
+        (60, "timeout", [("warning", False)]),  # nothing a person has to mend
+    ):
+        monkeypatch.setattr(free_tier.timezone, "now", lambda m=minutes: start + timedelta(minutes=m))
+        azure(fake, 1, free_error_code=code)
+        assert free_tier.check_quietly() is None
+        assert alerts(kind) == expected
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [{"free_used_ms": -1}, {"free_used_ms": "5"}, {"free_guard_ms": 1.5}, {"tier": "F1"}, {"free_error_at": "x"},
+     {"free_error_code": "!"}, {"waiting": "2"}, {"waiting_since": 5}],
+)  # fmt: skip
+def test_an_odd_field_is_dropped_alone_and_ends_no_alert(fake, operator, odd):
+    azure(fake, 170, throttled=6)
+    operator.get(LIST)
+    azure(fake, 170, **{"throttled": 6, **odd})
+    body = operator.get(LIST).json()
+    assert body["details_available"] is True
+    assert [row["status"] for row in body["providers"]] == ["connected"] * 3
+    assert alerts() == [("warning", True)] and alerts(free_tier.THROTTLED_KIND) == [("warning", True)]
 
 
 def test_repeated_refusals_warn_until_a_day_without_one(fake, operator):
@@ -146,9 +201,11 @@ def test_a_free_tier_without_a_place_now_is_not_a_failure(fake, operator):
 
 def test_a_provider_the_panel_does_not_know_hides_none_of_the_others(fake, operator):
     azure(fake, 1)
-    fake.providers.append(provider("a_newer_one"))
+    fake.providers += [provider("google-tts"), provider(None), "x", provider("openai")]
     body = operator.get(LIST).json()
     assert body["details_available"] is True
     assert [row["id"] for row in body["providers"]] == ["azure_speech", "anthropic", "deepseek"]
-    fake.providers.append(provider(None))
+    fake.providers[1]["configured"] = "maybe"  # a row that cannot be read
+    assert [row["status"] for row in operator.get(LIST).json()["providers"]] == ["connected", "unknown", "connected"]
+    fake.providers = [provider(None)]
     assert operator.get(LIST).json()["details_available"] is False
