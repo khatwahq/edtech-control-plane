@@ -116,6 +116,7 @@ def test_a_custom_set_is_refused_and_the_message_names_the_screens_never_a_serve
     assert [name for name in ("student", "staff") if name in said_off] == off
     assert [name for name in ("student", "staff") if name in said_unknown] == unknown
     assert not any(label in detail for label in labels)
+    assert detail.startswith("AI speaking review needs") and AI not in detail
     assert manager.get(client_path(client)).json()["chosen_package"] is None
 
 
@@ -269,6 +270,31 @@ def test_a_first_file_through_a_suspension_goes_through_without_it(
     assert ["AI speaking review" in text for text in texts] == ([True, False] if first == "suspend" else [True])
     choice.refresh_from_db()
     assert AI in choice.features and choice.package_id == package.pk  # the choice itself did not change
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_a_first_file_waits_for_a_suspension_so_its_record_and_its_file_match(
+    released, requester, suspender, clock, key, monkeypatch, when  # noqa: F811
+):  # fmt: skip
+    client = make_client()
+    reporting(client)
+    choose_for(client, WITH_AI)
+    if when == "before":  # asked before the suspension, not taken by the signer yet
+        assert ask(requester, clock, client)[0].status_code == 202
+    assert act(suspender, clock, client, "suspend").status_code == 202
+    suspend = SigningRequest.objects.get(client=client, kind="suspend")  # guard: unscoped-ok: test
+    if when == "during":
+        assert signer.sign(suspend.pk) == "held"
+        assert ask(requester, clock, client)[0].status_code == 202
+    first = SigningRequest.objects.get(client=client, kind="sign")  # guard: unscoped-ok: test
+    assert signer.sign(first.pk) == "refused"
+    first.refresh_from_db()
+    assert first.refusal == "suspension_waiting"
+    if when == "before":
+        assert signer.sign(suspend.pk) == "held"
+    later(monkeypatch, 61)
+    assert signer.sign(suspend.pk) == "signed"
+    assert suspend.features == [EXAMS] and file_of(suspend).enabled == ["suspended_mode", EXAMS]
 
 
 def test_after_it_the_feature_needs_the_normal_request(released, suspender, requester, clock, key):  # noqa: F811

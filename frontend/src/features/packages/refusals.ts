@@ -54,6 +54,7 @@ export function macRotationText(code: string): string {
  * test reads signer.py and fails when a code is missing here. A code the map does not know is shown as itself.
  */
 export const REFUSAL_TEXT: Record<string, string> = {
+  suspension_waiting: "A suspend or un-suspend of this client is waiting: it goes first. Ask for the file again after it is signed.",
   // the requester and their step-up, re-checked by the signer
   requester_inactive: "The person who asked is no longer active.",
   requester_not_enrolled: "The person who asked has no authenticator set up any more.",

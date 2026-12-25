@@ -259,10 +259,12 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   (`ai_speaking`: both). Turning such a feature on for a client is refused (`screens_not_on`) unless the newest live
   report of **every** server of the client in service (`fleet` `IN_SERVICE`: ready or in maintenance) says each screen
   is on; no server in service, no report, `ui: null`, a `/1` or `/2` report, or a report 5 minutes old or more (the
-  state rule of a silent agent, §5.5) counts as not on. A client whose newest features file already has the feature is
-  never refused, and a suspend or un-suspend never is: a first file it makes leaves such features out. When a screen goes off later, the next report opens the warning `features.screens_off` on the server
-  (never muted); it closes when every screen needed is on again, the feature is gone from the newest file, or the
-  server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
+  state rule of a silent agent, §5.5) counts as not on. A client that already has the feature is never
+  refused: the newest file a server of it may hold has it (`features.models.held_file`; a file that failed on every
+  server, or expired undelivered, does not count). A suspend or un-suspend is never refused: it leaves out such a
+  feature when no server may hold it. When a screen goes off later, the next report opens the warning
+  `features.screens_off` on the server (never muted); it closes when every screen needed is on again, the feature is
+  gone from that file, or the server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
   or replayed report (a spooled `/2` one after an update) changes neither the flags nor the alert (§5.4, §5.5).
 - **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
   goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps

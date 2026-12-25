@@ -45,8 +45,9 @@ def as_v2(body):
 def signed(client, enabled, version=100, state="confirmed"):
     request = SigningRequest.objects.create(client=client, kind="sign", state="signed")  # guard: unscoped-ok: test
     FeatureFile.objects.create(  # guard: unscoped-ok: test setup
-        client=client, version=version, issued_at=timezone.now(), expires_at=timezone.now(), enabled=enabled,
-        request=request, content=b"test-only", sha256="0" * 64, state=state, signer_fingerprint="x",
+        client=client, version=version, issued_at=timezone.now(), enabled=enabled, request=request,
+        expires_at=timezone.now() + timedelta(days=30),
+        content=b"test-only", sha256="0" * 64, state=state, signer_fingerprint="x",
     )  # fmt: skip
 
 
@@ -68,6 +69,16 @@ def test_it_opens_when_a_screen_goes_off_and_closes_when_both_are_on(agent, serv
     assert [row.pk for row in alerts(server)] == [alert.pk]
     agent.send(3, ui(ON))
     assert alerts(server) == []
+
+
+def test_a_file_that_failed_on_every_server_opens_nothing_and_closes_nothing_that_is_held(agent, server):  # noqa: F811
+    signed(server.client, ["ai_speaking", "exams"], version=100, state="failed")
+    agent.send(0, ui(STAFF_OFF))
+    assert alerts(server) == []  # no server has it
+    signed(server.client, ["ai_speaking", "exams"], version=101)
+    signed(server.client, ["exams"], version=102, state="failed")
+    agent.send(1, ui(STAFF_OFF))
+    assert len(alerts(server)) == 1  # the confirmed file still runs
 
 
 def test_flags_that_are_not_known_neither_open_nor_close_it(agent, server):  # noqa: F811

@@ -37,7 +37,7 @@ from rbac import services as rbac
 
 from . import catalog, screens
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package
+from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package, held_features
 
 PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PACKAGE_FIELDS = ("name", "description", "features")
@@ -81,7 +81,7 @@ class Current(NamedTuple):
     features: list[str]
     package_id: object | None
     package_version: int | None
-    left_out: list[str]  # of the chosen package: what a first file does not turn on (``screens.without``)
+    left_out: list[str]  # what a suspension's file does not turn on (``screens.without``)
 
 
 def current_features(client: Client) -> Current | None:
@@ -90,23 +90,28 @@ def current_features(client: Client) -> Current | None:
     never one a confirmed file superseded), else the chosen package's; None when the client has neither. The signer
     reads the same source again under its locks (``signer.intent_of``).
 
-    From the chosen package, this would be the client's first file: the features that need screens are left out, and
-    then the set is not the package's any more, so it names none (the file shows as a custom set)."""
+    A feature that needs screens and that no server of the client may hold yet (``models.held_file``) is left out: a
+    suspension never turns it on. The set is then not the package's any more, so it names none (the file shows as a
+    custom set)."""
     # guard: unscoped-ok: the client's newest file, read under its lock (system read for the request)
     files = FeatureFile.objects.filter(client=client).exclude(state=FeatureFile.State.SUPERSEDED)
     newest = files.order_by("-version").first()
     if newest is not None:
         keys = [key for key in newest.enabled if key != "suspended_mode"]
         if keys:
-            return Current(keys, newest.package_id, newest.package_version, [])
+            return _current(client, keys, newest)
     # guard: unscoped-ok: the client's chosen package, read under the client's lock
     choice = ChosenPackage.objects.filter(client=client).first()
     if choice is not None and choice.features:
-        kept = screens.without(choice.features)
-        if left_out := [key for key in choice.features if key not in kept]:
-            return Current(kept, None, None, left_out)
-        return Current(kept, choice.package_id, choice.package_version, [])
+        return _current(client, list(choice.features), choice)
     return None
+
+
+def _current(client: Client, keys: list[str], source: FeatureFile | ChosenPackage) -> Current:
+    kept = screens.without(keys, held_features(client.pk))
+    if left_out := [key for key in keys if key not in kept]:
+        return Current(kept, None, None, left_out)
+    return Current(kept, source.package_id, source.package_version, [])
 
 
 # --- helpers ---------------------------------------------------------------------------------------------------------

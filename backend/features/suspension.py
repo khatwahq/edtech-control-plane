@@ -32,7 +32,7 @@ suspension: the suspension is built on top of it, so the un-suspension restores 
 same source again under its locks (``signer.intent_of``: the newest file above its base, verified, else the base), so
 this is what the request asks for and what the Owners are told. A client with neither is refused
 (``no_features_set``): there is nothing to sign. Never refused for a server's screens (``features.screens``): a
-first file made from the chosen package leaves out the features that need screens, the notice names them, and the file
+feature that needs them and that no server of the client may hold yet is left out, the notice names it, and the file
 names no package.
 
 Lock order: the actor (step 1), the ``Client`` row, the reads of the client's requests, files and choice (step 2), the
@@ -197,7 +197,7 @@ def _text(client: Client, *, suspend: bool, actor, reason: str, restores: bool, 
         when = "The features file is signed now (an un-suspension has no hold), then delivered"
     known = catalog.by_key()
     names = ", ".join(known[key].label if key in known else key for key in left_out)
-    without = f" Left out of this first file (needs its screens on, then a normal request): {names}." if names else ""
+    without = f" Left out (on no server yet: it needs its screens on, then a normal request): {names}." if names else ""
     return (
         f"{what} of {client.name} ({client.slug}) pending{again}. Asked by {actor.email}. Reason: {reason}. "
         f"{when}; this alert resolves once every server in service has installed it.{without}"
