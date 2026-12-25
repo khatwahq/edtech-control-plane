@@ -367,7 +367,7 @@ function RowDialog({ tab, row: opened }: { tab: Tab; row?: Row }) {
         )}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <form onSubmit={(event) => void submit(event)} className="grid gap-4">
             <DialogHeader>
               <DialogTitle>{opened ? `Edit ${opened.name}` : `Add a ${tab.noun}`}</DialogTitle>

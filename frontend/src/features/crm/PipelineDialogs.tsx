@@ -79,7 +79,7 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
         ) : <Button className="space-x-2"><UserPlus className="w-4 h-4" aria-hidden="true" /><span>Assign</span></Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <DialogHeader>
             <DialogTitle>{bulk ? `Assign ${prospects.length} ${noun}` : `Assign ${prospects[0]?.name ?? "lead"}`}</DialogTitle>
           </DialogHeader>
@@ -163,7 +163,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
     }}>
       {!controlled && <DialogTrigger asChild><Button variant="destructive">Mark lost</Button></DialogTrigger>}
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <DialogHeader><DialogTitle>Mark {prospect.name} lost</DialogTitle></DialogHeader>
           <DialogDescription>Its open follow-ups are cancelled. It can be reopened later.</DialogDescription>
           <LabeledSelect label="Reason" value={reason} onValueChange={setReason}

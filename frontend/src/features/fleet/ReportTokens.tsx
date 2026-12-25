@@ -93,7 +93,7 @@ export function ReportTokens({ server, canChange }: { server: Server; canChange:
       )}
       <Dialog open={confirmRevoke} onOpenChange={setConfirmRevoke}>
         {confirmRevoke && (
-          <DialogContent className="sm:max-w-[500px]">
+          <DialogContent size="form">
             <DialogHeader><DialogTitle>Revoke the report tokens of {server.label}?</DialogTitle></DialogHeader>
             <DialogDescription>
               Every live token of this server stops working at once. Its reports are refused until a new token is
@@ -107,7 +107,7 @@ export function ReportTokens({ server, canChange }: { server: Server; canChange:
       </Dialog>
       <Dialog open={Boolean(shown)} onOpenChange={(open) => { if (!open) issuing.reset(); }}>
         {shown && (
-          <DialogContent className="sm:max-w-[500px]">
+          <DialogContent size="form">
             <DialogHeader><DialogTitle>New report token for {server.label}</DialogTitle></DialogHeader>
             <DialogDescription>
               Shown once. Install it on the server now, as the agent's token; it cannot be shown again. Do not paste it

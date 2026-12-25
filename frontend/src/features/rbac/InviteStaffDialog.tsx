@@ -50,7 +50,7 @@ export function InviteStaffDialog(options: RoleOptions) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button type="button" size="lg"><UserPlus className="w-4 h-4 mr-2" /><span>Invite</span></Button></DialogTrigger>
-      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
+      <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Invite staff</DialogTitle>
         </DialogHeader>

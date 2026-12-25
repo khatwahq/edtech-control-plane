@@ -103,7 +103,7 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
         <Button type="button" size="sm" disabled={blocked || working}>Update panel endpoints</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[500px]">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Update panel endpoints</DialogTitle>
           </DialogHeader>
