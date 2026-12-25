@@ -74,7 +74,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -106,6 +106,7 @@ CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirma
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
 MUTE_AFTER = timedelta(minutes=5)
 VERIFY_WINDOW = timedelta(minutes=10)
+TELL_WINDOW = timedelta(hours=1)  # how long after a deployment settled its inbox message may still be written
 READY_WINDOW = timedelta(hours=1)  # how long a verified deployment may still move its server to ready
 RECONCILE_WINDOW = timedelta(minutes=15)  # WORKFLOWS.md §2.4: at least 2 x HEALTH_TIMEOUT + margin
 STABLE_REPORTS = 3
@@ -118,6 +119,7 @@ TOO_OLD = (
     "This server's deploy.sh is too old to pick up rebuilt images; re-run the v1.3.0 setup (or the server already "
     "runs these images)."
 )
+SUCCEEDED = "deploy.succeeded"  # the inbox message of a deployment that ended well (no problem: alerts.tell)
 FAILED, VERIFY_FAILED, UNSETTLED, NOT_REVOKED = (
     "deploy.failed", "deploy.verify_failed", "deploy.unknown", "deploy.pull_password_not_revoked",
 )  # fmt: skip
@@ -545,14 +547,48 @@ def _send_chain() -> None:
         logger.warning("could not queue chain_events; beat will chain the deploy events")
 
 
-def _steps(row: Deployment, phase: str, parsed: exitmap.Parsed) -> None:
-    DeploymentStep.objects.bulk_create(  # guard: unscoped-ok: system write of the parsed step lines
+def _write_steps(deployment_id, phase: str, steps, *, start: int = 0, ignore_conflicts: bool = False) -> None:
+    rows = [
         DeploymentStep(
-            deployment=row, phase=phase, seq=n, step=s.step, status=s.status, exit_status=s.exit_status,
+            deployment_id=deployment_id, phase=phase, seq=n, step=s.step, status=s.status, exit_status=s.exit_status,
             duration_ms=s.duration_ms,
         )
-        for n, s in enumerate(parsed.steps)
-    )  # fmt: skip
+        for n, s in enumerate(steps, start)
+    ]  # fmt: skip
+    # guard: unscoped-ok: system write of the parsed step lines
+    DeploymentStep.objects.bulk_create(rows, ignore_conflicts=ignore_conflicts)
+
+
+def _steps(row: Deployment, phase: str, parsed: exitmap.Parsed) -> None:
+    _write_steps(row.pk, phase, parsed.steps)
+
+
+MAX_STEPS = exitmap.MAX_STEPS
+
+
+def parse_steps(lines: list[str]) -> list[exitmap.Step]:
+    """The steps in ``lines``, read as the final result's are (for ``remote.live_steps``)."""
+    return exitmap.parse(lines).steps
+
+
+def save_live_steps(deployment_id, start: int, steps: list[exitmap.Step]) -> bool:
+    """Steps ``start``, ``start + 1``... of a run still going on (``remote.live_steps``), for the page only: no state,
+    result or event depends on them, and ``record_run`` replaces them. False, and nothing written, once the deployment
+    is no longer ``running``. They stay when the run's output was lost. The row lock keeps this apart from
+    ``record_run`` and the tick. They come first: this never waits for the lock (an error, for the caller to ignore),
+    and the limits below end a save that hangs, so it cannot hold the lock against them."""
+    with transaction.atomic():
+        with connection.cursor() as cursor:  # guard: unscoped-ok: two settings of this transaction; reads no row
+            cursor.execute("SET LOCAL statement_timeout = '2s'")
+            cursor.execute("SET LOCAL idle_in_transaction_session_timeout = '2s'")
+        # guard: unscoped-ok: the running deployment the ssh-worker claimed, locked
+        running = Deployment.objects.select_for_update(no_key=True, nowait=True).filter(
+            pk=deployment_id, state=S.RUNNING
+        )
+        if running.values_list("pk", flat=True).first() is None:
+            return False
+        _write_steps(deployment_id, DeploymentStep.Phase.RUN, steps, start=start, ignore_conflicts=True)
+    return True
 
 
 def _label(row: Deployment) -> str:
@@ -715,7 +751,12 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
                 _event(row, "deployment.pull_password_revoked", {"confirmed": True})
             return
         now = timezone.now()
-        _steps(row, DeploymentStep.Phase.RUN, parsed)
+        if parsed.steps or (outcome is not None and not outcome.lost):
+            # guard: unscoped-ok: a system write of the locked deployment's own steps
+            DeploymentStep.objects.filter(deployment=row, phase=DeploymentStep.Phase.RUN).delete()  # save_live_steps'
+            _steps(row, DeploymentStep.Phase.RUN, parsed)  # the whole output's: the truth
+        # else the output was lost with the session or the worker: the steps saved while it ran are all that tells the
+        # person who reconciles how far it got, so they stay
         rebuild_missed = prechecks.same_version_deploy(row) and mapped.state in ("unchanged",)
         if rebuild_missed:  # GAP 8b: the rebuilt images were not picked up: never recorded as delivered
             mapped = exitmap.Mapped(S.FAILED_NOTHING_CHANGED, "rebuild_not_delivered", Severity.WARNING)
@@ -993,6 +1034,38 @@ def tick(now=None) -> None:
         except Exception:
             logger.exception("deploy tick failed for deployment %s", pk)
     _ready_verified_servers(now)
+    _tell_succeeded(now)
+
+
+def _tell_succeeded(now) -> None:
+    """The inbox message of each deployment that succeeded: ``verified``, so the server itself reported the version.
+    Once per deployment (``alerts.tell``), after the loop and outside its transactions: it can undo nothing. None for
+    one whose run opened an alert (a warning step included), which has said how it ended, and none for a first gated
+    deploy until its features file is installed. A rollback is ``verified_rolled_back``, never this."""
+    try:
+        # guard: unscoped-ok: system sweep over just-verified deployments
+        alerted = DeployEvent.objects.filter(deployment=OuterRef("pk"), alert_kind__in=(FAILED, NOT_REVOKED))
+        # guard: unscoped-ok: the same sweep: the first gated deploy's own delivery
+        installed = FeatureDelivery.objects.filter(deployment=OuterRef("pk"), state=FeatureDelivery.State.CONFIRMED)
+        rows = (
+            # guard: unscoped-ok: the same sweep
+            Deployment.objects.filter(state=S.VERIFIED, settled_at__gte=now - TELL_WINDOW)
+            .exclude(Exists(alerted))
+            .filter(Q(first_gated_file__isnull=True) | Exists(installed))
+            .select_related("server", "client")
+            .order_by("settled_at", "pk")
+        )
+        found = {f"{SUCCEEDED}:deployment:{row.pk}": row for row in rows}
+        told = alerts.told(found)
+        for dedupe, row in found.items():
+            if dedupe not in told:
+                alerts.tell(
+                    SUCCEEDED, subject_type=Subject.SERVER, subject_id=row.server_id, dedupe=dedupe,
+                    text=f"Deployment finished: server {_label(row)} runs {row.expected_version}.",
+                    link=f"/deployments/{row.pk}",
+                )  # fmt: skip
+    except Exception:
+        logger.exception("could not look for deployments that succeeded")
 
 
 def _ready_verified_servers(now) -> None:

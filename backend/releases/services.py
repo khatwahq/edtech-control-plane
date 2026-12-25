@@ -29,7 +29,7 @@ from django.utils import timezone
 from audit import services as audit
 from rbac import services as rbac
 
-from . import github, server_scripts
+from . import github, readiness, server_scripts
 from .exceptions import Conflict, CoolingDown, Forbidden, NotFound, PollFailed, StaleVersion, VersionRequired
 from .models import Release, ReleasePollState
 
@@ -253,3 +253,11 @@ def fetch_server_script(listing: server_scripts.Listed, name: str) -> bytes:
     content = github.fetch_file(listing.git_sha, server_scripts.PREFIX + name)
     server_scripts.check_file(listing, name, content)
     return content
+
+
+# --- whether a release may be deployed (releases.readiness): the list and the deploy pre-checks share one rule ------
+
+NOT_BUILT = readiness.NOT_BUILT
+release_refusal = readiness.refusal
+mirrored_images = readiness.images
+built_for = readiness.built_for

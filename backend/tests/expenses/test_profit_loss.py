@@ -331,13 +331,14 @@ def test_currencies_stay_apart_and_egp_uses_stored_rates_only(reader, books):
     totals = {row["currency"]: row for row in body["totals"]}
     assert figures(totals["EGP"]) == (5_000, 0, 5_000) and figures(totals["XTS"]) == (1_200, 300, 900)
     egp = body["converted"]
-    assert egp["basis"] == {"revenue": "newest_rate_of_the_month", "expenses": "stored_rate_on_payment_day"}
+    assert egp["basis"] == {"revenue": "own_rate_else_newest_of_the_month", "expenses": "stored_rate_on_payment_day"}
     assert figures(egp["total"]) == (55_500, 9_600, 45_900)
     assert figures(egp["total"]["services"]["khatwa_ai"]) == (50_500, 9_600, 40_900)
     assert egp["revenue_rows"] == {
         "rows_converted": 2,
         "rows_without_rate": 2,
         "totals_without_rate": [{"month": "2026-10", "rows": 2, "currency": "XTS", "amount_minor": 200, "exponent": 2}],
+        "rows_with_own_rate": 0,
     }
     assert egp["expense_rows"] == {
         "rows_converted": 1,
@@ -392,3 +393,35 @@ def test_a_service_with_only_refunds_or_costs_needs_no_note(reader, books):
     books.pay(date(2026, 11, 5), 100, "lms", kind="refund")
     books.spend(date(2026, 11, 7), 30, [("vstream", 30)])
     assert read(reader)["notes"] == []
+
+
+def test_a_payment_is_converted_by_its_own_rate_and_else_by_the_one_of_its_month(books, reader):
+    december = date(2026, 12, 3)
+    books.pay(december, 1_000, "lms", currency="XTS", fx_rate=Decimal("99"))
+    books.pay(december, 100, "lms", currency="XTS", kind="refund", fx_rate=Decimal("90"))
+    without = read(reader)["converted"]  # the month has no rate, and none is missing
+    assert without["total"]["revenue_minor"] == 99_000 - 9_000 and without["total"]["rates_missing"] is False
+    assert without["revenue_rows"] == {
+        "rows_converted": 2,
+        "rows_without_rate": 0,
+        "totals_without_rate": [],
+        "rows_with_own_rate": 2,
+    }
+
+    books.pay(december, 10, "lms", currency="XTS")
+    mixed = read(reader)["converted"]
+    assert mixed["total"]["revenue_minor"] == 90_000 and mixed["total"]["rates_missing"] is True
+    assert (mixed["revenue_rows"]["rows_with_own_rate"], mixed["revenue_rows"]["rows_without_rate"]) == (2, 1)
+
+    books.rate(date(2026, 12, 1), "2")  # for the third row only
+    books.pay(december, 7, "lms")  # EGP: converted, by no rate
+    converted = read(reader)["converted"]
+    assert converted["total"]["revenue_minor"] == 90_000 + 20 + 7 and converted["total"]["rates_missing"] is False
+    rows = converted["revenue_rows"]
+    assert (rows["rows_converted"], rows["rows_with_own_rate"], rows["rows_without_rate"]) == (4, 2, 0)
+
+
+def test_payments_with_their_own_rates_are_rounded_one_by_one(books, reader):
+    for _ in range(3):
+        books.pay(date(2026, 12, 3), 1, "lms", currency="XTS", fx_rate=Decimal("0.5"))  # 3, not round(1.5) = 2
+    assert read(reader)["converted"]["total"]["revenue_minor"] == 3

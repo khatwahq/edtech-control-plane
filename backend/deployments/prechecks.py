@@ -78,7 +78,8 @@ from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, SignatureState
+from releases import services as releases
+from releases.models import MirrorState, Release, ReleaseRebuild
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
@@ -147,18 +148,28 @@ def permission_for(client: Client) -> str:
 
 
 def reported_version(server_id) -> str:
-    # guard: unscoped-ok: a system read of the server's last report, for the pre-checks and verify
-    current = ServerHealth.objects.filter(server_id=server_id).values_list("current", flat=True).first() or {}
+    return reported_versions([server_id]).get(server_id, "")
+
+
+def reported_versions(server_ids) -> dict:
+    """``{server id: version}`` for the servers with a report, in one query."""
+    # guard: unscoped-ok: a system read of the servers' last reports, for the pre-checks, verify and the wizard
+    rows = ServerHealth.objects.filter(server_id__in=server_ids).values_list("server_id", "current")
+    return {server_id: _version_in(current) for server_id, current in rows}
+
+
+def _version_in(current) -> str:
     detail = current.get("detail") if isinstance(current, dict) else None
     release = detail.get("release") if isinstance(detail, dict) else None
     version = release.get("version") if isinstance(release, dict) else None
     return version if isinstance(version, str) and semver(version) else ""
 
 
-def known_version(server: Server) -> str:
-    """The highest version the panel knows runs on the server: its record, or what the agent last reported."""
+def known_version(server: Server, reported: str | None = None) -> str:
+    """The highest version the panel knows runs on the server: its record, or what the agent last reported
+    (``reported``, when the caller already read it)."""
     recorded = server.installed_release.tag if server.installed_release_id else ""
-    versions = [v for v in (recorded, reported_version(server.pk)) if semver(v)]
+    versions = [v for v in (recorded, reported_version(server.pk) if reported is None else reported) if semver(v)]
     return max(versions, key=semver, default="")
 
 
@@ -179,16 +190,11 @@ def _check_client(client: Client) -> None:
 
 
 def _check_release(client: Client, release: Release) -> None:
-    if release.withdrawn or release.integrity_alert or release.prerelease or semver(release.tag) is None:
-        refuse("release_not_available")
-    if client.stage == Client.Stage.LIVE and release.release_signature not in (SignatureState.VERIFIED,):
-        refuse("release_not_signed")
-    if release.mirror_state != MirrorState.MIRRORED:
-        refuse("release_not_mirrored")
-    # guard: unscoped-ok: the release's mirrored images, read for the pre-check
-    images = set(ReleaseImage.objects.filter(release=release).values_list("app", "client_id"))
-    if not {("backend", None), ("frontend", client.pk), ("dashboard", client.pk)} <= images:
-        refuse("release_not_built_for_client")
+    code = releases.release_refusal(release, live=client.stage == Client.Stage.LIVE)  # the releases list's rule too
+    if code:
+        refuse(code)
+    if not releases.built_for(releases.mirrored_images([release.pk])[release.pk], client.pk):
+        refuse(releases.NOT_BUILT)
     pin = client.pinned_release.tag if client.pinned_release_id else None
     if pin is not None and (semver(pin) is None or semver(release.tag) > semver(pin)):
         refuse("above_pin")

@@ -13,8 +13,12 @@ permission and to Owners; a holder of such a permission without an alert permiss
 those alerts (design/finance.md §7.4). An Owners' alert (``models.OWNERS``, the suspension proposal) is listed to
 Owners only, whatever permissions anyone else holds.
 
+A message that work finished well (``services.tell``) is no alert: these routes never list it, the inbox does.
+
 List filters: ``state`` (``active``: open or acknowledged; ``open``; ``acknowledged``; ``resolved``), ``severity``,
-``subject_type``, ``search`` (in the text). Each alert also says whether any of its messages failed for good.
+``subject_type``, ``search`` (in the text). Each alert also says whether any of its messages failed for good, and the
+name of its server or client (``subject_name``), null for the panel and for a reader who may not see that server or
+client (``notifications.details``).
 """
 
 from __future__ import annotations
@@ -27,8 +31,8 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
+from . import details, services
 from . import serializers as s
-from . import services
 from .exceptions import StaleVersion
 from .models import ALERT_READERS, AUDIENCE_READERS, Alert, Notification, Severity, Subject
 from .services import reader_key as _reader_key
@@ -73,7 +77,15 @@ def _failed_ids(user, key: str, ids) -> set:
 
 def _with_delivery(user, key: str, alerts: list[Alert]) -> list[dict]:
     failed = _failed_ids(user, key, [alert.pk for alert in alerts])
-    return [{**s.AlertSerializer(alert).data, "delivery_failed": alert.pk in failed} for alert in alerts]
+    typed = details.of(user, rbac.effective_permissions(user), alerts)
+    return [
+        {
+            **s.AlertSerializer(alert).data,
+            "subject_name": details.subject_name(alert, typed[alert.pk]),
+            "delivery_failed": alert.pk in failed,
+        }
+        for alert in alerts
+    ]
 
 
 class _AlertsView(APIView):

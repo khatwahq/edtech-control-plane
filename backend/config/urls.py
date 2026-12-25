@@ -27,6 +27,8 @@ urlpatterns = [
     path("api/", include("cloudflare.urls")),
     path("api/", include("selfupdate.urls")),
     path("api/", include("exports.urls")),
+    path("api/", include("clientlist.urls")),
+    path("api/", include("catalogs.urls")),
     # the agent's reports (design/observability.md §5): served on the hooks host only (deploy/edge/Caddyfile)
     path("hooks/report/", monitoring_views.report, name="hooks-report"),
     # the signed monthly report (design/finance.md §2.1): the same host, token and source rule, its own path

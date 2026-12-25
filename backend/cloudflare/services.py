@@ -20,7 +20,7 @@ from core.querysets import ALL
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import dns, gate
+from . import dns, gate, news
 from .api import ApiError, Cloudflare
 from .exceptions import Conflict, Invalid, NotFound
 from .models import DomainRecord, DomainSetup
@@ -37,6 +37,8 @@ HARD_LIMIT = timedelta(minutes=9)
 ACTIVE = "active"
 REFRESH_AFTER = timedelta(hours=23)  # under the wizard's day, so a healthy zone never reads as stale
 REFRESH_RETRY = timedelta(hours=1)
+POLLED = 20  # zones waiting for their nameservers that one tick asks about, the longest unasked first
+TICK = timedelta(minutes=5)  # how often ``tick`` runs (CELERY_BEAT_SCHEDULE; a test holds them together)
 A, S = DomainSetup.Action, DomainSetup.ActionState
 
 UPLOAD_WARNING = (
@@ -82,6 +84,35 @@ def client_of(pk) -> Client:
 def setup_of(client: Client) -> DomainSetup | None:
     # guard: unscoped-ok: the view has checked the permission (scope all)
     return DomainSetup.objects.filter(client=client, domain=(client.domain or "").lower().rstrip(".")).first()
+
+
+def next_check_at(row: DomainSetup | None):
+    """When the worker is due to ask Cloudflare about this zone again by itself (``tick``), never a past time: now, when
+    it is due already. A waiting zone counts those ahead of it, ``POLLED`` a tick. None: it will not (no zone,
+    Cloudflare off, a step in progress, or no longer the client's domain). A stuck step is ended by the next tick, so it
+    does not count as one in progress. The tick that finds it due runs within ``TICK``."""
+    if row is None or not row.zone_id or not enabled():
+        return None
+    now = timezone.now()
+    if row.zone_status != ACTIVE:
+        due = row.zone_checked_at + TICK if row.zone_checked_at else now
+        ahead = _waiting().filter(zone_checked_at__isnull=True).exclude(pk=row.pk)
+        if row.zone_checked_at:
+            ahead = _waiting().filter(Q(zone_checked_at__isnull=True) | Q(zone_checked_at__lt=row.zone_checked_at))
+        return max(due, now) + TICK * (ahead.count() // POLLED)
+    stuck = row.action_state == S.RUNNING and row.action_at is not None and row.action_at < now - STUCK
+    if (row.action_state in (S.QUEUED, S.RUNNING) and not stuck) or row.domain != row.client.domain:
+        return None
+    due = row.records_checked_at + REFRESH_AFTER if row.records_checked_at else now
+    if row.records_tried_at:
+        due = max(due, row.records_tried_at + REFRESH_RETRY)
+    return max(due, now)
+
+
+def _waiting():
+    """The zones that wait for their nameservers."""
+    # guard: unscoped-ok: the worker's own sweep, and a count of it
+    return DomainSetup.objects.exclude(zone_id="").exclude(zone_status=ACTIVE)
 
 
 def _details(row: DomainSetup, **more) -> dict:
@@ -393,6 +424,7 @@ def tick(api_factory=Cloudflare) -> None:
     if not enabled():
         return
     now = timezone.now()
+    news.tell_connected(now)
     # guard: unscoped-ok: the worker's own sweep
     for row in DomainSetup.objects.filter(action_state=S.QUEUED, action_at__lt=now - timedelta(minutes=2))[:20]:
         _send(str(row.pk))
@@ -400,9 +432,7 @@ def tick(api_factory=Cloudflare) -> None:
     DomainSetup.objects.filter(action_state=S.RUNNING, action_at__lt=now - STUCK).update(
         action_state=S.FAILED, error="timeout"
     )
-    # guard: unscoped-ok: the worker's own sweep
-    waiting = DomainSetup.objects.exclude(zone_id="").exclude(zone_status=ACTIVE).order_by("zone_checked_at")[:20]
-    for row in waiting:
+    for row in _waiting().order_by(F("zone_checked_at").asc(nulls_first=True))[:POLLED]:
         try:
             zone = api_factory().get_zone(row.zone_id)
         except ApiError as exc:

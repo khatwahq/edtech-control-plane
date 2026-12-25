@@ -4,8 +4,9 @@
 minimum, a band or a currency value.
 
 The default commission terms start empty (no number in code or a migration); the student count source starts empty
-(FQ14 is open); the company name (the seller an emailed invoice names, PR F9) starts empty; the payment terms (14
-days) and the overdue days before a suspension proposal (30) are the owner's.
+(FQ14 is open); the company name (the seller an emailed invoice names, PR F9) and the invoice footer (copied into an
+invoice's snapshot at issue) start empty; the payment terms (14 days) and the overdue days before a suspension proposal
+(30) are the owner's.
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the Settings row, then the session (step 3), the
 step-up, the write and the audit event (last).
@@ -14,6 +15,7 @@ step-up, the write and the audit event (last).
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from django.db import IntegrityError, transaction
 
@@ -22,7 +24,15 @@ from audit import services as audit
 from rbac import services as rbac
 
 from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import COMPANY_NAME_MAX, CURRENCY, MANAGE, MAX_DAYS_SETTING, CommissionTerms, FinanceSettings
+from .models import (
+    COMPANY_NAME_MAX,
+    CURRENCY,
+    INVOICE_FOOTER_MAX,
+    MANAGE,
+    MAX_DAYS_SETTING,
+    CommissionTerms,
+    FinanceSettings,
+)
 from .services import check_bands, check_model
 
 BUSINESS = "clients.business_metrics"
@@ -36,7 +46,9 @@ TERMS_COLUMNS = {
 }
 DAY_FIELDS = ("payment_terms_days", "overdue_proposal_days")
 CURRENCY_RE = re.compile(CURRENCY)
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")  # the name goes into an email's subject: one line, no control character
+# the name goes into an email's subject and the footer under an invoice: one line, so no control character and no other
+# line break, and none of the marks that reorder what follows. Joiners and plain direction marks are part of Arabic text
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 
 
 def current() -> FinanceSettings:
@@ -93,6 +105,13 @@ def _checked_terms(terms) -> dict:
     return {column: terms.get(key) for key, column in TERMS_COLUMNS.items()}
 
 
+def _one_line(text, longest: int) -> bool:
+    """One line of text that a reader can see, or nothing at all."""
+    if not isinstance(text, str) or len(text.strip()) > longest or _CONTROL.search(text):
+        return False
+    return not text.strip() or any(unicodedata.category(char)[0] not in "CZ" for char in text)
+
+
 def _checked(changes: dict) -> dict:
     values = {}
     if "commission_terms" in changes:
@@ -104,9 +123,17 @@ def _checked(changes: dict) -> dict:
         values["student_count_source"] = source
     if "company_name" in changes:
         name = changes["company_name"]
-        if not isinstance(name, str) or len(name.strip()) > COMPANY_NAME_MAX or _CONTROL.search(name):
+        if not _one_line(name, COMPANY_NAME_MAX):
             raise Invalid(f"Give the company's name: one line, at most {COMPANY_NAME_MAX} characters.", "invalid_name")
         values["company_name"] = name.strip()
+    if "invoice_footer" in changes:
+        footer = changes["invoice_footer"]
+        if not _one_line(footer, INVOICE_FOOTER_MAX):
+            raise Invalid(
+                f"Give the invoice footer as one line of text, at most {INVOICE_FOOTER_MAX} characters.",
+                "invalid_footer",
+            )
+        values["invoice_footer"] = footer.strip()
     for name in DAY_FIELDS:
         if name in changes:
             days = changes[name]

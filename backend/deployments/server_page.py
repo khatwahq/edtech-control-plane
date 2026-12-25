@@ -46,7 +46,7 @@ def _row(row: Deployment) -> dict:
         "state": row.state,
         "result": row.result or None,
         "outcome": OUTCOMES.get(row.state, "attention"),
-        "requested_by": row.job.requested_by.email,
+        "requested_by": row.job.requested_by.name,
         "started_at": row.started_at.isoformat(),
         "finished_at": row.finished_at.isoformat() if row.finished_at else None,
         "duration_s": int(took.total_seconds()) if took is not None else None,

@@ -146,20 +146,20 @@ New app `monitoring` (proposed name). Wide rows, one per server per minute, so 5
 | `UptimeDay` | per server per day: uptime % from the probe | for the life of the client |
 | `BusinessDay` | per **client** per day: the business counts of §2.2, from the client's business source server only (§7.3) | for the life of the client |
 | `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | all |
-| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | revoked rows 1 year |
+| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | all (the hash of a revoked token is blanked after 1 year) |
 | `MaintenanceWindow` | per server: start, planned end, actual end, reason, by whom | for the life of the client |
 
 **ServerHealth states, one list used everywhere** (the pages' badges are the same list): `unknown` (no probe or
 report yet), `ok`, `degraded`, `down`, `silent` (probe ok, agent silent), `maintenance`.
 
-**Owner's rule, 24 Dec:** measured and reported data is kept. The nightly delete covers only revoked report tokens; a
-retention for any other table needs the Supervisor's OK. The sizes below are what the first design assumed with
+**Owner's rule, 24 Dec:** measured and reported data is kept. No nightly job deletes a row: a year after a report token is
+revoked, only its secret hash is blanked. A retention for any table needs the Supervisor's OK. The sizes below are what the first design assumed with
 deletion; without it the samples grow by roughly 20 to 25 GB a year for each 25 servers (estimate from these row
 sizes), so the panel database's disk and backup size need watching.
 
 Charts read: 24 h from `ReportSample` (1,440 points), 7 d and 30 d from `MetricHour` (168 and 720 points). Rollups
-run in the worker every hour and nightly; deletes run nightly in batches (or by daily partitions if needed later).
-Rollups and deletes never touch `ServerHealth`; a late report never changes it either (§5.5).
+run in the worker every hour and nightly; the token-hash blanking runs nightly in batches.
+Rollups and the nightly job never touch `ServerHealth`; a late report never changes it either (§5.5).
 
 **Size for 50 servers** (row sizes estimated with indexes):
 
@@ -239,18 +239,25 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.3 Schema validation
 
-- A versioned schema (`edtech-report/2`; `/1` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
+- A versioned schema (`edtech-report/3`; `/1` and `/2` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
   0–100, counts ≥ 0 and capped), every string an enum or a strict pattern (route templates
   `^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$`, image refs, version `^v\d+\.\d+\.\d+$`, exception class
   names `^[A-Za-z_][A-Za-z0-9_.]{0,80}$`), lists capped (containers 30, routes 50, mounts 10, interfaces 8).
 - The schema lives in **both** repositories with one shared test vector (as the features file does).
-- **Versions.** `edtech-report/2` (current) is `/1` plus three nullable `database` values, `backup_role_dedicated`
+- **Versions.** `edtech-report/2` is `/1` plus three nullable `database` values, `backup_role_dedicated`
   (flag), `backup_session_s` (count, seconds; `null` = no backup session open, or not measured) and `backup_overdue`
   (flag), and `security.public_ports` may be `null` (unknown: never clears or raises the port alert; the status page
-  shows "unknown"). The panel accepts both versions during the transition: a `/1` report has the three values absent,
-  read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
+  shows "unknown"). A `/1` report has the three values absent, read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
   shared vectors are `backend/monitoring/schema/report-v1.json` and `report-v2.json`; the two differ only in the
   version and the three keys. The new values are kept in the sample's `detail` (no new column, not charted).
+- `edtech-report/3` (current) is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
+  the running backend really uses for its flags `ui_v2` and `staff_ui_v2` (after defaults and validation), or `null`
+  when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
+  `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
+  `report-v2.json` only in the version and this key.
+- **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
+  goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps
+  a copy of `report_schema.py` and of the vectors and takes both whole when its agent moves to a new version.
 - A refused report answers `422` with one error code (never an echo of the input) and is counted; 10 refused in a row
   from one server opens a warning "agent reports are refused" (usually a version skew between agent and panel).
 
@@ -451,6 +458,10 @@ One table, one row per server: client, server, state badge (the six states of §
 p95, 5xx %, uptime 30 days, last live report, open alerts (count by severity), features days left, renewal date, and
 (with `servers.costs`) monthly cost. Filters by state, client, provider; a summary row of stat cards (servers by state,
 open critical alerts, servers renewing in 14 days). Sorted by the worst first. Needs `servers.view`.
+Each row of the answer also has the address and the specs (`address`, `vcpu`, `ram_mb`, `disk_gb`, as `/api/servers/`
+shows them to the same readers) and `certificate_days_left`: whole days to the expiry of the last certificate the probe
+read, null when none is known, negative when it has expired. The list is not paged, so the page searches it by name,
+client or address itself.
 
 **Polished after O5 (owner's review of the demo, 2026-12-07).** The state measures whether the server answers the
 probe and its agent reports, not whether every value is fine, so a server could read "Healthy" with a critical alert
@@ -518,6 +529,11 @@ platform resets its per-day counters at Cairo midnight. The row is a rollup: a r
 counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
 fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
+
+**Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last
+day that measured one, with `day`, `sampled_at`, `fresh`, `source_set` and `source_missing`. `fresh` is computed by
+the server: that number's report was sampled within three report intervals (3 minutes); no number is not fresh. Same permission as the business
+page (`clients.business_metrics`). The count comes from the server reports; the finance reports carry none.
 
 **The source rule (owner's decision, 2026-12-07).** The candidates are the client's servers in service: `ready` or
 `maintenance` (a server in maintenance still reports), not archived. A client that is not archived, has no source and

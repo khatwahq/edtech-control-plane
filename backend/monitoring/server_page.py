@@ -94,9 +94,10 @@ def _resources(health: ServerHealth | None, now: datetime) -> dict:
     }
 
 
-def _forecast(user, key: str, server: Server, current: float | None, now: datetime) -> dict:
+def _forecast(user, key: str, server: Server, current: float | None, reported_at: datetime | None, now) -> dict:
     """When the fullest mount passes ``FORECAST_PCT``: a straight line through the daily means of the last 30 days,
-    today included."""
+    from the last known value on **its** day. A silent server's days since then are taken off; once the line has passed
+    the threshold meanwhile, nothing is known (``not_enough_data``) until it reports again."""
     today = now.astimezone(UTC).date()
     rows = MetricDay.objects.for_user(user, key).filter(
         server=server, day__gt=today - timedelta(days=FORECAST_BASIS_DAYS), day__lte=today
@@ -106,7 +107,9 @@ def _forecast(user, key: str, server: Server, current: float | None, now: dateti
         mean = (stats.get("disk_pct_max") or [None, None, None])[1]
         if mean is not None:
             points.append((day.toordinal(), mean))
-    now_pct = current if current is not None else (points[-1][1] if points else None)
+    now_pct, age = (points[-1][1], today.toordinal() - points[-1][0]) if points else (None, 0)
+    if current is not None:
+        now_pct, age = current, (today - reported_at.astimezone(UTC).date()).days
     days = None
     if now_pct is not None and now_pct >= FORECAST_PCT:
         outlook = "passed"
@@ -116,21 +119,27 @@ def _forecast(user, key: str, server: Server, current: float | None, now: dateti
         mean_x = sum(x for x, _ in points) / len(points)
         mean_y = sum(y for _, y in points) / len(points)
         slope = sum((x - mean_x) * (y - mean_y) for x, y in points) / sum((x - mean_x) ** 2 for x, _ in points)
-        left = math.ceil((FORECAST_PCT - now_pct) / slope) if slope > 0 else None
-        outlook = "growing" if left is not None and left <= FORECAST_MAX_DAYS else "not_growing"
+        # rounded first: 11.000000000000002 days are 11, not 12
+        left = math.ceil(round((FORECAST_PCT - now_pct) / slope, 6)) - age if slope > 0 else None
+        if left is not None and left < 1:
+            outlook = "not_enough_data"
+        else:
+            outlook = "growing" if left is not None and left <= FORECAST_MAX_DAYS else "not_growing"
         days = left if outlook == "growing" else None
     return {"threshold_pct": FORECAST_PCT, "status": outlook, "days": days, "basis_days": len(points)}
 
 
 def _certificate(health: ServerHealth | None, domain: str, now: datetime) -> dict:
-    """The daily TLS probe's reading and the reported renewal timer. The probe keeps no issuer or issue date."""
-    not_after = health.tls_not_after if health and not health.tls_error else None
+    """The daily TLS probe's reading and the reported renewal timer. The probe keeps no issuer or issue date. The
+    expiry is the fleet list's (``status.certificate_at``): a check that failed keeps the last date read, since an
+    expired certificate is itself a failed check, and ``days_left`` is negative once it has passed."""
+    not_after = status.certificate_at(health)
     values = (health.current.get("values") or {}) if health else {}
     checked = health.tls_checked_at if health else None
     return {
         "domain": domain or None,
         "expires_at": _iso(not_after),
-        "days_left": max(0, int((not_after - now).total_seconds() // 86400)) if not_after else None,
+        "days_left": status.days_until(not_after, now),
         "checked_at": _iso(checked),
         "error": (health.tls_error or None) if health else None,
         "names_missing": health.tls_missing if checked else None,
@@ -188,7 +197,9 @@ def overview(user, key: str, server: Server, now: datetime) -> dict:
     held = rbac.effective_permissions(user)
     health = ServerHealth.objects.for_user(user, key).filter(server=server).first()
     resources = _resources(health, now)
-    resources["disk"]["forecast"] = _forecast(user, key, server, resources["disk"]["used_pct_max"], now)
+    resources["disk"]["forecast"] = _forecast(
+        user, key, server, resources["disk"]["used_pct_max"], health.last_report_at if health else None, now
+    )
     resources["traffic"] = {"used_bytes": None, "limit_bytes": None, "resets_on": None}
     client = server.client if server.client_id else None
     identity = {

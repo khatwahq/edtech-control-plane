@@ -534,6 +534,8 @@ APPS = {
     "aireviewer",
     "cloudflare",
     "exports",
+    "clientlist",
+    "catalogs",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 

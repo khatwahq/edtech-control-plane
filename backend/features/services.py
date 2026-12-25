@@ -12,6 +12,9 @@ A set (a package's keys, or a client's custom set) is valid when every key is in
 is a released product feature (never a control switch: ``suspended_mode`` follows ``Client.status`` only, §3.5), has
 its requirements in the set, and includes every core key; and the set is not empty.
 
+The one setting here that does reach a server is the client's "Powered by Khatwa" switch (``set_powered_by``): the
+signer writes it into the next file it signs. It needs ``features.sign`` and its step-up instead.
+
 Lock order: the actor (step 1), the ``Client`` row, the ``Package`` row, the ``ChosenPackage`` row (step 2), the
 session (step 3), the step-up, then the audit event.
 """
@@ -31,7 +34,7 @@ from rbac import services as rbac
 
 from . import catalog
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import PERMISSION, ChosenPackage, FeatureFile, Package
+from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package
 
 PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PACKAGE_FIELDS = ("name", "description", "features")
@@ -428,6 +431,40 @@ def reapply(actor, client: Client, *, reason: str, version: int | None, request=
     return choice
 
 
+# --- the "Powered by Khatwa" switch ---------------------------------------------------------------------------
+
+
+@audit.refusals("features.powered_by_set", target_type="client", target_arg="client")
+def set_powered_by(actor, client: Client, *, shown: bool, reason: str, version: int | None, request=None) -> Client:
+    """Whether ``client``'s platform shows "Powered by Khatwa". It is part of the features file, so it needs
+    ``features.sign`` (not ``features.manage``: the next file the signer writes, a renewal included, carries it without
+    another approval), a client reader, the client's version, a written reason and a fresh step-up (purpose
+    ``features.sign``). Signs and sends nothing by itself."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, SIGN)
+        _require_client_reader(permissions)
+        client = _lock_client(client.pk)
+        _check_version(version, client.version)
+        reason = _clean_reason(reason)
+        if client.powered_by_khatwa == shown:
+            raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), SIGN)
+        client.powered_by_khatwa = shown
+        client.version += 1
+        client.save(update_fields=["powered_by_khatwa", "version", "updated_at"])
+        audit.record(
+            "features.powered_by_set",
+            actor=actor,
+            target_type="client",
+            target_id=client.pk,
+            request=request,
+            details={"powered_by_khatwa": shown, "reason_given": True},
+        )
+    return client
+
+
 # --- reads -----------------------------------------------------------------------------------------------------------
 
 
@@ -469,3 +506,37 @@ def confirmed_file_ok(client_id, *, min_days: int) -> bool:
     newest = FeatureFile.objects.filter(client_id=client_id, state=FeatureFile.State.CONFIRMED).order_by("-version")
     expires = newest.values_list("expires_at", flat=True).first()
     return expires is not None and expires - timezone.now() >= timedelta(days=min_days)
+
+
+# --- a client's chosen package, as the screens show it ---------------------------------------------------------------
+
+
+def is_outdated(choice: ChosenPackage) -> bool:
+    """The client is on an older version of its package."""
+    return choice.package is not None and choice.package_version < choice.package.version
+
+
+def matches_package(choice: ChosenPackage) -> bool:
+    """The chosen set is exactly the package's current set."""
+    package = choice.package
+    return (
+        package is not None
+        and choice.package_version == package.version
+        and sorted(choice.features) == sorted(package.features)
+    )
+
+
+def chosen_packages(user, client_ids) -> dict:
+    """``{client id: {...}}`` for the clients list: the package each client is meant to have (``package`` null and
+    ``custom`` true for a custom set). In one read for any number of clients; the caller holds ``features.manage`` and
+    a client reader, as on ``/api/clients/<id>/package/``."""
+    chosen = ChosenPackage.objects.for_user(user, PERMISSION).filter(client_id__in=client_ids)
+    return {
+        choice.client_id: {
+            "package": {"id": str(choice.package_id), "name": choice.package.name} if choice.package_id else None,
+            "custom": choice.package_id is None,
+            "outdated": is_outdated(choice),
+            "matches_package": matches_package(choice),
+        }
+        for choice in chosen.select_related("package")
+    }

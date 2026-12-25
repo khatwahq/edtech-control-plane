@@ -11,7 +11,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from audit import services as audit
-from monitoring import status
+from monitoring import server_activity, status
 from monitoring.models import BackupRun, MetricDay, ProbeSample, ServerHealth
 from notifications import services as notifications
 
@@ -79,7 +79,7 @@ def days(server, values):
     ("values", "status_code", "left"),
     [
         ([60, 61, 62], "not_enough_data", None),
-        ([60 + n for n in range(10)], "growing", 11),  # 1 % a day; the last mean is 69
+        ([60 + n for n in range(10)], "growing", 10),  # 1 % a day; the last mean, 69, is yesterday's
         ([50] * 10, "not_growing", None),
         ([85] * 10, "passed", None),
     ],
@@ -94,6 +94,58 @@ def test_the_forecast_window_is_30_days_today_included(clock, server):
     days(server, [50] * 35)  # ages 1..35
     MetricDay.objects.create(server=server, day=NOW.date(), samples=1, stats={"disk_pct_max": [50, 50, 50]})
     assert read(reader(clock), server)["resources"]["disk"]["forecast"]["basis_days"] == 30
+
+
+def test_the_forecast_of_a_silent_server_counts_from_its_last_value(clock, server):
+    actor = reader(clock)
+
+    def means(ages, value):
+        MetricDay.objects.filter(server=server).delete()
+        for age in ages:
+            day = (NOW - timedelta(days=age)).date()
+            MetricDay.objects.create(server=server, day=day, samples=1, stats={"disk_pct_max": [0, value(age), 0]})
+        return read(actor, server)["resources"]["disk"]["forecast"]
+
+    assert means(range(10, 20), lambda age: 79 - age)["days"] == 1  # 69 % ten days ago, 1 % a day
+    gone = means(range(12, 22), lambda age: 81 - age)  # 69 % twelve days ago: over it by now, or not; nobody knows
+    assert (gone["status"], gone["days"]) == ("not_enough_data", None)
+    assert means(range(0, 40), lambda age: 50)["basis_days"] == 30  # today included
+
+
+@pytest.mark.parametrize(("left", "error"), [(-2, "tls_verify"), (5, "timeout"), (0, "")])
+def test_the_certificate_card_says_what_the_fleet_list_says(clock, server, left, error):
+    """An expired certificate is itself a failed check: its date stays, and the days are negative."""
+    health = ServerHealth.objects.create(
+        server=server, tls_checked_at=NOW, tls_error=error, tls_not_after=NOW + timedelta(days=left, hours=1)
+    )
+    actor = reader(clock)
+    card = read(actor, server)["certificate"]
+    assert (card["days_left"], card["error"]) == (left, error or None) and card["expires_at"]
+    health.target_error = "no_domain"  # the domain was cleared: the date is no longer this server's
+    health.save()
+    card = read(actor, server)["certificate"]
+    assert (card["days_left"], card["expires_at"]) == (None, None)
+
+
+def test_activity_has_the_acknowledgement_of_the_servers_own_alert(clock, server):
+    actor = reader(clock, **{"audit.view": "all"})
+    for row in (alert(server), alert(make_server())):
+        audit.record(
+            "alert.acknowledged", actor=actor.user, target_type="alert", target_id=row.pk,
+            details={"kind": row.kind, "severity": row.severity},
+        )  # fmt: skip
+    codes = [item["code"] for item in read(actor, server, "page/activity/")["results"]]
+    assert sorted(codes) == ["alert.acknowledged", "alert.opened"]
+
+
+def test_activity_says_when_it_ends_before_the_oldest(clock, server, monkeypatch):
+    monkeypatch.setattr(server_activity, "LAST_PAGE", 2)
+    actor = reader(clock, **{"audit.view": "all"})
+    for n in range(41):
+        at = NOW - timedelta(hours=n)
+        BackupRun.objects.create(server=server, kind="nightly", stamp=at, ok=True, reported_at=at)
+    pages = [read(actor, server, f"page/activity/?page={page}") for page in (1, 2)]
+    assert [(page["has_more"], page["ended_early"]) for page in pages] == [(True, False), (False, True)]
 
 
 def alert(server, kind="health.down"):
@@ -213,3 +265,14 @@ def test_the_query_count_does_not_grow_with_the_rows(clock, server, path):
         second = read(actor, server, path)
     assert len(second["results"]) > len(first["results"])
     assert len(large) == len(small)
+
+
+def test_a_message_that_work_is_done_is_no_alert_of_the_server(clock, server):
+    """The inbox's news about a server (``notifications.services.tell``) is not in its alerts, nor in their count."""
+    alert(server)
+    assert notifications.tell(
+        "server.prepared", subject_type="server", subject_id=server.pk, text="Work done.", dedupe="server.prepared:x"
+    )
+    actor = sign_in(clock, "both@example.test", {"servers.view": "all", "alerts.view": "all"})
+    data = read(actor, server, "page/alerts/")
+    assert data["count"] == 1 and [row["kind"] for row in data["results"]] == ["health.down"]

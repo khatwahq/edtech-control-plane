@@ -2,16 +2,18 @@
 
 Permission as the audit page (``audit.view``; scope ``own`` shows the events the reader did) plus a server reader.
 Each item is a code and whitelisted values for the panel to word: never free text, an address or an address of a
-caller. An event is about the server when it targets it, when an alert event names it, or when a deployment event's
-details name it.
+caller. An event is about the server when it targets it, when an alert event names it or its alert is the server's (an
+acknowledgement names the alert only), or when a deployment event's details name it.
 """
 
 from __future__ import annotations
 
-from django.db.models import Q
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 
 from audit import services as audit
 from fleet.models import Server
+from notifications.models import Alert, Subject
 
 from .models import BackupRun
 
@@ -33,9 +35,14 @@ def _category(action: str) -> str:
 
 def _events(user, server: Server, chosen: str):
     pk = str(server.pk)
+    # guard: unscoped-ok: ids only, to find the audit events of this server's alerts; the reader's own events rule holds
+    alerts = Alert.objects.filter(subject_type=Subject.SERVER, subject_id=server.pk).annotate(
+        ref=Cast("pk", CharField())
+    )
     about = (
         Q(target_type="server", target_id=pk)
         | Q(action__startswith="alert.", details__subject_id=pk)
+        | Q(action="alert.acknowledged", target_type="alert", target_id__in=alerts.values("ref"))
         | Q(action__startswith="deployment.", details__server_id=pk)
     )
     rows = audit.visible_events(user).filter(about)
@@ -75,7 +82,8 @@ def _run(run: BackupRun) -> dict:
 
 
 def activity(user, key: str, server: Server, *, chosen: str, page: int) -> dict:
-    """Newest first. Each source gives its newest ``page * PAGE + 1`` rows; the two are merged and cut."""
+    """Newest first. Each source gives its newest ``page * PAGE + 1`` rows; the two are merged and cut. The feed ends
+    at ``LAST_PAGE``: ``ended_early`` says that there are older ones, which the audit page has."""
     wanted = page * PAGE + 1
     items = []
     if chosen != "backup":
@@ -89,5 +97,6 @@ def activity(user, key: str, server: Server, *, chosen: str, page: int) -> dict:
         "results": [data for _, data in items[(page - 1) * PAGE : page * PAGE]],
         "page": page,
         "has_more": len(items) > page * PAGE and page < LAST_PAGE,
+        "ended_early": len(items) > page * PAGE and page >= LAST_PAGE,
         "page_size": PAGE,
     }

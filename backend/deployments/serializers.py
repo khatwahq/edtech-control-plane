@@ -60,6 +60,7 @@ class DeploymentSerializer(StrictModelSerializer):
     client_name = serializers.CharField(source="client.name", read_only=True)
     client_slug = serializers.CharField(source="client.slug", read_only=True)
     requested_by = serializers.CharField(source="job.requested_by.email", read_only=True)
+    requested_by_name = serializers.CharField(source="job.requested_by.name", read_only=True)
     reason = serializers.CharField(source="job.reason", read_only=True)
     confirm_until = serializers.SerializerMethodField()
     approved_by = serializers.SerializerMethodField()
@@ -68,7 +69,7 @@ class DeploymentSerializer(StrictModelSerializer):
         model = Deployment
         fields = [
             "id", "job", "client", "client_name", "client_slug", "server", "server_label", "release", "tag", "kind",
-            "reconciles", "stage", "state", "requested_by", "reason",
+            "reconciles", "stage", "state", "requested_by", "requested_by_name", "reason",
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
             "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
             "finished_at", "verify_until", "settled_at", "pull_access_revoked", "backup_unverified_no_agent",

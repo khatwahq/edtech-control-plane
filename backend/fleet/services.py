@@ -38,6 +38,7 @@ from releases.models import RELEASE_READERS, Release
 from vault import services as vault
 
 from . import endpoints as endpoint_rules  # noqa: F401  (GAP 15: the panel-endpoints rules, for deployments and remote)
+from .client_list import Pages, client_rows, listed_clients, matching_clients  # noqa: F401  (for clientlist)
 from .eligibility import Eligibility
 from .eligibility import update_eligibility as _update_eligibility
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -1528,6 +1529,7 @@ def _record_ssh_event(row: SshEvent) -> None:
 
 PREPARE_FAILED_ALERT = "server.prepare_failed"  # GAP 4: a prepare that failed (warning; a later ok resolves it)
 PREPARE_KEY_ALERT = "server.prepare_root_key_left"  # GAP 4: the panel's root key is still on the server (critical)
+PREPARED = "server.prepared"  # the inbox message of a prepare that ended ok (no problem: alerts.tell)
 PREPARE_ACTIONS = (SshEvent.Action.PREPARE_FINISHED, SshEvent.Action.PREPARE_KEY_LEFT)
 
 
@@ -1560,6 +1562,23 @@ def _prepare_alert(row: SshEvent) -> None:
     elif state == "ok":
         alerts.resolve_alert(prepare_alert_dedupe(PREPARE_FAILED_ALERT, row.server_ref))
         alerts.resolve_alert(prepare_alert_dedupe(PREPARE_KEY_ALERT, row.server_ref))
+        _tell_prepared(row)
+
+
+def _tell_prepared(row: SshEvent) -> None:
+    """Once per prepare, whatever its outbox row goes through."""
+    # guard: unscoped-ok: the label of the server the event is about (a system read)
+    label = Server.objects.filter(pk=row.server_ref).values_list("label", flat=True).first()
+    if label is None:
+        return
+    alerts.tell(
+        PREPARED,
+        subject_type=Subject.SERVER,
+        subject_id=row.server_ref,
+        text=f"Server {label} is prepared. The setup finished without a problem.",
+        dedupe=f"{PREPARED}:prepare:{row.details.get('prepare_id') or row.pk}",
+        link=f"/fleet/servers/{row.server_ref}/status",
+    )
 
 
 ENDPOINTS_FAILED_ALERT = "server.endpoints_failed"  # GAP 15: a panel-endpoints set that failed (warning)

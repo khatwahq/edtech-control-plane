@@ -126,7 +126,7 @@ describe("exchange rate refusals in plain words", () => {
 
 /** (F7a) The invoice and payment writes' codes, and the fixed lists the screens name, read from the backend. */
 const INVOICES = readFrontendFile("../backend/finance/invoices.py");
-const PAYMENTS = readFrontendFile("../backend/finance/payments.py");
+const PAYMENTS = ["payments", "allocations", "payment_fx"].map((name) => readFrontendFile(`../backend/finance/${name}.py`)).join("");
 
 /** A TextChoices class's values, after its docstring if it has one: `start` matches the class line. */
 function choiceValues(text: string, start: RegExp): string[] {
@@ -165,7 +165,7 @@ describe("invoice and payment refusals in plain words", () => {
   it("reads the backend's codes (the scan bites)", () => {
     expect(refusalCodes(INVOICES)).toEqual(expect.arrayContaining(["credit_exceeds_total", "has_credit_notes", "business_numbers_hidden", "issuing_disabled"]));
     expect(pickedCodes(INVOICES)).toEqual(["draft_exists", "already_issued"]);
-    expect(refusalCodes(PAYMENTS)).toEqual(expect.arrayContaining(["duplicate_reference", "possible_duplicate", "already_reversed", "note_required"]));
+    expect(refusalCodes(PAYMENTS)).toEqual(expect.arrayContaining(["duplicate_reference", "possible_duplicate", "already_reversed", "note_required", "exceeds_open", "already_cancelled"]));
   });
 
   it("covers every refusal of the invoice writes", () => {

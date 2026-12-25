@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "cloudflare",
     "selfupdate",
     "exports",
+    "clientlist",
+    "catalogs",
 ]
 
 MIDDLEWARE = [
@@ -411,6 +413,11 @@ CELERY_BEAT_SCHEDULE = {
     "finance-overdue-invoices": {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),
+    },
+    # finance (design/finance.md §4.6): service charges that wait for a contract, daily at 06:45 (Cairo)
+    "finance-waiting-charges": {
+        "task": "finance.tasks.sweep_waiting_charges",
+        "schedule": crontab(minute=45, hour=6),
     },
     # expenses: the reminders before each vendor's due date, and the overdue one after it (Cairo; idempotent)
     "expenses-vendor-reminders": {

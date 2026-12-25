@@ -369,6 +369,13 @@ _register(
     "package_version",
     "reason_given",
 )
+# The client's "Powered by Khatwa" switch (on the client; the signer writes it into the next file only when it is off).
+_register(
+    "features.powered_by_set",
+    "Client's Powered by Khatwa signature switched",
+    "powered_by_khatwa",
+    "reason_given",
+)
 _register("features.sign_cancelled", "Features signing request cancelled (Owner)", "request_id", "kind")
 _register(
     "features.file_signed",
@@ -386,6 +393,7 @@ _register(
     "risky",
     "support_whatsapp",
     "support_whatsapp_changed",
+    "powered_by_khatwa",
     "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
@@ -629,6 +637,7 @@ _register("alert.resolved", "Alert resolved (its condition cleared)", "kind", "s
 _register(
     "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
 )
+_register("notification.told", "Inbox message written: work finished well", "kind", "subject_type", "subject_id")
 _register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
@@ -714,6 +723,13 @@ _register("crm.followup_cancelled", "Follow-up cancelled (automatic: the lead wa
 _register("crm.stage_saved", "Pipeline stage added or edited", "slug", "fields", "created")
 _register("crm.lost_reason_saved", "Lost reason added or edited", "slug", "fields", "created")
 _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "created")
+# --- catalogs: the providers, regions and server plans a form offers (§6.2zk) ----------------------------------------
+# One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
+# entry's name or a plan's price.
+_register(
+    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
+    "created",
+)  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
 # (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).
@@ -778,11 +794,11 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service", "has_fx_rate",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service", "has_fx_rate",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
@@ -795,6 +811,14 @@ _register(
 _register(
     "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
     "purpose", "previous_purpose", "version",
+)  # fmt: skip
+_register(
+    "finance.payment_allocated", "Payment linked to an invoice it pays", "allocation_id", "payment_id", "invoice_id",
+    "client_id", "number", "settled",
+)  # fmt: skip
+_register(
+    "finance.payment_allocation_cancelled", "Link of a payment to an invoice cancelled (a new row names it)",
+    "allocation_id", "cancelled_allocation_id", "payment_id", "invoice_id", "client_id", "number", "reason_given",
 )  # fmt: skip
 
 # --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
@@ -941,10 +965,14 @@ _register(
 _register("domain.ssl_strict", "SSL mode set to Full (strict)", "client_id", "domain")
 _register("domain.real_ip_confirmed", "Server's real-IP setup confirmed", "client_id", "domain", "server_id")
 _register("domain.failed", "Cloudflare step failed", "client_id", "domain", "step", "error")
+# the connection test (Owners): its result is a fixed code, never Cloudflare's words
+_register("cloudflare.test_requested", "Cloudflare connection test requested")
+_register("cloudflare.tested", "Cloudflare connection tested", "result")
 
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
 _register("onboarding.started", "Onboarding wizard started for a client", "client_id")
+_register("onboarding.step_kept", "Onboarding wizard left at a step", "step")
 _register("onboarding.brand_saved", "Brand step saved", "step", "fields", "problem_fields")
 _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
@@ -1038,7 +1066,7 @@ _register(
     "from_version",
     "pack_count",
 )
-# The Money tab's two numbers (decision 57): which of them changed, never an amount.
+# The Money tab's numbers, the standard plan and the default pack (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 # the providers behind it (decision 57): never a budget's amount, a key or the service's words
 _register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
@@ -1077,6 +1105,7 @@ _register(
     "filter_category",
     "filter_service",
     "filter_recurring",
+    "filter_paid_from",
     "row_count",
     "sha256",
 )

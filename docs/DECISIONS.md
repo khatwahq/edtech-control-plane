@@ -307,6 +307,9 @@ own list; that number is given in brackets. References in the code and docs use 
     videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
     `CLOUDFLARE_PANEL_ADDRESSES` are set. Once a day the worker re-reads each active zone and its four names (GET
     only, the same token and permissions); "check" reads them on request. The wizard's domain step uses that reading.
+    **Test connection** (Settings, Owners only): `web` queues a request, the worker verifies the token and reads one
+    zone and its DNS records (GET only), and a fixed code and the time are stored. It proves reading, not writing. The
+    token stays in the worker's environment: the page can only say that it is set on the host.
 51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
     backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
     (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
@@ -414,6 +417,12 @@ own list; that number is given in brackets. References in the code and docs use 
     `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
     charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
     service's figure, and a service that does not know the option is refused, never shown as saved.
+    The standard plan and the default pack are settings (the owner's rule: nothing is fixed in code; $400 for 20,000
+    minutes and $30 for 1,000 count only until a settings row says otherwise). A change is a new `AiSettings` row from
+    a day not after today; a null in a row means "not said here", so the value before it still counts. A plan of kind
+    `standard` copies the standard of its own first day into its row. **A standard client's price and minutes
+    therefore change only when someone records a new plan for it**, never by a change of the settings;
+    `is_current_standard` false marks a client on an older standard. The default pack only prefills a new pack.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

@@ -54,8 +54,8 @@ def test_started_runs_newest_first_with_outcome_and_duration(clock, server):
     assert [r["id"] for r in data["results"]] == [str(running.pk), str(done.pk)]
     assert [r["outcome"] for r in data["results"]] == ["running", "done"]
     assert [r["duration_s"] for r in data["results"]] == [None, 252]
-    assert data["results"][1]["requested_by"] == "deployer@example.test"
-    assert "secret reason" not in response.content.decode()
+    assert data["results"][1]["requested_by"] == who.user.name != ""  # the person's name, never the address
+    assert "secret reason" not in response.content.decode() and "deployer@example.test" not in response.content.decode()
 
 
 @pytest.mark.parametrize("missing", ["deploy.uat", "clients.view", "servers.view"])
