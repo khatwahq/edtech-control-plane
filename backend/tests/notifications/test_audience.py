@@ -60,3 +60,13 @@ def test_the_audience_is_kept_from_the_first_opening():
 def test_an_unknown_audience_is_refused():
     with pytest.raises(ValueError, match="audience"):
         _open("warning", "alerts.view")
+
+
+def test_an_audience_a_newer_release_wrote_is_for_owners_and_no_error(clock):
+    """After a rollback: an error here would stop the email sweep, and the messages behind this one would wait."""
+    owner = sign_in(clock, "owner@example.test", owner=True)
+    viewer = sign_in(clock, "viewer@example.test", {"alerts.view": "all", "finance.view": "all"})
+    alert = _open("warning", audience="finance.view")
+    alert.audience = "finance.later"  # not saved: this release's own check refuses it
+    assert services.may_receive(owner.user, alert)
+    assert not services.may_receive(viewer.user, alert)

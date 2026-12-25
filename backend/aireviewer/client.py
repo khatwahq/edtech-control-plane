@@ -20,7 +20,8 @@ import re
 import ssl
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 URL_ENV = "AI_REVIEWER_BASE_URL"
@@ -28,6 +29,7 @@ KEY_ENV = "AI_REVIEWER_ADMIN_KEY"
 TIMEOUT_SECONDS = 8  # two calls still fit inside gunicorn's 30 s
 TEST_TIMEOUT_SECONDS = 20  # the service itself waits up to 10 s for the provider; still inside gunicorn's 30 s
 MAX_BODY = 1024 * 1024
+MAX_CLOCK_SKEW = timedelta(days=1)  # a report "as of" a time further from ours is not one
 MAX_WHOLE = 2**63 - 1
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
 _ADMIN_KEY = re.compile(r"[\x21-\x7e]{16,255}")
@@ -49,9 +51,27 @@ TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
 PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
 PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
+TIERS = ("F0", "S0")  # Azure: free, paid
+# the service's fixed codes; anything else becomes "error", so no text of its answer reaches the screen
+ERROR_CODES = frozenset(
+    {
+        "timeout",
+        "network",
+        "auth",
+        "no_credit",
+        "not_found",
+        "rate_limited",
+        "server_error",
+        "rejected",
+        "bad_reply",
+        "refused",
+        "error",
+    }
+)
 FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
+_AMOUNT = re.compile(r"-?[0-9]{1,12}(\.[0-9]{1,12})?")
 _LAST4 = re.compile(r"[\x21-\x7e]{4}")
 
 
@@ -173,6 +193,36 @@ class TenantCost:
 
 
 @dataclass(frozen=True)
+class ProviderSpend:
+    """What the service charged itself for one provider. ``total``: since its first call; it only grows."""
+
+    total_micro_usd: int
+    first_day: date | None
+    days: dict[date, int]  # only days with spend
+    balance_micro: int | None = None  # what the provider itself says is left (USD); None: it has no such answer
+    balance_read_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class SpendReport:
+    as_of: datetime
+    unsplit_micro_usd: int  # charged before the service kept the parts: no provider can be named
+    providers: dict[str, ProviderSpend]  # without one whose row could not be read
+
+
+@dataclass(frozen=True)
+class FreeTier:
+    """Azure's free audio of this calendar month (UTC), in milliseconds."""
+
+    used_ms: int  # reserved minutes included
+    guard_ms: int  # where the service stops using it
+    cap_ms: int  # what Microsoft allows
+    throttled_24h: int  # 429 answers in the last 24 hours
+    error_code: str | None = None  # why the free key's last call failed; None: it works, or an older service
+    error_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Provider:
     id: str
     configured: bool
@@ -188,6 +238,13 @@ class Provider:
     price_micro_per_hour: int | None = None
     prosody_extra_micro_per_hour: int | None = None
     prosody_locales: tuple[str, ...] | None = None
+    tier: str | None = None  # azure_speech only: the one in use now
+    tier_setting: str | None = None
+    free: FreeTier | None = None  # None: no free tier is set up, an older service, or not free_readable
+    free_readable: bool = True
+    waiting: int | None = None  # recordings the provider could not take yet, for any reason; None: it does not say
+    waiting_since: datetime | None = None  # when the oldest of them came in
+    waiting_readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -358,6 +415,56 @@ def _usage(row: dict) -> Usage:
     )
 
 
+def _micro(value) -> int:
+    """A decimal string of US dollars as whole millionths; a part of a millionth is dropped."""
+    if not isinstance(value, str) or not _AMOUNT.fullmatch(value):
+        raise ValueError("amount")
+    return int(Decimal(value) * 1_000_000)
+
+
+def _aware_moment(value) -> datetime:
+    moment = _moment(value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _own_balance(value) -> tuple[int, datetime] | None:
+    """What the provider says is left, and when. It is information only, so one that cannot be read is no balance and
+    never spoils the report; nor is one in another currency, because nothing is converted here."""
+    try:
+        return (_micro(value["amount"]), _aware_moment(value["read_at"])) if value["currency"] == "USD" else None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _spend(row: dict) -> ProviderSpend:
+    days = {_day(d["day"]): _whole(d["micro_usd"]) for d in _rows(row["days"])}
+    balance = _own_balance(row.get("balance"))
+    return ProviderSpend(
+        total_micro_usd=_whole(row["total_micro_usd"]),
+        first_day=_maybe(_day, row["first_day"]),
+        days=days,
+        balance_micro=balance[0] if balance else None,
+        balance_read_at=balance[1] if balance else None,
+    )
+
+
+def _spend_report(data: dict) -> SpendReport:
+    """A provider whose row cannot be read is left out, and one the panel does not know is not looked at: neither
+    takes the others down with it."""
+    providers = {}
+    for row in _rows(data["providers"]):
+        name = row.get("id") if isinstance(row, dict) else None
+        if name in PROVIDER_IDS:
+            try:
+                providers[name] = _spend(row)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+    as_of = _aware_moment(data["as_of"])
+    if not providers or abs(as_of - datetime.now(UTC)) > MAX_CLOCK_SKEW:
+        raise ValueError("report")
+    return SpendReport(as_of, _whole(data["unsplit_total_micro_usd"]), providers)
+
+
 def _extra(row: dict) -> ExtraRequest:
     return ExtraRequest(
         id=_uuid(row["id"]),
@@ -394,6 +501,10 @@ def _code(value) -> str:
     if not isinstance(value, str) or not _CODE.fullmatch(value):
         raise ValueError("code")
     return value
+
+
+def known_code(code: str | None) -> str | None:
+    return code if code is None or code in ERROR_CODES else "error"
 
 
 def _last4(value) -> str:
@@ -445,7 +556,32 @@ def _tenant_cost(row: dict) -> TenantCost:
     return cost
 
 
+def _loose(parse, value):
+    """For what is shown and nothing more: a value that cannot be read is None, and spoils nothing else."""
+    try:
+        return _maybe(parse, value)
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return None
+
+
+def _free_tier(row: dict) -> tuple[FreeTier | None, bool]:
+    """The free tier, and whether the answer about it could be read (no free tier at all can be)."""
+    values = [row.get(name) for name in ("free_used_ms", "free_guard_ms", "free_cap_ms", "throttled_24h")]
+    if None in values:
+        return None, True
+    try:
+        numbers = [_whole(value) for value in values]
+    except ValueError:
+        return None, False
+    code, moment = _loose(_code, row.get("free_error_code")), _loose(_moment, row.get("free_error_at"))
+    if code is None and row.get("free_error_code") is not None:
+        code = "error"
+    return FreeTier(*numbers, error_code=code, error_at=moment), True
+
+
 def _provider(row: dict) -> Provider:
+    free, readable = _free_tier(row)
+    waiting = _loose(_whole, row.get("waiting"))
     return Provider(
         id=_one_of(row["id"], PROVIDER_IDS),
         configured=_yes_no(row["configured"]),
@@ -460,6 +596,13 @@ def _provider(row: dict) -> Provider:
         price_micro_per_hour=_maybe(_whole, row.get("price_micro_usd_per_hour")),
         prosody_extra_micro_per_hour=_maybe(_whole, row.get("prosody_extra_micro_usd_per_hour")),
         prosody_locales=_maybe(lambda v: tuple(_text(code, 20) for code in _rows(v)), row.get("prosody_locales")),
+        tier=_loose(lambda v: _one_of(v, TIERS), row.get("tier")),
+        tier_setting=_loose(lambda v: _one_of(v, (*TIERS, "auto")), row.get("tier_setting")),
+        free=free,
+        free_readable=readable,
+        waiting=waiting,
+        waiting_readable=waiting is not None or row.get("waiting") is None,
+        waiting_since=_loose(_aware_moment, row.get("waiting_since")),
     )
 
 
@@ -563,8 +706,27 @@ def cost_report(first: date | None, last: date) -> list[TenantCost]:
     return _parse_list(_tenant_cost, _parse(lambda row: row["rows"], data))
 
 
+def provider_spend(first: date, last: date) -> SpendReport:
+    """What each provider cost, in all and on each day of ``first``..``last`` (Cairo, both included), from one reading
+    of the service's ledger. An older service answers 404."""
+    path = f"/admin/reports/provider-spend?from={first.isoformat()}&to={last.isoformat()}&tz=Africa/Cairo"
+    return _parse(_spend_report, _request("GET", path))
+
+
 def list_providers() -> list[Provider]:
-    return _parse_list(_provider, _parse(lambda row: row["providers"], _request("GET", "/admin/providers")))
+    """The providers the panel knows. A newer one, or a row that cannot be read, is left out and hides none of the
+    others."""
+    rows = _parse(lambda row: _rows(row["providers"]), _request("GET", "/admin/providers"))
+    known = [row for row in rows if isinstance(row, dict) and row.get("id") in PROVIDER_IDS]
+    found = []
+    for row in known:
+        try:
+            found.append(_parse(_provider, row))
+        except ServiceError:
+            continue
+    if rows and not found:
+        raise ServiceError(BAD_RESPONSE)
+    return found
 
 
 def test_provider(provider_id: str) -> ProviderTest:

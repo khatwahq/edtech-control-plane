@@ -3,7 +3,8 @@
 - ``needs_action``: someone has to do or decide something, because a client's site is or will be hurt, a server or a
   change was left half done, or the panel waits for a person.
 - ``money``: billing, reports the billing needs, and what the company itself pays.
-- ``platform``: how the servers, the monitoring and the releases are doing.
+- ``platform``: how the servers, the monitoring and the releases are doing, and the news that work is done
+  (``services.tell``): nobody has to act on it, so it is never under ``needs_action``.
 
 A new kind needs a line here: ``tests/guards/test_alert_kinds.py`` finds every kind the code can raise, in every app,
 and fails for one that is missing and for a line nothing raises. A row whose kind is not in the table any more (an old
@@ -45,6 +46,7 @@ KINDS: dict[str, str] = {
     "features.renewal_not_confirmed": NEEDS_ACTION,
     "features.expired": NEEDS_ACTION,
     "features.mac_key_expiring": NEEDS_ACTION,
+    "features.screens_off": NEEDS_ACTION,
     "clients.suspension_pending": NEEDS_ACTION,
     "release.client_rebuild_pending": NEEDS_ACTION,  # an Owner accepts the rebuild
     # the panel itself
@@ -67,6 +69,13 @@ KINDS: dict[str, str] = {
     "finance.charge_waiting": MONEY,  # a service charge no contract can bill yet
     "finance.vendor_due": MONEY,
     "aireviewer.budget_exceeded": MONEY,
+    "aireviewer.budget_near": MONEY,
+    "aireviewer.wallet_low": MONEY,
+    "aireviewer.wallet_reconcile": MONEY,
+    "aireviewer.free_minutes_low": MONEY,
+    "aireviewer.azure_free_key": MONEY,  # everything is paid until it is mended
+    "aireviewer.recordings_waiting": NEEDS_ACTION,
+    "aireviewer.azure_throttled": PLATFORM,
     "renewal.due": MONEY,  # a server's provider has to be paid
     # the monitoring agent and its reports
     "agent.silent": PLATFORM,
@@ -112,6 +121,10 @@ KINDS: dict[str, str] = {
     "release.client_rebuilt": PLATFORM,
     "release.mirror_failed": PLATFORM,
     "release.mirror_refused": PLATFORM,
+    # work that finished well (services.tell)
+    "server.prepared": PLATFORM,
+    "deploy.succeeded": PLATFORM,
+    "clients.domain_connected": PLATFORM,
 }
 
 

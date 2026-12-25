@@ -92,7 +92,7 @@ export function BrandScreen({ tx }: { tx: Tx }) {
     <HubScreen tx={tx} height={839} tab="Brand & look">
       <div className="mb-5 flex items-center gap-3">
         <SegmentedControl label={tx("Brand")} value="brand" onValueChange={() => undefined} options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: tx("Interface") }]} />
-        <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
+        <span className="text-meta text-t3">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-6">
         <div className="flex min-w-0 flex-col gap-5">
@@ -151,7 +151,7 @@ export function MoneyScreen({ tx }: { tx: Tx }) {
             <span className="w-px bg-line" />
             <Stat label={tx("Support share · Dec")} value={big("2,300")} sub={tx("Statement closes 31 Dec")} />
           </div>
-          <div className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]"><TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{tx("INV-0021 is 13 days overdue. A reminder can go out on WhatsApp from here. Nothing is sent until you press the button.")}</span></div>
+          <div className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text"><TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{tx("INV-0021 is 13 days overdue. A reminder can go out on WhatsApp from here. Nothing is sent until you press the button.")}</span></div>
           <Card title={tx("Invoices")} action={<Button variant="secondary" size="compact">{plus}{tx("New invoice")}</Button>}>
             <div className="rounded-xl border border-line px-1.5 pb-2 pt-1.5">
               <div className={cn(COLS, "border-b border-line px-4 py-2.5 text-[12px] font-medium text-t3 ar:text-[12.5px]")}>
@@ -159,7 +159,7 @@ export function MoneyScreen({ tx }: { tx: Tx }) {
               </div>
               <div className="flex flex-col gap-0.5 pt-1">
                 {invoices.map(([id, forWhat, due, amount, label, tone, , hot]) => (
-                  <div key={id} className={cn(COLS, "min-h-[46px] items-center rounded-[10px] px-4", hot && "bg-brand-soft")}>
+                  <div key={id} className={cn(COLS, "min-h-[46px] items-center rounded-lg px-4", hot && "bg-brand-soft")}>
                     <Mono className="text-[12.5px] font-medium text-t1">{id}</Mono>
                     <span className="text-[13.5px] text-t2">{tx(forWhat)}</span>
                     <span className="font-mono text-[11.5px] text-t3">{tx(due)}</span>

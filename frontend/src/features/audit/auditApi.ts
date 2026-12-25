@@ -6,7 +6,11 @@ export interface AuditEvent {
   created_at: string;
   actor_id: string | null;
   actor_label: string;
+  /** The person's name as it is now, when the server can still tell (never stored in the log). */
+  actor_name?: string | null;
   action: string;
+  /** The catalog's English label for the action (backend audit.catalog); absent from an older server. */
+  action_label?: string;
   target_type: string;
   target_id: string;
   outcome: string;
