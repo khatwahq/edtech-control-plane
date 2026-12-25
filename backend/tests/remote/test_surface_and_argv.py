@@ -13,6 +13,7 @@ import ast
 import inspect
 import json
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -100,7 +101,15 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
 @pytest.mark.parametrize(
     ("function", "expected"),
     [
-        (remote.deploy, {"server_id": uuid.UUID, "release_id": uuid.UUID, "registry_password": bytes}),
+        (
+            remote.deploy,
+            {
+                "server_id": uuid.UUID,
+                "release_id": uuid.UUID,
+                "registry_password": bytes,
+                "on_output": Callable[[bytes], None] | None,  # sees the output (remote.live_steps); never sent
+            },
+        ),
         (remote.dry_run, {"server_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.bootstrap, {"server_id": uuid.UUID, "mode": BootstrapMode}),
         (remote.install_features, {"server_id": uuid.UUID, "file_id": uuid.UUID}),

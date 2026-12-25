@@ -895,6 +895,10 @@ PR 2b registers two keys in `releases/permission_catalog.py`, scope `all`, not d
 | `releases.view` | list and read releases and the poll state (`GET /api/releases/`, `/api/releases/<id>/`, `/api/releases/poll/`), and a release's client rebuilds (`GET /api/releases/<id>/rebuilds/`, GAP 8b; accepting one is an Owner's, §4.3) |
 | `releases.manage` | also start a poll now (`POST /api/releases/poll/`, at most once per 60 s across every caller), withdraw and restore a release (with its `version`); since the mirror PR, ask the worker to mirror a release's images into the registry (`POST /api/releases/<id>/mirror/`, 202; §4.3) |
 
+A release also says whether it is `ready` to deploy (`not_ready_reason` when it is not): the release part of the deploy
+pre-checks (`releases.readiness`, one rule for both), at its strictest, as for a live client. `clients_count` (the
+clients with a server in service that runs it) needs a server permission as well; without one the key is left out.
+
 The design's `releases.sync` is `releases.manage` here, and `releases.withdraw` (dangerous in the design, because a
 withdrawal will stop deployments) is also `releases.manage` for now: a release gates nothing yet. When deployments
 read releases, withdrawal gets its own dangerous key (PHASES.md).
@@ -1706,6 +1710,8 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
   by category or vendor has its own `converted`, and `recurring` is the monthly cost in EGP; the rules are in
   `expenses/reports.py`. A report filtered by client or service counts **whole expenses**, as the list does, not the
   part allocated to it (`by_client` and `by_service` give the parts).
+- **People.** An expense names who recorded and who reversed it, and a receipt who added and who withdrew it: the id and
+  the panel name, never an email. The name is read at each request and stored nowhere, so it follows a rename.
 - **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
   info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
   more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
@@ -1917,6 +1923,29 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
   only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
 
+### 6.2zj The clients list's summary and counts (`clientlist/`; read only)
+
+Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, `support_policy`, `updates_blocked`
+(`true` or `false`), `search` and `health`. `GET /api/clients/` takes the same filters but `health`.
+
+- `GET /api/clients/summary/`: the rows, order, paging and other filters (`status`, `stage`, `include_archived`) of
+  `GET /api/clients/`, each row with four more fields.
+- `GET /api/clients/counts/`: `{"all", "uat", "live", "stopped", "archived"}` under the same filters. `uat` and `live`
+  are active clients, `stopped` the suspended ones, and `all` is the three together, without the archived. `status`,
+  `stage` and `include_archived` answer 400 here: the counts are split by them.
+
+| Field | Shown to | When shown (`"hidden": false`) |
+| --- | --- | --- |
+| `health` | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`) | `status`: `healthy`, `warn`, `down`, `unknown`, `maintenance`, or null with no server in service; the rule of `/api/clients/<id>/health/` (`monitoring.client_health`) |
+| `version_running` | a server reader | `versions` on its servers in service, `running` when there is only one, `source`: `reported` by the server, or `recorded` by staff when it reported none |
+| `share` | a finance reader (`finance.view`, `finance.manage`) who also holds `clients.business_metrics`, as on the contracts | the terms in force today: `model`, `rate_bp` when there is one rate, `rates_bp` with each rate of the student bands |
+| `package` | `features.manage` | `package` (id and name; null for a custom set or none), `custom`, `outdated`, `matches_package` |
+
+- Without its permission a field is `{"hidden": true}`; the rest of the list is unchanged.
+- `health` takes one or more statuses with commas, and `none` for no server in service. Without a server reader the
+  filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
+- The number of queries does not grow with the rows.
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
@@ -2000,6 +2029,14 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   Owner included. The model and its queryset refuse every update and delete; database triggers refuse UPDATE, DELETE
   and TRUNCATE on the event table, and let the head row only move forward to an existing event. Only DDL by the table
   owner (disabling or dropping the triggers) gets past them: that is host-level access, below.
+- **Reading** (`GET /api/audit/`, `audit.view`): an answer adds two names looked up at that moment, never stored:
+  `actor_name` (the staff member's name, beside the email label every reader already gets) and `target_name`. A target
+  is named only to a reader who may see that object by its own rule (`audit/targets.py`): a client needs a client reader,
+  a server a server reader, a staff member `users.view` or `users.manage` (or it is the reader), a role a role reader, a
+  release, package or prospect its own reader (a prospect at the reader's scope), and a deployment (named by its server)
+  a deploy reader who may see the client. Otherwise, and for every other type, it is null, the same as for a row that
+  does not exist. `search` looks in the action's key and label, the actor's label and the target's id, never in a
+  target's name, so a search cannot confirm a hidden name. `GET /api/audit/actions/` lists the fixed catalog.
 - **Verification**: `manage.py verify_audit_chain [--from-seq N]` recomputes the chain with every key of the ring and
   exits non-zero at the first broken seq: a gap, a duplicate or out-of-order seq, a wrong `prev_hash`, a wrong hash, an
   unknown key id, or a head that does not name the last event.

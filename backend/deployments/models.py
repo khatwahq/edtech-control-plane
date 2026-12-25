@@ -5,7 +5,8 @@
   exit code (``deployments.exitmap``) and the approval rule. At most one active deployment per server (a reconcile
   re-run aside, which has its own index).
 - ``DeploymentStep``: one JSON step line, parsed: the step name, its status, exit code and duration. **Never** its
-  output text, and never a raw line.
+  output text, and never a raw line. A run's steps are saved as they arrive (``remote.live_steps``), then replaced
+  by those of its whole output when it ends; they stay when that output was lost.
 - ``Deployment.first_gated_file`` (GAP 11b, docs/design/first-gated-deploy.md): the client's signed features file a
   first deploy of a fresh server ships, installed right after the deploy in the same ssh-worker job (an Owner, step-up
   ``deploy.first_gated``). Set only on a ``first`` deployment (a check constraint) and write-once (a database trigger).
@@ -158,6 +159,12 @@ class Deployment(BaseModel):
     ACTIVE = (
         State.DRY_RUNNING, State.AWAITING_CONFIRMATION, State.APPROVED, State.QUEUED, State.RUNNING, State.VERIFYING,
         State.UNKNOWN, State.NEEDS_HUMAN,
+    )  # fmt: skip
+    # ended without the requested release running and verified (the list's ``failed``). Not here: ``cancelled``,
+    # ``expired`` and ``closed`` (nobody ran it), ``reconciled``, and ``unknown`` and ``needs_human``, still active.
+    FAILED = (
+        State.DRY_RUN_FAILED, State.FAILED_NOTHING_CHANGED, State.BLOCKED_BY_MIGRATION_GATE,
+        State.FAILED_AFTER_MIGRATE, State.VERIFIED_ROLLED_BACK, State.DEGRADED,
     )  # fmt: skip
 
     class Meta:
