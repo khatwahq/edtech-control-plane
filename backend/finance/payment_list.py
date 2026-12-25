@@ -20,7 +20,7 @@ from core.periods import parse_period
 from . import list_params
 from .list_params import NONE, PAGE
 from .models import Payment, Service
-from .payment_views import _data, _PaymentView, _readable
+from .payment_views import _data, _hidden, _PaymentView, _readable
 
 
 class PaymentListView(_PaymentView):
@@ -47,6 +47,8 @@ class PaymentListView(_PaymentView):
             rows = rows.filter(received_on__lte=period.last)
         offset = list_params.offset(params)
         found = list(rows.order_by("-received_on", "-recorded_at", "id")[offset : offset + PAGE + 1])
+        shown = found[:PAGE]
+        hidden = _hidden(request.user, shown)
         return Response(
-            {"results": [_data(row) for row in found[:PAGE]], "more": len(found) > PAGE, "total": rows.count()}
+            {"results": [_data(row, hidden) for row in shown], "more": len(found) > PAGE, "total": rows.count()}
         )

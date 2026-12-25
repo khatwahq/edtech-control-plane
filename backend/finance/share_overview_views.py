@@ -2,13 +2,13 @@
 
 | Route | GET |
 | --- | --- |
-| ``/api/finance/overview/`` | what was collected this month, and our share of the clients' sales this month |
+| ``/api/finance/overview/`` | collected this month, what clients owe, and our share of their sales this month |
 | ``/api/finance/revenue-share/`` | ``?month=YYYY-MM`` (default: the current one) per client, and the last 12 months |
 
 Sales figures follow the client hub's rule (``hub_money_views``): ``finance.view``, ``sales.view`` and
 ``clients.business_metrics``, all at scope ``all``, else ``{"amounts": "hidden"}`` and nothing is read. The cards also
-open for ``finance.record_payment``, which reads payments: that caller gets the collected card only. Due and overdue
-amounts are not here: they come with the link between payments and invoices.
+open for ``finance.record_payment``, which reads payments: that caller gets the collected card only. ``owed`` needs
+``finance.view``; its amounts are hidden without ``clients.business_metrics``, as an invoice's total is.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from rest_framework.views import APIView
 from rbac import services as rbac
 
 from . import share_overview
-from .hub_money_views import HoldsView, sees_sales
-from .models import PAYMENT_READERS
+from .hub_money_views import BUSINESS, HoldsView, sees_sales
+from .models import PAYMENT_READERS, VIEW
 from .server_costs import cairo_today, parse_month
 
 HIDDEN = {"amounts": "hidden"}
@@ -49,7 +49,11 @@ class FinanceOverviewView(APIView):
         if sees_sales(request.user):
             share = {"amounts": "shown", **share_overview.share_this_month(request.user)}
         found = share_overview.collected(request.user, _payment_key(request.user))
-        return Response({"collected": found, "revenue_share": share})
+        held = rbac.effective_permissions(request.user)
+        owed = HIDDEN  # who only records payments reads no invoice
+        if held.get(VIEW) == "all":
+            owed = share_overview.owed(request.user, sales=held.get(BUSINESS) == "all")
+        return Response({"collected": found, "owed": owed, "revenue_share": share})
 
 
 class RevenueShareView(APIView):

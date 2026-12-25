@@ -1,10 +1,14 @@
-"""The Finance page's figures that need no invoice link (design/finance.md §6.5). Read only: nothing here writes.
+"""The Finance page's figures (design/finance.md §6.5). Read only: nothing here writes.
 
 **Collected** this month: every payment minus every refund by ``received_on`` (a Cairo day), whatever it was for. A
 reversed row and its reversal are both left out (``hub_money.counting``), so a mistake leaves the month it was made
 in. It is compared with **the same days of the previous month** (the 1st to today's day, or to that month's last day
 when it is shorter): a part of a month against a whole one would always look like a fall. ``change_bp`` is null when the
 previous figure is zero or below.
+
+**Owed** (``owed``): what is open on issued invoices (``finance.settlement``), per currency. ``due`` is all of it,
+whenever it is payable; ``overdue`` is the part of it whose due date has passed, never to be added to ``due``. An
+invoice is late by its date, as ``days_overdue`` is, not by the daily sweep having run.
 
 **Our share**, per client and month, comes from one of two sources and always says which:
 
@@ -36,9 +40,11 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from django.db.models import Count, Min, Q, Sum
+
 from fleet.models import Client
 
-from . import commission, finance_settings, hub_money, invoices, revenue, sales_reconciliation
+from . import commission, finance_settings, hub_money, invoices, revenue, sales_reconciliation, settlement
 from .models import MAX_BASIS_POINTS, SALES_VIEW, VIEW, CreditNote, Invoice, InvoiceLine, Payment, SalesTotalsReport
 from .server_costs import cairo_today, exponent
 
@@ -93,6 +99,37 @@ def change_bp(now: int, then: int) -> int | None:
         return None
     size = commission.round_half_up(abs(now - then) * MAX_BASIS_POINTS, then)
     return size if now >= then else -size
+
+
+# --- owed -------------------------------------------------------------------------------------------------------------
+
+
+def owed(user, *, sales: bool) -> dict:
+    """The caller holds ``finance.view`` at scope all. Without ``sales`` (``clients.business_metrics``) the amounts are
+    hidden, as an invoice's total is: only the numbers of invoices and the days are given."""
+    today = cairo_today()
+    rows = settlement.owing(Invoice.objects.for_user(user, VIEW))
+    late = Q(due_on__lt=today)
+    found = rows.order_by().values("currency").annotate(
+        due=Sum("open_sum"), due_count=Count("pk"),
+        late=Sum("open_sum", filter=late), late_count=Count("pk", filter=late), oldest=Min("due_on", filter=late),
+    )  # fmt: skip
+    return {
+        "amounts": "shown" if sales else "hidden",
+        "currencies": [
+            {
+                "currency": row["currency"],
+                "exponent": exponent(row["currency"]),
+                "due": {"amount_minor": int(row["due"]) if sales else None, "invoices": row["due_count"]},
+                "overdue": {
+                    "amount_minor": int(row["late"] or 0) if sales else None,
+                    "invoices": row["late_count"],
+                    "oldest_days": (today - row["oldest"]).days if row["oldest"] else 0,
+                },
+            }
+            for row in sorted(found, key=lambda row: row["currency"])
+        ],
+    }
 
 
 # --- our share, for every client and several months at once ----------------------------------------------------------

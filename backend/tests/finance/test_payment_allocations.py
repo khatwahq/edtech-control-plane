@@ -12,7 +12,7 @@ import pytest
 from django.db import DatabaseError, IntegrityError, close_old_connections, connection, transaction
 from django.utils import timezone
 
-from finance import overdue, services, settlement
+from finance import overdue, services, settlement, share_overview
 from finance.models import CreditNote, Invoice, Payment, PaymentAllocation, PaymentChangeError
 from finance.server_costs import cairo_today
 
@@ -660,3 +660,68 @@ def test_two_writers_that_skip_the_client_lock_wait_for_each_other(invoice, othe
     for thread in threads:
         thread.join(timeout=60)
     assert ("what is open" if other in ("link",) else "not voided") in results["second"]
+
+
+# --- the Finance page: what is owed, and the payments list -----------------------------------------------------------
+
+OVERVIEW = "/api/finance/overview/"
+
+
+def owed(actor) -> dict:
+    return actor.get(OVERVIEW).json()["owed"]
+
+
+def card(due: tuple, late: tuple) -> dict:
+    return {
+        "due": {"amount_minor": due[0], "invoices": due[1]},
+        "overdue": {"amount_minor": late[0], "invoices": late[1], "oldest_days": late[2]},
+    }
+
+
+@pytest.fixture(autouse=True)
+def page_day(monkeypatch, today):
+    monkeypatch.setattr(share_overview, "cairo_today", lambda now=None: today["day"])
+
+
+def shown(answer: dict) -> dict:
+    (row,) = answer["currencies"]
+    return {key: row[key] for key in ("due", "overdue")}
+
+
+def test_owed_is_what_is_open_and_overdue_is_the_late_part_of_it(boss, clock, invoice, today):
+    other = issued(boss, clock, contracted(boss, clock, commission=None))
+    assert shown(owed(boss)) == card((2 * BASE_FEE, 2), (0, 0, 0))
+
+    linked(boss, clock, pay(invoice.client_id, 100), invoice, 100)
+    today["day"] = DUE
+    assert shown(owed(boss)) == card((2 * BASE_FEE - 100, 2), (0, 0, 0))  # its due date is not late yet
+    today["day"] = DUE + timedelta(days=13)  # late by its date, though no sweep has run
+    assert shown(owed(boss)) == card((2 * BASE_FEE - 100, 2), (2 * BASE_FEE - 100, 2, 13))
+
+    whole = pay(other.client_id, BASE_FEE)
+    linked(boss, clock, whole, other, BASE_FEE)
+    assert shown(owed(boss)) == card((BASE_FEE - 100, 1), (BASE_FEE - 100, 1, 13))
+    reverse(boss, clock, whole)
+    assert shown(owed(boss)) == card((2 * BASE_FEE - 100, 2), (2 * BASE_FEE - 100, 2, 13))
+
+
+def test_nothing_owed_is_no_row(boss, clock, invoice):
+    linked(boss, clock, pay(invoice.client_id, BASE_FEE), invoice, BASE_FEE)
+    assert owed(boss) == {"amounts": "shown", "currencies": []}
+
+
+def test_owed_amounts_are_hidden_as_an_invoice_total_is(boss, clock, invoice, today):
+    today["day"] = DUE + timedelta(days=2)
+    reader = sign_in(clock, "owed.reader@example.test", {"finance.view": "all"})
+    found = owed(reader)
+    assert found["amounts"] == "hidden"
+    assert shown(found) == card((None, 1), (None, 1, 2))
+    recorder = sign_in(clock, "owed.recorder@example.test", {"finance.record_payment": "all"})
+    assert owed(recorder) == {"amounts": "hidden"}
+
+
+def test_the_list_over_all_clients_shows_the_links_too(boss, clock, invoice):
+    linked(boss, clock, pay(invoice.client_id, 500), invoice, 200)
+    (row,) = boss.get("/api/finance/payments/").json()["results"]
+    assert row == boss.get(client_payments(invoice.client_id)).json()["results"][0]
+    assert (row["unallocated_minor"], len(row["allocations"])) == (300, 1)

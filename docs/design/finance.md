@@ -724,7 +724,7 @@ email subject, a Telegram message or a log line.
 
 `finance/share_overview.py`, read only. The API gives every figure; the page adds, subtracts and divides nothing.
 
-- `GET /api/finance/overview/`: `collected` and `revenue_share` for the current Cairo month.
+- `GET /api/finance/overview/`: `collected` and `revenue_share` for the current Cairo month, and `owed` as of today.
 - `GET /api/finance/revenue-share/?month=YYYY-MM` (default: the current month; a later one is a 400): `results` per
   client, `totals` per currency, `clients` (how many are reconciled, need review, are pending or did not report), and
   `series`: our share in each of the last 12 months, the current one included, whatever month was asked.
@@ -733,6 +733,11 @@ email subject, a Telegram message or a log line.
 out, as in the profit and loss. It is compared with **the same days** of the previous month (`compared_with`: its
 `basis`, `from`, `to` and `whole_month`, for the label), because a part of a month against a whole month always looks
 like a fall. `change_bp` is null when the previous figure is zero or below.
+
+**Owed**, per currency: `due` is everything open on issued invoices (total less credit notes and the payments linked,
+§1.9), with the number of invoices; `overdue` is **the part of `due`** whose due date has passed, with `oldest_days`.
+The two are never added. Without `clients.business_metrics` the amounts are null and only the counts and days are given;
+without `finance.view` it is hidden.
 
 **Our share** says its `source` for each client and month:
 
@@ -752,8 +757,7 @@ platform's signed totals**. It does not compare the share with the money receive
 for. `gap` is given only for a mismatch: per currency the signed totals minus the events, paid and reversed, and
 `amount_minor`, the two differences added without their signs.
 
-Currencies are never added or converted. **Due and overdue are not here**: they need payments linked to invoices, and
-come with the invoice settlement. Sales figures need `finance.view`, `sales.view` and `clients.business_metrics` (scope
+Currencies are never added or converted. Sales figures need `finance.view`, `sales.view` and `clients.business_metrics` (scope
 `all`), else `{"amounts": "hidden"}`; `finance.record_payment` alone opens the collected card only.
 
 ## 7. Permissions, step-up, audit, notifications
