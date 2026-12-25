@@ -94,3 +94,27 @@ class DomainRecord(BaseModel):
     class Meta:
         ordering = ["name", "id"]
         constraints = [models.UniqueConstraint(fields=["setup", "record_id"], name="cloudflare_record_once")]
+
+
+class ConnectionTest(models.Model):
+    """The single row (pk 1) of "Test connection": the request in progress and the last finished result. ``result`` is a
+    fixed code (``connection.RESULTS``), never Cloudflare's words, and never anything of the token."""
+
+    class State(models.TextChoices):
+        IDLE = ""
+        QUEUED = "queued"
+        RUNNING = "running"
+
+    state = models.CharField(max_length=10, choices=State.choices, blank=True, default="")
+    run = models.UUIDField(null=True, blank=True)  # the request in progress: a late or repeated message matches nothing
+    requested_at = models.DateTimeField(null=True, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    result = models.CharField(max_length=20, blank=True, default="")
+    tested_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DomainSetupQuerySet)()
+
+    def __str__(self) -> str:
+        return self.result or "never"

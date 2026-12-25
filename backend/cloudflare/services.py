@@ -37,6 +37,7 @@ HARD_LIMIT = timedelta(minutes=9)
 ACTIVE = "active"
 REFRESH_AFTER = timedelta(hours=23)  # under the wizard's day, so a healthy zone never reads as stale
 REFRESH_RETRY = timedelta(hours=1)
+TICK = timedelta(minutes=5)  # how often ``tick`` runs (CELERY_BEAT_SCHEDULE; a test holds them together)
 A, S = DomainSetup.Action, DomainSetup.ActionState
 
 UPLOAD_WARNING = (
@@ -82,6 +83,24 @@ def client_of(pk) -> Client:
 def setup_of(client: Client) -> DomainSetup | None:
     # guard: unscoped-ok: the view has checked the permission (scope all)
     return DomainSetup.objects.filter(client=client, domain=(client.domain or "").lower().rstrip(".")).first()
+
+
+def next_check_at(row: DomainSetup | None):
+    """When the worker is due to ask Cloudflare about this zone again by itself (``tick``), never a past time: now, when
+    it is due already. None: it will not (no zone, Cloudflare off, a step in progress, or no longer the client's
+    domain). The tick that finds it due runs within ``TICK``."""
+    if row is None or not row.zone_id or not enabled():
+        return None
+    now = timezone.now()
+    if row.zone_status != ACTIVE:
+        due = row.zone_checked_at + TICK if row.zone_checked_at else now
+        return max(due, now)
+    if row.action_state in (S.QUEUED, S.RUNNING) or row.domain != row.client.domain:
+        return None
+    due = row.records_checked_at + REFRESH_AFTER if row.records_checked_at else now
+    if row.records_tried_at:
+        due = max(due, row.records_tried_at + REFRESH_RETRY)
+    return max(due, now)
 
 
 def _details(row: DomainSetup, **more) -> dict:

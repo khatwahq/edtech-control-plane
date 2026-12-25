@@ -957,6 +957,9 @@ _register(
 _register("domain.ssl_strict", "SSL mode set to Full (strict)", "client_id", "domain")
 _register("domain.real_ip_confirmed", "Server's real-IP setup confirmed", "client_id", "domain", "server_id")
 _register("domain.failed", "Cloudflare step failed", "client_id", "domain", "step", "error")
+# the connection test (Owners): its result is a fixed code, never Cloudflare's words
+_register("cloudflare.test_requested", "Cloudflare connection test requested")
+_register("cloudflare.tested", "Cloudflare connection tested", "result")
 
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.

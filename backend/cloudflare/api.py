@@ -100,6 +100,29 @@ class Cloudflare:
             raise ApiError("bad_response")
         return result
 
+    # --- the token itself: reads only ------------------------------------------------------------------------------
+
+    def verify_token(self, account: str) -> str:
+        """Cloudflare's word for the token ("active", "disabled", "expired"). A token belongs to a user or to the
+        account, and each kind is verified at its own address: a refusal at the first is asked again at the second."""
+        try:
+            data = self._object("GET", "/user/tokens/verify")
+        except ApiError as exc:
+            refusal = exc.code
+            if refusal not in ("unauthorized", "rejected") or not _ID.fullmatch(account):
+                raise
+            data = self._object("GET", f"/accounts/{account}/tokens/verify")
+        return str(data.get("status", ""))[:20]
+
+    def any_zone(self, account: str) -> str | None:
+        """The id of one zone of the account, or None when it has none."""
+        found = self._list("/zones?" + urlencode({"account.id": account, "per_page": 5}))
+        return _id(found[0].get("id")) if found else None
+
+    def read_dns(self, zone: str) -> None:
+        """Only whether the zone's DNS records may be read: nothing of the answer is kept."""
+        self._list(f"/zones/{_id(zone)}/dns_records?" + urlencode({"per_page": 5}))
+
     # --- zones ---------------------------------------------------------------------------------------------------
 
     @staticmethod
