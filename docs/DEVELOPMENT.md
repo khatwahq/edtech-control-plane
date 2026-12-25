@@ -472,6 +472,7 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    read, never locked. A new expense and the daily reminders take the vendor first, then its alerts (step 2d).
 2g. **inbox rows**: the person's own `InboxState` rows by ascending alert id (`notifications.inbox`). A mark takes no
    other lock: it reads the alert without one, and names the revision it was made on.
+2h. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.
