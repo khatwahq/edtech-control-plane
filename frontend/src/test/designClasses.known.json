@@ -466,10 +466,6 @@
   "text-white": 1,
   "text-yellow-500": 1
  },
- "features/finance/ContractsPage.tsx": {
-  "text-gray-500": 3,
-  "text-left": 1
- },
  "features/finance/FinanceSettingsPage.tsx": {
   "bg-white": 1,
   "border-gray-100": 1,

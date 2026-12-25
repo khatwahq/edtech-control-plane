@@ -146,12 +146,13 @@ function DefaultPreview() {
   );
 }
 
-function ClientPicker({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
+/** The client a new contract, invoice or payment is for (client readers only: the list is the client list). */
+export function ClientPicker({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
   const { tx } = useFinanceText();
   const clients = useGetClientsQuery({ search: "", stage: "", status: "", support_policy: "", kind: "", page: 1, page_size: 200 });
   const rows = clients.currentData?.results ?? [];
   return (
-    <LabeledSelect label={tx("Client")} value={value} onValueChange={onChange} error={error}
+    <LabeledSelect required label={tx("Client")} value={value} onValueChange={onChange} error={error}
       options={[
         { value: "", label: clients.currentData ? tx("Choose a client") : tx("Loading clients…"), disabled: true },
         ...rows.map((client) => ({ value: client.id, label: client.name })),

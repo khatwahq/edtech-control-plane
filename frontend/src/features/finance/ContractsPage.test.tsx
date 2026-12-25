@@ -61,7 +61,9 @@ function serve({ contracts = [A, B, C], settings = SETTINGS, write }: Options = 
     if (url.pathname === "/api/clients/c9/") return Response.json({ id: "c9", name: "Demo Client D", version: 1, contacts: [] });
     if (url.pathname === "/api/finance/contracts/" && request.method === "GET") {
       const client = url.searchParams.get("client");
-      return Response.json({ results: state.contracts.filter((row) => !client || row.client.id === client) });
+      const results = state.contracts.filter((row) => !client || row.client.id === client);
+      // the list of every client's contracts carries more (page/financePageApi.ts); here it is empty: its tests are in page/
+      return Response.json(client ? { results } : { results: [], more: false, total: 0, plans: [], counts: { all: 0, active: 0, draft: 0, ended: 0, awaiting_first_payment: 0 } });
     }
     if (request.method === "POST" && url.pathname.startsWith("/api/finance/contracts/")) {
       if (!proven) return apiError(403, "step_up_required", { purpose: "finance.contract" });
@@ -82,49 +84,7 @@ async function confirmStepUp(user: ReturnType<typeof userEvent.setup>) {
   await user.click(stepUp.getByRole("button", { name: "Confirm" }));
 }
 
-function rowNames() {
-  const table = screen.getByRole("table", { name: "Contracts" });
-  return within(table).queryAllByRole("link").map((link) => link.textContent);
-}
-
 describe("Contracts", () => {
-  it("lists each client with its current contract, with the state tabs' counts, the search and the filter", async () => {
-    const user = userEvent.setup();
-    const { router } = renderApp("/finance/contracts", meWith("finance.view"), serve().handler);
-    await waitFor(() => expect(rowNames()).toEqual(["Demo Client A", "Demo Client B", "Demo Client C"]));
-    const tabs = within(screen.getByRole("group", { name: "Contract state" }));
-    expect(tabs.getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All3", "In force1", "Starts later1", "Ended1"]);
-    const a = within(screen.getByRole("link", { name: "Demo Client A" }).closest("tr")!);
-    // the version in force today: v2's plan, fee and terms
-    expect(a.getByText("Growth")).toBeVisible();
-    expect(a.getByText("XXX 2,000.00")).toBeVisible();
-    expect(a.getByText("Student bands")).toBeVisible();
-    expect(a.getByText("In force")).toBeVisible();
-    expect(a.getByText("Open-ended")).toBeVisible();
-    const b = within(screen.getByRole("link", { name: "Demo Client B" }).closest("tr")!);
-    expect(b.getByText("Ended")).toBeVisible();
-    expect(b.getByText("None")).toBeVisible(); // no base fee
-
-    await user.click(tabs.getByRole("button", { name: /^Ended/ }));
-    await waitFor(() => expect(rowNames()).toEqual(["Demo Client B"]));
-    expect(router.state.location.search).toBe("?state=ended");
-    await user.click(tabs.getByRole("button", { name: /^All/ }));
-    await user.type(screen.getByRole("searchbox", { name: "Search contracts" }), "C-001");
-    await waitFor(() => expect(rowNames()).toEqual(["Demo Client C"]));
-    expect(tabs.getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All1", "In force0", "Starts later1", "Ended0"]);
-    await user.clear(screen.getByRole("searchbox", { name: "Search contracts" }));
-
-    await user.click(screen.getByRole("button", { name: /^Filter/ }));
-    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
-    await user.click(drawer.getByRole("button", { name: "Commission" }));
-    await chooseOption(user, drawer.getByRole("combobox", { name: "Commission model" }), "No commission terms");
-    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
-    await waitFor(() => expect(rowNames()).toEqual(["Demo Client C"]));
-
-    await user.click(screen.getByRole("link", { name: "Demo Client C" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/finance/contracts/c3"));
-  });
-
   it("a client's page lists its contracts, their versions and the terms in force; finance.view records nothing", async () => {
     const { fetch } = renderApp("/finance/contracts/c1", meWith("finance.view"), serve().handler);
     expect(await screen.findByRole("heading", { name: "Demo Client A: finance" })).toBeVisible();
@@ -388,17 +348,11 @@ describe("Contracts", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/finance/contracts/c9"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/clients/c9")); // a client reader lands on the hub's Money tab
     expect(bodies).toEqual([{
       client: "c9", number: "D-001",
       first_version: { starts_on: "2027-01-01", plan: "Starter", base_fee_minor: null, currency: "USD", billing_period: "month", signed_on: null },
     }]);
-  });
-
-  it("offers no new contract from the list without a client reader (the client list is theirs)", async () => {
-    renderApp("/finance/contracts", meWith("finance.manage"), serve().handler);
-    await waitFor(() => expect(rowNames()).toHaveLength(3));
-    expect(screen.queryByRole("button", { name: "New contract" })).toBeNull();
   });
 
   it("a client without a contract: its name from the client list, and a new contract for it", async () => {

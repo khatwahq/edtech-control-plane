@@ -57,12 +57,12 @@ describe("app shell (Design System v3)", () => {
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", target);
   });
 
-  it("lists exactly the board's eight entries, in the board's order, for someone who may open everything", async () => {
+  it("lists exactly the board's nine entries, in the board's order, for someone who may open everything", async () => {
     const every = [...new Set(NAV_ITEMS.flatMap((item) => [item.permission, ...(item.anyPermission ?? []), ...(item.allPermissions ?? [])]).filter((key): key is string => Boolean(key)))];
     renderApp("/account", meWith(...every));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
-      ["/", "/alerts", "/clients", "/crm/leads", "/finance/contracts", "/servers", "/deployments", "/roles"],
+      ["/", "/inbox", "/clients", "/crm/leads", "/finance/contracts", "/servers", "/deployments", "/khatwa-ai", "/roles"],
     );
     expect(nav.getAllByRole("region").map((region) => within(region).getByRole("heading").textContent)).toEqual(["Workspace", "Fleet"]);
   });
@@ -81,12 +81,12 @@ describe("app shell (Design System v3)", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length); // nothing is listed twice
     const searchOnly = NAV_ITEMS.filter((item) => !hrefs.includes(item.to) && !SETTINGS_PATHS.includes(item.to)).map((item) => item.to);
     expect(searchOnly).toEqual(expect.arrayContaining(["/overview", "/onboarding", "/fleet/status", "/releases", "/packages", "/crm/follow-ups", "/business", "/finance/revenue"]));
-    expect(nav.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/alerts");
+    expect(nav.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/inbox");
     expect(nav.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/finance/contracts");
     // the command search lists each of them
     await userEvent.setup().keyboard("{Control>}k{/Control}");
     const results = within(await screen.findByRole("listbox"));
-    for (const name of ["Overview", "Onboard a client", "My follow-ups", "Business numbers", "Revenue", "Fleet status", "Releases", "Feature packages"]) expect(results.getByText(name), name).toBeVisible();
+    for (const name of ["Alerts", "Overview", "Onboard a client", "My follow-ups", "Business numbers", "Revenue", "Fleet status", "Releases", "Feature packages"]) expect(results.getByText(name), name).toBeVisible();
     expect(router.state.location.pathname).toBe("/account");
   });
 
@@ -144,13 +144,13 @@ describe("app shell (Design System v3)", () => {
 
   it("shows a count beside Inbox, Clients, Leads and Servers only when the server answered one, and never a made-up number", async () => {
     renderApp("/account", meWith("alerts.view", "clients.view", "crm.view", "servers.view"), (_request, url) => {
-      if (url.pathname === "/api/alerts/") return Response.json({ count: 6, next: null, previous: null, results: [] });
+      if (url.pathname === "/api/inbox/count/") return Response.json({ unread: 6, tabs: {} });
       if (url.pathname === "/api/clients/") return Response.json({ count: 11, next: null, previous: null, results: [] });
       if (url.pathname === "/api/crm/prospects/counts/") return Response.json({ stages: {}, open: 16, mine: 0, no_next_step: 0 });
       return undefined; // the servers list does not answer: no number for Servers
     });
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    expect(await nav.findByRole("link", { name: "Inbox, 6" })).toHaveAttribute("href", "/alerts");
+    expect(await nav.findByRole("link", { name: "Inbox, 6" })).toHaveAttribute("href", "/inbox");
     expect(await nav.findByRole("link", { name: "Clients, 11" })).toBeInTheDocument();
     expect(await nav.findByRole("link", { name: "Leads, 16" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Servers" })).toBeInTheDocument();

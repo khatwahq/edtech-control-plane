@@ -1,5 +1,6 @@
 import { api } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
+import type { PeriodParams } from "@/lib/period";
 
 /**
  * The finance API the F5b screens use (backend finance/views.py, finance/invoice_views.py): a client's contracts with
@@ -211,6 +212,22 @@ export interface CreditNote {
   snapshot_sha256: string;
 }
 
+/** Paid, or not, by the payments a person linked to it (backend finance/settlement.py). Read it before `status`: an invoice paid late keeps the status `overdue`. */
+export type Settlement = "unpaid" | "partly_paid" | "paid" | "credited";
+
+/** A payment linked to an invoice it pays. Append only: a link is cancelled by a new row. */
+export interface Allocation {
+  id: string;
+  payment: string;
+  invoice: { id: string; number: string | null };
+  amount_minor: number;
+  currency: string;
+  state: "counted" | "cancelled" | "payment_reversed";
+  recorded_by: string;
+  recorded_at: string;
+  cancelled: { by: string; at: string; reason: string } | null;
+}
+
 export interface Invoice {
   id: string;
   client: { id: string; name: string; slug: string };
@@ -236,6 +253,12 @@ export interface Invoice {
   due_on: string | null;
   payment_terms_days: number | null;
   days_overdue: number;
+  /** null: a draft or a void invoice. */
+  settlement?: Settlement | null;
+  /** null when the invoice's total is hidden. */
+  paid_minor?: number | null;
+  open_minor?: number | null;
+  overpaid_minor?: number | null;
   snapshot_sha256: string | null;
   voided_at: string | null;
   void_reason: string | null;
@@ -279,7 +302,7 @@ export interface Recipient {
 /**
  * Payments, refunds and reversals (PR F4; backend finance/payment_views.py). Read with finance.view or
  * finance.record_payment; recording or reversing needs finance.record_payment and a fresh step-up (finance.payment).
- * A payment carries no invoice link (F4): the screen shows none and allocates nothing.
+ * Which invoices a payment pays is said by a person (`allocations`), never matched by itself.
  */
 export type PaymentKind = "payment" | "refund" | "reversal";
 export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
@@ -325,6 +348,10 @@ export interface Payment {
   duplicate_reason: DuplicateReason | null;
   recorded_by: string;
   recorded_at: string;
+  /** The invoices it pays; `allocations_hidden` when one of them is not this reader's to see. */
+  allocations?: Allocation[];
+  allocations_hidden?: boolean;
+  unallocated_minor?: number | null;
 }
 
 export interface PaymentInput {
@@ -341,6 +368,9 @@ export interface PaymentInput {
   note: string;
   confirm_duplicate?: true;
   duplicate_reason?: DuplicateReason;
+  /** "Mark paid": the invoice it pays, with its whole amount or `allocate_minor` of it. */
+  invoice?: string;
+  allocate_minor?: number;
 }
 
 /** Refusals that say the invoice on the screen is not the one on the server any more. */
@@ -414,7 +444,7 @@ export const invoiceApi = api.injectEndpoints({
     recordPayment: build.mutation<Payment, { clientId: string } & PaymentInput>({
       query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
+      invalidatesTags: (_result, error, { invoice }) => (error ? [] : invoice ? ["Payments", "Invoices", "Alerts"] : ["Payments"]),
     }),
     /** Corrects what a payment is for (null takes the last correction back); its row and its money never change. */
     tagPaymentPurpose: build.mutation<Payment, { id: string; purpose: PaymentPurpose | null; version: number }>({
@@ -431,7 +461,7 @@ export const invoiceApi = api.injectEndpoints({
       query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
       extraOptions: { silent: true },
       // already reversed by someone else: the list is reloaded too, so it shows the reversal
-      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments"]),
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments", "Invoices"]), // an invoice it paid is open again
     }),
   }),
 });
@@ -589,7 +619,9 @@ export type Margin =
 export interface RevenueCell {
   month: string;
   revenue: Amount[];
-  cost?: Amount[];
+  /** With ?period=: false for a month that is open or not wholly inside the period (cost and margin are then null). */
+  complete?: boolean;
+  cost?: Amount[] | null;
   margin?: Margin | null;
 }
 
@@ -614,6 +646,9 @@ export interface Revenue {
   clients: RevenueRow[];
   fleet: { revenue: MonthAmounts[]; cost?: MonthAmounts[] };
   providers?: { provider: string; months: MonthAmounts[]; total: Amount[] }[];
+  /** Only with ?period=: the days the answer covers (Cairo days) and whether the month series was cut to the newest 120. */
+  period?: { name: string; from: string; to: string };
+  series_truncated?: boolean;
 }
 
 /** A month's exchange rate (backend finance/fx.py): how many `to_currency` one `from_currency` buys, a decimal string. */
@@ -642,8 +677,8 @@ export interface FxRateInput {
 
 export const revenueApi = api.injectEndpoints({
   endpoints: (build) => ({
-    getRevenue: build.query<Revenue, void>({
-      query: () => "finance/revenue/",
+    getRevenue: build.query<Revenue, PeriodParams | void>({
+      query: (params) => ({ url: "finance/revenue/", params: params || undefined }),
       providesTags: ["FxRates"],
       extraOptions: { silent: true },
     }),
