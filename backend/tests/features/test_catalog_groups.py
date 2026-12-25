@@ -37,6 +37,7 @@ def whole_catalog_file() -> bytes:
 
 def test_the_signed_file_is_the_one_made_before_groups_existed(monkeypatch):
     signed = whole_catalog_file()
+    # guard: not-a-secret: the digest of a test file made with the public test key
     assert hashlib.sha256(signed).hexdigest() == BEFORE_GROUPS
     monkeypatch.setattr(catalog, "FEATURES", regrouped())
     assert whole_catalog_file() == signed
