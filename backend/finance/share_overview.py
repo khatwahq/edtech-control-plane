@@ -361,7 +361,8 @@ def _series(by_month: dict[date, list[dict]]) -> list[dict]:
     for code in sorted(codes):
         points = []
         for month, found in by_month.items():
-            row = {row["currency"]: row for row in found}.get(code)
+            # guard: not-a-secret: an ISO 4217 currency code
+            row = next((row for row in found if row["currency"] == code), None)
             point = {name: row[name] if row else None for name in fields}
             missing = row["incomplete_clients"] if row else 0
             points.append({"month": f"{month:%Y-%m}", **point, "incomplete_clients": missing})

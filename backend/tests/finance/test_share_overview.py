@@ -135,8 +135,9 @@ def named(answer: dict, name: str) -> dict:
     return next(row for row in answer["results"] if row["client"]["name"] == name)
 
 
-def point(answer: dict, month: str) -> dict:
-    (series,) = answer["series"]
+def point(answer: dict, month: str, code: str = "XXX") -> dict:
+    # guard: not-a-secret: an ISO 4217 currency code
+    series = next(row for row in answer["series"] if row["currency"] == code)
     return next(row for row in series["points"] if row["month"] == month)
 
 
@@ -449,6 +450,23 @@ def test_the_series_is_the_last_twelve_months_whatever_the_month_asked(business)
     ]  # fmt: skip
     assert [row["share_minor"] for row in points] == [None] * 9 + [800, None, 1_600]
     assert [row["incomplete_clients"] for row in points] == [0] * 10 + [1, 0]  # January: no totals
+
+
+def test_each_currency_has_its_own_series(business):
+    one = seller("One", starts_on=date(2026, 12, 1))
+    two = seller("Two", {**EIGHT, "currency": "XTS"}, currency="XTS", starts_on=date(2026, 12, 1))
+    signed(one, FEB, currency(paid=(1, 10_000)))
+    signed(two, FEB, currency(paid=(1, 5_000), code="XTS"))
+    signed(two, JAN, currency(paid=(1, 2_500), code="XTS"), at=datetime(2027, 2, 1, tzinfo=UTC))
+
+    answer = get(business, REVENUE)
+
+    assert [(row["currency"], len(row["points"])) for row in answer["series"]] == [("XTS", 12), ("XXX", 12)]
+    assert point(answer, "2027-02")["share_minor"] == 800
+    assert point(answer, "2027-02", "XTS")["share_minor"] == 400
+    assert point(answer, "2027-01", "XTS")["share_minor"] == 200
+    january = point(answer, "2027-01")  # One reported nothing: unknown, and Two's money is not shown as its own
+    assert (january["share_minor"], january["incomplete_clients"]) == (None, 1)
 
 
 @pytest.mark.parametrize("month", ["2027-03", "2027-13", "0000-01", "next", ""])
