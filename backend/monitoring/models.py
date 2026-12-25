@@ -393,7 +393,7 @@ class BusinessDay(models.Model):
     active_30d = models.BigIntegerField(null=True, blank=True)
     registrations = models.BigIntegerField(null=True, blank=True)
     # [{"currency": "EUR", "count": 3, "amount": 147.0}], at most 10 currencies (the schema's cap)
-    orders = models.JSONField(default=list, blank=True)
+    orders = models.JSONField(default=list, null=True, blank=True)  # null: no report of the day could read them
     watch_hours = models.FloatField(null=True, blank=True)
     exam_attempts = models.BigIntegerField(null=True, blank=True)
     interactive_answers = models.BigIntegerField(null=True, blank=True)

@@ -272,7 +272,8 @@ def test_a_course_title_is_one_plain_line(title):
 
 
 @pytest.mark.parametrize(
-    "title", ["", "x" * 121, "a\nb", "<b>", "a\u202eb", "a\u200bb", "a\x00", "a\ud800", "  \u00a0", *ODD_TITLES]
+    "title",
+    ["", "x" * 121, "a\nb", "<b>", "a\u202eb", "a\u200bb", "a\x00", "a\ud800", "  \u00a0", "\u3164\u2800", *ODD_TITLES],
 )
 def test_any_other_title_is_refused(title):
     assert refusal_of(_set(_b("courses", 0, "title"), title), VECTOR_V4) in ("bad_text",)
@@ -311,3 +312,8 @@ def test_the_largest_v4_report_fits_the_limit():
     full(data)
     added = len(json.dumps(data["business"], ensure_ascii=False, separators=(",", ":")).encode())
     assert added < 24 * 1024
+
+
+def test_orders_may_be_unknown_from_version_4_on():
+    assert schema.parse(body(_set(_b("orders"), None), VECTOR_V4))
+    assert refusal_of(_set(_b("orders"), None), VECTOR_V3) == "bad_list"

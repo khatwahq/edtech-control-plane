@@ -10,6 +10,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AlterField(
+            model_name='businessday',
+            name='orders',
+            field=models.JSONField(blank=True, default=list, null=True),
+        ),
         migrations.AddField(
             model_name='businessday',
             name='active_1d',
