@@ -1973,6 +1973,14 @@ What a form may offer for a server. No new permission key and nothing seeded: th
   a rename, servers with the old name are no longer counted.
 - Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
 
+### 6.2zl Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
+
+`GET /api/cloudflare/` and `POST /api/cloudflare/test/` are for **Owners only**; the POST confirms the role and the
+session again under the account lock. No step-up: a test only reads at Cloudflare, like a domain's "check". `web` queues
+a random request id; the default worker, the only process with the token, makes the calls and stores one fixed code, the
+time and a keyed fingerprint (HMAC) of the token and account, which no answer shows: once either is replaced, the
+worker's timed job drops the result within five minutes. Audit: `cloudflare.test_requested` (no details) and `cloudflare.tested` (`result`, the code).
+
 ### 6.3 Default roles at first install (4)
 
 | Role | Holds |
