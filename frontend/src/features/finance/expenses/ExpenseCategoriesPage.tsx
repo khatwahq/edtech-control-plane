@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -36,25 +37,25 @@ export function ExpenseCategoriesPage() {
       <div className="flex items-center gap-3">
         <div className="p-2 bg-primary/10 rounded-lg"><Tags className="w-6 h-6 text-primary-text" aria-hidden="true" /></div>
         <div>
-          <h1 className="text-2xl font-medium text-gray-800 dark:text-gray-100">Expense categories</h1>
-          <p className="text-gray-600 dark:text-gray-300">What an expense is for: servers, video, AI and the rest. Each has an English and an Arabic name.</p>
+          <h1 className="text-2xl font-medium text-t1">Expense categories</h1>
+          <p className="text-t3">What an expense is for: servers, video, AI and the rest. Each has an English and an Arabic name.</p>
         </div>
       </div>
       {!canManage && (
-        <p role="note" className="flex items-center gap-2 rounded-lg border bg-gray-50 px-4 py-3 text-sm text-gray-600">
+        <p role="note" className="flex items-center gap-2 rounded-lg border border-line bg-soft px-4 py-3 text-sm text-t2">
           <Lock className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           Read only. Changing the categories needs the permission to manage expenses.
         </p>
       )}
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-gray-500">A category is never deleted. Archiving one keeps its expenses and stops it being offered for new ones.</p>
+        <p className="text-sm text-t3">A category is never deleted. Archiving one keeps its expenses and stops it being offered for new ones.</p>
         {canManage && <CategoryDialog />}
       </div>
       {query.isError ? (
         <EmptyState icon={Tags} title="Could not load the categories" description={expenseErrorKey(query.error)}
           action={<Button type="button" variant="outline" onClick={() => void query.refetch()}>Try again</Button>} />
       ) : !rows ? <TableSkeleton label="Loading categories" /> : rows.length === 0 ? (
-        <p className="py-8 text-center text-gray-500">No categories yet.</p>
+        <p className="py-8 text-center text-t3">No categories yet.</p>
       ) : (
         <ul aria-label="Expense categories" className="space-y-4">
           {rows.map((row, index) => <CategoryRow key={row.id} row={row} place={index + 1} canManage={canManage} />)}
@@ -68,22 +69,22 @@ function CategoryRow({ row, place, canManage }: { row: ExpenseCategory; place: n
   const [update] = useUpdateExpenseCategoryMutation();
   return (
     <li data-category-row={row.slug}
-      className={cn("bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-5 border border-gray-100 dark:border-gray-700 hover:shadow-md transition-all duration-300", !row.active && "bg-gray-50/80")}>
+      className={cn("rounded-xl border border-line bg-surface p-4 sm:p-5", !row.active && "bg-soft")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg flex items-center justify-center flex-shrink-0 bg-gray-100 text-gray-700" aria-hidden="true">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg flex items-center justify-center flex-shrink-0 bg-track text-t2" aria-hidden="true">
             <span className="font-bold text-lg">{place}</span>
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className={cn("text-base sm:text-lg font-semibold text-gray-800 dark:text-gray-200 break-words", !row.active && "text-gray-500")}>{row.name}</h3>
-              <span dir="rtl" lang="ar" className="text-sm text-gray-600 dark:text-gray-300">{row.name_ar}</span>
-              <span className="text-xs px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 font-mono">{row.slug}</span>
+              <h3 className={cn("text-base sm:text-lg font-semibold text-t1 break-words", !row.active && "text-t3")}>{row.name}</h3>
+              <span dir="rtl" lang="ar" className="text-sm text-t2">{row.name_ar}</span>
+              <StatusBadge mono>{row.slug}</StatusBadge>
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               {row.active
-                ? <span className="text-xs px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400">Active</span>
-                : <span className="text-xs px-2 py-1 rounded-full bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300">Archived</span>}
+                ? <StatusBadge tone="ok" dot>Active</StatusBadge>
+                : <StatusBadge>Archived</StatusBadge>}
             </div>
           </div>
         </div>
