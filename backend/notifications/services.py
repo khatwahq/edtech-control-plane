@@ -624,14 +624,17 @@ def _audiences(held) -> list[str]:
     return [audience for audience, keys in AUDIENCE_HOLDERS.items() if any(key in held for key in keys)]
 
 
-def visible_alerts(user, key: str, held=None):
+def visible_alerts(user, key: str, held=None, *, messages: bool = False):
     """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
     those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
     permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold.
-    ``held``: the user's effective permissions, when the caller has just read them."""
+    ``held``: the user's effective permissions, when the caller has just read them. ``messages``: also the news that
+    work finished well (``tell``), which is no alert: only the inbox asks for it."""
     held = rbac.effective_permissions(user) if held is None else held
     audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else _audiences(held)
     rows = Alert.objects.for_user(user, key)
+    if not messages:
+        rows = rows.filter(message=False)
     if key in ALERT_READERS:
         return rows.filter(Q(audience="") | Q(audience__in=audiences))
     return rows.filter(audience__in=audiences)

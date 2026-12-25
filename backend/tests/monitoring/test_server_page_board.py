@@ -178,3 +178,14 @@ def test_response_time_series_and_dump_backups(clock, server):
     data = read(actor, server, "page/backups/?kind=dump")
     assert sorted(r["kind"] for r in data["results"]) == ["nightly", "predeploy"]
     assert data["retention_days"] is None and data["results"][0]["trigger"] is None
+
+
+def test_a_message_that_work_is_done_is_no_alert_of_the_server(clock, server):
+    """The inbox's news about a server (``notifications.services.tell``) is not in its alerts, nor in their count."""
+    alert(server)
+    assert notifications.tell(
+        "server.prepared", subject_type="server", subject_id=server.pk, text="Work done.", dedupe="server.prepared:x"
+    )
+    actor = sign_in(clock, "both@example.test", {"servers.view": "all", "alerts.view": "all"})
+    data = read(actor, server, "page/alerts/")
+    assert data["count"] == 1 and [row["kind"] for row in data["results"]] == ["health.down"]
