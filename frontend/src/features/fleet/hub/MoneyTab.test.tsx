@@ -188,6 +188,18 @@ describe("Client hub: Money tab, laid out as the board", () => {
     expect(text(card)).toContain("Bank transfer Reversal 8 Dec");
   });
 
+  it("a payment with a rate says what it was worth in EGP, from the server; one in EGP or without a rate says nothing more", async () => {
+    renderApp("/clients/c1?tab=money", ALL, serve({ payments: [
+      payment({ id: "p1", currency: "USD", amount_minor: 100_000, fx_rate: "48.35", converted: { currency: "EGP", amount_minor: 4_835_000, exponent: 2 } }),
+      payment({ id: "p2", currency: "EGP", amount_minor: 700_000, fx_rate: null, converted: { currency: "EGP", amount_minor: 700_000, exponent: 2 } }),
+      payment({ id: "p3", currency: "USD", amount_minor: 30_000, fx_rate: null, converted: null }),
+    ] }).handler);
+    const card = (await screen.findByRole("heading", { name: "Payments" })).closest("section")!;
+    await waitFor(() => expect(text(card)).toContain("USD 1,000 EGP 48,350"));
+    expect(text(card).match(/EGP 7,000/g)).toHaveLength(1);
+    expect(text(card).match(/EGP/g)).toHaveLength(2);
+  });
+
   it("EGP is written as the board does", async () => {
     const egp = { ...contract(), versions: [{ ...contract().versions[0]!, currency: "EGP" }] };
     renderApp("/clients/c1?tab=money", ALL, serve({ contracts: [egp], payments: [payment({ currency: "EGP", amount_minor: 3_000_000 })], invoices: [], hub: { ...HUB, balance: owed({ currency: "EGP", paid_minor: 3_000_000, balance_minor: 0 }) } }).handler);
@@ -333,6 +345,7 @@ describe("Client hub: Money tab flows", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
     await user.click(dialog.getByRole("radio", { name: "InstaPay" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.click(dialog.getByRole("button", { name: "Record payment" }));
@@ -341,7 +354,7 @@ describe("Client hub: Money tab flows", () => {
     await user.click(stepUp.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
-      body: { kind: "payment", purpose: "revenue_share", method: "instapay", amount_minor: 150_000, currency: "XXX", received_on: "2026-12-01", reference: null, note: "" },
+      body: { kind: "payment", purpose: "revenue_share", method: "instapay", amount_minor: 150_000, currency: "XXX", fx_rate: "48.35", received_on: "2026-12-01", reference: null, note: "" },
     }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment recorded."));
   });

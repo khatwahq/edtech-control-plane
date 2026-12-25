@@ -773,11 +773,13 @@ describe("A client's finance page: payments", () => {
     expect(dialog.getByRole("radio", { name: "Payment received" })).toBeChecked();
     expect(dialog.getByText("Choose what the money is for.")).toBeVisible();
     expect(dialog.getByText("Choose how the money came.")).toBeVisible();
+    expect(dialog.getByText("Write what one unit of the currency was worth in EGP that day.")).toBeVisible();
     expect(dialog.getByText("Choose the day the money was received.")).toBeVisible();
     await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
     await user.click(dialog.getByRole("radio", { name: "InstaPay" }));
     await user.type(dialog.getByLabelText("Amount"), "1,500.5");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "  TRX-77  ");
@@ -785,7 +787,7 @@ describe("A client's finance page: payments", () => {
     await confirmStepUp(user, /Record a client's payment or refund, or reverse one/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
-      body: { kind: "payment", purpose: "upfront", method: "instapay", amount_minor: 150_050, currency: "XXX", received_on: "2026-12-01", reference: "TRX-77", note: "" },
+      body: { kind: "payment", purpose: "upfront", method: "instapay", amount_minor: 150_050, currency: "XXX", fx_rate: "48.35", received_on: "2026-12-01", reference: "TRX-77", note: "" },
     }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment recorded."));
     expect(screen.queryByRole("dialog", { name: "Record payment" })).toBeNull();
@@ -806,6 +808,7 @@ describe("A client's finance page: payments", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
     await user.click(dialog.getByRole("radio", { name: "Bank transfer" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "trx 9ab");
@@ -829,7 +832,7 @@ describe("A client's finance page: payments", () => {
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
       body: {
-        kind: "payment", purpose: "upfront", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", received_on: "2026-12-01", reference: "trx 9ab",
+        kind: "payment", purpose: "upfront", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", fx_rate: "48.35", received_on: "2026-12-01", reference: "trx 9ab",
         note: "Made-up: the bank reused the reference.", confirm_duplicate: true, duplicate_reason: "other",
       },
     }]));
@@ -846,6 +849,7 @@ describe("A client's finance page: payments", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
     await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.click(dialog.getByRole("button", { name: "Record payment" }));
@@ -872,6 +876,7 @@ describe("A client's finance page: payments", () => {
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
     await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "65");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.dblClick(dialog.getByRole("button", { name: "Record refund" }));
@@ -898,10 +903,59 @@ describe("A client's finance page: payments", () => {
     expect(dialog.getByText(/^Taken from the payment of 20 Nov 2026\./)).toBeVisible();
     await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "65");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.click(dialog.getByRole("button", { name: "Record refund" }));
     await waitFor(() => expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ kind: "refund", purpose: "other", service: "khatwa_ai" }) })]));
+  });
+
+  it("asks what other money was worth in EGP: the month's entered rate to start from, or a typed one; EGP is never asked", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true });
+    const rate = (month: string, value: string, current: boolean) => ({ id: month + value, month, from_currency: "USD", to_currency: "EGP", rate: value, source_note: "", entered_by: { id: "u", name: "A" }, entered_at: "2026-12-01T10:00:00Z", current });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), (request, url) =>
+      (url.pathname === "/api/finance/fx-rates/" ? Response.json({ results: [rate("2026-12-01", "48.5000000000", true), rate("2026-12-01", "47.0000000000", false), rate("2026-11-01", "50.0000000000", true)], more: false }) : handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
+    await user.click(dialog.getByRole("radio", { name: "EGP" }));
+    expect(dialog.queryByLabelText("Rate to EGP")).toBeNull();
+    await user.click(dialog.getByRole("radio", { name: "USD" }));
+    expect(dialog.getByLabelText("Rate to EGP")).toHaveValue(""); // no day yet, so no month's rate
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
+    await user.type(dialog.getByLabelText("Amount"), "1000");
+    await user.click(dialog.getByLabelText("Received on"));
+    await chooseDay(user, "2026-12-01");
+    await waitFor(() => expect(dialog.getByLabelText("Rate to EGP")).toHaveValue("48.5"));
+    expect(dialog.getByRole("status", { name: "Worth in EGP" })).toHaveTextContent("EGP 48,500.00");
+    await user.clear(dialog.getByLabelText("Rate to EGP"));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "0");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByText("Give the exchange rate as a number above zero, with at most 10 decimals.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+    await user.clear(dialog.getByLabelText("Rate to EGP"));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.72");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ currency: "USD", amount_minor: 100_000, fx_rate: "48.72" }) })]));
+  });
+
+  it("sends no rate with a payment in EGP, even after one was typed for another currency", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
+    await user.click(dialog.getByRole("radio", { name: "EGP" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
+    await user.type(dialog.getByLabelText("Amount"), "1000");
+    await user.click(dialog.getByLabelText("Received on"));
+    await chooseDay(user, "2026-12-01");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(state.writes).toHaveLength(1));
+    expect((state.writes[0] as { body: object }).body).not.toHaveProperty("fx_rate");
   });
 
   it("classifies an old payment: its purpose, then its service, each with its own version and code", async () => {

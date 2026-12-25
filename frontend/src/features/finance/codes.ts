@@ -200,6 +200,7 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
   invalid_fx_rate: "Give the exchange rate as a number above zero, with at most 10 decimals.",
   same_currency: "A payment in EGP has no exchange rate.",
+  fx_rate_required: "Write what one unit of the currency was worth in EGP that day.",
   invalid_date: "Choose the day the money was received.",
   received_in_future: "The day received cannot be in the future.",
   too_long: "A field is too long: the reference takes at most 100 characters, a note or reason 500.",

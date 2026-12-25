@@ -303,6 +303,10 @@ export interface Payment {
   amount_minor: number;
   currency: string;
   exponent: number;
+  /** What one unit of the currency was worth in EGP that day, as entered; null: none was given, or the payment is in EGP. */
+  fx_rate?: string | null;
+  /** The amount in EGP, worked out by the server; null without a rate. */
+  converted?: { currency: string; amount_minor: number; exponent: number } | null;
   received_on: string;
   reference: string | null;
   note: string;
@@ -325,6 +329,8 @@ export interface PaymentInput {
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
+  /** A decimal string, only when the currency is not EGP. */
+  fx_rate?: string;
   received_on: string;
   reference: string | null;
   note: string;

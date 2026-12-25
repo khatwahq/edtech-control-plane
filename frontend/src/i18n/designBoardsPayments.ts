@@ -110,4 +110,11 @@ export const PAYMENTS_AR: Record<string, string> = {
   "A matching row of this client was received within 7 days. Check it; if this one is separate, confirm with a reason.": "في حركة زيها للعميل ده في حدود 7 أيام. راجعها، ولو دي منفصلة أكّد واكتب السبب.",
   "This payment has already been reversed. The list has been reloaded.": "الدفعة دي اتلغت قبل كده. القايمة اتحدّثت.",
   "A reversal cannot be reversed. Record the payment again instead.": "الإلغاء مينفعش يتلغي. سجّل الدفعة من جديد.",
+  "Rate to EGP": "السعر بالجنيه",
+  "Worth in EGP": "بالجنيه المصري",
+  "The rate entered for this month. Change it if the bank used another one.": "ده السعر المتسجّل للشهر ده. غيّره لو البنك حسب بسعر تاني.",
+  "What 1 {currency} was worth in EGP that day, from the bank statement.": "1 {currency} كان بكام جنيه يومها، من كشف البنك.",
+  "Write what one unit of the currency was worth in EGP that day.": "اكتب الواحد من العملة دي كان بكام جنيه يومها.",
+  "Give the exchange rate as a number above zero, with at most 10 decimals.": "اكتب سعر الصرف رقم أكبر من صفر، بـ 10 أرقام عشرية بالكتير.",
+  "A payment in EGP has no exchange rate.": "الدفعة بالجنيه مالهاش سعر صرف.",
 };

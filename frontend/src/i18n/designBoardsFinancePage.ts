@@ -387,4 +387,5 @@ export const SHARED_PIECES_AR: Record<string, string> = {
   "This link has already been cancelled.": "الربط ده اتلغى قبل كده.",
   "A cancellation is not cancelled. Link the payment again instead.": "الإلغاء مش بيتلغي. اربط الدفعة من جديد.",
   "A payment is linked to this invoice, so it is not voided. Write a credit note, or cancel the link first.": "في دفعة مربوطة بالفاتورة دي، فمش بتتلغي. اعمل إشعار خصم، أو الغي الربط الأول.",
+  "Give the invoice footer on one line, at most 300 characters.": "اكتب ذيل الفاتورة في سطر واحد، لحد 300 حرف.",
 };
