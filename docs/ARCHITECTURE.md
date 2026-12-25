@@ -58,7 +58,7 @@ so code review stays mandatory.
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
-| `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
+| `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
 | `portal` (later) | Teacher Panel API under `/portal/api/`, client users only | staff endpoints |
 
@@ -220,6 +220,13 @@ channel that fails three times in a row for one message opens a critical `notifi
 shows in-app and goes out on the other channel, and closes when that channel delivers again. In `maintenance` the
 probe's down, TLS and renewal alerts are muted (O3); during a deployment's window (`Deployment.mute_until`: the run's
 start until 5 minutes after its result, PR 3f) the probe's down alert alone is muted. Resolving is never muted.
+
+**The inbox** (`notifications.inbox`, `/api/inbox/`; DATA_MODEL.md, "The inbox as built") is the in-app list per person:
+the alerts they may see now, each with its category and their own unread, read or done. `notifications` imports no app
+above it: an app that can name an alert's objects has an `alert_details` module with `RESOLVERS`, discovered at startup
+like `permission_catalog` (`fleet`: client, server; `finance`: invoice, client, month; `expenses`: vendor). A resolver
+gets all the alerts of a page at once and answers with what the reader may see. **A new alert kind** needs its line in
+`notifications/categories.py`. Items from something other than alerts would join with their own `source`; none exists.
 
 ## 7. Background jobs (beat)
 
