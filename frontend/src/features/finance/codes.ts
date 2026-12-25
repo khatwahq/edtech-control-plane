@@ -25,12 +25,16 @@ export const FINANCE_REFUSAL_TEXT: Record<string, string> = {
   tiers_not_tiered: "Tiers belong only to the retired tiered model.",
   bands_not_student_band: "Bands are only for the student bands model.",
   invalid_bands: "Check the bands: at most 10, the first from 1 student, each from more students than the one before, and each rate at most 100 %.",
+  rate_with_per_order: "A fixed amount per order replaces the rate, so give no rate.",
+  amount_not_per_order: "An amount per order belongs only to the fixed amount per order model.",
+  per_order_not_default: "A fixed amount per order is set on one contract, never as the default.",
   cap_below_minimum: "The cap cannot be below the minimum.",
   no_default_terms: "The finance settings have no default commission terms yet. Set them first, or give this version its own terms.",
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
   invalid_count_source: "Choose which student count picks the band.",
   invalid_days: "Give a whole number of days from 1 to 365.",
   invalid_name: "Give the company's name on one line, at most 200 characters.",
+  invalid_footer: "Give the invoice footer on one line, at most 300 characters.",
   stale_version: "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: review it and save again.",
   version_required: "This page is out of date. Reload it and try again.",
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
@@ -109,16 +113,33 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   reason_required: "Give the reason.",
   too_long: "The reason is too long: at most 500 characters.",
   invalid_amount: "Give an amount above zero.",
+  invalid_service: "Choose one of the services: LMS, Khatwa AI or VStream.",
   invalid_reason_code: "Choose why the invoice is void.",
   issuing_disabled: "Issuing invoices is switched off on this panel, so nothing was issued.",
   not_a_draft: "This invoice has been issued already: it no longer takes this change.",
   empty_invoice: "This draft has no line, so there is nothing to issue.",
   negative_total: "The draft's total is below zero. Change its adjustments first.",
-  stale_draft: "An adjustment on this draft is now on another invoice. Rebuild the draft first.",
+  stale_draft: "This draft is out of date: something it is built from has changed. Rebuild it, look at it again, then issue it.",
+  orders_not_reported: "The commission per order is missing: the platform's signed sales totals of the month have not come. Issuing without it needs a confirmation of that reason.",
+  not_reconciled: "The commission per order is missing: the sales events do not match the platform's signed totals. Issuing without it needs a confirmation of that reason.",
+  report_missing: "Revenue share is missing: the month's report has not come. Issuing without it needs a confirmation of that reason.",
+  student_count_missing: "Revenue share is missing: the month has no student count. Issuing without it needs a confirmation of that reason.",
+  student_count_source_not_chosen: "Revenue share is missing: the finance settings do not say which student count picks the band. Issuing without it needs a confirmation of that reason.",
+  negotiated_band_without_rate: "Revenue share is missing: the client's band has no rate in the contract. Issuing without it needs a confirmation of that reason.",
+  rate_not_set: "Revenue share is missing: the contract's terms have no rate or amount yet. Issuing without it needs a confirmation of that reason.",
+  model_retired: "Revenue share is missing: the contract still has the retired tiered model. Issuing without it needs a confirmation of that reason.",
+  currency_differs: "Revenue share is missing: part of the month is in another currency than the contract. Issuing without it needs a confirmation of that reason.",
+  orders_credited: "A later invoice credits reversed orders of this one. Credit the rest instead, or void that invoice first.",
   already_void: "This invoice is void already.",
   not_issued: "Only an issued invoice takes this. A draft is rebuilt instead.",
+  has_payments: "A payment is linked to this invoice, so it is not voided. Write a credit note, or cancel the link first.",
   has_credit_notes: "This invoice has a credit note, so it is not voided. Credit the rest instead.",
+  order_credit_open: "This invoice has an open credit for reversed orders. Say whether this credit note is for them.",
+  no_order_credit: "This invoice has no open credit for reversed orders.",
+  credit_exceeds_order_credit: "This is more than the open credit for reversed orders. Write another credit note for the rest.",
   credit_exceeds_total: "The credit notes would add up to more than the invoice's total.",
+  currency_invoice_exists:
+    "This month has an invoice of service charges in the contract's new currency. Issue and void that one first, then build this one.",
   invoice_exists: "This month already has an invoice for the client.",
   draft_exists: "This month already has a draft for the client.",
   already_issued: "This month already has an issued invoice for the client.",
@@ -156,7 +177,7 @@ export function sendErrorText(error: unknown): string {
 }
 
 /**
- * Every code a payment write is refused with (backend finance/payments.py, finance/exceptions.py), in plain words. A
+ * Every code a payment write is refused with (backend finance/payments.py, allocations.py, exceptions.py), in plain words. A
  * test (codes.test.ts) reads those files and fails when a code there has no sentence here. The two duplicate warnings
  * are not refusals: the dialog shows them with the server's words (the first match's day) and asks for a reason.
  */
@@ -166,8 +187,17 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   step_up_required: "Confirmation with your authenticator is required. Try again and enter a code.",
   invalid_kind: "Record a payment or a refund.",
   invalid_method: "Choose how the money came.",
+  invalid_purpose: "Choose what the payment is for.",
+  invalid_service: "Choose one of the services: LMS, Khatwa AI or VStream.",
+  version_required: "This page is out of date. Reload it and try again.",
+  stale_version: "Someone else changed this payment meanwhile, so nothing was saved. Reload it and try again.",
+  service_unchanged: "The payment already has this service.",
+  purpose_unchanged: "The payment is already classified this way.",
+  cannot_tag_reversal: "A reversal follows the payment it cancels. Change that payment instead.",
   invalid_amount: "Give the amount above zero.",
   invalid_currency: "Give a currency as its three-letter ISO code, in capitals.",
+  invalid_fx_rate: "Give the exchange rate as a number above zero, with at most 10 decimals.",
+  same_currency: "A payment in EGP has no exchange rate.",
   invalid_date: "Choose the day the money was received.",
   received_in_future: "The day received cannot be in the future.",
   too_long: "A field is too long: the reference takes at most 100 characters, a note or reason 500.",
@@ -180,6 +210,21 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   reason_required: "Give the reason for the reversal.",
   already_reversed: "This payment has already been reversed. The list has been reloaded.",
   cannot_reverse_reversal: "A reversal cannot be reversed. Record the payment again instead.",
+  invoice_required: "Choose the invoice this part of the payment is for.",
+  refund_pays_nothing: "Only a payment pays an invoice, not a refund.",
+  invoice_not_found: "This invoice no longer exists. Reload the page.",
+  other_client: "This invoice belongs to another client.",
+  business_numbers_hidden:
+    "This invoice carries a commission line, which shows the client's sales: you also need the clients.business_metrics permission.",
+  invoice_void: "This invoice is void, so nothing is owed on it.",
+  not_issued: "Only an issued invoice is paid. Issue this draft first.",
+  currency_mismatch: "The payment and the invoice are in two currencies, and nothing is converted.",
+  not_a_payment: "Only a payment pays an invoice, not a refund or a reversal.",
+  payment_reversed: "This payment was reversed, so it pays no invoice.",
+  exceeds_payment: "This is more than the payment has left.",
+  exceeds_open: "This is more than the invoice has open.",
+  already_cancelled: "This link has already been cancelled.",
+  cannot_cancel_cancellation: "A cancellation is not cancelled. Link the payment again instead.",
 };
 
 export function paymentErrorText(error: unknown): string {
@@ -201,7 +246,7 @@ export const VOID_REASON_TEXT: Record<string, string> = {
   wrong_amount: "Wrong amount",
   other: "Other",
 };
-export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment" };
+export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge", order_credit: "Credit for reversed orders" };
 export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
 export const METHOD_TEXT: Record<string, string> = {
   bank_transfer: "Bank transfer",

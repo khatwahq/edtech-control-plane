@@ -27,6 +27,15 @@ class WholeNumber(serializers.IntegerField):
         return super().to_internal_value(data)
 
 
+class YesNo(serializers.BooleanField):
+    """A JSON boolean: "true", 1 and the like are refused."""
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
+
+
 def _minutes():
     return WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False)
 
@@ -48,6 +57,7 @@ class UpdateSerializer(Closed):
     default_student_minutes = _minutes()
     cycle_day = _cycle_day()
     status = serializers.ChoiceField(choices=("active", "suspended"), required=False)
+    prosody_enabled = YesNo(required=False)
 
 
 class KeySerializer(Closed):
@@ -63,13 +73,21 @@ def _whole_cents(value: int | None) -> None:
         raise serializers.ValidationError("Must be whole cents (a multiple of 10,000).", "not_whole_cents")
 
 
+def plan_price(**options):
+    """A month's price: whole cents, 0 allowed."""
+    return WholeNumber(min_value=0, max_value=MAX_PRICE_MICRO, validators=[_whole_cents], **options)
+
+
+def pack_price(**options):
+    """A pack's price: whole cents, at least one."""
+    return WholeNumber(min_value=10_000, max_value=MAX_PRICE_MICRO, validators=[_whole_cents], **options)
+
+
 class PlanSerializer(Closed):
     """``price_micro`` and ``minutes`` are needed for a custom plan and ignored for the standard one."""
 
     kind = serializers.ChoiceField(choices=("standard", "custom"))
-    price_micro = WholeNumber(
-        min_value=0, max_value=MAX_PRICE_MICRO, required=False, allow_null=True, validators=[_whole_cents]
-    )
+    price_micro = plan_price(required=False, allow_null=True)
     minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False, allow_null=True)
     starts_on = serializers.DateField()
 
@@ -84,7 +102,7 @@ class PlanSerializer(Closed):
 class PackSerializer(Closed):
     id = serializers.CharField(max_length=64, required=False)  # left out for a new pack: the panel names it
     minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES)
-    price_micro = WholeNumber(min_value=10_000, max_value=MAX_PRICE_MICRO, validators=[_whole_cents])
+    price_micro = pack_price()
 
 
 class PacksSerializer(Closed):

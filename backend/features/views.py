@@ -5,12 +5,13 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 
 | Route | GET | POST | PATCH |
 | --- | --- | --- | --- |
-| ``/api/features/catalog/`` | the catalog the panel knows, and the platform commit it was copied from | | |
+| ``/api/features/catalog/`` | the catalog the panel knows, its groups, and the platform commit it was copied from | | |
 | ``/api/features/packages/`` | packages (``?archived=true|false|all``, default not archived) | create | |
 | ``/api/features/packages/<id>/`` | a package, and the clients on an older version of it | | edit |
 | ``/api/features/packages/<id>/archive/``, ``restore/`` | | archive, restore | |
 | ``/api/clients/<id>/package/`` | the package the client is meant to have (not delivered) | choose | |
 | ``/api/clients/<id>/package/reapply/`` | | move it to the package's current version | |
+| ``/api/clients/<id>/features/powered-by/`` | the "Powered by Khatwa" switch | set it (``features.sign``) | |
 | ``/api/clients/<id>/suspend/``, ``unsuspend/`` | | suspend or un-suspend (``clients.suspend``, step-up; PR 3i) | |
 | ``/api/clients/<id>/suspend/approve/`` | | a second Owner approves the held suspend now (step-up; 17 Dec) | |
 
@@ -53,6 +54,7 @@ from .serializers import (
     PackageCreateSerializer,
     PackageEditSerializer,
     PackageSerializer,
+    PoweredBySerializer,
     ReapplySerializer,
     SigningRequestSerializer,
     SignSerializer,
@@ -100,9 +102,13 @@ class CatalogView(_FeaturesView):
             {
                 "platform_source": catalog.PLATFORM_SOURCE,
                 "platform_commit": catalog.PLATFORM_COMMIT,
+                "groups": [
+                    {"key": group.key, "label": group.label, "label_ar": group.label_ar} for group in catalog.GROUPS
+                ],
                 "features": [
                     {
                         "key": feature.key,
+                        "group": feature.group,
                         "label": feature.label,
                         "description": feature.description,
                         "requires": list(feature.requires),
@@ -235,11 +241,9 @@ def _choice_data(request, client: Client, permission: str = PERMISSION) -> dict:
             },
             "package_version": choice.package_version,
             "custom": package is None,
-            "outdated": package is not None and choice.package_version < package.version,
+            "outdated": services.is_outdated(choice),
             # the set is exactly the package's current set: only then may a screen name the package next to it
-            "matches_package": package is not None
-            and choice.package_version == package.version
-            and sorted(choice.features) == sorted(package.features),
+            "matches_package": services.matches_package(choice),
             "features": list(choice.features),
             "reason": choice.reason,
             "chosen_at": choice.chosen_at,
@@ -418,6 +422,43 @@ class RequestCancelView(_RequestView):
             raise NotFound
         row = signing.cancel(request.user, row, request=request._request)
         return Response(_requests_data(request, row))
+
+
+# --- the "Powered by Khatwa" switch -----------------------------------------------------------------------------------
+# | ``/api/clients/<id>/features/powered-by/`` | the switch and the client's version (``features.manage`` or
+#   ``features.sign``) | switch it (``features.sign``, step-up) | Each needs a client reader too.
+
+
+def _powered_by_data(client: Client) -> dict:
+    return {"client": str(client.pk), "powered_by_khatwa": client.powered_by_khatwa, "version": client.version}
+
+
+class ClientPoweredByView(_ClientSignerView):
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), _Holds(SIGN), _Holds(*CLIENT_READERS)]
+        return super().get_permissions()
+
+    def get(self, request, pk):
+        return Response(_powered_by_data(self._client(request, pk)))
+
+    def post(self, request, pk):
+        data = _valid(PoweredBySerializer, request)
+        client = self._client(request, pk)
+        try:
+            client = services.set_powered_by(
+                request.user,
+                client,
+                shown=data["powered_by_khatwa"],
+                reason=data["reason"],
+                version=data.get("version"),
+                request=request._request,
+            )
+        except StaleVersion as exc:
+            current = _powered_by_data(self._client(request, pk))
+            exc.extra = {"version": current["version"], "current": current}
+            raise
+        return Response(_powered_by_data(client))
 
 
 # --- GAP 7: move a client from the Mac key to the panel's key (design/signer.md §6.6) ---------------------------------

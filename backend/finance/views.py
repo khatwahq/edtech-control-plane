@@ -2,7 +2,7 @@
 
 | Route | GET | POST |
 | --- | --- | --- |
-| ``/api/finance/contracts/`` | contracts (``?client=<id>``) | a contract with its first version |
+| ``/api/finance/contracts/`` | contracts (``?client=<id>``; ``contract_list``) | a contract with its first version |
 | ``/api/finance/contracts/<id>/`` | a contract, its versions and their commission terms | |
 | ``/api/finance/contracts/<id>/versions/`` | | a new version (append-only) |
 | ``/api/finance/contracts/<id>/end/`` | | the contract's end, once |
@@ -19,8 +19,9 @@
 
 Reading contracts and reports needs ``finance.view`` (or ``finance.manage``), through ``for_user``. A report's totals
 and its mismatch days are the client's sales: shown only with ``clients.business_metrics`` as well (decision 33 (3)).
-So are a contract's commission numbers (rates, bands, tiers, minimum and cap; Supervisor, 15 Dec 21:55): without that
-permission the contracts read and the plan leave them out and say ``"commission": "hidden"``; the terms carry the model.
+So are a contract's commission numbers (rates, bands, tiers, minimum, cap and amount per order; Supervisor, 15 Dec
+21:55): without that permission the contracts read and the plan leave them out and say ``"commission": "hidden"``; the
+terms carry the model.
 Report keys are read by finance readers and ``servers.secrets`` holders. Writing a contract needs ``finance.manage``
 and a fresh step-up (``finance.contract``); a key change needs an Owner or ``servers.secrets`` and a fresh step-up
 (``finance.report_key``). The conflicts need ``finance.view`` itself (403 without it, whatever else is held); resolving
@@ -46,7 +47,7 @@ from core.periods import MAX_MONTHS, PERIODS, month_of, parse_period
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import conflicts, monthly, report_keys, sales, sales_reconciliation, sales_totals, services
+from . import conflicts, contract_list, monthly, report_keys, sales, sales_reconciliation, sales_totals, services
 from .exceptions import StaleVersion
 from .models import (
     KEY_READERS,
@@ -98,11 +99,12 @@ def _valid(serializer_class, request) -> dict:
     return dict(serializer.validated_data)
 
 
-# A commission term's numbers (rates, bands, tiers, minimum, cap): with a payment's amount, which finance.view reads,
-# and the base fee they let a reader work back to the client's sales, so they come only with clients.business_metrics
-# too (Supervisor, 15 Dec 21:55). Without it they are left out of the answer (not nulled: null means "not set"), and
-# the contract says ``"commission": "hidden"``. The model, base, currency and whether a rate is set stay.
-COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor")
+# A commission term's numbers (rates, bands, tiers, minimum, cap, amount per order): with a payment's amount, which
+# finance.view reads, and the base fee they let a reader work back to the client's sales, so they come only with
+# clients.business_metrics too (Supervisor, 15 Dec 21:55). Without it they are left out of the answer (not nulled: null
+# means "not set"), and the contract says ``"commission": "hidden"``. The model, base, currency and whether a rate is
+# set stay.
+COMMISSION_NUMBERS = ("rate_bp", "tiers", "bands", "minimum_minor", "cap_minor", "per_order_minor")
 
 
 def _terms_data(terms: CommissionTerms | None, sales: bool) -> dict | None:
@@ -115,6 +117,7 @@ def _terms_data(terms: CommissionTerms | None, sales: bool) -> dict | None:
         "bands": terms.bands,
         "minimum_minor": terms.minimum_minor,
         "cap_minor": terms.cap_minor,
+        "per_order_minor": terms.per_order_minor,
         "base": terms.base,
         "currency": terms.currency,
         "has_rate": terms.has_rate,
@@ -186,13 +189,16 @@ class _FinanceView(APIView):
 
 class ContractListView(_FinanceView):
     def get(self, request):
+        params = request.query_params
         rows = _readable(request.user)
-        client = request.query_params.get("client")
+        client = params.get("client")
         if client is not None:
             if not _is_uuid(client):
                 raise ValidationError({"client": ["Give a client id."]})
             rows = rows.filter(client_id=client)
-        return Response({"results": _contracts_data(request.user, list(rows.order_by("-created_at")[:200]))})
+        page = contract_list.page(request.user, _reader(request.user), rows, params)
+        data = _contracts_data(request.user, page.contracts)
+        return Response({"results": [{**row, **page.extra[row["id"]]} for row in data], **page.summary})
 
     def post(self, request):
         services.may_create_contract(request.user, request=request._request)

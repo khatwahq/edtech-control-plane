@@ -4,6 +4,7 @@ from django.test import Client as DjangoClient
 from fleet.models import Client
 from onboarding import brand_form
 from onboarding.models import Onboarding
+from onboarding.readiness import CHECKS
 from rbac import catalog
 from rbac.models import RolePermission
 
@@ -33,6 +34,7 @@ pytestmark = pytest.mark.django_db
         ("post", ""),
         ("get", "clients/"),
         ("get", "{id}/"),
+        ("put", "{id}/step/"),
         ("put", "{id}/brand/"),
         ("post", "{id}/brand/finish/"),
         ("get", "{id}/assets/logo/"),
@@ -98,7 +100,8 @@ def test_list_and_client_choices(clock):
     (summary,) = listed.json()["results"]
     assert summary["id"] == draft["id"]
     assert summary["client"] == draft["client"]
-    assert (summary["brand_done"], summary["steps_done"], summary["steps_total"]) == (False, 0, 10)
+    assert (summary["brand_done"], summary["steps_done"], summary["steps_total"]) == (False, 0, 12)
+    assert summary["resume_step"] == "client"
 
     choices = actor.get(f"{URL}clients/")
     assert choices.status_code == 200
@@ -118,15 +121,16 @@ def test_detail_describes_the_wizard_and_disabled_brand_request(clock):
     draft = response.json()
 
     assert draft == started
-    assert len(draft["steps"]) == 10
-    assert len({step["key"] for step in draft["steps"]}) == 10
+    assert [step["key"] for step in draft["steps"]] == [step for step, _ in CHECKS]
+    assert len(draft["steps"]) == 12
     assert {step["key"] for step in draft["steps"] if step["live"]} == {"brand"}
     assert all(step["live"] is False for step in draft["steps"] if step["key"] != "brand")
     assert set(draft["brand"]) == brand_form.FIELDS.keys()
     assert set(draft["assets"]) == {"logo", "favicon", "iconmark"}
     assert draft["brand_request"]["enabled"] is False
     assert draft["brand_request"]["reason"].strip()
-    assert brand_step(draft)["state"] == "current"
+    assert [step["key"] for step in draft["steps"] if step["state"] == "current"] == ["client"]
+    assert brand_step(draft)["state"] == "next"
 
 
 def test_save_requires_a_version_and_returns_the_current_draft_when_stale(clock):
