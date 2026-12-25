@@ -18,7 +18,7 @@ def _rates(terms: CommissionTerms) -> tuple[list[int], bool]:
     Model = CommissionTerms.Model
     if terms.model in (Model.PERCENT, Model.HYBRID):
         rates = [terms.rate_bp]
-    elif terms.model in (Model.STUDENT_BAND,):
+    elif terms.model == Model.STUDENT_BAND:
         rates = [terms.rate_bp if band["rate_bp"] is None else band["rate_bp"] for band in terms.bands or []]
     else:  # a fee or an amount per order is no percentage; the retired tiers are not billed
         rates = []
