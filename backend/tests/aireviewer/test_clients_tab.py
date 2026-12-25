@@ -170,7 +170,8 @@ def test_a_plan_is_recorded_and_its_minutes_are_set(fake, operator, clock, linke
     assert first.status_code == 201, first.content
     current = first.json()["current"]
     assert (current["kind"], current["price"], current["pool_ms"]) == ("standard", money(400_000_000), 1_200_000_000)
-    assert fake.writes() == [("PATCH", f"/admin/tenants/{tenant['id']}", {"pool_minutes": 20_000})]
+    sent = {"pool_minutes": 20_000, "changed_by": str(operator.user.pk)}
+    assert fake.writes() == [("PATCH", f"/admin/tenants/{tenant['id']}", sent)]
 
     second = set_plan(operator, clock, client, kind="custom", price_micro=150_000_000, minutes=5_000).json()
     assert second["current"]["price"] == money(150_000_000) and second["current"]["starts_on"] == today
