@@ -251,7 +251,9 @@ def open_alert(
         if escalated:
             alert.severity, alert.text = severity, text
             alert.version += 1
-            fields += ["severity", "text", "version"]
+            alert.revision += 1  # unread again in every inbox (notifications.inbox)
+            alert.escalated_at = alert.last_seen_at
+            fields += ["severity", "text", "version", "revision", "escalated_at"]
         alert.save(update_fields=fields)
         if escalated:
             _queue(alert, Notification.Event.ESCALATED)
@@ -567,8 +569,8 @@ def deliver_due(limit: int = SWEEP_LIMIT) -> int:
 # --- reading: who sees which alerts ---------------------------------------------------------------------------------
 
 
-def reader_key(user) -> str:
-    held = rbac.effective_permissions(user)
+def reader_key(user, held=None) -> str:
+    held = rbac.effective_permissions(user) if held is None else held
     return next((key for key in (*ALERT_READERS, *AUDIENCE_READERS) if key in held), ALERT_READERS[0])
 
 
@@ -576,11 +578,12 @@ def _audiences(held) -> list[str]:
     return [audience for audience, keys in AUDIENCE_HOLDERS.items() if any(key in held for key in keys)]
 
 
-def visible_alerts(user, key: str):
+def visible_alerts(user, key: str, held=None):
     """The alerts ``user`` may see through ``key``: with an alert permission every alert without an audience, and
     those of the audiences the user holds (an Owner: all of them, the Owners' own included); with an audience
-    permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold."""
-    held = rbac.effective_permissions(user)
+    permission only, those alone. A non-Owner never reaches ``OWNERS``: it is not a permission anyone can hold.
+    ``held``: the user's effective permissions, when the caller has just read them."""
+    held = rbac.effective_permissions(user) if held is None else held
     audiences = list(ALL_AUDIENCES) if rbac.is_owner(user) else _audiences(held)
     rows = Alert.objects.for_user(user, key)
     if key in ALERT_READERS:
