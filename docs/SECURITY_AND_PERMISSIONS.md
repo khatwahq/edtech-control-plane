@@ -816,7 +816,7 @@ Added after review:
 | `env_backups.download` (download a sealed env copy; §6.2zd) | all | **yes** |
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
-| `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only, and so are the connection test and its result (`/api/cloudflare/`; no step-up: it only reads); no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
+| `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
 | `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
@@ -1945,6 +1945,13 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 - `health` takes one or more statuses with commas, and `none` for no server in service. Without a server reader the
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
+
+### 6.2zk Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
+
+`GET /api/cloudflare/` and `POST /api/cloudflare/test/` are for **Owners only**; the POST confirms the role and the
+session again under the account lock. No step-up: a test only reads at Cloudflare, like a domain's "check". `web` queues
+a random request id; the default worker, the only process with the token, makes the calls and stores one fixed code and
+the time. Audit: `cloudflare.test_requested` (no details) and `cloudflare.tested` (`result`, the code).
 
 ### 6.3 Default roles at first install (4)
 
