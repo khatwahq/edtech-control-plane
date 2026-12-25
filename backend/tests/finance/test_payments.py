@@ -42,12 +42,15 @@ def day(offset: int = 0) -> str:
 
 
 def body(**extra) -> dict:
+    """A foreign payment with its rate; ``fx_rate=None`` gives none, and an EGP one has none."""
+    rate = {} if extra.get("currency") == "EGP" else {"fx_rate": "48.5"}
     return {
         "kind": "payment",
         "method": "bank_transfer",
         "amount_minor": 250_000,
         "currency": "XXX",
         "received_on": day(-1),
+        **rate,
         **extra,
     }
 
@@ -201,7 +204,7 @@ def test_recording_needs_a_fresh_step_up_and_is_audited_without_an_amount(clock,
         "purpose": None,
         "service": None,
         "has_reference": True,
-        "has_fx_rate": False,
+        "has_fx_rate": True,
         "duplicate_confirmed": False,
         "duplicate_reason": None,
     }
