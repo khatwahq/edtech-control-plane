@@ -24,7 +24,7 @@ import { formatMinor } from "./format";
  * The per-client table's fixed Client column (the shared sticky class, components/crm/stickyColumn.ts). Below 480 px it
  * is not fixed: the names would hold ~60% of a phone, and the months would have no room beside them.
  */
-const STICKY = `${STICKY_START} max-[479px]:static max-[479px]:shadow-none ${PHONE_CELL}`;
+const STICKY = `${STICKY_START} max-[480px]:static max-[480px]:shadow-none ${PHONE_CELL}`;
 
 const MoneyChart = lazy(() => import("./MoneyChart"));
 

@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import { useMe } from "@/features/auth/useMe";
 import { hasPermission } from "@/features/auth/permissions";
 import { financeReaders, revenueReaders } from "@/components/layout/navigation";
@@ -68,6 +70,11 @@ export function dayOfMonth(day: number, language: "en" | "ar"): string {
 /** The services a cost can belong to, as the board names them. */
 export function serviceName(service: Service, tx: (en: string) => string): string {
   return tx(service === "lms" ? "LMS" : service === "khatwa_ai" ? "Khatwa AI" : "VStream");
+}
+
+/** A table with an amount of a million or more widens its amount column (the board draws it for up to six digits). */
+export function amountColumn(minors: number[]): CSSProperties | undefined {
+  return minors.some((minor) => Math.abs(minor) >= 100_000_000) ? { "--amount": "140px" } as CSSProperties : undefined;
 }
 
 /** The pages of the Finance tab bar the person may open. A page nothing backs yet (Payments, Invoices) is shown disabled. */

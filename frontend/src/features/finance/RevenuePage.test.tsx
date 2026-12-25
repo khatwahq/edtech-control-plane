@@ -134,10 +134,10 @@ describe("the revenue dashboard", () => {
         expect(cell).toHaveClass(name);
       }
       expect(cell.className).not.toMatch(/rounded-t-|bg-transparent|\/\d+\b/);  // no rounded corner, no see-through colour
-      expect(cell).toHaveClass("max-[479px]:static");  // under 480 px the names would hold ~60% of the phone: not fixed
+      expect(cell).toHaveClass("max-[480px]:static");  // under 480 px the names would hold ~60% of the phone: not fixed
     }
     const name = within(table).getByTitle("Client A");  // under 480 px the name is cut, its full text in title
-    expect(name).toHaveClass("max-[479px]:truncate", "max-[479px]:max-w-[28vw]");
+    expect(name).toHaveClass("max-[480px]:truncate", "max-[480px]:max-w-[28vw]");
   });
 
   it("says so when there is nothing yet", async () => {

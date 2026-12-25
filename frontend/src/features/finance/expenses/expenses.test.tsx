@@ -150,7 +150,8 @@ describe("Expenses: the list", () => {
 
   it("shows a reversed expense as reversed, not counted in the total", async () => {
     renderApp("/finance/expenses", meWith("finance.expenses.view"), serve([expense({ reversed_by: "r1" }), E2]).handler);
-    expect(await screen.findByText("Reversed")).toBeVisible();
+    // once per width the row is drawn for (a class hides the others, which jsdom does not see)
+    expect((await screen.findAllByText("Reversed"))[0]).toBeVisible();
     expect(screen.getByText(/1 reversed not counted/)).toBeVisible();
   });
 

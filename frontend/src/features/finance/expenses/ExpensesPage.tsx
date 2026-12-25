@@ -22,16 +22,17 @@ import { HOME } from "./expenseMath";
 import { type Expense, type Service, SERVICES, useGetExpensesQuery } from "./expensesApi";
 import { Bar, EmptyBlock, ErrorBanner, LoadingLine } from "./states";
 import { useAutoRetry, useClientOptions, useExpenseAccess, useExpensePage } from "./useExpenseData";
-import { REVERSED_AR, percentText, rangeText, expensesCount, serviceName } from "./helpers";
+import { REVERSED_AR, amountColumn, percentText, rangeText, expensesCount, serviceName } from "./helpers";
 import { EXPENSES_PATH, VENDORS_PATH } from "./paths";
 
 /** The columns of the board's table: date, vendor, category, description, client or service, card, amount, repeats, receipt, menu. */
-const COLS = "grid gap-x-2.5 grid-cols-[62px_minmax(0,1.4fr)_114px_minmax(0,1fr)_100px_78px_18px_24px] min-[1180px]:grid-cols-[62px_minmax(0,1.4fr)_114px_minmax(0,1fr)_90px_100px_78px_18px_24px] min-[1400px]:gap-x-3 min-[1400px]:grid-cols-[78px_minmax(0,1.1fr)_116px_minmax(0,1.35fr)_minmax(0,1.15fr)_92px_104px_84px_20px_26px]";
-/** The board is drawn at 1440. On a narrower window the description moves under the vendor's name, then the card is left out; on a phone the table scrolls in its own box. */
-const WIDE = "max-[1399px]:hidden";
-const CARD = "max-[1179px]:hidden";
+const COLS = "grid gap-x-2.5 grid-cols-[62px_minmax(0,1.4fr)_114px_minmax(0,1fr)_var(--amount,100px)_18px_24px] max-[640px]:grid-cols-[minmax(0,1fr)_auto_24px] min-[1180px]:grid-cols-[62px_minmax(0,1.4fr)_114px_minmax(0,1fr)_90px_var(--amount,100px)_78px_18px_24px] min-[1400px]:gap-x-3 min-[1400px]:grid-cols-[78px_minmax(0,1.1fr)_116px_minmax(0,1.35fr)_minmax(0,1.15fr)_92px_var(--amount,104px)_84px_20px_26px]";
+/** The board is drawn at 1440. On a narrower window the description moves under the vendor's name, then the card is left out and what repeats moves under the name; on a phone a row is the vendor, its day and category, and the amount. */
+const WIDE = "max-[1400px]:hidden";
+const CARD = "max-[1180px]:hidden";
+const PHONE = "max-[640px]:hidden";
 const SCROLL = "overflow-x-auto";
-const TABLE = "min-w-[660px]";
+const TABLE = "min-[640px]:min-w-[660px]";
 const ALL = "__all__";
 
 
@@ -62,9 +63,9 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
 
 function Kpi({ label, children, sub }: { label: string; children: ReactNode; sub: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-[7px] rounded-xl border border-line px-[18px] py-4">
+    <div className="@container flex min-w-0 flex-col gap-[7px] rounded-xl border border-line px-[18px] py-4">
       <span className="text-[12.5px] font-medium text-t3">{label}</span>
-      <span className="flex min-h-[34px] items-center text-[24px] font-semibold tracking-[-0.03em] text-t1 [&_bdi]:font-sans">{children}</span>
+      <span className="flex min-h-[34px] items-center text-[clamp(16px,10.5cqi,24px)] font-semibold tracking-[-0.03em] text-t1 [&_bdi]:font-sans">{children}</span>
       <span className="text-[12.5px] leading-[1.5] text-t3 [&_bdi]:font-sans">{sub}</span>
     </div>
   );
@@ -79,12 +80,12 @@ function KpiSkeleton() {
 }
 
 function clientOrService(row: Expense, tx: (en: string) => string) {
-  if (row.company_wide) return <span className="truncate text-[12.5px] text-t2 ar:text-[13px]">{tx("Whole company")}</span>;
+  if (row.company_wide) return <span className="max-w-full truncate text-[12.5px] text-t2 ar:text-[13px]">{tx("Whole company")}</span>;
   const first = row.allocations[0]!;
   const more = row.allocations.length - 1;
   return (
     <>
-      <span className="truncate text-[12.5px] text-t2 ar:text-[13px]">{first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—"}</span>
+      <span className="max-w-full truncate text-[12.5px] text-t2 ar:text-[13px]">{first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—"}</span>
       {first.client && first.service && <span className="text-[12px] text-t3">{serviceName(first.service, tx)}</span>}
       {more > 0 && <span className="text-[12px] text-t3">{`+${more}`}</span>}
     </>
@@ -239,11 +240,11 @@ export function ExpensesPage() {
             </EmptyBlock>
           )
         ) : (
-          <div className={cn(SCROLL, "rounded-xl border border-line px-1.5 pt-1.5", failed && "opacity-55")}><div className={TABLE}>
-            <div role="row" className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
+          <div className={cn(SCROLL, "rounded-xl border border-line px-1.5 pt-1.5", failed && "opacity-55")} style={amountColumn(shown.map((row) => row.amount_minor))}><div className={TABLE}>
+            <div role="row" className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Date")}<Chevrons /></span>
               <span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE}>{tx("Description")}</span><span>{tx("Client or service")}</span><span className={CARD}>{tx("Paid from")}</span>
-              <span className="text-end">{tx("Amount")}</span><span>{tx("Repeats")}</span><span /><span />
+              <span className="text-end">{tx("Amount")}</span><span className={CARD}>{tx("Repeats")}</span><span /><span />
             </div>
             <div className="flex flex-col gap-0.5 pt-1">
               {shown.map((row, index) => {
@@ -255,19 +256,21 @@ export function ExpensesPage() {
                   <div key={row.id} ref={rowRef} role="row" tabIndex={0} data-selected={selected || undefined}
                     onClick={() => navigate(`${EXPENSES_PATH}/${row.id}`)} onMouseEnter={onActivate}
                     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) navigate(`${EXPENSES_PATH}/${row.id}`); }}
-                    className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-[10px] px-3.5 outline-none hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
-                    <DateText className="text-[12.5px] text-t2 ar:text-[13px]">{formatDayShortIn(row.spent_on, language)}</DateText>
-                    <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span>{row.note && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{row.note}</span>}</span></div>
-                    <div><CategoryPill category={row.category} /></div>
+                    className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-[10px] px-3.5 outline-none max-[1180px]:h-auto max-[1180px]:min-h-[54px] max-[1180px]:py-2 hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
+                    <span className={PHONE}><DateText className="text-[12.5px] text-t2 ar:text-[13px]">{formatDayShortIn(row.spent_on, language)}</DateText></span>
+                    <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span>{row.note && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{row.note}</span>}
+                      {(reversed || row.cycle) && <span className="hidden pt-0.5 min-[640px]:max-[1180px]:flex">{reversed ? <ReversedPill /> : <RepeatPill cycle={row.cycle!} />}</span>}
+                      <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-t3 min-[640px]:hidden"><span>{formatDayShortIn(row.spent_on, language)}</span><CategoryPill category={row.category} />{reversed && <ReversedPill />}</span></span></div>
+                    <div className={PHONE}><CategoryPill category={row.category} /></div>
                     <span className={cn(WIDE, "truncate text-[12.5px] ar:text-[13px]", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
-                    <div className="flex min-w-0 flex-col items-start gap-px">{clientOrService(row, tx)}</div>
-                    <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
+                    <div className={cn(PHONE, "flex min-w-0 flex-col items-start gap-px")}>{clientOrService(row, tx)}</div>
+                    <span className={cn(CARD, "inline-flex min-w-0 items-center text-[12.5px] text-t2 ar:text-[13px]")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
                     <div className="flex flex-col items-end gap-0.5">
                       <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName={cn("text-[12px]", reversed && "line-through text-t3")} />
                       {egp && <Amount minor={egp.amount_minor} currency={egp.currency} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
                     </div>
-                    <div>{reversed ? <ReversedPill /> : row.cycle ? <RepeatPill cycle={row.cycle} /> : null}</div>
-                    <span className="flex">{row.receipts?.some((receipt) => !receipt.withdrawn)
+                    <div className={CARD}>{reversed ? <ReversedPill /> : row.cycle ? <RepeatPill cycle={row.cycle} /> : null}</div>
+                    <span className={cn(PHONE, "flex")}>{row.receipts?.some((receipt) => !receipt.withdrawn)
                       ? <FileBoardIcon role="img" aria-label={tx("Has a receipt")} strokeWidth={1.75} className="size-[15px] text-t2" />
                       : <FileBoardIcon role="img" aria-label={tx("No receipt attached")} strokeWidth={1.75} className="size-[15px] text-t3 opacity-40" />}</span>
                     <div className="flex justify-end"><RowMenu row={row} canReverse={access.manages} onView={() => navigate(`${EXPENSES_PATH}/${row.id}`)} onReverse={() => setReversing(row)} /></div>
@@ -303,14 +306,14 @@ export function LoadingTable() {
   return (
     <div className="flex flex-col gap-4">
       <div className={cn(SCROLL, "rounded-xl border border-line px-1.5 pt-1.5")} aria-hidden="true"><div className={TABLE}>
-        <div className={cn(COLS, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
-          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE} /><span /><span className={CARD} /><span className="text-end">{tx("Amount")}</span><span /><span /><span />
+        <div className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
+          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE} /><span /><span className={CARD} /><span className="text-end">{tx("Amount")}</span><span className={CARD} /><span /><span />
         </div>
         {[44, 56, 42, 60, 48].map((width, index) => (
-          <div key={index} className={cn(COLS, "h-[54px] items-center px-3.5", index > 0 && "border-t border-line")}>
+          <div key={index} className={cn(COLS, "h-[54px] items-center px-3.5 max-[640px]:[&>*:nth-child(n+4)]:hidden", index > 0 && "border-t border-line")}>
             <Bar className="h-3 w-11" />
             <div className="flex items-center gap-2.5"><span className="size-[26px] flex-none rounded-full bg-track" /><Bar className="h-3" style={{ width: `${width}%` }} /></div>
-            <Bar className="h-[18px] w-[76px]" /><Bar className={cn(WIDE, "h-3 w-3/4")} /><Bar className="h-3 w-3/5" /><Bar className={cn(CARD, "h-3 w-12")} /><Bar className="ms-auto h-3 w-20" /><span /><span /><span />
+            <Bar className="h-[18px] w-[76px]" /><Bar className={cn(WIDE, "h-3 w-3/4")} /><Bar className="h-3 w-3/5" /><Bar className={cn(CARD, "h-3 w-12")} /><Bar className="ms-auto h-3 w-20" /><span className={CARD} /><span /><span />
           </div>
         ))}
       </div></div>
