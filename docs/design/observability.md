@@ -239,18 +239,25 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.3 Schema validation
 
-- A versioned schema (`edtech-report/2`; `/1` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
+- A versioned schema (`edtech-report/3`; `/1` and `/2` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
   0–100, counts ≥ 0 and capped), every string an enum or a strict pattern (route templates
   `^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$`, image refs, version `^v\d+\.\d+\.\d+$`, exception class
   names `^[A-Za-z_][A-Za-z0-9_.]{0,80}$`), lists capped (containers 30, routes 50, mounts 10, interfaces 8).
 - The schema lives in **both** repositories with one shared test vector (as the features file does).
-- **Versions.** `edtech-report/2` (current) is `/1` plus three nullable `database` values, `backup_role_dedicated`
+- **Versions.** `edtech-report/2` is `/1` plus three nullable `database` values, `backup_role_dedicated`
   (flag), `backup_session_s` (count, seconds; `null` = no backup session open, or not measured) and `backup_overdue`
   (flag), and `security.public_ports` may be `null` (unknown: never clears or raises the port alert; the status page
-  shows "unknown"). The panel accepts both versions during the transition: a `/1` report has the three values absent,
-  read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
+  shows "unknown"). A `/1` report has the three values absent, read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
   shared vectors are `backend/monitoring/schema/report-v1.json` and `report-v2.json`; the two differ only in the
   version and the three keys. The new values are kept in the sample's `detail` (no new column, not charted).
+- `edtech-report/3` (current) is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
+  the running backend really uses for its flags `ui_v2` and `staff_ui_v2` (after defaults and validation), or `null`
+  when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
+  `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
+  `report-v2.json` only in the version and this key.
+- **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
+  goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps
+  a copy of `report_schema.py` and of the vectors and takes both whole when its agent moves to a new version.
 - A refused report answers `422` with one error code (never an echo of the input) and is counted; 10 refused in a row
   from one server opens a warning "agent reports are refused" (usually a version skew between agent and panel).
 
