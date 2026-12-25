@@ -128,9 +128,9 @@ was worth on the day, as the person entered it, held as an expense's is (numeric
 always to EGP. Optional: a payment without one is valid and shows no EGP worth. Refused for an EGP payment (400
 `same_currency`). A refund names no payment, so it states the rate of its own day; a reversal carries its row's (an
 insert trigger refuses another and copies a missing one). Every payment answer shows `fx_rate` and `converted`, the amount
-in EGP minor units rounded once, half up, to whoever sees the amount. **It informs about that payment only:** balances,
-allocations, settlement, shares, revenue and the profit and loss do not read it; what is converted to EGP there keeps
-using the month's `FxRate`.
+in EGP minor units rounded once, half up, to whoever sees the amount. The profit and
+loss converts the payment by it, and by the month's `FxRate` only when it has none (design/profit-and-loss.md); the finance
+export shows both fields. Balances, allocations, settlement, shares and invoiced revenue do not read it.
 
 `GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
 200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
