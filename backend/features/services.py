@@ -12,6 +12,9 @@ A set (a package's keys, or a client's custom set) is valid when every key is in
 is a released product feature (never a control switch: ``suspended_mode`` follows ``Client.status`` only, §3.5), has
 its requirements in the set, and includes every core key; and the set is not empty.
 
+The one setting here that does reach a server is the client's "Powered by Khatwa" switch (``set_powered_by``): the
+signer writes it into the next file it signs. It needs ``features.sign`` and its step-up instead.
+
 Lock order: the actor (step 1), the ``Client`` row, the ``Package`` row, the ``ChosenPackage`` row (step 2), the
 session (step 3), the step-up, then the audit event.
 """
@@ -31,7 +34,7 @@ from rbac import services as rbac
 
 from . import catalog
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import PERMISSION, ChosenPackage, FeatureFile, Package
+from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package
 
 PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PACKAGE_FIELDS = ("name", "description", "features")
@@ -426,6 +429,40 @@ def reapply(actor, client: Client, *, reason: str, version: int | None, request=
         choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
         _record_choice(actor, client, choice, before, reapplied=True, request=request)
     return choice
+
+
+# --- the "Powered by Khatwa" switch ---------------------------------------------------------------------------
+
+
+@audit.refusals("features.powered_by_set", target_type="client", target_arg="client")
+def set_powered_by(actor, client: Client, *, shown: bool, reason: str, version: int | None, request=None) -> Client:
+    """Whether ``client``'s platform shows "Powered by Khatwa". It is part of the features file, so it needs
+    ``features.sign`` (not ``features.manage``: the next file the signer writes, a renewal included, carries it without
+    another approval), a client reader, the client's version, a written reason and a fresh step-up (purpose
+    ``features.sign``). Signs and sends nothing by itself."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, SIGN)
+        _require_client_reader(permissions)
+        client = _lock_client(client.pk)
+        _check_version(version, client.version)
+        reason = _clean_reason(reason)
+        if client.powered_by_khatwa == shown:
+            raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), SIGN)
+        client.powered_by_khatwa = shown
+        client.version += 1
+        client.save(update_fields=["powered_by_khatwa", "version", "updated_at"])
+        audit.record(
+            "features.powered_by_set",
+            actor=actor,
+            target_type="client",
+            target_id=client.pk,
+            request=request,
+            details={"powered_by_khatwa": shown, "reason_given": True},
+        )
+    return client
 
 
 # --- reads -----------------------------------------------------------------------------------------------------------

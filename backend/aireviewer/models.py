@@ -162,19 +162,36 @@ class AiPlan(_Record):
 
 
 class AiSettings(_Record):
-    """The report's two numbers, from ``starts_on`` until the next row's: what the service's own server costs a month
-    (null: not known, so no cost, profit or margin is given) and the minutes a month at which our own GPU would break
-    even (information only). ``version``: 1, 2, ... over the whole table."""
+    """The report's two numbers and what a new subscription or pack is offered at, from ``starts_on`` until the next
+    row's: what the service's own server costs a month (null: not known, so no cost, profit or margin is given) and
+    the minutes a month at which our own GPU would break even (information only). ``version``: 1, 2, ... over the
+    whole table."""
 
     version = models.PositiveIntegerField(unique=True)
     server_month_micro = models.PositiveBigIntegerField(null=True, blank=True)
     break_even_ms = models.PositiveBigIntegerField()
+    # Null: not said by this row, so the value in force before it still counts (aireviewer.money.offer_on).
+    standard_price_micro = models.PositiveBigIntegerField(null=True, blank=True)
+    standard_pool_ms = models.PositiveBigIntegerField(null=True, blank=True)
+    default_pack_price_micro = models.PositiveBigIntegerField(null=True, blank=True)
+    default_pack_ms = models.PositiveBigIntegerField(null=True, blank=True)
     starts_on = models.DateField()
 
     class Meta:
         ordering = ["version"]
         constraints = [
             models.CheckConstraint(condition=Q(break_even_ms__gt=0), name="aireviewer_settings_break_even"),
+            *(
+                models.CheckConstraint(
+                    condition=Q(**{f"{name}__isnull": True}) | Q(**{f"{name}__gt": 0}),
+                    name=f"aireviewer_settings_{short}",
+                )
+                for name, short in (
+                    ("standard_pool_ms", "standard_pool"),
+                    ("default_pack_price_micro", "pack_price"),
+                    ("default_pack_ms", "pack_minutes"),
+                )
+            ),
             models.CheckConstraint(condition=Q(version__gte=1), name="aireviewer_settings_version_from_one"),
         ]
 
