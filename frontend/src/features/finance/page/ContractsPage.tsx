@@ -156,7 +156,7 @@ export function ContractsPage() {
             <ClientSearch value={values.search} onChange={(search) => apply({ search, offset: "" })} />
           </div>
           <ListTable label={tx("Contracts")} cols={COLS}
-            head={<><Head>{tx("Client")}</Head><Head className={WIDE}>{tx("Plan")}</Head><Head end>{tx("Value")}</Head><Head className={WIDE}>{tx("Signed on · section")}</Head><Head>{tx("Ends")}</Head><Head>{tx("Status")}</Head><Head /></>}
+            head={<><Head>{tx("Client")}</Head><Head className={WIDE}>{tx("Plan")}</Head><Head>{tx("Value")}</Head><Head className={WIDE}>{tx("Signed on · section")}</Head><Head>{tx("Ends")}</Head><Head>{tx("Status")}</Head><Head /></>}
             foot={data && <>{data.total === 0 ? tx("No contract matches these filters.") : count(data.total, "contract")}{newContract && data.total > 0 && <span className="ms-3"><NewContractDialog trigger={<Button size="compact" variant="secondary"><PlusMark />{tx("New contract")}</Button>} /></span>}<Pager offset={offset} shown={rows.length} more={data.more} onOffset={(next) => apply({ offset: next ? String(next) : "" })} /></>}>
             {!data && [0, 1, 2, 3].map((i) => <Skeleton key={i} />)}
             {rows.map((row, index) => {
@@ -167,7 +167,7 @@ export function ContractsPage() {
                 <ListRow key={row.id} cols={COLS} tall active={props.selected} rowRef={props.rowRef} onOpen={() => open(row)}>
                   <ClientCell name={row.client.name} sub={<><span className="truncate text-[12px] text-t3 min-[1280px]:hidden">{tx(current?.plan ?? "")}</span><span className="min-[760px]:hidden"><ContractStatusBadge row={row} /></span></>} />
                   <span role="cell" className={cn("truncate text-meta text-t2", WIDE)}>{current ? tx(current.plan) : "—"}</span>
-                  <div role="cell" className="flex min-w-0 flex-col items-end pe-5 max-[760px]:pe-0">
+                  <div role="cell" className="flex min-w-0 flex-col items-start max-[760px]:items-end">
                     {current?.value_kind ? <CellAmount minor={current.value_minor} currency={current.value_currency} /> : <span className="text-[12.5px] text-t3">—</span>}
                     {monthly && <span className="text-[11.5px] text-t3">{tx("per month")}</span>}
                   </div>
