@@ -12,10 +12,12 @@ from django.utils import timezone
 from deployments import delivery
 from deployments.models import FeatureDelivery
 from features import signer
-from features.models import FeatureFile, SigningRequest, held_file, screens_needed
+from features.models import FeatureFile, SignEvent, SigningKey, SigningRequest, held_file, screens_needed
+from fleet.models import Server
 from monitoring.models import ServerHealth
-from tests.features.test_screens import AI, EXAMS, ON, REPORTS, STAFF_OFF, WITH_AI, refused, released  # noqa: F401
+from tests.features.test_screens import AI, EXAMS, ON, REPORTS, STAFF_OFF, WITH_AI, refused, released, took  # noqa: F401
 from tests.features.test_signer import ask, choose_for, confirmed_file, kek, key, later  # noqa: F401
+from tests.features.test_signer_rotation import rotation_request
 from tests.features.test_suspension import act
 
 from .conftest import sign_in
@@ -29,6 +31,7 @@ from .test_delivery import (  # noqa: F401  (fixtures and helpers)
     refresh,
     result_line,
     run,
+    running_server,
 )
 
 pytestmark = pytest.mark.django_db
@@ -66,6 +69,12 @@ def expire(file) -> None:
     delivery._fail_expired(timezone.now())
 
 
+def in_service(server, back: bool) -> None:
+    Server.objects.filter(pk=server.pk).update(  # guard: unscoped-ok: test
+        status="ready" if back else "decommissioned"
+    )
+
+
 def suspension(boss, clock, client, action, monkeypatch, version) -> FeatureFile:
     """The action asked for, signed (a suspend after its one hold) and confirmed; its record matches its file."""
     assert act(boss, clock, client, action, version=version).status_code == 202
@@ -79,6 +88,8 @@ def suspension(boss, clock, client, action, monkeypatch, version) -> FeatureFile
         assert signer.sign(req.pk) == "signed"  # at once
     req.refresh_from_db()
     file = FeatureFile.objects.get(request=req)  # guard: unscoped-ok: test
+    for server in Server.objects.filter(client=client, status="ready"):  # guard: unscoped-ok: test
+        took(file, server)
     assert set(file.enabled) - {"suspended_mode"} == set(req.features)
     FeatureFile.objects.filter(pk=file.pk).update(state="confirmed")  # guard: unscoped-ok: test
     return file
@@ -97,7 +108,7 @@ def test_a_file_no_server_took_does_not_turn_it_on_later(
         run(fake, one_delivery(file=file), [result_line(file, "refused", reason="below_floor")], exit_status=4)
     else:
         expire(file)
-    assert refresh(file).state == "failed" and held_file(client.pk) is None and screens_needed(client.pk) == {}
+    assert refresh(file).state == "failed" and held_file(client.pk) is None and screens_needed(server) == {}
     flags(server, STAFF_OFF)
     if then == "ask":
         assert "AI speaking review" in refused(ask(boss, clock, client)[0])
@@ -125,7 +136,7 @@ def test_a_file_that_expired_after_one_of_two_servers_took_it_is_still_held(
     assert refresh(file).state == "delivered"
     expire(file)
     assert refresh(file).state == "failed" and held_file(client.pk).pk == file.pk
-    assert set(screens_needed(client.pk)) == {"student_v2", "staff_v2"}
+    assert set(screens_needed(one)) == {"student_v2", "staff_v2"} and screens_needed(two) == {}
     flags(one, STAFF_OFF)
     assert ask(boss, clock, client)[0].status_code == 202
     assert AI in suspension(boss, clock, client, "suspend", monkeypatch, 1).enabled
@@ -140,16 +151,15 @@ def test_a_file_that_expired_after_one_of_two_servers_took_it_is_still_held(
 )  # fmt: skip
 def test_what_a_server_answered_decides_for_a_failed_file(released, place, key, state, result, held):  # noqa: F811
     client, server = place
-    old = confirmed_file(client, [EXAMS], version=10)
+    old = took(confirmed_file(client, [EXAMS], version=10), server)
     file = confirmed_file(client, WITH_AI, version=11)
     FeatureFile.objects.filter(pk=file.pk).update(state="failed")  # guard: unscoped-ok: test
     FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
         file=file, client=client, server=server, trigger="manual", state=state, result=result
     )
     assert held_file(client.pk).pk == (file.pk if held else old.pk)
-    server.status = "decommissioned"  # out of service: what it holds is not the client's any more
-    server.save(update_fields=["status"])
-    assert held_file(client.pk).pk == old.pk
+    in_service(server, False)  # what it holds is not the client's any more
+    assert held_file(client.pk) is None
 
 
 def test_an_older_file_that_can_no_longer_be_delivered_is_not_held(released, place, key):  # noqa: F811
@@ -202,7 +212,113 @@ def test_a_file_that_fails_during_the_hold_neither_restarts_it_nor_turns_it_on(
     req.refresh_from_db()
     new = FeatureFile.objects.get(request=req)  # guard: unscoped-ok: test
     assert req.hold_started_at == started and new.enabled == ["suspended_mode", EXAMS] and req.features == [EXAMS]
-    from features.models import SignEvent
-
     event = SignEvent.objects.get(action="features.file_signed", details__file_id=str(new.pk))
     assert "Left out: AI speaking review." in event.owners_body and AI not in event.details["features"]
+
+
+def test_what_the_hold_showed_as_left_out_stays_out_when_the_server_comes_back(
+    released, place, boss, clock, key, monkeypatch  # noqa: F811
+):  # fmt: skip
+    client, server = place
+    took(confirmed_file(client, WITH_AI), server)
+    in_service(server, False)
+    assert act(boss, clock, client, "suspend").status_code == 202
+    req = last(client)
+    assert req.features == [EXAMS] and signer.sign(req.pk) == "held"
+    req.refresh_from_db()
+    started = req.hold_started_at
+    in_service(server, True)
+    assert held_file(client.pk) is not None  # held again, before the file is signed
+    assert signer.sign(req.pk) == "held"
+    later(monkeypatch, 16)
+    assert signer.sign(req.pk) == "signed"
+    req.refresh_from_db()
+    new = FeatureFile.objects.get(request=req)  # guard: unscoped-ok: test
+    assert req.hold_started_at == started and new.enabled == ["suspended_mode", EXAMS] and req.features == [EXAMS]
+
+
+def test_a_server_gone_only_while_the_hold_starts_is_shown_and_stays_out(
+    released, place, boss, clock, key, monkeypatch  # noqa: F811
+):  # fmt: skip
+    """Asked with the feature, held without it: the request takes the set the hold shows, and the Owners are told."""
+    client, server = place
+    took(confirmed_file(client, WITH_AI), server)
+    assert act(boss, clock, client, "suspend").status_code == 202
+    req = last(client)
+    assert set(req.features) == set(WITH_AI)
+    in_service(server, False)
+    assert signer.sign(req.pk) == "held"
+    req.refresh_from_db()
+    assert req.features == [EXAMS]
+    hold = SignEvent.objects.get(action="features.hold_started", details__request_id=str(req.pk))
+    assert "Left out: AI speaking review." in hold.owners_body and AI not in hold.details["features"]
+    in_service(server, True)
+    later(monkeypatch, 16)
+    assert signer.sign(req.pk) == "signed"
+    assert FeatureFile.objects.get(request=req).enabled == ["suspended_mode", EXAMS]  # guard: unscoped-ok: test
+
+
+def test_a_server_that_leaves_during_the_hold_and_an_un_suspend_at_once(
+    released, place, boss, clock, key, monkeypatch  # noqa: F811
+):  # fmt: skip
+    client, server = place
+    took(confirmed_file(client, WITH_AI), server)
+    assert act(boss, clock, client, "suspend").status_code == 202
+    req = last(client)
+    assert signer.sign(req.pk) == "held"
+    req.refresh_from_db()
+    started = req.hold_started_at
+    in_service(server, False)
+    with monkeypatch.context() as shifted:
+        later(shifted, 16)
+        assert signer.sign(req.pk) == "signed"
+    req.refresh_from_db()
+    new = FeatureFile.objects.get(request=req)  # guard: unscoped-ok: test
+    assert req.hold_started_at == started and new.enabled == ["suspended_mode", EXAMS]
+    event = SignEvent.objects.get(action="features.file_signed", details__file_id=str(new.pk))
+    assert "Left out: AI speaking review." in event.owners_body
+    FeatureFile.objects.filter(pk=new.pk).update(state="confirmed")  # guard: unscoped-ok: test
+    in_service(server, True)
+    assert suspension(boss, clock, client, "unsuspend", monkeypatch, 2).enabled == [EXAMS]
+
+
+@pytest.mark.parametrize("ui", [STAFF_OFF, ON], ids=["off", "on"])
+def test_a_replacement_server_does_not_inherit_what_the_old_one_held(
+    released, place, boss, clock, key, ui  # noqa: F811
+):  # fmt: skip
+    client, old = place
+    took(confirmed_file(client, WITH_AI), old)
+    choose_for(client, WITH_AI)
+    flags(old, STAFF_OFF)
+    assert ask(boss, clock, client)[0].status_code == 202  # the old server holds it: nothing is turned on
+    in_service(old, False)
+    flags(running_server(client=client, label="replacement"), ui)
+    assert signer.sign(last(client).pk) == ("signed" if ui is ON else "refused")
+    if ui is not ON:
+        assert last(client).refusal == "screens_not_on"
+        refused(ask(boss, clock, client)[0])
+
+
+@pytest.mark.parametrize("kind", ["renewal", "rotation"])
+def test_a_renewal_and_a_rotation_of_a_client_with_a_replaced_server_never_ask(
+    released, place, key, monkeypatch, kind  # noqa: F811
+):  # fmt: skip
+    if kind == "rotation":
+        signer.generate_key(next_key=True)
+    client, old = place
+    active = signer._private_key(SigningKey.objects.get(state="active"))
+    took(confirmed_file(client, WITH_AI, private=active, expires_in=timedelta(days=5)), old)
+    in_service(old, False)
+    flags(running_server(client=client, label="replacement"), STAFF_OFF)
+    assert held_file(client.pk) is None
+    if kind == "renewal":
+        assert signer.renew_due() == 1
+        req = last(client)
+    else:
+        req = rotation_request(client)
+        assert signer.sign(req.pk) == "held"
+        later(monkeypatch, 61)
+        assert signer.sign(req.pk) == "signed"
+    req.refresh_from_db()
+    assert req.state == "signed"
+    assert AI in FeatureFile.objects.get(request=req).enabled  # guard: unscoped-ok: test

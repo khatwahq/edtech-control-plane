@@ -12,6 +12,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from deployments.models import FeatureDelivery
 from features import catalog, screens, signer
 from features.models import NEEDS_SCREENS, SCREEN_NAMES, ChosenPackage, FeatureFile, Package, SigningKey, SigningRequest
 from fleet.models import Client
@@ -65,6 +66,14 @@ def reporting(client, ui=ON, *, status="ready", ago=timedelta(minutes=1), **fiel
         server=server, last_report_at=timezone.now() - ago, current={"detail": {"release": release}}
     )
     return server
+
+
+def took(file, server, state="confirmed", result="installed") -> FeatureFile:
+    """``server`` answered for ``file``: by default it confirmed it."""
+    FeatureDelivery.objects.create(  # guard: unscoped-ok: test setup
+        file=file, client=file.client, server=server, trigger="manual", state=state, result=result
+    )
+    return file
 
 
 def choose(actor, clock, client, version=0, **body):
@@ -285,7 +294,7 @@ def test_a_first_file_waits_for_a_suspension_so_its_record_and_its_file_match(
     suspend = SigningRequest.objects.get(client=client, kind="suspend")  # guard: unscoped-ok: test
     if when == "during":
         assert signer.sign(suspend.pk) == "held"
-        assert ask(requester, clock, client)[0].status_code == 202
+        make_request(requester, client, WITH_AI)  # web refuses it; the signer does not count on that
     first = SigningRequest.objects.get(client=client, kind="sign")  # guard: unscoped-ok: test
     assert signer.sign(first.pk) == "refused"
     first.refresh_from_db()
@@ -320,6 +329,8 @@ def test_the_signer_leaves_it_out_by_itself_whatever_the_request_says(
     req = make_request(requester, client, WITH_AI, kind=kind)
     if kind == "suspend":
         assert signer.sign(req.pk) == "held"
+        req.refresh_from_db()
+        assert req.features == [EXAMS]  # what the hold shows; correcting it does not start the hold again
         later(monkeypatch, 61)
     assert signer.sign(req.pk) == "signed" and AI not in file_of(req).enabled
 
@@ -343,6 +354,34 @@ def test_a_valid_set_never_ends_empty_or_without_a_core_feature():
         assert any(need not in NEEDS_SCREENS for need in known[name].requires)
 
 
+@pytest.mark.parametrize("action", ["suspend", "unsuspend"])
+@pytest.mark.parametrize("has_file", [True, False])
+def test_web_refuses_a_normal_request_while_a_suspension_is_undecided(
+    released, requester, suspender, clock, key, action, has_file  # noqa: F811
+):  # fmt: skip
+    suspended = action == "unsuspend"
+    client = make_client(status=Client.Status.SUSPENDED if suspended else Client.Status.ACTIVE)
+    choose_for(client, [EXAMS])
+    if has_file:
+        confirmed_file(client, [EXAMS, "suspended_mode"] if suspended else [EXAMS])
+    other = make_client(slug="other")
+    choose_for(other, [EXAMS])
+    assert act(suspender, clock, client, action).status_code == 202
+    assert ask(requester, clock, other)[0].status_code == 202  # another client is not concerned
+    waiting = SigningRequest.objects.get(client=client, kind=action)  # guard: unscoped-ok: test
+    response, _ = ask(requester, clock, client)
+    assert response.status_code == 409 and response.json()["code"] == "suspension_waiting"
+    assert "after it is signed or cancelled" in response.json()["message"]
+    assert not SigningRequest.objects.filter(client=client, kind="sign", state="pending").exists()
+    if action == "suspend":
+        assert signer.sign(waiting.pk) == "held"
+        assert ask(requester, clock, client)[0].json()["code"] == "suspension_waiting"  # during its hold too
+        SigningRequest.objects.filter(pk=waiting.pk).update(state="cancelled")  # guard: unscoped-ok: test
+    else:
+        assert signer.sign(waiting.pk) == "signed"
+    assert ask(requester, clock, client)[0].status_code == 202
+
+
 # --- a client that already has it: never refused, with no report at all -----------------------------------------------
 
 
@@ -359,13 +398,14 @@ def test_a_suspension_and_an_un_suspension_are_signed_with_no_report(
     released, requester, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client = make_client(status=Client.Status.SUSPENDED)
-    make_server(client=client, status="ready")
-    confirmed_file(client, WITH_AI)
+    server = make_server(client=client, status="ready")
+    took(confirmed_file(client, WITH_AI), server)
     req = make_request(requester, client, WITH_AI, kind="suspend")
     assert signer.sign(req.pk) == "held"
     later(monkeypatch, 61)
     assert signer.sign(req.pk) == "signed"
     assert set(file_of(req).enabled) == {*WITH_AI, "suspended_mode"}
+    took(file_of(req), server)
     FeatureFile.objects.filter(request=req).update(state="confirmed")  # guard: unscoped-ok: test
     Client.objects.filter(pk=client.pk).update(status="active")  # guard: unscoped-ok: test
     back = make_request(requester, client, WITH_AI, kind="unsuspend")
@@ -394,8 +434,8 @@ def test_a_key_rotation_is_signed_with_no_report(released, key, monkeypatch):  #
 
 def test_a_change_of_its_other_features_is_not_turning_it_on(released, manager, requester, clock, key):  # noqa: F811
     client = make_client()
-    make_server(client=client, status="ready")
-    confirmed_file(client, WITH_AI)
+    server = make_server(client=client, status="ready")
+    took(confirmed_file(client, WITH_AI), server)
     assert choose(manager, clock, client, features=[*WITH_AI, REPORTS]).status_code == 200
     response, _ = ask(requester, clock, client)
     assert response.status_code in (201, 202), response.content
@@ -405,7 +445,7 @@ def test_a_change_of_its_other_features_is_not_turning_it_on(released, manager, 
 
 def test_a_client_whose_newest_file_dropped_it_is_turning_it_on_again(released, manager, clock):
     client = make_client()
-    make_server(client=client, status="ready")
-    confirmed(client, WITH_AI, version=100)
-    confirmed(client, [EXAMS], version=101)
+    server = make_server(client=client, status="ready")
+    took(confirmed(client, WITH_AI, version=100), server)
+    took(confirmed(client, [EXAMS], version=101), server)
     refused(choose(manager, clock, client, features=WITH_AI))

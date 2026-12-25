@@ -263,8 +263,10 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   refused: the newest file a server of it may hold has it (`features.models.held_file`; a file that failed on every
   server, or expired undelivered, does not count). A suspend or un-suspend is never refused: it leaves out such a
   feature when no server may hold it. When a screen goes off later, the next report opens the warning
-  `features.screens_off` on the server (never muted); it closes when every screen needed is on again, the feature is
-  gone from that file, or the server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
+  `features.screens_off` on the server (never muted). It is decided by what **that** server may have on
+  (`features.models.features_on`: the newest file it confirmed, and any newer one it may have taken), so a server that
+  refused a newer file is judged by the older one it still runs. It closes when every screen needed is on again, the
+  server took a file without the feature, or the server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
   or replayed report (a spooled `/2` one after an update) changes neither the flags nor the alert (§5.4, §5.5).
 - **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
   goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps

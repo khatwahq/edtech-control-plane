@@ -38,10 +38,11 @@ def _flags(health: ServerHealth | None, now) -> dict | None:
 
 
 def watch(server: Server, detail: dict) -> None:
-    """On each live report, under the caller's ``ServerHealth`` lock: a feature of the client's newest features file
-    needs a screen this server says is off: a warning, never muted (as every features alert, §6.2). It closes when
-    every screen needed is on again, or the feature is gone from the file. Flags that are not known change nothing."""
-    needed = screens_needed(server.client_id) if server.client_id else {}
+    """On each live report, under the caller's ``ServerHealth`` lock: a feature this server may have on
+    (``features.models.features_on``: its own file, not the client's newest) needs a screen it says is off: a warning,
+    never muted (as every features alert, §6.2). It closes when every screen needed is on again, or the server took a
+    file without the feature. Flags that are not known change nothing."""
+    needed = screens_needed(server) if server.client_id else {}
     if not needed:
         _clear(SCREENS_OFF, server.pk)
         return
@@ -55,7 +56,7 @@ def watch(server: Server, detail: dict) -> None:
     names = " and ".join(SCREEN_NAMES[flag] for flag in off)
     labels = ", ".join(dict.fromkeys(label for flag in off for label in needed[flag]))
     text = (
-        f"Server {_label(server)} reports {names} off, but its client's features file has {labels}, which needs them. "
+        f"Server {_label(server)} reports {names} off, but its features file has {labels}, which needs them. "
         "Turn them on again on the server."
     )
     _open(SCREENS_OFF, Severity.WARNING, server, text, muted=False)

@@ -34,6 +34,7 @@ from .exceptions import Conflict, Forbidden, RotationRefused
 from .models import SIGN, MacRotation, SignEvent, SigningRequest
 from .services import _check_version, _clean_reason, _lock_choice, _lock_client, _require, _require_client_reader
 from .services import check_set as _check_set
+from .suspension import waiting as suspension_waiting
 
 logger = logging.getLogger("features.signing")
 
@@ -64,6 +65,12 @@ def request_signing(actor, client: Client, *, reason: str, version: int | None, 
         _require(permissions, SIGN)
         _require_client_reader(permissions)
         client = _lock_client(client.pk)
+        if suspension_waiting(client) is not None:  # the signer refuses it too (``signer.plan``)
+            raise Conflict(
+                "A suspend or un-suspend of this client is still waiting for the signer, and it goes first. Ask for "
+                "the file again after it is signed or cancelled.",
+                "suspension_waiting",
+            )
         choice = _lock_choice(client.pk)
         _check_version(version, choice.version if choice else 0)
         if choice is None:
@@ -258,10 +265,10 @@ def _rotation_modules(client: Client) -> list[str]:
     from . import signer
 
     try:
-        modules, base = signer.rotation_modules(client), signer.base_of(client)
+        modules = signer.rotation_modules(client)
     except signer.Refusal as refusal:  # the client's confirmed file does not verify: the signer alerts on it too
         raise _rotation_refused(refusal.code) from None
-    screens.check(client, modules, already=base.enabled or ())  # a first move turns on every released module
+    screens.check(client, modules)  # a first move turns on every released module
     return modules
 
 

@@ -1163,17 +1163,20 @@ request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner a
   refused with `screens_not_on` when it is being turned on for a client whose servers do not all report them on
   (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file and a move from
   the Mac key, and again by the signer just before it signs. "Already has it" means the newest file a server of the
-  client **may hold** (`features.models.held_file`): the confirmed one, or a newer one that can still be delivered or
-  that a server in service took or may have taken. A file every server refused, or that expired undelivered, does not
-  count; one that expired after some servers took it does. A renewal or key rotation is never refused by the rule, nor
+  client **may hold** (`features.models.held_file`): one that can still be delivered, or that a server in service took
+  or may have taken. A file every server refused, that expired undelivered, or that only servers out of service
+  confirmed does not count (a replacement server starts without it); one that expired after some servers took it does. A renewal or key rotation is never refused by the rule, nor
   a suspend or un-suspend of **any** client: that keeps the client's latest intent, without a feature that needs
   screens and that no server may hold (and without what requires it), whatever the reports say. Such a file names no
   package (it shows as a custom set), the Owners' notice names what was left out, and the chosen package does not
   change. Turning the feature on afterwards is a normal request.
 - **A suspension goes before a waiting request.** While a suspend or un-suspend is undecided, the signer refuses a
   person's `sign` request of that client (`suspension_waiting`), so the suspension signs the set it was recorded and
-  told with. If the client's files still change that set before it signs (a file fails during the hold), the request
-  takes the signed set, `features.file_signed` records it and every Owner is told; the hold is not started again for it.
+  told with; web refuses such a request at once (409 `suspension_waiting`). If a feature that needs screens stops being
+  held before the suspension is signed (a file fails, a server leaves service), it is left out: the request takes the
+  signed set, `features.file_signed` records it and every Owner is told. The other way round nothing is added: a
+  feature the request or its hold left out stays out even if a server that holds it comes back. The hold is never
+  started again for either.
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
   rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
   suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
