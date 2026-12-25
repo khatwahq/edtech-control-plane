@@ -847,10 +847,9 @@ def _client_part(client: Client) -> dict:
     return {"id": str(client.pk), "name": client.name, "slug": client.slug}
 
 
-def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dict:
+def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine], settings_now) -> dict:
     version = invoice.contract_version
     report = invoice.monthly_report
-    settings_now = finance_settings.current()
     footer, seller = settings_now.invoice_footer, settings_now.company_name
     return {
         "schema": INVOICE_SCHEMA,
@@ -897,10 +896,10 @@ def seller_of(invoice: Invoice) -> str | None:
 # --- issue ----------------------------------------------------------------------------------------------------------
 
 
-def _payment_terms(invoice: Invoice) -> int:
+def _payment_terms(invoice: Invoice, settings_now) -> int:
     """The contract version's payment terms, else the Settings' value now (copied onto the invoice)."""
     days = invoice.contract_version.payment_terms_days
-    return days if days is not None else finance_settings.current().payment_terms_days
+    return days if days is not None else settings_now.payment_terms_days
 
 
 @audit.refusals("finance.invoice_issued", target_type="invoice")
@@ -977,11 +976,12 @@ def _issue(actor, client: Client, invoice: Invoice, proposal: Proposal, confirme
     today = cairo_today()
     invoice.number = next_number(DocumentCounter.Series.INVOICE, today.year)
     invoice.issued_on = today
-    invoice.payment_terms_days = _payment_terms(invoice)
+    settings_now = finance_settings.current()  # read once: the terms, the footer and the name are of one moment
+    invoice.payment_terms_days = _payment_terms(invoice, settings_now)
     invoice.due_on = today + timedelta(days=invoice.payment_terms_days)
     invoice.issued_by = actor
     invoice.issued_at = timezone.now()
-    invoice.snapshot = canonical(_snapshot(invoice, client, lines))
+    invoice.snapshot = canonical(_snapshot(invoice, client, lines, settings_now))
     invoice.snapshot_sha256 = sha256_hex(invoice.snapshot)
     invoice.status = Status.ISSUED
     invoice.newer_data = False

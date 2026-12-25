@@ -991,8 +991,8 @@ non-money fields only, and never an amount or a rate in the audit):
 | student count source (FQ14) | empty |
 | payment terms (days) | 14 |
 | overdue days before a suspension proposal | 30 |
-| company name (the seller an emailed invoice names) | empty |
-| invoice footer (one line, at most 300 characters; copied at issue, §4.3) | empty |
+| company name (the seller an emailed invoice names; one visible line, no mark that reorders text) | empty |
+| invoice footer (one visible line, at most 300 characters, no mark that reorders text; copied at issue, §4.3) | empty |
 
 The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
 value at issue time is copied onto the invoice.
