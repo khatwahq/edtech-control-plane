@@ -442,9 +442,12 @@ def _conflict(server: Server, client: Client, kept: MonthlyReport, key: str, cou
 
 
 def _agent_orders(orders) -> dict | None:
-    """The agent's orders of a day per currency, ``{currency: (count, amount)}``, or None when unusable."""
+    """The agent's orders of a day per currency, ``{currency: (count, amount)}``, or None when unusable or not
+    measured (null, from ``/4``: that day proves nothing; ``[]`` says that no order was paid)."""
+    if orders is None:
+        return None
     found = {}
-    for order in orders or []:
+    for order in orders:
         if not isinstance(order, dict):
             return None
         currency, count, amount = order.get("currency"), order.get("count"), order.get("amount")
