@@ -100,12 +100,13 @@ def can_read_alerts(user) -> bool:
 
 def may_receive(user, alert: Alert) -> bool:
     """Whether ``user`` may see ``alert`` and get its messages: an alert reader, or for an alert with an audience, a
-    holder of that permission or an Owner (whatever their alert permissions); for an Owners' alert, an Owner only."""
+    holder of that permission or an Owner (whatever their alert permissions); for an Owners' alert, an Owner only.
+    An audience this release does not know (a newer one wrote it, before a rollback) is for Owners, never an error."""
     if alert.audience == OWNERS:
         return rbac.is_owner(user)
     if alert.audience:
         return rbac.is_owner(user) or any(
-            rbac.has_permission(user, key, ALL) for key in AUDIENCE_HOLDERS[alert.audience]
+            rbac.has_permission(user, key, ALL) for key in AUDIENCE_HOLDERS.get(alert.audience, ())
         )
     return can_read_alerts(user)
 
