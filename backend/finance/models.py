@@ -36,6 +36,8 @@ REVENUE = "finance.revenue"  # the revenue dashboard (PR F8): reads invoice tota
 READERS = (VIEW, MANAGE)  # finance.manage reads back what it writes
 REVENUE_READERS = frozenset((*READERS, REVENUE))
 CURRENCY = r"^[A-Z]{3}$"  # ISO 4217, upper case
+PAYMENT_FX_CURRENCY = "EGP"  # what a payment's own rate converts to (finance.payment_fx)
+FX_DIGITS, FX_PLACES = 20, 10  # a payment's rate, as an expense's
 MAX_BASIS_POINTS = 10_000  # a bound (100 %), never a rate: there is no default rate (design/finance.md §3.3)
 MAX_TIERS = 10
 MAX_BANDS = 10  # student bands of the student_band model (design/finance.md §11.1)
@@ -750,7 +752,9 @@ class Payment(BaseModel):
     Recorded against a client. Which invoices it pays is a person's later (or simultaneous) act, on rows beside it:
     ``PaymentAllocation``. One payment may pay several invoices and one invoice may take several payments.
 
-    ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction."""
+    ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction. ``fx_rate``:
+    how many EGP one unit of ``currency`` was worth on the day, as entered; null: not given, and always for EGP. It
+    says what this row was worth and changes no other figure (``finance.payment_fx``)."""
 
     class Kind(models.TextChoices):
         PAYMENT = "payment"
@@ -787,6 +791,8 @@ class Payment(BaseModel):
     purpose = models.CharField(max_length=13, choices=Purpose.choices, null=True, blank=True)  # noqa: DJ001
     amount_minor = models.BigIntegerField()
     currency = models.CharField(max_length=3)
+    # a refund has its own day's rate (it names no payment); a reversal copies its row's (service and trigger)
+    fx_rate = models.DecimalField(max_digits=FX_DIGITS, decimal_places=FX_PLACES, null=True, blank=True)
     received_on = models.DateField()  # a Cairo day, never in the future; a reversal's: the Cairo day it was recorded
     reference = models.CharField(max_length=REFERENCE_MAX, blank=True, default="")  # the bank's; empty: none given
     note = models.CharField(max_length=NOTE_MAX, blank=True, default="")
@@ -806,6 +812,10 @@ class Payment(BaseModel):
         constraints = [
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name="finance_payment_amount_positive"),
             models.CheckConstraint(condition=Q(currency__regex=CURRENCY), name="finance_payment_currency_iso"),
+            models.CheckConstraint(
+                condition=Q(fx_rate__isnull=True) | Q(fx_rate__gt=0) & ~Q(currency=PAYMENT_FX_CURRENCY),
+                name="finance_payment_fx_rate",
+            ),
             models.CheckConstraint(
                 condition=Q(kind__in=["payment", "refund", "reversal"]), name="finance_payment_kind_known"
             ),
