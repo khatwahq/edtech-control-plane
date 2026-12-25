@@ -8,6 +8,7 @@ import { Day } from "@/components/ui/day";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormError } from "@/components/ui/field";
+import { FieldPair, SegmentField, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { QueryError } from "@/components/ui/query-error";
 import { LabeledSelect } from "@/components/ui/select-field";
@@ -25,11 +26,12 @@ import { useNarrow } from "@/lib/useNarrow";
 import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
+import { CurrencyField } from "./CurrencyField";
 import {
   type DuplicateReason, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
-import { CURRENCY_RE, parseAmount } from "./format";
+import { parseAmount } from "./format";
 import { useFinanceText } from "./text";
 
 const KIND_BADGE: Record<PaymentKind, BadgeTone> = { payment: "ok", refund: "warn", reversal: "neutral" };
@@ -193,7 +195,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
 }
 
 interface Draft {
-  kind: "" | "payment" | "refund";
+  kind: "payment" | "refund";
   purpose: "" | PaymentPurpose;
   /** Asked for "other" money only; "none" is a person saying it is for no single service. */
   service: "" | "none" | PaymentService;
@@ -228,25 +230,18 @@ export function RecordPaymentDialog({ clientId, currency, rows, trigger }: { cli
         {trigger ?? <Button type="button"><CirclePlus className="size-3.5" aria-hidden="true" /><span>{tx("Record payment")}</span></Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>{tx("Record payment")}</DialogTitle></DialogHeader>
-          <DialogDescription>
-            {tx("Money received from the client, or returned to it. A recorded row is never edited: a mistake is reversed. Saving asks for a code from your authenticator.")}
-          </DialogDescription>
+        <SheetFrame title={tx("Record payment")} description={tx("Money received from the client, or returned to it.")}>
           <RecordForm clientId={clientId} currency={currency} rows={rows} done={() => setOpen(false)} />
-        </DialogContent>
+        </SheetFrame>
       )}
     </Dialog>
   );
 }
 
-/** Two short fields side by side; one under the other on a phone. */
-const PAIR = "grid items-start gap-x-3 gap-y-4 sm:grid-cols-2";
-
 function RecordForm({ clientId, currency, rows, done }: { clientId: string; currency: string; rows: Payment[]; done: () => void }) {
   const { tx, day } = useFinanceText();
   const { language } = useT();
-  const [draft, setDraft] = useState<Draft>({ kind: "", purpose: "", service: "", method: "", amount: "", currency, received_on: "", reference: "", note: "" });
+  const [draft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: "", currency: currency || "EGP", received_on: "", reference: "", note: "" });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
@@ -271,15 +266,13 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
 
   function read() {
     const errors: Record<string, string> = {};
-    if (!draft.kind) errors.kind = "Choose a payment or a refund.";
     if (!draft.purpose) errors.purpose = "Choose what the money is for.";
     if (asksService && !service) errors.service = "Choose the service, or that it is for none.";
     if (!draft.method) errors.method = "Choose how the money came.";
-    const code = draft.currency.trim();
-    if (!CURRENCY_RE.test(code)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
-    const parsed = CURRENCY_RE.test(code) ? parseAmount(draft.amount, code) : { minor: null };
+    const code = draft.currency;
+    const parsed = parseAmount(draft.amount, code);
     if (parsed.error) errors.amount_minor = parsed.error;
-    else if (!parsed.minor && CURRENCY_RE.test(code)) errors.amount_minor = "Give the amount above zero.";
+    else if (!parsed.minor) errors.amount_minor = "Give the amount above zero.";
     if (!draft.received_on) errors.received_on = "Choose the day the money was received.";
     else if (draft.received_on > cairoToday()) errors.received_on = "The day received cannot be in the future.";
     if (warning) {
@@ -295,7 +288,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
     setError(null);
     const { errors, minor, code } = read();
     setShown(errors);
-    if (Object.keys(errors).length || !minor || !draft.kind || !draft.purpose || !draft.method) return;
+    if (Object.keys(errors).length || !minor || !draft.purpose || !draft.method) return;
     const result = await record({
       clientId,
       kind: draft.kind,
@@ -325,44 +318,38 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.join(" "));
   const matches = warning?.payments?.length ?? 0;
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <div className={PAIR}>
-        <LabeledSelect label={tx("Kind")} value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })}
-          options={[{ value: "", label: tx("Choose"), disabled: true }, { value: "payment", label: tx("Payment received") }, { value: "refund", label: tx("Refund paid out") }]}
-          error={errorFor("kind")} />
-        <LabeledSelect label={tx("What it is for")} value={draft.purpose} onValueChange={(purpose) => set({ purpose: purpose as PaymentPurpose })} hint={tx("Only upfront order money changes the client's balance.")}
-          options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]}
-          error={errorFor("purpose")} />
-      </div>
-      {asksService && (
-        <>
-          <LabeledSelect label={tx("Service")} value={service} onValueChange={(next) => set({ service: next as Draft["service"] })}
-            hint={suggested && !draft.service ? tx("Taken from the payment of {day}. Change it if the refund is for something else.", { day: day(suggested.received_on) }) : undefined}
-            options={[{ value: "", label: tx("Choose"), disabled: true }, ...SERVICE_OPTIONS, { value: "none", label: tx("No single service") }]}
-        error={errorFor("service")} />
-        </>
-      )}
-      <div className={PAIR}>
-        <Field label={tx("Amount")} error={errorFor("amount_minor")}>
-          <Input inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
-        </Field>
-        <Field label={tx("Currency")} hint={tx("Its three-letter code, in capitals.")} error={errorFor("currency")}>
-          <Input maxLength={3} autoCapitalize="characters" value={draft.currency} onChange={(event) => set({ currency: event.target.value.toUpperCase() })} />
-        </Field>
-      </div>
-      <div className={PAIR}>
-        <LabeledSelect label={tx("Method")} value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })}
-          options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]}
-          error={errorFor("method")} />
-        <Field label={tx("Received on")} error={errorFor("received_on")}>
+    <SheetForm onSubmit={submit} busy={recording.isLoading} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
+      note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
+      error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
+      <SegmentField required label={tx("Kind")} value={draft.kind} onValueChange={(kind) => set({ kind: kind as Draft["kind"] })} error={errorFor("kind")}
+        options={[{ value: "payment", label: tx("Payment received") }, { value: "refund", label: tx("Refund paid out") }]} />
+      <FieldPair>
+        <Field required label={tx("Received on")} error={errorFor("received_on")}>
           <DatePicker placeholder={tx("Pick a date")} value={draft.received_on} onChange={(received_on) => set({ received_on })} />
         </Field>
-      </div>
+        <LabeledSelect required label={tx("What it is for")} value={draft.purpose} onValueChange={(purpose) => set({ purpose: purpose as PaymentPurpose })} hint={tx("Only upfront order money changes the client's balance.")}
+          options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]}
+          error={errorFor("purpose")} />
+      </FieldPair>
+      {asksService && (
+        <LabeledSelect required label={tx("Service")} value={service} onValueChange={(next) => set({ service: next as Draft["service"] })}
+          hint={suggested && !draft.service ? tx("Taken from the payment of {day}. Change it if the refund is for something else.", { day: day(suggested.received_on) }) : undefined}
+          options={[{ value: "", label: tx("Choose"), disabled: true }, ...SERVICE_OPTIONS, { value: "none", label: tx("No single service") }]}
+          error={errorFor("service")} />
+      )}
+      <FieldPair>
+        <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
+        </Field>
+        <CurrencyField value={draft.currency} own={currency} onChange={(next) => set({ currency: next })} error={errorFor("currency")} />
+      </FieldPair>
+      <SegmentField required label={tx("Method")} value={draft.method} onValueChange={(method) => set({ method: method as PaymentMethod })} error={errorFor("method")}
+        options={Object.entries(METHOD_TEXT).map(([value, label]) => ({ value, label: tx(label) }))} />
       <Field label={tx("Reference")} hint={tx("The bank or transfer reference, if there is one.")} error={errorFor("reference")}>
         <Input maxLength={100} value={draft.reference} onChange={(event) => set({ reference: event.target.value })} />
       </Field>
       <Field label={tx("Note")} error={errorFor("note")}>
-        <Textarea maxLength={500} value={draft.note} onChange={(event) => set({ note: event.target.value })} />
+        <Input maxLength={500} value={draft.note} onChange={(event) => set({ note: event.target.value })} />
       </Field>
       {warning && (
         <div role="alert" aria-label={tx("Possible duplicate")} className="rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text space-y-3">
@@ -380,12 +367,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
         error={errorFor("duplicate_reason")} />
         </div>
       )}
-      <FormError message={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null} />
-      <DialogFooter>
-        <DialogClose asChild><Button type="button" variant="ghost">{tx("Cancel")}</Button></DialogClose>
-        <Button type="submit" disabled={recording.isLoading}>{tx(warning ? "Record anyway" : "Record")}</Button>
-      </DialogFooter>
-    </form>
+    </SheetForm>
   );
 }
 
@@ -394,8 +376,7 @@ function RecordForm({ clientId, currency, rows, done }: { clientId: string; curr
  * record with its own version, so changing both asks for two codes: a code is single use.
  */
 export function ClassifyDialog({ payment, close }: { payment: Payment; /** Already open, from a row's menu: how to close it. Without it, the dialog has its own button. */ close?: () => void }) {
-  const { tx, money } = useFinanceText();
-  const { language } = useT();
+  const { tx } = useFinanceText();
   const [own, setOwn] = useState(false);
   const open = close ? true : own;
   const setOpen = (next: boolean) => (close ? next || close() : setOwn(next));
@@ -407,20 +388,16 @@ export function ClassifyDialog({ payment, close }: { payment: Payment; /** Alrea
         </DialogTrigger>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Classify the refund" : "Classify the payment")}</DialogTitle></DialogHeader>
-          <DialogDescription>
-            {money(payment.amount_minor, payment.currency)}{language === "ar" ? "، " : ", "}<Day value={payment.received_on} />{". "}{tx("The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.")}
-          </DialogDescription>
+        <SheetFrame title={tx(payment.kind === "refund" ? "Classify the refund" : "Classify the payment")} description={tx("What it is for")}>
           <ClassifyForm payment={payment} done={() => setOpen(false)} />
-        </DialogContent>
+        </SheetFrame>
       )}
     </Dialog>
   );
 }
 
 function ClassifyForm({ payment, done }: { payment: Payment; done: () => void }) {
-  const { tx } = useFinanceText();
+  const { tx, money } = useFinanceText();
   const said = payment.service_from === "tag" && payment.service ? payment.service : "auto";
   // only what this person picked: an untouched field follows the saved row, also when someone else corrects it meanwhile
   const [picked, setPicked] = useState<{ purpose?: PaymentPurpose; service?: "auto" | PaymentService }>({});
@@ -464,16 +441,19 @@ function ClassifyForm({ payment, done }: { payment: Payment; done: () => void })
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <LabeledSelect label={tx("What it is for")} value={purpose} onValueChange={(next) => setPicked((current) => ({ ...current, purpose: next as PaymentPurpose }))} hint={tx("Only upfront order money changes the client's balance.")}
+    <SheetForm onSubmit={submit} busy={busy} submit={tx("Save")} error={error ? tx(paymentErrorText(error)) : null}
+      note={tx("The amount and the day stay as they were recorded, and every change is kept in the audit log. Each changed field asks for its own code from your authenticator.")}>
+      <dl className="m-0 grid grid-cols-2 gap-x-3.5 rounded-xl bg-soft px-3.5 py-3">
+        <div className="flex flex-col gap-1"><dt className="text-[12.5px] font-medium text-t2">{tx("Amount")}</dt><dd className="m-0 text-[13.5px] font-semibold text-t1">{money(payment.amount_minor, payment.currency)}</dd></div>
+        <div className="flex flex-col gap-1"><dt className="text-[12.5px] font-medium text-t2">{tx("Received on")}</dt><dd className="m-0 text-[13.5px] text-t1"><Day value={payment.received_on} /></dd></div>
+      </dl>
+      <LabeledSelect required label={tx("What it is for")} value={purpose} onValueChange={(next) => setPicked((current) => ({ ...current, purpose: next as PaymentPurpose }))} hint={tx("Only upfront order money changes the client's balance.")}
         options={[{ value: "", label: tx("Choose"), disabled: true }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
-      <LabeledSelect label={tx("Service")} value={asks ? "" : service} onValueChange={(next) => setPicked((current) => ({ ...current, service: next as "auto" | PaymentService }))}
+      <LabeledSelect required label={tx("Service")} value={asks ? "" : service} onValueChange={(next) => setPicked((current) => ({ ...current, service: next as "auto" | PaymentService }))}
         options={[...(asks ? [{ value: "", label: tx("Choose"), disabled: true }] : []), { value: "auto", label: purpose === "upfront" || purpose === "revenue_share" ? tx("LMS (from what it is for)") : tx("No single service") }, ...SERVICE_OPTIONS]}
         error={shown ? tx(shown) : null} />
-      <FormError message={error ? tx(paymentErrorText(error)) : null} />
       {(error as ApiError | null)?.code === "stale_version" && <p className="text-[12.5px] leading-[1.65] text-t3">{tx("The form now shows the payment as it is saved. Choose again if it still needs a change.")}</p>}
-      <DialogFooter><DialogClose asChild><Button type="button" variant="ghost">{tx("Cancel")}</Button></DialogClose><Button type="submit" disabled={busy}>{tx("Save")}</Button></DialogFooter>
-    </form>
+    </SheetForm>
   );
 }
 
@@ -514,18 +494,18 @@ export function ReverseDialog({ payment, close }: { payment: Payment; /** Alread
         </DialogTrigger>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent>
           <DialogHeader><DialogTitle>{tx(payment.kind === "refund" ? "Reverse the refund of {day}?" : "Reverse the payment of {day}?", { day: day(payment.received_on) })}</DialogTitle></DialogHeader>
           <DialogDescription>
             {tx(payment.kind === "refund" ? "A reversal row of the same amount, method and currency, dated today, cancels this refund." : "A reversal row of the same amount, method and currency, dated today, cancels this payment.")} {tx("Nothing is deleted, and a reversal cannot itself be reversed: a mistake is recorded again. It asks for a code from your authenticator.")}
           </DialogDescription>
           <form onSubmit={submit} className="grid gap-4">
-            <Field label={tx("Reason")} error={shown ? tx(shown) : null}>
+            <Field required label={tx("Reason")} error={shown ? tx(shown) : null}>
               <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
             </Field>
             <FormError message={error ? tx(paymentErrorText(error)) : null} />
             <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="ghost">{tx("Cancel")}</Button></DialogClose>
+              <DialogClose asChild><Button type="button" variant="secondary">{tx("Cancel")}</Button></DialogClose>
               <Button type="submit" variant="dangerConfirm" disabled={reversing.isLoading}>{tx("Reverse")}</Button>
             </DialogFooter>
           </form>

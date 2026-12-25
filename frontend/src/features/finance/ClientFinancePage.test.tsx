@@ -401,7 +401,7 @@ describe("A client's finance page: invoices", () => {
       await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
       await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
       expect(dialog.getByText("Choose what this credit note is for.")).toBeVisible();
-      await chooseOption(user, dialog.getByRole("combobox", { name: "This credit note is for" }), answer);
+      await user.click(await dialog.findByRole("radio", { name: answer }));
       if (value) {
         await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
         expect(dialog.getByText("For the reversed orders, give at most XXX 5.00.")).toBeVisible();
@@ -421,7 +421,7 @@ describe("A client's finance page: invoices", () => {
     await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
     await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
     await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
-    await chooseOption(user, await dialog.findByRole("combobox", { name: "This credit note is for" }), "Something else: that automatic credit stays");
+    await user.click(await dialog.findByRole("radio", { name: "Something else: that automatic credit stays" }));
     await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
     await waitFor(() => expect(state.writes.at(-1)?.body).toMatchObject({ amount_minor: 600, for_reversed_orders: false }));
   });
@@ -438,10 +438,10 @@ describe("A client's finance page: invoices", () => {
     await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
     await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
     await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
-    await chooseOption(user, await dialog.findByRole("combobox", { name: "This credit note is for" }), "Something else: that automatic credit stays");
+    await user.click(await dialog.findByRole("radio", { name: "Something else: that automatic credit stays" }));
     await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
     expect(await dialog.findByText("The reason is too long: at most 500 characters.")).toBeVisible();
-    expect(dialog.getByRole("combobox", { name: "This credit note is for" })).toHaveTextContent("Something else: that automatic credit stays");
+    expect(dialog.getByRole("radio", { name: "Something else: that automatic credit stays" })).toBeChecked();
   });
 
   it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
@@ -547,7 +547,7 @@ describe("A client's finance page: invoices", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Adjust the Oct 2026 draft" }));
     await user.click(dialog.getByRole("button", { name: "Add adjustment" }));
     expect(dialog.getByText("Choose whether it adds to or takes off the invoice.")).toBeVisible();
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Direction" }), "Takes off the invoice");
+    await user.click(dialog.getByRole("radio", { name: "Takes off the invoice" }));
     await user.type(dialog.getByLabelText("Amount (XXX)"), "100");
     await user.type(dialog.getByLabelText("Reason"), "Made-up: corrected report.");
     await user.click(dialog.getByRole("button", { name: "Add adjustment" }));
@@ -738,20 +738,20 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    expect(dialog.getByLabelText("Currency")).toHaveValue("XXX"); // the contract's currency, a starting point only
-    await user.click(dialog.getByRole("button", { name: "Record" }));
-    expect(dialog.getByText("Choose a payment or a refund.")).toBeVisible();
+    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked(); // the contract's currency, a starting point only
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByRole("radio", { name: "Payment received" })).toBeChecked();
     expect(dialog.getByText("Choose what the money is for.")).toBeVisible();
     expect(dialog.getByText("Choose how the money came.")).toBeVisible();
     expect(dialog.getByText("Choose the day the money was received.")).toBeVisible();
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "InstaPay");
+    await user.click(dialog.getByRole("radio", { name: "InstaPay" }));
     await user.type(dialog.getByLabelText("Amount"), "1,500.5");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "  TRX-77  ");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
     await confirmStepUp(user, /Record a client's payment or refund, or reverse one/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
@@ -772,14 +772,14 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Bank transfer");
+    await user.click(dialog.getByRole("radio", { name: "Bank transfer" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "trx 9ab");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
 
     const warning = within(await dialog.findByRole("alert", { name: "Possible duplicate" }));
     // the 409 gives the first match's day (written as the panel writes days) and the matching rows' ids, nothing more
@@ -812,18 +812,18 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Cash");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
     expect(await dialog.findByRole("alert", { name: "Possible duplicate" })).toBeVisible();
     expect(dialog.getByText(/^1 earlier row matches\./)).toBeVisible();
     await user.type(dialog.getByLabelText("Amount"), "0");
     expect(dialog.queryByRole("alert", { name: "Possible duplicate" })).toBeNull();
-    expect(dialog.getByRole("button", { name: "Record" })).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Record payment" })).toBeVisible();
   });
 
   it("a double click records once: the button is off while the request runs", async () => {
@@ -838,14 +838,14 @@ describe("A client's finance page: payments", () => {
     const { fetch } = renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), slow);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Refund paid out");
+    await user.click(dialog.getByRole("radio", { name: "Refund paid out" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Cash");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "65");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
-    await user.dblClick(dialog.getByRole("button", { name: "Record" }));
-    expect(dialog.getByRole("button", { name: "Record" })).toBeDisabled();
+    await user.dblClick(dialog.getByRole("button", { name: "Record refund" }));
+    expect(dialog.getByRole("button", { name: "Record refund" })).toBeDisabled();
     release();
     await waitFor(() => expect(success).toHaveBeenCalledWith("Refund recorded."));
     expect(requestsOf(fetch).filter((line) => line.startsWith("POST"))).toHaveLength(1);
@@ -860,17 +860,17 @@ describe("A client's finance page: payments", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
     expect(dialog.queryByRole("combobox", { name: "Service" })).toBeNull(); // it is the LMS by itself
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
     expect(dialog.getByText("Choose the service, or that it is for none.")).toBeVisible();
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Refund paid out");
+    await user.click(dialog.getByRole("radio", { name: "Refund paid out" }));
     expect(dialog.getByText(/^Taken from the payment of 20 Nov 2026\./)).toBeVisible();
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Cash");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "65");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record refund" }));
     await waitFor(() => expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ kind: "refund", purpose: "other", service: "khatwa_ai" }) })]));
   });
 

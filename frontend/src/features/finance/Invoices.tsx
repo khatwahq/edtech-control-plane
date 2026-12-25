@@ -1,5 +1,5 @@
 import {
-  Ban, FileMinus2, Mail, ReceiptText, RefreshCw, Send, SlidersHorizontal,
+  Ban, FileMinus2, Lock, Mail, ReceiptText, RefreshCw, Send, SlidersHorizontal,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -12,6 +12,7 @@ import { Day } from "@/components/ui/day";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormError } from "@/components/ui/field";
+import { SegmentField, SheetBody, SheetFooter, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { QueryError } from "@/components/ui/query-error";
 import { LabeledSelect } from "@/components/ui/select-field";
@@ -60,7 +61,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 const HIDDEN = "Hidden: commission";
 
 /** An invoice's small tables on a phone: less padding and words that wrap, so the Amount shows without a sideways scroll. */
-const PHONE_TABLE = "[&_th]:h-8 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-[12px] [&_th]:text-t3 [&_td]:px-2.5 [&_td]:py-2.5 [&_td]:text-[13px] max-[479px]:[&_td]:px-1.5 max-[479px]:[&_th]:px-1.5 max-[479px]:w-full! max-[479px]:[&_td:not(.tabular-nums)]:whitespace-normal";
+const PHONE_TABLE = "[&_th]:h-8 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-[12px] [&_th]:text-t3 [&_td]:px-2.5 [&_td]:py-2.5 [&_td]:text-[13px] max-[479px]:[&_td]:px-1.5 max-[479px]:[&_th]:px-1.5 w-full! max-[479px]:[&_td:not(.tabular-nums)]:whitespace-normal [&_td]:whitespace-normal [&_td]:px-2 [&_td:last-child]:whitespace-nowrap [&_th]:px-2";
 
 /** An amount as the API gave it: null is a value the reader may not see (the commission's), never computed here. */
 function useAmount() {
@@ -262,15 +263,8 @@ export function InvoiceDetail({ id, canManage, close }: { id: string; canManage:
   const recipients = useGetInvoiceRecipientsQuery(id, { skip: !canManage || !live || hidden });
   return (
     <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
-      <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{invoice ? tx("Invoice {number}, {month}", { number: tx(numberText(invoice)), month: month(invoice.period) }) : tx("Invoice")}</DialogTitle>
-          <DialogDescription>
-            {invoice?.status === "draft"
-              ? tx("A draft can change until it is issued. Issuing gives it its number and freezes it.")
-              : tx("An issued invoice never changes: a mistake is voided, or reduced with a credit note.")}
-          </DialogDescription>
-        </DialogHeader>
+      <SheetFrame title={invoice ? tx("Invoice {number}, {month}", { number: tx(numberText(invoice)), month: month(invoice.period) }) : tx("Invoice")} description={tx("Invoice details")}>
+        <SheetBody>
         {query.error ? (
           <QueryError title={tx("Could not load this invoice")} error={query.error} retry={query.refetch} />
         ) : !invoice ? <Spinner /> : (
@@ -278,15 +272,6 @@ export function InvoiceDetail({ id, canManage, close }: { id: string; canManage:
             <div className="flex flex-wrap items-center gap-2">
               <InvoiceStatusBadge status={invoice.status} />
               {invoice.newer_data && <StatusBadge tone="warn">{tx("Newer data available")}</StatusBadge>}
-              {canManage && (
-                <div role="toolbar" aria-label={tx("Invoice actions")} className="ms-auto flex flex-wrap gap-2">
-                  {invoice.status === "draft" && <AdjustDialog invoice={invoice} />}
-                  {invoice.status === "draft" && (invoice.newer_data || !hidden) && <IssueDialog invoice={invoice} />}
-                  {live && !hidden && <CreditDialog invoice={invoice} />}
-                  {live && !hidden && <SendDialog invoice={invoice} recipients={recipients} />}
-                  {live && !invoice.credit_notes.length && <VoidDialog invoice={invoice} />}
-                </div>
-              )}
             </div>
             {canManage && live && !hidden && recipients.currentData?.results.length === 0 && (
               <p className="text-[12.5px] leading-[1.65] text-t3">{tx(NO_RECIPIENT)}</p>
@@ -318,7 +303,27 @@ export function InvoiceDetail({ id, canManage, close }: { id: string; canManage:
             <Sends invoice={invoice} recipients={recipients.currentData?.results ?? []} />
           </div>
         )}
-      </DialogContent>
+        </SheetBody>
+        {invoice && (
+          <SheetFooter>
+            <p className="m-0 flex items-start gap-2.5 text-[12.5px] leading-[1.6] text-t2 ar:text-[13px]">
+              <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" />
+              <span>{invoice.status === "draft"
+                ? tx("A draft can change until it is issued. Issuing gives it its number and freezes it.")
+                : tx("An issued invoice never changes: a mistake is voided, or reduced with a credit note.")}</span>
+            </p>
+            {canManage && (
+              <div role="toolbar" aria-label={tx("Invoice actions")} className="flex flex-wrap justify-end gap-2 empty:hidden">
+                {invoice.status === "draft" && <AdjustDialog invoice={invoice} />}
+                {invoice.status === "draft" && (invoice.newer_data || !hidden) && <IssueDialog invoice={invoice} />}
+                {live && !hidden && <CreditDialog invoice={invoice} />}
+                {live && !hidden && <SendDialog invoice={invoice} recipients={recipients} />}
+                {live && !invoice.credit_notes.length && <VoidDialog invoice={invoice} />}
+              </div>
+            )}
+          </SheetFooter>
+        )}
+      </SheetFrame>
     </Dialog>
   );
 }
@@ -370,7 +375,7 @@ function CreditNotes({ invoice }: { invoice: Invoice }) {
 // --- the actions (finance.manage; each a fresh code from the authenticator, step-up finance.invoice) ---------------
 
 /**
- * One action's dialog (the Deal CRM's modal: title, what will happen, the form, the action button). The write names the
+ * One action: a side sheet (what will happen, the form, the action button), or a confirmation when it cannot be undone. The write names the
  * invoice's version (409 stale_version reloads it: the next try names the new one); the button is off while it runs,
  * so a double click sends one request, and the server's single-use code refuses a second anyway.
  */
@@ -417,17 +422,26 @@ function ActionDialog({ trigger, icon, title, description, label, danger, childr
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant={danger ? "danger" : "secondary"} className="gap-2">{icon}{trigger}</Button>
       </DialogTrigger>
-      {open && (
-        <DialogContent className="sm:max-w-[500px]">
+      {open && !danger && (
+        <SheetFrame title={title} description={label}>
+          <SheetForm onSubmit={run} busy={busy} submit={label} note={tx(ASKS_CODE)} error={error && !Object.keys(fields).length ? tx(invoiceErrorText(error)) : null}>
+            <div className="space-y-2 text-[13px] leading-[1.65] text-t2 ar:text-[13.5px] [&_p]:m-0">{description}</div>
+            {children?.(shown, fields)}
+            {errorCode(error) === "stale_version" && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("The invoice behind this dialog shows it as it is now.")}</p>}
+          </SheetForm>
+        </SheetFrame>
+      )}
+      {open && danger && (
+        <DialogContent>
           <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
-          <DialogDescription asChild><div className="space-y-2">{description}</div></DialogDescription>
+          <DialogDescription asChild><div className="space-y-2">{description}<p>{tx(ASKS_CODE)}</p></div></DialogDescription>
           <form onSubmit={run} className="grid gap-4">
             {children?.(shown, fields)}
             <FormError message={error && !Object.keys(fields).length ? tx(invoiceErrorText(error)) : null} />
             {errorCode(error) === "stale_version" && <p className="text-[12.5px] leading-[1.65] text-t3">{tx("The invoice behind this dialog shows it as it is now.")}</p>}
             <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="ghost">{tx("Cancel")}</Button></DialogClose>
-              <Button type="submit" disabled={busy} variant={danger ? "dangerConfirm" : "default"}>{label}</Button>
+              <DialogClose asChild><Button type="button" variant="secondary">{tx("Cancel")}</Button></DialogClose>
+              <Button type="submit" disabled={busy} variant="dangerConfirm">{label}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -479,7 +493,7 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
         label={tx("Rebuild draft")}
         description={<>
           <p>{tx("Something this draft is built from has changed: a report, an order that was reversed, a charge, an adjustment or the contract. It cannot be issued as it is.")}</p>
-          <p>{tx("Rebuilding works its lines out again from today's data and keeps its adjustments. Look at the new lines, then issue it.")} {tx(ASKS_CODE)}</p>
+          <p>{tx("Rebuilding works its lines out again from today's data and keeps its adjustments. Look at the new lines, then issue it.")}</p>
         </>}
         submit={async () => {
           const result = await rebuild({ id: invoice.id, version: invoice.version });
@@ -501,7 +515,7 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
       label={tx("Issue invoice")}
       description={<>
         <p>{tx("It gets the next invoice number and its due date, and its content is frozen as issued: it never changes after this.")}</p>
-        <p>{tx("A mistake later is voided, or reduced with a credit note.")} {tx(ASKS_CODE)}</p>
+        <p>{tx("A mistake later is voided, or reduced with a credit note.")}</p>
       </>}
       submit={() => {
         if (asked && confirmed !== asked) return { errors: { missing: tx("Confirm it, or wait until the revenue share can be counted.") } };
@@ -548,7 +562,7 @@ function VoidDialog({ invoice }: { invoice: Invoice }) {
       label={tx("Void invoice")}
       description={<>
         <p>{tx("It keeps its number, shown as void, and the number is never used again. Its overdue alerts close.")}</p>
-        <p>{tx("Check the client's payments first: a paid invoice is credited and refunded instead.")} {tx(ASKS_CODE)}</p>
+        <p>{tx("Check the client's payments first: a paid invoice is credited and refunded instead.")}</p>
       </>}
       submit={() => {
         const errors: Record<string, string> = {};
@@ -561,10 +575,10 @@ function VoidDialog({ invoice }: { invoice: Invoice }) {
         });
       }}>
       {(shown, fields) => <>
-        <LabeledSelect label={tx("Why")} value={code} onValueChange={(value) => setCode(value as VoidReason)}
+        <LabeledSelect required label={tx("Why")} value={code} onValueChange={(value) => setCode(value as VoidReason)}
           options={[{ value: "", label: tx("Choose a reason"), disabled: true }, ...Object.entries(VOID_REASON_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]}
         error={shown.reason_code ?? fields.reason_code?.join(" ")} />
-        <Field label={tx("Reason, in words")} hint={tx("Kept on the invoice; not written to the audit log.")} error={shown.reason ?? fields.reason?.join(" ")}>
+        <Field required label={tx("Reason, in words")} hint={tx("Kept on the invoice; not written to the audit log.")} error={shown.reason ?? fields.reason?.join(" ")}>
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
       </>}
@@ -587,7 +601,6 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
       label={tx("Issue credit note")}
       description={<>
         <p>{tx("A credit note reduces an issued invoice. It gets its own number, and the credit notes never add up to more than the invoice's total ({total}).", { total: amount(invoice.total_minor, invoice.currency, false) })}</p>
-        <p>{tx(ASKS_CODE)}</p>
       </>}
       submit={() => {
         const errors: Record<string, string> = {};
@@ -615,19 +628,22 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
         {open > 0 && (
           <div className="space-y-3 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
             <p>{tx("Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.", { open: money(open, invoice.currency) })}</p>
-            <LabeledSelect label={tx("This credit note is for")} value={forOrders} onValueChange={(value) => setForOrders(value as "yes" | "no")}
-              options={[
-                { value: "", label: tx("Choose"), disabled: true },
-                { value: "yes", label: tx("The reversed orders: it is taken off that automatic credit") },
-                { value: "no", label: tx("Something else: that automatic credit stays") },
-              ]}
-        error={shown.for_reversed_orders ?? fields.for_reversed_orders?.join(" ")} />
+            <div role="radiogroup" aria-label={tx("This credit note is for")} className="flex flex-col gap-2">
+              <span className="font-medium">{tx("This credit note is for")}</span>
+              {([["yes", "The reversed orders: it is taken off that automatic credit"], ["no", "Something else: that automatic credit stays"]] as const).map(([value, text]) => (
+                <label key={value} className="flex items-start gap-2 text-t1">
+                  <input type="radio" name="for-reversed-orders" value={value} checked={forOrders === value} onChange={() => setForOrders(value)} className="mt-[3px] size-3.5 flex-none accent-primary" />
+                  <span>{tx(text)}</span>
+                </label>
+              ))}
+              <FormError message={shown.for_reversed_orders ?? fields.for_reversed_orders?.join(" ")} />
+            </div>
           </div>
         )}
-        <Field label={`${tx("Amount")} (${unit(invoice.currency)})`} error={shown.amount_minor ?? fields.amount_minor?.join(" ")}>
-          <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
+        <Field required label={`${tx("Amount")} (${unit(invoice.currency)})`} error={shown.amount_minor ?? fields.amount_minor?.join(" ")}>
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
-        <Field label={tx("Reason")} hint={tx("The client will see this reason.")} error={shown.reason ?? fields.reason?.join(" ")}>
+        <Field required label={tx("Reason")} hint={tx("The client will see this reason.")} error={shown.reason ?? fields.reason?.join(" ")}>
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
       </>}
@@ -646,7 +662,7 @@ function AdjustDialog({ invoice }: { invoice: Invoice }) {
       title={tx("Adjust the {month} draft", { month: month(invoice.period) })} label={tx("Add adjustment")}
       description={<>
         <p>{tx("An amount added to or taken off this draft, with its reason: for example a report corrected after an earlier invoice.")}</p>
-        <p>{tx("The draft then counts as edited, so the monthly job no longer rebuilds it.")} {tx(ASKS_CODE)}</p>
+        <p>{tx("The draft then counts as edited, so the monthly job no longer rebuilds it.")}</p>
       </>}
       submit={() => {
         const errors: Record<string, string> = {};
@@ -663,17 +679,12 @@ function AdjustDialog({ invoice }: { invoice: Invoice }) {
         });
       }}>
       {(shown, fields) => <>
-        <LabeledSelect label={tx("Direction")} value={direction} onValueChange={(value) => setDirection(value as "add" | "deduct")}
-          options={[
-            { value: "", label: tx("Choose"), disabled: true },
-            { value: "add", label: tx("Adds to the invoice") },
-            { value: "deduct", label: tx("Takes off the invoice") },
-          ]}
-        error={shown.direction} />
-        <Field label={`${tx("Amount")} (${unit(invoice.currency)})`} error={shown.amount_minor ?? fields.amount_minor?.join(" ")}>
-          <Input inputMode="decimal" value={text} onChange={(event) => setText(event.target.value)} />
+        <SegmentField required label={tx("Direction")} value={direction} onValueChange={(value) => setDirection(value as "add" | "deduct")} error={shown.direction}
+          options={[{ value: "add", label: tx("Adds to the invoice") }, { value: "deduct", label: tx("Takes off the invoice") }]} />
+        <Field required label={`${tx("Amount")} (${unit(invoice.currency)})`} error={shown.amount_minor ?? fields.amount_minor?.join(" ")}>
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={text} onChange={(event) => setText(event.target.value)} />
         </Field>
-        <Field label={tx("Reason")} error={shown.reason ?? fields.reason?.join(" ")}>
+        <Field required label={tx("Reason")} error={shown.reason ?? fields.reason?.join(" ")}>
           <Textarea maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
       </>}
@@ -799,15 +810,9 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
         </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader><DialogTitle>{tx("Email invoice {number}", { number: tx(numberText(invoice)) })}</DialogTitle></DialogHeader>
-          <DialogDescription asChild>
-            <div className="space-y-2">
-              <p>{tx("The email's body is the document as issued, with no attachment and no link. Sending again is allowed: each email is recorded.")}</p>
-              <p>{tx(ASKS_CODE)}</p>
-            </div>
-          </DialogDescription>
-          <form onSubmit={run} className="grid gap-4">
+        <SheetFrame title={tx("Email invoice {number}", { number: tx(numberText(invoice)) })} description={tx("Send email")}>
+          <SheetForm onSubmit={run} busy={busy || !list?.length} submit={tx(failed ? "Try again" : "Send email")} error={error ? tx(sendErrorText(error)) : failed}
+            note={<>{tx("The email's body is the document as issued, with no attachment and no link. Sending again is allowed: each email is recorded.")} {tx(ASKS_CODE)}</>}>
             {recipients.error ? (
               <FormError message={tx(sendErrorText(recipients.error))} />
             ) : !list ? <Spinner /> : !list.length ? <p className="text-[12.5px] leading-[1.65] text-t3">{tx(NO_RECIPIENT)}</p> : <>
@@ -818,21 +823,14 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
                     ...invoice.credit_notes.map((note) => ({ value: note.id, label: tx("Credit note {number}", { number: note.number }) })),
                   ]} />
               )}
-              <LabeledSelect label={tx("To")} value={contact} onValueChange={setContact}
+              <LabeledSelect required label={tx("To")} value={contact} onValueChange={setContact}
                 hint={tx("The client's contacts that have an email address.")}
                 options={[{ value: "", label: tx("Choose a contact"), disabled: true }, ...list.map((row) => ({ value: row.id, label: recipientLabel(row) }))]}
         error={shown} />
-              {chosen && <p className="text-sm">{tx("{document} goes to {name}, {email}.", { document: what, name: chosen.name, email: chosen.email })}</p>}
+              {chosen && <p className="m-0 text-[13px] leading-[1.6] text-t2">{tx("{document} goes to {name}, {email}.", { document: what, name: chosen.name, email: chosen.email })}</p>}
             </>}
-            <FormError message={error ? tx(sendErrorText(error)) : failed} />
-            <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="ghost">{tx("Cancel")}</Button></DialogClose>
-              <Button type="submit" disabled={busy || !list?.length} className="gap-2">
-                <Send className="size-3.5" strokeWidth={1.75} aria-hidden="true" />{tx(failed ? "Try again" : "Send email")}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
+          </SheetForm>
+        </SheetFrame>
       )}
     </Dialog>
   );

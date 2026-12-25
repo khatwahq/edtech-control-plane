@@ -319,14 +319,14 @@ describe("Client hub: Money tab flows", () => {
     renderApp("/clients/c1?tab=money", ALL, handler);
     await user.click((await screen.findAllByRole("button", { name: "Record payment" }))[0]!);
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    expect(dialog.getByLabelText("Currency")).toHaveValue("XXX");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
+    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked();
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "InstaPay");
+    await user.click(dialog.getByRole("radio", { name: "InstaPay" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
     const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
     await user.type(stepUp.getByLabelText("Authenticator code"), "135790");
     await user.click(stepUp.getByRole("button", { name: "Confirm" }));

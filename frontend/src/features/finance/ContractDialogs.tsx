@@ -6,14 +6,16 @@ import { toast } from "sonner";
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
+import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
+import { CurrencyField } from "./CurrencyField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -42,7 +44,7 @@ interface Draft {
  * terms are chosen anew: copied from the Settings, typed here, or none. */
 function toDraft(contract?: Contract, client = ""): Draft {
   const newest = contract?.versions.at(-1);
-  const currency = newest?.currency ?? "";
+  const currency = newest?.currency ?? "EGP";
   return {
     client,
     number: "",
@@ -171,29 +173,29 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
 
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.join(" "));
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null}
+      note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
       {!contract && pickClient && <><ClientPicker value={draft.client} onChange={(client) => set({ client })} error={errorFor("client")} /></>}
       {!contract && (
         <>
-          <Field label={tx("Contract number")} hint={tx("As written on the signed contract; unique for this client.")} error={errorFor("number")}>
+          <Field required label={tx("Contract number")} hint={tx("As written on the signed contract; unique for this client.")} error={errorFor("number")}>
             <Input maxLength={40} value={draft.number} onChange={(event) => set({ number: event.target.value })} />
           </Field>
         </>
       )}
-      <Field label={tx(contract ? "Starts on" : "First version starts on")}
+      <Field required label={tx(contract ? "Starts on" : "First version starts on")}
         hint={contract ? tx("After the newest version's start. The newest version ends the day before.") : undefined} error={errorFor("starts_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.starts_on} onChange={(starts_on) => set({ starts_on })} />
       </Field>
-      <Field label={tx("Plan")} hint={tx("The commercial name of what the client signed for.")} error={errorFor("plan")}>
+      <Field required label={tx("Plan")} hint={tx("The commercial name of what the client signed for.")} error={errorFor("plan")}>
         <Input maxLength={100} value={draft.plan} onChange={(event) => set({ plan: event.target.value })} />
       </Field>
-      <Field label={tx("Currency")} hint={tx("Its three-letter code, in capitals.")} error={errorFor("currency")}>
-        <Input maxLength={3} autoCapitalize="characters" value={draft.currency}
-          onChange={(event) => set({ currency: event.target.value.toUpperCase() })} />
-      </Field>
-      <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
-        <Input inputMode="decimal" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
-      </Field>
+      <FieldPair>
+        <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
+        </Field>
+        <CurrencyField value={draft.currency} own={toDraft(contract).currency} onChange={(currency: string) => set({ currency })} error={errorFor("currency")} />
+      </FieldPair>
       <div className="flex flex-col gap-1.5 text-[13.5px] text-t1">
         <span className="text-[12.5px] font-medium text-t2">{tx("Billing")}</span>
         <span>{tx(BILLING_PERIOD_TEXT.month!)}</span>
@@ -201,7 +203,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
       <Field label={tx("Signed on")} hint={tx("Leave empty if it is not signed yet.")} error={errorFor("signed_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.signed_on} onChange={(signed_on) => set({ signed_on })} />
       </Field>
-      <LabeledSelect label={tx("Commission terms")} value={draft.commission}
+      <LabeledSelect required label={tx("Commission terms")} value={draft.commission}
         onValueChange={(commission) => set({ commission: commission as Commission })}
         options={[
           { value: "", label: tx("Choose"), disabled: true },
@@ -221,12 +223,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
       {draft.commission === "none" && (
         <p className="text-[12.5px] leading-[1.65] text-t3">{tx("Without commission terms, this version gives no commission line.")}</p>
       )}
-      <FormError message={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null} />
-      <DialogFooter>
-        <DialogClose asChild><Button type="button" variant="ghost">{tx("Cancel")}</Button></DialogClose>
-        <Button type="submit" disabled={saving}>{tx(contract ? "Record version" : "Record contract")}</Button>
-      </DialogFooter>
-    </form>
+    </SheetForm>
   );
 }
 
@@ -242,15 +239,9 @@ export function NewVersionDialog({ contract, trigger }: { contract: Contract; tr
         </Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{tx("New version of contract {number}", { number: contract.number })}</DialogTitle>
-          </DialogHeader>
-          <DialogDescription>
-            {tx("A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator.")}
-          </DialogDescription>
+        <SheetFrame title={tx("New version of contract {number}", { number: contract.number })} description={tx("Contract")}>
           <ContractForm contract={contract} onDone={() => setOpen(false)} />
-        </DialogContent>
+        </SheetFrame>
       )}
     </Dialog>
   );
@@ -270,16 +261,10 @@ export function NewContractDialog({ clientId, clientName, trigger }: { clientId?
         {trigger ?? <Button type="button" ><SquarePlus className="size-3.5" aria-hidden="true" /><span>{tx("New contract")}</span></Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{clientName ? tx("New contract for {client}", { client: clientName }) : tx("New contract")}</DialogTitle>
-          </DialogHeader>
-          <DialogDescription>
-            {tx("A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}
-          </DialogDescription>
+        <SheetFrame title={clientName ? tx("New contract for {client}", { client: clientName }) : tx("New contract")} description={tx("Contract")}>
           <ContractForm clientId={clientId} pickClient={!clientId}
             onDone={(saved) => { setOpen(false); if (!clientId) navigate(clientContractsPath(saved.client.id)); }} />
-        </DialogContent>
+        </SheetFrame>
       )}
     </Dialog>
   );

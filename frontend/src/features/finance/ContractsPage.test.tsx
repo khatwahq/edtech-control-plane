@@ -173,7 +173,7 @@ describe("Contracts", () => {
     // starts from the newest version's plan, fee and currency
     expect(dialog.getByLabelText("Plan")).toHaveValue("Growth");
     expect(dialog.getByLabelText("Base fee per month")).toHaveValue("2000.00");
-    expect(dialog.getByLabelText("Currency")).toHaveValue("XXX");
+    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked();
     await user.click(dialog.getByLabelText("Starts on"));
     await chooseDay(user, "2027-01-01");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "Copy the default from the finance settings");
@@ -231,11 +231,8 @@ describe("Contracts", () => {
     renderApp("/finance/contracts/c1", meWith("finance.manage"), handler);
     await user.click(await screen.findByRole("button", { name: "New version" }));
     const dialog = within(await screen.findByRole("dialog", { name: "New version of contract A-001" }));
-    await user.clear(dialog.getByLabelText("Currency"));
-    await user.type(dialog.getByLabelText("Currency"), "x1");
     await user.click(dialog.getByRole("button", { name: "Record version" }));
     expect(await dialog.findByText("Choose the day this version starts.")).toBeVisible();
-    expect(dialog.getByText("Give a currency as its three-letter ISO code, in capitals.")).toBeVisible();
     expect(dialog.getByText("Choose the commission terms.")).toBeVisible();
     expect(bodies).toEqual([]);
   });
@@ -313,14 +310,14 @@ describe("Contracts", () => {
     await user.click(dialog.getByLabelText("First version starts on"));
     await chooseDay(user, "2027-01-01");
     await user.type(dialog.getByLabelText("Plan"), "Starter");
-    await user.type(dialog.getByLabelText("Currency"), "XXX");
+    await user.click(dialog.getByRole("radio", { name: "USD" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);
     await waitFor(() => expect(router.state.location.pathname).toBe("/finance/contracts/c9"));
     expect(bodies).toEqual([{
       client: "c9", number: "D-001",
-      first_version: { starts_on: "2027-01-01", plan: "Starter", base_fee_minor: null, currency: "XXX", billing_period: "month", signed_on: null },
+      first_version: { starts_on: "2027-01-01", plan: "Starter", base_fee_minor: null, currency: "USD", billing_period: "month", signed_on: null },
     }]);
   });
 
@@ -343,7 +340,7 @@ describe("Contracts", () => {
     await user.click(dialog.getByLabelText("First version starts on"));
     await chooseDay(user, "2027-01-01");
     await user.type(dialog.getByLabelText("Plan"), "Starter");
-    await user.type(dialog.getByLabelText("Currency"), "XXX");
+    await user.click(dialog.getByRole("radio", { name: "USD" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);

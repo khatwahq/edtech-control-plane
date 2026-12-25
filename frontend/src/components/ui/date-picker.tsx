@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useT } from "@/i18n";
+import { formatDayIn } from "@/lib/datetime";
 import { focusCalendarDay, parseDay } from "@/lib/day";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +24,7 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
   "aria-describedby"?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const { language } = useT();
   const date = parseDay(value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -39,8 +42,8 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", id, c
             className,
           )}
         >
-          <CalendarIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5 shrink-0 text-t3" />
-          {date ? format(date, "PPP") : <span>{placeholder}</span>}
+          <span className="min-w-0 truncate">{date ? formatDayIn(value, language) : placeholder}</span>
+          <CalendarIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-3.5 shrink-0 text-t3" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" onOpenAutoFocus={focusCalendarDay}>
