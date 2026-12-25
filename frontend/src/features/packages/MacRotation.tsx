@@ -8,7 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FormError } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
-import { formatExact } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatExact, formatExactIn } from "@/lib/datetime";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { FeatureBadges } from "./FeaturePicker";
 import type { CatalogFeature } from "./packagesApi";
@@ -213,38 +215,38 @@ function progress(rotation: MacRotation, deliveries: Deliveries | undefined): { 
 
 /** The newest Mac rotation of the client: its state, both keys and how many servers confirmed it. */
 export function MacRotationStatus({ rotation, deliveries }: { rotation: MacRotation; deliveries: Deliveries | undefined }) {
+  const tx = useFilledBoardText();
+  const { language } = useT();
   const count = progress(rotation, deliveries);
   return (
-    <section aria-label="Move to the panel's key" className="space-y-2 rounded-md border p-3 text-sm">
+    <section aria-label={tx("Move to the panel's key")} className="space-y-2 rounded-xl border border-line p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <KeyRound aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-        <span className="font-medium">Move to the panel&apos;s key:</span>
-        <Badge variant={STATE_VARIANTS[rotation.state]}>{STATE_TEXT[rotation.state]}</Badge>
+        <KeyRound aria-hidden="true" className="h-4 w-4 text-t3" />
+        <span className="font-medium">{tx("Move to the panel's key")}:</span>
+        <Badge variant={STATE_VARIANTS[rotation.state]}>{tx(STATE_TEXT[rotation.state])}</Badge>
         {count && (
-          <span className="text-muted-foreground">
-            <span className="tabular-nums">{count.done}</span> of <span className="tabular-nums">{count.total}</span>{" "}
-            {count.total === 1 ? "server" : "servers"} confirmed
+          <span className="tabular-nums text-t3">
+            {tx(count.total === 1 ? "{done} of {total} server confirmed" : "{done} of {total} servers confirmed", count)}
           </span>
         )}
       </div>
       <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
-        <dt className="text-muted-foreground">From the Mac key</dt>
-        <dd className="min-w-0 break-all font-mono">{rotation.old_fingerprint}</dd>
-        <dt className="text-muted-foreground">To the panel&apos;s key</dt>
-        <dd className="min-w-0 break-all font-mono">{rotation.new_fingerprint}</dd>
-        <dt className="text-muted-foreground">Uploaded by</dt>
-        <dd className="min-w-0 break-words">{rotation.uploaded_by ?? "—"}</dd>
-        <dt className="text-muted-foreground">Rotation expires</dt>
-        <dd><time dateTime={rotation.expires_at}>{formatExact(rotation.expires_at)}</time> (Cairo time)</dd>
+        <dt className="text-t3">{tx("From the Mac key")}</dt>
+        <dd className="min-w-0 break-all font-mono"><bdi>{rotation.old_fingerprint}</bdi></dd>
+        <dt className="text-t3">{tx("To the panel's key")}</dt>
+        <dd className="min-w-0 break-all font-mono"><bdi>{rotation.new_fingerprint}</bdi></dd>
+        <dt className="text-t3">{tx("Uploaded by")}</dt>
+        <dd className="min-w-0 break-words"><bdi>{rotation.uploaded_by ?? "—"}</bdi></dd>
+        <dt className="text-t3">{tx("Rotation expires")}</dt>
+        <dd><time dateTime={rotation.expires_at}>{formatExactIn(rotation.expires_at, language)}</time> {tx("(Cairo time)")}</dd>
       </dl>
       {rotation.state === "partial" && (
         <p className="text-xs">
-          The servers that confirmed it trust the panel&apos;s key and are renewed as usual. The others keep the Mac key
-          and their Mac-signed file, and get no other file: sign a new rotation on the Mac to move them.
+          {tx("The servers that confirmed it trust the panel's key and are renewed as usual. The others keep the Mac key and their Mac-signed file, and get no other file: sign a new rotation on the Mac to move them.")}
         </p>
       )}
       {rotation.state === "failed" && (
-        <p className="text-xs">Nothing was switched off: the servers keep their Mac-signed file. Sign a new rotation on the Mac to try again.</p>
+        <p className="text-xs">{tx("Nothing was switched off: the servers keep their Mac-signed file. Sign a new rotation on the Mac to try again.")}</p>
       )}
     </section>
   );

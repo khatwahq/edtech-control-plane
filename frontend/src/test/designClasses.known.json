@@ -644,18 +644,6 @@
   "text-gray-500": 8,
   "text-gray-900": 7
  },
- "features/fleet/Suspension.tsx": {
-  "bg-amber-50": 1,
-  "bg-blue-50": 1,
-  "bg-muted": 1,
-  "border-amber-300": 1,
-  "border-blue-200": 1,
-  "text-amber-700": 1,
-  "text-foreground": 1,
-  "text-gray-700": 2,
-  "text-gray-900": 1,
-  "text-muted-foreground": 3
- },
  "features/onboarding/BrandEditPage.tsx": {
   "bg-amber-50": 2,
   "bg-blue-50": 2,
@@ -717,20 +705,15 @@
   "text-red-600": 1
  },
  "features/packages/FeaturesFile.tsx": {
-  "bg-amber-50": 1,
   "bg-blue-50": 1,
-  "border-amber-300": 1,
   "border-blue-200": 1,
-  "text-amber-700": 1,
   "text-blue-700": 1,
   "text-foreground": 1,
-  "text-gray-600": 2,
-  "text-gray-900": 1,
   "text-muted-foreground": 18,
   "text-orange-700": 1
  },
  "features/packages/MacRotation.tsx": {
-  "text-muted-foreground": 11
+  "text-muted-foreground": 5
  },
  "features/packages/PackagesPage.tsx": {
   "bg-blue-50": 1,

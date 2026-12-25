@@ -134,7 +134,7 @@ function ChangesList({ client, area, query }: { client: ClientDetail; area: Area
                     <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-[9px]", TONE[tone][0])}><Icon aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5", TONE[tone][1])} /></span>
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{activityText(event, language, context)}</span>
-                      <span className="truncate text-[12px] text-t3">{who ? tx(who) : event.actor_label}</span>
+                      <span title={who ? undefined : event.actor_label} className="truncate text-[12px] text-t3">{who ? tx(who) : event.actor_name || event.actor_label}</span>
                     </div>
                     <span className="ms-auto flex items-center gap-2.5">
                       <time dateTime={event.created_at} title={formatExact(event.created_at)} className={cn("whitespace-nowrap font-mono text-[11.5px] tabular-nums text-t3", id === "earlier" && "ar:font-sans ar:text-[12.5px]")}>

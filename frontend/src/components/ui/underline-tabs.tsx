@@ -14,6 +14,15 @@ export function UnderlineTabs(props: React.ComponentPropsWithoutRef<typeof TabsP
   return <TabsPrimitive.Root dir={dir} {...props} />;
 }
 
+/** Scrolls the row sideways, never the page, just enough to show the whole current tab. */
+function reveal(row: HTMLElement | null) {
+  const current = row?.querySelector("[data-state=active]");
+  if (!row || !current) return;
+  const [frame, tab] = [row.getBoundingClientRect(), current.getBoundingClientRect()];
+  if (tab.left < frame.left) row.scrollLeft += Math.floor(tab.left - frame.left);
+  else if (tab.right > frame.right) row.scrollLeft += Math.ceil(tab.right - frame.right);
+}
+
 export const UnderlineTabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>>(
   ({ className, ...props }, ref) => {
     // more tabs than the screen is wide scroll sideways in their own row; the current one is brought into view
@@ -22,9 +31,18 @@ export const UnderlineTabsList = React.forwardRef<React.ElementRef<typeof TabsPr
     const shown = React.useRef<Element | null>(null);
     React.useEffect(() => {
       const current = list.current?.querySelector("[data-state=active]") ?? null;
-      if (current && current !== shown.current) current.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      if (current !== shown.current) reveal(list.current);
       shown.current = current;
     });
+    // a count that arrives late, or the font, widens the row and moves the current tab: bring it back
+    const tabs = React.Children.toArray(props.children).length;
+    React.useEffect(() => {
+      const row = list.current;
+      if (!row) return;
+      const observer = new ResizeObserver(() => reveal(row));
+      for (const element of [row, ...row.children]) observer.observe(element);
+      return () => observer.disconnect();
+    }, [tabs]);
     // the hairline is a shadow, not a border: a border would be cut off under the current tab's underline
     return <TabsPrimitive.List ref={list} className={cn("flex overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)] [scrollbar-width:none]", className)} {...props} />;
   },

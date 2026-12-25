@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, requestsOf } from "@/test/api";
+import { NOT_SUSPENDED, apiError, meWith, requestsOf } from "@/test/api";
 import { BOARD_AR } from "@/i18n/designBoards";
 import { renderApp } from "@/test/renderApp";
 
@@ -36,6 +36,7 @@ function serve(opts: { rows?: unknown[]; detail?: OnboardingDetail | Response; l
     const answer = extra(request, url);
     if (answer) return answer;
     if (url.pathname === "/api/clients/c1/" && request.method === "GET") return Response.json(CLIENT);
+    if (url.pathname === "/api/clients/c1/suspension/") return Response.json(NOT_SUSPENDED);
     if (url.pathname === "/api/onboarding/") return opts.list ?? Response.json({ results: opts.rows ?? [ROW] });
     if (url.pathname === "/api/onboarding/o1/" && request.method === "GET") {
       const d = opts.detail ?? detail();

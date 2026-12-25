@@ -237,7 +237,7 @@ gets all the alerts of a page at once and answers with what the reader may see. 
 | 1 min (as built, 3a) | the notifications outbox sweep (`notifications.tasks.deliver_due`) |
 | 1 min (as built, O1, O2) | the outside probe cycle (`monitoring.tasks.probe_cycle`: three HTTPS probes per watched server, TLS once a day, the down, TLS and renewal rules; O2: the "agent silent" rule, the token sweeps, and the end of the wrong-source and guessing alerts); the end of expired maintenance windows (`fleet.tasks.end_expired_maintenance`) |
 | hourly at :05 (as built, O2, O3) | the hourly and daily summaries of the agent's reports (`monitoring.tasks.rollup`: `MetricHour` for the last 3 hours, or back to the last hour written after an outage (at most 48 h), and `MetricDay` for every day touched) |
-| daily 04:30 (as built, O1, O2) | retention (`monitoring.tasks.prune`): probe samples 30 days, report samples 48 h, route statistics 30 days, hourly metrics and backup runs 13 months, revoked report tokens a year |
+| daily 04:30 (as built, O1, O2) | `monitoring.tasks.prune`: blanks the secret hash of report tokens revoked a year ago; deletes no row (owner's rule, 24 Dec) |
 | daily 05:00 (as built, 3a) | the audit anchor to Telegram (`notifications.tasks.send_audit_anchor`, once per day) |
 | 1 min | reminders due; job heartbeat reaper; bootstrap deadlines |
 | daily 06:00 | release poll, TLS expiry, support expiry, backup freshness |
