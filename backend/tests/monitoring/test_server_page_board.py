@@ -14,6 +14,8 @@ from audit import services as audit
 from monitoring import server_activity, status
 from monitoring.models import BackupRun, MetricDay, ProbeSample, ServerHealth
 from notifications import services as notifications
+from tests.deployments.conftest import make_client
+from tests.deployments.test_server_page import deployment
 
 from .conftest import DOMAIN, make_client, make_server, sign_in
 
@@ -183,21 +185,36 @@ def test_activity_is_codes_filtered_to_this_server(clock, server):
         "server.ssh_key_destroyed", actor=audit.SYSTEM, target_type="server", target_id=server.pk,
         details={"reason": "rotated", "kind": "ssh_edtech_ops"},
     )  # fmt: skip
+    server.client = make_client()
+    server.save(update_fields=["client"])
+    run = deployment(server, actor)
     audit.record(
-        "deployment.cancelled", actor=audit.SYSTEM, target_type="deployment", target_id="d-1",
+        "deployment.cancelled", actor=audit.SYSTEM, target_type="deployment", target_id=run.pk,
         details={"server_id": str(server.pk), "tag": "v1.3.1"},
+    )  # fmt: skip
+    audit.record(  # its details name no server
+        "deployment.approved", actor=actor.user, target_type="deployment", target_id=run.pk, outcome=audit.REFUSED,
+        details={"refusal": "self_approval"},
     )  # fmt: skip
     BackupRun.objects.create(server=server, kind="nightly", stamp=NOW, ok=True, size_bytes=10, reported_at=NOW)
     data = read(actor, server, "page/activity/")
     names = sorted(item["code"] for item in data["results"])
-    assert names == ["alert.opened", "backup.finished", "deployment.cancelled", "server.ssh_key_destroyed"]
+    assert names == [
+        "alert.opened",
+        "backup.finished",
+        "deployment.approved",
+        "deployment.cancelled",
+        "server.ssh_key_destroyed",
+    ]
     assert data["has_more"] is False
     items = {item["code"]: item for item in data["results"]}
-    assert items["deployment.cancelled"]["params"] == {"tag": "v1.3.1", "deployment_id": "d-1"}
+    assert items["deployment.cancelled"]["params"] == {"tag": "v1.3.1", "deployment_id": str(run.pk)}
+    assert items["deployment.approved"]["outcome"] == "refused"
     assert "reason" not in items["server.ssh_key_destroyed"]["params"]
     assert "secret" not in json.dumps(data)
-    for chosen, expected in (("deploy", "deployment.cancelled"), ("access", "server.ssh_key_destroyed")):
-        assert [i["code"] for i in read(actor, server, f"page/activity/?filter={chosen}")["results"]] == [expected]
+    deploys = ["deployment.approved", "deployment.cancelled"]  # the newest first
+    for chosen, expected in (("deploy", deploys), ("access", ["server.ssh_key_destroyed"])):
+        assert [i["code"] for i in read(actor, server, f"page/activity/?filter={chosen}")["results"]] == expected
     assert [i["code"] for i in read(actor, server, "page/activity/?filter=backup")["results"]] == ["backup.finished"]
     assert actor.get(f"/api/servers/{server.pk}/page/activity/?filter=x").status_code == 400
 
