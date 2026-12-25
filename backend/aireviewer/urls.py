@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import clients_tab_views, money_views, providers_views, views
+from . import clients_tab_views, money_views, providers_views, views, wallets_views
 
 urlpatterns = [
     path("ai-reviewer/providers/", providers_views.ProviderListView.as_view(), name="ai-reviewer-providers"),
@@ -9,6 +9,22 @@ urlpatterns = [
         "ai-reviewer/providers/<slug:provider>/test/",
         providers_views.ProviderTestView.as_view(),
         name="ai-reviewer-provider-test",
+    ),
+    path("ai-reviewer/wallets/", wallets_views.WalletListView.as_view(), name="ai-reviewer-wallets"),
+    path(
+        "ai-reviewer/wallets/<slug:provider>/entries/",
+        wallets_views.WalletEntriesView.as_view(),
+        name="ai-reviewer-wallet-entries",
+    ),
+    path(
+        "ai-reviewer/wallets/<slug:provider>/topups/",
+        wallets_views.TopUpView.as_view(),
+        name="ai-reviewer-wallet-topups",
+    ),
+    path(
+        "ai-reviewer/wallets/<slug:provider>/reconcile/",
+        wallets_views.ReconcileView.as_view(),
+        name="ai-reviewer-wallet-reconcile",
     ),
     path("ai-reviewer/money/", money_views.MoneyView.as_view(), name="ai-reviewer-money"),
     path("ai-reviewer/settings/", money_views.SettingsView.as_view(), name="ai-reviewer-settings"),

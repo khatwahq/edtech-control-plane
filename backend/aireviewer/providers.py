@@ -11,7 +11,9 @@ part is still a lower bound: if it alone passes the budget, the budget is passed
 
 **The alert** (``aireviewer.budget_exceeded``, Owners only, no amounts): at most one per provider and calendar month.
 It is resolved when the month's cost is no longer above the budget (raised or cleared) and when the month ends; once
-resolved it is not opened again that month. An unknown cost opens and resolves nothing. Checked after each read of the
+resolved it is not opened again that month. ``aireviewer.budget_near`` is the same for Azure alone, which has no
+wallet (``wallets``): above NEAR_PERCENT of its budget, until the budget itself is passed. An unknown cost opens and
+resolves nothing. Checked after each read of the
 providers and by the hourly ``aireviewer_usage_snapshot``, both in ``web``: no worker holds the admin key (decision 52).
 
 Lock order (DEVELOPMENT.md, "Lock order"): the actor (step 1), the provider's advisory lock, then the session (step 3)
@@ -43,6 +45,9 @@ from .services import TENANT_PURPOSE, _failed, _require, _require_enabled
 logger = logging.getLogger(__name__)
 
 BUDGET_KIND = "aireviewer.budget_exceeded"
+NEAR_KIND = "aireviewer.budget_near"
+NEAR_PERCENT = 80
+NEAR_PROVIDERS = ("azure_speech",)
 SCREEN = "/khatwa-ai"  # an alert's link is a path without a query, so it cannot name the tab
 TEST_EVERY_SECONDS = 60
 NAMES = {"azure_speech": "Azure Speech", "anthropic": "Anthropic", "deepseek": "DeepSeek"}
@@ -198,37 +203,49 @@ def _lock_provider(provider: str) -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK_BASE + service.PROVIDER_IDS.index(provider)])
 
 
-def _dedupe(provider: str, month: date) -> str:
-    return f"{BUDGET_KIND}:{provider}:{month:%Y-%m}"
+def _dedupe(provider: str, month: date, kind: str = BUDGET_KIND) -> str:
+    return f"{kind}:{provider}:{month:%Y-%m}"
 
 
 def _check_budgets(costs: MonthCosts) -> None:
-    current = {_dedupe(name, costs.month) for name in service.PROVIDER_IDS}
+    current = {_dedupe(name, costs.month, kind) for name in service.PROVIDER_IDS for kind in (BUDGET_KIND, NEAR_KIND)}
     # guard: unscoped-ok: system path; the open budget alerts, to close those of an earlier month
-    still_open = Alert.objects.filter(kind=BUDGET_KIND, resolved_at__isnull=True)
+    still_open = Alert.objects.filter(kind__in=(BUDGET_KIND, NEAR_KIND), resolved_at__isnull=True)
     for dedupe in list(still_open.values_list("dedupe", flat=True)):
         if dedupe not in current:
             alerts.resolve_alert(dedupe)
+    month = f"{costs.month:%Y-%m}"
     for name in service.PROVIDER_IDS:
-        dedupe = _dedupe(name, costs.month)
-        with transaction.atomic():
+        with transaction.atomic(), audit.batch():
             _lock_provider(name)  # against a budget being changed, and another check
             # guard: unscoped-ok: system path; the budget is compared here and shown to nobody
             budget = _newest_budget(AiProviderBudget.objects.all(), name)
-            over = costs.over(name, budget.budget_micro if budget else None)
-            if over is False:
-                alerts.resolve_alert(dedupe)
-            # guard: unscoped-ok: system path; whether this month's one alert was raised and resolved already
-            elif over and not Alert.objects.filter(dedupe=dedupe, resolved_at__isnull=False).exists():
-                alerts.open_alert(
-                    BUDGET_KIND,
-                    Severity.WARNING,
-                    subject_type=Subject.PANEL,
-                    text=f"{NAMES[name]} has passed its monthly budget for {costs.month:%Y-%m}. The service goes on.",
-                    dedupe=dedupe,
-                    audience=OWNERS,
-                    link=SCREEN,
-                )
+            amount = budget.budget_micro if budget else None
+            over = costs.over(name, amount)
+            text = f"{NAMES[name]} has passed its monthly budget for {month}. The service goes on."
+            _alert_once(BUDGET_KIND, name, costs.month, over, text)
+            if name in NEAR_PROVIDERS:
+                near = costs.over(name, amount * NEAR_PERCENT // 100 if amount is not None else None)
+                text = f"{NAMES[name]} has used more than {NEAR_PERCENT}% of its monthly budget for {month}."
+                _alert_once(NEAR_KIND, name, costs.month, False if over else near, text)
+
+
+def _alert_once(kind: str, name: str, month: date, holds: bool | None, text: str) -> None:
+    """Opens the month's one alert of this kind, or resolves it; None: nobody can say, so neither."""
+    dedupe = _dedupe(name, month, kind)
+    if holds is False:
+        alerts.resolve_alert(dedupe)
+    # guard: unscoped-ok: system path; whether this month's one alert was raised and resolved already
+    elif holds and not Alert.objects.filter(dedupe=dedupe, resolved_at__isnull=False).exists():
+        alerts.open_alert(
+            kind,
+            Severity.WARNING,
+            subject_type=Subject.PANEL,
+            text=text,
+            dedupe=dedupe,
+            audience=OWNERS,
+            link=SCREEN,
+        )
 
 
 def check_budgets_quietly(costs: MonthCosts | None = None) -> str | None:

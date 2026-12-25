@@ -413,6 +413,17 @@ own list; that number is given in brackets. References in the code and docs use 
     amounts; it clears when the budget is raised above the cost or removed, or the month ends, and is not raised again
     that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
     cleared.
+    **Wallets of the prepaid providers** (owner, 2026-12-25; `aireviewer/wallets.py`, append-only `AiWalletEntry`): what
+    is left at Anthropic and DeepSeek and how many days it lasts, so that money is topped up little by little. A top-up
+    is recorded by hand as one expense of the Khatwa AI service and one entry, together; reversing the expense takes it
+    back. A reconcile keeps the balance the provider's page shows, its difference from ours, and the service's lifetime
+    total read in the same request. Remaining = that balance + later top-ups - the growth of the total, so no clock is
+    compared. It is unknown, never guessed, when the total is lower than the one kept, or more was spent than topped up
+    before any reconcile. Days left use the average of the last seven days. Owners get one alert per provider: below 7
+    days a warning, below 3 critical. Azure is billed after use: no wallet, and a warning above 80% of its budget. The
+    spend is the service's own estimate at list prices, so a reconcile normally shows a difference. **Two profits, two
+    questions:** the profit and loss counts recorded expenses, so a top-up counts when it is paid; the Money tab counts
+    what was used. Neither adds the two.
     **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
     `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
     charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the

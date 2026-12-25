@@ -67,6 +67,8 @@ KINDS: dict[str, str] = {
     "finance.charge_waiting": MONEY,  # a service charge no contract can bill yet
     "finance.vendor_due": MONEY,
     "aireviewer.budget_exceeded": MONEY,
+    "aireviewer.budget_near": MONEY,
+    "aireviewer.wallet_low": MONEY,
     "renewal.due": MONEY,  # a server's provider has to be paid
     # the monitoring agent and its reports
     "agent.silent": PLATFORM,
