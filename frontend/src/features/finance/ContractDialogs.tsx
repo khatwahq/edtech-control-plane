@@ -89,22 +89,30 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
   return { errors, version, choice };
 }
 
-/** The newest version's fixed amount per order, when what is chosen for the new version leaves it out. */
-function DroppedFee({ contract, draft }: { contract?: Contract; draft: Draft }) {
+/** What a contract with a fixed amount per order has now (the amount, its minimum and cap) and the new version, as chosen, leaves out. */
+function DroppedTerms({ contract, draft }: { contract?: Contract; draft: Draft }) {
   const { tx, money } = useFinanceText();
   const before = contract?.versions.at(-1)?.commission_terms;
   if (!draft.commission || before?.model !== "per_order") return null;
-  const hidden = contract!.commission === "hidden";
-  if (!hidden && before.per_order_minor == null) return null; // no amount was set, so none is lost
-  // someone who cannot see the numbers is told even when they type a new amount: a minimum or a cap may be lost with it
-  if (!hidden && draft.commission === "custom" && draft.terms.model === "per_order" && draft.terms.perOrder.trim()) return null;
-  const limits = before.minimum_minor != null || before.cap_minor != null;
+  let words: string;
+  if (contract!.commission === "hidden") {
+    // said even after a new amount is typed: a minimum or a cap this person cannot see may be lost with it
+    words = tx("The version before takes a fixed amount for each paid order, and may have a minimum and a cap per month (hidden for your role). None of them is copied: this version has only what you give it here.");
+  } else {
+    const next = draft.commission === "custom" ? draft.terms : null;
+    const perOrder = next?.model === "per_order";
+    const kept = { fee: perOrder && next.perOrder.trim(), minimum: (perOrder || next?.model === "hybrid") && next.minimum.trim(), cap: perOrder && next.cap.trim() };
+    const lost = [
+      { label: "Amount per order", minor: before.per_order_minor, kept: kept.fee },
+      { label: "Minimum per month", minor: before.minimum_minor, kept: kept.minimum },
+      { label: "Cap per month", minor: before.cap_minor, kept: kept.cap },
+    ].filter((term) => term.minor != null && !term.kept);
+    if (!lost.length) return null;
+    words = tx("The version before has these terms, and as chosen here this version will not: {list}.", { list: lost.map((term) => `${tx(term.label)} ${money(term.minor, before.currency)}`).join(" · ") });
+  }
   return (
     <p role="status" className="m-0 flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
-      <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
-      <span>{hidden
-        ? tx("The version before takes a fixed amount for each paid order, and may have a minimum and a cap per month (hidden for your role). None of them is copied: this version has only what you give it here.")
-        : tx("The version before takes {amount} for each paid order. As chosen here, this version will not have it.", { amount: money(before.per_order_minor, before.currency) })}{!hidden && limits && ` ${tx("Its minimum and cap per month go too.")}`}</span>
+      <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{words}</span>
     </p>
   );
 }
@@ -234,7 +242,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
           { value: "none", label: tx("No commission terms") },
         ]}
         error={errorFor("commission")} />
-      <DroppedFee contract={contract} draft={draft} />
+      <DroppedTerms contract={contract} draft={draft} />
       {draft.commission === "settings" && <DefaultPreview />}
       {draft.commission === "custom" && (
         <fieldset className="grid gap-4 rounded-lg border border-line p-4">

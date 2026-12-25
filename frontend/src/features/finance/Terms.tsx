@@ -12,6 +12,12 @@ import { MODEL_HINT, MODEL_TEXT, NEW_MODELS, minimumLabel, modelUses } from "./f
 import { MAX_BANDS, type TermsDraft } from "./termsDraft";
 import { useFinanceText } from "./text";
 
+const isZero = (text: string) => /^0+(\.0*)?$/.test(text.trim());
+
+function ZeroNote({ children }: { children: string }) {
+  return <p role="status" className="m-0 text-[12.5px] text-warn-text">{children}</p>;
+}
+
 /**
  * The commission terms fields (design/finance.md §11.1): the model, then only the numbers it uses. Every number starts
  * empty unless the terms being changed already carry it: the panel never offers a rate of its own.
@@ -40,6 +46,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
         onValueChange={(model) => set({
           model,
           // a band table starts with its first band from 1 student, its rate empty (negotiated until one is typed)
+          // the flat model's minimum is its monthly fee: neither is ever filled in from the other
+          minimum: (model === "flat") === (draft.model === "flat") ? draft.minimum : "",
           bands: model === "student_band" && !draft.bands.length ? [{ from: "1", rate: "" }] : draft.bands,
         })}
         options={[
@@ -98,6 +106,7 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
             <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.perOrder} onChange={(event) => set({ perOrder: event.target.value })} />
           </Field>
           <FormError message={say(errors.perOrder)} />
+          {isZero(draft.perOrder) && <ZeroNote>{tx("An amount of 0 per order bills nothing.")}</ZeroNote>}
         </>
       )}
       {(uses.minimum || uses.perOrder) && (
@@ -115,6 +124,7 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
             <Input inputMode="decimal" value={draft.cap} onChange={(event) => set({ cap: event.target.value })} />
           </Field>
           <FormError message={say(errors.cap)} />
+          {isZero(draft.cap) && <ZeroNote>{tx("A cap of 0 bills nothing. Leave it empty for no cap.")}</ZeroNote>}
         </>
       )}
       {withCurrency && draft.model && (

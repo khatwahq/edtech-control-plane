@@ -235,7 +235,7 @@ describe("Contracts", () => {
     expect(dialog.getByLabelText("Cap per month")).toHaveValue("9000.00");
     expect(dialog.queryByText(/As chosen here/)).toBeNull();
     await user.clear(dialog.getByLabelText("Amount per order"));
-    expect(dialog.getByText(/The version before takes XXX 20\.00 for each paid order/)).toBeVisible();
+    expect(dialog.getByText(/this version will not: Amount per order XXX 20\.00\./)).toBeVisible();
     await user.type(dialog.getByLabelText("Amount per order"), "22,50"); // a decimal comma is refused, never 2250
     await user.click(dialog.getByRole("button", { name: "Record version" }));
     expect(bodies).toEqual([]);
@@ -254,11 +254,24 @@ describe("Contracts", () => {
     expect(dialog.queryByText(/As chosen here/)).toBeNull();
     for (const choice of ["No commission terms", "Copy the default from the finance settings"]) {
       await chooseOption(user, terms(dialog), choice);
-      expect(dialog.getByText(/The version before takes XXX 20\.00 for each paid order.*Its minimum and cap per month go too\./)).toBeVisible();
+      expect(dialog.getByText(/this version will not: Amount per order XXX 20\.00 · Cap per month XXX 9,000\.00\./)).toBeVisible();
     }
     await chooseOption(user, terms(dialog), "Give this version its own terms");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission model" }), "Percent of sales");
-    expect(dialog.getByText(/The version before takes XXX 20\.00/)).toBeVisible();
+    expect(dialog.getByText(/this version will not: Amount per order XXX 20\.00/)).toBeVisible();
+  });
+
+  it("never fills the monthly fee in from a minimum, says which limit alone is left out, and that 0 bills nothing", async () => {
+    const { user, dialog } = await openNewVersion({ ...FEE, versions: [VERSION({ id: "v1", commission_terms: TERMS({ model: "per_order", per_order_minor: 2_000, minimum_minor: 10_000, cap_minor: 900_000, has_rate: true }) })] });
+    await chooseOption(user, terms(dialog), "Give this version its own terms");
+    expect(dialog.getByLabelText("Minimum per month")).toHaveValue("100.00");
+    await user.clear(dialog.getByLabelText("Cap per month"));
+    expect(dialog.getByText(/this version will not: Cap per month XXX 9,000\.00\./)).toBeVisible();
+    await user.type(dialog.getByLabelText("Cap per month"), "0");
+    expect(dialog.getByText("A cap of 0 bills nothing. Leave it empty for no cap.")).toBeVisible();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Commission model" }), "Flat monthly fee");
+    expect(dialog.getByLabelText("Monthly fee")).toHaveValue("");
+    expect(dialog.getByText(/Minimum per month XXX 100\.00/)).toBeVisible();
   });
 
   it("warns without the amount when the role cannot see it", async () => {
