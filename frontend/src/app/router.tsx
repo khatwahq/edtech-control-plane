@@ -25,7 +25,7 @@ import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
 import { DeploymentPage } from "@/features/deployments/DeploymentPage";
 import { DeploymentsPage } from "@/features/deployments/DeploymentsPage";
-import { ClientFinancePage } from "@/features/finance/ClientFinancePage";
+import { ClientFinanceRoute } from "@/features/finance/ClientFinanceRoute";
 import { ContractsPage } from "@/features/finance/ContractsPage";
 import { FinanceSettingsPage } from "@/features/finance/FinanceSettingsPage";
 import { FxRatesPage } from "@/features/finance/FxRatesPage";
@@ -110,11 +110,12 @@ export const routes: RouteObject[] = [
               },
               // Finance (F5b): finance.view or finance.manage, as the API asks; no client permission needed
               { path: "finance/contracts", element: <RequirePermission anyOf={financeReaders}><ContractsPage /></RequirePermission> },
+              // someone who reads clients goes to the client's Money tab (panel v2); a finance role alone keeps this page.
               // a client's finance page (F7a: Contract, Invoices, Payments; ?tab=), kept at F5b's address so its links
               // still land: a reader of any tab (finance.record_payment reads Payments alone)
               {
                 path: "finance/contracts/:clientId",
-                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinancePage /></RequirePermission>,
+                element: <RequirePermission anyOf={clientFinanceReaders}><ClientFinanceRoute /></RequirePermission>,
               },
               // the revenue dashboard (PR F8): finance.revenue AND clients.business_metrics, as the API asks
               { path: "finance/revenue", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },

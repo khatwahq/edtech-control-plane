@@ -173,7 +173,7 @@ describe("Contracts", () => {
     // starts from the newest version's plan, fee and currency
     expect(dialog.getByLabelText("Plan")).toHaveValue("Growth");
     expect(dialog.getByLabelText("Base fee per month")).toHaveValue("2000.00");
-    expect(dialog.getByLabelText("Currency")).toHaveValue("XXX");
+    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked();
     await user.click(dialog.getByLabelText("Starts on"));
     await chooseDay(user, "2027-01-01");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "Copy the default from the finance settings");
@@ -231,11 +231,8 @@ describe("Contracts", () => {
     renderApp("/finance/contracts/c1", meWith("finance.manage"), handler);
     await user.click(await screen.findByRole("button", { name: "New version" }));
     const dialog = within(await screen.findByRole("dialog", { name: "New version of contract A-001" }));
-    await user.clear(dialog.getByLabelText("Currency"));
-    await user.type(dialog.getByLabelText("Currency"), "x1");
     await user.click(dialog.getByRole("button", { name: "Record version" }));
     expect(await dialog.findByText("Choose the day this version starts.")).toBeVisible();
-    expect(dialog.getByText("Give a currency as its three-letter ISO code, in capitals.")).toBeVisible();
     expect(dialog.getByText("Choose the commission terms.")).toBeVisible();
     expect(bodies).toEqual([]);
   });
@@ -281,11 +278,11 @@ describe("Contracts", () => {
       write: () => {
         if (!refuse) return undefined;
         refuse = false;
-        state.contracts = [{ ...A, version: 3 }, B, C];
+        state.contracts = [{ ...A, version: 3, number: "A-001b" }, B, C];
         return apiError(409, "stale_version", { version: 3 });
       },
     });
-    const { fetch } = renderApp("/finance/contracts/c1", meWith("finance.manage"), handler);
+    renderApp("/finance/contracts/c1", meWith("finance.manage"), handler);
     await user.click(await screen.findByRole("button", { name: "New version" }));
     const dialog = within(await screen.findByRole("dialog", { name: "New version of contract A-001" }));
     await user.click(dialog.getByLabelText("Starts on"));
@@ -294,7 +291,8 @@ describe("Contracts", () => {
     await user.click(dialog.getByRole("button", { name: "Record version" }));
     await confirmStepUp(user);
     expect(await dialog.findByText(/Someone else changed this meanwhile, so nothing was saved/)).toBeVisible();
-    await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/contracts/?client=c1")).toHaveLength(2));
+    // the dialog shows the reloaded contract (its number is in the title), so the next try names its version
+    expect(await screen.findByRole("dialog", { name: "New version of contract A-001b" })).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Record version" }));
     await confirmStepUp(user);
     await waitFor(() => expect(bodies.map((body) => body.version)).toEqual([2, 3]));
@@ -312,14 +310,14 @@ describe("Contracts", () => {
     await user.click(dialog.getByLabelText("First version starts on"));
     await chooseDay(user, "2027-01-01");
     await user.type(dialog.getByLabelText("Plan"), "Starter");
-    await user.type(dialog.getByLabelText("Currency"), "XXX");
+    await user.click(dialog.getByRole("radio", { name: "USD" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);
     await waitFor(() => expect(router.state.location.pathname).toBe("/finance/contracts/c9"));
     expect(bodies).toEqual([{
       client: "c9", number: "D-001",
-      first_version: { starts_on: "2027-01-01", plan: "Starter", base_fee_minor: null, currency: "XXX", billing_period: "month", signed_on: null },
+      first_version: { starts_on: "2027-01-01", plan: "Starter", base_fee_minor: null, currency: "USD", billing_period: "month", signed_on: null },
     }]);
   });
 
@@ -332,7 +330,7 @@ describe("Contracts", () => {
   it("a client without a contract: its name from the client list, and a new contract for it", async () => {
     const user = userEvent.setup();
     const { handler, bodies } = serve({ write: () => Response.json(A, { status: 201 }) });
-    renderApp("/finance/contracts/c9", meWith("finance.manage", "clients.view"), handler);
+    renderApp("/finance/contracts/c9?tab=contract", meWith("finance.manage", "clients.view"), handler);
     expect(await screen.findByText("No contract yet")).toBeVisible();
     expect(await screen.findByRole("heading", { name: "Demo Client D: finance" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "New contract" }));
@@ -342,7 +340,7 @@ describe("Contracts", () => {
     await user.click(dialog.getByLabelText("First version starts on"));
     await chooseDay(user, "2027-01-01");
     await user.type(dialog.getByLabelText("Plan"), "Starter");
-    await user.type(dialog.getByLabelText("Currency"), "XXX");
+    await user.click(dialog.getByRole("radio", { name: "USD" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);
