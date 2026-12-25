@@ -450,7 +450,7 @@ def test_one_alert_that_escalates_and_ends_with_a_top_up(fake, keeper, clock, ve
     spent(fake, 4 * USD + 1, {0: 6_500_000})
     assert wallets.check_quietly() is None
     (alert,) = alerts()
-    assert alert.severity == "critical" and "less than 3 days" in alert.text and "$" not in alert.text
+    assert alert.severity == "critical" and "below 3 days" in alert.text and "$" not in alert.text
     top_up(keeper, clock, vendor, 50, in_balance=False)
     keeper.get(LIST)
     (alert,) = alerts()
@@ -474,7 +474,7 @@ def test_a_small_top_up_makes_an_urgent_alert_a_warning(fake, keeper, clock, ven
     keeper.get(LIST)
     old, new = alerts()
     assert (old.severity, old.resolved_at is not None) == ("critical", True)
-    assert (new.severity, new.resolved_at) == ("warning", None) and "less than 7 days" in new.text
+    assert (new.severity, new.resolved_at) == ("warning", None) and "below 7 days" in new.text
 
 
 def test_taking_the_only_top_up_back_ends_the_alert(fake, keeper, clock, vendor):
@@ -523,3 +523,49 @@ def test_the_azure_warning_ends_when_the_budget_is_passed(fake, keeper):
     providers.check_budgets_quietly()
     (near,), (over,) = alerts(providers.NEAR_KIND), alerts(providers.BUDGET_KIND)
     assert near.resolved_at is not None and over.resolved_at is None
+
+
+# --- the alert that asks for a reconcile -----------------------------------------------------------------------------
+
+
+def asks() -> list[bool]:
+    rows = Alert.objects.filter(kind=wallets.RECONCILE_KIND).order_by("opened_at")  # guard: unscoped-ok: test
+    assert {(row.severity, row.audience) for row in rows} <= {("warning", "owners")}
+    return [row.resolved_at is None for row in rows]
+
+
+def test_a_wallet_nobody_can_count_asks_for_a_reconcile_once(fake, keeper, clock):
+    spent(fake, 100 * USD)
+    reconcile(keeper, clock, 50 * USD)
+    keeper.get(LIST)
+    assert asks() == []
+    spent(fake, 20 * USD)
+    for _ in range(2):
+        assert wallets.check_quietly() is None
+    assert asks() == [True]
+    fake.fail[("GET", SPEND)] = OSError("unreachable")
+    keeper.get(LIST)
+    assert asks() == [True]
+    del fake.fail[("GET", SPEND)]
+    reconcile(keeper, clock, 30 * USD)
+    keeper.get(LIST)
+    assert asks() == [False]
+
+
+def test_a_top_up_smaller_than_the_spend_asks_for_the_first_reconcile(fake, keeper, clock, vendor):
+    spent(fake, 100 * USD)
+    keeper.get(LIST)
+    assert asks() == []  # nothing recorded yet: this wallet is not in use
+    top_up(keeper, clock, vendor, 5)
+    assert wallet(keeper)["reason"] == "reconcile_first" and asks() == [True]
+
+
+def test_a_reset_wallet_whose_only_top_up_is_taken_back_is_not_set_up(fake, keeper, clock, vendor):
+    spent(fake, USD)
+    made = top_up(keeper, clock, vendor, 50).json()
+    keeper.get(LIST)
+    spent(fake, 0)
+    assert wallet(keeper)["reason"] == "reconcile_again" and asks() == [True]
+    keeper.step_up(clock, "finance.expenses")
+    keeper.send("post", f"/api/finance/expenses/{made['expense']['id']}/reverse/", {"reason": "Typed wrong"})
+    assert wallet(keeper)["reason"] == "not_set_up" and asks() == [False]
