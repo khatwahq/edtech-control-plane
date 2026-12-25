@@ -660,10 +660,11 @@ def _product(keys) -> list[str]:
 def _check_screens(req: SigningRequest, client: Client, the_plan: Plan) -> None:
     """A feature this file would turn on needs its screens on, on every server of the client in service
     (``features.screens``), as they are now: the choice, the request and its hold may be old. A renewal and a rotation
-    re-sign exactly what the client has, so they never ask; the other kinds ask only for what the client's newest file
-    (verified, ``intent_of``) does not have, so a suspend or un-suspend of a client with a file never waits for a
-    report. A move from the Mac key also counts what the client's other servers run (its base)."""
-    if req.kind in (Kind.RENEWAL, Kind.ROTATION) or not screens.needing(the_plan.enabled):
+    re-sign exactly what the client has, and a suspend or un-suspend turns nothing on (``plan``: the client's newest
+    file, or a first file without such features), so none of them ever asks. The other kinds ask for what the client's
+    newest file (verified, ``intent_of``) does not have; a move from the Mac key also counts what the client's other
+    servers run (its base)."""
+    if req.kind in (Kind.RENEWAL, Kind.ROTATION, Kind.SUSPEND, Kind.UNSUSPEND) or not screens.needing(the_plan.enabled):
         return
     have = set(intent_of(client, the_plan.base) or ())
     if req.kind in (Kind.MAC_ROTATION,):
@@ -790,7 +791,8 @@ def plan(req: SigningRequest, client: Client) -> Plan:
             # the latest intent, re-read here under the client's lock (never the request's list), and what the hold
             # notice measures "removes" against: a suspension changes nothing but suspended_mode
             compared = intent_of(client, base)
-            source = compared if compared is not None else req.features
+            # no file yet: the chosen package as the request has it, never with a feature that needs screens
+            source = compared if compared is not None else screens.without(req.features)
         else:
             compared, source = base.enabled, req.features
         enabled = catalog.ordered([*_product(source), *([SUSPENDED_MODE] if suspended else [])])

@@ -260,7 +260,7 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   report of **every** server of the client in service (`fleet` `IN_SERVICE`: ready or in maintenance) says each screen
   is on; no server in service, no report, `ui: null`, a `/1` or `/2` report, or a report 5 minutes old or more (the
   state rule of a silent agent, §5.5) counts as not on. A client whose newest features file already has the feature is
-  never refused. When a screen goes off later, the next report opens the warning `features.screens_off` on the server
+  never refused, and a suspend or un-suspend never is: a first file it makes leaves such features out. When a screen goes off later, the next report opens the warning `features.screens_off` on the server
   (never muted); it closes when every screen needed is on again, the feature is gone from the newest file, or the
   server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
   or replayed report (a spooled `/2` one after an update) changes neither the flags nor the alert (§5.4, §5.5).

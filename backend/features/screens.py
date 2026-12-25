@@ -8,8 +8,11 @@ it needs. AI speaking has no screens while the student's or the staff's new ones
 suspension, an un-suspension or a key rotation of such a client never waits for a report (a missing report must never
 let a file expire). The callers: ``features.services`` (choosing and re-applying a package, a custom set),
 ``features.signing`` (asking for a file; the move from the Mac key, whose file turns on every released module),
-``features.suspension`` (a client with no file yet: the file would turn its chosen package on) and ``features.signer``
-just before it signs, since the choice and the request may be old.
+``features.signer`` just before it signs, since the choice and the request may be old.
+
+**A suspension is never refused or delayed by this rule.** A suspend or un-suspend of a client with no file yet makes
+its first file from the chosen package: every feature that needs screens is left out of it (``without``), whatever the
+reports say, so web and the signer always agree and nothing can change in between. Turning it on stays a normal request.
 
 This app may not read ``monitoring`` (import-linter), so ``monitoring`` registers the reader at startup
 (``register_reader``, as the wizard's checks do). With none registered, every screen counts as not reported.
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
+from . import catalog
 from .exceptions import Conflict
 from .models import NEEDS_SCREENS, SCREEN_NAMES, newest_features
 
@@ -36,6 +40,17 @@ def register_reader(reader: Reader) -> None:
 def needing(keys: Iterable[str]) -> list[str]:
     """The keys of ``keys`` that need screens."""
     return [key for key in keys if key in NEEDS_SCREENS]
+
+
+def without(keys: Iterable[str]) -> list[str]:
+    """``keys`` without the features that need screens, and without those that require one of them. Never empty for a
+    valid set, and never missing a core feature: each feature of the table requires one that needs no screens, and
+    none is core (tests/features/test_screens.py holds the table to that)."""
+    keys, known = list(keys), catalog.by_key()
+    out = set(needing(keys))
+    while more := {key for key in keys if key not in out and key in known and out & set(known[key].requires)}:
+        out |= more
+    return [key for key in keys if key not in out]
 
 
 def problem(client_id, turned_on: Iterable[str]) -> str:

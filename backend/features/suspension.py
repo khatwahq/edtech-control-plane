@@ -31,9 +31,9 @@ never one a confirmed file superseded), else its chosen package (#48). A pending
 suspension: the suspension is built on top of it, so the un-suspension restores it (PR 3i review). The signer reads the
 same source again under its locks (``signer.intent_of``: the newest file above its base, verified, else the base), so
 this is what the request asks for and what the Owners are told. A client with neither is refused
-(``no_features_set``): there is nothing to sign. A client with a file is never refused for its servers' screens
-(``features.screens``); one with only a chosen package is, when that first file would turn on a feature whose screens
-are not on (``screens_not_on``).
+(``no_features_set``): there is nothing to sign. Never refused for a server's screens (``features.screens``): a
+first file made from the chosen package leaves out the features that need screens, the notice names them, and the file
+names no package.
 
 Lock order: the actor (step 1), the ``Client`` row, the reads of the client's requests, files and choice (step 2), the
 session (step 3), the step-up, the audit event, then the alert.
@@ -53,7 +53,7 @@ from notifications import services as notifications
 from notifications.models import Severity, Subject
 from rbac import services as rbac
 
-from . import screens
+from . import catalog
 from .exceptions import Conflict, Forbidden, StaleVersion, VersionRequired
 from .models import APPROVE_PURPOSE, SUSPEND, SigningRequest, hold_minutes
 from .services import current_features
@@ -133,9 +133,7 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
                 "Choose its package first.",
                 "no_features_set",
             )
-        features, package_id, package_version = found
-        # refuses only a client with no features file yet: its first file would turn its chosen package on
-        screens.check(client, features)
+        features, package_id, package_version, left_out = found
         rbac.require_session(actor, request)
         session = getattr(request, "staff_session", None)
         step_up_at = accounts.take_step_up(session, PURPOSE)
@@ -168,7 +166,9 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
         else:
             audit.record("client.unsuspended", actor=actor, target_type="client", target_id=client.pk,
                          request=request, details=details)  # fmt: skip
-        text = _text(client, suspend=suspend, actor=actor, reason=reason, restores=previous == target)
+        text = _text(
+            client, suspend=suspend, actor=actor, reason=reason, restores=previous == target, left_out=left_out
+        )
         # a new action replaces the last one's alert, so every action pages (Telegram) once
         notifications.resolve_alert(pending_dedupe(client.pk))
         notifications.open_alert(
@@ -185,7 +185,7 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
     return row
 
 
-def _text(client: Client, *, suspend: bool, actor, reason: str, restores: bool) -> str:
+def _text(client: Client, *, suspend: bool, actor, reason: str, restores: bool, left_out: list[str]) -> str:
     what = "Suspension" if suspend else "Un-suspension"
     again = " (restores agreement: the panel already showed this status)" if restores else ""
     if suspend:
@@ -195,9 +195,12 @@ def _text(client: Client, *, suspend: bool, actor, reason: str, restores: bool) 
         )
     else:
         when = "The features file is signed now (an un-suspension has no hold), then delivered"
+    known = catalog.by_key()
+    names = ", ".join(known[key].label if key in known else key for key in left_out)
+    without = f" Left out of this first file (needs its screens on, then a normal request): {names}." if names else ""
     return (
         f"{what} of {client.name} ({client.slug}) pending{again}. Asked by {actor.email}. Reason: {reason}. "
-        f"{when}; this alert resolves once every server in service has installed it."
+        f"{when}; this alert resolves once every server in service has installed it.{without}"
     )
 
 

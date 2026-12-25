@@ -1161,9 +1161,12 @@ request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner a
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
 - **A feature that needs screens** (`features.screens`: `ai_speaking` needs the new student and staff screens) is
   refused with `screens_not_on` when it is being turned on for a client whose servers do not all report them on
-  (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file, a move from the
-  Mac key and a suspend or un-suspend of a client with no file yet, and again by the signer just before it signs. A
-  renewal, suspend, un-suspend or key rotation of a client whose newest file has the feature is never refused by it.
+  (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file and a move from
+  the Mac key, and again by the signer just before it signs. A renewal or key rotation is never refused by it, nor a
+  suspend or un-suspend of **any** client: with a file, the feature stays as that file has it; with none yet, the first
+  file, made from the chosen package, leaves out every feature that needs screens, whatever the reports say. That file
+  names no package (it shows as a custom set), the Owners' notice names what was left out, and the chosen package does
+  not change. Turning the feature on afterwards is a normal request.
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
   rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
   suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest

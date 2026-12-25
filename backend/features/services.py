@@ -24,6 +24,7 @@ session (step 3), the step-up, then the audit event.
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import NamedTuple
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -76,22 +77,35 @@ def check_set(features) -> list[str]:
     return catalog.ordered(features)
 
 
-def current_features(client: Client) -> tuple[list[str], int | None, int | None] | None:
+class Current(NamedTuple):
+    features: list[str]
+    package_id: object | None
+    package_version: int | None
+    left_out: list[str]  # of the chosen package: what a first file does not turn on (``screens.without``)
+
+
+def current_features(client: Client) -> Current | None:
     """The product keys a suspend or un-suspend asks for, and the package (id and version) they came from: the client's
     newest signed file's set without ``suspended_mode`` (the latest intent: signed, delivered, confirmed or failed;
     never one a confirmed file superseded), else the chosen package's; None when the client has neither. The signer
-    reads the same source again under its locks (``signer.intent_of``)."""
+    reads the same source again under its locks (``signer.intent_of``).
+
+    From the chosen package, this would be the client's first file: the features that need screens are left out, and
+    then the set is not the package's any more, so it names none (the file shows as a custom set)."""
     # guard: unscoped-ok: the client's newest file, read under its lock (system read for the request)
     files = FeatureFile.objects.filter(client=client).exclude(state=FeatureFile.State.SUPERSEDED)
     newest = files.order_by("-version").first()
     if newest is not None:
         keys = [key for key in newest.enabled if key != "suspended_mode"]
         if keys:
-            return keys, newest.package_id, newest.package_version
+            return Current(keys, newest.package_id, newest.package_version, [])
     # guard: unscoped-ok: the client's chosen package, read under the client's lock
     choice = ChosenPackage.objects.filter(client=client).first()
     if choice is not None and choice.features:
-        return list(choice.features), choice.package_id, choice.package_version
+        kept = screens.without(choice.features)
+        if left_out := [key for key in choice.features if key not in kept]:
+            return Current(kept, None, None, left_out)
+        return Current(kept, choice.package_id, choice.package_version, [])
     return None
 
 

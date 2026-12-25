@@ -13,9 +13,10 @@ import pytest
 from django.utils import timezone
 
 from features import catalog, screens, signer
-from features.models import NEEDS_SCREENS, SCREEN_NAMES, FeatureFile, SigningKey, SigningRequest
+from features.models import NEEDS_SCREENS, SCREEN_NAMES, ChosenPackage, FeatureFile, Package, SigningKey, SigningRequest
 from fleet.models import Client
 from monitoring.models import ServerHealth
+from notifications.models import Alert
 from tests.features.conftest import PURPOSE, client_path, create, make_client, package_path, sign_in
 from tests.features.test_mac_rotation import active, check, mac, rotation  # noqa: F401  (fixtures and helpers)
 from tests.features.test_mac_rotation import ask as ask_move
@@ -183,15 +184,6 @@ def test_asking_for_a_file_is_refused_when_the_choice_is_old(released, requester
     assert response.status_code in (201, 202), response.content
 
 
-@pytest.mark.parametrize("action", ["suspend", "unsuspend"])
-def test_a_first_file_through_a_suspension_does_not_turn_it_on(released, suspender, clock, action):
-    client = make_client(status=Client.Status.ACTIVE if action == "suspend" else Client.Status.SUSPENDED)
-    choose_for(client, WITH_AI, suspender.user)
-    refused(act(suspender, clock, client, action))
-    client.refresh_from_db()
-    assert client.version == 1  # nothing changed
-
-
 def test_the_move_from_the_mac_key_is_refused_when_it_would_turn_it_on(
     released, commit_per_request, clock, mac, active  # noqa: F811
 ):  # fmt: skip
@@ -239,14 +231,90 @@ def test_after_a_hold_the_signer_asks_with_the_reports_of_that_moment(
     assert signer.sign(req.pk) == "signed"
 
 
-def test_a_suspension_of_a_client_with_no_file_does_not_turn_it_on_in_the_signer(
-    released, requester, key  # noqa: F811
+# --- a suspension of a client with no file yet: never refused, and never turns it on ----------------------------------
+
+
+@pytest.mark.parametrize("before", ["no_report", STAFF_OFF, ON], ids=["no_report", "off", "on"])
+@pytest.mark.parametrize("first", ["suspend", "unsuspend"])
+def test_a_first_file_through_a_suspension_goes_through_without_it(
+    released, suspender, clock, key, monkeypatch, first, before  # noqa: F811
 ):  # fmt: skip
-    client = make_client()
-    req = make_request(requester, client, WITH_AI, kind="unsuspend")
-    assert signer.sign(req.pk) == "refused"
-    req.refresh_from_db()
-    assert req.refusal == "screens_not_on"
+    client = make_client(status=Client.Status.ACTIVE if first == "suspend" else Client.Status.SUSPENDED)
+    choice = choose_for(client, [*WITH_AI, REPORTS], suspender.user)
+    package = Package.objects.create(  # guard: unscoped-ok: test setup
+        name="Everything", features=choice.features, created_by=suspender.user, updated_by=suspender.user
+    )
+    ChosenPackage.objects.filter(pk=choice.pk).update(package=package, package_version=1)  # guard: unscoped-ok: test
+    server = make_server(client=client, status="ready") if before == "no_report" else reporting(client, before)
+    version = 1
+    for action in ("suspend", "unsuspend") if first == "suspend" else ("unsuspend",):
+        assert act(suspender, clock, client, action, version=version).status_code == 202
+        version += 1
+        req = SigningRequest.objects.get(client=client, state="pending")  # guard: unscoped-ok: test
+        assert set(req.features) == {EXAMS, REPORTS} and req.package_id is None
+        # the screens change between the request and the signing: nothing depends on them
+        ServerHealth.objects.filter(server=server).update(  # guard: unscoped-ok: test
+            current={"detail": {"release": {"ui": STUDENT_OFF}}}
+        )
+        if action == "suspend":
+            assert signer.sign(req.pk) == "held"
+            later(monkeypatch, 61)
+        assert signer.sign(req.pk) == "signed"
+        file = file_of(req)
+        assert set(file.enabled) - {"suspended_mode"} == set(req.features)  # what was asked is what was signed
+        assert ("suspended_mode" in file.enabled) is (action == "suspend")
+        assert file.package_id is None  # shown as a custom set: it is not the package's
+        FeatureFile.objects.filter(pk=file.pk).update(state="confirmed")  # guard: unscoped-ok: test
+    texts = [alert.text for alert in Alert.objects.filter(kind="clients.suspension_pending").order_by("opened_at")]
+    assert ["AI speaking review" in text for text in texts] == ([True, False] if first == "suspend" else [True])
+    choice.refresh_from_db()
+    assert AI in choice.features and choice.package_id == package.pk  # the choice itself did not change
+
+
+def test_after_it_the_feature_needs_the_normal_request(released, suspender, requester, clock, key):  # noqa: F811
+    client = make_client(status=Client.Status.SUSPENDED)
+    choose_for(client, WITH_AI, suspender.user)
+    server = reporting(client, None)
+    assert act(suspender, clock, client, "unsuspend").status_code == 202
+    assert signer.sign(SigningRequest.objects.get(client=client).pk) == "signed"  # guard: unscoped-ok: test
+    FeatureFile.objects.filter(client=client).update(state="confirmed")  # guard: unscoped-ok: test
+    refused(ask(requester, clock, client)[0])
+    ServerHealth.objects.filter(server=server).update(  # guard: unscoped-ok: test
+        current={"detail": {"release": {"ui": ON}}}
+    )
+    assert ask(requester, clock, client)[0].status_code in (201, 202)
+
+
+@pytest.mark.parametrize("kind", ["suspend", "unsuspend"])
+def test_the_signer_leaves_it_out_by_itself_whatever_the_request_says(
+    released, requester, key, monkeypatch, kind  # noqa: F811
+):  # fmt: skip
+    client = make_client(status=Client.Status.SUSPENDED if kind == "suspend" else Client.Status.ACTIVE)
+    reporting(client)
+    req = make_request(requester, client, WITH_AI, kind=kind)
+    if kind == "suspend":
+        assert signer.sign(req.pk) == "held"
+        later(monkeypatch, 61)
+    assert signer.sign(req.pk) == "signed" and AI not in file_of(req).enabled
+
+
+def test_leaving_it_out_takes_what_requires_it_along(monkeypatch):
+    more = (
+        catalog.Feature("ai_scores", "AI scores", "Test only.", requires=(AI,), group="learning"),
+        catalog.Feature("ai_league", "AI league", "Test only.", requires=("ai_scores",), group="learning"),
+    )
+    monkeypatch.setattr(catalog, "FEATURES", (*catalog.FEATURES, *more))
+    assert screens.without(["ai_league", "ai_scores", *WITH_AI, REPORTS]) == [EXAMS, REPORTS]
+    assert screens.without([EXAMS, REPORTS]) == [EXAMS, REPORTS]
+
+
+def test_a_valid_set_never_ends_empty_or_without_a_core_feature():
+    """What keeps a suspension possible when such features are left out: a new line of the table that breaks this needs
+    another answer first."""
+    known = catalog.by_key()
+    for name in NEEDS_SCREENS:
+        assert not known[name].core
+        assert any(need not in NEEDS_SCREENS for need in known[name].requires)
 
 
 # --- a client that already has it: never refused, with no report at all -----------------------------------------------

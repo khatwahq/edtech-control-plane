@@ -1,5 +1,3 @@
-import { en } from "@/i18n/en";
-
 import type { SuspensionState } from "./suspensionApi";
 
 /**
@@ -27,7 +25,6 @@ export const SUSPEND_REFUSAL_TEXT: Record<string, string> = {
   client_archived: "An archived client cannot be suspended or un-suspended.",
   suspension_waiting: "A suspend or un-suspend of this client is still waiting for the signer. An Owner may cancel it on the Features file tab; then try again.",
   no_features_set: "This client has no features file and no chosen package, so there is nothing to sign. Choose its package first.",
-  screens_not_on: en["features.code.screens_not_on"],
   use_suspend_action: "The status changes only with Suspend or Un-suspend, which sign a features file.",
   // a second Owner's early approval of a held suspension (owner, 17 Dec)
   owner_required: "Only an Owner can approve a held suspension.",
