@@ -19,6 +19,7 @@ import type { ApiError } from "@/lib/api/errors";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { formatDayIn, formatFeedTimeIn, formatMonthNameIn } from "@/lib/datetime";
 import { useFilterSet } from "@/lib/useFilterSet";
+import { usePageThatExists } from "@/lib/usePageThatExists";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
@@ -69,7 +70,8 @@ function ItemRow({ item, current, chosen, onOpen }: { item: InboxItem; current: 
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span className={cn("text-[13.5px] leading-[1.35] text-t1", unread ? "font-semibold" : "font-medium")}>{titleOf(item, language)}</span>
-          <span className="truncate text-[12px] font-normal text-t3"><bdi className="font-sans">{subjectOf(item) || tx("The panel")}</bdi></span>
+          {/* its own direction, so a long Latin name is cut at its end in Arabic too */}
+          <span className="flex"><span dir="auto" title={subjectOf(item) || undefined} className="min-w-0 truncate text-[12px] font-normal text-t3">{subjectOf(item) || tx("The panel")}</span></span>
         </span>
         <Time value={item.raised_at} />
       </Button>
@@ -174,6 +176,7 @@ export function InboxPage() {
   const list = useRef<HTMLUListElement>(null);
   const opened = useRef(false);
 
+  const gone = usePageThatExists(inbox.error, page, setPage);
   const data = inbox.currentData;
   const rows = data?.results ?? [];
   const unread = rows.filter((item) => item.state === "unread");
@@ -220,7 +223,7 @@ export function InboxPage() {
         <SegmentedControl size="sm" label={tx("Show")} value={category} onValueChange={(next) => { apply({ category: next }); setChosen(""); }}
           options={[{ value: "", label: tx("All") }, ...INBOX_CATEGORIES.map((name) => ({ value: name, label: tx(CATEGORY_WORD[name]) }))]} />
       </div>
-      {inbox.isError && (
+      {inbox.isError && !gone && (
         <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">
           <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-0.5 size-[18px] flex-none text-bad" />
           <div className="flex flex-1 flex-col gap-[5px]">
@@ -230,7 +233,7 @@ export function InboxPage() {
           <Button type="button" size="compact" onClick={() => void inbox.refetch()}><RefreshCw aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Try again")}</Button>
         </div>
       )}
-      {!data && !inbox.isError && <Loading />}
+      {!data && (gone || !inbox.isError) && <Loading />}
       {data && rows.length === 0 && (
         <Box>
           <div className="flex flex-col items-center gap-3">

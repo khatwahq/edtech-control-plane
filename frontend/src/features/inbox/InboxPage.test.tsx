@@ -129,6 +129,13 @@ describe("Inbox page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("We could not load your inbox");
   });
 
+  it("goes back to the first page when the asked one does not exist any more", async () => {
+    const { router } = renderApp("/inbox?page=9", EVERYONE, serve((_request, url) => url.search === "?page=9" ? apiError(404, "not_found") : undefined));
+    expect(await screen.findByRole("list", { name: "Messages" })).toBeInTheDocument();
+    expect(router.state.location.search).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("explains a shared link to a message that is not in the list", async () => {
     renderApp("/inbox?item=gone", EVERYONE, serve());
     expect(await screen.findByText(/This message is not in this list any more/)).toBeInTheDocument();
