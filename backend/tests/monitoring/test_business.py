@@ -19,6 +19,7 @@ from core.periods import parse_period
 from fleet.models import Client, Server
 from monitoring import business, ingest, tokens
 from monitoring.models import BusinessDay, ReportSample, ServerHealth
+from monitoring.report_schema import BUSINESS_DETAIL
 from rbac import catalog
 from tests.fleet.conftest import version_of
 from tests.rbac.conftest import sign_in
@@ -208,8 +209,47 @@ def test_the_latest_report_of_the_day_wins_for_totals_and_counters(client, owner
     later = [{"currency": "EUR", "count": 5, "amount": 250.0}, {"currency": "EGP", "count": 1, "amount": 10.5}]
     source.send(client, now, business=numbers(students=101, registrations=4, orders=later, active_7d=None))
     [row] = rows(owner_client)
-    assert (row.students_total, row.registrations, row.active_7d) == (101, 4, None)  # null: not measured
+    assert (row.students_total, row.registrations) == (101, 4)
+    assert row.active_7d == VECTOR["business"]["active_7d"]  # not measured this time: the earlier one stays
     assert row.orders == later and row.sampled_at == now.now
+
+
+def test_what_a_later_report_does_not_know_stays_as_measured_that_day(client, owner_client, source, now):
+    full = VECTOR_V4["business"]
+    source.send(client, now, vector=VECTOR_V4)
+    [before] = rows(owner_client)
+    assert before.speaking_minutes and before.enrollments and before.courses and before.orders_by
+    names = [*business.FIELDS, "courses", "orders_by"]
+    unknown = dict.fromkeys((*BUSINESS_DETAIL, "watch_hours_day", "registrations_day"))
+    for later in ({**full, "speaking": None}, {**full, **unknown}):
+        now.now += timedelta(minutes=1)
+        source.send(client, now, vector=VECTOR_V4, business=later)
+        [row] = rows(owner_client)
+        assert {name: getattr(row, name) for name in names} == {name: getattr(before, name) for name in names}
+    now.now += timedelta(minutes=1)
+    source.send(client, now)  # the agent was rolled back to the older schema
+    [row] = rows(owner_client)
+    assert (row.speaking_minutes, row.enrollments) == (before.speaking_minutes, before.enrollments)
+
+
+def test_a_measured_zero_replaces(client, owner_client, source, now):
+    source.send(client, now, vector=VECTOR_V4)
+    now.now += timedelta(minutes=1)
+    zero = {**VECTOR_V4["business"], "enrollments_day": 0, "courses": [], "orders": []}
+    zero["speaking"] = {**zero["speaking"], "minutes_day": 0}
+    source.send(client, now, vector=VECTOR_V4, business=zero)
+    [row] = rows(owner_client)
+    assert (row.enrollments, row.speaking_minutes, row.courses, row.orders) == (0, 0, [], [])
+
+
+def test_an_unknown_number_of_one_currency_stays_too(client, owner_client, source, now):
+    first = [{"currency": "EGP", "count": 3, "amount": 90.0}]
+    source.send(client, now, business=numbers(orders=first))
+    now.now += timedelta(minutes=1)
+    later = [{"currency": "EGP", "count": 4, "amount": None}, {"currency": "USD", "count": None, "amount": 5.0}]
+    source.send(client, now, business=numbers(orders=later))
+    [row] = rows(owner_client)
+    assert row.orders == [{**later[0], "amount": 90.0}, later[1]]
 
 
 def test_the_day_is_the_cairo_date_of_the_sample_time(client, owner_client, source, now):
@@ -258,9 +298,10 @@ def test_a_row_from_the_previous_source_is_replaced_by_the_new_source(client, ow
     other = Agent(make_server(client=owner_client, status="ready", address=OTHER_IP), OTHER_IP)
     set_source(owner_client, other.server)
     now.now += timedelta(minutes=1)
-    other.send(client, now, business=numbers(students=2))
+    other.send(client, now, business=numbers(students=2, active_7d=None))
     [row] = rows(owner_client)
     assert (row.students_total, row.server_id) == (2, other.server.pk)
+    assert row.active_7d is None  # another server's figure is not mixed in
 
 
 # --- no business value where a server permission reads ---------------------------------------------------------------

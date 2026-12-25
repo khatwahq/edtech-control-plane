@@ -533,7 +533,8 @@ counters and orders summed per month, the totals from the month's last day) and 
 `BusinessDay` row's day is the **Africa/Cairo** date (the panel's `TIME_ZONE`) of the report's sample time; the
 platform resets its per-day counters at Cairo midnight. The row is a rollup: a report replaces it, totals and per-day
 counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
-fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
+fills a day without a row but never overwrites a newer one. A value a report did not measure (`null`) leaves the one
+measured earlier that day. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
 
 **Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last
