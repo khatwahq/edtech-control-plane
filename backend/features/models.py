@@ -324,6 +324,16 @@ def held_features(client_id) -> list[str]:
     return list(file.enabled) if file is not None else []
 
 
+def had_features(client_id) -> set[str]:
+    """What a suspend or un-suspend re-signs without asking, as a renewal does: the client's newest confirmed file,
+    even when no server in service holds it now (its server may come back), and what a server may hold
+    (``held_features``). The signer reads the same from its verified files (``signer.plan``)."""
+    # guard: unscoped-ok: a system read of one client's newest confirmed file, for its suspension
+    confirmed = FeatureFile.objects.filter(client_id=client_id, state=FeatureFile.State.CONFIRMED)
+    enabled = confirmed.order_by("-version").values_list("enabled", flat=True).first()
+    return {*(enabled or []), *held_features(client_id)}
+
+
 def features_on(server) -> set[str]:
     """What ``server`` may have on now: the features of the newest file of its client it confirmed, and of every newer
     one it may have taken (its answer is not known yet, ``FeatureDelivery.may_hold``). A file it refused, or was not

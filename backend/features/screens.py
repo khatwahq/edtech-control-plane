@@ -6,15 +6,16 @@ it needs. AI speaking has no screens while the student's or the staff's new ones
 
 **Turning on only.** A key that the newest features file a server of the client may hold (``models.held_file``) already
 has is never refused here; a file that failed on every server, expired undelivered, or is confirmed only on servers
-that left service does not count. A renewal and a
-key rotation re-sign what the client has and never ask: a missing report must never let a file expire. The callers:
+that left service does not count. A renewal and a key rotation re-sign what the client has and never ask: a missing
+report must never let a file expire. The callers:
 ``features.services`` (choosing and re-applying a package, a custom set), ``features.signing`` (asking for a file; the
 move from the Mac key, whose file turns on every released module), ``features.signer`` just before it signs, since the
 choice and the request may be old.
 
 **A suspension is never refused or delayed by this rule.** A suspend or un-suspend signs the client's latest intent (its
-newest file, else its chosen package) without the features that need screens and that no server may hold yet
-(``without``), whatever the reports say. Turning one on stays a normal request.
+newest file, else its chosen package) without the features that need screens, that no server may hold and that its
+newest confirmed file does not have (``without``, ``models.had_features``), whatever the reports say. Turning one on
+stays a normal request.
 
 This app may not read ``monitoring`` (import-linter), so ``monitoring`` registers the reader at startup
 (``register_reader``, as the wizard's checks do). With none registered, every screen counts as not reported.

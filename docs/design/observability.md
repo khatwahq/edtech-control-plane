@@ -262,7 +262,8 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   state rule of a silent agent, §5.5) counts as not on. A client that already has the feature is never
   refused: the newest file a server of it may hold has it (`features.models.held_file`; a file that failed on every
   server, or expired undelivered, does not count). A suspend or un-suspend is never refused: it leaves out such a
-  feature when no server may hold it. When a screen goes off later, the next report opens the warning
+  feature only when no server may hold it and the client's newest confirmed file does not have it. (A renewal, a key
+  rotation or an un-suspend can therefore bring it to a replacement server whose screens are off: the alert below.) When a screen goes off later, the next report opens the warning
   `features.screens_off` on the server (never muted). It is decided by what **that** server may have on
   (`features.models.features_on`: the newest file it confirmed, and any newer one it may have taken), so a server that
   refused a newer file is judged by the older one it still runs. It closes when every screen needed is on again, the

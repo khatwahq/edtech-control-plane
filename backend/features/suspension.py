@@ -32,8 +32,8 @@ suspension: the suspension is built on top of it, so the un-suspension restores 
 same source again under its locks (``signer.intent_of``: the newest file above its base, verified, else the base), so
 this is what the request asks for and what the Owners are told. A client with neither is refused
 (``no_features_set``): there is nothing to sign. Never refused for a server's screens (``features.screens``): a
-feature that needs them and that no server of the client may hold yet is left out, the notice names it, and the file
-names no package.
+feature that needs them is left out when no server of the client may hold it and its newest confirmed file does not
+have it; the notice names it, and the file names no package.
 
 Lock order: the actor (step 1), the ``Client`` row, the reads of the client's requests, files and choice (step 2), the
 session (step 3), the step-up, the audit event, then the alert.
@@ -56,7 +56,7 @@ from rbac import services as rbac
 from . import catalog
 from .exceptions import Conflict, Forbidden, StaleVersion, VersionRequired
 from .models import APPROVE_PURPOSE, SUSPEND, SigningRequest, hold_minutes
-from .services import current_features
+from .services import current_features, still_left_out
 
 PERMISSION = SUSPEND  # "clients.suspend"
 PURPOSE = "clients.suspend"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -134,6 +134,8 @@ def _change(actor, client: Client, *, suspend: bool, reason: str, version: int |
                 "no_features_set",
             )
         features, package_id, package_version, left_out = found
+        if not suspend:  # also what the suspension's own file left out before
+            left_out = catalog.ordered({*left_out, *still_left_out(client, features)})
         rbac.require_session(actor, request)
         session = getattr(request, "staff_session", None)
         step_up_at = accounts.take_step_up(session, PURPOSE)
@@ -197,7 +199,7 @@ def _text(client: Client, *, suspend: bool, actor, reason: str, restores: bool, 
         when = "The features file is signed now (an un-suspension has no hold), then delivered"
     known = catalog.by_key()
     names = ", ".join(known[key].label if key in known else key for key in left_out)
-    without = f" Left out (on no server yet: it needs its screens on, then a normal request): {names}." if names else ""
+    without = f" Not in this file (it needs its screens on, then a normal request): {names}." if names else ""
     return (
         f"{what} of {client.name} ({client.slug}) pending{again}. Asked by {actor.email}. Reason: {reason}. "
         f"{when}; this alert resolves once every server in service has installed it.{without}"

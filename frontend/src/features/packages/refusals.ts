@@ -54,7 +54,7 @@ export function macRotationText(code: string): string {
  * test reads signer.py and fails when a code is missing here. A code the map does not know is shown as itself.
  */
 export const REFUSAL_TEXT: Record<string, string> = {
-  suspension_waiting: "A suspend or un-suspend of this client is waiting: it goes first. Ask for the file again after it is signed.",
+  suspension_waiting: "A suspend or un-suspend of this client is waiting: it goes first. Ask for the file again once the client is active.",
   // the requester and their step-up, re-checked by the signer
   requester_inactive: "The person who asked is no longer active.",
   requester_not_enrolled: "The person who asked has no authenticator set up any more.",
@@ -77,6 +77,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   client_archived: "The client is archived.",
   client_on_hold: "The client is on hold: only a suspend or un-suspend can be signed for it now.",
   client_suspended: "The client is suspended, so it cannot be un-suspended by this request.",
+  end_suspension_first: "The client is suspended. End the suspension first, then ask for the file.",
   client_not_suspended: "The client is not suspended, so its file cannot switch suspended mode on.",
   suspended_mode_mismatch: "Suspended mode in the file would not match the client's status. Only a suspend or un-suspend may change it.",
   file_pending: "A newer file is still waiting to be delivered and confirmed on the client's server.",

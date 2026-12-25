@@ -68,8 +68,12 @@ def request_signing(actor, client: Client, *, reason: str, version: int | None, 
         if suspension_waiting(client) is not None:  # the signer refuses it too (``signer.plan``)
             raise Conflict(
                 "A suspend or un-suspend of this client is still waiting for the signer, and it goes first. Ask for "
-                "the file again after it is signed or cancelled.",
+                "the file again once the client is active: a suspended client's suspension has to be ended first.",
                 "suspension_waiting",
+            )
+        if client.status == Client.Status.SUSPENDED:  # also after a suspend was cancelled: the status stays
+            raise Conflict(
+                "This client is suspended. End the suspension first, then ask for the file.", "end_suspension_first"
             )
         choice = _lock_choice(client.pk)
         _check_version(version, choice.version if choice else 0)

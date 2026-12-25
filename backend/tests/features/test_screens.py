@@ -276,7 +276,7 @@ def test_a_first_file_through_a_suspension_goes_through_without_it(
         assert file.package_id is None  # shown as a custom set: it is not the package's
         FeatureFile.objects.filter(pk=file.pk).update(state="confirmed")  # guard: unscoped-ok: test
     texts = [alert.text for alert in Alert.objects.filter(kind="clients.suspension_pending").order_by("opened_at")]
-    assert ["AI speaking review" in text for text in texts] == ([True, False] if first == "suspend" else [True])
+    assert ["AI speaking review" in text for text in texts] == ([True, True] if first == "suspend" else [True])
     choice.refresh_from_db()
     assert AI in choice.features and choice.package_id == package.pk  # the choice itself did not change
 
@@ -371,15 +371,31 @@ def test_web_refuses_a_normal_request_while_a_suspension_is_undecided(
     waiting = SigningRequest.objects.get(client=client, kind=action)  # guard: unscoped-ok: test
     response, _ = ask(requester, clock, client)
     assert response.status_code == 409 and response.json()["code"] == "suspension_waiting"
-    assert "after it is signed or cancelled" in response.json()["message"]
+    assert "once the client is active" in response.json()["message"]
     assert not SigningRequest.objects.filter(client=client, kind="sign", state="pending").exists()
     if action == "suspend":
         assert signer.sign(waiting.pk) == "held"
         assert ask(requester, clock, client)[0].json()["code"] == "suspension_waiting"  # during its hold too
         SigningRequest.objects.filter(pk=waiting.pk).update(state="cancelled")  # guard: unscoped-ok: test
+        response, _ = ask(requester, clock, client)  # the status stays: the signer would refuse it later
+        assert response.status_code == 409 and response.json()["code"] == "end_suspension_first"
+        assert "End the suspension first" in response.json()["message"]
+        by_hand = make_request(requester, client, [EXAMS])  # the signer does not count on web, with or without a file
+        assert signer.sign(by_hand.pk) == "refused"
+        by_hand.refresh_from_db()
+        assert by_hand.refusal == "end_suspension_first"
+        assert act(suspender, clock, client, "unsuspend", version=2).status_code == 202
+        back = SigningRequest.objects.get(client=client, kind="unsuspend")  # guard: unscoped-ok: test
+        assert signer.sign(back.pk) == "signed"
     else:
         assert signer.sign(waiting.pk) == "signed"
     assert ask(requester, clock, client)[0].status_code == 202
+
+
+def test_choosing_a_package_for_a_suspended_client_signs_nothing(manager, clock):
+    client = make_client(status=Client.Status.SUSPENDED)
+    assert choose(manager, clock, client, features=[EXAMS]).status_code == 200
+    assert not SigningRequest.objects.filter(client=client).exists()  # guard: unscoped-ok: test
 
 
 # --- a client that already has it: never refused, with no report at all -----------------------------------------------
