@@ -1,0 +1,266 @@
+"""Settings, Catalogs: what a form may offer for a server (SECURITY_AND_PERMISSIONS.md §6.2zk).
+
+**Who.** Reading needs a server reader; every write needs ``servers.manage``. A plan's price is a server cost: it is
+read and written only by someone who also holds ``servers.costs``. No step-up, like the pipeline's lists
+(``crm.pipeline``) and a server's own cost (``fleet.services.set_cost``).
+
+**The rules.** Nothing is deleted: an entry is hidden (``is_active`` false) and stays readable. A region or a plan
+belongs to one provider for good. A name is used once in its list, whatever its case (the regions of one provider are
+one list, and so are its plans). At most one default per list, never a hidden one (409 ``default_hidden``); choosing a
+new default clears the old one, which gets a new version and its own event. A reorder names the whole list.
+
+**Use count.** Servers keep free text. An entry counts the servers, archived ones left out, whose text equals its name
+once case and spaces are evened out: the provider for a provider; provider and region, or provider and plan, for the
+others. Nothing is stored, so renaming an entry stops it matching servers that hold the old name.
+
+**Locks** (DEVELOPMENT.md, "Lock order"): the actor (step 1), one advisory lock for all the catalogs (their lists may
+hold no row to lock), the session (step 3), the rows, and the audit events last.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+
+from django.db import connection, transaction
+
+from audit import services as audit
+from core.querysets import ALL
+from fleet.models import SERVER_READERS, Server
+from rbac import services as rbac
+
+from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
+from .models import NAME_MAX, Plan, Provider, Region
+
+MANAGE = "servers.manage"
+COSTS = "servers.costs"
+PRICE_FIELDS = ("monthly_price_minor", "currency")
+LIST_MAX = 100  # entries in one list
+LOCK = 734_601  # pg advisory lock: one change of the catalogs at a time
+
+
+@dataclass(frozen=True)
+class Kind:
+    name: str
+    model: type
+    fields: tuple[str, ...] = ()  # what an entry holds besides its name and flags
+
+    @property
+    def of_provider(self) -> bool:
+        return self.model is not Provider
+
+
+PROVIDERS = Kind("providers", Provider)
+REGIONS = Kind("regions", Region)
+PLANS = Kind("plans", Plan, ("vcpu", "ram_mb", "disk_gb", *PRICE_FIELDS))
+KINDS = {kind.name: kind for kind in (PROVIDERS, REGIONS, PLANS)}
+
+
+# --- reads ------------------------------------------------------------------------------------------------------------
+
+
+def reader_key(user) -> str:
+    held = rbac.effective_permissions(user)
+    return next((key for key in SERVER_READERS if key in held), SERVER_READERS[0])
+
+
+def sees_prices(user) -> bool:
+    return COSTS in rbac.effective_permissions(user)
+
+
+def entries(user, kind: Kind):
+    """The entries in the order a page shows them: regions and plans together under their provider."""
+    rows = kind.model.objects.for_user(user, reader_key(user))
+    if not kind.of_provider:
+        return rows
+    return rows.select_related("provider").order_by("provider__order", "provider_id", "order", "id")
+
+
+def tidy(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _same(value: str) -> str:
+    return tidy(value).casefold()
+
+
+class UseCount:
+    """How many of the servers ``user`` may read use an entry; read once for a whole answer."""
+
+    def __init__(self, user):
+        servers = Server.objects.for_user(user, reader_key(user)).filter(archived_at__isnull=True)
+        self.providers, self.regions, self.plans = Counter(), Counter(), Counter()
+        for provider, region, plan in servers.values_list("provider", "region", "plan"):
+            provider = _same(provider)
+            self.providers[provider] += 1
+            self.regions[provider, _same(region)] += 1
+            self.plans[provider, _same(plan)] += 1
+
+    def of(self, row) -> int:
+        if isinstance(row, Provider):
+            return self.providers[_same(row.name)]
+        counts = self.regions if isinstance(row, Region) else self.plans
+        return counts[_same(row.provider.name), _same(row.name)]
+
+
+# --- writes -----------------------------------------------------------------------------------------------------------
+
+
+def _require_manage(permissions: dict) -> None:
+    if permissions.get(MANAGE) != ALL:
+        raise Forbidden(f"You need the {MANAGE} permission.", "permission_denied")
+
+
+def _require_costs(permissions: dict, values: dict) -> None:
+    if any(field in values for field in PRICE_FIELDS) and permissions.get(COSTS) != ALL:
+        raise Forbidden(f"You need the {COSTS} permission to set a price.", "permission_denied")
+
+
+# Checked by the view before it reads the request or looks anything up: a refused caller gets 403 (audited), never a
+# 400 or a 404. The service checks again under its locks.
+@audit.refusals("catalogs.entry_saved", target_type="catalog_entry")
+def may_write(actor, *, request=None) -> None:
+    _require_manage(rbac.effective_permissions(actor))
+
+
+def _begin(actor, values: dict | None = None):
+    actor, permissions = rbac.lock_actor(actor)
+    _require_manage(permissions)
+    _require_costs(permissions, values or {})
+    # guard: unscoped-ok: an advisory lock, no rows read
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+    return actor
+
+
+def _list_of(kind: Kind, provider_id=None) -> list:
+    """The one list a change is about: every provider, or one provider's regions or plans."""
+    # guard: unscoped-ok: a list edited by holders of servers.manage (scope all), checked by the caller
+    rows = kind.model.objects.all()
+    return list(rows.filter(provider_id=provider_id) if kind.of_provider else rows)
+
+
+def _check_version(seen: int | None, current: int) -> None:
+    if seen is None:
+        raise VersionRequired("Name the version this change was made on.", "version_required")
+    if seen != current:
+        raise StaleVersion()
+
+
+def _checked_name(rows: list, value: str, row=None) -> str:
+    name = tidy(value)
+    if not name or len(name) > NAME_MAX:
+        raise Invalid(f"A name of 1 to {NAME_MAX} characters.", "invalid_name")
+    if any(_same(other.name) == _same(name) for other in rows if other is not row):
+        raise Conflict("This name is already used.", "name_taken")
+    return name
+
+
+def _check_entry(row) -> None:
+    if row.is_default and not row.is_active:
+        raise Conflict("The default cannot be hidden: choose another default first.", "default_hidden")
+    if isinstance(row, Plan) and (row.monthly_price_minor is None) != (not row.currency):
+        raise Invalid("Give the price and its currency together, or neither.", "price_incomplete")
+
+
+def _record(kind: Kind, request, actor, row, fields, *, created: bool = False) -> None:
+    """The list and the NAMES of the fields changed: never an entry's name or a price."""
+    audit.record(
+        "catalogs.entry_saved",
+        actor=actor,
+        target_type="catalog_entry",
+        target_id=row.pk,
+        request=request,
+        details={"list": kind.name, "fields": sorted(fields), "created": created},
+    )
+
+
+def _save(kind: Kind, request, actor, row, fields: list[str]) -> None:
+    row.version += 1
+    row.save(update_fields=[*fields, "version", "updated_at"])
+    _record(kind, request, actor, row, fields)
+
+
+def _clear_default(kind: Kind, request, actor, rows: list, row) -> None:
+    for other in rows:
+        if other.is_default and other is not row:
+            other.is_default = False
+            _save(kind, request, actor, other, ["is_default"])
+
+
+@audit.refusals("catalogs.entry_saved", target_type="catalog_entry")
+def create(actor, kind: Kind, *, values: dict, request=None):
+    """A new entry at the end of its list."""
+    values = dict(values)
+    with transaction.atomic(), audit.batch():
+        actor = _begin(actor, values)
+        if kind.of_provider:
+            pk = values.pop("provider")
+            # guard: unscoped-ok: the provider the caller named; the caller holds servers.manage (scope all)
+            provider = Provider.objects.filter(pk=pk).first()
+            if provider is None:
+                raise Invalid("This provider does not exist.", "unknown_provider")
+            rows, row = _list_of(kind, pk), kind.model(provider=provider)
+        else:
+            rows, row = _list_of(kind), kind.model()
+        if len(rows) >= LIST_MAX:
+            raise Conflict(f"A list holds at most {LIST_MAX} entries.", "list_full")
+        values["name"] = _checked_name(rows, values["name"])
+        for field, value in values.items():
+            setattr(row, field, value)
+        row.order = max((other.order for other in rows), default=0) + 10
+        _check_entry(row)
+        rbac.require_session(actor, request)
+        if row.is_default:
+            _clear_default(kind, request, actor, rows, row)
+        row.save(force_insert=True)
+        _record(kind, request, actor, row, values, created=True)
+    return row
+
+
+@audit.refusals("catalogs.entry_saved", target_type="catalog_entry", target_arg="row")
+def update(actor, kind: Kind, row, *, changes: dict, version: int | None, request=None):
+    """Renames, hides, shows or makes default, and changes a plan's specs or price. Nothing changed: no new version
+    and no event."""
+    with transaction.atomic(), audit.batch():
+        actor = _begin(actor, changes)
+        rows = _list_of(kind, getattr(row, "provider_id", None))
+        row = next((other for other in rows if other.pk == row.pk), None)
+        if row is None:
+            raise NotFound("This entry does not exist.", "not_found")
+        _check_version(version, row.version)
+        changes = dict(changes)
+        if "name" in changes:
+            changes["name"] = _checked_name(rows, changes["name"], row)
+        fields = [field for field, value in changes.items() if getattr(row, field) != value]
+        for field in fields:
+            setattr(row, field, changes[field])
+        _check_entry(row)
+        rbac.require_session(actor, request)
+        if fields:
+            if "is_default" in fields and row.is_default:
+                _clear_default(kind, request, actor, rows, row)
+            _save(kind, request, actor, row, fields)
+    return row
+
+
+@audit.refusals("catalogs.entry_saved", target_type="catalog_entry")
+def reorder(actor, kind: Kind, *, items: list[tuple], request=None) -> None:
+    """``items``: ``(id, version)`` of EVERY entry of one list, hidden ones included, in the new order. All or
+    nothing."""
+    with transaction.atomic(), audit.batch():
+        actor = _begin(actor)
+        ids = [pk for pk, _ in items]
+        # guard: unscoped-ok: the entry the caller named; the caller holds servers.manage (scope all)
+        first = kind.model.objects.filter(pk=ids[0]).first()
+        rows = {row.pk: row for row in _list_of(kind, getattr(first, "provider_id", None))}
+        if len(set(ids)) != len(ids) or set(ids) != set(rows):
+            raise Invalid("Name every entry of the list once, in the new order.", "order_mismatch")
+        for pk, version in items:
+            _check_version(version, rows[pk].version)
+        rbac.require_session(actor, request)
+        for place, pk in enumerate(ids, start=1):
+            row = rows[pk]
+            if row.order != place * 10:
+                row.order = place * 10
+                _save(kind, request, actor, row, ["order"])

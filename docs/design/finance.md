@@ -112,7 +112,7 @@ the client's finance page, never fixed automatically.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| `Payment` | → Client, kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
+| `Payment` | → Client, kind (`payment`/`refund`/`reversal`), method (`bank_transfer`/`instapay`/`wallet`/`cash`/`other`), purpose (`upfront`/`revenue_share`/`other`; null: not classified, never guessed or backfilled; only `upfront` counts against the upfront value in the client hub's balance; a refund states its own, a reversal copies its row's), amount_minor (> 0), currency, fx_rate (EGP for one unit of the currency; null: not given, and always for EGP), received_on, reference (the bank or transfer reference, 100 characters, nullable), → reverses (Payment, for a `reversal`), recorded_by, recorded_at, note (500 characters) | **immutable from creation** (stricter than DATA_MODEL.md's "after 24 h", which this replaces): a mistake is undone by a `reversal` row that names the payment it cancels, with a reason, never by an edit or a delete. A payment's currency must equal its invoice's |
 | `PaymentAllocation` | → Payment, → Invoice, amount_minor, → cancels, reason, recorded_by, recorded_at | which invoices a payment pays: §1.9 |
 
 **The purpose can be classified or corrected later** without reversing the payment, whose row never changes: an
@@ -122,6 +122,15 @@ uses the purpose as it counts now (`finance.payment_purpose`): the hub's balance
 share received, the default service (§1.8) and the payment reads. The hub's `balance_notes` says `unclassified_payments`
 when such rows are left out of the balance, and `refund_without_payment` when more was refunded than paid towards the
 upfront value (the balance is then above it).
+
+**The rate of a payment** (`fx_rate`, finance migration 0031, `finance.payment_fx`): how many EGP one unit of its currency
+was worth on the day, as the person entered it, held as an expense's is (numeric 20,10; a decimal string in the API) but
+always to EGP. Optional: a payment without one is valid and shows no EGP worth. Refused for an EGP payment (400
+`same_currency`). A refund names no payment, so it states the rate of its own day; a reversal carries its row's (an
+insert trigger refuses another and copies a missing one). Every payment answer shows `fx_rate` and `converted`, the amount
+in EGP minor units rounded once, half up, to whoever sees the amount. **It informs about that payment only:** balances,
+allocations, settlement, shares, revenue and the profit and loss do not read it; what is converted to EGP there keeps
+using the month's `FxRate`.
 
 `GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
 200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
@@ -555,7 +564,12 @@ The snapshot is the complete issued content (seller and client legal names, line
 as JSON, **with a random 32-byte salt** (so that `snapshot_sha256` in the audit log cannot be brute-forced back to a
 small invoice's amount); `snapshot_sha256` is written into the audit event `finance.invoice_issued`, which is in the hash-chained
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
-name does not change an issued invoice. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
+name does not change an issued invoice. The Settings' **invoice footer** (one line of plain text, one text for every
+reader, no Arabic and English pair, like the company name) is copied in as `footer` when an invoice is issued; with no
+footer set the key is left out, and a snapshot without it, older ones included, reads as "no footer". A credit note has
+none. The **company name** is copied the same way, as `seller.name`, and the email names that seller even after the
+Settings' name changes. An invoice without one in its snapshot (every older one) and a credit note use the Settings' name
+of today. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
 
 **Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
@@ -602,7 +616,7 @@ contacts are personal data, decision 20).
   `not_issued`; a void one: `invoice_void`), or one of its credit notes, sent the same way;
 - **the email:** rendered from the issued snapshot only (§4.3), never from live rows: plain text and HTML, inline
   styles, no image, no tracking pixel, no link. Subject "Invoice <number> from <company name>" (a credit note: "Credit
-  note <number> from ..."), never an amount. The company name is a finance Setting, empty until the owner sets it;
+  note <number> from ..."), never an amount. The company name is the snapshot's (§4.3), else the finance Setting, empty until the owner sets it;
   nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
   "Please pay by <due date>, quoting <number>";
 - **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the
@@ -977,6 +991,8 @@ non-money fields only, and never an amount or a rate in the audit):
 | student count source (FQ14) | empty |
 | payment terms (days) | 14 |
 | overdue days before a suspension proposal | 30 |
+| company name (the seller an emailed invoice names) | empty |
+| invoice footer (one line, at most 300 characters; copied at issue, §4.3) | empty |
 
 The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
 value at issue time is copied onto the invoice.

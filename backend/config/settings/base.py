@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "selfupdate",
     "exports",
     "clientlist",
+    "catalogs",
 ]
 
 MIDDLEWARE = [

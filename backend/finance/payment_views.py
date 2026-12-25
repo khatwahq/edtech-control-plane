@@ -20,6 +20,9 @@ A payment shows its ``allocations`` and ``unallocated_minor``, what of it pays n
 reversal, 0 once reversed). An invoice whose total is hidden (a commission line, without ``clients.business_metrics``)
 is not named beside a payment, whose amount would tell that total: such a link is left out, ``allocations_hidden`` is
 true and ``unallocated_minor`` is null.
+
+``fx_rate`` (a decimal string) and ``converted`` (the amount in EGP) are shown wherever the amount is; both are null for
+another currency without a rate, and an EGP payment is its own ``converted`` (``finance.payment_fx``).
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ from rest_framework.views import APIView
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import allocations, payments
+from . import allocations, payment_fx, payments
 from .models import CURRENCY, PAYMENT_READERS, VIEW, Payment, PaymentAllocation
 from .payment_service import with_service
 from .serializers import (
@@ -127,6 +130,7 @@ def _data(row: Payment, hidden: set) -> dict:
         "amount_minor": row.amount_minor,
         "currency": row.currency,
         "exponent": exponent(row.currency),
+        **payment_fx.data(row),
         "received_on": row.received_on,
         "reference": row.reference or None,
         "note": row.note,
@@ -176,6 +180,7 @@ class ClientPaymentsView(_PaymentView):
             service=data.get("service"),
             amount_minor=data["amount_minor"],
             currency=data["currency"],
+            fx_rate=data.get("fx_rate"),
             received_on=data["received_on"],
             reference=data.get("reference"),
             note=data.get("note", ""),
