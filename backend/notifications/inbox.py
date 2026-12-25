@@ -76,7 +76,7 @@ def _in(state: str) -> Q:
 def items(user, held=None):
     """The alerts ``user`` may see now, each with ``raised_at``, their own state (``inbox_state``) and its times."""
     held = rbac.effective_permissions(user) if held is None else held
-    rows = services.visible_alerts(user, services.reader_key(user, held), held)
+    rows = services.visible_alerts(user, services.reader_key(user, held), held, messages=True)
     marked = Q(mine__revision__gte=F("revision"))  # a mark of an earlier revision counts for nothing
     return rows.annotate(
         raised_at=Coalesce("escalated_at", "opened_at"),

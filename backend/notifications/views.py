@@ -36,6 +36,7 @@ from . import serializers as s
 from .exceptions import StaleVersion
 from .models import ALERT_READERS, AUDIENCE_READERS, Alert, Notification, Severity, Subject
 from .services import reader_key as _reader_key
+from .services import visible_alerts as _visible
 
 STATES = {
     "active": {"resolved_at__isnull": True},
@@ -43,11 +44,6 @@ STATES = {
     "acknowledged": {"resolved_at__isnull": True, "acknowledged_at__isnull": False},
     "resolved": {"resolved_at__isnull": False},
 }
-
-
-def _visible(user, key: str):
-    """The alerts of these routes: conditions only. News (``services.tell``) is the inbox's."""
-    return services.visible_alerts(user, key).filter(message=False)
 
 
 class Pages(PageNumberPagination):
