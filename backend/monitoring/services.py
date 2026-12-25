@@ -122,7 +122,8 @@ SILENT_STATE, SILENT_WARNING, SILENT_CRITICAL = timedelta(minutes=5), timedelta(
 ROTATION_WARNING, ROTATION_LIMIT = timedelta(hours=24), timedelta(days=7)
 WRONG_SOURCE_QUIET = timedelta(hours=1)
 ROLLUP_CATCH_UP = timedelta(hours=48)  # the furthest back an hourly rollup goes after the worker was off
-REVOKED_TOKENS_KEPT = timedelta(days=365)
+REVOKED_HASH_KEPT = timedelta(days=365)
+BLANK_HASH = "0" * 64  # passes the column's 64-hex check; no secret is known to hash to it
 LABELS = {probes.API: "the API health check", probes.SITE: "the website", probes.DASHBOARD: "the dashboard"}
 
 
@@ -547,19 +548,22 @@ def _sweep_others(probed_ids: set, now: datetime) -> None:
 
 
 def prune(now: datetime | None = None, batch: int = 10_000) -> int:
-    """Daily cleanup, in batches: revoked report tokens a year after they ended. Returns how many rows were deleted.
+    """Daily cleanup, in batches: a year after a report token was revoked, its secret hash is blanked. Returns how many
+    tokens were blanked.
 
-    Nothing that was measured or reported is deleted here (owner's rule, 24 Dec): probe and report samples, route
-    statistics, hourly metrics and backup runs are kept. A retention for them needs the Supervisor's OK first."""
+    No row is deleted (owner's rule, 24 Dec): a token's deletion would cascade to its ``ReportStream`` rows, which are
+    agent-report data, and probe and report samples, route statistics, hourly metrics and backup runs are kept too. A
+    retention for any of them needs the Supervisor's OK first."""
     now = now or timezone.now()
-    deleted = 0
+    blanked = 0
     while True:
         # guard: unscoped-ok: system retention sweep
-        old = ReportToken.objects.filter(revoked_at__isnull=False, revoked_at__lt=now - REVOKED_TOKENS_KEPT)
+        old = ReportToken.objects.filter(revoked_at__lt=now - REVOKED_HASH_KEPT).exclude(secret_sha256=BLANK_HASH)
         ids = list(old.values_list("pk", flat=True)[:batch])
         if not ids:
-            return deleted
-        deleted += ReportToken.objects.filter(pk__in=ids).delete()[0]  # guard: unscoped-ok: system retention sweep
+            return blanked
+        rows = ReportToken.objects.filter(pk__in=ids)  # guard: unscoped-ok: system retention sweep
+        blanked += rows.update(secret_sha256=BLANK_HASH, updated_at=now)
 
 
 # --- the agent's silence and the token sweeps (O2) ----------------------------------------------------------------
@@ -747,3 +751,13 @@ def report_body_problem(request, max_bytes: int):
     from . import ingest
 
     return ingest.body_problem(request, max_bytes)
+
+
+# --- the clients list (clientlist) -----------------------------------------------------------------------------------
+
+
+def client_states(user, key: str, client_ids=None, *, now: datetime | None = None) -> dict:
+    """The health status and the running version of many clients (``client_health.client_states``)."""
+    from . import client_health  # client_health imports this module
+
+    return client_health.client_states(user, key, client_ids, now=now)

@@ -37,11 +37,11 @@ describe("finance codes in plain words", () => {
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(FINANCE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
-  it("names every commission model and student count, and offers no retired model for new terms", () => {
+  it("names every commission model and student count, and offers no retired or API-only model for new terms", () => {
     const models = choices(MODELS, /class Model\(models\.TextChoices\):\n\s+PERCENT/);
-    expect(models).toEqual(expect.arrayContaining(["percent", "flat", "tiered", "hybrid", "student_band"]));
+    expect(models).toEqual(expect.arrayContaining(["percent", "flat", "tiered", "hybrid", "student_band", "per_order"]));
     expect(models.filter((model) => !Object.hasOwn(MODEL_TEXT, model))).toEqual([]);
-    expect([...NEW_MODELS].sort()).toEqual(models.filter((model) => model !== "tiered").sort());
+    expect([...NEW_MODELS].sort()).toEqual(models.filter((model) => !["tiered", "per_order"].includes(model)).sort());
     const sources = choices(MODELS, /class CountSource\(/);
     expect(sources).toEqual(["active_30d", "students_total"]);
     expect(sources.filter((source) => !Object.hasOwn(COUNT_SOURCE_TEXT, source))).toEqual([]);
@@ -126,7 +126,7 @@ describe("exchange rate refusals in plain words", () => {
 
 /** (F7a) The invoice and payment writes' codes, and the fixed lists the screens name, read from the backend. */
 const INVOICES = readFrontendFile("../backend/finance/invoices.py");
-const PAYMENTS = readFrontendFile("../backend/finance/payments.py");
+const PAYMENTS = ["payments", "allocations", "payment_fx"].map((name) => readFrontendFile(`../backend/finance/${name}.py`)).join("");
 
 /** A TextChoices class's values, after its docstring if it has one: `start` matches the class line. */
 function choiceValues(text: string, start: RegExp): string[] {
@@ -165,7 +165,7 @@ describe("invoice and payment refusals in plain words", () => {
   it("reads the backend's codes (the scan bites)", () => {
     expect(refusalCodes(INVOICES)).toEqual(expect.arrayContaining(["credit_exceeds_total", "has_credit_notes", "business_numbers_hidden", "issuing_disabled"]));
     expect(pickedCodes(INVOICES)).toEqual(["draft_exists", "already_issued"]);
-    expect(refusalCodes(PAYMENTS)).toEqual(expect.arrayContaining(["duplicate_reference", "possible_duplicate", "already_reversed", "note_required"]));
+    expect(refusalCodes(PAYMENTS)).toEqual(expect.arrayContaining(["duplicate_reference", "possible_duplicate", "already_reversed", "note_required", "exceeds_open", "already_cancelled"]));
   });
 
   it("covers every refusal of the invoice writes", () => {
@@ -202,7 +202,7 @@ describe("invoice and payment refusals in plain words", () => {
     const lists: [RegExp, Record<string, string>, string[]][] = [
       [/class Status\(models\.TextChoices\):\n\s+DRAFT = "draft"\n\s+ISSUED/, INVOICE_STATUS_TEXT, ["draft", "issued", "overdue", "void"]],
       [/class VoidReason\(models\.TextChoices\):/, VOID_REASON_TEXT, ["issued_in_error", "wrong_client", "wrong_amount", "other"]],
-      [/class Kind\(models\.TextChoices\):\n\s+BASE_FEE/, LINE_KIND_TEXT, ["base_fee", "commission", "adjustment"]],
+      [/class Kind\(models\.TextChoices\):\n\s+BASE_FEE/, LINE_KIND_TEXT, ["base_fee", "commission", "adjustment", "charge", "order_credit"]],
       [/class Kind\(models\.TextChoices\):\n\s+PAYMENT/, PAYMENT_KIND_TEXT, ["payment", "refund", "reversal"]],
       [/class Method\(models\.TextChoices\):\n\s+BANK_TRANSFER/, METHOD_TEXT, ["bank_transfer", "instapay", "wallet", "cash", "other"]],
       [/class DuplicateReason\(models\.TextChoices\):/, DUPLICATE_REASON_TEXT, ["separate_payment", "other"]],

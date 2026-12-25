@@ -7,6 +7,7 @@ from rest_framework import serializers
 
 from core.serializers import StrictModelSerializer
 
+from . import readiness
 from .models import Release, ReleasePollState, ReleaseRebuild
 
 
@@ -19,6 +20,14 @@ class ClosedSerializer(serializers.Serializer):
 
 
 class ReleaseSerializer(StrictModelSerializer):
+    """``ready`` and ``not_ready_reason`` (a fixed code of ``releases.readiness``, null when ready) come from the rule
+    the deploy pre-checks enforce. ``clients_count``: the clients with a server in service that runs the release; only
+    where the view counted them (the list and one release, for a reader who also reads servers), else left out."""
+
+    ready = serializers.SerializerMethodField()
+    not_ready_reason = serializers.SerializerMethodField()
+    clients_count = serializers.SerializerMethodField()
+
     class Meta:
         model = Release
         fields = (
@@ -28,6 +37,9 @@ class ReleaseSerializer(StrictModelSerializer):
             "published_at",
             "prerelease",
             "html_url",
+            "ready",
+            "not_ready_reason",
+            "clients_count",
             "withdrawn",
             "integrity_alert",
             "first_seen_at",
@@ -36,6 +48,25 @@ class ReleaseSerializer(StrictModelSerializer):
             "mirrored_at",
         )
         read_only_fields = fields
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if "clients" not in self.context:
+            del fields["clients_count"]
+        return fields
+
+    def _reason(self, row) -> str:
+        reasons = self.context.get("not_ready")  # the list reads every row's at once
+        return (readiness.not_ready_reasons([row]) if reasons is None else reasons)[row.pk]
+
+    def get_ready(self, row) -> bool:
+        return not self._reason(row)
+
+    def get_not_ready_reason(self, row) -> str | None:
+        return self._reason(row) or None
+
+    def get_clients_count(self, row) -> int:
+        return self.context["clients"].get(row.pk, 0)
 
 
 class ReleaseRebuildSerializer(StrictModelSerializer):

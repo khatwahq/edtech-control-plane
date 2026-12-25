@@ -1,4 +1,4 @@
-from django.apps import AppConfig
+from django.apps import AppConfig, apps
 
 
 class NotificationsConfig(AppConfig):
@@ -9,3 +9,8 @@ class NotificationsConfig(AppConfig):
     ``releases.github``)."""
 
     name = "notifications"
+
+    def ready(self):
+        from . import details
+
+        details.discover(apps.get_app_configs())
