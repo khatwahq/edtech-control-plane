@@ -81,13 +81,13 @@ export function PaymentsPage() {
                   <span role="cell" className={cn("text-meta text-t2", MID)}><DateText>{dayText(row.received_on)}</DateText></span>
                   <ClientCell name={row.client.name} sub={(
                     <>
-                      <span className="truncate text-[12px] text-t3 min-[1180px]:hidden"><span className="min-[760px]:hidden">{dayText(row.received_on)} · </span>{[tx(labelOf(METHOD_TEXT, row.method)), note].filter(Boolean).join(" · ")}</span>
+                      <span className="truncate text-[12px] text-t3 min-[1180px]:hidden"><span className="min-[760px]:hidden">{dayText(row.received_on)} · </span>{tx(labelOf(METHOD_TEXT, row.method))}{note && <> · <bdi title={note}>{note}</bdi></>}</span>
                       <span className="min-[760px]:hidden"><PaymentFlags row={row} /></span>
                     </>
                   )} />
                   <div role="cell" className="flex justify-end pe-5 max-[760px]:pe-0"><CellAmount minor={row.amount_minor} currency={row.currency} struck={Boolean(row.reversed_by)} negative={row.kind === "refund"} /></div>
                   <span role="cell" className={cn("truncate text-meta text-t2", WIDE)}>{tx(labelOf(METHOD_TEXT, row.method))}</span>
-                  <span role="cell" title={note} className={cn("truncate text-meta text-t3", WIDE)}>{note || "—"}</span>
+                  <span role="cell" dir="auto" title={note} className={cn("max-w-full justify-self-start truncate text-meta text-t3", WIDE)}>{note || "—"}</span>
                   <div role="cell" className={MID}><PaymentFlags row={row} /></div>
                   <RowMenu of={name}>
                     <DropdownMenuItem onSelect={() => open(row)}>{tx("Open the payment")}</DropdownMenuItem>

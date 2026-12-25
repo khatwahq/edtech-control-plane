@@ -100,7 +100,7 @@ export function ClientCell({ name, sub }: { name: string; sub?: ReactNode }) {
     <div role="cell" className="flex min-w-0 items-center gap-2.5">
       <span aria-hidden="true" className="flex size-[26px] flex-none items-center justify-center rounded-full bg-track font-sans text-[11px] font-semibold text-t2">{clientLetters(name)}</span>
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{name}</span>
+        <span dir="auto" title={name} className="max-w-full self-start truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{name}</span>
         {sub}
       </span>
     </div>
