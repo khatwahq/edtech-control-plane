@@ -148,6 +148,29 @@ The `Alert` and `Notification` row above is the design. PR 3a builds it as an al
 | `Alert` | kind (`area.condition`, database check), severity (`info`/`warning`/`critical`, database check), subject_type (`panel`/`server`/`client`), subject_id (null exactly for `panel`, database check), dedupe, text (at most 500 characters), opened_at, last_seen_at, times_seen, resolved_at, acknowledged_by + acknowledged_at (both or neither, database check), version | at most one open alert per `dedupe` (a partial unique index where `resolved_at` is null): a condition seen again moves `last_seen_at`; a higher severity escalates it (severity never goes down while open). The text is the caller's: the condition and its server or client, never a secret or a student's personal data. Never deleted. In-app is these rows |
 | `Notification` | → Alert (null for a plain message), event (`opened`/`escalated`/`resolved`/`message`), severity, channel (`email`/`telegram`), recipient (→ StaffUser for email, null for Telegram; database check), dedupe (for a plain message, e.g. the day's audit anchor), subject, body, state (`pending`/`sent`/`failed`/`cancelled`), attempts, next_attempt_at, sent_at, last_error (a fixed code) | an outbox row written in the transaction of the alert change. Unique per (alert, event, severity, channel, recipient): no duplicate message. The recipient's id is stored, never the address; never the Telegram token or chat |
 | `Alert` (added, finance) | audience (`""`: every alert reader; `finance.view`: its holders and Owners, F2; `finance.expenses.view`: whoever may read expenses, `finance.expenses.manage` included, and Owners; `owners`: Owners alone, F6, no permission reaches it), link (a panel path, FQ12) | database checks on both (notifications migrations 0002–0005). An alert with an audience is never sent to Telegram |
+| `Alert` (added, inbox) | revision (from 1; an escalation adds one, an acknowledgement does not), escalated_at (the last escalation, or null) | notifications migration 0006. An alert escalated before it keeps revision 1 |
+
+#### The inbox as built (panel v2, screen 26; `notifications.inbox`)
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| `InboxState` | → StaffUser (`PROTECT`), → Alert (`CASCADE`: only the development seed deletes an alert), revision, read_at, done_at (null: not put away) | unique per (user, alert). One person read, and maybe put away, one alert as it was at `revision`. Personal: read through `for_user(user, SELF)` only, never audited, never deleted by the application |
+
+- **Only the state is stored, beside the alert; no item per person.** The list is the alerts the person may see now
+  (`services.visible_alerts`) joined with their own rows. A copy per person would have to be made for every new alert,
+  corrected at every role change, and would keep texts of things they may no longer read. This way a permission taken
+  away hides the item and lowers the count at once, and one given back shows it as it was left.
+- **State**: `done` or `read` when the row holds the alert's present `revision`; also `read` when the alert has cleared
+  or was raised (opened, or last escalated) before the person's account was activated; else `unread`.
+- **Escalated**: a new revision, so unread again for everyone, and back in the list if it was done. **Seen again** at
+  the same severity: nothing changes. **Cleared**: out of the list and the counts, kept under `state=cleared`.
+  **Raised again** after clearing: a new alert, so a new unread item.
+- **A new colleague** starts with a count of zero and no rows: what was open before their activation is in the list as
+  read. Someone who gains a permission later sees what is open for it as unread (never the cleared history).
+- **Category** (`needs_action`, `money`, `platform`): one table, `notifications/categories.py`, one line per kind.
+- **Typed fields** (`client`, `server`, `invoice`, `vendor`, `period`) are read from the objects at each request, by the
+  reader's permission (`notifications.details`); never stored.
+- **The count** reads the open alerts only, in one query, so it does not grow with the history.
 
 ### Monitoring base as built (observability O1, app `monitoring`; design/observability.md §1–§6)
 

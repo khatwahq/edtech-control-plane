@@ -73,6 +73,7 @@ def test_the_list_shows_the_alerts_with_their_state_and_filters(viewer):
         "severity",
         "subject_type",
         "subject_id",
+        "subject_name",
         "text",
         "link",
         "state",
