@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errorMessages";
@@ -70,14 +70,14 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
             </ul>
           </div>
         )}
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-          <AlertDialogCancel asChild><Button variant="outline" disabled={busy}>{failures.length ? "Close" : "Cancel"}</Button></AlertDialogCancel>
+        <AlertDialogFooter>
+          <AlertDialogCancel asChild><Button variant="ghost" disabled={busy}>{failures.length ? "Close" : "Cancel"}</Button></AlertDialogCancel>
           {!failures.length && (
             <Button variant={restore ? "default" : "destructive"} disabled={busy} onClick={() => void run()}>
               {verb} {count === 1 ? "client" : "clients"}
             </Button>
           )}
-        </div>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );

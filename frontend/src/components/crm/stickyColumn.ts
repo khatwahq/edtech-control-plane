@@ -20,7 +20,7 @@ export const STICKY_HEAD = "bg-gray-50 hover:bg-gray-50 dark:bg-gray-800 dark:ho
  * label is cut to about 40% of the visible table (its full text in `title`), so the amount beside it shows whole
  * without a sideways scroll. Wider screens are unchanged.
  */
-export const PHONE_CELL = "max-[479px]:px-2";
+export const PHONE_CELL = "max-[480px]:px-2";
 
 /** The cut label: put it on a span inside the first cell, with `title` holding the full text. */
-export const PHONE_LABEL = "max-[479px]:block max-[479px]:max-w-[28vw] max-[479px]:truncate";
+export const PHONE_LABEL = "max-[480px]:block max-[480px]:max-w-[28vw] max-[480px]:truncate";

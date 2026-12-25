@@ -40,7 +40,7 @@ export function Packs({ clients, manages: allowed }: { clients: AiClientRef[]; m
           <FieldLabel>{tx("Client")}</FieldLabel>
           <Picker label={tx("Client")} value={client.id} onValueChange={(next) => { setPicked(next); setEditing(null); }} options={clients.map((row) => ({ value: row.id, label: row.name }))} />
         </div>
-        <span className="min-w-[220px] flex-1 text-[12.5px] leading-[1.6] text-t3 ar:text-[13px]">{tx("Each client has its own packs and prices. These are the packs the client sees in Request more minutes.")}</span>
+        <span className="min-w-[220px] flex-1 text-meta leading-[1.6] text-t3">{tx("Each client has its own packs and prices. These are the packs the client sees in Request more minutes.")}</span>
       </div>
       {!list || !rows ? <ReadState error={packs.error} retry={() => void packs.refetch()} /> : (
         <Table label={tx("Extra-minute packs")} cols={COLS} width="min-w-[660px]" heads={[tx("Minutes"), tx("Price (USD)"), ""]}>

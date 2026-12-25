@@ -1,4 +1,5 @@
 import { Banknote, Info, Server, TrendingUp } from "lucide-react";
+import { FinanceTabs } from "./expenses/bits";
 import { lazy, type ReactNode, Suspense } from "react";
 import { Link } from "react-router";
 
@@ -23,7 +24,7 @@ import { formatMinor } from "./format";
  * The per-client table's fixed Client column (the shared sticky class, components/crm/stickyColumn.ts). Below 480 px it
  * is not fixed: the names would hold ~60% of a phone, and the months would have no room beside them.
  */
-const STICKY = `${STICKY_START} max-[479px]:static max-[479px]:shadow-none ${PHONE_CELL}`;
+const STICKY = `${STICKY_START} max-[480px]:static max-[480px]:shadow-none ${PHONE_CELL}`;
 
 const MoneyChart = lazy(() => import("./MoneyChart"));
 
@@ -222,6 +223,7 @@ export function RevenuePage() {
   return (
     <div className="container min-w-0 space-y-6">
       <PageHeader title="Revenue" subtitle={period.choice.name === "default" ? SUBTITLE : PERIOD_SUBTITLE} />
+      <FinanceTabs current="revenue" />
       <div className="flex flex-wrap items-center gap-3">
         <PeriodFilter value={period.choice} onChange={period.setChoice} defaultLabel={t("period.defaultRevenue")} />
         {data?.period && (

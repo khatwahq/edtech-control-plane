@@ -36,7 +36,7 @@ export function TextLink({ children }: { children: ReactNode }) {
 export function Row({ label, first, children, width = 120, tall }: { label: string; first?: boolean; children: ReactNode; width?: number; tall?: boolean }) {
   return (
     <div className={cn("flex items-center gap-3 min-h-[38px]", tall && "min-h-[44px]", !first && "border-t border-line")}>
-      <span style={{ width, flex: `0 0 ${width}px` }} className="text-[12.5px] text-t3 ar:text-[13px]">{label}</span>
+      <span style={{ width, flex: `0 0 ${width}px` }} className="text-meta text-t3">{label}</span>
       <span className="inline-flex min-w-0 items-center">{children}</span>
     </div>
   );
@@ -198,7 +198,7 @@ export function PlatformScreen({ tx }: { tx: Tx }) {
         <Card title={tx("Servers")} action={<Button variant="secondary" size="compact"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Button>}>
           <div className="relative rounded-xl border border-line px-1.5 pt-1.5">
             <div className={cn(COLS, "border-b border-line px-4 py-2.5")}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health"))}{head("Contabo")}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
-            <div className={cn(COLS, "h-12 items-center rounded-[10px] px-4")}>
+            <div className={cn(COLS, "h-12 items-center rounded-lg px-4")}>
               <Mono className="text-[12.5px] font-medium text-t1">bluebird-staging-1</Mono>
               <div><StatusBadge>{tx("Staging")}</StatusBadge></div>
               <div className="flex items-center gap-[7px] text-[12.5px] text-t2"><span className="size-[7px] rounded-full bg-success" />{tx("Healthy")}</div>

@@ -27,7 +27,7 @@ export function PeriodFilter({ value, onChange, only, defaultLabel, className, v
   /** "select" is the compact list, for a header with no room for the row. */
   variant?: "select" | "segmented";
 }) {
-  const { t, language, dir } = useT();
+  const { t, language } = useT();
   if (variant === "segmented") return <PeriodSegmentsOf value={value} onChange={onChange} only={only} defaultLabel={defaultLabel} className={className} />;
   const names = PERIOD_NAMES.filter((name) => !only || only.includes(name));
   const options = [
@@ -44,7 +44,6 @@ export function PeriodFilter({ value, onChange, only, defaultLabel, className, v
         value={value.name}
         onValueChange={(name) => onChange({ ...value, name: name as PeriodChoice["name"] })}
         options={options}
-        dir={dir}
         className="h-10 w-52"
       />
       {value.name === "custom" && (
@@ -94,7 +93,8 @@ export function PeriodSegments({ value, options, custom, onSelect, onCustom, cla
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <div className={cn("inline-flex", className)}>
+        {/* nine pills are wider than a phone: the row scrolls in its own box, never the page (the padding keeps the focus ring whole) */}
+        <div className={cn("-m-1 inline-flex min-w-0 max-w-[calc(100%+8px)] overflow-x-auto p-1", className)}>
           <SegmentedControl size="sm" className="[&>*]:h-[22px]" label={t("period.label")} value={value}
             options={options}
             onValueChange={(name) => {

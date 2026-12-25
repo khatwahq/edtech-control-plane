@@ -195,6 +195,32 @@ A prospect is a private person who has not signed anything. The fields and their
   lawyer before phase 4") still applies; this period is a placeholder until it is answered.
 - **Converted prospects** are kept for the client's life: they are the start of the client's timeline.
 
+### 2.8 Estimate and package of interest (as built)
+
+- **Estimate**: `Prospect.estimate_minor` (integer minor units, 0 to 999,999,999,999) and `estimate_currency` (three
+  capital letters), both or neither (the service and a check constraint). Optional, set at creation or by an edit;
+  an edit may change the amount alone and keep the currency. It is a seller's guess: no contract, invoice or report
+  reads it.
+- **Pipeline totals** (`pipeline_totals` in `GET /api/crm/prospects/counts/`): one row per currency
+  (`{currency, amount_minor, leads}`), never added together. They cover the **open** leads, the same rows as `open`:
+  every stage of kind `open`. A converted lead is won and a lost one is gone, so neither is pipeline; a reopened lead
+  counts again. They run on the list's scoped queryset with its search and drawer filters.
+- **Package of interest**: `Prospect.package`, a features `Package` or none. Display only: it gives no client
+  anything. crm imports no features code (the relation is by name, as finance's contract). An archived package stays
+  on the leads that have it (`package: {id, name, archived}`) and cannot be newly chosen (400, the same answer as for
+  an unknown one). `GET /api/crm/options/` lists the active ones (`packages: [{id, name}]`) to `crm.manage` holders;
+  the list is empty for anyone else.
+- **What moves a lead** (stage, assignment, lost, reopen, conversion) leaves both on it. The conversion makes no
+  contract, charge or chosen package from them.
+- **Due today**: `GET /api/crm/prospects/?next=today` lists the leads with an open follow-up due on the Cairo day,
+  overdue or not (`next=due` is a time status and leaves out a lead that is already overdue); `due_today` in the
+  counts is its size.
+- **Demos** (`demos` in `GET /api/crm/follow-ups/counts/`): `this_week`, the demos due in the Cairo week `from`..`to`
+  (Sunday to Saturday), done ones included and cancelled ones not; `next`, the date, time and status of the earliest
+  open demo that is not overdue, or null. No name and no title. With the page's `?assignee=` and scope.
+- **Audit**: `crm.prospect_created` and `crm.prospect_updated` name the fields (`estimate_minor`,
+  `estimate_currency`, `package`), never an amount, a currency or a package.
+
 ## 3. Conversion to client
 
 `POST /api/crm/prospects/<id>/convert/` with the prospect's `version`, the new client's `slug` (typed, validated by

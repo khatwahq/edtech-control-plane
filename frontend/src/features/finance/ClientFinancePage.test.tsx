@@ -1,9 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
 import { apiError, chooseDay, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
+
+import type { ClientDetail } from "@/features/fleet/fleetApi";
 
 import type { Contract, Invoice, InvoiceSend, Payment, Recipient } from "./financeApi";
 
@@ -61,13 +63,14 @@ const HIDDEN = (invoice: Invoice): Invoice => ({
   credit_notes: invoice.credit_notes.map((note) => ({ ...note, amount_minor: null })),
 });
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
-  id: "p", client: CLIENT, kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
+  id: "p", client: CLIENT, kind: "payment", purpose: "upfront", purpose_from: "row", purpose_version: 0, service: "lms", service_from: "purpose", service_version: 0,
+  method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: null, note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
   duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
 const PAYMENTS = [
   PAYMENT({ id: "p-rev", kind: "reversal", received_on: "2026-11-25", reverses: "p-wrong", reason: "Made-up: entered for the wrong client." }),
-  PAYMENT({ id: "p-dup", received_on: "2026-11-22", reference: "TRX 9AB", duplicate_confirmed: true, duplicate_reason: "separate_payment" }),
+  PAYMENT({ id: "p-dup", purpose: null, purpose_from: null, service: null, service_from: null, received_on: "2026-11-22", reference: "TRX 9AB", duplicate_confirmed: true, duplicate_reason: "separate_payment" }),
   PAYMENT({ id: "p-refund", kind: "refund", method: "instapay", amount_minor: 6_500, received_on: "2026-11-21", note: "Made-up refund note." }),
   PAYMENT({ id: "p-wrong", received_on: "2026-11-20", reversed_by: "p-rev", method: "cash" }),
   PAYMENT({ id: "p-first", received_on: "2026-11-01", reference: "TRX9ab" }),
@@ -78,6 +81,15 @@ const RECIPIENTS: Recipient[] = [
   { id: "ct1", name: "Made-up Billing Person", role_label: "Accounts", email: "m•••@•••" },
   { id: "ct2", name: "Made-up Owner", role_label: "", email: "o•••@•••" },
 ];
+
+/** The client page's own read: a client reader is sent from the old address to that page's Money tab. */
+const DETAIL: ClientDetail = {
+  ...CLIENT, kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: null, contract_end: null, notes: "", domain: "", version: 1,
+  pinned_release: null, pinned_release_tag: null, pin_attention: null,
+  update_eligibility: { allowed: true, reason: "support_active" },
+  created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", contacts: [],
+};
 
 interface Options {
   invoices?: Invoice[];
@@ -105,6 +117,7 @@ function serve({
       proven = true;
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/api/clients/c1/") return Response.json(DETAIL);
     if (url.pathname === "/api/finance/contracts/") return Response.json({ results: [CONTRACT] });
     if (url.pathname === "/api/finance/invoices/" && request.method === "GET") {
       // the list carries no snapshot: only one invoice's answer does
@@ -234,8 +247,26 @@ describe("A client's finance page: the tabs", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
   });
 
+  it.each([
+    ["", "?tab=money"],
+    ["?tab=payments", "?tab=money"],
+    ["?tab=invoices&invoice=i-issued", "?tab=money&invoice=i-issued"],
+  ])("sends a client reader from %s to the client's Money tab", async (from, to) => {
+    const { router } = renderApp(`/finance/contracts/c1${from}`, meWith("finance.view", "clients.view"), serve().handler);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/clients/c1"));
+    expect(router.state.location.search).toBe(to);
+    if (from.includes("invoice=")) expect(await screen.findByRole("dialog", { name: /^Invoice INV-2026-0007/ })).toBeVisible();
+  });
+
+  it("sends someone who records payments and reads clients to the Money tab, with the payments and no invoice read", async () => {
+    const { fetch, router } = renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment", "clients.view"), serve().handler);
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/clients/c1?tab=money"));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/finance/clients/c1/payments/"));
+    expect(requestsOf(fetch).filter((line) => line.includes("/finance/invoices/"))).toEqual([]);
+  });
+
   it("links back to the client's page for a client reader", async () => {
-    renderApp("/finance/contracts/c1", meWith("finance.view", "clients.view"), serve().handler);
+    renderApp("/finance/contracts/c1?tab=contract", meWith("finance.view", "clients.view"), serve().handler);
     expect(await screen.findByRole("link", { name: "Client page" })).toHaveAttribute("href", "/clients?client=c1");
   });
 });
@@ -311,6 +342,144 @@ describe("A client's finance page: invoices", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Invoice issued."));
   });
 
+  it("an out-of-date draft is not issued: the dialog says so, rebuilds it, and Issue comes back on the new draft", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({
+      stepped: true,
+      write: (_request, url) => {
+        if (url.pathname.endsWith("/issue/")) {
+          state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 4, newer_data: true } : row));
+          return apiError(409, "stale_draft");
+        }
+        state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 5, newer_data: false } : row));
+        return undefined;
+      },
+    });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" })).getByRole("button", { name: "Issue invoice" }));
+    const again = within(await screen.findByRole("dialog", { name: "Rebuild the Oct 2026 draft?" }));
+    expect(again.getByText(/^This draft is out of date/)).toBeVisible();
+    expect(again.queryByRole("button", { name: "Issue invoice" })).toBeNull();
+    await waitFor(() => expect(screen.getByText("Newer data available")).toBeInTheDocument()); // the reloaded draft, version 4
+    await user.click(again.getByRole("button", { name: "Rebuild draft" }));
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-draft/rebuild/", body: { version: 4 } }]));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Draft rebuilt. Look at it again before you issue it."));
+    expect(await screen.findByRole("button", { name: "Issue" })).toBeVisible();
+  });
+
+  it("a draft without its revenue share is issued only after that is confirmed, naming the reason", async () => {
+    const user = userEvent.setup();
+    const missing = INVOICE({ id: "i-draft", version: 3, commission_notes: [{ code: "not_reconciled", text: "the sales events do not match" }] });
+    const { handler, state } = serve({ stepped: true, invoices: [missing] });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    expect(confirm.getByText("Confirm it, or wait until the revenue share can be counted.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+    await user.click(confirm.getByRole("checkbox", { name: /will not be billed on this invoice/ }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/invoices/i-draft/issue/", body: { version: 3, confirm_missing_commission: ["not_reconciled"] } }]));
+  });
+
+  it("a missing revenue share the page did not know of yet: the refusal asks for the confirmation", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, write: (_request, _url, body) => (body.confirm_missing_commission ? undefined : apiError(409, "orders_not_reported")) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await user.click(await confirm.findByRole("checkbox", { name: /will not be billed on this invoice/ }));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: ["orders_not_reported"] }]));
+  });
+
+  it("shows every reason the revenue share is missing with where to fix it, sends them all, and asks again for a new one", async () => {
+    const user = userEvent.setup();
+    const missing = INVOICE({ id: "i-draft", version: 3, commission_notes: [{ code: "no_terms", text: "" }, { code: "rate_not_set", text: "" }] });
+    const all = ["rate_not_set", "student_count_source_not_chosen"];
+    const { handler, state } = serve({ stepped: true, invoices: [missing], write: (_request, _url, body) =>
+      ((body.confirm_missing_commission as string[]).length === 2 ? undefined : apiError(409, "student_count_source_not_chosen", { missing_commission: all })) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
+    await user.click(await detail.findByRole("button", { name: "Issue" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
+    expect(confirm.getAllByRole("listitem")).toHaveLength(1); // a contract with no terms owes no share: never asked
+    expect(confirm.getByRole("link", { name: "Open the contract" })).toHaveAttribute("href", "/finance/contracts/c1?tab=contract");
+    await user.click(confirm.getByRole("checkbox"));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    expect(await confirm.findByRole("link", { name: "Open finance settings" })).toHaveAttribute("href", "/finance/settings");
+    expect(confirm.getByRole("checkbox")).not.toBeChecked();
+    await user.click(confirm.getByRole("checkbox"));
+    await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
+    await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 3, confirm_missing_commission: all }]));
+  });
+
+  it.each([["The reversed orders: it is taken off that automatic credit", true], ["Something else: that automatic credit stays", false]] as const)(
+    "a credit note while reversed orders are still to credit says whether it is for them: %s", async (answer, value) => {
+      const user = userEvent.setup();
+      const billed = { ...ISSUED, credit_notes: [], order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 0, open_minor: 500 } };
+      const { handler, state } = serve({ stepped: true, invoices: [billed] });
+      renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+      await user.click(await screen.findByRole("button", { name: "Credit note" }));
+      const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+      await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+      await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+      await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+      expect(dialog.getByText("Choose what this credit note is for.")).toBeVisible();
+      await user.click(await dialog.findByRole("radio", { name: answer }));
+      if (value) {
+        await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+        expect(dialog.getByText("For the reversed orders, give at most XXX 5.00.")).toBeVisible();
+        await user.clear(dialog.getByRole("textbox", { name: "Amount (XXX)" }));
+        await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "5");
+      }
+      await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+      await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 2, amount_minor: value ? 500 : 600, reason: "Agreed", for_reversed_orders: value }]));
+    });
+
+  it("asks it too when only the refusal says reversed orders are still to credit", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, write: (_request, _url, body) => ("for_reversed_orders" in body ? undefined : apiError(409, "order_credit_open", { open_minor: 500 })) });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    await user.click(await screen.findByRole("button", { name: "Credit note" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await user.click(await dialog.findByRole("radio", { name: "Something else: that automatic credit stays" }));
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await waitFor(() => expect(state.writes.at(-1)?.body).toMatchObject({ amount_minor: 600, for_reversed_orders: false }));
+  });
+
+  it("keeps that question, and the answer given, when the next refusal is about something else", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({
+      stepped: true,
+      write: (_request, _url, body) => ("for_reversed_orders" in body ? apiError(400, "too_long") : apiError(409, "order_credit_open", { open_minor: 500 })),
+    });
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    await user.click(await screen.findByRole("button", { name: "Credit note" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Credit note on invoice/ }));
+    await user.type(dialog.getByRole("textbox", { name: "Amount (XXX)" }), "6");
+    await user.type(dialog.getByRole("textbox", { name: "Reason" }), "Agreed");
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    await user.click(await dialog.findByRole("radio", { name: "Something else: that automatic credit stays" }));
+    await user.click(dialog.getByRole("button", { name: "Issue credit note" }));
+    expect(await dialog.findByText("The reason is too long: at most 500 characters.")).toBeVisible();
+    expect(dialog.getByRole("radio", { name: "Something else: that automatic credit stays" })).toBeChecked();
+  });
+
+  it("a billed invoice says how many of its orders were reversed, and what is still to credit", async () => {
+    const billed = { ...ISSUED, order_credits: { billed_count: 12, reversed_count: 2, credited_minor: 1000, credit_notes_minor: 300, open_minor: 500 } };
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith("finance.view", "finance.manage", "clients.business_metrics"), serve({ invoices: [billed] }).handler);
+    expect(await screen.findByText("2 of the 12 orders billed here were reversed later. Credited on later invoices: XXX 10.00. Credited by credit notes: XXX 3.00. XXX 5.00 more comes off the client's next invoice by itself.")).toBeVisible();
+  });
+
   it("a draft whose commission is hidden is not offered Issue, only an adjustment", async () => {
     const commissioned = INVOICE({ id: "i-draft", commission: "shown", lines: [...DRAFT.lines, { position: 2, kind: "commission", description: "Commission", amount_minor: 1, basis: {}, adjustment: null }] });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage"), serve({ invoices: [commissioned], hide: true }).handler);
@@ -327,29 +496,21 @@ describe("A client's finance page: invoices", () => {
       write: () => {
         calls += 1;
         if (calls === 1) {
-          state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 4 } : row));
+          state.invoices = state.invoices.map((row) => (row.id === "i-draft" ? { ...row, version: 4, period: "2026-11" } : row));
           return apiError(409, "stale_version", { version: 4 });
         }
         return undefined;
       },
     });
-    const { fetch, store } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
+    renderApp("/finance/contracts/c1?tab=invoices&invoice=i-draft", meWith("finance.view", "finance.manage", "clients.business_metrics"), handler);
     const detail = within(await screen.findByRole("dialog", { name: /^Invoice Draft/ }));
     await user.click(await detail.findByRole("button", { name: "Issue" }));
     const confirm = within(await screen.findByRole("dialog", { name: "Issue the Oct 2026 invoice?" }));
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
     expect(await confirm.findByText(/Someone else changed this invoice meanwhile/)).toBeVisible();
-    await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/invoices/i-draft/").length).toBeGreaterThan(1));
-    // The reloaded invoice must be in the cache (not only fetched) before the next try: a click while the reload is
-    // still in flight would send version 3 (the CI flake of 15 Dec).
-    const cachedVersion = () =>
-      Object.values((store.getState() as { api: { queries: Record<string, { endpointName?: string; data?: unknown }> } }).api.queries)
-        .filter((query) => query.endpointName === "getInvoice")
-        .map((query) => (query.data as Invoice | undefined)?.version);
-    await waitFor(() => expect(cachedVersion()).toContain(4));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // The dialog itself shows the reloaded invoice (its month is in the title) before the next try: the version it sends
+    // comes from the same render, so a click after this cannot name the old one.
+    expect(await screen.findByRole("dialog", { name: "Issue the Nov 2026 invoice?" })).toBeVisible();
     await user.click(confirm.getByRole("button", { name: "Issue invoice" }));
     await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([{ version: 4 }]));
   });
@@ -416,7 +577,7 @@ describe("A client's finance page: invoices", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Adjust the Oct 2026 draft" }));
     await user.click(dialog.getByRole("button", { name: "Add adjustment" }));
     expect(dialog.getByText("Choose whether it adds to or takes off the invoice.")).toBeVisible();
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Direction" }), "Takes off the invoice");
+    await user.click(dialog.getByRole("radio", { name: "Takes off the invoice" }));
     await user.type(dialog.getByLabelText("Amount (XXX)"), "100");
     await user.type(dialog.getByLabelText("Reason"), "Made-up: corrected report.");
     await user.click(dialog.getByRole("button", { name: "Add adjustment" }));
@@ -441,7 +602,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { fetch } = renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
     const { detail, dialog } = await openSend(user);
     expect(dialog.getByText(/no attachment and no link/)).toBeVisible();
-    const to = dialog.getByRole("combobox", { name: "To" });
+    const to = await dialog.findByRole("combobox", { name: "To" });
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     expect(dialog.getByText("Choose who receives it.")).toBeVisible();
     expect(state.writes).toEqual([]);
@@ -462,14 +623,14 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { handler, state } = serve({ stepped: true });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
     let { dialog } = await openSend(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Document" }), "Credit note CN-2026-0001");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "Document" }), "Credit note CN-2026-0001");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     expect(dialog.getByText("Credit note CN-2026-0001 goes to Made-up Owner, o•••@•••.")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     await waitFor(() => expect(state.writes).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Email invoice INV-2026-0007" })).toBeNull());
     ({ dialog } = await openSend(user));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     await confirmStepUp(user, /Email an invoice/);
     await waitFor(() => expect(state.writes.map((write) => write.body)).toEqual([
@@ -484,7 +645,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { handler, state } = serve({ stepped: true, outcome: "failed" });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-overdue", meWith(...SENDER), handler);
     const { detail, dialog } = await openSend(user, "i-overdue", "INV-2026-0005");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     expect(await dialog.findByText(FAILED_TEXT)).toBeVisible();
     expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
@@ -520,7 +681,7 @@ describe("A client's finance page: the invoice's email (PR F9)", () => {
     const { handler } = serve({ write: (_request, url) => (url.pathname.endsWith("/send/") ? apiError(409, "company_name_missing") : undefined) });
     renderApp("/finance/contracts/c1?tab=invoices&invoice=i-issued", meWith(...SENDER), handler);
     const { dialog } = await openSend(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
+    await chooseOption(user, await dialog.findByRole("combobox", { name: "To" }), "Made-up Owner, o•••@•••");
     await user.click(dialog.getByRole("button", { name: "Send email" }));
     expect(await dialog.findByText("Set the company name in the finance settings first: the email names who it is from.")).toBeVisible();
   });
@@ -567,14 +728,38 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
     await screen.findByRole("table", { name: "Payments" });
     expect(rowsOf("Payments")).toEqual([
-      "25 Nov 2026ReversalBank transfer—XXX 1,500.00Reverses the payment of 20 Nov 2026Reason: Made-up: entered for the wrong client.",
-      "22 Nov 2026PaymentBank transferTRX 9ABXXX 1,500.00Duplicate confirmedIt is a separate payment",
-      "21 Nov 2026RefundInstaPay—XXX 65.00Made-up refund note.",
-      "20 Nov 2026PaymentCash—XXX 1,500.00Reversedby the reversal of 25 Nov 2026",
-      "1 Nov 2026PaymentBank transferTRX9abXXX 1,500.00",
+      "25 Nov 2026XXX 1,500.00ReversalUpfront orderLMSBank transfer—Reverses the payment of 20 Nov 2026Reason: Made-up: entered for the wrong client.",
+      "22 Nov 2026XXX 1,500.00PaymentNot classifiedBank transferTRX 9ABDuplicate confirmedIt is a separate payment",
+      "21 Nov 2026XXX 65.00RefundUpfront orderLMSInstaPay—Made-up refund note.",
+      "20 Nov 2026XXX 1,500.00PaymentUpfront orderLMSCash—Reversedby the reversal of 25 Nov 2026",
+      "1 Nov 2026XXX 1,500.00PaymentUpfront orderLMSBank transferTRX9ab",
     ]);
     expect(screen.getByRole("link", { name: "Reverses the payment of 20 Nov 2026" })).toHaveAttribute("href", "#payment-p-wrong");
     expect(screen.getByRole("link", { name: "by the reversal of 25 Nov 2026" })).toHaveAttribute("href", "#payment-p-rev");
+  });
+
+  it("is in Arabic: the table, and classifying a payment", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=payments", { ...meWith("finance.view", "finance.record_payment"), language: "ar" }, serve().handler);
+    const table = within(await screen.findByRole("table", { name: "المدفوعات" }));
+    for (const name of ["يوم الاستلام", "المبلغ", "النوع", "الغرض", "الطريقة", "المرجع", "التفاصيل"]) expect(table.getByRole("columnheader", { name })).toBeVisible();
+    expect(table.getByRole("link", { name: /إلغاء لدفعة 20 نوفمبر 2026/ })).toBeVisible();
+    await user.click(table.getByRole("button", { name: "صنّفها" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "صنّف الدفعة" }));
+    await user.click(dialog.getByRole("button", { name: "احفظ" }));
+    expect(await dialog.findByText("اختار الفلوس دي عشان إيه.")).toBeVisible();
+  });
+
+  it("is in Arabic around it too: the title, the tabs from the right, months, dates and money", async () => {
+    renderApp("/finance/contracts/c1?tab=invoices", { ...meWith("finance.view", "clients.business_metrics"), language: "ar" }, serve().handler);
+    const table = await screen.findByRole("table", { name: "الفواتير" });
+    const row = within(table).getByTitle("INV-2026-0007").closest("tr")!;
+    const plain = row.textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of ["سبتمبر 2026", "3 أكتوبر 2026", "17 ديسمبر 2026", "صادرة", "1,750.50 XXX", "عرض"]) expect(plain).toContain(text);
+    expect(screen.getByRole("heading", { name: /: المالية$/ })).toBeVisible();
+    const tabs = screen.getByRole("tablist", { name: "أقسام المالية" });
+    expect(tabs.closest("[dir]")).toHaveAttribute("dir", "rtl");
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["العقد", "الباقة", "الحركات", "الفواتير", "المدفوعات"]);
   });
 
   it("records a payment in whole minor units after a fresh code", async () => {
@@ -583,22 +768,26 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    expect(dialog.getByLabelText("Currency")).toHaveValue("XXX"); // the contract's currency, a starting point only
-    await user.click(dialog.getByRole("button", { name: "Record" }));
-    expect(dialog.getByText("Choose a payment or a refund.")).toBeVisible();
+    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked(); // the contract's currency, a starting point only
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByRole("radio", { name: "Payment received" })).toBeChecked();
+    expect(dialog.getByText("Choose what the money is for.")).toBeVisible();
     expect(dialog.getByText("Choose how the money came.")).toBeVisible();
+    expect(dialog.getByText("Write what one unit of the currency was worth in EGP that day.")).toBeVisible();
     expect(dialog.getByText("Choose the day the money was received.")).toBeVisible();
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "InstaPay");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "InstaPay" }));
     await user.type(dialog.getByLabelText("Amount"), "1,500.5");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "  TRX-77  ");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
     await confirmStepUp(user, /Record a client's payment or refund, or reverse one/);
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
-      body: { kind: "payment", method: "instapay", amount_minor: 150_050, currency: "XXX", received_on: "2026-12-01", reference: "TRX-77", note: "" },
+      body: { kind: "payment", purpose: "upfront", method: "instapay", amount_minor: 150_050, currency: "XXX", fx_rate: "48.35", received_on: "2026-12-01", reference: "TRX-77", note: "" },
     }]));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Payment recorded."));
     expect(screen.queryByRole("dialog", { name: "Record payment" })).toBeNull();
@@ -615,13 +804,15 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Bank transfer");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "Bank transfer" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
     await user.type(dialog.getByLabelText("Reference"), "trx 9ab");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
 
     const warning = within(await dialog.findByRole("alert", { name: "Possible duplicate" }));
     // the 409 gives the first match's day (written as the panel writes days) and the matching rows' ids, nothing more
@@ -641,7 +832,7 @@ describe("A client's finance page: payments", () => {
     await waitFor(() => expect(state.writes).toEqual([{
       path: "/api/finance/clients/c1/payments/",
       body: {
-        kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", received_on: "2026-12-01", reference: "trx 9ab",
+        kind: "payment", purpose: "upfront", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", fx_rate: "48.35", received_on: "2026-12-01", reference: "trx 9ab",
         note: "Made-up: the bank reused the reference.", confirm_duplicate: true, duplicate_reason: "other",
       },
     }]));
@@ -654,17 +845,19 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Payment received");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Cash");
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "1500");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
-    await user.click(dialog.getByRole("button", { name: "Record" }));
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
     expect(await dialog.findByRole("alert", { name: "Possible duplicate" })).toBeVisible();
     expect(dialog.getByText(/^1 earlier row matches\./)).toBeVisible();
     await user.type(dialog.getByLabelText("Amount"), "0");
     expect(dialog.queryByRole("alert", { name: "Possible duplicate" })).toBeNull();
-    expect(dialog.getByRole("button", { name: "Record" })).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Record payment" })).toBeVisible();
   });
 
   it("a double click records once: the button is off while the request runs", async () => {
@@ -679,17 +872,160 @@ describe("A client's finance page: payments", () => {
     const { fetch } = renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), slow);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Refund paid out");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Method" }), "Cash");
+    await user.click(dialog.getByRole("radio", { name: "Refund paid out" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "65");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
     await user.click(dialog.getByLabelText("Received on"));
     await chooseDay(user, "2026-12-01");
-    await user.dblClick(dialog.getByRole("button", { name: "Record" }));
-    expect(dialog.getByRole("button", { name: "Record" })).toBeDisabled();
+    await user.dblClick(dialog.getByRole("button", { name: "Record refund" }));
+    expect(dialog.getByRole("button", { name: "Record refund" })).toBeDisabled();
     release();
     await waitFor(() => expect(success).toHaveBeenCalledWith("Refund recorded."));
     expect(requestsOf(fetch).filter((line) => line.startsWith("POST"))).toHaveLength(1);
-    expect(state.writes).toHaveLength(1);
+    expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ kind: "refund", purpose: "revenue_share" }) })]);
+  });
+
+  it("asks for the service of other money, and a refund starts from the payment it likely returns", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true, payments: [PAYMENT({ id: "p-ai", purpose: "other", service: "khatwa_ai", service_from: "tag", service_version: 1 })] });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    expect(dialog.queryByRole("combobox", { name: "Service" })).toBeNull(); // it is the LMS by itself
+    await user.click(dialog.getByRole("radio", { name: "Payment received" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByText("Choose the service, or that it is for none.")).toBeVisible();
+    await user.click(dialog.getByRole("radio", { name: "Refund paid out" }));
+    expect(dialog.getByText(/^Taken from the payment of 20 Nov 2026\./)).toBeVisible();
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
+    await user.type(dialog.getByLabelText("Amount"), "65");
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
+    await user.click(dialog.getByLabelText("Received on"));
+    await chooseDay(user, "2026-12-01");
+    await user.click(dialog.getByRole("button", { name: "Record refund" }));
+    await waitFor(() => expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ kind: "refund", purpose: "other", service: "khatwa_ai" }) })]));
+  });
+
+  it("asks what other money was worth in EGP: the month's entered rate to start from, or a typed one; EGP is never asked", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true });
+    const rate = (month: string, value: string, current: boolean) => ({ id: month + value, month, from_currency: "USD", to_currency: "EGP", rate: value, source_note: "", entered_by: { id: "u", name: "A" }, entered_at: "2026-12-01T10:00:00Z", current });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), (request, url) =>
+      (url.pathname === "/api/finance/fx-rates/" ? Response.json({ results: [rate("2026-12-01", "48.5000000000", true), rate("2026-12-01", "47.0000000000", false), rate("2026-11-01", "50.0000000000", true)], more: false }) : handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
+    await user.click(dialog.getByRole("radio", { name: "EGP" }));
+    expect(dialog.queryByLabelText("Rate to EGP")).toBeNull();
+    await user.click(dialog.getByRole("radio", { name: "USD" }));
+    expect(dialog.getByLabelText("Rate to EGP")).toHaveValue(""); // no day yet, so no month's rate
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
+    await user.type(dialog.getByLabelText("Amount"), "1000");
+    await user.click(dialog.getByLabelText("Received on"));
+    await chooseDay(user, "2026-12-01");
+    await waitFor(() => expect(dialog.getByLabelText("Rate to EGP")).toHaveValue("48.5"));
+    expect(dialog.getByRole("status", { name: "Worth in EGP" })).toHaveTextContent("EGP 48,500.00");
+    await user.clear(dialog.getByLabelText("Rate to EGP"));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "0");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByText("Give the exchange rate as a number above zero, with at most 10 decimals.")).toBeVisible();
+    await user.clear(dialog.getByLabelText("Rate to EGP"));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48,5");
+    expect(dialog.getByRole("status", { name: "Worth in EGP" })).toHaveTextContent("—");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    expect(dialog.getByText("Write the rate with a dot before any decimals, like 48.5, and no commas.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+    await user.clear(dialog.getByLabelText("Rate to EGP"));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.72");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(state.writes).toEqual([expect.objectContaining({ body: expect.objectContaining({ currency: "USD", amount_minor: 100_000, fx_rate: "48.72" }) })]));
+  });
+
+  it("sends no rate with a payment in EGP, even after one was typed for another currency", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve({ stepped: true });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: /Record payment/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
+    await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
+    await user.click(dialog.getByRole("radio", { name: "EGP" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+    await user.click(dialog.getByRole("radio", { name: "Cash" }));
+    await user.type(dialog.getByLabelText("Amount"), "1000");
+    await user.click(dialog.getByLabelText("Received on"));
+    await chooseDay(user, "2026-12-01");
+    await user.click(dialog.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(state.writes).toHaveLength(1));
+    expect((state.writes[0] as { body: object }).body).not.toHaveProperty("fx_rate");
+  });
+
+  it("classifies an old payment: its purpose, then its service, each with its own version and code", async () => {
+    const user = userEvent.setup();
+    const { handler, state } = serve();
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Choose what the money is for.")).toBeVisible();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Service" }), "VStream");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await confirmStepUp(user, /Record a client's payment or refund/);
+    await waitFor(() => expect(state.writes).toEqual([{ path: "/api/finance/payments/p-dup/purpose/", body: { purpose: "other", version: 0 } }]));
+    await confirmStepUp(user, /Record a client's payment or refund/);
+    await waitFor(() => expect(state.writes[1]).toEqual({ path: "/api/finance/payments/p-dup/service/", body: { service: "vstream", version: 0 } }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Classification saved."));
+  });
+
+  it("says when the purpose was saved and the service was not", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve({ stepped: true, write: (_request, url) => (url.pathname.endsWith("/service/") ? apiError(409, "stale_version", { version: 3 }) : undefined) });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Service" }), "LMS");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByText("What it is for was saved. The service was not:")).toBeVisible();
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  it("after someone else's correction, the form shows what they saved and saving again does not undo it", async () => {
+    const user = userEvent.setup();
+    const rows = PAYMENTS.map((row) => ({ ...row }));
+    const { handler, state } = serve({
+      stepped: true,
+      payments: rows,
+      write: () => {
+        rows.splice(0, rows.length, ...rows.map((row) => (row.id === "p-dup" ? { ...row, purpose: "upfront" as const, purpose_version: 2, service: "vstream" as const, service_from: "tag" as const, service_version: 2 } : row)));
+        return apiError(409, "stale_version", { version: 2 });
+      },
+    });
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByText(/The form now shows the payment as it is saved/)).toBeVisible();
+    await waitFor(() => expect(dialog.getByRole("combobox", { name: "Service" })).toHaveTextContent("VStream"));
+    expect(dialog.getByRole("combobox", { name: "What it is for" })).toHaveTextContent("Upfront order");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Nothing is changed.")).toBeVisible();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("asks for the service when a payment becomes other money", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.record_payment"), serve({ stepped: true }).handler);
+    await user.click(await screen.findByRole("button", { name: "Classify" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Classify the payment" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Other");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Choose the service, or that it is for none.")).toBeVisible();
   });
 
   it("reverses a payment with a reason after a fresh code, and says a refusal in words", async () => {
@@ -747,26 +1083,30 @@ describe("A client's finance page: on a phone", () => {
     renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
     const table = await screen.findByRole("table", { name: "Invoices" });
     const label = within(table).getByTitle("INV-2026-0007");
-    expect(label).toHaveClass("max-[479px]:truncate", "max-[479px]:max-w-[28vw]");
+    expect(label).toHaveClass("max-[480px]:truncate", "max-[480px]:max-w-[28vw]");
     const total = within(table).getAllByText("XXX 1,750.50")[0]?.closest("td");
-    expect(total).toHaveClass("whitespace-nowrap", "max-[479px]:px-2");
+    expect(total).toHaveClass("whitespace-nowrap", "max-[480px]:px-2");
   });
 
-  it("puts the payments' Amount second", async () => {
+  it("shows each payment as a card with its amount, purpose and Reverse button, without a table to scroll", async () => {
     phone();
-    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view"), serve().handler);
-    await screen.findByRole("table", { name: "Payments" });
-    expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Method", "Reference", "Details"]);
-    expect(rowsOf("Payments")[4]).toBe("1 Nov 2026XXX 1,500.00PaymentBank transferTRX9ab");
+    renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), serve().handler);
+    const cards = await screen.findByRole("list", { name: "Payments" });
+    expect(screen.queryByRole("table", { name: "Payments" })).toBeNull();
+    const card = within(cards).getByText("TRX9ab").closest("li")!;
+    expect(card).toHaveTextContent("Received on1 Nov 2026");
+    expect(card).toHaveTextContent("PurposeUpfront order");
+    expect(card).toHaveTextContent("XXX 1,500.00");
+    expect(within(card).getByRole("button", { name: "Reverse" })).toBeVisible();
   });
 
-  it("keeps the desktop order of both tables", async () => {
+  it("keeps the desktop order of the invoices, and shows a payment's amount beside its day at every width", async () => {
     const user = userEvent.setup();
     renderApp("/finance/contracts/c1?tab=invoices", meWith("finance.view", "clients.business_metrics"), serve().handler);
     await screen.findByRole("table", { name: "Invoices" });
     expect(heads("Invoices")).toEqual(["Number", "Month", "Issued on", "Due on", "Status", "Total", "Days overdue", "Open"]);
     await user.click(screen.getByRole("tab", { name: "Payments" }));
     await screen.findByRole("table", { name: "Payments" });
-    expect(heads("Payments")).toEqual(["Received on", "Kind", "Method", "Reference", "Amount", "Details"]);
+    expect(heads("Payments")).toEqual(["Received on", "Amount", "Kind", "Purpose", "Method", "Reference", "Details"]);
   });
 });
