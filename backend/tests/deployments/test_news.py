@@ -9,6 +9,7 @@ import pytest
 from django.utils import timezone
 
 from deployments import services
+from deployments.models import Deployment
 from notifications import services as notifications
 from notifications.models import Alert, Notification
 
@@ -79,8 +80,13 @@ def test_a_message_that_cannot_be_written_changes_nothing_and_is_tried_again(dep
 
 
 def test_an_old_deployment_is_not_told(deployer, clock, world, fake, monkeypatch):
-    run(fake, to_queued(deployer, clock, fake, world))
+    row = run(fake, to_queued(deployer, clock, fake, world))
     _report(world.server, "v1.1.0")
-    monkeypatch.setattr(services, "TELL_WINDOW", timedelta(0))  # what every deployment before this release is
+    with monkeypatch.context() as patch:
+        patch.setattr(services, "_tell_succeeded", lambda now: None)  # as the release before this one
+        services.tick()
+    long_ago = timezone.now() - services.TELL_WINDOW - timedelta(minutes=1)
+    old = Deployment.objects.filter(pk=row.pk, state="verified")  # guard: unscoped-ok: test
+    assert old.update(settled_at=long_ago) == 1
     services.tick()
     assert told() == []

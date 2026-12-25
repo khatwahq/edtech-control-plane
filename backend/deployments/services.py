@@ -1047,8 +1047,8 @@ def _tell_succeeded(now) -> None:
         alerted = DeployEvent.objects.filter(deployment=OuterRef("pk"), alert_kind__in=(FAILED,))
         # guard: unscoped-ok: the same sweep: the first gated deploy's own delivery
         installed = FeatureDelivery.objects.filter(deployment=OuterRef("pk"), state=FeatureDelivery.State.CONFIRMED)
-        # guard: unscoped-ok: the same sweep
         rows = (
+            # guard: unscoped-ok: the same sweep
             Deployment.objects.filter(state=S.VERIFIED, settled_at__gte=now - TELL_WINDOW)
             .exclude(Exists(alerted))
             .filter(Q(first_gated_file__isnull=True) | Exists(installed))
