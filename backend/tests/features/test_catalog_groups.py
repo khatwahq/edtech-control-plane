@@ -18,7 +18,12 @@ from .conftest import create
 from .test_signer import A, B, choose_for, file_of, kek, key, make_client, make_request, requester  # noqa: F401
 from .test_signer_vector import CLIENT, EXPIRES_AT, ISSUED_AT, VERSION, vector_key
 
-# sha256 of the file below, made with the catalog as it was before groups existed (main at 65501ed)
+# The catalog's keys when groups were added, and the sha256 of the file below with them, made before groups existed
+# (main at 65501ed). A key added later is not in this list, so the digest never has to be made again.
+KEYS_BEFORE_GROUPS = (
+    "interactive_questions", "lecture_chapters", "ai_speaking", "payment_gateway", "suspended_mode", "lecture_studio",
+    "exams", "online_sales", "parent_portal", "student_tracking", "student_notes", "reports",
+)  # fmt: skip
 BEFORE_GROUPS = "b34362bae5db86e2e9925af10a3a582b132bedbd2f9cf864ada8be3a5e07f67e"
 
 
@@ -28,8 +33,8 @@ def regrouped() -> tuple[catalog.Feature, ...]:
 
 
 def whole_catalog_file() -> bytes:
-    """Every key of the catalog, in catalog order as the signer orders them, signed with the vector's test key."""
-    enabled = catalog.ordered(feature.key for feature in catalog.FEATURES)
+    """Every key the catalog had then, in catalog order as the signer orders them, signed with the vector's test key."""
+    enabled = catalog.ordered(KEYS_BEFORE_GROUPS)
     return signer.build_file(
         vector_key(), client=CLIENT, version=VERSION, issued_at=ISSUED_AT, expires_at=EXPIRES_AT, enabled=enabled
     )
