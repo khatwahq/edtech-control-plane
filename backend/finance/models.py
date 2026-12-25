@@ -920,6 +920,7 @@ OVERDUE_PROPOSAL_DAYS = 30  # the owner's number (§11.2, FQ7): days overdue bef
 MAX_DAYS_SETTING = 365
 REASON_MAX = 500
 COMPANY_NAME_MAX = 200
+INVOICE_FOOTER_MAX = 300
 
 
 class FinanceSettings(BaseModel):
@@ -952,6 +953,9 @@ class FinanceSettings(BaseModel):
     # the seller's name an emailed invoice carries (PR F9, design/finance.md §4.4): empty until the Owner sets it, and
     # no invoice is emailed meanwhile
     company_name = models.CharField(max_length=COMPANY_NAME_MAX, blank=True, default="")
+    # one line of plain text under an invoice ("" for none), copied into the snapshot at issue: a later change never
+    # reaches an issued invoice
+    invoice_footer = models.CharField(max_length=INVOICE_FOOTER_MAX, blank=True, default="")
     overdue_proposal_days = models.PositiveSmallIntegerField(default=OVERDUE_PROPOSAL_DAYS)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"

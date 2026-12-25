@@ -850,6 +850,7 @@ def _client_part(client: Client) -> dict:
 def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dict:
     version = invoice.contract_version
     report = invoice.monthly_report
+    footer = finance_settings.current().invoice_footer
     return {
         "schema": INVOICE_SCHEMA,
         "number": invoice.number,
@@ -874,8 +875,15 @@ def _snapshot(invoice: Invoice, client: Client, lines: list[InvoiceLine]) -> dic
             if report is not None
             else None
         ),
+        **({"footer": footer} if footer else {}),  # the Settings' text now; no key when there is none
         "salt": _salt(),
     }
+
+
+def footer_of(invoice: Invoice) -> str | None:
+    """The footer the invoice was issued with, from its snapshot only. ``None`` for a draft, for an invoice issued with
+    no footer and for one issued before there was such a setting: never the Settings' text of today."""
+    return (json.loads(invoice.snapshot).get("footer") or None) if invoice.snapshot else None
 
 
 # --- issue ----------------------------------------------------------------------------------------------------------
