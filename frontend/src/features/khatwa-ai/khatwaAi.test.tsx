@@ -419,3 +419,36 @@ describe("Khatwa AI: numbers and words", () => {
     expect(texts.filter((text) => !(text in AI_AR))).toEqual([]);
   });
 });
+
+describe("Khatwa AI: prosody", () => {
+  const overview = (...clients: AiClient[]) => ({ "overview/": () => Response.json({ enabled: true, clients, totals: TOTALS }) });
+  const azure = { "providers/": () => Response.json({ ...PROVIDERS, providers: PROVIDERS.providers.map((row) => (row.id === "azure_speech" ? { ...row, prosody_extra_micro_per_hour: 300_000, prosody_locales: ["en-US"] } : row)) }) };
+  const NAME = "Pronunciation + rhythm and intonation (Prosody): Bluebird Tutors";
+
+  it("switches it for one client and sends nothing else, with its cost and its limits beside it", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve({ ...overview(client({ prosody_enabled: false })), ...azure });
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    expect(await screen.findByText(/not comparable.*It adds \$0\.30 to our cost for each hour of audio\. Azure scores it only for: American English\./)).toBeVisible();
+    await user.click(toggle);
+    await waitFor(() => expect(writes).toEqual([{ method: "PATCH", path: "clients/c1/", body: { prosody_enabled: true } }]));
+  });
+
+  it("is off limits on an older AI server and for a reader", async () => {
+    renderApp("/khatwa-ai", meWith("aireviewer.view"), serve({ ...overview(client({ prosody_enabled: null }), { ...OTHER, prosody_enabled: true }), ...azure }).handler);
+    expect(await screen.findByRole("switch", { name: NAME })).toBeDisabled();
+    expect(screen.getByText("Not on this AI server yet")).toBeVisible();
+    expect(screen.getByRole("switch", { name: /Sample Client 03/ })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: /Sample Client 03/ })).toBeChecked();
+  });
+
+  it("says that nothing was changed when the AI server does not have it", async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(toast, "error");
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve({ ...overview(client({ prosody_enabled: false })), "clients/c1/": () => apiError(409, "prosody_not_supported") }).handler);
+    await user.click(await screen.findByRole("switch", { name: NAME }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("The AI server does not have prosody yet, so nothing was changed. Update it first."));
+    expect(screen.getByRole("switch", { name: NAME })).not.toBeChecked();
+  });
+});

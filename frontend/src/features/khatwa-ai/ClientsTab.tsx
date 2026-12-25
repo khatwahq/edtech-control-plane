@@ -4,15 +4,16 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
+import { Switch } from "@/components/ui/switch";
 import { useMe } from "@/features/auth/useMe";
 import { hasPermission } from "@/features/auth/permissions";
 import { formatInstantDayShort } from "@/lib/datetime";
 
 import { AddClientDialog } from "./AddClientDialog";
-import { AI_COSTS, AI_MANAGE, type AiClient, type AiProviders, type AiRequest, useDecideAiRequestMutation, useGetAiOverviewQuery, useGetAiProvidersQuery, useGetAiRequestsQuery } from "./khatwaAiApi";
+import { AI_COSTS, AI_MANAGE, type AiClient, type AiProvider, type AiProviders, type AiRequest, useDecideAiRequestMutation, useGetAiOverviewQuery, useGetAiProvidersQuery, useGetAiRequestsQuery, useSetAiProsodyMutation } from "./khatwaAiApi";
 import { dayWords, minutes, usedPercent } from "./format";
 import { Packs } from "./Packs";
-import { refusal, type Tx, useAiText } from "./text";
+import { refusal, type Tx, useAiText, useAmountText } from "./text";
 import { Card, Cell, ClientName, Kpis, ManageButton, Meter, Modal, MoneyAmount, Mono, NotConnected, Note, Quiet, ReadState, Row, Table } from "./ui";
 
 /** In a narrow place a request is a small block: client and pack, date and pool, then its buttons on a line of their own. */
@@ -89,6 +90,7 @@ export function ClientsTab() {
         </Table>
       </Card>
 
+      <Prosody clients={clients} azure={providers.data?.providers.find((row) => row.id === "azure_speech")} manages={manages} />
       <Packs clients={clients.map((row) => row.client)} manages={manages} />
       {adding && <AddClientDialog clients={clients} onClose={() => setAdding(false)} />}
     </>
@@ -189,11 +191,57 @@ function UnbilledRow({ row, manages }: { row: AiRequest; manages: boolean }) {
       <Cell><ClientName>{row.client?.name ?? tx("Unknown")}</ClientName></Cell>
       <PackCell row={row} />
       <Cell><span className="font-mono text-[12px] text-t3 ar:font-sans ar:text-[12.5px]">{dayWords(formatInstantDayShort(row.created_at), language)}</span></Cell>
-      <Cell><StatusBadge dot tone="warn">{tx(row.invoice_item === "missing" ? "Approved, not on the invoice" : "Approved, waiting for a contract")}</StatusBadge></Cell>
+      <Cell className="@max-[720px]:col-span-2"><StatusBadge dot tone="warn">{tx(row.invoice_item === "missing" ? "Approved, not on the invoice" : "Approved, waiting for a contract")}</StatusBadge></Cell>
       <Cell className={row.invoice_item === "missing" ? REQUEST_ACTIONS : "@max-[720px]:hidden"}>{row.invoice_item === "missing" && <ManageButton allowed={manages} variant="secondary" loading={state.isLoading} onClick={() => setAsking(true)}>{tx("Add to the invoice")}</ManageButton>}</Cell>
       {asking && <ConfirmCharge row={row} title={tx("Add the price to the invoice?")} action={tx("Add to the invoice")} onClose={() => setAsking(false)} onConfirm={() => void add()}
         text={tx("The client already has the minutes. If you billed them by hand, do not add the price: they would pay twice.")} />}
     </Row>
+  );
+}
+
+const PROSODY = "Pronunciation + rhythm and intonation (Prosody)";
+
+/** Which clients also get rhythm and intonation scored, with what it costs us and what it does to their scores. */
+function Prosody({ clients, azure, manages }: { clients: AiClient[]; azure: AiProvider | undefined; manages: boolean }) {
+  const { tx, language } = useAiText();
+  const amount = useAmountText();
+  const extra = azure?.prosody_extra_micro_per_hour;
+  const accents = new Intl.DisplayNames([language === "ar" ? "ar" : "en"], { type: "language" });
+  const list = (azure?.prosody_locales ?? []).map((code) => accents.of(code) ?? code).join(language === "ar" ? "، " : ", ");
+  if (!clients.length) return null;
+  return (
+    <Card title={tx(PROSODY)}>
+      <ul className="m-0 list-none divide-y divide-line rounded-xl border border-line p-0">
+        {clients.map((row) => <ProsodyRow key={row.client.id} row={row} manages={manages} />)}
+      </ul>
+      <Note>
+        {[tx("With prosody, the overall score includes rhythm and intonation, so scores from before and after are not comparable. It applies to new attempts only."),
+          typeof extra === "number" && tx("It adds {n} to our cost for each hour of audio.", { n: amount(extra, "USD") }), list && tx("Azure scores it only for: {list}.", { list })].filter(Boolean).join(" ")}
+      </Note>
+    </Card>
+  );
+}
+
+function ProsodyRow({ row, manages }: { row: AiClient; manages: boolean }) {
+  const { tx } = useAiText();
+  const [save, state] = useSetAiProsodyMutation();
+  const on = row.prosody_enabled ?? null;
+
+  async function set(next: boolean) {
+    const result = await save({ client: row.client.id, prosody_enabled: next });
+    if (result.error) toast.error(tx(refusal(result.error)));
+    else toast.success(tx(next ? "Prosody is on for {name}." : "Prosody is off for {name}.", { name: row.client.name }));
+  }
+
+  return (
+    <li className="flex min-h-[50px] items-center gap-3 px-4 py-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+        <ClientName>{row.client.name}</ClientName>
+        <span className="text-[12.5px] text-t3 sm:ms-auto">{tx(on === null ? "Not on this AI server yet" : on ? "On: rhythm and intonation too" : "Off: pronunciation only")}</span>
+      </div>
+      <Switch aria-label={`${tx(PROSODY)}: ${row.client.name}`} checked={on === true} disabled={on === null || !manages || state.isLoading} title={manages ? undefined : tx("Not allowed for your role")}
+        onCheckedChange={(next) => void set(next)} />
+    </li>
   );
 }
 
