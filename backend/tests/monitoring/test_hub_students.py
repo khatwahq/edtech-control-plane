@@ -9,6 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from monitoring import status
 from monitoring.models import BusinessDay
 from tests.rbac.conftest import sign_in
 
@@ -41,7 +42,7 @@ def test_the_last_measured_count_of_this_client_only(clock):
     add_day(other, server, 0, 999)
     reader = sign_in(clock, "business@example.test", BUSINESS)
     data = reader.get(url(client)).json()
-    assert set(data) == {"students_total", "day", "sampled_at", "source_set", "source_missing"}
+    assert set(data) == {"students_total", "day", "sampled_at", "fresh", "source_set", "source_missing"}
     assert data["students_total"] == 321
     assert data["day"] == (timezone.localdate() - timedelta(days=1)).isoformat()
     assert data["source_set"] is False and data["source_missing"] is False
@@ -51,6 +52,18 @@ def test_no_numbers_is_null_not_zero(clock):
     reader = sign_in(clock, "business@example.test", BUSINESS)
     data = reader.get(url(make_client())).json()
     assert data["students_total"] is None and data["day"] is None and data["sampled_at"] is None
+    assert data["fresh"] is False
+
+
+@pytest.mark.parametrize(("age_s", "fresh"), [(0, True), (180, True), (181, False), (86400, False)])
+def test_fresh_within_three_report_intervals(clock, monkeypatch, age_s, fresh):
+    client = make_client()
+    server = make_server(client=client, status="ready", address=IP)
+    add_day(client, server, 0, 5)
+    sampled_at = BusinessDay.objects.get(client=client).sampled_at  # guard: unscoped-ok: test read
+    monkeypatch.setattr(status, "clock", lambda: sampled_at + timedelta(seconds=age_s))
+    reader = sign_in(clock, "business@example.test", BUSINESS)
+    assert reader.get(url(client)).json()["fresh"] is fresh
 
 
 def test_the_query_count_does_not_grow_with_the_history(clock):
