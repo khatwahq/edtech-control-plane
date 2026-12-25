@@ -414,6 +414,12 @@ own list; that number is given in brackets. References in the code and docs use 
     `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
     charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
     service's figure, and a service that does not know the option is refused, never shown as saved.
+    The standard plan and the default pack are settings (the owner's rule: nothing is fixed in code; $400 for 20,000
+    minutes and $30 for 1,000 count only until a settings row says otherwise). A change is a new `AiSettings` row from
+    a day not after today; a null in a row means "not said here", so the value before it still counts. A plan of kind
+    `standard` copies the standard of its own first day into its row. **A standard client's price and minutes
+    therefore change only when someone records a new plan for it**, never by a change of the settings;
+    `is_current_standard` false marks a client on an older standard. The default pack only prefills a new pack.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

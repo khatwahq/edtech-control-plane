@@ -98,6 +98,10 @@ LIFETIME = timedelta(days=30)
 # the client's support WhatsApp group link. No link: the field is OMITTED (never "" or null). The value rule is the
 # panel's fleet/validators.py SUPPORT_WHATSAPP and its length cap, the same rule the platform reads it with.
 SUPPORT_LINK_FIELD = "support_whatsapp_url"
+# the client's "Powered by Khatwa" switch (``Client.powered_by_khatwa``): written ONLY as ``false``. ON (the default)
+# omits the field, so those files are byte-for-byte what they were before the switch existed. The platform ignores a
+# payload field it does not know, so a server on an older release accepts the file and keeps showing the signature.
+POWERED_BY_FIELD = "powered_by_khatwa"
 LINK_INCLUDED, LINK_NOT_SET, LINK_OMITTED_INVALID = "included", "not_set", "omitted_invalid"
 # --- P-ROT: the rotation file (agreed with the platform, Supervisor 16:40; P-ROT.md §4.1) ----------------------------
 ROTATION_FORMAT = "edtech-features-rotation/1"
@@ -276,11 +280,12 @@ def build_file(
     expires_at: int,
     enabled,
     support_whatsapp_url: str | None = None,
+    powered_by_khatwa: bool = True,
 ):
     """The platform's exact envelope (``feature_file.sign``): compact sorted payload JSON, the signature over the
     prefix and those bytes, the envelope with an indent of 2 and a final newline. ``support_whatsapp_url`` None leaves
     the field out, so the payload is exactly the five-field form (the committed vector); the caller passes only a link
-    that ``support_link_of`` accepted."""
+    that ``support_link_of`` accepted. ``powered_by_khatwa`` False adds ``false``; True leaves the field out."""
     fields = {
         "client": client,
         "version": version,
@@ -290,6 +295,8 @@ def build_file(
     }
     if support_whatsapp_url is not None:
         fields[SUPPORT_LINK_FIELD] = support_whatsapp_url
+    if powered_by_khatwa is False:
+        fields[POWERED_BY_FIELD] = False
     payload = json.dumps(fields, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return _envelope(FORMAT, private.sign(SIGNING_PREFIX + payload), payload)
 
@@ -1084,6 +1091,7 @@ def _write_file(
         expires_at=expires_s,
         enabled=the_plan.enabled,
         support_whatsapp_url=link,
+        powered_by_khatwa=client.powered_by_khatwa,
     )
     del private, link
     if len(content) > MAX_FILE_BYTES:
@@ -1135,6 +1143,8 @@ def _write_file(
             "risky": the_plan.risky,
             "support_whatsapp": link_outcome,  # included, not_set or omitted_invalid: never the link
             "support_whatsapp_changed": the_plan.support_link_changed,  # against the previous file: never the link
+            # only when the file hides "Powered by Khatwa"
+            **({} if client.powered_by_khatwa else {"powered_by_khatwa": False}),
             # a suspend signed before its hold's end, on a second Owner's verified approval: who approved
             **({"approver_id": approver.pk} if approver is not None else {}),
         },

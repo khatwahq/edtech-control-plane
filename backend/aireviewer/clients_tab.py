@@ -29,17 +29,13 @@ from rbac import services as rbac
 from . import client as service
 from . import services
 from .exceptions import Conflict, Forbidden, Invalid, ServiceFailed
-from .models import COSTS, MANAGE, VIEW, AiPlan, AiTenant
-from .money import MICRO_PER_CENT, in_force
+from .models import COSTS, MANAGE, VIEW, AiPlan, AiSettings, AiTenant
+from .money import MICRO_PER_CENT, Offer, in_force, offer_on
 from .services import MS_PER_MINUTE, TENANT_PURPOSE
 
 logger = logging.getLogger(__name__)
 
 CHARGE_SOURCE = "aireviewer.minutes_request"  # finance: one charge per (source, request id)
-STANDARD_PRICE_MICRO = 400_000_000  # $400 a month
-STANDARD_MINUTES = 20_000
-DEFAULT_PACK_MINUTES = 1_000
-DEFAULT_PACK_PRICE_MICRO = 30_000_000  # $30
 
 
 # --- who sees a price -----------------------------------------------------------------------------------------------
@@ -51,6 +47,15 @@ def may_see_costs(actor) -> bool:
 
 def may_see_prices(actor) -> bool:
     return bool({COSTS, MANAGE} & set(rbac.effective_permissions(actor)))
+
+
+def offer(actor, day: date | None = None) -> Offer:
+    """The standard plan and the default pack in force on ``day`` (today unless given), for whoever may be here."""
+    held = rbac.effective_permissions(actor)
+    key = next((key for key in (VIEW, MANAGE) if key in held), None)
+    if key is None:
+        raise Forbidden("You do not have permission to do this.", "permission_denied")
+    return offer_on(AiSettings.objects.for_user(actor, key), day or timezone.localdate())
 
 
 # --- the service's months -------------------------------------------------------------------------------------------
@@ -216,8 +221,9 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
         raise Invalid(
             "A plan that starts later cannot be recorded yet. Record it on its first day.", "plan_starts_later"
         )
-    if values["kind"] == AiPlan.Kind.STANDARD:
-        price_micro, minutes = STANDARD_PRICE_MICRO, STANDARD_MINUTES
+    if values["kind"] == AiPlan.Kind.STANDARD:  # the standard of the plan's own first day, kept in its row
+        standard = offer(actor, values["starts_on"])
+        price_micro, minutes = standard.standard_price_micro, standard.standard_pool_ms // MS_PER_MINUTE
     else:
         price_micro, minutes = values["price_micro"], values["minutes"]
     action = "aireviewer.plan_recorded"

@@ -11,6 +11,10 @@
   ``newer_data`` and is not issued before it is rebuilt.
 - **states**: ``pending`` (open; ``waiting_for`` says ``contract`` when no coming invoice can carry it yet),
   ``invoiced`` and ``reversed``.
+- **waiting for a contract** (``watch``): one alert per client, ``finance.charge_waiting``, for ``finance.view`` holders
+  and Owners, while some charge is ``waiting_for: contract``. Checked when a charge is recorded or reversed, when the
+  client's contract is made, changed or ended, and daily (``sweep_waiting``: a contract that starts or ends by date, a
+  voided invoice). It names the client, never an amount or what was bought.
 
 Audit events hold ids and codes: never an amount, a quantity, the source's reference or the reason.
 
@@ -28,11 +32,13 @@ from django.db import transaction
 
 from audit import services as audit
 from fleet.models import Client
+from notifications import services as alerts
+from notifications.models import Alert, Severity, Subject
 from rbac import services as rbac
 
-from . import invoices, monthly
+from . import invoices, monthly, overdue
 from .exceptions import Conflict, Invalid, NotFound
-from .models import CURRENCY, Invoice, InvoiceLine, ServiceCharge, ServiceChargeReversal
+from .models import CURRENCY, VIEW, Invoice, InvoiceLine, ServiceCharge, ServiceChargeReversal
 from .serializers import MAX_MINOR
 from .server_costs import cairo_today, exponent
 
@@ -41,6 +47,7 @@ SOURCE = re.compile(r"[a-z][a-z0-9_.]{0,39}")
 SOURCE_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}")
 PENDING, INVOICED, REVERSED = "pending", "invoiced", "reversed"
 CONTRACT = "contract"
+WAITING_KIND = "finance.charge_waiting"
 
 
 def _whole(value, limit: int, code: str) -> int:
@@ -116,6 +123,7 @@ def record(
             if (charge.client_id, charge.service, charge.kind) != (client.pk, service, kind):
                 raise Conflict("This reference was charged for something else.", "source_ref_taken")
             return charge, False
+        watch(client)
         audit.record(
             "finance.charge_recorded",
             actor=actor,
@@ -213,6 +221,7 @@ def reverse(actor, charge_id, *, reason: str, request=None) -> ServiceChargeReve
         reversal = ServiceChargeReversal.objects.create(charge=charge, reason=reason, reversed_by=actor)
         for draft in drafts:
             invoices._mark_newer(draft)
+        watch(client)
         audit.record(
             "finance.charge_reversed",
             actor=actor,
@@ -229,6 +238,52 @@ def reverse(actor, charge_id, *, reason: str, request=None) -> ServiceChargeReve
             },
         )
     return reversal
+
+
+# --- the alert "a charge waits for a contract" ------------------------------------------------------------------------
+
+
+def _waits(client: Client, today: date) -> bool:
+    """Whether some charge is ``waiting_for: contract``, as ``_described`` says it: open, on no draft, and in a currency
+    no coming invoice can carry."""
+    # guard: unscoped-ok: which charges a draft carries, read by the service that bills them
+    drafted = InvoiceLine.objects.filter(charge__client=client, invoice__status=Invoice.Status.DRAFT)
+    loose = invoices.open_charges(client).exclude(pk__in=drafted.values("charge_id"))
+    return any(not _billable(client, currency, today) for currency in set(loose.values_list("currency", flat=True)))
+
+
+def _waiting_dedupe(client_id) -> str:
+    return alerts.default_dedupe(WAITING_KIND, Subject.CLIENT, client_id)
+
+
+def watch(client: Client) -> None:
+    """Opens or clears the client's one alert, in the caller's transaction, which holds the client's row lock."""
+    if not _waits(client, cairo_today()):
+        alerts.resolve_alert(_waiting_dedupe(client.pk))
+        return
+    alerts.open_alert(  # seen again (already open): sends nothing
+        WAITING_KIND,
+        Severity.WARNING,
+        subject_type=Subject.CLIENT,
+        subject_id=client.pk,
+        text=f"{client.name} has a service charge no invoice can carry: it waits for a contract.",
+        dedupe=_waiting_dedupe(client.pk),
+        audience=VIEW,
+        link=overdue.finance_link(client.pk),
+    )
+
+
+def sweep_waiting() -> None:
+    """Beat, daily: ``watch`` for every client with a charge on no issued invoice, or with the alert open."""
+    # guard: unscoped-ok: system sweep by the beat; nothing is shown
+    billed = InvoiceLine.objects.filter(charge__isnull=False, invoice__status__in=invoices.LIVE).values("charge_id")
+    # guard: unscoped-ok: as above, system sweep by the beat
+    unbilled = ServiceCharge.objects.filter(reversal__isnull=True).exclude(pk__in=billed).order_by()
+    # guard: unscoped-ok: the open alerts of this kind, to clear those whose charge no longer waits
+    warned = Alert.objects.filter(kind=WAITING_KIND, resolved_at__isnull=True).order_by()
+    for client_id in {*unbilled.values_list("client_id", flat=True), *warned.values_list("subject_id", flat=True)}:
+        with transaction.atomic(), audit.batch():
+            watch(invoices._lock_client(client_id))
 
 
 # --- reading ---------------------------------------------------------------------------------------------------------

@@ -838,7 +838,7 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 | `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
 | `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 
@@ -1644,6 +1644,7 @@ table `finance_proposaldismissal` (finance migration 0013).
 | Action | Who | Server checks |
 | --- | --- | --- |
 | the "invoice overdue" warning (the daily sweep, the day after the due date) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | once per invoice (its dedupe); in-app and email, never Telegram; the client's name and the invoice number, never an amount; links to the client's contracts in Finance (`/finance/contracts/<id>`) |
+| the "service charge waits for a contract" warning (when a charge is recorded or a contract changes, and daily at 06:45) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | one per client; in-app and email, never Telegram; the client's name only, never an amount or what was bought; links to the client's finance page (`/finance/contracts/<id>`); clears by itself |
 | the suspension proposal (the sweep, from `FinanceSettings.overdue_proposal_days`, read at each run) | read and emailed: **Owners only** (audience `owners`): no permission, `alerts.*` and `finance.*` included, reaches it | once per invoice; in-app and email, never Telegram; never an amount; links to `/clients/<id>` (the Clients page with the client's sheet and its Suspend action); audited `finance.suspension_proposal_opened` (ids, number, days) |
 | dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
 
@@ -1897,11 +1898,12 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
   (notes, references, reasons, a vendor's purpose), join links and business numbers are no column.
 - **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
-  the direction). `net_amount` is the one to add up, per currency: payments, refunds and reversals give the net cash (a
-  refund is below zero, a reversal has the other sign of the row it cancels); invoices and credit notes give the net
-  invoiced, as the revenue dashboard (a credit note is below zero; a draft or void invoice, and a void one's credit
-  notes, are zero). The two are never added together. An amount that is hidden is empty in both columns. A payment's `purpose` and `service` are the ones that count now
-  (design/finance.md §1.3, §1.8).
+  the direction). Two signed columns are for adding up, each whole, **per currency**. `net_cash` is on payments, refunds
+  and reversals only: a refund is below zero, a reversal has the other sign of the row it cancels. `net_invoiced` is on
+  invoices and credit notes only: a credit note is below zero; a draft or void invoice, and a void one's credit notes,
+  are zero. To match the revenue screen, filter by the issue date column (`date`), not by `period`, which is the
+  invoice's own month. An amount that is hidden is empty in every column. A payment's `purpose` and `service` are the
+  ones that count now (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
   added up or converted.

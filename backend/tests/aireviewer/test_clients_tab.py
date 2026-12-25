@@ -100,7 +100,7 @@ def test_the_overview_is_three_calls_however_many_clients(fake, operator, clock)
     lines = {row["client"]["id"]: row for row in body["clients"]}
     assert lines[str(rows[1][0].pk)] == {
         "client": {"id": str(rows[1][0].pk), "name": rows[1][0].name, "slug": rows[1][0].slug},
-        "plan": {"kind": None, "price": None, "pool_ms": 6_000_000},
+        "plan": {"kind": None, "price": None, "pool_ms": 6_000_000, "is_current_standard": None},
         "status": "active",
         "prosody_enabled": None,  # this service does not know the option
         "used_ms": 900_000,
@@ -177,7 +177,12 @@ def test_a_plan_is_recorded_and_its_minutes_are_set(fake, operator, clock, linke
     assert [row["kind"] for row in second["history"]] == ["custom", "standard"]
     assert operator.get(client_path(client, "plan/")).json() == second
     row = operator.get(f"{API}overview/").json()["clients"][0]
-    assert row["plan"] == {"kind": "custom", "price": money(150_000_000), "pool_ms": 300_000_000}
+    assert row["plan"] == {
+        "kind": "custom",
+        "price": money(150_000_000),
+        "pool_ms": 300_000_000,
+        "is_current_standard": None,
+    }
     # guard: unscoped-ok: test
     assert list(AiPlan.objects.order_by("version").values_list("version", flat=True)) == [1, 2]
 

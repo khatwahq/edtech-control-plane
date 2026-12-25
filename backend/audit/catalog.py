@@ -369,6 +369,13 @@ _register(
     "package_version",
     "reason_given",
 )
+# The client's "Powered by Khatwa" switch (on the client; the signer writes it into the next file only when it is off).
+_register(
+    "features.powered_by_set",
+    "Client's Powered by Khatwa signature switched",
+    "powered_by_khatwa",
+    "reason_given",
+)
 _register("features.sign_cancelled", "Features signing request cancelled (Owner)", "request_id", "kind")
 _register(
     "features.file_signed",
@@ -386,6 +393,7 @@ _register(
     "risky",
     "support_whatsapp",
     "support_whatsapp_changed",
+    "powered_by_khatwa",
     "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
@@ -1046,7 +1054,7 @@ _register(
     "from_version",
     "pack_count",
 )
-# The Money tab's two numbers (decision 57): which of them changed, never an amount.
+# The Money tab's numbers, the standard plan and the default pack (decision 57): which of them changed, never an amount.
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 # the providers behind it (decision 57): never a budget's amount, a key or the service's words
 _register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
