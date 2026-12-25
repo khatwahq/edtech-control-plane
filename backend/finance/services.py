@@ -48,6 +48,7 @@ from .models import (
     InvoiceLine,
     Payment,
 )
+from .payment_fx import in_egp, to_egp  # noqa: F401  (for the profit and loss, and the exports)
 from .payment_service import with_service
 from .server_costs import cairo_today, exponent
 from .share_rates import share_rates  # noqa: F401  (for the clients list)

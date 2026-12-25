@@ -201,7 +201,30 @@ def test_each_whole_net_column_adds_up_over_a_mixed_file(owner, clock):
     assert {(row["amount"], row["net_invoiced"], row["net_cash"]) for row in hidden} == {("", "", "")}
 
 
-def test_an_invoice_says_what_is_paid_at_the_end_of_its_row(owner, clock):
+def test_a_payment_shows_its_rate_and_its_worth_in_the_last_columns(owner, clock):
+    invoice, other = money(owner, clock)
+
+    def pay(currency: str, rate: str | None, **fields) -> Payment:
+        values = {"kind": "payment", **fields}
+        return Payment.objects.create(  # guard: unscoped-ok: test
+            client=other.client, method="cash", amount_minor=10_000, currency=currency,
+            fx_rate=Decimal(rate) if rate else None, received_on=date(2027, 2, 3), recorded_by=owner.user,
+            recorded_at=timezone.now(), **values,
+        )  # fmt: skip
+
+    rated, refund = pay("XXX", "48.7300"), pay("XXX", "50", kind="refund")
+    undone = pay("XXX", "48.73", kind="reversal", reverses=rated, reason="Mistake")
+    plain, home = pay("XXX", None), pay("EGP", None)
+    rows = {row["id"]: row for row in table(export(owner, clock, "finance"))}
+    columns = list(rows[str(rated.pk)])
+    assert columns[-5:] == ["settlement", "paid_amount", "open_amount", "fx_rate", "amount_egp"]
+    shown = [(rows[str(row.pk)]["fx_rate"], rows[str(row.pk)]["amount_egp"]) for row in (rated, refund, undone)]
+    assert shown == [("48.73", "4873.00"), ("50", "5000.00"), ("48.73", "4873.00")]
+    assert [rows[str(row.pk)]["amount_egp"] for row in (plain, home)] == ["", "100.00"]
+    assert (rows[str(home.pk)]["fx_rate"], rows[str(invoice.pk)]["amount_egp"]) == ("", "")
+
+
+def test_an_invoice_says_what_is_paid_after_the_other_columns_of_its_row(owner, clock):
     sales, plain = money(owner, clock)
     for row, number in ((sales, 1), (plain, 2)):
         for field, value in {
@@ -220,10 +243,10 @@ def test_an_invoice_says_what_is_paid_at_the_end_of_its_row(owner, clock):
         )
     reader = sign_in(clock, "exporter@example.test", FINANCE)
     rows = {row["id"]: row for row in table(export(reader, clock, "finance"))}
-    assert list(rows[str(plain.pk)])[-3:] == ["settlement", "paid_amount", "open_amount"]
-    assert list(rows[str(plain.pk)].values())[-3:] == ["partly_paid", "4.05", "1230.00"]
-    assert list(rows[str(sales.pk)].values())[-3:] == ["partly_paid", "", ""]  # hidden with its total
-    assert {tuple(row.values())[-3:] for row in rows.values() if row["record_type"] == "payment"} == {("", "", "")}
+    assert list(rows[str(plain.pk)])[-5:-2] == ["settlement", "paid_amount", "open_amount"]
+    assert list(rows[str(plain.pk)].values())[-5:-2] == ["partly_paid", "4.05", "1230.00"]
+    assert list(rows[str(sales.pk)].values())[-5:-2] == ["partly_paid", "", ""]  # hidden with its total
+    assert {tuple(row.values())[-5:-2] for row in rows.values() if row["record_type"] == "payment"} == {("", "", "")}
 
 
 def test_the_net_invoiced_is_the_revenue_dashboard_s_figure(owner, clock):
