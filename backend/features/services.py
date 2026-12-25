@@ -435,6 +435,14 @@ def reapply(actor, client: Client, *, reason: str, version: int | None, request=
     return choice
 
 
+# --- the platform's screens (features.screens), for monitoring --------------------------------------------------------
+
+
+def register_screens_reader(reader: screens.Reader) -> None:
+    """Who answers which screens a client's servers report on (``monitoring``, at startup: this app may not read it)."""
+    screens.register_reader(reader)
+
+
 # --- the "Powered by Khatwa" switch ---------------------------------------------------------------------------
 
 

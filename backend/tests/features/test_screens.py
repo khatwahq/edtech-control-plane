@@ -13,10 +13,10 @@ import pytest
 from django.utils import timezone
 
 from features import catalog, screens, signer
-from features.models import FeatureFile, SigningKey, SigningRequest
+from features.models import NEEDS_SCREENS, SCREEN_NAMES, FeatureFile, SigningKey, SigningRequest
 from fleet.models import Client
 from monitoring.models import ServerHealth
-from tests.features.conftest import PURPOSE, client_path, create, events, make_client, package_path, sign_in
+from tests.features.conftest import PURPOSE, client_path, create, make_client, package_path, sign_in
 from tests.features.test_mac_rotation import active, check, mac, rotation  # noqa: F401  (fixtures and helpers)
 from tests.features.test_mac_rotation import ask as ask_move
 from tests.features.test_signer import (  # noqa: F401  (fixtures and helpers)
@@ -74,15 +74,15 @@ def choose(actor, clock, client, version=0, **body):
 def refused(response) -> str:
     assert response.status_code == 409, response.content
     assert response.json()["code"] == "screens_not_on"
-    return response.json()["detail"]
+    return response.json()["message"]
 
 
 # --- the rule ---------------------------------------------------------------------------------------------------------
 
 
 def test_the_table_names_catalog_features_and_known_screens():
-    assert set(screens.NEEDS) <= set(catalog.by_key())
-    assert {flag for flags in screens.NEEDS.values() for flag in flags} <= set(screens.NAMES)
+    assert set(NEEDS_SCREENS) <= set(catalog.by_key())
+    assert {flag for flags in NEEDS_SCREENS.values() for flag in flags} <= set(SCREEN_NAMES)
 
 
 def test_until_it_is_released_it_is_refused_earlier_as_before(manager, clock):
@@ -115,8 +115,7 @@ def test_a_custom_set_is_refused_and_the_message_names_the_screens_never_a_serve
     assert [name for name in ("student", "staff") if name in said_off] == off
     assert [name for name in ("student", "staff") if name in said_unknown] == unknown
     assert not any(label in detail for label in labels)
-    (event,) = events("features.client_package_set")
-    assert event.outcome == "refused"
+    assert manager.get(client_path(client)).json()["chosen_package"] is None
 
 
 def test_with_both_on_everywhere_it_is_chosen(released, manager, clock):

@@ -255,7 +255,7 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
   `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
   `report-v2.json` only in the version and this key.
-- **What `release.ui` is for.** `features.screens` holds one small table: a feature and the screens it needs
+- **What `release.ui` is for.** `features.models.NEEDS_SCREENS` is one small table: a feature and the screens it needs
   (`ai_speaking`: both). Turning such a feature on for a client is refused (`screens_not_on`) unless the newest live
   report of **every** server of the client in service (`fleet` `IN_SERVICE`: ready or in maintenance) says each screen
   is on; no server in service, no report, `ui: null`, a `/1` or `/2` report, or a report 5 minutes old or more (the

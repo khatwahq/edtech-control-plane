@@ -33,6 +33,8 @@ from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 from fleet.models import Client
 
+from . import catalog
+
 PERMISSION = "features.manage"
 SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
 SUSPEND = "clients.suspend"  # design/phase-3.md §4 (PR 3i): a suspend or un-suspend request
@@ -278,6 +280,29 @@ class FeatureFile(BaseModel):
         except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
             return False
         return isinstance(payload, dict) and isinstance(payload.get("support_whatsapp_url"), str)
+
+
+# A feature and the screen flags of the agent's report (``release.ui``) it needs: the whole table. AI speaking has no
+# screens while the student's or the staff's new ones are off (``features.screens`` refuses; ``monitoring`` alerts).
+SCREEN_NAMES = {"student_v2": "the new student screens", "staff_v2": "the new staff screens"}
+NEEDS_SCREENS: dict[str, tuple[str, ...]] = {"ai_speaking": ("student_v2", "staff_v2")}
+
+
+def newest_features(client_id) -> list[str]:
+    """What the client's newest signed file turns on (the latest intent, as ``services.current_features`` reads it:
+    never a file a confirmed one superseded); empty when it has none."""
+    # guard: unscoped-ok: a system read of one client's newest file, for the screens rule and its alert
+    files = FeatureFile.objects.filter(client_id=client_id).exclude(state=FeatureFile.State.SUPERSEDED)
+    return files.order_by("-version").values_list("enabled", flat=True).first() or []
+
+
+def screens_needed(client_id) -> dict[str, list[str]]:
+    """The screens the client's newest features file needs: ``{flag: labels of the features that need it}``; empty when
+    it has no such feature, or no file."""
+    labels = {key: feature.label for key, feature in catalog.by_key().items()}
+    keys = [key for key in newest_features(client_id) if key in NEEDS_SCREENS]
+    needed = {flag: [labels[key] for key in keys if flag in NEEDS_SCREENS[key]] for flag in SCREEN_NAMES}
+    return {flag: found for flag, found in needed.items() if found}
 
 
 class RotationFile(BaseModel):

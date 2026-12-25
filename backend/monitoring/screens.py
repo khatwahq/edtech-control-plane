@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-from features import screens as rule
-from features.catalog import by_key
+from features.models import SCREEN_NAMES, screens_needed
 from fleet.models import IN_SERVICE, Server
 from notifications.models import Severity
 
@@ -42,20 +41,21 @@ def watch(server: Server, detail: dict) -> None:
     """On each live report, under the caller's ``ServerHealth`` lock: a feature of the client's newest features file
     needs a screen this server says is off: a warning, never muted (as every features alert, §6.2). It closes when
     every screen needed is on again, or the feature is gone from the file. Flags that are not known change nothing."""
-    keys = rule.needing(rule.newest_features(server.client_id)) if server.client_id else []
-    if not keys:
+    needed = screens_needed(server.client_id) if server.client_id else {}
+    if not needed:
         _clear(SCREENS_OFF, server.pk)
         return
     flags = screens(detail)
     if flags is None:
         return
-    off = [flag for flag in rule.NAMES if flags[flag] is False and any(flag in rule.NEEDS[key] for key in keys)]
+    off = [flag for flag in needed if flags[flag] is False]
     if not off:
         _clear(SCREENS_OFF, server.pk)
         return
-    labels = ", ".join(by_key()[key].label for key in keys if set(off) & set(rule.NEEDS[key]))
+    names = " and ".join(SCREEN_NAMES[flag] for flag in off)
+    labels = ", ".join(dict.fromkeys(label for flag in off for label in needed[flag]))
     text = (
-        f"Server {_label(server)} reports {' and '.join(rule.NAMES[flag] for flag in off)} off, but its client's "
-        f"features file has {labels}, which needs them. Turn them on again on the server."
+        f"Server {_label(server)} reports {names} off, but its client's features file has {labels}, which needs them. "
+        "Turn them on again on the server."
     )
     _open(SCREENS_OFF, Severity.WARNING, server, text, muted=False)

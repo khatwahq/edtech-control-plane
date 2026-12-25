@@ -10,10 +10,10 @@ class MonitoringConfig(AppConfig):
     name = "monitoring"
 
     def ready(self):
-        from features import screens as feature_screens
+        from features import services as features
         from onboarding import services as onboarding
 
         from . import screens, server_identity
 
         onboarding.register_check("server_setup", server_identity.check)
-        feature_screens.register_reader(screens.of_client)
+        features.register_screens_reader(screens.of_client)
