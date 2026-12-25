@@ -705,9 +705,14 @@ def test_suspended_mode_follows_the_status_only(requester, key, django_capture_o
     alert = Alert.objects.get(kind="features.sign_refused")  # guard: unscoped-ok: test
     assert alert.severity == "critical" and "suspended_mode_mismatch" in alert.text
     suspended = make_client(status=Client.Status.SUSPENDED)
-    req = make_request(requester, suspended, [A])
-    assert signer.sign(req.pk) == "signed"  # a first file of a suspended client carries suspended_mode
-    assert "suspended_mode" in verify(file_of(req), suspended.slug).enabled
+    assert _refusal(make_request(requester, suspended, [A])) == "end_suspension_first"  # no file yet
+    for base in ([A], [A, "suspended_mode"]):  # nor with one: a suspend was cancelled, or signed
+        with_file = make_client(status=Client.Status.SUSPENDED)
+        confirmed_file(with_file, base)
+        assert _refusal(make_request(requester, with_file, [A])) == "end_suspension_first"
+    assert signer.renew_client(with_file.slug).kind == "renewal"  # a suspended client's renewal still works
+    renewal = SigningRequest.objects.get(client=with_file, kind="renewal")  # guard: unscoped-ok: test
+    assert signer.sign(renewal.pk) == "signed" and file_of(renewal).enabled == [A, "suspended_mode"]
     assert _refusal(make_request(requester, make_client(), kind="suspend")) == "client_not_suspended"
     assert _refusal(make_request(requester, suspended, kind="unsuspend")) == "client_suspended"
 

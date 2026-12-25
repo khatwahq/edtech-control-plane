@@ -21,7 +21,7 @@ from core.querysets import ALL
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import dns, gate
+from . import dns, gate, news
 from .api import ApiError, Cloudflare
 from .exceptions import Conflict, Invalid, NotFound
 from .models import DomainRecord, DomainSetup
@@ -428,6 +428,7 @@ def tick(api_factory=Cloudflare) -> None:
     if not enabled():
         return
     now = timezone.now()
+    news.tell_connected(now)
     # guard: unscoped-ok: the worker's own sweep
     for row in DomainSetup.objects.filter(action_state=S.QUEUED, action_at__lt=now - timedelta(minutes=2))[:20]:
         _send(str(row.pk))

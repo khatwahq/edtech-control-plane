@@ -49,7 +49,8 @@ function serve(client: ClientDetail, server: Server, override: Override = () => 
 }
 
 async function openClient(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
   return within(await screen.findByRole("dialog", { name: "Client A" }));
 }
 

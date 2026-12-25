@@ -100,7 +100,16 @@ from rbac import services as rbac
 
 from . import prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden
-from .models import DeliveryEvent, DeployEvent, Deployment, FeatureDelivery
+from .models import (
+    CANNOT_RECEIVE,
+    CANNOT_ROTATE,
+    INSTALLER_REFUSED,
+    NOT_SENT,
+    DeliveryEvent,
+    DeployEvent,
+    Deployment,
+    FeatureDelivery,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,12 +127,8 @@ STATUSES = ("installed", "unchanged", "refused")
 REASON = re.compile(r"[a-z0-9_]{1,40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_VERSION = 2**63 - 1
-CANNOT_RECEIVE = "server_cannot_receive_features"
 CANNOT_RECEIVE_TEXT = "This server cannot receive features files yet: the platform's installer is not on it"
-CANNOT_ROTATE = "server_cannot_rotate"  # GAP 7: the dispatcher answers 126 to ``features rotate``
 CANNOT_ROTATE_TEXT = "This server cannot take a key rotation yet: its installer has no features rotate"
-NOT_SENT = (CANNOT_RECEIVE, CANNOT_ROTATE)  # the dispatcher refused the command: the installer never saw the file
-INSTALLER_REFUSED = "installer_refused"
 
 # --- times -----------------------------------------------------------------------------------------------------------
 RUN_LIMIT = timedelta(minutes=10)  # a running delivery with no result after this is unknown (the 2 min transport limit)
@@ -800,22 +805,9 @@ def _finish(row: FeatureDelivery, file: FeatureFile, mapped: Mapped, *, outcome)
 
 
 def _may_hold(file: FeatureFile, server_id) -> bool:
-    """Whether ``server_id`` holds ``file``, may hold it, or has not answered for it yet: its newest delivery of the
-    file that reached a verdict decides. Confirmed, queued, running, unknown or mismatched: it holds it or may. An
-    installer refusal or the 126 (no installer at all): it does not. A delivery where nothing ran (a pre-check or
-    channel refusal, never started) says nothing, and the one before it decides; when every one was such, the file
-    never reached the server. A server with no delivery of the file at all has not answered yet."""
-    # guard: unscoped-ok: the deliveries of this file to this server (a system read, under the client and file locks)
-    rows = list(FeatureDelivery.objects.filter(file=file, server_id=server_id).order_by("-created_at")
-                .values_list("state", "result"))  # fmt: skip
-    if not rows:
-        return True
-    for state, result in rows:
-        if state in (D.CONFIRMED, D.UNKNOWN, *FeatureDelivery.ACTIVE) or result in ("mismatch",):
-            return True
-        if result in (INSTALLER_REFUSED, *NOT_SENT):
-            return False
-    return False
+    """Whether ``server_id`` holds ``file``, may hold it (``FeatureDelivery.may_hold``), or has not answered for it
+    yet: a server with no delivery of the file at all."""
+    return FeatureDelivery.may_hold(file.pk, server_id) is not False
 
 
 def _fail_if_on_no_server(file: FeatureFile) -> None:

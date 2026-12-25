@@ -15,18 +15,20 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { useGetClientQuery } from "@/features/fleet/fleetApi";
+import { useT } from "@/i18n";
 import { cairoToday } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
 import { NewContractDialog, NewVersionDialog } from "./ContractDialogs";
 import { type ContractState, STATE_TEXT, contractState, firstStart, versionOn } from "./contracts";
 import { type Contract, type FinanceTab, type VisibleTerms, useGetClientPaymentsQuery, useGetContractsQuery, useGetInvoicesQuery } from "./financeApi";
-import { MODEL_TEXT, formatMinor, termsLine } from "./format";
+import { MODEL_TEXT, termsLine } from "./format";
 import { InvoicesTab } from "./Invoices";
 import { PaymentsTab } from "./Payments";
 import { PlanTab } from "./Plan";
 import { ReleasesTab, ServersTab } from "./ServerTabs";
 import { TermsSummary } from "./Terms";
+import { useFinanceText } from "./text";
 import { TransactionsTab } from "./Transactions";
 
 /** Terms with every number the API sent; a number it left out reads as not set (only shown when not hidden). */
@@ -38,6 +40,8 @@ function fullTerms(terms: VisibleTerms | null) {
 const STATE_BADGE: Record<ContractState, "success" | "secondary" | "orange"> = { in_force: "success", upcoming: "orange", ended: "secondary" };
 
 function ContractCard({ contract, canManage, today }: { contract: Contract; canManage: boolean; today: string }) {
+  const text = useFinanceText();
+  const { tx, money } = text;
   const state = contractState(contract, today);
   const hidden = contract.commission === "hidden";
   const current = versionOn(contract, today);
@@ -45,24 +49,24 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
   return (
     <section aria-labelledby={headingId} className="border border-border p-5 rounded-lg w-full shadow-md bg-white space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className="text-2xl font-medium">{`Contract ${contract.number}`}</h2>
-        <Badge variant={STATE_BADGE[state]}>{STATE_TEXT[state]}</Badge>
+        <h2 id={headingId} className="text-2xl font-medium">{tx("Contract {number}", { number: contract.number })}</h2>
+        <Badge variant={STATE_BADGE[state]}>{tx(STATE_TEXT[state])}</Badge>
         <span className="text-sm text-gray-600">
-          <Day value={firstStart(contract)} /> – {contract.ends_on ? <Day value={contract.ends_on} /> : "open-ended"}
+          <Day value={firstStart(contract)} /> – {contract.ends_on ? <Day value={contract.ends_on} /> : tx("open-ended")}
         </span>
         {canManage && !contract.ends_on && <div className="ms-auto"><NewVersionDialog contract={contract} /></div>}
       </div>
       {contract.ends_on && (
         <p role="note" className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
-          Ended on <Day value={contract.ends_on} />{contract.end_reason ? `: ${contract.end_reason}` : "."}
+          {tx("Ended on")} <Day value={contract.ends_on} />{contract.end_reason ? `: ${contract.end_reason}` : "."}
         </p>
       )}
       <div className="overflow-x-auto">
-        <Table aria-label={`Versions of contract ${contract.number}`}>
+        <Table aria-label={tx("Versions of contract {number}", { number: contract.number })}>
           <TableHeader>
             <TableRow>
-              <TableHead>Version</TableHead><TableHead>From</TableHead><TableHead>Until</TableHead><TableHead>Plan</TableHead>
-              <TableHead>Base fee</TableHead><TableHead>Commission</TableHead><TableHead>Signed on</TableHead>
+              <TableHead>{tx("Version")}</TableHead><TableHead>{tx("From")}</TableHead><TableHead>{tx("Until")}</TableHead><TableHead>{tx("Plan")}</TableHead>
+              <TableHead>{tx("Base fee")}</TableHead><TableHead>{tx("Commission")}</TableHead><TableHead>{tx("Signed on")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -70,18 +74,18 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
               <TableRow key={version.id} aria-current={version.id === current?.id && state === "in_force" ? "true" : undefined}>
                 <TableCell className="whitespace-nowrap">
                   {`v${version.version}`}
-                  {version.id === current?.id && state === "in_force" && <Badge variant="silver" className="ml-2">In force</Badge>}
+                  {version.id === current?.id && state === "in_force" && <Badge variant="silver" className="ms-2">{tx("In force")}</Badge>}
                 </TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={version.starts_on} /></TableCell>
-                <TableCell className="whitespace-nowrap">{version.ends_on ? <Day value={version.ends_on} /> : "open-ended"}</TableCell>
+                <TableCell className="whitespace-nowrap">{version.ends_on ? <Day value={version.ends_on} /> : tx("open-ended")}</TableCell>
                 <TableCell>{version.plan}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{version.base_fee_minor === null ? "None" : formatMinor(version.base_fee_minor, version.currency)}</TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">{version.base_fee_minor === null ? tx("None") : money(version.base_fee_minor, version.currency)}</TableCell>
                 <TableCell>
                   {hidden && version.commission_terms
-                    ? `${MODEL_TEXT[version.commission_terms.model] ?? version.commission_terms.model} · commission: hidden`
-                    : termsLine(fullTerms(version.commission_terms), version.commission_terms?.currency ?? version.currency)}
+                    ? `${tx(MODEL_TEXT[version.commission_terms.model] ?? version.commission_terms.model)} · ${tx("commission: hidden")}`
+                    : termsLine(fullTerms(version.commission_terms), version.commission_terms?.currency ?? version.currency, text)}
                   {version.commission_terms && !version.commission_terms.has_rate && (
-                    <Badge variant="orange" className="ml-2">No commission line</Badge>
+                    <Badge variant="orange" className="ms-2">{tx("No commission line")}</Badge>
                   )}
                 </TableCell>
                 <TableCell className="whitespace-nowrap"><Day value={version.signed_on} /></TableCell>
@@ -92,22 +96,22 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
       </div>
       {current && (
         <div className="rounded-lg border border-gray-200 p-4">
-          <h3 className="mb-1 text-base font-medium">{`Commission terms of v${current.version}`}</h3>
+          <h3 className="mb-1 text-base font-medium">{tx("Commission terms of v{version}", { version: current.version })}</h3>
           {current.commission_terms && hidden ? (
             <p className="text-sm">
-              {MODEL_TEXT[current.commission_terms.model] ?? current.commission_terms.model}
-              <span className="text-muted-foreground"> · commission: hidden (its rates and amounts need clients.business_metrics)</span>
+              {tx(MODEL_TEXT[current.commission_terms.model] ?? current.commission_terms.model)}
+              <span className="text-muted-foreground"> · {tx("commission: hidden (its rates and amounts need clients.business_metrics)")}</span>
             </p>
           ) : current.commission_terms ? (
             <>
               <TermsSummary terms={fullTerms(current.commission_terms)!} currency={current.commission_terms.currency} />
               {!current.commission_terms.has_rate && (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  A number this model needs is not set, so this version gives no commission line. Record a new version with it.
+                  {tx("A number this model needs is not set, so this version gives no commission line. Record a new version with it.")}
                 </p>
               )}
             </>
-          ) : <p className="text-sm text-muted-foreground">None: this version gives no commission line.</p>}
+          ) : <p className="text-sm text-muted-foreground">{tx("None: this version gives no commission line.")}</p>}
         </div>
       )}
     </section>
@@ -116,19 +120,20 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
 
 /** The Contract tab: each contract with its versions and the terms in force (what PR F5b's page showed). */
 function ContractTab({ clientId, name, canManage }: { clientId: string; name?: string; canManage: boolean }) {
+  const { tx } = useFinanceText();
   const contracts = useGetContractsQuery({ client: clientId });
   const rows = sortedContracts(contracts.currentData?.results);
   const today = cairoToday();
   // a new contract starts after every earlier one has ended (the server checks the days): offered once each has an end
   const openEnded = rows.some((contract) => !contract.ends_on);
-  if (contracts.error) return <QueryError title="Could not load this client's contracts" error={contracts.error} retry={contracts.refetch} />;
+  if (contracts.error) return <QueryError title={tx("Could not load this client's contracts")} error={contracts.error} retry={contracts.refetch} />;
   if (!contracts.currentData) return <Spinner />;
   return (
     <div className="space-y-4">
       {canManage && !openEnded && <div className="flex justify-end"><NewContractDialog clientId={clientId} clientName={name} /></div>}
       {!rows.length ? (
-        <EmptyState icon={Handshake} title="No contract yet"
-          description={canManage ? "Record the client's signed contract with New contract." : "A contract appears here once someone with finance.manage records it."} />
+        <EmptyState icon={Handshake} title={tx("No contract yet")}
+          description={canManage ? tx("Record the client's signed contract with New contract.") : tx("A contract appears here once someone with finance.manage records it.")} />
       ) : (
         rows.map((contract) => <ContractCard key={contract.id} contract={contract} canManage={canManage} today={today} />)
       )}
@@ -165,6 +170,8 @@ const TABS: { value: FinanceTab; label: string }[] = [
  * still lands here, on the Contract tab.
  */
 export function ClientFinancePage() {
+  const { tx } = useFinanceText();
+  const { dir } = useT();
   const { clientId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const me = useMe();
@@ -209,21 +216,21 @@ export function ClientFinancePage() {
   return (
     <section className="container min-w-0 space-y-5">
       <Link to="/finance/contracts" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
-        <ArrowLeft aria-hidden="true" className="h-4 w-4" />All contracts
+        <ArrowLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />{tx("All contracts")}
       </Link>
-      <PageHeader title={name ? `${name}: finance` : "Client finance"} />
+      <PageHeader title={name ? tx("{client}: finance", { client: name }) : tx("Client finance")} />
       <div className="flex flex-wrap items-center gap-4">
         {readsClient && (
-          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-primary-text hover:underline">Client page</Link>
+          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-primary-text hover:underline">{tx("Client page")}</Link>
         )}
         {hasPermission(me, "clients.business_metrics") && (
-          <Link to={businessPath(clientId)} className="text-sm font-medium text-primary-text hover:underline">Business numbers</Link>
+          <Link to={businessPath(clientId)} className="text-sm font-medium text-primary-text hover:underline">{tx("Business numbers")}</Link>
         )}
       </div>
-      <Tabs value={tab} onValueChange={choose}>
+      <Tabs dir={dir} value={tab} onValueChange={choose}>
         {/* seven tabs: on a phone they wrap onto a second line rather than run off the screen */}
-        <TabsList aria-label="Finance sections" className={cn(DETAIL_TAB_LIST, "h-auto flex-wrap gap-x-5 gap-y-3 space-x-0")}>
-          {tabs.map((item) => <TabsTrigger key={item.value} value={item.value} className={DETAIL_TAB}>{item.label}</TabsTrigger>)}
+        <TabsList aria-label={tx("Finance sections")} className={cn(DETAIL_TAB_LIST, "h-auto flex-wrap gap-x-5 gap-y-3 space-x-0")}>
+          {tabs.map((item) => <TabsTrigger key={item.value} value={item.value} className={DETAIL_TAB}>{tx(item.label)}</TabsTrigger>)}
         </TabsList>
         {readsFinance && (
           <TabsContent value="contract" className="bg-white rounded-lg p-6">

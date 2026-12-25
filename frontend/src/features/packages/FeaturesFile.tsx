@@ -17,11 +17,14 @@ import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
-import { formatExact } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatExact, formatExactIn } from "@/lib/datetime";
+import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
+import { deliverable, deliveriesOf } from "./deliveryRules";
 import { fileStateLabel } from "./fileStateLabel";
 import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
@@ -106,7 +109,7 @@ function staleVersion(error: unknown): number | undefined {
   return apiError?.code === "stale_version" && typeof apiError.version === "number" ? apiError.version : undefined;
 }
 
-function SignForm({ clientId, catalog, onDone }: { clientId: string; catalog: CatalogFeature[] | undefined; onDone: () => void }) {
+export function SignForm({ clientId, catalog, onDone }: { clientId: string; catalog: CatalogFeature[] | undefined; onDone: () => void }) {
   const { currentData: data, error: loadError, refetch } = useGetSignableQuery(clientId);
   const [reason, setReason] = useState("");
   // the version this person saw: a refusal for a newer one shows the error, and the next send is a new decision
@@ -181,15 +184,15 @@ function SignDialog({ clientId, clientName, catalog }: { clientId: string; clien
   );
 }
 
-function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined): ReactNode {
-  if (row.kind === "suspend") return "Suspends the client: the file switches the platform to suspended mode.";
-  if (row.kind === "unsuspend") return "Un-suspends the client: the file switches suspended mode off.";
-  if (row.kind === "rotation") return "Rotates the signing key the client's server trusts.";
-  if (row.kind === "mac_rotation") return "Moves the client from the Mac key to the panel's key, with every module ON.";
+function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined, tx: FilledText): ReactNode {
+  if (row.kind === "suspend") return tx("Suspends the client: the file switches the platform to suspended mode.");
+  if (row.kind === "unsuspend") return tx("Un-suspends the client: the file switches suspended mode off.");
+  if (row.kind === "rotation") return tx("Rotates the signing key the client's server trusts.");
+  if (row.kind === "mac_rotation") return tx("Moves the client from the Mac key to the panel's key, with every module ON.");
   if (row.removed?.length) {
-    return <span className="inline-flex flex-wrap items-center gap-1.5">Removes <FeatureBadges catalog={catalog} features={row.removed} /></span>;
+    return <span className="inline-flex flex-wrap items-center gap-1.5">{tx("Removes")} <FeatureBadges catalog={catalog} features={row.removed} /></span>;
   }
-  return "Changes the client's suspended mode.";
+  return tx("Changes the client's suspended mode.");
 }
 
 /**
@@ -198,36 +201,33 @@ function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined):
  * features.hold_cancel). The server checks again.
  */
 export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: CatalogFeature[] | undefined }) {
+  const tx = useFilledBoardText();
+  const { language } = useT();
   const me = useMe();
   const [cancel] = useCancelSigningRequestMutation();
   const owner = isOwner(me);
   return (
-    <section aria-label="Held features file" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">
+    <section aria-label={tx("Held features file")} className="space-y-2 rounded-xl bg-warn-tint p-3 text-sm text-t1">
       <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warn-text" />
         <div className="min-w-0 space-y-1">
           <h4 className="font-semibold">
-            Features file held until <time dateTime={row.hold_ends_at ?? undefined}>{formatExact(row.hold_ends_at)}</time> (Cairo time)
+            {tx("Features file held until")} <time dateTime={row.hold_ends_at ?? undefined}>{formatExactIn(row.hold_ends_at, language)}</time> {tx("(Cairo time)")}
           </h4>
-          <div>{holdChange(row, catalog)}</div>
+          <div>{holdChange(row, catalog, tx)}</div>
           <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
-            <dt className="text-gray-600">Asked by</dt>
-            <dd className="min-w-0 break-words">{row.requested_by ?? "the system"}</dd>
-            <dt className="text-gray-600">Reason</dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words">{row.reason || "—"}</dd>
+            <dt className="text-t3">{tx("Asked by")}</dt>
+            <dd className="min-w-0 break-words"><bdi>{row.requested_by ?? tx("the system")}</bdi></dd>
+            <dt className="text-t3">{tx("Reason")}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap break-words"><bdi>{row.reason || "—"}</bdi></dd>
           </dl>
-          {row.kind === "suspend" ? (
-            <p>
-              {row.approved_by
-                ? `Approved by ${row.approved_by}: the signer checks everything again and signs it now.`
-                : "When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details."}
-            </p>
-          ) : (
-            <p>
-              The hold always runs its full time; then the signer checks everything again and signs. Any Owner may
-              cancel it.
-            </p>
-          )}
+          <p>
+            {row.kind !== "suspend"
+              ? tx("The hold always runs its full time; then the signer checks everything again and signs. Any Owner may cancel it.")
+              : row.approved_by
+                ? tx("Approved by {name}: the signer checks everything again and signs it now.", { name: row.approved_by })
+                : tx("When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details.")}
+          </p>
         </div>
       </div>
       {owner && (
@@ -239,8 +239,8 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
           success="Cancelled. Nothing will be signed for this request."
           description={
             <>
-              <p>The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.</p>
-              <p>You will be asked for a fresh code from your authenticator app.</p>
+              <p>{tx("The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
+              <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
             </>
           }
           version={0}
@@ -299,13 +299,6 @@ function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
       },
     },
   ];
-}
-
-/** The deliveries of a file to a server, newest first. */
-function deliveriesOf(deliveries: Deliveries | undefined, fileId: string, serverId: string): Delivery[] {
-  return (deliveries?.results ?? [])
-    .filter((row) => row.file === fileId && row.server === serverId)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 const DELIVERY_VARIANTS: Record<Delivery["state"], "secondary" | "orange" | "success" | "destructive" | "silver"> = {
@@ -381,24 +374,6 @@ function Reported({ server }: { server: DeliveryServer }) {
 }
 
 /**
- * The newest file the Deliver button may send: signed or delivered, not a rotation's, not yet confirmed everywhere. A
- * Mac rotation's file (GAP 7) goes with its rotation, and only an Owner sends it by hand.
- */
-function deliverable(files: FeatureFile[], deliveries: Deliveries | undefined, owner: boolean): { file: FeatureFile; servers: DeliveryServer[] } | undefined {
-  const newest = [...files].sort((a, b) => b.version - a.version)[0];
-  if (!newest || newest.rotation || !["signed", "delivered"].includes(newest.state) || !deliveries) return undefined;
-  if (newest.mac_rotation && !owner) return undefined;
-  // GAP 7: a server still on the Mac key gets only a new Mac rotation (the backend's delivery.targets)
-  const stranded = deliveries.servers.filter((server) => server.on_mac_key);
-  const servers = newest.mac_rotation
-    ? (stranded.length ? stranded : deliveries.servers)
-    : deliveries.servers.filter((server) => !server.on_mac_key);
-  const open = servers.filter((server) => deliveriesOf(deliveries, newest.id, server.id)[0]?.state !== "confirmed");
-  const busy = servers.some((server) => ["queued", "running"].includes(deliveriesOf(deliveries, newest.id, server.id)[0]?.state ?? ""));
-  return open.length > 0 && !busy ? { file: newest, servers: open } : undefined;
-}
-
-/**
  * The files list in the client sheet, condensed to two columns for the sheet's width: "File" holds the version, its
  * state, the package, the enabled feature count, when it was issued, when it expires, the signing key (short; the
  * whole fingerprint on hover) and whether the client's support WhatsApp link is in the file (never the link); "Delivery" holds, per server of the client in service, its newest delivery of the file
@@ -460,7 +435,11 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
  * SSH, as ``features install``. The server checks the file itself; the panel only reads its one result line.
  * features.sign, with a fresh code (step-up purpose features.deliver).
  */
-function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clientName: string; servers: DeliveryServer[] }) {
+export function DeliverDialog({ file, clientName, servers, label = "Deliver", variant = "outline", size = "sm" }: {
+  file: FeatureFile; clientName: string; servers: DeliveryServer[];
+  /** The trigger's words, look and size: the Features tab shows "Try again" in the board's own style. */
+  label?: string; variant?: "outline" | "secondary"; size?: "sm" | "compact";
+}) {
   const [open, setOpen] = useState(false);
   const [deliver, { isLoading }] = useDeliverFileMutation();
   const [error, setError] = useState<unknown>(null);
@@ -476,9 +455,9 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
-      <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Deliver</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label}</Button></DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent size="form">
           <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
           <DialogDescription>
             The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
@@ -494,7 +473,7 @@ function DeliverDialog({ file, clientName, servers }: { file: FeatureFile; clien
           </p>
           <FormError message={error ? describeApiError(error) : null} />
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="button" disabled={isLoading} onClick={() => void confirm()}>Deliver</Button>
           </DialogFooter>
         </DialogContent>
@@ -545,7 +524,11 @@ function ListHeading({ id, children }: { id: string; children: ReactNode }) {
  * file's delivery per server, and "Deliver" (features.sign) for the newest signed file.
  * No list has an export, and no file's bytes are ever fetched (decision 22).
  */
-export function FeaturesFileSection({ clientId, clientName, archived }: { clientId: string; clientName: string; archived: boolean }) {
+export function FeaturesFileSection({ clientId, clientName, archived, lifted = false }: {
+  clientId: string; clientName: string; archived: boolean;
+  /** The caller shows the held banners and the key move's status itself (the client hub's Features tab does). */
+  lifted?: boolean;
+}) {
   const me = useMe();
   const canSign = hasPermission(me, "features.sign");
   const catalog = useGetCatalogQuery(undefined, { skip: !hasPermission(me, "features.manage") }).currentData?.features;
@@ -595,7 +578,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
       ) : deliveries.currentData ? (
         <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
       ) : null}
-      {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
+      {shownRotation && !lifted && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
       {requests.error ? (
         <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
       ) : !requests.currentData ? <Spinner /> : (
@@ -609,7 +592,7 @@ export function FeaturesFileSection({ clientId, clientName, archived }: { client
               </div>
             ) : <p className="text-muted-foreground">No features file has been asked for this client yet.</p>}
           </div>
-          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">
             <ListHeading id="signing-requests-heading">Signing requests</ListHeading>
             <CrmDataTable label="Signing requests" noun="requests" data={rows} columns={requestCols} getRowId={(row) => row.id}

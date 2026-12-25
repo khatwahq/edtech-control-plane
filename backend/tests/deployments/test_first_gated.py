@@ -469,6 +469,14 @@ def test_deployed_then_installed_confirms_the_file_and_the_next_deploy_passes_th
     report(fresh.server, TAG)
     services.tick(timezone.now() + timedelta(seconds=2))
     assert Deployment.objects.get(pk=row.pk).state == "verified"
+    news = Alert.objects.filter(kind=services.SUCCEEDED)
+    assert news.count() == 1
+    # without its features file the deployment is not done, so nothing would be said
+    news.delete()
+    FeatureDelivery.objects.update(state="refused")
+    services.tick()
+    assert not news.exists()
+    FeatureDelivery.objects.update(state="confirmed")
     newer = make_release("v1.4.0", mirror_state="mirrored")
     mirrored(newer, fresh.client)
     boss.step_up(clock, "deploy.request")

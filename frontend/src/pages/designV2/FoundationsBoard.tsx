@@ -81,7 +81,7 @@ export function FoundationsBoard() {
         <div className="grid grid-cols-4 items-start gap-5">
           {BRAND.map((colour) => (
             <div key={colour.name} className="flex flex-col gap-2.5">
-              <div className={cn("h-[72px] rounded-[10px]", colour.swatch)} />
+              <div className={cn("h-[72px] rounded-lg", colour.swatch)} />
               <div>
                 <div className="text-[13px] font-semibold text-t1">{tx(colour.name)}</div>
                 <div className="mt-[3px]"><Mono className="text-[12px] text-t3">{hex(colour.digits)}</Mono></div>
@@ -90,7 +90,7 @@ export function FoundationsBoard() {
             </div>
           ))}
         </div>
-        <div className="flex items-start gap-2.5 rounded-[10px] border border-blue-tint-edge bg-blue-tint px-4 py-3.5">
+        <div className="flex items-start gap-2.5 rounded-lg border border-blue-tint-edge bg-blue-tint px-4 py-3.5">
           <Info aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-[15px] shrink-0 text-primary-text" />
           <p className="m-0 text-[12.5px] leading-[1.65] text-t2">
             {tx("Blue text always uses")} <b>{tx("Blue text")}</b> <Mono className="text-[12px] text-t2">{hex("0B5FD0")}</Mono> {tx("(5.8 : 1 on white). The raw")} <Mono className="text-[12px] text-t2">{hex("1476EF")}</Mono> {tx("is 4.3 : 1, so it is only for shapes: rings, bars, dots, selected lines.")}
@@ -183,7 +183,7 @@ export function FoundationsBoard() {
             ))}
           </ul>
           <div className="min-w-0"><Caption>{tx("Same row, mirrored")}</Caption>
-            <div className="flex items-center gap-3 rounded-[10px] border border-line px-3.5 py-3">
+            <div className="flex items-center gap-3 rounded-lg border border-line px-3.5 py-3">
               <Mono className="text-[12px] text-t3">11:16</Mono>
               <span className="size-[7px] rounded-full bg-bad" />
               <span className="text-[14px] font-medium text-t1">{tx("Call back about the offer")}</span>
