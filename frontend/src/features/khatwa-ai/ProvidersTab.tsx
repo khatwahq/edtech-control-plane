@@ -52,7 +52,7 @@ export function ProvidersTab() {
           </dl>
         </Card>
         <Card title={tx("Budget alerts")}>
-          <span className="text-[12.5px] leading-[1.7] text-t2 ar:text-[13px]">{tx("The panel warns you in the Inbox when this month cost at a provider passes its budget. It does not stop the service.")}</span>
+          <span className="text-meta leading-[1.7] text-t2">{tx("The panel warns you in the Inbox when this month cost at a provider passes its budget. It does not stop the service.")}</span>
         </Card>
         <Note>{tx("The service can add another provider later, for example our own GPU engine, without changing the LMS.")}</Note>
       </div>
@@ -63,7 +63,7 @@ export function ProvidersTab() {
 function Line({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
   return (
     <div className={`flex items-center gap-3 ${first ? "min-h-[38px]" : "min-h-[39px] border-t border-line"}`}>
-      <dt className="w-[120px] flex-none text-[12.5px] text-t3 ar:text-[13px]">{label}</dt>
+      <dt className="w-[120px] flex-none text-meta text-t3">{label}</dt>
       <dd className="m-0 inline-flex min-w-0 items-center">{children}</dd>
     </div>
   );

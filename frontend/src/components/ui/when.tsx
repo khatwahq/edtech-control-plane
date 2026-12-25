@@ -1,5 +1,6 @@
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
-import { formatDay, formatExact, formatRelative, formatRelativeDay } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatDay, formatExactIn, formatRelativeDay, formatRelativeIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
 /** The dotted underline that says "hover or focus me for the exact time", and the focus ring of the panel. */
@@ -16,13 +17,14 @@ export function RelativeTime({ value, now, empty = "never", className }: {
   empty?: string;
   className?: string;
 }) {
-  if (!value) return <span className={className}>{empty}</span>;
-  const exact = formatExact(value);
+  const { language } = useT();
+  if (!value) return <span className={className}>{language === "ar" && empty === "never" ? "أبدًا" : empty}</span>;
+  const exact = formatExactIn(value, language);
   if (exact === "—") return <span className={className}>—</span>;
   return (
     <TooltipProvider delayDuration={150}>
-      <Tooltip content={`${exact} Cairo time`}>
-        <time dateTime={value} tabIndex={0} className={cn(HINT, className)}>{formatRelative(value, now)}</time>
+      <Tooltip content={language === "ar" ? `${exact} بتوقيت القاهرة` : `${exact} Cairo time`}>
+        <time dateTime={value} dir={language === "ar" ? "rtl" : undefined} tabIndex={0} className={cn(HINT, className)}>{formatRelativeIn(value, now, language)}</time>
       </Tooltip>
     </TooltipProvider>
   );

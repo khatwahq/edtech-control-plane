@@ -96,7 +96,7 @@ export function BusinessPage() {
               ))}
             </TableBody>
           </Table>
-          {currentData.truncated && <p className="mt-3 text-sm text-muted-foreground">Only the first 500 clients are listed.</p>}
+          {currentData.truncated && <p className="mt-3 text-sm text-t3">Only the first 500 clients are listed.</p>}
         </section>
       )}
     </div>
@@ -177,7 +177,7 @@ export function ClientBusinessPage() {
           <section aria-labelledby="history-heading" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 id="history-heading" className="text-2xl font-medium">History</h2>
-              <div className="flex flex-wrap items-start gap-2">
+              <div className="flex min-w-0 max-w-full flex-wrap items-start gap-2">
                 <PeriodFilter value={period.choice} onChange={period.setChoice} defaultLabel={t("period.defaultBusiness")} />
                 {!picked && (
                   <Tabs value={range} onValueChange={setRange}>

@@ -753,8 +753,8 @@ class Payment(BaseModel):
     ``PaymentAllocation``. One payment may pay several invoices and one invoice may take several payments.
 
     ``amount_minor``: an integer of minor units of ``currency``, above zero; the kind gives the direction. ``fx_rate``:
-    how many EGP one unit of ``currency`` was worth on the day, as entered; null: not given, and always for EGP. It
-    says what this row was worth and changes no other figure (``finance.payment_fx``)."""
+    how many EGP one unit of ``currency`` was worth on the day, as entered; null: not given, and always for EGP. The
+    profit and loss converts the row by it; no balance or settlement reads it (``finance.payment_fx``)."""
 
     class Kind(models.TextChoices):
         PAYMENT = "payment"

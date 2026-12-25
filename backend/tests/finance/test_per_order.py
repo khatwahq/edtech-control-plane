@@ -19,7 +19,7 @@ from .conftest import add_version, contract_path, create, events, sign_in, terms
 from .monthly_kit import Platform
 from .test_charges import PRICE, charge, of
 from .test_hub_money import ALL, contract, get
-from .test_invoices import BASE_FEE, draft_of, lines, read
+from .test_invoices import BASE_FEE, draft_of, lines, name_seller, read
 from .test_sales_intake import event
 from .test_sales_totals import NO_CHECKS
 
@@ -40,6 +40,7 @@ def boss(db, clock):
 @pytest.fixture
 def platform(db):
     cache.clear()
+    name_seller()
     platform = Platform(contract_start=None)
     platform.key = platform.trust()
     return platform

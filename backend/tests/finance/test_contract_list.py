@@ -3,6 +3,7 @@ Made-up amounts in ``XXX``."""
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -15,6 +16,7 @@ from finance.server_costs import cairo_today
 from tests.fleet.conftest import make_client
 
 from .conftest import CONTRACTS, sign_in
+from .noise import without_random_values
 from .test_hub_money import classify, contract, pay
 from .test_payment_list import named
 
@@ -278,7 +280,7 @@ def test_the_rows_keep_their_fields_and_hide_the_commission_numbers(reader):
     assert {key: listed[key] for key in one} == one
     assert set(listed) - set(one) == {"status", "status_notes", "current"}
     assert listed["commission"] == "hidden" and "rate_bp" not in listed["versions"][0]["commission_terms"]
-    assert "777" not in str(listed["current"])
+    assert "777" not in without_random_values(json.dumps(listed["current"]))
 
 
 def test_with_no_contracts(reader):

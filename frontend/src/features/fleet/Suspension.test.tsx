@@ -212,7 +212,7 @@ describe("Suspending a client", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Suspend Client A?" }));
     await user.type(dialog.getByLabelText("Reason"), "Overdue");
     await user.click(dialog.getByRole("button", { name: "Suspend client" }));
-    expect(await dialog.findByText(/An Owner may cancel it on the Features file tab/)).toBeVisible();
+    expect(await dialog.findByText(/An Owner may cancel it on the client's page, under Features, Technical details/)).toBeVisible();
   });
 
   it("a second Owner sees Approve now and Cancel; Approve asks for a fresh code first, then a confirm", async () => {
@@ -316,5 +316,32 @@ describe("Suspending a client", () => {
     const form = within(await screen.findByRole("dialog", { name: "Edit client Client A" }));
     expect(form.queryByRole("combobox", { name: "Status" })).toBeNull();
     expect(form.getByRole("combobox", { name: "Kind" })).toBeVisible();
+  });
+
+  it("a state that cannot be read says so on the client's page, instead of no note", async () => {
+    let fails = true;
+    const user = userEvent.setup();
+    renderApp("/clients/c1", meWith("clients.view"), serve(SUSPENDED, SENT, (_request, url) =>
+      (fails && url.pathname === "/api/clients/c1/suspension/" ? apiError(500, "server_error") : undefined)));
+    const title = await screen.findByText("Could not load the client's suspension");
+    expect(screen.queryByRole("status", { name: "Suspension pending" })).toBeNull();
+    fails = false;
+    await user.click(within(title.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("status", { name: "Suspension pending" })).toBeVisible();
+  });
+
+  it("an Owner who reads Arabic gets the note, its actions and the dialog in Arabic", async () => {
+    const user = userEvent.setup();
+    const me = { ...OWNER, language: "ar" as const };
+    renderApp("/clients/c1", me, serve(SUSPENDED, { ...HELD, servers_disagreeing: ["alpha-1"] }));
+    const note = await screen.findByRole("status", { name: "الإيقاف مستني" });
+    expect(note).toHaveTextContent("الإيقاف مستني لحد 12:15 (القاهرة)");
+    expect(within(note).getByRole("button", { name: "وافق دلوقتي" })).toBeVisible();
+    // names stay as they are; every other word is Arabic
+    expect(note.textContent!.replace(/alpha-1|Owners?/g, "")).not.toMatch(/[A-Za-z]{2,}/);
+    await user.click(screen.getByRole("button", { name: "إلغاء الإيقاف" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("alert");
+    expect(dialog.textContent!.replace(/Client A|Owners?|features|Features/g, "")).not.toMatch(/[A-Za-z]{2,}/);
   });
 });

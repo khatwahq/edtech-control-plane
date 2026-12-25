@@ -52,7 +52,7 @@ export function DataFeedbackBoard() {
   );
   const emptyBox = (icon: ReactNode, title: string, text: string, actions?: ReactNode) => (
     <div className="flex min-h-[275px] flex-col items-center justify-center gap-3.5 rounded-xl border border-dashed border-line-panel px-6 py-8 text-center">
-      <span className="flex size-10 items-center justify-center rounded-[10px] bg-soft text-t3">{icon}</span>
+      <span className="flex size-10 items-center justify-center rounded-lg bg-soft text-t3">{icon}</span>
       <div>
         <div className="text-[14.5px] font-semibold text-t1">{tx(title)}</div>
         <div className="mx-auto mt-1.5 max-w-[300px] text-[12.5px] leading-[1.65] text-t3">{tx(text)}</div>
@@ -82,7 +82,7 @@ export function DataFeedbackBoard() {
           </div>
           <div className="flex flex-col gap-0.5 pt-1">
             {rows.map((row, index) => (
-              <div key={index} className={cn(ROW_GRID, "h-12 items-center rounded-[10px] px-4", row.selected && "bg-blue-tint", row.focus && "shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
+              <div key={index} className={cn(ROW_GRID, "h-12 items-center rounded-lg px-4", row.selected && "bg-blue-tint", row.focus && "shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="flex size-[26px] items-center justify-center rounded-full bg-track text-[10.5px] font-semibold text-t2">{row.initials}</span>
                   <span className="truncate text-[14px] font-medium text-t1">{row.name}</span>

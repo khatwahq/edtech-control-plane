@@ -12,6 +12,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import transaction
 from django.db.models import F, Q
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -37,6 +38,8 @@ HARD_LIMIT = timedelta(minutes=9)
 ACTIVE = "active"
 REFRESH_AFTER = timedelta(hours=23)  # under the wizard's day, so a healthy zone never reads as stale
 REFRESH_RETRY = timedelta(hours=1)
+POLLED = 20  # zones waiting for their nameservers that one tick asks about, the longest unasked first
+TICK = timedelta(minutes=5)  # how often ``tick`` runs (CELERY_BEAT_SCHEDULE; a test holds them together)
 A, S = DomainSetup.Action, DomainSetup.ActionState
 
 UPLOAD_WARNING = (
@@ -82,6 +85,38 @@ def client_of(pk) -> Client:
 def setup_of(client: Client) -> DomainSetup | None:
     # guard: unscoped-ok: the view has checked the permission (scope all)
     return DomainSetup.objects.filter(client=client, domain=(client.domain or "").lower().rstrip(".")).first()
+
+
+def next_check_at(row: DomainSetup | None):
+    """When the worker is due to ask Cloudflare about this zone again by itself (``tick``), never a past time: now, when
+    it is due already. A waiting zone counts those ahead of it, ``POLLED`` a tick. None: it will not (no zone,
+    Cloudflare off, a step in progress, or no longer the client's domain). A stuck step is ended by the next tick, so it
+    does not count as one in progress. The tick that finds it due runs within ``TICK``."""
+    if row is None or not row.zone_id or not enabled():
+        return None
+    now = timezone.now()
+    if row.zone_status != ACTIVE:
+        asked = max(filter(None, (row.zone_tried_at, row.zone_checked_at)), default=None)
+        due = asked + TICK if asked else now
+        earlier = Q(asked_at__isnull=True)
+        if asked:
+            earlier |= Q(asked_at__lt=asked)
+        ahead = _waiting().filter(earlier).exclude(pk=row.pk)
+        return max(due, now) + TICK * (ahead.count() // POLLED)
+    stuck = row.action_state == S.RUNNING and row.action_at is not None and row.action_at < now - STUCK
+    if (row.action_state in (S.QUEUED, S.RUNNING) and not stuck) or row.domain != row.client.domain:
+        return None
+    due = row.records_checked_at + REFRESH_AFTER if row.records_checked_at else now
+    if row.records_tried_at:
+        due = max(due, row.records_tried_at + REFRESH_RETRY)
+    return max(due, now)
+
+
+def _waiting():
+    """The zones that wait for their nameservers, each with ``asked_at``: its last try or answer, whichever is later."""
+    # guard: unscoped-ok: the worker's own sweep, and a count of it
+    rows = DomainSetup.objects.exclude(zone_id="").exclude(zone_status=ACTIVE)
+    return rows.annotate(asked_at=Greatest("zone_tried_at", "zone_checked_at"))  # null only when both are
 
 
 def _details(row: DomainSetup, **more) -> dict:
@@ -400,17 +435,30 @@ def tick(api_factory=Cloudflare) -> None:
     DomainSetup.objects.filter(action_state=S.RUNNING, action_at__lt=now - STUCK).update(
         action_state=S.FAILED, error="timeout"
     )
-    # guard: unscoped-ok: the worker's own sweep
-    waiting = DomainSetup.objects.exclude(zone_id="").exclude(zone_status=ACTIVE).order_by("zone_checked_at")[:20]
-    for row in waiting:
+    if _poll_waiting(api_factory, now):
+        _refresh_active(api_factory, now)
+
+
+def _poll_waiting(api_factory, now) -> bool:
+    """Asks about the waiting zones whose turn it is. A zone that Cloudflare refuses (one deleted there) goes to the
+    back of the line and never holds back the others. No connection ends the polling, not the tick; a rate limit ends
+    both (False)."""
+    for row in _waiting().order_by(F("asked_at").asc(nulls_first=True), "pk")[:POLLED]:
+        row.zone_tried_at = now
+        row.save(update_fields=["zone_tried_at", "updated_at"])
         try:
             zone = api_factory().get_zone(row.zone_id)
         except ApiError as exc:
             logger.warning("zone poll failed: %s", exc.code)
-            return
+            reason = exc.code
+            if reason == "rate_limited":
+                return False
+            if reason == "network":
+                return True
+            continue
         row.zone_status, row.name_servers, row.zone_checked_at = zone["status"], zone["name_servers"], now
         row.save(update_fields=["zone_status", "name_servers", "zone_checked_at", "updated_at"])
-    _refresh_active(api_factory, now)
+    return True
 
 
 def _refresh_active(api_factory, now) -> None:

@@ -128,9 +128,9 @@ was worth on the day, as the person entered it, held as an expense's is (numeric
 always to EGP. Optional: a payment without one is valid and shows no EGP worth. Refused for an EGP payment (400
 `same_currency`). A refund names no payment, so it states the rate of its own day; a reversal carries its row's (an
 insert trigger refuses another and copies a missing one). Every payment answer shows `fx_rate` and `converted`, the amount
-in EGP minor units rounded once, half up, to whoever sees the amount. **It informs about that payment only:** balances,
-allocations, settlement, shares, revenue and the profit and loss do not read it; what is converted to EGP there keeps
-using the month's `FxRate`.
+in EGP minor units rounded once, half up, to whoever sees the amount. The profit and
+loss converts the payment by it, and by the month's `FxRate` only when it has none (design/profit-and-loss.md); the finance
+export shows both fields. Balances, allocations, settlement, shares and invoiced revenue do not read it.
 
 `GET /api/finance/payments/` (`finance.payment_list`) lists the payments of all clients, newest day first, in pages of
 200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
@@ -566,10 +566,11 @@ small invoice's amount); `snapshot_sha256` is written into the audit event `fina
 audit log (decision 16). The invoice page renders the snapshot, never the live rows, so a later change to a client's
 name does not change an issued invoice. The Settings' **invoice footer** (one line of plain text, one text for every
 reader, no Arabic and English pair, like the company name) is copied in as `footer` when an invoice is issued; with no
-footer set the key is left out, and a snapshot without it, older ones included, reads as "no footer". A credit note has
-none. The **company name** is copied the same way, as `seller.name`, and the email names that seller even after the
-Settings' name changes. An invoice without one in its snapshot (every older one) and a credit note use the Settings' name
-of today. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
+footer set the key is left out, and a snapshot without it, older ones included, reads as "no footer". The **company
+name** is copied the same way, as `seller.name`, and the email names that seller even after the Settings' name changes.
+A **credit note** copies both the same way when it is issued, from the Settings of that moment. Without a company name
+in the Settings neither is issued (409 `company_name_missing`). A document whose snapshot has no name (every older one)
+uses the Settings' name of today in its email; its snapshot never changes. `manage.py finance_verify_invoices` re-hashes every snapshot and compares it
 with its audit event.
 
 **Only an up-to-date draft is issued.** Issuing works the draft's lines out again first. When they differ, nothing is
@@ -616,8 +617,8 @@ contacts are personal data, decision 20).
   `not_issued`; a void one: `invoice_void`), or one of its credit notes, sent the same way;
 - **the email:** rendered from the issued snapshot only (§4.3), never from live rows: plain text and HTML, inline
   styles, no image, no tracking pixel, no link. Subject "Invoice <number> from <company name>" (a credit note: "Credit
-  note <number> from ..."), never an amount. The company name is the snapshot's (§4.3), else the finance Setting, empty until the owner sets it;
-  nothing is sent meanwhile (`company_name_missing`). The Settings hold no payment instructions yet: the body says
+  note <number> from ..."), never an amount. The company name is the document's own snapshot's (§4.3), else the finance
+  Setting; with neither, nothing is sent (`company_name_missing`). The Settings hold no payment instructions yet: the body says
   "Please pay by <due date>, quoting <number>";
 - **the record:** every send, a resend too, is one `InvoiceSend` row (the invoice, the credit note or none, the
   contact's id, who, when, the outcome). It is written **before** the email goes out, as `sending`, in the transaction
@@ -991,8 +992,8 @@ non-money fields only, and never an amount or a rate in the audit):
 | student count source (FQ14) | empty |
 | payment terms (days) | 14 |
 | overdue days before a suspension proposal | 30 |
-| company name (the seller an emailed invoice names) | empty |
-| invoice footer (one line, at most 300 characters; copied at issue, §4.3) | empty |
+| company name (the seller an emailed invoice names; one visible line, no mark that reorders text) | empty |
+| invoice footer (one visible line, at most 300 characters, no mark that reorders text; copied at issue, §4.3) | empty |
 
 The 14 and 30 are the owner's numbers (FQ7). A contract version may set its own payment terms. Otherwise the Settings
 value at issue time is copied onto the invoice.

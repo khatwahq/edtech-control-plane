@@ -41,7 +41,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied, Throttled, ValidationError
@@ -80,6 +80,7 @@ from .models import (
     status_filter,
     strip_days,
     tab_filter,
+    week_of,
 )
 from .services import reader_key, visible_followups
 from .throttles import ContactThrottle
@@ -125,7 +126,7 @@ def _valid(serializer_class, request, *, partial: bool = False) -> dict:
 
 def visible(user):
     return Prospect.objects.for_user(user, reader_key(user)).select_related(
-        "assignee", "created_by", "converted_client"
+        "assignee", "created_by", "converted_client", "package"
     )
 
 
@@ -200,7 +201,8 @@ def _sets_contact(data: dict) -> bool:
     return any(data.get(field) for field in CONTACT_FIELDS)
 
 
-NEXT_STATUSES = ("none", UPCOMING, DUE, OVERDUE)
+NEXT_TODAY = "today"
+NEXT_STATUSES = ("none", UPCOMING, DUE, OVERDUE, NEXT_TODAY)
 DATE_FILTERS = {  # a Cairo date, inclusive on both ends (§7: created between, last activity between)
     "created_from": "created_at__date__gte",
     "created_to": "created_at__date__lte",
@@ -224,11 +226,20 @@ def with_next_followup(prospects):
     )
 
 
+def _due_today(now):
+    """An open follow-up due on the Cairo day, whatever its time or status."""
+    return Exists(_open_followups().filter(due_on=timezone.localdate(now)))
+
+
 def _next_status(prospects, wanted: str, now):
     """§7's "next follow-up status": ``none`` (no open follow-up: "No next step"), ``overdue`` (one is overdue),
-    ``due`` (one is due, none overdue) or ``upcoming`` (every open one is still upcoming)."""
+    ``due`` (one is due, none overdue) or ``upcoming`` (every open one is still upcoming).
+    ``today`` is a day, not a status: a lead with an open follow-up due today (Cairo), also when that one or another is
+    already overdue, which ``due`` leaves out."""
     if wanted not in NEXT_STATUSES:
         raise ValidationError({"next": [f"One of {', '.join(NEXT_STATUSES)}."]})
+    if wanted == NEXT_TODAY:
+        return prospects.filter(_due_today(now))
     has = {status: Exists(_open_followups().filter(status_filter(status, now))) for status in (DUE, OVERDUE)}
     if wanted == "none":
         return prospects.filter(~Exists(_open_followups()))
@@ -311,7 +322,7 @@ class ProspectListView(_ProspectView):
                 raise
         prospect = services.create_prospect(request.user, data=data, request=request._request, **kwargs)
         # guard: unscoped-ok: the row this request just created (the creator may have assigned it away)
-        created = Prospect.objects.select_related("assignee").get(pk=prospect.pk)
+        created = Prospect.objects.select_related("assignee", "package").get(pk=prospect.pk)
         return Response(s.ProspectSerializer(created).data, status=status.HTTP_201_CREATED)
 
 
@@ -319,15 +330,19 @@ class ProspectCountsView(_ProspectView):
     """The list's pill counts in one answer (§6, §7), on the caller's scoped queryset (§9.2), never on all prospects.
     The search and the drawer's filters apply (``ProspectListView.narrow``); the pills' own filters (stage, next
     follow-up status, closed stages) do not, since each pill sets them. ``stages``: every stage's slug with its count;
-    ``open``: "All open"; ``mine``: open and assigned to the caller; ``no_next_step``: open with no open follow-up.
+    ``open``: "All open"; ``mine``: open and assigned to the caller; ``no_next_step``: open with no open follow-up;
+    ``due_today``: open, as ``?next=today`` lists them. ``pipeline_totals`` (§2.8): the estimates of the ``open``
+    leads, one row per currency (``currency``, ``amount_minor``, ``leads``: how many have one), never added together; a
+    lost or converted lead is in none.
 
     ``board=true`` (PR C4, the board's column headers): the board has no pills, its columns are the stages, so the
     drawer's next follow-up status applies to the counts too, as it does to each column's cards."""
 
     def get(self, request):
+        now = timezone.now()
         rows = ProspectListView.narrow(request, visible(request.user)).order_by()
         if request.query_params.get("board") == "true" and (wanted := request.query_params.get("next")):
-            rows = _next_status(rows, wanted, timezone.now())
+            rows = _next_status(rows, wanted, now)
         by_stage = dict(rows.values_list("stage_id").annotate(n=Count("id")).values_list("stage_id", "n"))
         # guard: unscoped-ok: reference data (the pipeline's stages), the same for every CRM reader
         stages = {slug: by_stage.get(slug, 0) for slug in Stage.objects.values_list("slug", flat=True)}
@@ -336,8 +351,19 @@ class ProspectCountsView(_ProspectView):
             open=Count("id"),
             mine=Count("id", filter=Q(assignee=request.user)),
             no_next_step=Count("id", filter=~Exists(_open_followups())),
+            due_today=Count("id", filter=_due_today(now)),
         )
-        return _no_store(Response({"stages": stages, **totals}))
+        estimates = (
+            open_rows.filter(estimate_minor__isnull=False)
+            .values("estimate_currency")
+            .annotate(amount=Sum("estimate_minor"), leads=Count("id"))
+            .order_by("estimate_currency")
+        )
+        pipeline = [
+            {"currency": row["estimate_currency"], "amount_minor": int(row["amount"]), "leads": row["leads"]}
+            for row in estimates
+        ]
+        return _no_store(Response({"stages": stages, **totals, "pipeline_totals": pipeline}))
 
 
 class AssigneesView(APIView):
@@ -537,14 +563,20 @@ class ProspectByClientView(_ProspectView):
 class OptionsView(APIView):
     """The pipeline's reference data for pickers and pills: stages, lost reasons and sources (inactive ones included,
     flagged, so a prospect still on one shows its name), each with its id and version. Also the Pipeline settings'
-    list (PR C7), so ``pipeline.configure`` reads it too."""
+    list (PR C7), so ``pipeline.configure`` reads it too. ``packages`` (§2.8): the id and name of each package that is
+    not archived, for the lead's form, so only for ``crm.manage``; empty for anyone else."""
 
     def get_permissions(self):
         return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS, "crm.assign", "pipeline.configure")]
 
     def get(self, request):
+        packages = []
+        if "crm.manage" in rbac.effective_permissions(request.user):
+            rows = services.packages().filter(archived_at__isnull=True)
+            packages = [{"id": str(pk), "name": name} for pk, name in rows.values_list("pk", "name")]
         return Response(
             {
+                "packages": packages,
                 # guard: unscoped-ok: reference data (the pipeline's stages), the same for every CRM reader
                 "stages": s.StageSerializer(Stage.objects.all(), many=True).data,
                 # guard: unscoped-ok: reference data (lost reasons), the same for every CRM reader
@@ -790,8 +822,24 @@ class MyFollowUpsView(APIView):
 
 def followup_counts(rows, now) -> dict:
     """The tab counts and the 7-day strip of ``rows`` (already scoped and narrowed to an assignee), at ``now``: each
-    open tab and ``done`` as ``tab_filter`` decides it; each strip day the open follow-ups due that Cairo day."""
-    tabs = rows.aggregate(**{tab: Count("id", filter=tab_filter(tab, now)) for tab in TABS})
+    open tab and ``done`` as ``tab_filter`` decides it; each strip day the open follow-ups due that Cairo day.
+    ``demos``: ``this_week``, the demos due in the Cairo week ``from``..``to`` (``week_of``), done ones included and
+    cancelled ones not; ``next``, the earliest open one not overdue (its date, time and status only), or null."""
+    first, last = week_of(timezone.localdate(now))
+    demo = Q(kind=FollowUp.Kind.DEMO)
+    in_week = demo & Q(due_on__gte=first, due_on__lte=last, cancelled_at__isnull=True)
+    tabs = rows.aggregate(
+        demos_this_week=Count("id", filter=in_week), **{tab: Count("id", filter=tab_filter(tab, now)) for tab in TABS}
+    )
+    this_week = tabs.pop("demos_this_week")
+    upcoming = rows.open().filter(demo).exclude(status_filter(OVERDUE, now)).order_by(*FollowUp._meta.ordering)
+    next_demo = upcoming.values_list("due_on", "due_time").first()
+    demos = {
+        "from": first.isoformat(),
+        "to": last.isoformat(),
+        "this_week": this_week,
+        "next": s.due_facts(*next_demo, now) if next_demo else None,
+    }
     days = strip_days(now)
     by_day = dict(
         rows.open()
@@ -801,12 +849,12 @@ def followup_counts(rows, now) -> dict:
         .annotate(n=Count("id"))
     )
     strip = [{"date": day.isoformat(), "count": by_day.get(day, 0), "today": day == days[0]} for day in days]
-    return {"tabs": tabs, "days": strip}
+    return {"tabs": tabs, "days": strip, "demos": demos}
 
 
 class FollowUpCountsView(APIView):
-    """ "My follow-ups" pills and its 7-day strip (PR C5), with the list's ``?assignee=``: counted on the caller's
-    scoped follow-ups only, never on all of them (§7, §9.2)."""
+    """ "My follow-ups" pills, its 7-day strip (PR C5) and its demos, with the list's ``?assignee=``: counted on the
+    caller's scoped follow-ups only, never on all of them (§7, §9.2)."""
 
     def get_permissions(self):
         return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
