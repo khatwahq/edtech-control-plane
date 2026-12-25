@@ -858,6 +858,23 @@ _register(
     "receipt_id",
     "reason_given",
 )
+_register(
+    "finance.payment_receipt_added",
+    "Receipt added to a client's payment or refund",
+    "payment_id",
+    "client_id",
+    "receipt_id",
+    "file_type",
+    "size",
+)
+_register(
+    "finance.payment_receipt_withdrawn",
+    "Receipt of a client's payment or refund marked withdrawn (it is kept)",
+    "payment_id",
+    "client_id",
+    "receipt_id",
+    "reason_given",
+)
 _register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
 _register(
     "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"

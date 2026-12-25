@@ -18,6 +18,8 @@ from rest_framework.exceptions import NotFound
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
+from core import receipt_files
+
 from . import receipts
 from .exceptions import Invalid
 from .models import RECEIPT_MAX_BYTES, ExpenseReceipt, ExpenseReceiptWithdrawal
@@ -82,14 +84,10 @@ class ReceiptView(ExpensesView):
         row = rows.filter(expense_id=pk, pk=receipt_id).first()
         if row is None:
             raise NotFound
-        response = HttpResponse(bytes(row.content), content_type=receipts.CONTENT_TYPES[row.file_type])
+        headers = receipt_files.download_headers(row.sha256)
+        response = HttpResponse(bytes(row.content), content_type=receipts.CONTENT_TYPES[row.file_type], headers=headers)
         name = f"expense-{row.expense_id.hex[:8]}-receipt-{row.pk.hex[:8]}.{row.file_type}"
         response["Content-Disposition"] = f'attachment; filename="{name}"'
-        response["X-Content-Type-Options"] = "nosniff"
-        response["Cache-Control"] = "no-store"
-        response["Content-Security-Policy"] = "sandbox; default-src 'none'; frame-ancestors 'none'"
-        response["Cross-Origin-Resource-Policy"] = "same-origin"
-        response["X-Content-SHA256"] = row.sha256
         return response
 
 

@@ -6,15 +6,16 @@ at install (FQ8 is the owner's).
 - ``finance.view``: read a client's contracts, their versions and commission terms (F1); the monthly reports' marks
   and the report keys, and the finance alerts (report missing, report conflict), which only its holders and Owners
   receive (F2); every server's cost history and cost per month (F3, as ``servers.costs`` does for the servers its
-  holder sees); a client's payments, refunds and reversals, with their amounts (F4); the finance Settings, invoices
-  and credit notes (F5a). Never a client's sales: a report's totals and mismatch days, a commission line's base and
-  amount and the invoice totals that reveal it also need ``clients.business_metrics`` (decision 33).
+  holder sees); a client's payments, refunds and reversals, with their amounts and receipts (F4); the finance
+  Settings, invoices and credit notes (F5a). Never a client's sales: a report's totals and mismatch days,
+  a commission line's base and amount and the invoice totals that reveal it also need
+  ``clients.business_metrics`` (decision 33).
 - ``finance.manage`` (**dangerous**: the 24 h grant wait, Owner notices, a fresh step-up for every write): contracts,
   contract versions and their commission terms (F1); the finance Settings, invoice drafts, adjustments, issue, void
   and credit notes (F5a); with ``finance.view``, resolve a conflicting monthly report (FQ12); the monthly exchange
   rates (F8).
 - ``finance.record_payment``: record a client's payment or refund, or reverse one, with a fresh step-up for every write
-  (F4); it also reads the payments back.
+  (F4), and add or withdraw a receipt of one; it also reads the payments and their receipts back.
 - ``finance.revenue``: the revenue dashboard (F8): per client and month, issued invoices minus credit notes. Only with
   ``clients.business_metrics`` as well (revenue per client is a business number, decision 33); the servers' cost and
   the margin also need ``servers.costs``, else the answer carries no cost or margin field at all (§6.2).

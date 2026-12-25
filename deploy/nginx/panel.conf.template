@@ -27,9 +27,9 @@ server {
     # The API takes small JSON bodies; the panel's edge refuses anything above 1 MB as well (but one route, below).
     client_max_body_size 1m;
 
-    # An expense's receipt upload, and nothing else: a file of up to 5 MB and its multipart wrapping. A location of its
+    # A receipt upload (an expense's or a payment's), and nothing else: a file of up to 5 MB and its multipart wrapping. A location of its
     # own repeats every line of "location /" below: change both together (backend/tests/test_receipt_body_limit.py).
-    location ~ "^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$" {
+    location ~ "^/api/finance/(expenses|payments)/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$" {
         client_max_body_size 6m;
 
         proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT};
