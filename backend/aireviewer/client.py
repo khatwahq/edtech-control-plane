@@ -20,7 +20,8 @@ import re
 import ssl
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 URL_ENV = "AI_REVIEWER_BASE_URL"
@@ -28,6 +29,7 @@ KEY_ENV = "AI_REVIEWER_ADMIN_KEY"
 TIMEOUT_SECONDS = 8  # two calls still fit inside gunicorn's 30 s
 TEST_TIMEOUT_SECONDS = 20  # the service itself waits up to 10 s for the provider; still inside gunicorn's 30 s
 MAX_BODY = 1024 * 1024
+MAX_CLOCK_SKEW = timedelta(days=1)  # a report "as of" a time further from ours is not one
 MAX_WHOLE = 2**63 - 1
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
 _ADMIN_KEY = re.compile(r"[\x21-\x7e]{16,255}")
@@ -52,6 +54,7 @@ PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings n
 FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
+_AMOUNT = re.compile(r"-?[0-9]{1,12}(\.[0-9]{1,12})?")
 _LAST4 = re.compile(r"[\x21-\x7e]{4}")
 
 
@@ -170,6 +173,24 @@ class TenantCost:
     feedback: dict[str, int]
     unsplit_micro_usd: int
     cost_micro_usd: int
+
+
+@dataclass(frozen=True)
+class ProviderSpend:
+    """What the service charged itself for one provider. ``total``: since its first call; it only grows."""
+
+    total_micro_usd: int
+    first_day: date | None
+    days: dict[date, int]  # only days with spend
+    balance_micro: int | None = None  # what the provider itself says is left (USD); None: it has no such answer
+    balance_read_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class SpendReport:
+    as_of: datetime
+    unsplit_micro_usd: int  # charged before the service kept the parts: no provider can be named
+    providers: dict[str, ProviderSpend]  # without one whose row could not be read
 
 
 @dataclass(frozen=True)
@@ -356,6 +377,56 @@ def _usage(row: dict) -> Usage:
         cost_micro_usd=_whole(row["cost_micro_usd"]),
         storage_bytes=_whole(row["storage_bytes"]),
     )
+
+
+def _micro(value) -> int:
+    """A decimal string of US dollars as whole millionths; a part of a millionth is dropped."""
+    if not isinstance(value, str) or not _AMOUNT.fullmatch(value):
+        raise ValueError("amount")
+    return int(Decimal(value) * 1_000_000)
+
+
+def _aware_moment(value) -> datetime:
+    moment = _moment(value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _own_balance(value) -> tuple[int, datetime] | None:
+    """What the provider says is left, and when. It is information only, so one that cannot be read is no balance and
+    never spoils the report; nor is one in another currency, because nothing is converted here."""
+    try:
+        return (_micro(value["amount"]), _aware_moment(value["read_at"])) if value["currency"] == "USD" else None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _spend(row: dict) -> ProviderSpend:
+    days = {_day(d["day"]): _whole(d["micro_usd"]) for d in _rows(row["days"])}
+    balance = _own_balance(row.get("balance"))
+    return ProviderSpend(
+        total_micro_usd=_whole(row["total_micro_usd"]),
+        first_day=_maybe(_day, row["first_day"]),
+        days=days,
+        balance_micro=balance[0] if balance else None,
+        balance_read_at=balance[1] if balance else None,
+    )
+
+
+def _spend_report(data: dict) -> SpendReport:
+    """A provider whose row cannot be read is left out, and one the panel does not know is not looked at: neither
+    takes the others down with it."""
+    providers = {}
+    for row in _rows(data["providers"]):
+        name = row.get("id") if isinstance(row, dict) else None
+        if name in PROVIDER_IDS:
+            try:
+                providers[name] = _spend(row)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+    as_of = _aware_moment(data["as_of"])
+    if not providers or abs(as_of - datetime.now(UTC)) > MAX_CLOCK_SKEW:
+        raise ValueError("report")
+    return SpendReport(as_of, _whole(data["unsplit_total_micro_usd"]), providers)
 
 
 def _extra(row: dict) -> ExtraRequest:
@@ -561,6 +632,13 @@ def cost_report(first: date | None, last: date) -> list[TenantCost]:
     since = f"from={first.isoformat()}&" if first is not None else ""
     data = _request("GET", f"/admin/reports/costs?{since}to={last.isoformat()}&tz=Africa/Cairo")
     return _parse_list(_tenant_cost, _parse(lambda row: row["rows"], data))
+
+
+def provider_spend(first: date, last: date) -> SpendReport:
+    """What each provider cost, in all and on each day of ``first``..``last`` (Cairo, both included), from one reading
+    of the service's ledger. An older service answers 404."""
+    path = f"/admin/reports/provider-spend?from={first.isoformat()}&to={last.isoformat()}&tz=Africa/Cairo"
+    return _parse(_spend_report, _request("GET", path))
 
 
 def list_providers() -> list[Provider]:

@@ -56,6 +56,7 @@ _PROTECTED_TABLES = (
     "aireviewer_aiplan",
     "aireviewer_aisettings",
     "aireviewer_aiproviderbudget",
+    "aireviewer_aiwalletentry",
     "crm_prospectactivity",
     "fleet_servercostchange",
     "envbackup_sealedcopy",
