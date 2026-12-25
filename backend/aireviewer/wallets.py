@@ -53,6 +53,7 @@ from notifications.models import OWNERS, Alert, Severity, Subject
 from rbac import services as rbac
 
 from . import client as service
+from . import free_tier
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import COSTS, MANAGE, PREPAID, AiWalletEntry
 from .providers import NAMES, SCREEN
@@ -258,6 +259,7 @@ def overview(actor) -> dict:
     if why is None:
         check_quietly(report)
     rows = AiWalletEntry.objects.for_user(actor, COSTS)
+    tier = free_tier.latest(ask=why != UNAVAILABLE)
     return {
         "enabled": True,
         "as_of": report.as_of if report else None,
@@ -265,7 +267,10 @@ def overview(actor) -> dict:
         "stale_reason": why,
         "warning_days": WARNING_DAYS,
         "urgent_days": URGENT_DAYS,
-        "providers": [_wallet(rows, name, report, why) for name in service.PROVIDER_IDS],
+        "providers": [
+            {**_wallet(rows, name, report, why), "azure_tier": tier if name == free_tier.AZURE else None}
+            for name in service.PROVIDER_IDS
+        ],
     }
 
 

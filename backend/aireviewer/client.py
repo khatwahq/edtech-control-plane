@@ -51,6 +51,7 @@ TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
 PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
 PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
+TIERS = ("F0", "S0")  # Azure: free, paid
 FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
@@ -194,6 +195,16 @@ class SpendReport:
 
 
 @dataclass(frozen=True)
+class FreeTier:
+    """Azure's free audio of this calendar month (UTC), in milliseconds."""
+
+    used_ms: int  # reserved minutes included
+    guard_ms: int  # where the service stops using it
+    cap_ms: int  # what Microsoft allows
+    throttled_24h: int  # 429 answers in the last 24 hours
+
+
+@dataclass(frozen=True)
 class Provider:
     id: str
     configured: bool
@@ -209,6 +220,9 @@ class Provider:
     price_micro_per_hour: int | None = None
     prosody_extra_micro_per_hour: int | None = None
     prosody_locales: tuple[str, ...] | None = None
+    tier: str | None = None  # azure_speech only: the one in use now
+    tier_setting: str | None = None
+    free: FreeTier | None = None  # None: no free tier is set up, or an older service
 
 
 @dataclass(frozen=True)
@@ -516,6 +530,11 @@ def _tenant_cost(row: dict) -> TenantCost:
     return cost
 
 
+def _free_tier(row: dict) -> FreeTier | None:
+    values = [row.get(name) for name in ("free_used_ms", "free_guard_ms", "free_cap_ms", "throttled_24h")]
+    return None if None in values else FreeTier(*map(_whole, values))
+
+
 def _provider(row: dict) -> Provider:
     return Provider(
         id=_one_of(row["id"], PROVIDER_IDS),
@@ -531,6 +550,9 @@ def _provider(row: dict) -> Provider:
         price_micro_per_hour=_maybe(_whole, row.get("price_micro_usd_per_hour")),
         prosody_extra_micro_per_hour=_maybe(_whole, row.get("prosody_extra_micro_usd_per_hour")),
         prosody_locales=_maybe(lambda v: tuple(_text(code, 20) for code in _rows(v)), row.get("prosody_locales")),
+        tier=_maybe(lambda v: _one_of(v, TIERS), row.get("tier")),
+        tier_setting=_maybe(lambda v: _one_of(v, (*TIERS, "auto")), row.get("tier_setting")),
+        free=_free_tier(row),
     )
 
 

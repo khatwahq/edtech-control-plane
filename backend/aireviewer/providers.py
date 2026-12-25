@@ -37,7 +37,7 @@ from notifications.models import OWNERS, Alert, Severity, Subject
 from rbac import services as rbac
 
 from . import client as service
-from . import money
+from . import free_tier, money
 from .exceptions import Conflict, NotFound, ServiceFailed, StaleVersion, TooSoon, VersionRequired
 from .models import COSTS, MANAGE, VIEW, AiProviderBudget, AiSettings
 from .services import TENANT_PURPOSE, _failed, _require, _require_enabled
@@ -152,6 +152,8 @@ def overview(actor) -> dict:
     )
     healthy = healthy and costs.error is None
     check_budgets_quietly(costs)
+    if details:
+        free_tier.check_quietly(list(details.values()))
 
     held = rbac.effective_permissions(actor)
     may_see = COSTS in held
@@ -181,6 +183,7 @@ def overview(actor) -> dict:
                 "month_cost_reason": costs.reason if may_see else None,
                 "over_budget": costs.over(name, amount) if may_see and amount is not None else None,
                 "checked_at": checked_at,
+                "azure_tier": free_tier.data(row),
                 "version": budget.version if budget else 0,
             }
         )

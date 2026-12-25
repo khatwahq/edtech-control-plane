@@ -69,6 +69,8 @@ KINDS: dict[str, str] = {
     "aireviewer.budget_exceeded": MONEY,
     "aireviewer.budget_near": MONEY,
     "aireviewer.wallet_low": MONEY,
+    "aireviewer.free_minutes_low": MONEY,
+    "aireviewer.azure_throttled": PLATFORM,
     "renewal.due": MONEY,  # a server's provider has to be paid
     # the monitoring agent and its reports
     "agent.silent": PLATFORM,
