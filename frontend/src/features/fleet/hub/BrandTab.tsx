@@ -52,7 +52,7 @@ function ViewRow({ clientId, editsBrand }: { clientId: string; editsBrand: boole
     <div className="mb-6 flex items-center gap-3">
       <SegmentedControl label={tx("Brand")} className="[&>button]:h-[22px]" value="brand" onValueChange={() => undefined}
         options={[{ value: "brand", label: tx("Brand") }, { value: "interface", label: <span title={tx("Soon")} className="cursor-not-allowed">{tx("Interface")}</span> }]} />
-      <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
+      <span className="text-meta text-t3">{tx("Logo and colours, plus how the student platform looks and starts.")}</span>
       {editsBrand && (
         <Button variant="secondary" size="compact" asChild className="ms-auto">
           <Link to={clientBrandPath(clientId)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit brand")}</Link>
@@ -172,7 +172,7 @@ function BrandView({ client, detail, canSave }: { client: ClientDetail; detail: 
         <ColoursCard key={detail.version} detail={detail} canSave={canSave} />
       </div>
       <Card title={tx("Preview")}>
-        <div className="flex flex-col gap-3 rounded-[10px] border border-line bg-soft p-[18px]">
+        <div className="flex flex-col gap-3 rounded-lg border border-line bg-soft p-[18px]">
           <div className="flex items-center gap-2.5">
             {logo.present
               ? <img src={`${assetUrl(detail.id, "logo")}?v=${detail.version}`} alt="" className="size-[29px] rounded-[7px] object-contain" />

@@ -166,13 +166,13 @@ export function ContractsPage() {
               return (
                 <ListRow key={row.id} cols={COLS} tall active={props.selected} rowRef={props.rowRef} onOpen={() => open(row)}>
                   <ClientCell name={row.client.name} sub={<><span className="truncate text-[12px] text-t3 min-[1280px]:hidden">{tx(current?.plan ?? "")}</span><span className="min-[760px]:hidden"><ContractStatusBadge row={row} /></span></>} />
-                  <span role="cell" className={cn("truncate text-[12.5px] text-t2 ar:text-[13px]", WIDE)}>{current ? tx(current.plan) : "—"}</span>
+                  <span role="cell" className={cn("truncate text-meta text-t2", WIDE)}>{current ? tx(current.plan) : "—"}</span>
                   <div role="cell" className="flex min-w-0 flex-col items-end pe-5 max-[759px]:pe-0">
                     {current?.value_kind ? <CellAmount minor={current.value_minor} currency={current.value_currency} /> : <span className="text-[12.5px] text-t3">—</span>}
                     {monthly && <span className="text-[11.5px] text-t3">{tx("per month")}</span>}
                   </div>
-                  <span role="cell" className={cn("text-[12.5px] text-t2 ar:text-[13px]", WIDE)}>{current?.signed_on ? <DateText>{day(current.signed_on)}</DateText> : "—"}</span>
-                  <span role="cell" className={cn("text-[12.5px] ar:text-[13px]", MID, current?.ends_on ? "text-t2" : "text-t3")}>{current?.ends_on ? <DateText>{day(current.ends_on)}</DateText> : tx("No end date")}</span>
+                  <span role="cell" className={cn("text-meta text-t2", WIDE)}>{current?.signed_on ? <DateText>{day(current.signed_on)}</DateText> : "—"}</span>
+                  <span role="cell" className={cn("text-meta", MID, current?.ends_on ? "text-t2" : "text-t3")}>{current?.ends_on ? <DateText>{day(current.ends_on)}</DateText> : tx("No end date")}</span>
                   <div role="cell" className={MID}><ContractStatusBadge row={row} /></div>
                   <RowMenu of={row.client.name}>
                     <DropdownMenuItem onSelect={() => open(row)}>{tx("Open the client's money")}</DropdownMenuItem>

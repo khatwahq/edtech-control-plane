@@ -93,7 +93,7 @@ export function InvoicesPage() {
             {!data && [0, 1, 2, 3].map((i) => <div key={i} aria-hidden="true" className="flex min-h-12 items-center gap-3 px-3.5"><Bar className="h-2.5 w-20" /><Bar className="size-[26px] rounded-full" /><Bar className="h-2.5 w-28" /><Bar className="ms-auto h-2.5 w-20" /></div>)}
             {rows.map((row, index) => {
               const props = keys.rowProps(index);
-              const number = row.number ? <Mono className="text-[12.5px] font-medium text-t1">{row.number}</Mono> : <span className="truncate text-[12.5px] text-t3 ar:text-[13px]">{month(row.period)}</span>;
+              const number = row.number ? <Mono className="text-[12.5px] font-medium text-t1">{row.number}</Mono> : <span className="truncate text-meta text-t3">{month(row.period)}</span>;
               return (
                 <ListRow key={row.id} cols={COLS} active={props.selected} rowRef={props.rowRef} onOpen={() => open(row)}>
                   <span role="cell" className={cn("min-w-0 truncate", WIDE)}>{number}</span>
@@ -107,7 +107,7 @@ export function InvoicesPage() {
                     <CellAmount minor={row.total_minor} currency={row.currency} />
                   </div>
                   <div role="cell" className={MID}><InvoiceStateBadge invoice={row} /></div>
-                  <span role="cell" className={cn("text-[12.5px] text-t2 ar:text-[13px]", WIDE)}>{row.due_on ? <DateText>{dayText(row.due_on)}</DateText> : "—"}</span>
+                  <span role="cell" className={cn("text-meta text-t2", WIDE)}>{row.due_on ? <DateText>{dayText(row.due_on)}</DateText> : "—"}</span>
                   <div role="cell" className={cn("flex justify-end", MID)} onClick={(event) => event.stopPropagation()}>{step(row)}</div>
                   <RowMenu of={row.number ?? `${row.client.name} ${month(row.period)}`}>
                     <DropdownMenuItem onSelect={() => open(row)}>{tx("View invoice")}</DropdownMenuItem>

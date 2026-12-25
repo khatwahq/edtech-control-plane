@@ -70,7 +70,7 @@ export function SheetForm({ onSubmit, note, error, submit, busy, children }: {
       <SheetBody>{children}</SheetBody>
       <SheetFooter>
         <FormError message={error} />
-        <div className="flex items-start gap-2.5 text-[12.5px] leading-[1.6] text-t2 ar:text-[13px]">
+        <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
           <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" /><div className="min-w-0">{note}</div>
         </div>
         <div className="flex justify-end gap-2">

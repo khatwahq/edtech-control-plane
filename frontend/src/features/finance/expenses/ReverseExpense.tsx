@@ -61,7 +61,7 @@ export function ReverseDialog({ expense, open, onOpenChange, onDone }: { expense
       <V2Field label={tx("More details")} htmlFor="reverse-details">
         <V2Input id="reverse-details" value={details} maxLength={300} onChange={(event) => setDetails(event.target.value)} />
       </V2Field>
-      <div className="rounded-[10px] border border-line px-3.5 py-1">
+      <div className="rounded-lg border border-line px-3.5 py-1">
         {effect ? (
           <>
             <Line label={tx("{month} total now").replace("{month}", formatMonthLongIn(span.from.slice(0, 7), language))}><Amount minor={effect.now} currency={HOME} className="text-[13px] font-medium" /></Line>

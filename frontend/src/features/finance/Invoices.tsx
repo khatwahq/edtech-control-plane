@@ -177,7 +177,7 @@ function IssuedDocument({ content, sha }: { content: string; sha: string | null 
   if (!doc) return <FormError message={tx("The issued content could not be read. Nothing has changed on the server.")} />;
   const currency = typeof doc.currency === "string" ? doc.currency : "";
   return (
-    <section aria-labelledby="issued-doc" className="rounded-[10px] border border-line p-4 space-y-3">
+    <section aria-labelledby="issued-doc" className="rounded-lg border border-line p-4 space-y-3">
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 id="issued-doc" className="m-0 text-[13px] font-semibold text-t1">{tx("As issued")}</h3>
         {sha && <span className="text-xs text-t3">{tx("SHA-256 {hash}…, recorded in the audit log", { hash: short(sha) })}</span>}
@@ -306,7 +306,7 @@ export function InvoiceDetail({ id, canManage, close }: { id: string; canManage:
         </SheetBody>
         {invoice && (
           <SheetFooter>
-            <p className="m-0 flex items-start gap-2.5 text-[12.5px] leading-[1.6] text-t2 ar:text-[13px]">
+            <p className="m-0 flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
               <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" />
               <span>{invoice.status === "draft"
                 ? tx("A draft can change until it is issued. Issuing gives it its number and freezes it.")
@@ -526,7 +526,7 @@ function IssueDialog({ invoice }: { invoice: Invoice }) {
         });
       }}>
       {(shown) => asked && (
-        <div role="group" aria-label={tx("Revenue share missing")} className="space-y-3 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
+        <div role="group" aria-label={tx("Revenue share missing")} className="space-y-3 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
           <p className="font-medium">{tx("This invoice will go out without the revenue share, or without part of it, because:")}</p>
           <ul className="list-disc space-y-1 ps-5">
             {missing.map((code) => <li key={code}>{tx(MISSING[code]?.why ?? invoiceErrorText({ code }))}</li>)}
@@ -626,7 +626,7 @@ function CreditDialog({ invoice }: { invoice: Invoice }) {
       }}>
       {(shown, fields) => <>
         {open > 0 && (
-          <div className="space-y-3 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
+          <div className="space-y-3 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text">
             <p>{tx("Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.", { open: money(open, invoice.currency) })}</p>
             <div role="radiogroup" aria-label={tx("This credit note is for")} className="flex flex-col gap-2">
               <span className="font-medium">{tx("This credit note is for")}</span>

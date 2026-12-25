@@ -87,7 +87,7 @@ export function ChangesView({ client }: { client: ClientDetail }) {
   return (
     <div className="flex flex-col gap-6">
       <FilterRow area={area} onArea={setArea} query={query} onQuery={setQuery} />
-      {access.ownOnly && <div className="-mt-3 text-[12.5px] text-t3 ar:text-[13px]">{tx("You see only the changes you made.")}</div>}
+      {access.ownOnly && <div className="-mt-3 text-meta text-t3">{tx("You see only the changes you made.")}</div>}
       <ChangesList client={client} area={area} query={query} />
     </div>
   );

@@ -155,17 +155,17 @@ export function VendorsPage() {
               const unrated = perCurrency(mine.filter((row) => !row.converted)); // no rate to pounds: shown in their own currency
               const card = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(vendor.paid_from);
               return (
-                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-[10px] px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
+                <div key={vendor.id} role="row" className={cn(COLS, "h-[50px] items-center rounded-lg px-3.5 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
                   <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>{vendor.purpose && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{vendor.purpose}</span>}</span>
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
                   <span className={cn(WIDE, "truncate text-[12.5px] text-t2")}>{vendor.purpose || "—"}</span>
                   <div>{vendor.billing ? <StatusBadge>{tx(BILLING_TEXT[vendor.billing])}</StatusBadge> : <span className="text-t3">—</span>}</div>
-                  {vendor.due_day ? <span className="font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayOfMonth(vendor.due_day, language)}</span> : <span className="text-t3">—</span>}
+                  {vendor.due_day ? <span className="font-mono text-meta text-t2 ar:font-sans">{dayOfMonth(vendor.due_day, language)}</span> : <span className="text-t3">—</span>}
                   {language === "ar" ? <span className="text-[13px] text-t2">{vendor.currency ? currencyWord(vendor.currency, language) : "—"}</span> : <Mono className="text-[12.5px] text-t2">{vendor.currency || "—"}</Mono>}
-                  <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]")}>{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
-                  <span title={vendor.owner?.name} className={cn(CARD, "truncate text-[12.5px] ar:text-[13px]", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
-                  {vendor.next_due ? <span className="whitespace-nowrap font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayText(vendor.next_due)}</span>
-                    : <span className="whitespace-nowrap text-[12.5px] text-t3 ar:text-[13px]">{vendor.billing === "prepaid" && vendor.active ? tx("When it runs low") : "—"}</span>}
+                  <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-meta text-t2")}>{card ? <>{card[1]}<Mono className="text-[12px] text-t3">{card[2]}</Mono></> : vendor.paid_from || "—"}</span>
+                  <span title={vendor.owner?.name} className={cn(CARD, "truncate text-meta", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
+                  {vendor.next_due ? <span className="whitespace-nowrap font-mono text-meta text-t2 ar:font-sans">{dayText(vendor.next_due)}</span>
+                    : <span className="whitespace-nowrap text-meta text-t3">{vendor.billing === "prepaid" && vendor.active ? tx("When it runs low") : "—"}</span>}
                   <div className="flex flex-col items-end justify-center">
                     {sum ? <Amount minor={sum} currency={HOME} className="text-[13px] font-medium text-t1" unitClassName="text-[12px]" /> : unrated.length === 0 && <span className="text-t3">{report || mine.length === 0 ? "—" : "…"}</span>}
                     {unrated.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} className={sum ? "text-[11.5px] text-t3" : "text-[13px] font-medium text-t1"} unitClassName="text-[11px]" />)}
@@ -174,7 +174,7 @@ export function VendorsPage() {
                     {access.manages ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-6 text-t2" aria-label={tx("Actions")}><MoreHorizontal aria-hidden="true" strokeWidth={1.75} className="size-3.5" /></Button></DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-[210px] rounded-[10px] border-line-panel bg-raised p-[5px] shadow-float">
+                        <DropdownMenuContent align="end" className="w-[210px] rounded-lg border-line-panel bg-raised p-[5px] shadow-float">
                           <DropdownMenuItem className="gap-2.5 rounded-md px-2.5 py-2 text-[13.5px]" onSelect={() => show(vendor)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-[15px] text-t3" />{tx("Edit vendor")}</DropdownMenuItem>
                           <DropdownMenuItem className="gap-2.5 rounded-md px-2.5 py-2 text-[13.5px]" onSelect={() => void toggle(vendor)}><Power aria-hidden="true" strokeWidth={1.75} className="size-[15px] text-t3" />{tx(vendor.active ? "Switch off" : "Switch on")}</DropdownMenuItem>
                         </DropdownMenuContent>

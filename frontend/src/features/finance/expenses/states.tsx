@@ -42,7 +42,7 @@ export function ErrorBanner({ title, since, retrying, onRetry, now }: { title: s
   const { language } = useT();
   const age = since ? formatRelativeIn(since, now ?? new Date(), language) : null;
   return (
-    <div role="alert" className="flex items-start gap-3.5 rounded-[10px] bg-bad-tint p-4">
+    <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-bad-tint text-bad"><TriangleAlert strokeWidth={1.75} className="size-[18px]" /></span>
       <div className="flex flex-1 flex-col gap-[5px]">
         <span className="text-[14.5px] font-semibold text-bad">{title}</span>

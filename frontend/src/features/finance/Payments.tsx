@@ -390,7 +390,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
         <Input maxLength={500} value={draft.note} onChange={(event) => set({ note: event.target.value })} />
       </Field>
       {warning && (
-        <div role="alert" aria-label={tx("Possible duplicate")} className="rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text space-y-3">
+        <div role="alert" aria-label={tx("Possible duplicate")} className="rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text space-y-3">
           <p className="m-0 flex items-start gap-2 font-medium">
             <TriangleAlert className="mt-[3px] size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>{language === "ar" ? tx(paymentErrorText(warning)) : warningText(warning)}</span>

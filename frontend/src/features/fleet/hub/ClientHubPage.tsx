@@ -94,7 +94,7 @@ export function ClientHubPage() {
             <HealthChip clientId={client.id} className={BADGE} />
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
             {client.pinned_release_tag && <span className="text-t3">·</span>}
-            <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
+            <span className="text-meta text-t3">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
           </>
         }
         actions={(

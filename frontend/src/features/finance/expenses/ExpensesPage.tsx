@@ -79,12 +79,12 @@ function KpiSkeleton() {
 }
 
 function clientOrService(row: Expense, tx: (en: string) => string) {
-  if (row.company_wide) return <span className="truncate text-[12.5px] text-t2 ar:text-[13px]">{tx("Whole company")}</span>;
+  if (row.company_wide) return <span className="truncate text-meta text-t2">{tx("Whole company")}</span>;
   const first = row.allocations[0]!;
   const more = row.allocations.length - 1;
   return (
     <>
-      <span className="truncate text-[12.5px] text-t2 ar:text-[13px]">{first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—"}</span>
+      <span className="truncate text-meta text-t2">{first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—"}</span>
       {first.client && first.service && <span className="text-[12px] text-t3">{serviceName(first.service, tx)}</span>}
       {more > 0 && <span className="text-[12px] text-t3">{`+${more}`}</span>}
     </>
@@ -102,7 +102,7 @@ function RowMenu({ row, canReverse, onView, onReverse }: { row: Expense; canReve
           <MoreHorizontal aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-[230px] rounded-[10px] border-line-panel bg-raised p-[5px] shadow-float" onClick={(event) => event.stopPropagation()}>
+      <DropdownMenuContent align="end" className="w-[230px] rounded-lg border-line-panel bg-raised p-[5px] shadow-float" onClick={(event) => event.stopPropagation()}>
         <DropdownMenuItem className={item} onSelect={onView}>
           <Eye aria-hidden="true" strokeWidth={1.75} className="mt-0.5 size-[15px] text-t3" /><span className="text-t1">{tx("View · section")}</span>
         </DropdownMenuItem>
@@ -255,13 +255,13 @@ export function ExpensesPage() {
                   <div key={row.id} ref={rowRef} role="row" tabIndex={0} data-selected={selected || undefined}
                     onClick={() => navigate(`${EXPENSES_PATH}/${row.id}`)} onMouseEnter={onActivate}
                     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) navigate(`${EXPENSES_PATH}/${row.id}`); }}
-                    className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-[10px] px-3.5 outline-none hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
-                    <DateText className="text-[12.5px] text-t2 ar:text-[13px]">{formatDayShortIn(row.spent_on, language)}</DateText>
+                    className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-lg px-3.5 outline-none hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
+                    <DateText className="text-meta text-t2">{formatDayShortIn(row.spent_on, language)}</DateText>
                     <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span>{row.note && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{row.note}</span>}</span></div>
                     <div><CategoryPill category={row.category} /></div>
-                    <span className={cn(WIDE, "truncate text-[12.5px] ar:text-[13px]", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
+                    <span className={cn(WIDE, "truncate text-meta", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
                     <div className="flex min-w-0 flex-col items-start gap-px">{clientOrService(row, tx)}</div>
-                    <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] text-t2 ar:text-[13px]")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
+                    <span className={cn(CARD, "inline-flex items-center gap-[5px] whitespace-nowrap text-meta text-t2")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
                     <div className="flex flex-col items-end gap-0.5">
                       <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName={cn("text-[12px]", reversed && "line-through text-t3")} />
                       {egp && <Amount minor={egp.amount_minor} currency={egp.currency} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}

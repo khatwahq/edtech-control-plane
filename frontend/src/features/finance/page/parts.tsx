@@ -113,7 +113,7 @@ export function ListTable({ label, cols, head, foot, children }: { label: string
     <div role="table" aria-label={label} className="rounded-xl border border-line px-1.5 pt-1.5">
       <div role="row" className={cn("grid gap-x-3 border-b border-line px-3.5 py-2.5 max-[759px]:hidden", cols)}>{head}</div>
       <div role="rowgroup" className={cn("flex flex-col gap-0.5 pt-1", foot === undefined && "pb-1.5")}>{children}</div>
-      {foot !== undefined && <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 text-[12.5px] text-t3 ar:text-[13px]">{foot}</div>}
+      {foot !== undefined && <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 text-meta text-t3">{foot}</div>}
     </div>
   );
 }
@@ -131,7 +131,7 @@ export function Head({ children, end, className, sort }: { children?: ReactNode;
 export function ListRow({ cols, tall, tone, active, rowRef, onOpen, children }: { cols: string; tall?: boolean; tone?: "warn"; active?: boolean; rowRef?: (element: HTMLElement | null) => void; onOpen?: () => void; children: ReactNode }) {
   return (
     <div role="row" ref={rowRef} onClick={onOpen} aria-selected={active || undefined}
-      className={cn("grid items-center gap-x-3 rounded-[10px] px-3.5 max-[759px]:grid-cols-[minmax(0,1fr)_auto_24px] max-[759px]:py-2.5", tall ? "min-h-[50px]" : "min-h-12", tone === "warn" ? "bg-warn-tint" : active ? "bg-brand-soft" : onOpen && "hover:bg-brand-soft", onOpen && "cursor-pointer", cols)}>
+      className={cn("grid items-center gap-x-3 rounded-lg px-3.5 max-[759px]:grid-cols-[minmax(0,1fr)_auto_24px] max-[759px]:py-2.5", tall ? "min-h-[50px]" : "min-h-12", tone === "warn" ? "bg-warn-tint" : active ? "bg-brand-soft" : onOpen && "hover:bg-brand-soft", onOpen && "cursor-pointer", cols)}>
       {children}
     </div>
   );
@@ -184,7 +184,7 @@ export function ClientSearch({ value, onChange }: { value: string; onChange: (va
 export function FinanceError({ onRetry }: { onRetry: () => void }) {
   const { tx } = useFinanceText();
   return (
-    <div role="alert" className="flex flex-wrap items-start gap-3.5 rounded-[10px] bg-bad-tint p-4">
+    <div role="alert" className="flex flex-wrap items-start gap-3.5 rounded-lg bg-bad-tint p-4">
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center text-bad"><TriangleAlert strokeWidth={1.75} className="size-4" /></span>
       <div className="flex min-w-[200px] flex-1 flex-col gap-[5px]">
         <span className="text-[14.5px] font-semibold text-bad">{tx("We could not load finance")}</span>

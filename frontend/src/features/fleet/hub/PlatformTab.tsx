@@ -99,7 +99,7 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
           <div className="rounded-xl border border-line px-1.5 pt-1.5">
             <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
-              <div key={row.id} className={`${COLS} h-12 items-center rounded-[10px] px-4`}>
+              <div key={row.id} className={`${COLS} h-12 items-center rounded-lg px-4`}>
                 <Mono className="text-[12.5px] font-medium text-t1">{row.label}</Mono>
                 <div>{environment ? <StatusBadge>{tx(environment)}</StatusBadge> : <span className="text-t3">—</span>}</div>
                 {(() => { const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state); return state ? <div className="flex items-center gap-[7px] text-[12.5px] text-t2"><span className={state === "ok" ? "size-[7px] rounded-full bg-success" : "size-[7px] rounded-full bg-warning"} />{tx(HEALTH_TEXT[state])}</div> : <span className="text-t3">—</span>; })()}

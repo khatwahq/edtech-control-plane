@@ -26,7 +26,7 @@ import { EXPENSES_PATH } from "./paths";
 function Row({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
   return (
     <div className={cn("flex items-center gap-3", first ? "min-h-10" : "min-h-[41px] border-t border-line")}>
-      <span className="w-[140px] flex-none text-[12.5px] text-t3 ar:text-[13px]">{label}</span>
+      <span className="w-[140px] flex-none text-meta text-t3">{label}</span>
       <span className="inline-flex min-w-0 flex-wrap items-center gap-2">{children}</span>
     </div>
   );
@@ -106,15 +106,15 @@ export function ExpenseDetailPage() {
       </div>
 
       {reversed ? (
-        <div className="flex items-start gap-3.5 rounded-[10px] bg-soft p-4">
+        <div className="flex items-start gap-3.5 rounded-lg bg-soft p-4">
           <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-track text-t2"><Undo2 strokeWidth={1.75} className="size-4" /></span>
           <div className="flex flex-1 flex-col gap-1">
             <span className="text-[14px] font-semibold text-t1">{reversalRow ? tx("Reversed on {day}").replace("{day}", formatInstantDayShortIn(reversalRow.recorded_at, language)) : language === "ar" ? REVERSED_AR : tx("Reversed")}</span>
-            <span className="text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">{reversalRow ? `${tx("Reason:")} ${reversalRow.reason}. ` : ""}{tx("It is not counted in any total.")}</span>
+            <span className="text-meta leading-[1.65] text-t2">{reversalRow ? `${tx("Reason:")} ${reversalRow.reason}. ` : ""}{tx("It is not counted in any total.")}</span>
           </div>
         </div>
       ) : (
-        <div className="flex items-start gap-2.5 rounded-[10px] bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
+        <div className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-meta leading-[1.65] text-t2">
           <Lock aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3 flex-none text-t3" />
           <span>{tx("Saved expenses cannot be edited. To fix a mistake, reverse this one and add a new one.")}</span>
         </div>

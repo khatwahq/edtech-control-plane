@@ -157,7 +157,7 @@ export function ProfitLossPage() {
       ) : (
         <>
           {left.length > 0 && (
-            <div role="status" className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]">
+            <div role="status" className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text">
               <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
               <span>{tx("Not counted here, because there is no exchange rate:")} {left.map((row) => `${tx(row.side)} ${formatMonthIn(row.month, language)}: ${amountText(row.amount_minor, row.currency, language)}`).join(" · ")}</span>
             </div>
@@ -207,12 +207,12 @@ export function ProfitLossPage() {
             </div>
             <div className="flex flex-col gap-0.5 pt-1">
               {[...months].reverse().map((row) => (
-                <div key={row.month} role="row" className={cn(cols, "h-[46px] items-center rounded-[10px] px-3.5 text-[12.5px]")}>
+                <div key={row.month} role="row" className={cn(cols, "h-[46px] items-center rounded-lg px-3.5 text-[12.5px]")}>
                 <span className="flex items-center gap-2 text-[13.5px] font-medium text-t1">{formatMonthIn(row.month, language)}{!row.complete && <span className="inline-flex h-5 items-center whitespace-nowrap rounded-sm border border-blue-tint-edge bg-blue-tint px-[7px] text-[11.5px] font-medium text-primary-text">{tx("So far")}</span>}</span>
                   {cells(row)}
                 </div>
               ))}
-              <div role="row" className={cn(cols, "h-[46px] items-center rounded-[10px] bg-soft px-3.5 text-[12.5px] font-semibold text-t1")}>
+              <div role="row" className={cn(cols, "h-[46px] items-center rounded-lg bg-soft px-3.5 text-[12.5px] font-semibold text-t1")}>
                 <span>{tx("Total")}</span>{cells(total, true)}
               </div>
             </div>

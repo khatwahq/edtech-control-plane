@@ -89,7 +89,7 @@ export function Table({ label, cols, width, heads, children }: { label: string; 
 }
 
 export function Row({ cols, className, children }: { cols: string; className?: string; children: ReactNode }) {
-  return <div role="row" className={cn("grid items-center gap-x-4 rounded-[10px] px-4", cols, className)}>{children}</div>;
+  return <div role="row" className={cn("grid items-center gap-x-4 rounded-lg px-4", cols, className)}>{children}</div>;
 }
 
 export function Cell({ className, children }: { className?: string; children?: ReactNode }) {
@@ -114,7 +114,7 @@ export function Meter({ percent, height = 5, label }: { percent: number; height?
 /** The grey information line under a card. */
 export function Note({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-start gap-2.5 rounded-[10px] bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
+    <div className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-meta leading-[1.65] text-t2">
       <Info aria-hidden="true" strokeWidth={1.75} className="size-[15px] flex-none text-t3" />
       <span>{children}</span>
     </div>
@@ -132,7 +132,7 @@ export function ReadState({ error, retry }: { error?: unknown; retry: () => void
     return <div role="status" className="flex items-center gap-2 py-6 text-[12.5px] text-t3"><Loader2 aria-hidden="true" strokeWidth={1.75} className="size-3.5 animate-spin" />{tx("Loading…")}</div>;
   }
   return (
-    <div role="alert" className="flex items-center gap-3.5 rounded-[10px] bg-bad-tint p-4">
+    <div role="alert" className="flex items-center gap-3.5 rounded-lg bg-bad-tint p-4">
       <span className="flex flex-1 flex-col gap-1"><span className="text-[14px] font-semibold text-bad">{tx("We could not load this.")}</span><span className="text-[12.5px] text-t2">{tx(refusal(error))}</span></span>
       <Button size="compact" onClick={retry}>{tx("Try again")}</Button>
     </div>
