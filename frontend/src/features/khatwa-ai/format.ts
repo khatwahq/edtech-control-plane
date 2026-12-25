@@ -1,3 +1,5 @@
+import { withoutGroups } from "@/features/finance/format";
+
 export const MICRO = 1_000_000;
 const MS_PER_MINUTE = 60_000;
 const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -27,13 +29,13 @@ export function amountDigits(micro: number, places = 2): string {
 
 /** Typed minutes ("2,500") as a number; null unless they are whole and above zero. */
 export function parseMinutes(text: string): number | null {
-  const digits = text.trim().replace(/,/g, "");
+  const digits = withoutGroups(text) ?? "";
   return /^\d{1,8}$/.test(digits) && Number(digits) > 0 ? Number(digits) : null;
 }
 
 /** A typed amount ("75", "30.50") in millionths, by its digits and never through a float; null when it is not one. */
 export function parseAmount(text: string): number | null {
-  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(text.trim().replace(/,/g, ""));
+  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(withoutGroups(text) ?? "");
   return match ? Number(match[1]) * MICRO + Number((match[2] ?? "").padEnd(2, "0")) * 10_000 : null;
 }
 

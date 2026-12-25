@@ -126,7 +126,7 @@ export function ExpenseDetailPage() {
             <div className="flex flex-col">
               <Row label={tx("Number")} first><Mono className="text-[13px] font-medium text-t1">{expense.number}</Mono></Row>
               <Row label={tx("Date")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{formatDayIn(expense.spent_on, language)}</span></Row>
-              <Row label={tx("Vendor")}><span className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={expense.vendor.name} size={22} /><span className="truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{expense.vendor.name}</span></span></Row>
+              <Row label={tx("Vendor")}><span className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={expense.vendor.name} size={22} /><span dir="auto" title={expense.vendor.name} className="truncate text-[13.5px] font-medium text-t1 ar:text-[14px]">{expense.vendor.name}</span></span></Row>
               <Row label={tx("Category")}><CategoryPill category={expense.category} /></Row>
               <Row label={tx("Description")}><span className="text-[13.5px] text-t1 ar:text-[14px]">{expense.note || "—"}</span></Row>
               <Row label={tx("Amount")}><Amount minor={expense.amount_minor} currency={expense.currency} className={cn("text-[13.5px] font-semibold", struck)} unitClassName="text-[13px]" /></Row>

@@ -86,7 +86,7 @@ function clientOrService(row: Expense, tx: (en: string) => string) {
   const name = first.client ? first.client.name : first.service ? serviceName(first.service, tx) : "—";
   return (
     <>
-      <span title={name} className="max-w-full truncate text-meta text-t2">{name}</span>
+      <span dir="auto" title={name} className="max-w-full truncate text-meta text-t2">{name}</span>
       {first.client && first.service && <span className="text-[12px] text-t3">{serviceName(first.service, tx)}</span>}
       {more > 0 && <span className="text-[12px] text-t3">{`+${more}`}</span>}
     </>
@@ -259,11 +259,11 @@ export function ExpensesPage() {
                     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) navigate(`${EXPENSES_PATH}/${row.id}`); }}
                     className={cn(COLS, "h-[54px] cursor-pointer items-center rounded-lg px-3.5 outline-none max-[1180px]:h-auto max-[1180px]:min-h-[54px] max-[1180px]:py-2 hover:bg-blue-tint focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-blue-tint shadow-[inset_0_0_0_2px_var(--color-primary)]")}>
                     <span className={PHONE}><DateText className="text-meta text-t2">{formatDayShortIn(row.spent_on, language)}</DateText></span>
-                    <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span>{row.note && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{row.note}</span>}
+                    <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={row.vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span dir="auto" title={row.vendor.name} className="max-w-full self-start truncate text-[13.5px] font-medium text-t1">{row.vendor.name}</span>{row.note && <span aria-hidden="true" dir="auto" title={row.note} className="max-w-full self-start truncate text-[12px] text-t3 min-[1400px]:hidden">{row.note}</span>}
                       {(reversed || row.cycle) && <span className="hidden pt-0.5 min-[640px]:max-[1180px]:flex">{reversed ? <ReversedPill /> : <RepeatPill cycle={row.cycle!} />}</span>}
                       <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-t3 min-[640px]:hidden"><span>{formatDayShortIn(row.spent_on, language)}</span><CategoryPill category={row.category} />{reversed ? <ReversedPill /> : row.cycle ? <RepeatPill cycle={row.cycle} /> : null}</span></span></div>
                     <div className={PHONE}><CategoryPill category={row.category} /></div>
-                    <span className={cn(WIDE, "truncate text-meta", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
+                    <span dir="auto" title={row.note || undefined} className={cn(WIDE, "max-w-full justify-self-start truncate text-meta", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
                     <div className={cn(PHONE, "flex min-w-0 flex-col items-start gap-px")}>{clientOrService(row, tx)}</div>
                     <span className={cn(CARD, "inline-flex min-w-0 items-center text-meta text-t2")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
                     <div className="flex flex-col items-end gap-0.5">

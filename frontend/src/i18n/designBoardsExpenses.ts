@@ -275,6 +275,7 @@ export const EXPENSES_AR: Record<string, string> = {
   "Choose a currency.": "اختار العملة.",
   "Say how often it repeats: monthly or yearly.": "قول بيتكرر كل قد إيه: شهري ولا سنوي.",
   "Choose the day the money was spent.": "اختار اليوم اللي اتصرفت فيه الفلوس.",
+  "Write the rate with a dot before any decimals, like 48.5, and no commas.": "اكتب السعر بنقطة قبل الكسور، زي 48.5، ومن غير فواصل.",
   "Write the exchange rate as a number above zero.": "اكتب سعر الصرف رقم أكبر من صفر.",
   "Choose a service from the list.": "اختار خدمة من القايمة.",
   "Choose a service.": "اختار الخدمة.",

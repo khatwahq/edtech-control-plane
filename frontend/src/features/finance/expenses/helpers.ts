@@ -5,26 +5,15 @@ import { hasPermission } from "@/features/auth/permissions";
 import { financeReaders, paymentReaders, revenueReaders } from "@/components/layout/navigation";
 import { useId } from "react";
 
-import { exponent } from "../format";
 import { cairoToday, formatDayIn, formatDayShortIn } from "@/lib/datetime";
 import type { PeriodParams } from "@/lib/period";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { HOME, amountDigits, currencyWord } from "./expenseMath";
+import { amountDigits, currencyWord } from "./expenseMath";
 import { type Billing, EXPENSE_VIEWERS, type ExpenseCategory, type Service } from "./expensesApi";
 import { EXPENSES_PATH, PROFIT_PATH, VENDORS_PATH } from "./paths";
 
 export type Choice = "last6" | "this_year" | "last_year" | "custom" | "lifetime";
-
-/** The amount in pounds through the typed rate, as digits: "521.42" (by integer steps, rounded half up). */
-export function poundsOf(minor: number, currency: string, rate: string): number | null {
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(rate);
-  if (!match) return null;
-  const fraction = match[2] ?? "";
-  const numerator = BigInt(minor) * BigInt(match[1]! + fraction) * 10n ** BigInt(Math.max(0, exponent(HOME) - exponent(currency)));
-  const denominator = 10n ** BigInt(fraction.length) * 10n ** BigInt(Math.max(0, exponent(currency) - exponent(HOME)));
-  return Number((numerator * 2n + denominator) / (denominator * 2n));
-}
 
 /** "1 to 24 Dec 2026" / "من 1 لـ 24 ديسمبر 2026": the days the page covers, the first day's month left out when it is the same. */
 export function rangeText(from: string, to: string, language: "en" | "ar", tx: (en: string) => string, withYear = true): string {

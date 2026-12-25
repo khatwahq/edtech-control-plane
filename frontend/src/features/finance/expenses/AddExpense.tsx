@@ -13,6 +13,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useGetFxRatesQuery } from "@/features/finance/financeApi";
 import { parseAmount } from "@/features/finance/format";
+import { rateString, worthInEgp } from "@/features/finance/fx";
 import { useT } from "@/i18n";
 import { cairoToday, formatDayIn, formatDayShortIn, formatMonthNameIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
@@ -26,18 +27,11 @@ import { FIELD, V2Field, V2Input, V2Select } from "./fields";
 import { PanelSheet } from "./overlays";
 import { ChosenReceipt, ReceiptDrop } from "./receipts";
 import { useClientOptions } from "./useExpenseData";
-import { poundsOf, categoryName, serviceName } from "./helpers";
+import { categoryName, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
 
 const BASE_CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
-
-/** The typed exchange rate as a plain decimal string the API takes (commas dropped); null when it is not a number above zero. */
-function rateString(text: string): string | null {
-  const value = text.trim().replace(/,/g, "");
-  return /^\d{1,10}(\.\d{1,10})?$/.test(value) && Number(value) > 0 ? value : null;
-}
-
 
 function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, error }: {
   vendors: Vendor[]; value: Vendor | null; onPick: (vendor: Vendor) => void; onCreate: (name: string) => Promise<void>; canCreate: boolean; invalid: boolean; error: string | null;
@@ -74,7 +68,7 @@ function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, er
               <li key={vendor.id} role="option" aria-selected={vendor.id === value?.id}>
                 <Button variant="bare" size="bare" type="button" onClick={() => { onPick(vendor); setOpen(false); }}
                   className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-start text-[13.5px] text-t1 hover:bg-soft", vendor.id === value?.id && "bg-blue-tint")}>
-                  <span className="truncate">{vendor.name}</span>
+                  <span dir="auto" title={vendor.name} className="truncate">{vendor.name}</span>
                   <span className="ms-auto flex items-center gap-2 text-[12.5px] text-t3">{vendor.category ? categoryName(vendor.category, language) : ""}{vendor.id === value?.id && <Check aria-hidden="true" strokeWidth={2} className="size-3.5 text-primary-text" />}</span>
                 </Button>
               </li>
@@ -158,7 +152,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
 
   const parsed = parseAmount(amount, currency);
   const rateValue = currency === HOME ? null : rateString(rate);
-  const pounds = parsed.minor && rateValue ? poundsOf(parsed.minor, currency, rateValue) : null;
+  const pounds = parsed.minor && rateValue ? worthInEgp(parsed.minor, currency, rateValue) : null;
   const currencies = [...new Set([...BASE_CURRENCIES, ...(vendor?.currency ? [vendor.currency] : [])])];
   const paidOptions = [...new Set([...list.map((row) => row.paid_from), paidFrom].filter(Boolean))].sort();
 
@@ -170,7 +164,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     if (!paidFrom.trim()) found.paidFrom = "Choose where the money came from.";
     if (mode === "client" && !clientId) found.client = "Choose a client.";
     if (mode === "service" && !service) found.service = "Choose a service.";
-    if (currency !== HOME && rate.trim() && !rateValue) found.rate = "Write the exchange rate as a number above zero.";
+    if (currency !== HOME && rate.trim() && !rateValue) found.rate = rate.includes(",") ? "Write the rate with a dot before any decimals, like 48.5, and no commas." : "Write the exchange rate as a number above zero.";
     return found;
   }
 

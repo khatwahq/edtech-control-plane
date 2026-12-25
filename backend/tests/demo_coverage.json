@@ -139,7 +139,10 @@
         "transactions": {"page": "/finance/contracts/{contract_client}?tab=transactions", "api": ["finance/invoices/?client={contract_client}", "finance/clients/{contract_client}/payments/"]}
       }
     },
-    "/finance/revenue": {"page": "/finance/revenue", "note": "paid and outstanding are not shown apart here (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
+    "/finance/payments": {"page": "/finance/payments", "api": ["finance/payments/"]},
+    "/finance/invoices": {"page": "/finance/invoices", "api": ["finance/invoices/"]},
+    "/finance/revenue": {"page": "/finance/revenue", "note": "the Revenue tab: this month's share per client and the last 12 months", "api": [{"path": "finance/revenue-share/", "check": ["results", "series"]}]},
+    "/finance/revenue/by-month": {"page": "/finance/revenue/by-month", "note": "paid and outstanding are not shown apart here (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {
