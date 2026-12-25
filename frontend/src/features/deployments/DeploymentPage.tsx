@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/crm/PageHeader";
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
@@ -230,8 +230,8 @@ function CancelButton({ row }: { row: Deployment }) {
           It ends before its run: nothing changes on {row.server_label}. To deploy later, request it again.
         </AlertDialogDescription>
         <div className="mt-3"><FormError message={error ? deployErrorText(error) : null} /></div>
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-          <AlertDialogCancel asChild><Button variant="outline">Keep it</Button></AlertDialogCancel>
+        <AlertDialogFooter>
+          <AlertDialogCancel asChild><Button variant="ghost">Keep it</Button></AlertDialogCancel>
           <Button variant="destructive" disabled={cancelling.isLoading} onClick={async () => {
             const result = await cancel(row.id);
             if (result.error) setError(result.error);
@@ -240,7 +240,7 @@ function CancelButton({ row }: { row: Deployment }) {
               toast.success("Deployment cancelled. Nothing changed on the server.");
             }
           }}>Cancel deployment</Button>
-        </div>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );

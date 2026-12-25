@@ -5,7 +5,7 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger,
 } from "./alert-dialog";
 import { Button } from "./button";
 import { FormError } from "./field";
@@ -55,16 +55,16 @@ export function ConfirmAction({ trigger, title, description, confirmLabel, succe
   return (
     <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
       <AlertDialogTrigger asChild>
-        <Button variant={danger ? "destructive" : "outline"} size={size}>{trigger}</Button>
+        <Button variant={danger ? "danger" : "secondary"} size={size}>{trigger}</Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription asChild><div className="space-y-2">{description}</div></AlertDialogDescription>
-        <div className="mt-3"><FormError message={error ? describe(error) : null} /></div>
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-          <AlertDialogCancel asChild><Button variant="outline">Cancel</Button></AlertDialogCancel>
-          <Button variant={danger ? "destructive" : "default"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
-        </div>
+        <FormError message={error ? describe(error) : null} />
+        <AlertDialogFooter>
+          <AlertDialogCancel asChild><Button variant="ghost">Cancel</Button></AlertDialogCancel>
+          <Button variant={danger ? "dangerConfirm" : "default"} disabled={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );

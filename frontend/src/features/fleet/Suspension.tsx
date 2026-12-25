@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -203,10 +203,10 @@ function ApproveNow({ clientId, requestId }: { clientId: string; requestId: stri
             </div>
           </AlertDialogDescription>
           <div className="mt-3"><FormError message={error ? errorText(error) : null} /></div>
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-            <AlertDialogCancel asChild><Button variant="outline">Back</Button></AlertDialogCancel>
+          <AlertDialogFooter>
+            <AlertDialogCancel asChild><Button variant="ghost">Back</Button></AlertDialogCancel>
             <Button variant="destructive" disabled={sending.isLoading} onClick={() => void confirm()}>Approve and sign now</Button>
-          </div>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>
@@ -353,7 +353,7 @@ export function SuspendActions({ client }: { client: Pick<ClientDetail, "id" | "
         </Button>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{label[open]} {client.name}?</DialogTitle>
           </DialogHeader>

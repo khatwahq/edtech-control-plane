@@ -103,7 +103,7 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
         <Button type="button" size="sm" disabled={blocked || working}>Update panel endpoints</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[620px]">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Update panel endpoints</DialogTitle>
           </DialogHeader>
@@ -153,7 +153,7 @@ function UpdateDialog({ view, working }: { view: EndpointsView; working: boolean
               <p className="text-xs text-gray-500">You will be asked for a fresh authenticator code.</p>
               <FormError message={error ? describeApiError(error) : null} />
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => reset(false)}>Cancel</Button>
+                <Button type="button" variant="ghost" onClick={() => reset(false)}>Cancel</Button>
                 <Button type="submit" disabled={blocked || typed.trim() !== expected || sending.isLoading}>Update panel endpoints</Button>
               </DialogFooter>
             </form>

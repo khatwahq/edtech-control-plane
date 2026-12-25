@@ -161,7 +161,7 @@ function RecordPaymentDialog({ clientId, currency }: { clientId: string; currenc
         <Button type="button" size="lg"><CirclePlus className="mr-2 h-4 w-4" aria-hidden="true" /><span>Record payment</span></Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Record payment</DialogTitle></DialogHeader>
           <DialogDescription>
             Money received from the client, or returned to it. A recorded row is never edited: a mistake is reversed. Saving
@@ -328,7 +328,7 @@ function ReverseDialog({ payment }: { payment: Payment }) {
         <Button type="button" size="sm" variant="outline" className="gap-2"><Undo2 className="h-4 w-4" aria-hidden="true" />Reverse</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent size="form">
           <DialogHeader><DialogTitle>{`Reverse the ${what} of ${formatDay(payment.received_on)}?`}</DialogTitle></DialogHeader>
           <DialogDescription>
             {`A reversal row of the same amount, method and currency, dated today, cancels this ${what}. Nothing is deleted, and a reversal cannot itself be reversed: a mistake is recorded again. It asks for a code from your authenticator.`}

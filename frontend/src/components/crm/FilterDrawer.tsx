@@ -27,7 +27,7 @@ function TextFilter({ label, type, placeholder, value, onChange }: {
 }) {
   const id = useId();
   return (
-    <div className="space-y-2 mb-2">
+    <div className="mb-2 space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       {type === "date"
         ? <DatePicker id={id} placeholder={placeholder} value={value} onChange={onChange} />
@@ -36,13 +36,11 @@ function TextFilter({ label, type, placeholder, value, onChange }: {
   );
 }
 
-export function FilterDrawer<K extends string>({ groups, values, onApply, count, triggerHeight = "h-10" }: {
+export function FilterDrawer<K extends string>({ groups, values, onApply, count }: {
   groups: FilterGroup<K>[];
   values: Record<K, string>;
   onApply: (draft: Partial<Record<K, string>>) => void;
   count?: number;
-  /** The Filter button's height: h-10 in a list toolbar, h-12 beside the CRM's filter selects. */
-  triggerHeight?: "h-10" | "h-12";
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(values);
@@ -64,10 +62,10 @@ export function FilterDrawer<K extends string>({ groups, values, onApply, count,
     }}>
       <div className="flex items-center space-x-2">
         <SheetTrigger asChild>
-          <Button className={`relative space-x-2 ${triggerHeight}`} aria-label={active ? `Filter, ${active} active` : "Filter"}>
-            <FaFilter className="w-4 h-4" />
+          <Button className="relative h-8" aria-label={active ? `Filter, ${active} active` : "Filter"}>
+            <FaFilter aria-hidden="true" className="size-3" />
             <span>Filter</span>
-            {active > 0 && <Badge variant="gold" className="absolute -top-2 -right-2">{active}</Badge>}
+            {active > 0 && <Badge variant="gold" className="absolute -top-2 -end-2">{active}</Badge>}
           </Button>
         </SheetTrigger>
         {active > 0 && <div className="capitalize flex items-center space-x-2">
@@ -80,7 +78,7 @@ export function FilterDrawer<K extends string>({ groups, values, onApply, count,
           if (event.target instanceof Element && event.target.closest('[role="combobox"]')) event.preventDefault();
         }}>
         <SheetHeader className="mb-4"><SheetTitle>Filter</SheetTitle></SheetHeader>
-        <div id="filterLeads" className="max-h-[80vh] overflow-y-auto pr-1">
+        <div id="filterLeads" className="max-h-[80vh] overflow-y-auto pe-1">
           {groups.map(({ title, fields }) => (
             <FilterCategory key={title} title={title}>
               {fields.map((field) => {
