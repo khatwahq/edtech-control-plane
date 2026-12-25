@@ -72,6 +72,18 @@ def test_every_client_and_the_whole_company(two, reader):
     assert sum(month["registrations"] or 0 for month in body["months"]) == 6
 
 
+def test_days_whose_orders_could_not_be_read_are_counted(two, reader):
+    red = two[1]
+    add(red, 1, orders=None)
+    body = reader.get(URL).json()
+    assert [row["orders_unknown_days"] for row in (*body["clients"], body["totals"])] == [0, 1, 1]
+    assert [day["orders_unknown_days"] for day in body["days"][-3:]] == [0, 1, 0]
+    assert sum(month["orders_unknown_days"] for month in body["months"]) == 1
+    for query in ("", "?period=7d"):
+        page = reader.get(f"/api/clients/{red.pk}/business/{query}").json()
+        assert sum(month["orders_unknown_days"] for month in page["months"]) == 1
+
+
 def test_the_period_and_a_long_one_without_days(two, reader):
     day = ago(1).isoformat()
     body = reader.get(f"{URL}?period=custom&from={day}&to={day}").json()
