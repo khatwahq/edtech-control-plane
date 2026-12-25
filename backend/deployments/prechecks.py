@@ -148,18 +148,28 @@ def permission_for(client: Client) -> str:
 
 
 def reported_version(server_id) -> str:
-    # guard: unscoped-ok: a system read of the server's last report, for the pre-checks and verify
-    current = ServerHealth.objects.filter(server_id=server_id).values_list("current", flat=True).first() or {}
+    return reported_versions([server_id]).get(server_id, "")
+
+
+def reported_versions(server_ids) -> dict:
+    """``{server id: version}`` for the servers with a report, in one query."""
+    # guard: unscoped-ok: a system read of the servers' last reports, for the pre-checks, verify and the wizard
+    rows = ServerHealth.objects.filter(server_id__in=server_ids).values_list("server_id", "current")
+    return {server_id: _version_in(current) for server_id, current in rows}
+
+
+def _version_in(current) -> str:
     detail = current.get("detail") if isinstance(current, dict) else None
     release = detail.get("release") if isinstance(detail, dict) else None
     version = release.get("version") if isinstance(release, dict) else None
     return version if isinstance(version, str) and semver(version) else ""
 
 
-def known_version(server: Server) -> str:
-    """The highest version the panel knows runs on the server: its record, or what the agent last reported."""
+def known_version(server: Server, reported: str | None = None) -> str:
+    """The highest version the panel knows runs on the server: its record, or what the agent last reported
+    (``reported``, when the caller already read it)."""
     recorded = server.installed_release.tag if server.installed_release_id else ""
-    versions = [v for v in (recorded, reported_version(server.pk)) if semver(v)]
+    versions = [v for v in (recorded, reported_version(server.pk) if reported is None else reported) if semver(v)]
     return max(versions, key=semver, default="")
 
 

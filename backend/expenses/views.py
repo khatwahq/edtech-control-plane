@@ -3,7 +3,8 @@
 Reading needs ``finance.expenses.view`` or ``finance.expenses.manage``, through ``for_user``. Writing needs
 ``finance.expenses.manage`` and a fresh step-up (``finance.expenses``); each write view checks the permission first,
 before it reads the request or looks anything up. Lists are whole (a register of tens of rows); ``?active=true|false``
-filters them. A vendor's ``next_due``, ``last_expense`` and ``expected_amount`` are computed (``billing``).
+filters them. A vendor's ``next_due``, ``cycle_starts``, ``following_due``, ``last_expense`` and ``expected_amount`` are
+computed (``billing``).
 """
 
 from __future__ import annotations

@@ -15,5 +15,5 @@ class MonitoringConfig(AppConfig):
 
         from . import screens, server_identity
 
-        onboarding.register_check("server_setup", server_identity.check)
+        onboarding.register_check("server_setup", server_identity.check, server_identity.statuses)
         features.register_screens_reader(screens.of_client)
