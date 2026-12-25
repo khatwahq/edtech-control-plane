@@ -817,7 +817,7 @@ Added after review:
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
 | `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
-| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`) | all | |
+| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`; the 12 steps' progress comes from these same checks each time, never stored, so a step a person may not know about is shown as not checked, never as done; only the step the person left at is stored, audited as `onboarding.step_kept`) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
@@ -949,6 +949,8 @@ dangerous: reading an alert changes nothing, and acknowledging one records who h
 | --- | --- | --- |
 | list and read alerts, with the delivery state of their messages (`GET /api/alerts/`, `/api/alerts/<id>/`) | `alerts.view` or `alerts.ack` | — |
 | acknowledge an alert (`POST /api/alerts/<id>/acknowledge/`) | `alerts.ack` | the alert's version (428/409 `stale_version`); not resolved (409 `alert_resolved`); not already acknowledged (409 `already_acknowledged`); the actor's permission again after the lock |
+| the inbox (`GET /api/inbox/`, `/api/inbox/count/`, `/api/inbox/<id>/`) | every signed-in staff user, for the alerts their permissions show them **now** (the same rule as the list above, audiences included); empty without any | the typed fields and `subject_name` each need the reader's own permission on that object (servers, clients, finance, expenses) and are null without it; an invoice total that would reveal the commission also needs `clients.business_metrics` |
+| mark an inbox item read, done, or not done (`POST /api/inbox/<id>/read/`, `/done/`, `/restore/`), or all read (`/api/inbox/read-all/`) | the person themselves, for items they may see now (404 otherwise) | the item's `revision` (428/409 `stale_version` with the item as it is); for all, the `items` the list showed, each `{id, revision}`: one that escalated meanwhile or was not shown stays unread. Personal state only: it changes no alert and no record of the business, so it needs no step-up and writes no audit event |
 | receive alert emails | every active, activated holder of `alerts.view` or `alerts.ack` | checked again when each email is sent: a deactivated user or one who lost both keys is skipped (`cancelled`) |
 
 No route opens, resolves or deletes an alert: the code that watches a condition does. Locks: the actor's row (step 1),
@@ -1089,7 +1091,7 @@ that would happen). Any role may hold it; no role holds it at install except the
 
 | Action | Who | Server checks |
 | --- | --- | --- |
-| read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
+| read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | a feature's `group` (and `groups`, their labels) is for display only: never in a package or a signed file; the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
 | create a package (`POST /api/features/packages/`) | `features.manage` + step-up | only catalog keys, released, never a control switch (`suspended_mode`), requirements in the set, core keys included, not empty (400 with a fixed code); a unique name (409 `name_taken`) |
 | edit, archive, restore (`PATCH …/<id>/`, `POST …/archive/`, `…/restore/`) | `features.manage` + step-up | the package's version (428 `version_required`, 409 `stale_version`); an archived package is not edited (409 `archived`); a package a client is meant to have is not archived (409 `package_in_use`) |
 | read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`) |
@@ -1487,7 +1489,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | --- | --- | --- |
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
 | read the payments of all clients (`GET /api/finance/payments/`) | the same | filters are closed (400); the rows of the per-client list, read only |
-| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
+| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; `fx_rate`, optional, a decimal string above zero (400 `invalid_fx_rate`) and never for EGP (400 `same_currency`); a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
 | say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
@@ -1507,8 +1509,13 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
   `unallocated_minor`; a link to an invoice whose total the reader may not see is left out (`allocations_hidden`).
   A holder of `finance.record_payment` alone reads no invoice, but a refused link tells them that an amount is above what is
   open on the invoice they named.
+- **Known inference, accepted (decided 25 Dec 2026)**: without `clients.business_metrics`, one payment with
+  `allocations_hidden` beside one invoice whose `settlement` is `paid` still tells that invoice's hidden total, when the
+  client has no other invoice or payment to explain it. The audit entry of the link names the same payment and invoice.
+  Payments are shown to `finance.view` on purpose, because collecting needs them, so this is not closed. Never read an
+  invoice's total as a secret from someone who reads the client's payments.
 - **Audit** (never an amount, a reference or a free text): `finance.payment_recorded` and `finance.refund_recorded`
-  (payment id, client id, kind, method, `has_reference`, `duplicate_confirmed`, `duplicate_reason` as a code),
+  (payment id, client id, kind, method, `has_reference`, `has_fx_rate`, `duplicate_confirmed`, `duplicate_reason` as a code),
   `finance.payment_reversed` (the reversal's id, the reversed payment's id, client id, kind, the reversed kind, method,
   `reason_given`), `finance.payment_service_tagged` (payment id, client id, the service and the previous one as codes,
   the version), `finance.payment_purpose_tagged` (the same with the purposes), `finance.payment_allocated` and
@@ -1945,6 +1952,26 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 - `health` takes one or more statuses with commas, and `none` for no server in service. Without a server reader the
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
+
+### 6.2zk Settings, Catalogs: providers, regions and server plans (`catalogs/`)
+
+What a form may offer for a server. No new permission key and nothing seeded: the lists start empty.
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the three lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| add (`POST /api/catalogs/<list>/`), edit, hide, show, make default (`PATCH .../<id>/`), order (`POST .../order/`) | `servers.manage` | checked first (403, audited); closed input; an edit names its version, an order the version of every entry of one list (428 `version_required`, 409 `stale_version`); a name once per list (409 `name_taken`); 100 entries a list (409 `list_full`) |
+| read or write a plan's `monthly_price_minor` and `currency` | the above **and** `servers.costs` | without it the two fields are absent from every answer, and a request that names one is refused (403, audited); both or neither (400 `price_incomplete`) |
+
+- **No step-up**, like the pipeline's lists (`pipeline.configure`) and a server's own cost.
+- **Nothing is deleted**: there is no DELETE route, an entry is hidden (`is_active` false). A region or a plan stays
+  with its provider.
+- **One default** among the providers, and one among each provider's regions and plans; never a hidden one
+  (409 `default_hidden`). A new default clears the old one.
+- **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
+  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
+  a rename, servers with the old name are no longer counted.
+- Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
 
 ### 6.3 Default roles at first install (4)
 

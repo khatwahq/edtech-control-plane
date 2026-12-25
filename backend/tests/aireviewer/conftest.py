@@ -164,7 +164,11 @@ class FakeService:
             return 404, {}
         if len(p) == 2:
             if method == "PATCH":
+                if not body.get("changed_by", "").strip():
+                    return 422, {}  # as the service: every edit names the person
                 for name, value in body.items():
+                    if name == "changed_by":
+                        continue
                     if name.endswith("_minutes"):
                         tenant[name.removesuffix("_minutes") + "_ms"] = value * 60_000
                     else:
