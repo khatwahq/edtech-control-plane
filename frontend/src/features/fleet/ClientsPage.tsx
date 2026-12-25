@@ -406,9 +406,11 @@ export function ClientsPage() {
   const [order, setOrder] = useState<ColumnId[]>(COLUMNS.map((column) => column.id));
   const [shown, setShown] = useState<ColumnId[]>(DEFAULT_COLUMNS);
   const [sort, setSort] = useState<"" | "asc" | "desc">("");
+  // the server lists by name: turning one page of several around would show the wrong first client
+  const sortable = page === 1 && clients.currentData?.count === rows.length;
   const shownRows = useMemo(
-    () => (sort ? [...rows].sort((a, b) => (sort === "asc" ? 1 : -1) * a.name.toLowerCase().localeCompare(b.name.toLowerCase())) : rows),
-    [rows, sort],
+    () => (sort && sortable ? [...rows].sort((a, b) => (sort === "asc" ? 1 : -1) * a.name.toLowerCase().localeCompare(b.name.toLowerCase())) : rows),
+    [rows, sort, sortable],
   );
 
   // Selection belongs to the rows on screen: a new page, filter or tab starts with nothing selected.
@@ -440,7 +442,7 @@ export function ClientsPage() {
   const table = (
     <div className={clients.isFetching && !loading ? "opacity-55 transition-opacity" : undefined}>
       <div className="relative overflow-x-auto"><div role="table" aria-label="Clients" className="min-[640px]:min-w-[660px]">
-        <ClientsTableHead order={order} shown={shown} selectable={selectable} all={allChosen} sort={sort} label={tx("Sort by")}
+        <ClientsTableHead order={order} shown={shown} selectable={selectable} all={allChosen} sort={sortable ? sort : ""} sortable={sortable} label={tx("Sort by")}
           onAll={(on) => setSelection(on ? Object.fromEntries(rows.map((client) => [client.id, true])) : {})}
           onSort={() => setSort(sort === "" ? "asc" : sort === "asc" ? "desc" : "")} />
         {loading ? <SkeletonRows order={order} shown={shown} selectable={selectable} /> : (

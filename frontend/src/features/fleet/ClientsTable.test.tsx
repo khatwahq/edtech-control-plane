@@ -45,6 +45,14 @@ describe("Clients table", () => {
     expect(names()).toEqual(["Gamma", "Beta", "Alpha"]);
   });
 
+  it("offers no sort when there are more clients than this page shows", async () => {
+    renderApp("/clients", meWith("clients.view"), serve((_request, url) =>
+      url.pathname === "/api/clients/summary/" ? Response.json({ ...page(ROWS, { next: "x" }), count: 60 }) : undefined));
+    await screen.findByRole("link", { name: "Alpha" });
+    expect(screen.getByRole("columnheader", { name: "Client" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sort by Client" })).toBeNull();
+  });
+
   it("hides, shows and reorders columns from the Columns menu, in memory only; Client is locked", async () => {
     const user = userEvent.setup();
     const setItem = vi.spyOn(Storage.prototype, "setItem");

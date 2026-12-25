@@ -370,8 +370,10 @@ const GRID = "grid grid-cols-(--columns) max-[1180px]:grid-cols-(--narrow) max-[
 const dropped = (id: ColumnId) => cn(FOLDED.includes(id) && "max-[1180px]:hidden", !PHONE_COLUMNS.includes(id) && "max-[640px]:hidden");
 const HEAD = "flex min-w-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-t3";
 
-export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, onSort, label }: {
+export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, sortable, onSort, label }: {
   order: ColumnId[]; shown: ColumnId[]; selectable: boolean; all: boolean | "indeterminate"; onAll: (on: boolean) => void;
+  /** Every client is on this page, so they can be put in order here. */
+  sortable: boolean;
   sort: "" | "asc" | "desc"; onSort: () => void; label: string;
 }) {
   const tx = useBoardText();
@@ -381,7 +383,7 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, o
       {order.filter((id) => shown.includes(id)).map((id) => {
         const column = byId(id);
         const text = tx(column.head);
-        if (id === "client") {
+        if (id === "client" && sortable) {
           return (
             <div key={id} role="columnheader" aria-sort={sort === "asc" ? "ascending" : sort === "desc" ? "descending" : "none"} className={HEAD}>
               <Button type="button" variant="bare" size="bare" aria-label={`${label} ${text}`} onClick={onSort} className="gap-1 border-0 text-[12px] font-medium leading-[normal] text-t3">
