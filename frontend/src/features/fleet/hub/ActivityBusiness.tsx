@@ -59,7 +59,7 @@ function BarCard({ title, points, value, label }: { title: string; points: Point
 function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line px-[18px] py-4">
-      <span className="text-[12.5px] font-medium text-t3 ar:text-[13px]">{label}</span>
+      <span className="text-meta font-medium text-t3">{label}</span>
       <Mono className="font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</Mono>
       {sub && <span className="text-[12px] text-t3 ar:text-[12.5px]">{sub}</span>}
     </div>
@@ -90,7 +90,7 @@ export function BusinessView({ client }: { client: ClientDetail }) {
   if (!data) return <div className="flex justify-center py-10"><Spinner /></div>;
   const latest = data.latest;
   const warning = data.source_missing && (
-    <div role="status" className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]">
+    <div role="status" className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text">
       <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
       <span>{tx("No business source: this client has more than one server in service and none is chosen to count its numbers, so no new numbers are counted.")}</span>
     </div>
@@ -131,7 +131,7 @@ export function BusinessView({ client }: { client: ClientDetail }) {
           {when === "today" ? tx("Today") : when === "yesterday" ? tx("Yesterday") : null}{fresh && " · "}
           <span className={fresh ? "font-mono text-[15px] font-normal text-t2 ar:font-sans ar:text-[12.5px]" : ""}>{formatDayShortIn(latest.day, language)}</span>
         </span>
-        <span className="flex items-center gap-2 text-[12.5px] text-t3 ar:text-[13px]">
+        <span className="flex items-center gap-2 text-meta text-t3">
           {fresh
             ? <StatusBadge tone="ok" dot className="h-[22px]"><Check aria-hidden="true" strokeWidth={2} className="size-3" />{tx("Reporting normally")}</StatusBadge>
             : <StatusBadge tone="warn" dot className="h-[22px]">{tx("Report is late")}</StatusBadge>}
@@ -147,7 +147,7 @@ export function BusinessView({ client }: { client: ClientDetail }) {
         <Tile label={tx("Exam attempts")} value={count(latest.exam_attempts)} />
         <Tile label={tx("Watch hours")} value={count(latest.watch_hours)} />
       </div>
-      <div className="flex items-start gap-2.5 rounded-[10px] bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
+      <div className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-meta leading-[1.65] text-t2">
         <Info aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0 text-t3" />
         <span>{tx("No exchange rate is applied. The main figure is in EGP and other currencies show below it as their own amounts. To confirm: the rate source, if a combined total is ever wanted.")}</span>
       </div>

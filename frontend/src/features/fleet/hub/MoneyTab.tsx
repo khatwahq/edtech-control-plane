@@ -198,7 +198,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
           {stats.flatMap((stat, index) => (index === 0 ? [stat] : [<span key={`line-${index}`} className="w-px bg-line" />, stat]))}
         </div>
         {banner && (
-          <div role="status" className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]">
+          <div role="status" className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text">
             <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{banner}</span>
           </div>
         )}
@@ -213,7 +213,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                 {shownInvoices.map((invoice) => {
                   const [tone, word] = chip(invoice);
                   return (
-                    <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-[10px] px-4", invoice.status === "overdue" && "bg-brand-soft")}>
+                    <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-lg px-4", invoice.status === "overdue" && "bg-brand-soft")}>
                       <Mono className="truncate text-[12.5px] font-medium text-t1">{numberOf(invoice)}</Mono>
                       <span className="text-[13.5px] text-t2">{kinds(invoice)}</span>
                       <span className="font-mono text-[11.5px] text-t3">{invoice.due_on ? dayText(invoice.due_on) : "—"}</span>

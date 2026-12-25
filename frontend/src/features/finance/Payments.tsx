@@ -159,7 +159,7 @@ export function RecordPaymentDialog({ clientId, currency, trigger }: { clientId:
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         {/* the client hub's Money tab opens this same form from its own board-styled button */}
-        {trigger ?? <Button type="button" size="lg"><CirclePlus className="mr-2 h-4 w-4" aria-hidden="true" /><span>Record payment</span></Button>}
+        {trigger ?? <Button type="button" size="lg"><CirclePlus className="size-4" aria-hidden="true" /><span>Record payment</span></Button>}
       </DialogTrigger>
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
