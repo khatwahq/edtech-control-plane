@@ -77,7 +77,11 @@ function ShareChart({ series }: { series: Shown["series"][number] }) {
             </ul></li>
           </ul>
           <div aria-hidden="true" className="flex gap-[3px]">
-            {points.map((point) => <span key={point.month} className="min-w-0 flex-1 text-center text-[11px] text-t3"><span className="hidden @min-[480px]:inline">{formatMonthNameIn(point.month, language).slice(0, 3)}</span><span className="@min-[480px]:hidden">{Number(point.month.slice(5, 7))}</span></span>)}
+            {points.map((point) => <span key={point.month} className="min-w-0 flex-1 text-center text-[11px] text-t3">
+              {/* Arabic's joined letters need more room than "Jan": on a narrow chart its months are numbers */}
+              <span className={language === "ar" ? "hidden @min-[440px]:inline" : "max-[480px]:text-[9.5px]"}>{formatMonthNameIn(point.month, language).slice(0, 3)}</span>
+              {language === "ar" && <span className="@min-[440px]:hidden">{Number(point.month.slice(5, 7))}</span>}
+            </span>)}
           </div>
         </div>
       </div>
@@ -139,7 +143,7 @@ function ShareTable({ data }: { data: Shown }) {
             </div>
             <div role="cell" className={MID}>{badge}</div>
             <span role="cell" className={cn("text-end text-[12px] text-warn-text ar:text-[12.5px]", WIDE)}>{gap}</span>
-            <div role="cell" className="flex justify-end">{wrong && <Button size="compact" variant="secondary" onClick={() => void navigate(businessPath(row.client.id))}>{tx("Review")}</Button>}</div>
+            <div role="cell" className={cn("flex justify-end", wrong && "max-[760px]:col-start-2 max-[760px]:row-start-2 max-[760px]:mt-1.5")}>{wrong && <Button size="compact" variant="secondary" onClick={() => void navigate(businessPath(row.client.id))}>{tx("Review")}</Button>}</div>
           </ListRow>
         );
       })}
