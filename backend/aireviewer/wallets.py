@@ -26,8 +26,9 @@ kept (a slow answer), is never used.
 **The alert** (``aireviewer.wallet_low``, Owners only, no amounts): one per provider. A warning below WARNING_DAYS, it
 becomes critical below URGENT_DAYS or with nothing left. The average moves with the hours of a day, so it is resolved
 only from RESOLVE_DAYS on, without any spend, or when a top-up or reconcile made after it brought more than
-WARNING_DAYS; one that brought less than that turns a critical alert into a new warning. Checked after each read and by
-the hourly ``aireviewer_usage_snapshot``, both in ``web`` (decision 52).
+WARNING_DAYS; one that brought less than that turns a critical alert into a new warning. ``aireviewer.wallet_reconcile``
+warns while only a reconcile can say what is left, because the first alert is blind until then. Checked after
+each read and by the hourly ``aireviewer_usage_snapshot``, both in ``web`` (decision 52).
 
 Lock order (DEVELOPMENT.md): the actor (step 1), the wallet's advisory lock, then the vendor and the rest of a new
 expense, or the session (step 3) or the alert (step 2d); the audit events last. No lock is held while the service is
@@ -62,6 +63,7 @@ from .services import TENANT_PURPOSE, _failed, _require, _require_enabled
 logger = logging.getLogger(__name__)
 
 LOW_KIND = "aireviewer.wallet_low"
+RECONCILE_KIND = "aireviewer.wallet_reconcile"
 WARNING_DAYS, URGENT_DAYS = 7, 3
 RESOLVE_DAYS = 10
 WINDOW_DAYS = 7
@@ -138,9 +140,11 @@ def _remaining(entries, name: str, report: service.SpendReport) -> tuple[int | N
     spend = report.providers.get(name)
     if spend is None:
         return None, UNAVAILABLE if entries else NOT_SET_UP
+    undone = _taken_back(entries)
+    if all(entry.kind == Kind.RESET or entry.pk in undone for entry in entries):
+        return None, NOT_SET_UP  # nothing was ever put in, or all of it was taken back
     if any(entry.kind == Kind.RESET for entry in entries):
         return None, RECONCILE_AGAIN
-    undone = _taken_back(entries)
     added = sum(e.credit_micro for e in entries if e.kind == Kind.TOPUP and not e.in_balance and e.pk not in undone)
     base = entries[0] if entries and entries[0].kind == Kind.RECONCILE else None
     if base is not None:
@@ -296,7 +300,8 @@ def _text(name: str, level: str, remaining: int) -> str:
     if remaining <= 0:
         return f"{NAMES[name]} has no credit left by our count. Top it up, or reconcile its balance."
     days = URGENT_DAYS if level == URGENT else WARNING_DAYS
-    return f"{NAMES[name]} credit lasts less than {days} days at the spend of the last week. Top it up."
+    # what happened, not what is: the text is kept while the days left go up and down
+    return f"{NAMES[name]} credit fell below {days} days at the spend of the week before. Top it up."
 
 
 def _note_reset(name: str, entries: list, report: service.SpendReport) -> None:
@@ -341,6 +346,18 @@ def _alert(name: str, entries: list, remaining: int | None, days: int | None, re
     dedupe = f"{LOW_KIND}:{name}"
     if reason == NOT_SET_UP:  # the only top-up was taken back
         alerts.resolve_alert(dedupe)
+    if reason in (RECONCILE_FIRST, RECONCILE_AGAIN):  # until then the low credit alert is blind
+        alerts.open_alert(
+            RECONCILE_KIND,
+            Severity.WARNING,
+            subject_type=Subject.PANEL,
+            text=f"The panel cannot tell how much {NAMES[name]} credit is left. Reconcile its balance.",
+            dedupe=f"{RECONCILE_KIND}:{name}",
+            audience=OWNERS,
+            link=SCREEN,
+        )
+    elif reason != UNAVAILABLE:
+        alerts.resolve_alert(f"{RECONCILE_KIND}:{name}")
     if remaining is None:
         return  # nobody can say: nothing is opened, nothing else is resolved
     level = _level(remaining, days)

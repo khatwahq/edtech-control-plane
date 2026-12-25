@@ -71,6 +71,7 @@ KINDS: dict[str, str] = {
     "aireviewer.budget_exceeded": MONEY,
     "aireviewer.budget_near": MONEY,
     "aireviewer.wallet_low": MONEY,
+    "aireviewer.wallet_reconcile": MONEY,
     "aireviewer.free_minutes_low": MONEY,
     "aireviewer.azure_free_key": MONEY,  # everything is paid until it is mended
     "aireviewer.recordings_waiting": NEEDS_ACTION,

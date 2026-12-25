@@ -421,7 +421,8 @@ own list; that number is given in brackets. References in the code and docs use 
     compared. It is unknown, never guessed, when more was spent than topped up before any reconcile, or once the total
     was seen to go down (a restored service database): the panel records that as an entry of its own, and only a new
     reconcile ends it. A fall between two readings that has grown back by the next one is not seen. Days left use the
-    average of the last seven days. Owners get one alert per provider: below 7 days a warning, below 3 critical; it ends
+    average of the last seven days. Owners get one alert per provider: below 7 days a warning, below 3 critical, and a warning of its own
+    while only a reconcile can say what is left; the first ends
     with a top-up or reconcile that brings 7 days or more, or from 10 days on, so it does not come and go with the hours
     of a day. A reading is used for a minute; a reconcile always asks anew. Azure is billed after use: no wallet, and a warning above 80% of its budget. The
     spend is the service's own estimate at list prices, so a reconcile normally shows a difference. **Two profits, two
