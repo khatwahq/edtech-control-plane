@@ -2,7 +2,7 @@
 
 from celery import shared_task
 
-from . import services
+from . import connection, services
 
 
 @shared_task(
@@ -17,4 +17,15 @@ def run(pk: str) -> None:
 
 @shared_task(name="cloudflare.tasks.tick", ignore_result=True)
 def tick() -> None:
+    connection.forget_replaced()
     services.tick()
+
+
+@shared_task(
+    name=connection.TASK,
+    ignore_result=True,
+    soft_time_limit=int(connection.SOFT_LIMIT.total_seconds()),
+    time_limit=int(connection.HARD_LIMIT.total_seconds()),
+)
+def test_connection(run_id: str) -> None:
+    connection.run(run_id)

@@ -14,6 +14,8 @@ import re
 import ssl
 from urllib.parse import urlencode
 
+from django.utils.crypto import salted_hmac
+
 HOST = "api.cloudflare.com"
 PORT = 443
 BASE = "/client/v4"
@@ -39,6 +41,14 @@ def _id(value) -> str:
     if not isinstance(value, str) or not _ID.fullmatch(value):
         raise ApiError("bad_response")
     return value
+
+
+def setup_mark(account: str) -> str:
+    """A keyed fingerprint of this process's token and account: it tells that either was replaced, and nothing else of
+    them. Only the worker can make it (the web side has no token)."""
+    return salted_hmac(
+        "cloudflare.setup", f"{os.environ.get(TOKEN_ENV, '')}\n{account}", algorithm="sha256"
+    ).hexdigest()
 
 
 class Cloudflare:
@@ -99,6 +109,29 @@ class Cloudflare:
         if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
             raise ApiError("bad_response")
         return result
+
+    # --- the token itself: reads only ------------------------------------------------------------------------------
+
+    def verify_token(self, account: str) -> str:
+        """Cloudflare's word for the token ("active", "disabled", "expired"). A token belongs to a user or to the
+        account, and each kind is verified at its own address: a refusal at the first is asked again at the second."""
+        try:
+            data = self._object("GET", "/user/tokens/verify")
+        except ApiError as exc:
+            refusal = exc.code
+            if refusal not in ("unauthorized", "rejected") or not _ID.fullmatch(account):
+                raise
+            data = self._object("GET", f"/accounts/{account}/tokens/verify")
+        return str(data.get("status", ""))[:20]
+
+    def any_zone(self, account: str) -> str | None:
+        """The id of one zone of the account, or None when it has none."""
+        found = self._list("/zones?" + urlencode({"account.id": account, "per_page": 5}))
+        return _id(found[0].get("id")) if found else None
+
+    def read_dns(self, zone: str) -> None:
+        """Only whether the zone's DNS records may be read: nothing of the answer is kept."""
+        self._list(f"/zones/{_id(zone)}/dns_records?" + urlencode({"per_page": 5}))
 
     # --- zones ---------------------------------------------------------------------------------------------------
 

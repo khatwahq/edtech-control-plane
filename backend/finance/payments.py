@@ -17,8 +17,8 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
   kept beside the row as a ``PaymentServiceTag``, so ``tag_service`` can correct it later without changing the row or
   its money: a new tag, the newest counts. The correction names the version it saw (428/409).
 - **fx_rate** (``finance.payment_fx``): what one unit of the currency was worth in EGP that day, optional, not for EGP.
-  A refund states its own; a reversal copies its row's. No other figure reads it, and the audit says only whether one
-  was given.
+  A refund states its own; a reversal copies its row's. The profit and loss converts by it, no balance reads it, and
+  the audit says only whether one was given.
 - **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
   (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
   reversals never count.

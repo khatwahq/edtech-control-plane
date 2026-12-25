@@ -16,8 +16,8 @@ from core.periods import PERIODS, parse_period
 from expenses.models import LABEL_MAX, Expense, ExpenseAllocation, Service, Vendor
 from expenses.models import VIEW as EXPENSES_VIEW
 from expenses.services import filter_expenses
-from finance.models import SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
-from finance.services import as_they_are_settled, as_they_count, exponent
+from finance.models import PAYMENT_FX_CURRENCY, SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
+from finance.services import as_they_are_settled, as_they_count, exponent, in_egp
 from fleet.models import Client, ClientContact
 
 from .exceptions import TooManyRows
@@ -123,6 +123,14 @@ def _received(payment: Payment) -> int:
     return -1 if payment.kind == Payment.Kind.REFUND else 1
 
 
+def _worth(payment: Payment) -> dict:
+    worth = in_egp(payment)
+    return {
+        "fx_rate": payment.fx_rate.normalize() if payment.fx_rate is not None else None,
+        "amount_egp": None if worth is None else _money(worth, PAYMENT_FX_CURRENCY),
+    }
+
+
 def _client(client) -> dict:
     return {"client_id": str(client.pk), "client_slug": client.slug, "client_name": client.name}
 
@@ -149,7 +157,11 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
     They are two columns because an invoice and the payment that settles it are the same money.
 
     ``settlement``, ``paid_amount`` and ``open_amount`` are an issued invoice's (``finance.settlement``), empty for any
-    other row; the two amounts are hidden with the invoice's own."""
+    other row; the two amounts are hidden with the invoice's own.
+
+    ``fx_rate`` and ``amount_egp`` are a payment's, a refund's or a reversal's (``finance.payment_fx``): the rate stored
+    on it, and ``amount`` in EGP by it, positive like ``amount``. Both are empty for a foreign row without a rate;
+    an EGP row has no rate and is its own ``amount_egp``."""
     view = "finance.view"
     invoices = as_they_are_settled(Invoice.objects.for_user(user, view)).select_related("client")
     invoices = invoices.order_by("period", "client_id", "id")
@@ -241,6 +253,7 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
             service=item.service or None,
             date=item.received_on,
             related_id=str(item.reverses_id) if item.reverses_id else None,
+            **_worth(item),
         )
         for item in payments
     ]
@@ -442,6 +455,8 @@ FINANCE = Dataset(
         "settlement",
         "paid_amount",
         "open_amount",
+        "fx_rate",
+        "amount_egp",
     ),
     rows=_finance_rows,
 )

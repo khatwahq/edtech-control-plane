@@ -1903,7 +1903,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 
 | Dataset | Needs | Rows | Filters |
 | --- | --- | --- | --- |
-| `finance` | `finance.export` and `finance.view` | invoices (last columns: `settlement`, `paid_amount`, `open_amount`, the amounts hidden with the total), credit notes, payments, refunds, reversals | `client`, `period` |
+| `finance` | `finance.export` and `finance.view` | invoices (`settlement`, `paid_amount`, `open_amount`, the amounts hidden with the total), credit notes, payments, refunds, reversals (last columns: `fx_rate`, `amount_egp`) | `client`, `period` |
 | `clients` | `clients.export` and `clients.view` or `clients.manage` | one per contact, one for a client without | `client`, `status`, `stage`, `kind`, `include_archived` |
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
@@ -1930,7 +1930,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   ones that count now (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
   sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
-  added up or converted.
+  added up. None is converted, except a payment's `amount_egp`: its amount by the rate stored on it, empty without one.
 - **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
 - **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
   throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given), row count, sha256. No value from a row and none of the
@@ -1980,6 +1980,14 @@ What a form may offer for a server. No new permission key and nothing seeded: th
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
   a rename, servers with the old name are no longer counted.
 - Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
+
+### 6.2zl Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
+
+`GET /api/cloudflare/` and `POST /api/cloudflare/test/` are for **Owners only**; the POST confirms the role and the
+session again under the account lock. No step-up: a test only reads at Cloudflare, like a domain's "check". `web` queues
+a random request id; the default worker, the only process with the token, makes the calls and stores one fixed code, the
+time and a keyed fingerprint (HMAC) of the token and account, which no answer shows: once either is replaced, the
+worker's timed job drops the result within five minutes. Audit: `cloudflare.test_requested` (no details) and `cloudflare.tested` (`result`, the code).
 
 ### 6.3 Default roles at first install (4)
 
