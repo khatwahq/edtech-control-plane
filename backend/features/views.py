@@ -9,7 +9,7 @@ roles, PR 3d's open decision); the client routes also need a client reader. Ever
 | ``/api/features/packages/`` | packages (``?archived=true|false|all``, default not archived) | create | |
 | ``/api/features/packages/<id>/`` | a package, and the clients on an older version of it | | edit |
 | ``/api/features/packages/<id>/archive/``, ``restore/`` | | archive, restore | |
-| ``/api/clients/<id>/package/`` | the package the client is meant to have; is it the confirmed set | choose | |
+| ``/api/clients/<id>/package/`` | the package the client is meant to have; do its servers run it | choose | |
 | ``/api/clients/<id>/package/reapply/`` | | move it to the package's current version | |
 | ``/api/clients/<id>/features/powered-by/`` | the "Powered by Khatwa" switch | set it (``features.sign``) | |
 | ``/api/clients/<id>/suspend/``, ``unsuspend/`` | | suspend or un-suspend (``clients.suspend``, step-up; PR 3i) | |
@@ -30,7 +30,7 @@ from rest_framework.views import APIView
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import catalog, services, signing, suspension
+from . import catalog, delivered, services, signing, suspension
 from .exceptions import StaleVersion
 from .models import (
     PERMISSION,
@@ -62,13 +62,13 @@ from .serializers import (
     VersionSerializer,
 )
 
-# ``delivery`` of a chosen package: what the client's newest confirmed features file says of the chosen set
-NOTHING, OTHER, CURRENT = "nothing", "other_set", "current"
+MEANT = "Chosen package: what this client is meant to have."
+# ``delivery`` of a chosen package (``delivered.of``)
 DELIVERY_NOTES = {
-    NOTHING: "Chosen package: what this client is meant to have. No features file is confirmed by its server yet.",
-    OTHER: "Chosen package: what this client is meant to have. Its server confirmed another set, and runs "
-    "that one until a features file with this set is signed and confirmed.",
-    CURRENT: "The client's server confirmed exactly this set.",
+    delivered.NOTHING: f"{MEANT} No server of the client in service is known to run a features file of the panel.",
+    delivered.OTHER: f"{MEANT} Its servers confirmed another set.",
+    delivered.PARTLY: f"{MEANT} Not every server of the client in service has confirmed exactly this set.",
+    delivered.CURRENT: "Every server of the client in service confirmed exactly this set.",
 }
 
 
@@ -229,21 +229,14 @@ class PackageRestoreView(PackageArchiveView):
 # --- a client's chosen package ---------------------------------------------------------------------------------------
 
 
-def _delivery(user, client: Client, choice: ChosenPackage | None, permission: str) -> dict:
-    """Whether the chosen set is the one the client's servers confirmed: its newest confirmed features file, without
-    ``suspended_mode``, which a suspension adds and no person chooses."""
-    files = FeatureFile.objects.for_user(user, permission).filter(client=client, state=FeatureFile.State.CONFIRMED)
-    file = files.defer("content").order_by("-version").first()
-    if file is None:
-        state = NOTHING
-    else:
-        confirmed = set(file.enabled) - {"suspended_mode"}
-        state = CURRENT if choice is not None and confirmed == set(choice.features) else OTHER
+def _delivery(client: Client, choice: ChosenPackage | None) -> dict:
+    suspended = " The client is suspended." if client.status == Client.Status.SUSPENDED else ""
+    found = delivered.of(client, choice.features if choice is not None else None)
     return {
-        "delivered": state == CURRENT,
-        "delivery": state,
-        "confirmed_file": None if file is None else {"id": str(file.pk), "version": file.version},
-        "note": DELIVERY_NOTES[state],
+        "delivered": found.state == delivered.CURRENT,
+        "delivery": found.state,
+        "servers": {"in_service": found.in_service, "matching": found.matching},
+        "note": DELIVERY_NOTES[found.state] + suspended,
     }
 
 
@@ -274,7 +267,7 @@ def _choice_data(request, client: Client, permission: str = PERMISSION) -> dict:
         "client": str(client.pk),
         "version": choice.version if choice else 0,
         "chosen_package": chosen,
-        **_delivery(request.user, client, choice, permission),
+        **_delivery(client, choice),
     }
 
 
