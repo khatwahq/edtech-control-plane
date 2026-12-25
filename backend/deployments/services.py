@@ -545,14 +545,48 @@ def _send_chain() -> None:
         logger.warning("could not queue chain_events; beat will chain the deploy events")
 
 
-def _steps(row: Deployment, phase: str, parsed: exitmap.Parsed) -> None:
-    DeploymentStep.objects.bulk_create(  # guard: unscoped-ok: system write of the parsed step lines
+def _write_steps(deployment_id, phase: str, steps, *, start: int = 0, ignore_conflicts: bool = False) -> None:
+    rows = [
         DeploymentStep(
-            deployment=row, phase=phase, seq=n, step=s.step, status=s.status, exit_status=s.exit_status,
+            deployment_id=deployment_id, phase=phase, seq=n, step=s.step, status=s.status, exit_status=s.exit_status,
             duration_ms=s.duration_ms,
         )
-        for n, s in enumerate(parsed.steps)
-    )  # fmt: skip
+        for n, s in enumerate(steps, start)
+    ]  # fmt: skip
+    # guard: unscoped-ok: system write of the parsed step lines
+    DeploymentStep.objects.bulk_create(rows, ignore_conflicts=ignore_conflicts)
+
+
+def _steps(row: Deployment, phase: str, parsed: exitmap.Parsed) -> None:
+    _write_steps(row.pk, phase, parsed.steps)
+
+
+MAX_STEPS = exitmap.MAX_STEPS
+
+
+def parse_steps(lines: list[str]) -> list[exitmap.Step]:
+    """The steps in ``lines``, read as the final result's are (for ``remote.live_steps``)."""
+    return exitmap.parse(lines).steps
+
+
+def save_live_steps(deployment_id, start: int, steps: list[exitmap.Step]) -> bool:
+    """Steps ``start``, ``start + 1``... of a run still going on (``remote.live_steps``), for the page only: no state,
+    result or event depends on them, and ``record_run`` replaces them. False, and nothing written, once the deployment
+    is no longer ``running``. The row lock keeps this apart from ``record_run`` and the tick. They come first: this
+    never waits for the lock (an error, for the caller to ignore), and the limits below end a save that hangs, so it
+    cannot hold the lock against them."""
+    with transaction.atomic():
+        with connection.cursor() as cursor:  # guard: unscoped-ok: two settings of this transaction; reads no row
+            cursor.execute("SET LOCAL statement_timeout = '2s'")
+            cursor.execute("SET LOCAL idle_in_transaction_session_timeout = '2s'")
+        # guard: unscoped-ok: the running deployment the ssh-worker claimed, locked
+        running = Deployment.objects.select_for_update(no_key=True, nowait=True).filter(
+            pk=deployment_id, state=S.RUNNING
+        )
+        if running.values_list("pk", flat=True).first() is None:
+            return False
+        _write_steps(deployment_id, DeploymentStep.Phase.RUN, steps, start=start, ignore_conflicts=True)
+    return True
 
 
 def _label(row: Deployment) -> str:
@@ -715,7 +749,9 @@ def record_run(deployment_id, outcome, *, refusal: str = "", revoked: bool | Non
                 _event(row, "deployment.pull_password_revoked", {"confirmed": True})
             return
         now = timezone.now()
-        _steps(row, DeploymentStep.Phase.RUN, parsed)
+        # guard: unscoped-ok: a system write of the locked deployment's own steps
+        DeploymentStep.objects.filter(deployment=row, phase=DeploymentStep.Phase.RUN).delete()  # save_live_steps'
+        _steps(row, DeploymentStep.Phase.RUN, parsed)  # the whole output's: the truth
         rebuild_missed = prechecks.same_version_deploy(row) and mapped.state in ("unchanged",)
         if rebuild_missed:  # GAP 8b: the rebuilt images were not picked up: never recorded as delivered
             mapped = exitmap.Mapped(S.FAILED_NOTHING_CHANGED, "rebuild_not_delivered", Severity.WARNING)
