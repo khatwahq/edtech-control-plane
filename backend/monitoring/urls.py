@@ -10,6 +10,7 @@ urlpatterns = [
     path("servers/<uuid:pk>/report-tokens/issue/", views.TokenIssueView.as_view(), name="report-token-issue"),
     path("servers/<uuid:pk>/report-tokens/rotate/", views.TokenRotateView.as_view(), name="report-token-rotate"),
     path("servers/<uuid:pk>/report-tokens/revoke/", views.TokenRevokeView.as_view(), name="report-token-revoke"),
+    path("business/overview/", views.CompanyBusinessView.as_view(), name="business-overview"),
     path("business/clients/", views.BusinessClientsView.as_view(), name="business-clients"),
     path("clients/<uuid:pk>/business/", views.ClientBusinessView.as_view(), name="client-business"),
     path("clients/<uuid:pk>/students/", hub_students.ClientStudentsView.as_view(), name="client-students"),

@@ -15,7 +15,7 @@ late report can fill a day that has no row, or a value nobody measured that day,
 
 **Read** (``overview``) with ``clients.business_metrics`` only: the latest row, the last 30 days and the last 12 months.
 Month values: per-day counters and orders are summed over the month's rows; the totals (students, active 7 d / 30 d)
-are the month's last row's; what holds for one day only (``DAILY``) is in no month. The latest row also has its
+are the month's last row's; what holds for one day only (``ACTIVITY_DAILY``) is in no month. The latest row also has its
 courses and its orders by gateway and status. Counts and sums only: no row names a person.
 
 With ``period`` (``core.periods``) ``days`` and ``months`` cover the period: ``days`` when it is at most ``DAY_SERIES``
@@ -27,9 +27,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from itertools import count
+from typing import Any
 
 from django.db import IntegrityError, transaction
-from django.db.models import BigIntegerField, Count, FloatField, Min, Sum
+from django.db.models import BigIntegerField, Count, F, FloatField, Min, Q, Sum
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, TruncMonth
 from django.utils import timezone
@@ -37,40 +38,15 @@ from django.utils import timezone
 from core.periods import MAX_MONTHS, Period, months_between
 from fleet.models import Server
 
+from .models import ACTIVITY_COUNTERS as COUNTERS
+from .models import ACTIVITY_FIELDS as FIELDS
+from .models import ACTIVITY_TOTALS as TOTALS
 from .models import BusinessDay
 
 DAYS = 30
 MONTHS = 12
+STALE_DAYS = 2  # a client silent for longer has no present totals
 DAY_SERIES = 92  # the longest period answered day by day
-TOTALS = (
-    "students_total",
-    "active_7d",
-    "active_30d",
-    "paying_students",
-    "courses_published",
-    "enrollments_total",
-    "speaking_students_30d",
-    "speaking_students_month",
-    "speaking_students_total",
-)
-COUNTERS = (
-    "registrations",
-    "watch_hours",
-    "exam_attempts",
-    "interactive_answers",
-    "daily_actions",
-    "enrollments",
-    "lectures_watched",
-    "lecture_completions",
-    "exam_submissions",
-    "speaking_attempts",
-    "speaking_minutes",
-    "speaking_refused_no_minutes",
-    "speaking_refused_service",
-)
-# Of one day only: distinct students of two days, or two averages, cannot be added. In no month.
-DAILY = ("active_1d", "speaking_students", "speaking_score_avg")
-FIELDS = (*TOTALS, *COUNTERS, *DAILY)
 
 
 def day_of(moment: datetime) -> date:
@@ -206,6 +182,7 @@ def _add(total, value):
 
 def _month(rows: list[BusinessDay], first: date) -> dict:
     data = {"month": first.strftime("%Y-%m"), "days": len(rows)}
+    data["orders_unknown_days"] = sum(row.orders is None for row in rows)
     last = rows[-1] if rows else None
     for name in TOTALS:
         data[name] = getattr(last, name) if last is not None else None
@@ -235,16 +212,21 @@ def _months_back(today: date, count: int) -> list[date]:
     return list(reversed(firsts))
 
 
-def _order_sums(rows) -> dict[date, list[dict]]:
-    """Orders per month and currency, summed by the database over the JSON lists of ``rows``: one grouped query per
-    list position (a report holds at most 10 currencies), until a position holds nothing."""
-    totals: dict[tuple[date, str], dict] = {}
+# rows whose orders nobody could read: a sum over them looks complete and is not
+ORDERS_UNKNOWN = Count("id", filter=Q(orders__isnull=True))
+
+
+def _order_sums(rows, by=None) -> dict[Any, list[dict]]:
+    """Orders per month (or per value of ``by``) and currency, summed by the database over the JSON lists of ``rows``:
+    one grouped query per list position (a report holds at most 10 currencies), until a position holds nothing."""
+    by = by or TruncMonth("day")
+    totals: dict[tuple[Any, str], dict] = {}
     for position in count():
         at = f"orders__{position}__"
         found = list(
-            rows.annotate(month=TruncMonth("day"), currency=KT(f"{at}currency"))
+            rows.annotate(group=by, currency=KT(f"{at}currency"))
             .filter(currency__isnull=False)
-            .values("month", "currency")
+            .values("group", "currency")
             .annotate(
                 orders_count=Sum(Cast(KT(f"{at}count"), BigIntegerField())),
                 orders_amount=Sum(Cast(KT(f"{at}amount"), FloatField())),
@@ -254,14 +236,14 @@ def _order_sums(rows) -> dict[date, list[dict]]:
         if not found:
             break
         for row in found:
-            key = (row["month"], row["currency"])
+            key = (row["group"], row["currency"])
             entry = totals.setdefault(key, {"currency": row["currency"], "count": None, "amount": None})
             entry["count"] = _add(entry["count"], row["orders_count"])
             entry["amount"] = _add(entry["amount"], row["orders_amount"])
-    months: dict[date, list[dict]] = {}
-    for (month, _currency), entry in sorted(totals.items()):
-        months.setdefault(month, []).append({**entry, "amount": _amount(entry["amount"])})
-    return months
+    groups: dict[Any, list[dict]] = {}
+    for (group, _currency), entry in sorted(totals.items()):
+        groups.setdefault(group, []).append({**entry, "amount": _amount(entry["amount"])})
+    return groups
 
 
 def _months_in_database(rows, months: list[date]) -> list[dict]:
@@ -270,7 +252,7 @@ def _months_in_database(rows, months: list[date]) -> list[dict]:
     sums = {
         row["month"]: row
         for row in by_month.values("month")
-        .annotate(n=Count("id"), **{f"sum_{name}": Sum(name) for name in COUNTERS})
+        .annotate(n=Count("id"), unread=ORDERS_UNKNOWN, **{f"sum_{name}": Sum(name) for name in COUNTERS})
         .order_by()
     }
     last = {row["month"]: row for row in by_month.order_by("month", "-day").distinct("month").values("month", *TOTALS)}
@@ -278,6 +260,7 @@ def _months_in_database(rows, months: list[date]) -> list[dict]:
     out = []
     for first in months:
         data = {"month": first.strftime("%Y-%m"), "days": sums.get(first, {}).get("n", 0)}
+        data["orders_unknown_days"] = sums.get(first, {}).get("unread", 0)
         for name in TOTALS:
             data[name] = last.get(first, {}).get(name)
         for name in COUNTERS:
@@ -338,3 +321,121 @@ def overview(days, today: date, period: Period | None = None) -> dict:
         "days": [_day(by_day.get(day), day) for day in recent],
         "months": months,
     }
+
+
+# --- the whole company -----------------------------------------------------------------------------------------------
+
+
+def _tidy(value):
+    return round(value, 2) if isinstance(value, float) else value
+
+
+def _sum_fields(names) -> dict:
+    return {f"sum_{name}": Sum(name) for name in names}
+
+
+def company(days, clients: list[dict], today: date, period: Period) -> dict:
+    """Every client together, and each one. ``days``: the ``BusinessDay`` rows of ``clients``, already scoped.
+
+    A client's row: its counters summed over the period and its totals as of its last day in it. ``totals`` adds the
+    clients that measured a value and ``measured`` says how many did, so a missing one is never a silent 0. A client
+    whose last day is more than STALE_DAYS before the period's end keeps its own row (``stale``) and its counters, but
+    its old totals are not added to the others' present ones; ``stale_clients`` says how many. A student of two clients
+    is two students: each client's platform is its own. A day's or a month's sums hold the clients that
+    reported then (``clients``). ``orders_unknown_days``: the days of one
+    client whose orders could not be read. The average score is of one client's day only and is in none of them."""
+    first = period.since(days.aggregate(day=Min("day"))["day"])
+    rows = days.filter(day__gte=first, day__lte=period.last)
+    sums = {
+        row["client_id"]: row
+        for row in rows.values("client_id")
+        .annotate(n=Count("id"), unread=ORDERS_UNKNOWN, **_sum_fields(COUNTERS))
+        .order_by()
+    }
+    last = {row.client_id: row for row in rows.order_by("client_id", "-day").distinct("client_id")}
+    orders = _order_sums(rows, F("client_id"))
+    table = []
+    for client in clients:
+        pk = client["id"]
+        row = {**client, "id": str(pk), "days": sums.get(pk, {}).get("n", 0)}
+        row["last_day"] = last[pk].day.isoformat() if pk in last else None
+        row["stale"] = pk in last and last[pk].day < period.last - timedelta(days=STALE_DAYS)
+        row.update({name: getattr(last[pk], name) if pk in last else None for name in TOTALS})
+        row.update({name: _tidy(sums.get(pk, {}).get(f"sum_{name}")) for name in COUNTERS})
+        row["orders"] = orders.get(pk, [])
+        row["orders_unknown_days"] = sums.get(pk, {}).get("unread", 0)
+        table.append(row)
+    totals, measured = {}, {}
+    for name in (*TOTALS, *COUNTERS):
+        counted = [row for row in table if not (name in TOTALS and row["stale"])]
+        known = [row[name] for row in counted if row[name] is not None]
+        totals[name], measured[name] = (_tidy(sum(known)) if known else None), len(known)
+    totals["orders"] = _all_orders(orders.values())
+    totals["orders_unknown_days"] = sum(row["orders_unknown_days"] for row in table)  # of one client each
+    months = months_between(first, period.last)
+    return {
+        "today": today.isoformat(),
+        "period": period.data(first),
+        "totals": totals,
+        "measured": measured,
+        "stale_clients": sum(row["stale"] for row in table),
+        "clients": table,
+        "days": _company_days(rows, first, period.last),
+        "months": _company_months(rows, months[-MAX_MONTHS:]),
+        "series_truncated": len(months) > MAX_MONTHS,
+    }
+
+
+def _all_orders(groups) -> list[dict]:
+    entries: dict[str, dict] = {}
+    for order in (order for group in groups for order in group):
+        entry = entries.setdefault(order["currency"], {"currency": order["currency"], "count": None, "amount": None})
+        entry["count"] = _add(entry["count"], order["count"])
+        entry["amount"] = _add(entry["amount"], order["amount"])
+    return [{**entry, "amount": _amount(entry["amount"])} for _, entry in sorted(entries.items())]
+
+
+def _company_days(rows, first: date, last: date) -> list[dict]:
+    """Day by day, for a period of at most ``DAY_SERIES`` days (else empty)."""
+    length = (last - first).days + 1
+    if length > DAY_SERIES:
+        return []
+    names = [name for name in FIELDS if name != "speaking_score_avg"]
+    sums = {
+        row["day"]: row
+        for row in rows.values("day").annotate(n=Count("id"), unread=ORDERS_UNKNOWN, **_sum_fields(names)).order_by()
+    }
+    orders = _order_sums(rows, F("day"))
+    return [
+        {
+            "day": day.isoformat(),
+            "clients": sums.get(day, {}).get("n", 0),
+            **{name: _tidy(sums.get(day, {}).get(f"sum_{name}")) for name in names},
+            "orders": orders.get(day, []),
+            "orders_unknown_days": sums.get(day, {}).get("unread", 0),
+        }
+        for day in (first + timedelta(days=n) for n in range(length))
+    ]
+
+
+def _company_months(rows, months: list[date]) -> list[dict]:
+    """The counters only: a month's total of students would need each client's own last day."""
+    rows = rows.filter(day__gte=months[0])
+    by_month = rows.annotate(month=TruncMonth("day")).values("month")
+    sums = {
+        row["month"]: row
+        for row in by_month.annotate(
+            n=Count("client_id", distinct=True), unread=ORDERS_UNKNOWN, **_sum_fields(COUNTERS)
+        ).order_by()
+    }
+    orders = _order_sums(rows)
+    return [
+        {
+            "month": first.strftime("%Y-%m"),
+            "clients": sums.get(first, {}).get("n", 0),
+            **{name: _tidy(sums.get(first, {}).get(f"sum_{name}")) for name in COUNTERS},
+            "orders": orders.get(first, []),
+            "orders_unknown_days": sums.get(first, {}).get("unread", 0),
+        }
+        for first in months
+    ]

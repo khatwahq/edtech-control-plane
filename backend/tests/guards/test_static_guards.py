@@ -115,6 +115,7 @@ def test_catalog_is_exactly_what_is_built():
         # decision 56: one export permission per data type
         "clients.export",
         "finance.export",
+        "activity.export",
         "users.view",
         "users.manage",
         "roles.manage",

@@ -18,7 +18,7 @@ from audit.models import AuditEvent
 from core.periods import parse_period
 from fleet.models import Client, Server
 from monitoring import business, ingest, tokens
-from monitoring.models import BusinessDay, ReportSample, ServerHealth
+from monitoring.models import ACTIVITY_DAILY, BusinessDay, ReportSample, ServerHealth
 from monitoring.report_schema import BUSINESS_DETAIL
 from rbac import catalog
 from tests.fleet.conftest import version_of
@@ -184,7 +184,7 @@ def test_the_detailed_counts_are_kept_and_read(client, owner_client, source, now
     assert {key: day[key] for key in same} == {key: latest[key] for key in same} == same
     assert (latest["courses"], latest["orders_by"]) == (b["courses"], b["orders_by"])
     assert month["speaking_attempts"] == 96 and month["paying_students"] == 730
-    assert not set(business.DAILY) & set(month)
+    assert not set(ACTIVITY_DAILY) & set(month)
 
 
 def test_an_older_report_leaves_the_detailed_counts_unknown(client, owner_client, source, now):
