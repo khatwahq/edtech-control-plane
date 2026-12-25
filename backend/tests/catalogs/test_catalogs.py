@@ -248,6 +248,19 @@ def test_a_reorder_names_one_whole_list(manager):
     assert [event.details["fields"] for event in events()[before:]] == [["order"], ["order"]]
 
 
+def test_regions_and_plans_come_grouped_in_their_providers_order(manager):
+    one, two = (add(manager, "providers", name=name) for name in ("Host One", "Host Two"))
+    for name in "AB":
+        for provider in (one, two):
+            add(manager, "regions", provider=provider["id"], name=name)
+            add(manager, "plans", provider=provider["id"], name=name, **SPECS)
+    items = [{"id": row["id"], "version": row["version"]} for row in (two, one)]
+    assert manager.send("post", f"{URL}providers/order/", {"items": items}).status_code == 200
+    for name in ("regions", "plans"):
+        rows = [(row["provider"], row["name"]) for row in listed(manager, name)]
+        assert rows == [(two["id"], "A"), (two["id"], "B"), (one["id"], "A"), (one["id"], "B")]
+
+
 # --- the use count, and servers untouched -----------------------------------------------------------------------------
 
 

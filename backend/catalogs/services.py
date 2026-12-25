@@ -69,8 +69,11 @@ def sees_prices(user) -> bool:
 
 
 def entries(user, kind: Kind):
+    """The entries in the order a page shows them: regions and plans together under their provider."""
     rows = kind.model.objects.for_user(user, reader_key(user))
-    return rows.select_related("provider") if kind.of_provider else rows
+    if not kind.of_provider:
+        return rows
+    return rows.select_related("provider").order_by("provider__order", "provider_id", "order", "id")
 
 
 def tidy(value: str) -> str:
