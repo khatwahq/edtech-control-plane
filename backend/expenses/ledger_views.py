@@ -10,7 +10,8 @@
 
 ``period=`` (``core.periods``): the list's default is everything, the report's is this month. Both also filter by
 ``vendor``, ``category``, ``client``, ``service``, ``recurring`` and ``paid_from`` (the exact label), and the list
-pages with ``offset``. ``converted`` is the amount in EGP (``reports.in_egp``), or null. Reading needs
+pages with ``offset``. People are named by their panel name, read at each request and stored nowhere, beside
+their id, never an email. ``converted`` is the amount in EGP (``reports.in_egp``), or null. Reading needs
 ``finance.expenses.view`` or ``manage``; writing ``manage`` and a fresh step-up. Each expense lists its receipts
 (``receipt_views``)."""
 
@@ -30,7 +31,7 @@ from finance.services import exponent
 
 from . import ledger, profit_loss, reports
 from .models import LABEL_MAX, Expense, ExpenseAllocation, ExpenseReceipt, Service
-from .receipt_views import receipt_data
+from .receipt_views import RECEIPT_PEOPLE, receipt_data
 from .serializers import ExpenseInput, ReverseInput
 from .services import filter_expenses
 from .views import ExpensesView, category_data, reader
@@ -42,7 +43,7 @@ def _readable(user):
     key = reader(user)
     return (
         Expense.objects.for_user(user, key)
-        .select_related("vendor", "category", "reversed_by")
+        .select_related("vendor", "category", "recorded_by", "reverses", "reversed_by__recorded_by")
         .prefetch_related(
             Prefetch(
                 "allocations",
@@ -51,18 +52,26 @@ def _readable(user):
             ),
             Prefetch(
                 "receipts",  # never their bytes
-                queryset=ExpenseReceipt.objects.for_user(user, key).select_related("withdrawal").defer("content"),
+                queryset=ExpenseReceipt.objects.for_user(user, key).select_related(*RECEIPT_PEOPLE).defer("content"),
                 to_attr="scoped_receipts",
             ),
         )
     )
 
 
-def _reversed_by(row: Expense) -> str | None:
+def _reversal(row: Expense) -> dict:
+    """The reversal of this expense, its number, when, and who reversed it; all null when nobody did."""
     try:
-        return str(row.reversed_by.pk)
+        undone = row.reversed_by
     except Expense.DoesNotExist:
-        return None
+        undone = None
+    return {
+        "reversed_by": str(undone.pk) if undone else None,
+        "reversed_by_number": undone.number if undone else None,
+        "reversed_at": undone.recorded_at if undone else None,
+        "reversed_by_staff": str(undone.recorded_by_id) if undone else None,
+        "reversed_by_staff_name": undone.recorded_by.name if undone else None,
+    }
 
 
 def expense_data(row: Expense) -> dict:
@@ -98,10 +107,12 @@ def expense_data(row: Expense) -> dict:
         "company_wide": not lines,
         "allocations": lines,
         "reverses": str(row.reverses_id) if row.reverses_id else None,
-        "reversed_by": _reversed_by(row),
+        "reverses_number": row.reverses.number if row.reverses_id else None,
+        **_reversal(row),
         "reason": row.reason,
         "receipts": [receipt_data(receipt) for receipt in row.scoped_receipts],
         "recorded_by": str(row.recorded_by_id),
+        "recorded_by_name": row.recorded_by.name,
         "recorded_at": row.recorded_at,
     }
 

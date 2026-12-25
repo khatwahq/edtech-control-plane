@@ -1695,6 +1695,8 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
   by category or vendor has its own `converted`, and `recurring` is the monthly cost in EGP; the rules are in
   `expenses/reports.py`. A report filtered by client or service counts **whole expenses**, as the list does, not the
   part allocated to it (`by_client` and `by_service` give the parts).
+- **People.** An expense names who recorded and who reversed it, and a receipt who added and who withdrew it: the id and
+  the panel name, never an email. The name is read at each request and stored nowhere, so it follows a rename.
 - **Vendor reminders** (daily, 07:00 Cairo): one alert, `finance.vendor_due`, for each vendor and due date. It opens as
   info 3 days before the date, 30 for a yearly one, and is escalated to warning when nothing of that cycle is recorded
   more than 3 days after it. Audience `finance.expenses.view`: in-app and by email to whoever may read expenses
