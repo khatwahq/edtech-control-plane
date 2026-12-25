@@ -350,6 +350,9 @@ class FeatureDelivery(BaseModel):
     objects = ScopedManager.from_queryset(DeliveryQuerySet)()
 
     ACTIVE = (State.QUEUED, State.RUNNING)
+    # the results that say the server does not hold the file: the installer refused it, or the dispatcher's 126
+    INSTALLER_REFUSED = "installer_refused"
+    NOT_SENT = ("server_cannot_receive_features", "server_cannot_rotate")
 
     class Meta:
         ordering = ["-created_at", "id"]

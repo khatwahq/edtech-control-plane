@@ -88,16 +88,39 @@ def test_an_expired_file_is_not_delivered(client, one):
     assert said(client) == ("nothing", 1, 0)
 
 
-@pytest.mark.parametrize(
-    ("state", "result"), [("queued", ""), ("running", ""), ("unknown", "session_lost"), ("failed", "mismatch")]
-)
-def test_a_newer_file_whose_answer_is_not_known_makes_it_uncertain(client, one, state, result):
+@pytest.mark.parametrize("state", ["queued", "running", "unknown"])
+def test_a_newer_file_whose_answer_is_not_known_makes_it_uncertain(client, one, state):
     sent(file(client, 1, A), one)
-    renewal = sent(file(client, 2, A), one, state, result)
+    renewal = sent(file(client, 2, A), one, state)
     assert said(client) == ("current", 1, 1)  # a renewal has the same set: on either file, the set is on
     renewal.delete()
-    sent(file(client, 3, AB), one, state, result)
-    assert said(client) == ("other_set", 1, 0)
+    other = file(client, 3, AB)
+    sent(other, one, state)
+    assert said(client) == ("nothing", 1, 0) == said(client, AB)
+    FeatureDelivery.objects.filter(file=other).update(state="unknown")  # guard: unscoped-ok: test
+    sent(other, one, "refused", "installer_refused")  # the later answer counts
+    assert said(client) == ("current", 1, 1)
+
+
+def test_a_server_that_reported_another_file_is_uncertain_until_it_confirms_again(client, one):
+    sent(file(client, 1, A), one)
+    second = file(client, 2, A)
+    sent(second, one, "failed", "mismatch")
+    assert said(client) == ("nothing", 1, 0)
+    sent(second, one, "failed", "never_started")
+    sent(second, one, "refused", "installer_refused")  # says nothing about the other file
+    assert said(client) == ("nothing", 1, 0)
+    sent(second, one)
+    assert said(client) == ("current", 1, 1)
+
+
+def test_a_server_that_was_another_clients_meanwhile_must_confirm_again(client, one):
+    row = file(client, 1, A)
+    sent(row, one)
+    sent(file(make_client(), 1, A), one)
+    assert said(client) == ("nothing", 1, 0)
+    sent(row, one)
+    assert said(client) == ("current", 1, 1)
 
 
 def test_a_server_that_came_from_another_client_has_none_of_this_one(client, one):

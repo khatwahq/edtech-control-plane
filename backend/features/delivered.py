@@ -2,22 +2,26 @@
 what a server that left service once confirmed. Said only when it is certain: a wrong "delivered" is worse than a
 wrong "not delivered", since nobody looks further.
 
-A server **has the set** when the newest features file it confirmed turns on exactly the chosen features, has not
-expired, and no newer file with another set may be on it (sent, and its answer not known: queued, running, lost, or a
-result that is not the expected one). ``suspended_mode`` is left out: a suspension adds it, no person chooses it.
+Each server's deliveries are read from the newest back to its last confirmation. It **has the set** when the file it
+confirmed there is this client's, has not expired and turns on exactly the chosen features, and nothing sent since may
+have changed that: a later file with another set whose answer is not known (queued, running or lost), or a server that
+reported another file than the one sent ("mismatch": nobody knows which), until it confirms one again. A file the
+installer refused in the end changed nothing. ``suspended_mode`` is left out: a suspension adds it, no person does.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from typing import NamedTuple
 
 from django.utils import timezone
 
 from fleet.models import DELIVERY_STATUSES, Client, Server
 
-NOTHING = "nothing"  # no server in service is known to run a file of the panel (or there is no server)
-OTHER = "other_set"  # none has the chosen set, and one confirmed another
+NOTHING = "nothing"  # no server in service, or not certain for any of them what it runs
+OTHER = "other_set"  # none has the chosen set, and one surely runs another
 PARTLY = "partly"  # some have it, some do not or it is not certain
 CURRENT = "current"  # every server in service has it
 
@@ -36,33 +40,52 @@ def of(client: Client, chosen: Iterable[str] | None) -> Delivered:
     # guard: unscoped-ok: the servers of a client the caller may read; only their number leaves this function
     servers = Server.objects.filter(client=client, status__in=DELIVERY_STATUSES, archived_at__isnull=True)
     ids = list(servers.values_list("pk", flat=True))
-    # guard: unscoped-ok: the deliveries of the same client's files to them; no delivery leaves this function
-    rows = FeatureDelivery.objects.filter(server_id__in=ids, file__client=client)
-    rows = rows.order_by("server_id", "-file__version").values_list(
-        "server_id", "state", "result", "file__version", "file__enabled", "file__expires_at"
+    # guard: unscoped-ok: those servers' deliveries (another client's too, from before a move); none leaves this module
+    rows = FeatureDelivery.objects.filter(server_id__in=ids).order_by("server_id", "-created_at")
+    rows = rows.values_list(
+        "server_id", "state", "result", "file_id", "file__client_id", "file__enabled", "file__expires_at"
     )
     per_server: dict = {pk: [] for pk in ids}
     for pk, *delivery in rows:
-        per_server[pk].append(delivery)
+        per_server[pk].append(Sent(*delivery))
     now, wanted = timezone.now(), None if chosen is None else set(chosen)
-    known = matching = 0
-    for deliveries in per_server.values():
-        confirmed = next((row for row in deliveries if row[0] == FeatureDelivery.State.CONFIRMED), None)
-        if confirmed is None or confirmed[4] <= now:
-            continue
-        known += 1
-        maybe = [row for row in deliveries if row[2] > confirmed[2] and _may_be_on(FeatureDelivery, row)]
-        if wanted is not None and all(set(row[3]) - {"suspended_mode"} == wanted for row in (confirmed, *maybe)):
-            matching += 1
+    sets = [_set_on(rows, client.pk, now) for rows in per_server.values()]
+    matching = sum(1 for found in sets if found is not None and found == wanted)
     if matching and matching == len(ids):
         state = CURRENT
     elif matching:
         state = PARTLY
     else:
-        state = OTHER if known else NOTHING
+        state = OTHER if any(found is not None for found in sets) else NOTHING
     return Delivered(state, len(ids), matching)
 
 
-def _may_be_on(model, row) -> bool:
-    state, result = row[0], row[1]
-    return state in (model.State.UNKNOWN, *model.ACTIVE) or result in ("mismatch",)
+class Sent(NamedTuple):
+    state: str
+    result: str
+    file_id: object
+    client_id: object
+    enabled: list
+    expires_at: datetime
+
+    @property
+    def chosen(self) -> set[str]:
+        return set(self.enabled) - {"suspended_mode"}
+
+
+def _set_on(rows: list[Sent], client_id, now: datetime) -> set[str] | None:
+    """The set the server surely runs, from its deliveries, newest first; None when that is not certain."""
+    from deployments.models import FeatureDelivery as D  # here: deployments imports this app's models
+
+    refused, maybe = set(), []
+    for row in rows:
+        if row.state == D.State.CONFIRMED:
+            certain = row.client_id == client_id and row.expires_at > now and all(row.chosen == s for s in maybe)
+            return row.chosen if certain else None
+        if row.result in ("mismatch",):
+            return None
+        if row.result in (D.INSTALLER_REFUSED, *D.NOT_SENT):
+            refused.add(row.file_id)
+        elif row.file_id not in refused and row.state in (D.State.UNKNOWN, *D.ACTIVE):
+            maybe.append(row.chosen)
+    return None

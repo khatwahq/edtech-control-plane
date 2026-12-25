@@ -118,12 +118,11 @@ STATUSES = ("installed", "unchanged", "refused")
 REASON = re.compile(r"[a-z0-9_]{1,40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_VERSION = 2**63 - 1
-CANNOT_RECEIVE = "server_cannot_receive_features"
+CANNOT_RECEIVE, CANNOT_ROTATE = NOT_SENT = FeatureDelivery.NOT_SENT  # the dispatcher refused: no installer saw the file
 CANNOT_RECEIVE_TEXT = "This server cannot receive features files yet: the platform's installer is not on it"
-CANNOT_ROTATE = "server_cannot_rotate"  # GAP 7: the dispatcher answers 126 to ``features rotate``
+# GAP 7: the dispatcher answers 126 to ``features rotate``
 CANNOT_ROTATE_TEXT = "This server cannot take a key rotation yet: its installer has no features rotate"
-NOT_SENT = (CANNOT_RECEIVE, CANNOT_ROTATE)  # the dispatcher refused the command: the installer never saw the file
-INSTALLER_REFUSED = "installer_refused"
+INSTALLER_REFUSED = FeatureDelivery.INSTALLER_REFUSED
 
 # --- times -----------------------------------------------------------------------------------------------------------
 RUN_LIMIT = timedelta(minutes=10)  # a running delivery with no result after this is unknown (the 2 min transport limit)
