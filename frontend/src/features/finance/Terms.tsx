@@ -54,16 +54,16 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
               <div className="flex items-end gap-2">
                 <label className="grid flex-1 gap-1 text-sm">
                   <span>{`Band ${index + 1}: from students`}</span>
-                  <Input inputMode="numeric" className="h-10" value={band.from}
+                  <Input inputMode="numeric" value={band.from}
                     onChange={(event) => setBand(index, { from: event.target.value })} />
                 </label>
                 <label className="grid flex-1 gap-1 text-sm">
                   <span>{`Band ${index + 1}: rate (%)`}</span>
-                  <Input inputMode="decimal" className="h-10" value={band.rate} placeholder="Negotiated"
+                  <Input inputMode="decimal" value={band.rate} placeholder="Negotiated"
                     onChange={(event) => setBand(index, { rate: event.target.value })} />
                 </label>
                 <Button type="button" variant="ghost" size="icon" aria-label={`Remove band ${index + 1}`}
-                  className="h-10 w-10 text-red-600 hover:bg-red-50 hover:text-red-800"
+                  className="size-8 text-bad hover:bg-bad-tint"
                   onClick={() => set({ bands: draft.bands.filter((_, at) => at !== index) })}>
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </Button>

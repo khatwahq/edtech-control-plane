@@ -93,7 +93,7 @@ export function ControlsBoard() {
         <div className="grid grid-cols-2 items-start gap-8">
           <div>
             <Caption>{tx("Read-only values are badges")}</Caption>
-            <div className="flex flex-col overflow-hidden rounded-[10px] border border-line">
+            <div className="flex flex-col overflow-hidden rounded-lg border border-line">
               {([["Stage", <StatusBadge key="a" tone="blue" dot>UAT</StatusBadge>], ["Server", <StatusBadge key="b" mono>demo-staging-1</StatusBadge>], ["Version", <StatusBadge key="c" mono>v1.3.1</StatusBadge>], ["Fingerprint", <StatusBadge key="d" mono locked>SHA256:4f9a…c21b</StatusBadge>]] as const).map(([label, value], index) => (
                 <div key={label} className={cn("box-content grid min-h-11 grid-cols-[160px_minmax(0,1fr)] items-center px-4", index > 0 && "border-t border-line")}>
                   <span className="text-[12.5px] text-t3">{tx(label)}</span><span>{value}</span>
@@ -101,7 +101,7 @@ export function ControlsBoard() {
               ))}
             </div>
           </div>
-          <div className="pt-[26px]"><p className="m-0 text-[12.5px] leading-[1.65] text-t3 ar:text-[13px]">{tx("A value nobody can edit is shown as a badge, never as a greyed-out input. A greyed input looks broken; a badge looks like information.")}</p></div>
+          <div className="pt-[26px]"><p className="m-0 text-meta leading-[1.65] text-t3">{tx("A value nobody can edit is shown as a badge, never as a greyed-out input. A greyed input looks broken; a badge looks like information.")}</p></div>
         </div>
       </BoardSection>
 
@@ -112,7 +112,7 @@ export function ControlsBoard() {
           <div><Caption>{tx("Select, open")}</Caption>
             <FormField label={tx("Stage")}><SearchableSelect defaultOpen inline label={tx("Stage")} value={stage} onValueChange={setStage} options={stageOptions} placeholder="" /></FormField></div>
           <div><Caption>{tx("Rules")}</Caption>
-            <ul className="m-0 flex list-disc flex-col gap-1.5 ps-[18px] text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
+            <ul className="m-0 flex list-disc flex-col gap-1.5 ps-[18px] text-meta leading-[1.65] text-t2">
               <li>{tx("Selected item: check mark, not a fill.")}</li><li>{tx("A locked choice stays visible with a lock and a reason.")}</li><li>{tx("Type to search once there are 8+ items.")}</li>
             </ul></div>
         </div>

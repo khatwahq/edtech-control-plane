@@ -147,7 +147,7 @@ export function ClientEditor({ client, newLabel }: { client?: ClientDetail; /** 
         )}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{client ? `Edit client ${client.name}` : "Create client"}</DialogTitle>
           </DialogHeader>

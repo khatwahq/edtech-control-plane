@@ -115,6 +115,9 @@ class Client(BaseModel):
     support_whatsapp_url = models.CharField(  # noqa: DJ001  (null, not "": not set is null, as the API answers)
         max_length=SUPPORT_WHATSAPP_MAX_LENGTH, null=True, blank=True, validators=[validate_support_whatsapp_url]
     )
+    # Whether the client's platform shows the "Powered by Khatwa" signature. Delivered in the signed features file
+    # (only when False: features.signer.build_file); written by ``features.services.set_powered_by`` alone.
+    powered_by_khatwa = models.BooleanField(default=True, db_default=True)
     # The release this client is held at (decision 7). Display only until Phase 3: nothing deploys or enforces it yet.
     pinned_release = models.ForeignKey(
         Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"

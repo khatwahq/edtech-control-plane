@@ -16,7 +16,7 @@ import {
 import { MODEL_TEXT, formatAxis, modelUses, rateText } from "@/features/finance/format";
 import { InvoiceDetail } from "@/features/finance/Invoices";
 import { RecordPaymentDialog } from "@/features/finance/Payments";
-import { balanceOf, netPaid, overdueOf, upfrontOf } from "@/features/finance/moneyTotals";
+import { netPaid, overdueOf, upfrontOf } from "@/features/finance/moneyTotals";
 import { cairoToday, formatDayIn, formatDayShortIn, formatMonthNameIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -127,7 +127,13 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
 
   const upfront = currency ? upfrontOf(contractRows, currency) : null;
   const paid = currency && payments.currentData ? netPaid(paymentRows, currency, payments.currentData.more) : null;
-  const balance = paid ? balanceOf(upfront, paid) : null;
+  // the balance is the server's: only upfront payments reduce it, which the payment rows alone must not decide here
+  const owed = hub.currentData?.balance.currencies;
+  const owedRow = owed?.length === 1 && owed[0]!.currency === currency ? owed[0]! : undefined;
+  const balance = owedRow?.balance_minor ?? null;
+  const unclassified = owedRow?.unclassified_count
+    ? ` · ${tx("{n} not classified ({amount})").replace("{n}", String(owedRow.unclassified_count)).replace("{amount}", moneyText(owedRow.unclassified_net_minor ?? 0, owedRow.currency).replaceAll(" ", "\u00a0"))}` : "";
+  const over = owedRow && owedRow.paid_minor < 0 ? ` · ${tx("more was refunded than paid")}` : "";
   const overdue = overdueOf(invoiceRows, currency ?? "");
   const overdueRows = invoiceRows.filter((invoice) => invoice.status === "overdue");
   const share = hub.currentData?.revenue_share;
@@ -143,14 +149,14 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
     // 1. what the contract's upfront value is (never the monthly base fee)
     readsFinance
       ? <Stat key="value" label={tx("Contract value")} value={loaded(contractsLoaded, <Amount minor={upfront} currency={currency} {...BIG} />)}
-        sub={!contractsLoaded ? "…" : !version ? tx("No contract yet") : upfront === null ? tx("Upfront not recorded") : version.plan} />
+        sub={!contractsLoaded ? "…" : !version ? tx("No contract yet") : upfront === null ? tx("Upfront not recorded") : tx(version.plan)} />
       : <Stat key="value" label={tx("Contract value")} value="—" sub={tx("Hidden for your role")} />,
     // 2. what was paid, and what is left of the upfront value
     readsPayments
       ? <Stat key="paid" label={tx("Paid")} value={loaded(paymentsLoaded, <Amount minor={paid?.minor} currency={currency} {...BIG} />)} tone={settled ? "ok" : undefined}
-        sub={!paid ? "…" : settled ? tx("Upfront · paid in full")
+        sub={!paid ? "…" : `${settled ? tx("Upfront · paid in full")
           : balance !== null && currency ? `${tx("Balance")} ${moneyText(balance, currency)}`
-            : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")} />
+            : paid.mixed ? tx("Other currencies left out") : !paid.complete ? tx("Newest 200 payments only") : tx("Payments minus refunds")}${unclassified}${over}`} />
       : <Stat key="paid" label={tx("Paid")} value="—" sub={tx("Hidden for your role")} />,
     // 3. what is overdue
     readsFinance
@@ -192,7 +198,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
           {stats.flatMap((stat, index) => (index === 0 ? [stat] : [<span key={`line-${index}`} className="w-px bg-line" />, stat]))}
         </div>
         {banner && (
-          <div role="status" className="flex items-start gap-2.5 rounded-[10px] bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.65] text-warn-text ar:text-[13px]">
+          <div role="status" className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text">
             <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" /><span>{banner}</span>
           </div>
         )}
@@ -207,7 +213,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
                 {shownInvoices.map((invoice) => {
                   const [tone, word] = chip(invoice);
                   return (
-                    <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-[10px] px-4", invoice.status === "overdue" && "bg-brand-soft")}>
+                    <div key={invoice.id} className={cn(COLS, "min-h-[46px] items-center rounded-lg px-4", invoice.status === "overdue" && "bg-brand-soft")}>
                       <Mono className="truncate text-[12.5px] font-medium text-t1">{numberOf(invoice)}</Mono>
                       <span className="text-[13.5px] text-t2">{kinds(invoice)}</span>
                       <span className="font-mono text-[11.5px] text-t3">{invoice.due_on ? dayText(invoice.due_on) : "—"}</span>
@@ -291,7 +297,7 @@ function ContractRows({ contract, version, upfront }: { contract: Contract; vers
   const figure = terms && !hidden && uses && uses.rate && terms.model !== "student_band" && terms.rate_bp != null ? `${rateText(terms.rate_bp)}%` : null;
   return (
     <div className="flex flex-col">
-      <Row first label={tx("Package")}><StatusBadge className="h-[22px]">{version.plan}</StatusBadge></Row>
+      <Row first label={tx("Package")}><StatusBadge className="h-[22px]">{tx(version.plan)}</StatusBadge></Row>
       <Row label={tx("Upfront")}><Amount minor={upfront} currency={version.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[11px] font-medium text-t1" /></Row>
       <Row label={tx("Support share")}>
         {!terms ? <StatusBadge className="h-[22px]">{tx("No revenue share")}</StatusBadge> : (

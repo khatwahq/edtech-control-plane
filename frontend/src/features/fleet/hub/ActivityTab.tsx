@@ -25,7 +25,7 @@ export function ActivityTab({ client }: { client: ClientDetail }) {
         <div className="flex items-center gap-3">
           <SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Activity view")} value={view} onValueChange={choose}
             options={[{ value: "business", label: tx("Business · section") }, { value: "changes", label: tx("Changes") }]} />
-          <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx(hint)}</span>
+          <span className="text-meta text-t3">{tx(hint)}</span>
         </div>
       )}
       {view === "business" ? <BusinessView client={client} /> : <ChangesView client={client} />}

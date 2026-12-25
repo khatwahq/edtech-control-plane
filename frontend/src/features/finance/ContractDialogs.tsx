@@ -242,7 +242,7 @@ export function NewVersionDialog({ contract }: { contract: Contract }) {
         </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{`New version of contract ${contract.number}`}</DialogTitle>
           </DialogHeader>
@@ -267,10 +267,10 @@ export function NewContractDialog({ clientId, clientName }: { clientId?: string;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="lg"><SquarePlus className="mr-2 h-4 w-4" aria-hidden="true" /><span>New contract</span></Button>
+        <Button type="button" size="lg"><SquarePlus className="me-2 h-4 w-4" aria-hidden="true" /><span>New contract</span></Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{clientName ? `New contract for ${clientName}` : "New contract"}</DialogTitle>
           </DialogHeader>

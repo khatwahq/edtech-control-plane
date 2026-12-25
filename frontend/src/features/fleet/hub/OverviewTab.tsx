@@ -121,7 +121,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                 {events.map((event) => (
                   <div key={event.seq} className={`flex min-h-[39px] items-center gap-3.5 border-t border-line`}>
                     <span className="font-mono text-[11.5px] text-t3"><time dateTime={event.created_at} title={formatExact(event.created_at)}>{formatFeedTimeIn(event.created_at, new Date(), language)}</time></span>
-                    <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language)}</span>
+                    <span className="min-w-0 truncate text-[13px] text-t2">{activityText(event, language, { servers: rows })}</span>
                   </div>
                 ))}
               </div>

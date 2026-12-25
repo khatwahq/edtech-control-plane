@@ -58,7 +58,7 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
             </Button>
           )}
         >
-          {archived && canManage && <span className="text-[12.5px] text-t3 ar:text-[13px]">{tx("Restore the client to change its contacts.")}</span>}
+          {archived && canManage && <span className="text-meta text-t3">{tx("Restore the client to change its contacts.")}</span>}
           {client.contacts.length === 0 ? (
             <NotAvailable>{tx("No contacts yet")}</NotAvailable>
           ) : (
@@ -72,7 +72,7 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
               </div>
               <div className="flex flex-col gap-0.5 pt-1">
                 {client.contacts.map((contact) => (
-                  <div key={contact.id} role="row" className={cn(cols, "min-h-[50px] items-center rounded-[10px] px-4")}>
+                  <div key={contact.id} role="row" className={cn(cols, "min-h-[50px] items-center rounded-lg px-4")}>
                     <div role="cell" title={contact.email || undefined} className="flex min-w-0 items-center gap-2.5">
                       <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-track text-[11px] font-semibold text-t2">{initialsOf(contact.name)}</span>
                       <span className="min-w-0 break-words text-[13.5px] font-medium text-t1 ar:text-[14px]">{contact.name}</span>

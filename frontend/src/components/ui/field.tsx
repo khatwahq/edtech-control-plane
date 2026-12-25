@@ -1,22 +1,15 @@
+import { TriangleAlert } from "lucide-react";
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode, useId } from "react";
 
 import { Label } from "./label";
 
 /**
- * The colon the CRM's form labels end with ("Client Name:", "Budget:"). It is drawn by CSS, so a field's accessible
- * name stays the plain label ("Client name", not "Client name:"). The CRM's filter labels and sign-in pages have none.
+ * A form field as the design system draws it (panel-v2 "Controls", Forms): the label (12.5 px, 500) above the control, the
+ * help (12 px) below. The label names the control through htmlFor: the single child gets the id, or the caller passes
+ * htmlFor and sets the id itself.
  */
-export const LABEL_COLON = "after:content-[':']";
-
-/**
- * A form field laid out as in the CRM's Add Lead modal (components/leads/AddLead.tsx): a column with gap-4 between the
- * label, the control (h-12, full width) and the helper text (the CRM's text-sm text-muted-foreground). The label names the
- * control through htmlFor: the single child gets the id, or the caller passes htmlFor and sets the id itself.
- */
-export function Field({ label, children, hint, htmlFor, colon = true }: {
+export function Field({ label, children, hint, htmlFor }: {
   label: string; children: ReactNode; hint?: string; htmlFor?: string;
-  /** The CRM's form colon; off on the sign-in pages, whose CRM page shows no labels at all. */
-  colon?: boolean;
 }) {
   const generated = useId();
   const id = htmlFor ?? generated;
@@ -29,16 +22,20 @@ export function Field({ label, children, hint, htmlFor, colon = true }: {
       "aria-describedby": [(only.props as { "aria-describedby"?: string })["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined,
     });
   return (
-    <div className="flex flex-col items-start gap-4 [&>input]:h-12 [&>input]:w-full [&>textarea]:w-full [&>button]:w-full">
-      <Label htmlFor={id} className={colon ? LABEL_COLON : undefined}>{label}</Label>
+    <div className="flex w-full min-w-0 flex-col items-start gap-1.5 [&>input]:w-full [&>textarea]:w-full [&>button]:w-full">
+      <Label htmlFor={id}>{label}</Label>
       {control}
-      {hint && <p id={hintId} className="text-sm text-muted-foreground">{hint}</p>}
+      {hint && <p id={hintId} className="m-0 text-[12px] leading-normal text-t3">{hint}</p>}
     </div>
   );
 }
 
-/** A form or field error, as the CRM's Add Lead modal prints one: red text under the field. */
+/** A form or field error: red text with a warning icon, so colour is never the only signal. */
 export function FormError({ message }: { message?: string | null }) {
   if (!message) return null;
-  return <p role="alert" className="text-sm text-red-600">{message}</p>;
+  return (
+    <p role="alert" className="m-0 flex items-start gap-[5px] text-[12px] leading-normal text-bad">
+      <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[2.5px] size-[13px] shrink-0" /><span className="min-w-0">{message}</span>
+    </p>
+  );
 }

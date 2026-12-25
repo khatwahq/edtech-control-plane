@@ -81,6 +81,14 @@ class SignSerializer(ClosedSerializer):
     version = _version()
 
 
+class PoweredBySerializer(ClosedSerializer):
+    """The client's "Powered by Khatwa" switch: a written reason, on the client's version."""
+
+    powered_by_khatwa = serializers.BooleanField()
+    reason = serializers.CharField(max_length=500)
+    version = _version()
+
+
 class SuspendSerializer(ClosedSerializer):
     """Suspend or un-suspend a client (PR 3i): a written reason, on the client's version."""
 

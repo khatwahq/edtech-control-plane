@@ -38,7 +38,7 @@ export function ForgotPasswordPage() {
         </p>
       ) : (
         <form className="space-y-4" onSubmit={submit}>
-          <Field colon={false} label={t("auth.email")}>
+          <Field label={t("auth.email")}>
             <Input name="email" type="email" required autoFocus autoComplete="username" />
           </Field>
           <FormError message={error} />

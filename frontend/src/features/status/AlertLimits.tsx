@@ -74,7 +74,7 @@ function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: Limi
   }
 
   return (
-    <DialogContent className="sm:max-w-[525px]">
+    <DialogContent size="form">
       <DialogHeader><DialogTitle>{rule.label} limits</DialogTitle></DialogHeader>
       <DialogDescription>
         {rule.lower_is_worse ? "Lower is worse. " : ""}Each value moves only inside its bounds; a limit can be changed,

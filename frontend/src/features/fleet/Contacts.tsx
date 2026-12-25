@@ -91,7 +91,7 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
 function ContactDialogContent({ client, contact, onDone }: { client: ClientDetail; contact?: Contact; onDone: () => void }) {
   const tx = useBoardText();
   return (
-    <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+    <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{contact ? tx("Edit contact") : tx("Add a contact to {name}").replace("{name}", client.name)}</DialogTitle>
       </DialogHeader>
@@ -150,18 +150,18 @@ export function Contacts({ client, canManage }: { client: ClientDetail; canManag
   return (
     <section aria-labelledby="contacts-heading" className="space-y-3 border-t border-border pt-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="contacts-heading" className="text-base font-semibold text-gray-900">{tx("Contacts")}</h3>
+        <h3 id="contacts-heading" className="text-[14px] font-semibold text-t1">{tx("Contacts")}</h3>
         {editable && <ContactEditor client={client} />}
       </div>
-      {client.status === "archived" && canManage && <p className="text-xs text-gray-500">{tx("Restore the client to change its contacts.")}</p>}
+      {client.status === "archived" && canManage && <p className="text-meta text-t3">{tx("Restore the client to change its contacts.")}</p>}
       {client.contacts.length ? (
         <ul aria-label={tx("Contacts")} className="divide-y divide-border rounded-lg border border-border">
           {client.contacts.map((contact) => (
             <li key={contact.id} className="flex items-start justify-between gap-3 p-3">
               <div className="min-w-0 text-sm">
-                <p className="font-medium text-gray-900">{contact.name}{contact.role_label && <span className="text-gray-500"> · {contact.role_label}</span>}</p>
-                {contact.email && <p className="break-all text-gray-500">{contact.email}</p>}
-                {contact.phone && <p className="text-gray-500" dir="ltr">{contact.phone}</p>}
+                <p className="font-medium text-t1">{contact.name}{contact.role_label && <span className="text-t3"> · {contact.role_label}</span>}</p>
+                {contact.email && <p className="break-all text-t3">{contact.email}</p>}
+                {contact.phone && <p className="text-t3" dir="ltr">{contact.phone}</p>}
               </div>
               {editable && (
                 <div className="flex shrink-0 gap-2">
@@ -173,7 +173,7 @@ export function Contacts({ client, canManage }: { client: ClientDetail; canManag
           ))}
         </ul>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-gray-500"><UserRound aria-hidden="true" className="h-4 w-4" /> {tx("No contacts yet.")}</p>
+        <p className="flex items-center gap-2 text-sm text-t3"><UserRound aria-hidden="true" className="h-4 w-4" /> {tx("No contacts yet.")}</p>
       )}
     </section>
   );

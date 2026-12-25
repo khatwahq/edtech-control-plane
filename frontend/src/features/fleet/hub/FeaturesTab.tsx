@@ -39,6 +39,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "../fleetApi";
 import { Card, Row } from "./parts";
+import { PoweredByCard } from "./PoweredByCard";
 
 const POLL_MS = 10_000;
 
@@ -290,7 +291,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <Row label={tx("Status")}><StatusBadge tone={here.tone} dot>{here.text}</StatusBadge></Row>
             </div>
             {chosen?.outdated && canManage && (
-              <div className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-[12.5px] leading-[1.65] text-t2 ar:text-[13px]">
+              <div className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-meta leading-[1.65] text-t2">
                 <Info aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0 text-t3" />
                 {tx("The plan was updated by Khatwa. Press Apply to give this client the new modules.")}
               </div>
@@ -312,6 +313,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               </div>
             </div>
           </Card>
+          <PoweredByCard client={client} />
           {owner && (
             <section className="rounded-xl border border-line">
               <Button variant="ghost" aria-expanded={details} onClick={() => setDetails(!details)}

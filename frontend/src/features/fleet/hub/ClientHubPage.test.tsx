@@ -1,4 +1,5 @@
 import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -69,17 +70,41 @@ describe("Client hub", () => {
     expect(screen.queryByText("Manage client")).toBeNull();
   });
 
-  it("Platform carries the servers, then Deployments (with a deploy permission) and the pinned release below", async () => {
-    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat"), serve);
+  it("Platform is the servers, the domain card and the data card: no Deployments table, no pin section", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat", "clients.manage"), serve);
     expect(await screen.findByText("Domain and deploy")).toBeVisible();
-    expect(screen.getByText("Pinned release")).toBeVisible();
+    expect(screen.getByText("Data and video")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Deploy" })).toBeNull();
+    expect(screen.queryByText("Pinned release", { selector: "h2" })).toBeNull();
+    const card = within(screen.getByText("Domain and deploy").closest("section")!);
+    expect(card.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", "/deployments");
+    expect(card.getByRole("link", { name: "Pinned release" })).toBeVisible();
   });
 
-  it("the old ?tab=releases address opens Platform; a deploy reader without servers.view still gets the tab", async () => {
-    renderApp("/clients/c1?tab=releases", meWith("clients.view", "deploy.uat"), serve);
-    expect(await screen.findByText("Pinned release")).toBeVisible();
+  it("Create server opens the real create dialog for this client, only with servers.manage", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "servers.manage"), serve);
+    await user.click(await screen.findByRole("button", { name: "Create server" }));
+    expect(await screen.findByRole("heading", { name: "Create server for Client A" })).toBeVisible();
+    expect(screen.queryByText("Client")).toBeNull();
+  });
+
+  it("without servers.manage there is no Create server button", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view"), serve);
+    await screen.findByText("Domain and deploy");
+    expect(screen.queryByRole("button", { name: "Create server" })).toBeNull();
+  });
+
+  it("the old ?tab=releases address opens Platform; without servers.view there is no Platform tab", async () => {
+    renderApp("/clients/c1?tab=releases", meWith("clients.view", "servers.view"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
     expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("data-state", "active");
-    expect(screen.queryByText("Domain and deploy")).toBeNull();
+  });
+
+  it("a deploy reader without servers.view gets no Platform tab", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "deploy.uat"), serve);
+    await screen.findByRole("heading", { name: "Client A", level: 1 });
+    expect(screen.queryByRole("tab", { name: "Platform" })).toBeNull();
   });
 
   it("the People tab lists the contacts; Add person only with clients.manage", async () => {
