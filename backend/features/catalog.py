@@ -2,8 +2,8 @@
 
 **Updated by a PR until P10** puts the catalog of each release in its signed ``release.json`` (§3.5, "until then, a
 catalog table in the panel updated by a PR"). Copied from the platform repository's ``backend/core/features.py``
-(``_FEATURES``) at commit ``2a6789dbb55f9cb615f16712706cf68a4902e31d`` (the last change to that file; platform
-``main`` was at ``f34200054845eff4260ad09446e83b8cbff985c7`` when it was copied). When the platform adds, removes or
+(``_FEATURES``) at commit ``e17a0fe27b6bc073d81aea26d74a1d38d25a083a`` (the last change to that file; platform
+``main`` was at ``1e6a87925322126ba338fdfc254cbec52f4a997d`` when it was copied). When the platform adds, removes or
 changes a key, a panel PR changes this table and the two commits above.
 
 Each entry keeps the platform's fields:
@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass
 
 PLATFORM_SOURCE = "backend/core/features.py"
-PLATFORM_COMMIT = "2a6789dbb55f9cb615f16712706cf68a4902e31d"
+PLATFORM_COMMIT = "e17a0fe27b6bc073d81aea26d74a1d38d25a083a"
 _KEY = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
@@ -83,6 +83,13 @@ FEATURES: tuple[Feature, ...] = (
         "AI speaking review",
         "AI review of a student's recorded speaking answer.",
         requires=("exams",),
+        group="learning",
+    ),
+    Feature(
+        "vstream_video",
+        "VStream video",
+        "Videos hosted on VStream: upload from the studio, protected per-student playback.",
+        requires=("lecture_studio",),
         group="learning",
     ),
     Feature(
