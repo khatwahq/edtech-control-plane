@@ -1094,7 +1094,7 @@ that would happen). Any role may hold it; no role holds it at install except the
 | read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | a feature's `group` (and `groups`, their labels) is for display only: never in a package or a signed file; the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
 | create a package (`POST /api/features/packages/`) | `features.manage` + step-up | only catalog keys, released, never a control switch (`suspended_mode`), requirements in the set, core keys included, not empty (400 with a fixed code); a unique name (409 `name_taken`) |
 | edit, archive, restore (`PATCH …/<id>/`, `POST …/archive/`, `…/restore/`) | `features.manage` + step-up | the package's version (428 `version_required`, 409 `stale_version`); an archived package is not edited (409 `archived`); a package a client is meant to have is not archived (409 `package_in_use`) |
-| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`) |
+| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`); a set that turns on a feature whose screens are not on at the client (409 `screens_not_on`; the message names the screens, never a server) |
 
 - **Record only.** No route signs, writes or sends a features file, and nothing reaches a server: the chosen package
   is what the client is *meant* to have (the answer carries `delivered: false` and says so). Signing, delivery, days
@@ -1159,6 +1159,21 @@ request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner a
   mismatch is refused with a critical alert); a pending file (signed, not confirmed) blocks package changes and
   renewals; the envelope is at most 65 536 bytes. Refusal codes are stable (`requester_lacks_permission`,
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
+- **A feature that needs screens** (`features.screens`: `ai_speaking` needs the new student and staff screens) is
+  refused with `screens_not_on` when it is being turned on for a client whose servers do not all report them on
+  (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file and a move from
+  the Mac key, and again by the signer just before it signs. "Already has it" means the newest file a server of the
+  client **may hold** (`features.models.held_file`): the confirmed one, or a newer one that can still be delivered or
+  that a server in service took or may have taken. A file every server refused, or that expired undelivered, does not
+  count; one that expired after some servers took it does. A renewal or key rotation is never refused by the rule, nor
+  a suspend or un-suspend of **any** client: that keeps the client's latest intent, without a feature that needs
+  screens and that no server may hold (and without what requires it), whatever the reports say. Such a file names no
+  package (it shows as a custom set), the Owners' notice names what was left out, and the chosen package does not
+  change. Turning the feature on afterwards is a normal request.
+- **A suspension goes before a waiting request.** While a suspend or un-suspend is undecided, the signer refuses a
+  person's `sign` request of that client (`suspension_waiting`), so the suspension signs the set it was recorded and
+  told with. If the client's files still change that set before it signs (a file fails during the hold), the request
+  takes the signed set, `features.file_signed` records it and every Owner is told; the hold is not started again for it.
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
   rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
   suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest

@@ -13,7 +13,8 @@ What the signer does with a ``SigningRequest`` (``sign``), under the client's ro
    re-checks everything (§3.5; ``Refusal`` codes): the requester is active, enrolled and holds ``features.sign``
    (``clients.suspend`` for a suspend or un-suspend); the step-up was fresh **when the request was made**; every key
    is in the catalog and released; the client is not archived and not on hold; the ``suspended_mode`` rule; the
-   pending rule; the size;
+   pending rule; the size; and, just before it signs, that a feature being turned on has its screens on
+   (``_check_screens``);
 2. decides **risky** against the base (§5: the verified installed payload when the server reports one, else the newest
    confirmed file; a file signed by the owner's old key verifies with its ``external`` key);
 3. a risky request waits a hold that the signer starts from its own clock and seals with a MAC under ``SIGN_KEK``
@@ -70,7 +71,7 @@ from fleet.models import DELIVERY_STATUSES, SUPPORT_WHATSAPP_MAX_LENGTH, Client,
 from rbac import services as rbac
 from vault import services as vault
 
-from . import catalog
+from . import catalog, screens
 from .exceptions import Invalid
 from .models import (
     APPROVE_PURPOSE,
@@ -83,6 +84,7 @@ from .models import (
     SignEvent,
     SigningKey,
     SigningRequest,
+    held_file,
     hold_minutes,
 )
 
@@ -171,7 +173,7 @@ def _hold_seal(req, the_plan, started_at: datetime) -> str:
             str(req.client_id),
             str(req.kind),
             str(req.requested_by_id),
-            sorted(the_plan.enabled),
+            sorted([*the_plan.enabled, *the_plan.left_out]),  # what is left out may change: it never restarts a hold
             sorted(the_plan.removed),
             the_plan.base.source,
             the_plan.base.version,
@@ -568,12 +570,23 @@ def intent_of(client: Client, base: Base) -> tuple[str, ...] | None:
         state=FeatureFile.State.SUPERSEDED
     )
     newest = newer.order_by("-version").first()
-    if newest is None:
-        return base.enabled
-    verified = verify_genuine(bytes(newest.content), client.slug)
+    return base.enabled if newest is None else _verified_set(client, newest)
+
+
+def _verified_set(client: Client, file: FeatureFile) -> tuple[str, ...]:
+    """What ``file`` turns on, from its verified bytes (never the ``enabled`` column)."""
+    verified = verify_genuine(bytes(file.content), client.slug)
     if verified is None:
         raise Refusal("base_not_genuine", alert=True)  # a file of the panel that does not verify: something wrote it
     return tuple(verified[0]["enabled"])
+
+
+def held_by_servers(client: Client) -> tuple[str, ...]:
+    """What the newest file a server of the client may hold turns on (``models.held_file``), verified; empty when there
+    is none. Not the intent (``intent_of``): a file that failed on every server is still the person's latest choice,
+    but nothing it would have turned on is on anywhere."""
+    file = held_file(client.pk)
+    return _verified_set(client, file) if file is not None else ()
 
 
 # --- the re-checks (design/phase-3.md §3.5; design/signer.md §4, §5) --------------------------------------------------
@@ -594,6 +607,8 @@ class Plan:
     support_link: str | None = field(default=None, repr=False)
     support_link_outcome: str = "not_set"
     support_link_changed: bool = False
+    # a suspend or un-suspend: the features of the client's intent that need screens and are on no server yet
+    left_out: tuple[str, ...] = ()
 
 
 def previous_link(client: Client) -> str | None:
@@ -654,6 +669,22 @@ def _product(keys) -> list[str]:
         return check_set([key for key in keys if key != SUSPENDED_MODE])
     except Invalid as exc:
         raise Refusal(f"set_{exc.code}") from None
+
+
+def _check_screens(req: SigningRequest, client: Client, the_plan: Plan) -> None:
+    """A feature this file would turn on needs its screens on, on every server of the client in service
+    (``features.screens``), as they are now: the choice, the request and its hold may be old. A renewal and a rotation
+    re-sign exactly what the client has, and a suspend or un-suspend turns nothing on (``plan`` leaves such a feature
+    out), so none of them ever asks. The other kinds ask for what the newest file a server of the client may hold
+    (``held_by_servers``) does not have; a move from the Mac key also counts what the client's other servers run (its
+    base)."""
+    if req.kind in (Kind.RENEWAL, Kind.ROTATION, Kind.SUSPEND, Kind.UNSUSPEND) or not screens.needing(the_plan.enabled):
+        return
+    have = set(held_by_servers(client))
+    if req.kind in (Kind.MAC_ROTATION,):
+        have.update(the_plan.base.enabled or ())
+    if screens.problem(client.pk, [key for key in the_plan.enabled if key not in have]):
+        raise Refusal("screens_not_on")
 
 
 def _rotation_keys() -> tuple[SigningKey, SigningKey]:
@@ -758,6 +789,11 @@ def plan(req: SigningRequest, client: Client) -> Plan:
     suspended = client.status == Client.Status.SUSPENDED
     if req.kind in (Kind.SIGN, Kind.RENEWAL) and base.enabled is not None and base.suspended != suspended:
         raise Refusal("suspended_mode_mismatch", alert=True)  # only a suspend or un-suspend may change it
+    if req.kind in (Kind.SIGN,) and _suspension_waits(client):
+        # the client has no file yet (or its status already agreed): this file would change the set the suspension was
+        # asked for, recorded and told to the Owners with. The suspension goes first; ask again after it
+        raise Refusal("suspension_waiting")
+    left_out: tuple[str, ...] = ()
     if req.kind in (Kind.RENEWAL,):
         if base.enabled is None:
             raise Refusal("nothing_to_renew")
@@ -774,14 +810,25 @@ def plan(req: SigningRequest, client: Client) -> Plan:
             # the latest intent, re-read here under the client's lock (never the request's list), and what the hold
             # notice measures "removes" against: a suspension changes nothing but suspended_mode
             compared = intent_of(client, base)
-            source = compared if compared is not None else req.features
+            # no file yet: the chosen package as the request has it. A feature that needs screens is never turned on
+            # here: one that no server may hold is left out, and "removes" is not counted for it (no hold for that)
+            wanted = tuple(compared if compared is not None else req.features)
+            source = screens.without(wanted, held_by_servers(client))
+            left_out = tuple(key for key in wanted if key not in source)
+            compared = source if compared is not None else None
         else:
             compared, source = base.enabled, req.features
         enabled = catalog.ordered([*_product(source), *([SUSPENDED_MODE] if suspended else [])])
     removed = [key for key in (compared or ()) if key not in enabled and key != SUSPENDED_MODE]
     changes_suspension = base.enabled is not None and base.suspended != (SUSPENDED_MODE in enabled)
     risky = req.kind in (Kind.SUSPEND, Kind.UNSUSPEND, Kind.ROTATION) or bool(removed) or changes_suspension
-    return _with_link(client, Plan(enabled, risky, base, removed))
+    return _with_link(client, Plan(enabled, risky, base, removed, left_out=left_out))
+
+
+def _suspension_waits(client: Client) -> bool:
+    # guard: unscoped-ok: the client's undecided suspend or un-suspend, under its lock
+    waiting = SigningRequest.objects.filter(client=client, kind__in=(Kind.SUSPEND, Kind.UNSUSPEND))
+    return waiting.filter(state__in=(State.PENDING, State.HELD)).exists()
 
 
 # --- signing ----------------------------------------------------------------------------------------------------------
@@ -1067,6 +1114,35 @@ def _sign(req: SigningRequest, client: Client, the_plan: Plan, now: datetime, *,
     return _write_file(req, client, the_plan, now, key, private, approver=approver)
 
 
+def _correct_request(req: SigningRequest, client: Client, the_plan: Plan) -> str:
+    """A suspend or un-suspend signs the set the signer reads now (``plan``), which may differ from the one it was
+    asked with (a file failed or arrived since). The request then takes the signed set and names no package, so the
+    record and the file always say the same; returns what the Owners are told, empty when nothing differs."""
+    if req.kind not in (Kind.SUSPEND, Kind.UNSUSPEND):
+        return ""
+    signed = [key for key in the_plan.enabled if key != SUSPENDED_MODE]
+    asked = list(req.features or [])
+    if set(signed) == set(asked):
+        return ""
+    req.features, req.package_id, req.package_version = signed, None, None
+    req.save(update_fields=["features", "package", "package_version", "updated_at"])
+    known = catalog.by_key()
+    changes = [
+        ("Added", [key for key in signed if key not in asked]),
+        ("Left out", [k for k in asked if k not in signed]),
+    ]
+    said = " ".join(
+        f"{word}: {', '.join(known[key].label if key in known else str(key) for key in keys)}."
+        for word, keys in changes
+        if keys
+    )
+    what = "suspension" if req.kind in (Kind.SUSPEND,) else "un-suspension"
+    return (
+        f"The {what} of {client.name} ({client.slug}) was signed with other features than it was asked with, because "
+        f"the client's files changed since. {said}"
+    )
+
+
 def _write_file(
     req: SigningRequest,
     client: Client,
@@ -1080,6 +1156,7 @@ def _write_file(
     now_s = int(now.timestamp())
     version = next_version(client, now_s)
     expires_s = now_s + int(LIFETIME.total_seconds())
+    corrected = _correct_request(req, client, the_plan)
     link, link_outcome = the_plan.support_link, the_plan.support_link_outcome
     if link_outcome in (LINK_OMITTED_INVALID,):
         logger.warning("client %s: its stored support link is not a valid invite link; left out of the file", client.pk)
@@ -1115,7 +1192,9 @@ def _write_file(
     )
     req.state, req.decided_at, req.risky = State.SIGNED, now, the_plan.risky
     req.save(update_fields=["state", "decided_at", "risky", "updated_at"])
-    early = {}
+    early = (
+        {"owners_subject": f"Features changed for {client.name}"[:200], "owners_body": corrected} if corrected else {}
+    )
     if approver is not None:
         # signed before the hold's end on a second Owner's approval: every Owner is told by the worker, from the
         # signer's own outbox (web cannot hold this notice back)
@@ -1123,7 +1202,10 @@ def _write_file(
             f"The suspension of {client.name} ({client.slug}) was signed before its hold ended: approved by "
             f"{approver.email}, asked by {req.requested_by.email}. The file is now delivered to its servers."
         )
-        early = {"owners_subject": f"Suspension of {client.name} approved and signed"[:200], "owners_body": text}
+        early = {
+            "owners_subject": f"Suspension of {client.name} approved and signed"[:200],
+            "owners_body": f"{text} {corrected}".strip(),
+        }
     _event(
         "features.file_signed",
         actor="system",
@@ -1244,6 +1326,7 @@ def sign(request_id) -> str:
                     approver = _approver(req, client, now)  # a suspend's second Owner, verified again here
                     if approver is None:
                         return State.HELD
+            _check_screens(req, client, the_plan)
             with transaction.atomic():  # a savepoint: a refusal while signing leaves no half-written pair
                 if req.kind in (Kind.ROTATION,):
                     _sign_rotation(req, client, the_plan, now)

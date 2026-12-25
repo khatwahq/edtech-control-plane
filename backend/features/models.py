@@ -28,10 +28,13 @@ import json
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
-from fleet.models import Client
+from fleet.models import DELIVERY_STATUSES, Client
+
+from . import catalog
 
 PERMISSION = "features.manage"
 SIGN = "features.sign"  # decision 36 (S1): turn a client's chosen set into a signed file
@@ -278,6 +281,55 @@ class FeatureFile(BaseModel):
         except (KeyError, TypeError, ValueError, RecursionError, binascii.Error):
             return False
         return isinstance(payload, dict) and isinstance(payload.get("support_whatsapp_url"), str)
+
+
+# A feature and the screen flags of the agent's report (``release.ui``) it needs: the whole table. AI speaking has no
+# screens while the student's or the staff's new ones are off (``features.screens`` refuses; ``monitoring`` alerts).
+SCREEN_NAMES = {"student_v2": "the new student screens", "staff_v2": "the new staff screens"}
+NEEDS_SCREENS: dict[str, tuple[str, ...]] = {"ai_speaking": ("student_v2", "staff_v2")}
+
+
+def held_file(client_id) -> FeatureFile | None:
+    """The newest features file a server of the client may hold: the confirmed one, or a newer one that can still be
+    delivered (the client's newest file, signed or delivered, not expired) or that a server of the client in service
+    took, or may have taken (``FeatureDelivery.may_hold``). A failed file counts only then: one no server took (all
+    refused it, or it expired undelivered) is a choice that never happened; one that expired after some servers took
+    it is still on those. Its state is the panel's word: the signer also verifies its bytes."""
+    states = FeatureFile.State
+    # guard: unscoped-ok: a system read of one client's files, for the screens rule and its alert
+    files = FeatureFile.objects.filter(client_id=client_id).exclude(state=states.SUPERSEDED).order_by("-version")
+    for place, file in enumerate(files.defer("content")):
+        deliverable = file.state in (states.SIGNED, states.DELIVERED) and file.expires_at > timezone.now()
+        if file.state == states.CONFIRMED or (place == 0 and deliverable) or _on_a_server(file):
+            return file
+    return None
+
+
+def _on_a_server(file: FeatureFile) -> bool:
+    from deployments.models import FeatureDelivery  # here: deployments imports this app's models
+
+    # guard: unscoped-ok: the servers of the client in service that the file was sent to (a system read)
+    sent = FeatureDelivery.objects.filter(
+        file=file, server__client_id=file.client_id, server__status__in=DELIVERY_STATUSES,
+        server__archived_at__isnull=True,
+    )  # fmt: skip
+    servers = sent.order_by().values_list("server_id", flat=True).distinct()
+    return any(FeatureDelivery.may_hold(file.pk, server_id) for server_id in servers)
+
+
+def held_features(client_id) -> list[str]:
+    """What the newest file a server of the client may hold (``held_file``) turns on; empty when there is none."""
+    file = held_file(client_id)
+    return list(file.enabled) if file is not None else []
+
+
+def screens_needed(client_id) -> dict[str, list[str]]:
+    """The screens the features file on the client's servers needs (``held_file``): ``{flag: labels of the features
+    that need it}``; empty when it has no such feature, or there is none."""
+    labels = {key: feature.label for key, feature in catalog.by_key().items()}
+    keys = [key for key in held_features(client_id) if key in NEEDS_SCREENS]
+    needed = {flag: [labels[key] for key in keys if flag in NEEDS_SCREENS[key]] for flag in SCREEN_NAMES}
+    return {flag: found for flag, found in needed.items() if found}
 
 
 class RotationFile(BaseModel):

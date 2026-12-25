@@ -46,6 +46,7 @@ KINDS: dict[str, str] = {
     "features.renewal_not_confirmed": NEEDS_ACTION,
     "features.expired": NEEDS_ACTION,
     "features.mac_key_expiring": NEEDS_ACTION,
+    "features.screens_off": NEEDS_ACTION,
     "clients.suspension_pending": NEEDS_ACTION,
     "release.client_rebuild_pending": NEEDS_ACTION,  # an Owner accepts the rebuild
     # the panel itself

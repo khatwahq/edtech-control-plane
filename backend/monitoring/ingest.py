@@ -50,7 +50,7 @@ from fleet.services import open_window
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
-from . import business, limits, report_schema, tokens
+from . import business, limits, report_schema, screens, tokens
 from .models import BackupRun, ReportSample, ReportStream, ReportToken, RouteStatHour, ServerHealth, State
 from .services import GUESS_LIMIT, GUESSING, ROTATION, SILENT, WRONG_SOURCE, _clear, _health, _label, _open
 
@@ -288,6 +288,7 @@ def _accept(token_id, server: Server, report: dict, now: datetime) -> Answer:
     window = open_window(server) if server.status == Server.Status.MAINTENANCE else None
     muted = window is not None and window.planned_end > now
     limits.evaluate(health, server, report, health.current["values"], health.current["detail"], now, muted)
+    screens.watch(server, health.current["detail"])
     if health.state == State.SILENT:
         health.state, health.since = State.OK, now
     health.save()
