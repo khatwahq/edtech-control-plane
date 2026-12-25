@@ -9,7 +9,9 @@ The month is a calendar month in **UTC**, not Cairo as in the rest of the tab.
 
 - ``aireviewer.free_minutes_low``: a warning from NEAR_PERCENT of the guard on. The service counts minutes it has
   reserved and may give some back, so it ends only below CLEAR_PERCENT: in practice with the new month.
-- ``aireviewer.recordings_waiting``, critical: Azure has not taken a recording for WAITING_MINUTES, for any reason. The
+- ``aireviewer.recordings_waiting``, critical: recordings wait and Azure has taken none for WAITING_MINUTES, for any
+  reason. Both are asked: ``waiting`` still counts one that waited once and is only queued now, and ``waiting_since``
+  is when it came in, so a call that worked since (``last_ok_at``) says that Azure takes them. The
   used minutes cannot say it, because the service reserves a recording only when it still fits under the guard. A
   service that does not count them: the guard is reached and the setting is ``F0``.
 - ``aireviewer.azure_free_key``: the free key is refused for KEY_MINUTES. With ``auto`` everything is then paid, and
@@ -124,16 +126,17 @@ def check_quietly(rows: list[service.Provider] | None = None) -> str | None:
 def _check(row: service.Provider) -> None:
     now = timezone.now()
     with transaction.atomic(), audit.batch():
-        if row.waiting is not None or row.free_readable:
+        if row.waiting_readable and (row.waiting is not None or row.free_readable):
             _check_waiting(row, now)
         if row.free_readable:
             _check_free(row.free, now)
 
 
 def _check_waiting(row: service.Provider, now) -> None:
-    if not _waits(row):
+    since = now - timedelta(minutes=WAITING_MINUTES)
+    if not _waits(row) or (row.last_ok_at is not None and row.last_ok_at > since):
         alerts.resolve_alert(WAITING_KIND)
-    elif row.waiting_since is None or now - row.waiting_since >= timedelta(minutes=WAITING_MINUTES):
+    elif row.waiting_since is None or row.waiting_since <= since:
         _open(WAITING_KIND, Severity.CRITICAL, "Azure takes no recordings now: students' recordings wait.")
 
 

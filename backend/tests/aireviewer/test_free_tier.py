@@ -108,6 +108,21 @@ def test_recordings_that_wait_are_critical_whatever_the_reason(fake, operator, s
     assert alerts() == [("warning", True)]
 
 
+def test_a_recording_that_only_queues_behind_others_is_no_alert(fake, operator):
+    for last_ok, expected in ((1, []), (11, [("critical", True)]), (1, [("critical", False)])):
+        azure(fake, 166, waiting=1, waiting_since=ago(20), last_ok_at=ago(last_ok))
+        operator.get(LIST)
+        assert alerts(free_tier.WAITING_KIND) == expected
+
+
+def test_a_waiting_count_that_cannot_be_read_ends_no_alert(fake, operator):
+    azure(fake, 166, waiting=1, waiting_since=ago(20))
+    operator.get(LIST)
+    azure(fake, 166, waiting="2")
+    operator.get(LIST)
+    assert alerts(free_tier.WAITING_KIND) == [("critical", True)]
+
+
 def test_a_service_that_does_not_count_them_waits_at_the_guard(fake, operator):
     azure(fake, 200, setting="F0")
     assert shown(operator, "azure_speech")["azure_tier"]["free"]["waiting"] is True

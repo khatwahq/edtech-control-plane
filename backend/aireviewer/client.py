@@ -245,6 +245,7 @@ class Provider:
     free_readable: bool = True
     waiting: int | None = None  # recordings the provider could not take yet, for any reason; None: it does not say
     waiting_since: datetime | None = None  # when the oldest of them came in
+    waiting_readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -584,6 +585,7 @@ def _free_tier(row: dict) -> tuple[FreeTier | None, bool]:
 
 def _provider(row: dict) -> Provider:
     free, readable = _free_tier(row)
+    waiting = _loose(_whole, row.get("waiting"))
     return Provider(
         id=_one_of(row["id"], PROVIDER_IDS),
         configured=_yes_no(row["configured"]),
@@ -602,7 +604,8 @@ def _provider(row: dict) -> Provider:
         tier_setting=_loose(lambda v: _one_of(v, (*TIERS, "auto")), row.get("tier_setting")),
         free=free,
         free_readable=readable,
-        waiting=_loose(_whole, row.get("waiting")),
+        waiting=waiting,
+        waiting_readable=waiting is not None or row.get("waiting") is None,
         waiting_since=_loose(_aware_moment, row.get("waiting_since")),
     )
 
