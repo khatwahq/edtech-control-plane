@@ -4,14 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import type { Client } from "./fleetApi";
+import type { ClientSummary } from "./fleetApi";
 
-function client(id: string, name: string, extra: Partial<Client> = {}): Client {
+function client(id: string, name: string, extra: Partial<ClientSummary> = {}): ClientSummary {
   return {
     id, name, slug: name.toLowerCase().replace(/\s+/g, "-"), kind: "customer", stage: "uat", status: "active", support_policy: "stop",
     support_until: null, contract_start: null, contract_end: null, notes: "", domain: "", version: 1, pinned_release: null, pinned_release_tag: null,
     pin_attention: null, update_eligibility: { allowed: true, reason: "support_active" },
-    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", ...extra,
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+    health: { hidden: true }, version_running: { hidden: true }, share: { hidden: true }, package: { hidden: true }, ...extra,
   };
 }
 
@@ -21,7 +22,8 @@ function serve(override: (request: Request, url: URL) => Promise<Response | unde
   return async (request: Request, url: URL) => {
     const answer = await override(request, url);
     if (answer) return answer;
-    if (url.pathname === "/api/clients/" && request.method === "GET") {
+    if (url.pathname === "/api/clients/counts/") return Response.json({ all: 3, uat: 3, live: 0, stopped: 0, archived: 3 });
+    if (url.pathname === "/api/clients/summary/" && request.method === "GET") {
       return Response.json(url.searchParams.get("status") === "archived" ? page(ROWS.map((row) => ({ ...row, status: "archived" }))) : page(ROWS));
     }
     return undefined;
@@ -51,9 +53,9 @@ describe("Clients table", () => {
     expect(screen.getByRole("columnheader", { name: /Support/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Columns" }));
     const menu = within(await screen.findByRole("dialog", { name: "Columns" }));
-    expect(menu.getByText("8 of 11 shown")).toBeInTheDocument();
+    expect(menu.getByText("7 of 11 shown")).toBeInTheDocument();
     expect(menu.getByRole("checkbox", { name: "Client" })).toBeDisabled();
-    expect(menu.getByRole("checkbox", { name: "Package" })).not.toBeChecked(); // no data yet: in place, Soon
+    for (const name of ["Next step", "Balance due"]) expect(menu.getByRole("checkbox", { name })).toBeDisabled(); // wait for the owner's rules
     await user.click(menu.getByRole("checkbox", { name: "Support policy" }));
     expect(screen.queryByRole("columnheader", { name: /Support/ })).toBeNull();
     expect(screen.getByRole("columnheader", { name: /Stage/ })).toBeInTheDocument(); // the others stay
@@ -121,24 +123,37 @@ describe("Clients table", () => {
     expect(document.body.textContent).not.toMatch(/download|excel|csv|copy all/i);
   });
 
-  it("fills the board's slots with real data: health and version from the fleet, balance and support from the money card, next step from onboarding", async () => {
-    renderApp("/clients", meWith("clients.view", "servers.view", "finance.view", "clients.onboard"), serve((_request, url) => {
-      if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [{ id: "s1", label: "x", client_id: "c1", state: "degraded", version: "v1.3.0" }], summary: {}, providers: [], clients: [], now: "2026-12-24T09:00:00Z" });
-      if (url.pathname === "/api/finance/clients/c1/hub-money/") return Response.json({ balance: { state: "ok", currencies: [{ currency: "EGP", exponent: 2, upfront_minor: 100, paid_minor: 0, balance_minor: 620000 }] }, revenue_share: { amounts: "shown", model: "rate", rate_bp: 800 } });
-      return undefined;
-    }));
-    const row = ((await screen.findByRole("link", { name: "Beta" })).closest("[role=row]")) as HTMLElement;
-    expect(await within(row).findByText("Warning")).toBeInTheDocument();
-    expect(within(row).getByText("v1.3.0")).toBeInTheDocument();
-    expect(await within(row).findByText("EGP 6,200")).toBeInTheDocument();
-    expect(within(row).getByText("Share 8%")).toBeInTheDocument();
-    expect(within(row).getByText("Allowed")).toBeInTheDocument();
+  it("shows each client's health, version, share and package from the one summary request, and asks nothing per row", async () => {
+    const full = client("c1", "Beta", {
+      health: { hidden: false, status: "warn" }, version_running: { hidden: false, running: "v1.3.0", source: "reported", versions: ["v1.3.0", "v1.2.9"] },
+      share: { hidden: false, model: "percent", rate_bp: 800, rates_bp: [800] },
+      package: { hidden: false, package: { id: "p1", name: "Growth" }, custom: false, outdated: true, matches_package: false },
+    });
+    const bare = client("c2", "Alpha", {
+      health: { hidden: false, status: null }, version_running: { hidden: false, running: null, source: null, versions: [] },
+      share: { hidden: false, model: null, rate_bp: null, rates_bp: [] }, package: { hidden: false, package: null, custom: true, outdated: false, matches_package: false },
+    });
+    const { fetch } = renderApp("/clients", meWith("clients.view", "servers.view", "finance.view", "clients.onboard"), serve((_request, url) =>
+      url.pathname === "/api/clients/summary/" ? Response.json(page([full, bare])) : undefined));
+    const row = within(((await screen.findByRole("link", { name: "Beta" })).closest("[role=row]")) as HTMLElement);
+    expect(row.getAllByText("Warning").length).toBeGreaterThan(0);
+    expect(row.getAllByText("v1.3.0").length).toBeGreaterThan(0);
+    for (const text of ["Share 8%", "Growth", "Older version of the package", "Allowed"]) expect(row.getByText(text)).toBeInTheDocument();
+    const other = within(screen.getByRole("link", { name: "Alpha" }).closest("[role=row]") as HTMLElement);
+    for (const text of ["None", "Custom features"]) expect(other.getByText(text)).toBeInTheDocument();
+    expect(requestsOf(fetch).filter((line) => /hub-money|finance\/invoices|onboarding|monitoring\/fleet/.test(line))).toEqual([]);
+  });
+
+  it("says a part is not allowed for the role, instead of showing it as empty", async () => {
+    renderApp("/clients", meWith("clients.view"), serve());
+    const row = within(((await screen.findByRole("link", { name: "Beta" })).closest("[role=row]")) as HTMLElement);
+    expect(row.getAllByLabelText("Not allowed for your role").length).toBeGreaterThanOrEqual(4);
   });
 
   it("an empty list says so in place, with the way to the first client; a search that matches nothing offers Clear filters", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/clients?search=zzz", meWith("clients.manage", "crm.view"), serve((_request, url) =>
-      url.pathname === "/api/clients/" ? Response.json(page([])) : undefined));
+      url.pathname === "/api/clients/summary/" ? Response.json(page([])) : undefined));
     expect(await screen.findByText("No client matches")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
@@ -148,7 +163,7 @@ describe("Clients table", () => {
 
   it("a failing list shows the board's error card with Try again", async () => {
     renderApp("/clients", meWith("clients.view"), serve((_request, url) =>
-      url.pathname === "/api/clients/" ? apiError(500, "server_error") : undefined));
+      url.pathname === "/api/clients/summary/" ? apiError(500, "server_error") : undefined));
     expect(await screen.findByText("We could not load clients")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });

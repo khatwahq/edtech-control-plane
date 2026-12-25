@@ -22,7 +22,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
 import { ClientDeployments } from "@/features/deployments/ClientDeployments";
-import { clientFinanceReaders, crmReaders, deployReaders } from "@/components/layout/navigation";
+import { clientFinanceReaders, crmReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { SalesHistoryLink } from "@/features/crm/SalesHistoryLink";
 import { clientContractsPath } from "@/features/finance/financeApi";
 import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
@@ -39,7 +39,7 @@ import {
   BoardSelectionBar, ClientRow, ClientsEmpty, ClientsError, ClientsTableHead, ColumnsMenu, FilterMenu, SearchBox, SkeletonRows,
   SoonButton, StatusTabs, TableFooter, DownloadIcon,
 } from "./ClientsBoard";
-import { COLUMNS, DEFAULT_COLUMNS, useFleetByClient, useLatestRelease, type ColumnId } from "./clientsBoardData";
+import { COLUMNS, DEFAULT_COLUMNS, PAGE_SIZES, type ColumnId } from "./clientsBoardData";
 import { ClientEditor } from "./ClientForm";
 import { Contacts } from "./Contacts";
 import { NoBusinessSource } from "./NoBusinessSource";
@@ -47,11 +47,11 @@ import { EligibilityBadge, PinSection } from "./ReleaseLinks";
 import { SelectableValue } from "./SelectableValue";
 import { ClientStatusBadge, SuspendActions, SuspensionNote } from "./Suspension";
 import {
-  type Client,
-  type ClientFilters,
+  type ClientSummary,
   useArchiveClientMutation,
   useGetClientQuery,
-  useGetClientsQuery,
+  useGetClientCountsQuery,
+  useGetClientSummaryQuery,
 } from "./fleetApi";
 import {
   KIND_LABELS,
@@ -66,15 +66,18 @@ const FILTERS = [
   "status",
   "support_policy",
   "kind",
+  "health",
+  "updates_blocked",
+  "page_size",
 ] as const;
 type Values = Record<(typeof FILTERS)[number], string>;
 
-/** The status tabs: each one is a stage or a status, as the API filters them. "All" is the server's default list. */
+/** The status tabs, split as the server counts them: UAT and Live are the active clients of that stage. "All" is the server's default list. */
 const TABS = [
   { value: "all", label: "All", filter: { stage: "", status: "" } },
-  { value: "uat", label: "UAT", filter: { stage: "uat", status: "" } },
-  { value: "live", label: "Live", filter: { stage: "live", status: "" } },
-  { value: "suspended", label: "Stopped", filter: { stage: "", status: "suspended" } },
+  { value: "uat", label: "UAT", filter: { stage: "uat", status: "active" } },
+  { value: "live", label: "Live", filter: { stage: "live", status: "active" } },
+  { value: "stopped", label: "Stopped", filter: { stage: "", status: "suspended" } },
   { value: "archived", label: "Archived", filter: { stage: "", status: "archived" } },
 ] as const;
 
@@ -84,15 +87,6 @@ function tabOf({ stage, status }: Values): string {
       (tab) => tab.filter.stage === stage && tab.filter.status === status,
     )?.value ?? ""
   );
-}
-
-/** One tab's count: the same search and filters, one row (the server's `count`). */
-function useTabCount(
-  values: Values,
-  filter: { stage: string; status: string },
-) {
-  const args: ClientFilters = { ...values, ...filter, page: 1, page_size: 1 };
-  return useGetClientsQuery(args).currentData?.count;
 }
 
 function Detail({
@@ -390,14 +384,18 @@ export function ClientsPage() {
   const readsLeads = crmReaders.some((key) => hasPermission(me, key));
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
   const [selected, setSelected] = useUrlFilter("client", "");
-  const clients = useGetClientsQuery({ ...values, page });
-  const everyone = useGetClientsQuery({ search: "", stage: "", status: "", support_policy: "", kind: "", page: 1, page_size: 1 }).currentData?.count;
-  const fleet = useFleetByClient();
-  const latest = useLatestRelease();
+  const size = PAGE_SIZES.includes(values.page_size) ? Number(values.page_size) : undefined; // none: the server's own
+  const readsHealth = serverReaders.some((key) => hasPermission(me, key));
+  // a health filter in a shared link is refused without a server reader, so it is not sent for one
+  const health = readsHealth ? values.health : "";
+  const clients = useGetClientSummaryQuery({ ...values, health, page, page_size: size });
+  const { search: sought, kind: ofKind, support_policy: ofPolicy, updates_blocked } = values;
+  const counts = useGetClientCountsQuery({ search: sought, kind: ofKind, support_policy: ofPolicy, health, updates_blocked }).currentData;
+  const everyone = useGetClientCountsQuery({ search: "", kind: "", support_policy: "", health: "", updates_blocked: "" }).currentData?.all;
   const opener = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   const set = (next: Partial<Values>) => apply(next);
-  const rows: Client[] = useMemo(
+  const rows: ClientSummary[] = useMemo(
     () => (Array.isArray(clients.currentData?.results) ? clients.currentData.results : []),
     [clients.currentData],
   );
@@ -417,52 +415,46 @@ export function ClientsPage() {
   useEffect(() => setSelection({}), [listKey]);
   const chosen = rows.filter((client) => selection[client.id]);
 
-  const counts = {
-    all: useTabCount(values, TABS[0].filter),
-    uat: useTabCount(values, TABS[1].filter),
-    live: useTabCount(values, TABS[2].filter),
-    suspended: useTabCount(values, TABS[3].filter),
-    archived: useTabCount(values, TABS[4].filter),
-  };
-
   const archivedTab = values.status === "archived";
   const { stage, status, kind, support_policy, search } = values;
   const count = clients.currentData?.count;
   const loading = !clients.currentData && !clients.isError;
-  const hasFilters = Boolean(search || stage || status || kind || support_policy);
-  const pageSize = clients.currentData?.next ? rows.length : 50;
+  const hasFilters = Boolean(search || stage || status || kind || support_policy || health || updates_blocked);
+  const pageSize = size ?? 50;
   const selectable = canManage;
   const allChosen = rows.length > 0 && chosen.length === rows.length ? true : chosen.length ? "indeterminate" : false;
 
-  const clearAll = () => apply({ search: "", stage: "", status: "", support_policy: "", kind: "" });
+  const clearAll = () => apply({ search: "", stage: "", status: "", support_policy: "", kind: "", health: "", updates_blocked: "" });
   const terms = [
     stage && tx(labelOf(STAGE_LABELS, stage)),
     status === "suspended" ? tx("Stopped") : status === "archived" ? tx("Archived") : "",
     kind && tx(labelOf(KIND_LABELS, kind)),
     support_policy && tx(labelOf(POLICY_LABELS, support_policy)),
+    ...health.split(",").filter(Boolean).map((key) => tx(({ healthy: "Healthy", warn: "Warning", down: "Down" } as Record<string, string>)[key] ?? key)),
+    updates_blocked === "true" && tx("Updates blocked"),
     search && `"${search}"`,
   ].filter(Boolean).join(", ");
 
   const table = (
     <div className={clients.isFetching && !loading ? "opacity-55 transition-opacity" : undefined}>
-      <div role="table" aria-label="Clients">
+      <div className="overflow-x-auto"><div role="table" aria-label="Clients" className="min-[640px]:min-w-[860px]">
         <ClientsTableHead order={order} shown={shown} selectable={selectable} all={allChosen} sort={sort} label={tx("Sort by")}
           onAll={(on) => setSelection(on ? Object.fromEntries(rows.map((client) => [client.id, true])) : {})}
           onSort={() => setSort(sort === "" ? "asc" : sort === "asc" ? "desc" : "")} />
         {loading ? <SkeletonRows order={order} shown={shown} selectable={selectable} /> : (
           <div role="rowgroup" className="flex flex-col gap-0.5 pt-1">
             {shownRows.map((client) => (
-              <ClientRow key={client.id} client={client} order={order} shown={shown} selectable={selectable} fleet={fleet} latest={latest}
+              <ClientRow key={client.id} client={client} order={order} shown={shown} selectable={selectable}
                 selected={Boolean(selection[client.id])}
                 onSelect={(on) => setSelection((current) => ({ ...current, [client.id]: on }))}
                 onQuickView={() => { opener.current = null; setSelected(client.id); }} />
             ))}
           </div>
         )}
-      </div>
+      </div></div>
       {count !== undefined && (
         <TableFooter page={page} pageSize={pageSize} rows={rows.length} count={count} hasPrevious={Boolean(clients.currentData?.previous)}
-          hasNext={Boolean(clients.currentData?.next)} onPage={setPage} />
+          hasNext={Boolean(clients.currentData?.next)} onPage={setPage} onPageSize={(size) => apply({ page_size: size === "50" ? "" : size })} />
       )}
     </div>
   );
@@ -474,7 +466,7 @@ export function ClientsPage() {
         <div ref={heading} tabIndex={-1} className="outline-none">
           <ListHeader
             title={tx("Clients")}
-            count={everyone ?? counts.all}
+            count={everyone ?? counts?.all}
             actions={(
               <>
                 <SoonButton><DownloadIcon />{tx("Export")}</SoonButton>
@@ -488,14 +480,14 @@ export function ClientsPage() {
             <Loader2 aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />{tx("Loading clients…")}
           </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusTabs label="Client status" value={tabOf(values)} dim={loading}
-            tabs={TABS.map((tab) => ({ value: tab.value, name: tx(tab.label), count: counts[tab.value] }))}
+            tabs={TABS.map((tab) => ({ value: tab.value, name: tx(tab.label), count: counts?.[tab.value] }))}
             onChange={(value) => { const tab = TABS.find((candidate) => candidate.value === value); if (tab) set(tab.filter); }} />
-          <FilterMenu values={{ stage, status, support_policy, kind }} search={search}
+          <FilterMenu values={{ stage, status, support_policy, kind, health, updates_blocked }} search={search} readsHealth={readsHealth}
             onApply={(next) => set(next)} />
           <ColumnsMenu order={order} shown={shown} onOrder={setOrder} onShown={setShown} />
-          <SearchBox className="ms-auto" label="Search clients" placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
+          <SearchBox className="ms-auto max-sm:w-full" label="Search clients" placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
         </div>
         <BoardSelectionBar count={chosen.length} onClear={() => setSelection({})}>
           <BulkArchive label={tx(archivedTab ? "Restore" : "Archive")} restore={archivedTab} onDone={() => setSelection({})}
