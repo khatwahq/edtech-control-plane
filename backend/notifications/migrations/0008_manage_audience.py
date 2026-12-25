@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("notifications", "0006_inbox_state"),
+        ("notifications", "0007_alert_message"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
