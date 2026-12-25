@@ -14,6 +14,8 @@ from . import contacts
 from .models import (
     BODY_MAX,
     CONTACT_FIELDS,
+    CURRENCY,
+    ESTIMATE_MAX,
     OUTCOMES,
     PEOPLE_KINDS,
     Color,
@@ -75,20 +77,25 @@ class SourceSerializer(StrictModelSerializer):
         read_only_fields = fields
 
 
+def due_facts(due_on, due_time, now) -> dict:
+    """An open follow-up's date, time and derived status: never its title or its prospect."""
+    status = followup_status(FollowUp(due_on=due_on, due_time=due_time), now)
+    return {"due_on": due_on.isoformat(), "due_time": due_time.isoformat() if due_time else None, "status": status}
+
+
 def _next_followup(obj, now) -> dict | None:
     """The prospect's next open follow-up (the earliest due), when the list annotated it (``with_next_followup``):
     its date, time and derived status (§6: the list's "next follow-up" column, in its status colour). Never a title."""
     due_on = getattr(obj, "next_due_on", None)
     if due_on is None:
         return None
-    due_time = getattr(obj, "next_due_time", None)
-    status = followup_status(FollowUp(due_on=due_on, due_time=due_time), now)
-    return {"due_on": due_on.isoformat(), "due_time": due_time.isoformat() if due_time else None, "status": status}
+    return due_facts(due_on, getattr(obj, "next_due_time", None), now)
 
 
 class ProspectSerializer(StrictModelSerializer):
-    """A prospect in a list: no contact data at all (§2.6). The queryset must ``select_related("assignee")``.
-    ``next_follow_up`` is set when the queryset was annotated by ``views.with_next_followup`` (else null)."""
+    """A prospect in a list: no contact data at all (§2.6). The queryset must ``select_related("assignee",
+    "package")``. ``package``: the package the lead is interested in, archived or not. ``next_follow_up`` is set when
+    the queryset was annotated by ``views.with_next_followup`` (else null)."""
 
     stage = serializers.CharField(source="stage_id", read_only=True)
     source = serializers.CharField(source="source_id", read_only=True, allow_null=True)
@@ -96,9 +103,19 @@ class ProspectSerializer(StrictModelSerializer):
     assignee = serializers.UUIDField(source="assignee_id", read_only=True, allow_null=True)
     assignee_name = serializers.SerializerMethodField()
     next_follow_up = serializers.SerializerMethodField()
+    estimate_currency = serializers.SerializerMethodField()
+    package = serializers.SerializerMethodField()
 
     def get_assignee_name(self, obj) -> str | None:
         return obj.assignee.name if obj.assignee_id else None
+
+    def get_estimate_currency(self, obj) -> str | None:
+        return obj.estimate_currency or None
+
+    def get_package(self, obj) -> dict | None:
+        if obj.package_id is None:
+            return None
+        return {"id": str(obj.package_id), "name": obj.package.name, "archived": obj.package.archived_at is not None}
 
     def get_next_follow_up(self, obj) -> dict | None:
         return _next_followup(obj, self.context.get("now"))
@@ -115,6 +132,9 @@ class ProspectSerializer(StrictModelSerializer):
             "assignee",
             "assignee_name",
             "lost_reason",
+            "estimate_minor",
+            "estimate_currency",
+            "package",
             "last_activity_at",
             "next_follow_up",
             "version",
@@ -292,6 +312,10 @@ class _ProspectFields(ClosedSerializer):
     phone = ContactField("phone")
     whatsapp = ContactField("whatsapp")
     email = ContactField("email")
+    # both or neither (the service, which knows what an edit leaves as it is); null or "" clears
+    estimate_minor = serializers.IntegerField(min_value=0, max_value=ESTIMATE_MAX, required=False, allow_null=True)
+    estimate_currency = serializers.RegexField(CURRENCY, required=False, allow_null=True, allow_blank=True)
+    package = serializers.UUIDField(required=False, allow_null=True)
 
 
 class ProspectCreateSerializer(_ProspectFields):

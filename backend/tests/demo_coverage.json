@@ -90,10 +90,10 @@
         "months": {"page": "/clients/{business_client}/business?range=months", "api": [{"path": "clients/{business_client}/business/", "check": ["months"]}]}
       }
     },
-    "/crm/leads": {"page": "/crm/leads", "api": ["crm/prospects/", {"path": "crm/prospects/counts/", "check": ["stages"]}, "crm/assignees/"]},
+    "/crm/leads": {"page": "/crm/leads", "api": ["crm/prospects/", {"path": "crm/prospects/counts/", "check": ["stages", "due_today", "pipeline_totals"]}, "crm/assignees/"]},
     "/crm/leads/:id": {
       "page": "/crm/leads/{prospect}",
-      "api": ["crm/prospects/{prospect}/"],
+      "api": [{"path": "crm/prospects/{prospect}/", "check": ["estimate_minor", "estimate_currency", "package"]}],
       "tabs": {
         "history": {"page": "/crm/leads/{prospect}?tab=history", "api": ["crm/prospects/{prospect}/timeline/"]},
         "follow-ups": {"page": "/crm/leads/{prospect}?tab=follow-ups", "api": ["crm/prospects/{prospect}/follow-ups/"]},
@@ -103,7 +103,7 @@
     },
     "/crm/follow-ups": {
       "page": "/crm/follow-ups",
-      "api": ["crm/follow-ups/", {"path": "crm/follow-ups/counts/", "check": ["tabs.overdue", "tabs.today", "tabs.upcoming"]}],
+      "api": ["crm/follow-ups/", {"path": "crm/follow-ups/counts/", "check": ["tabs.overdue", "tabs.today", "tabs.upcoming", "demos.next"]}],
       "tabs": {
         "overdue": {"page": "/crm/follow-ups?tab=overdue", "api": ["crm/follow-ups/?tab=overdue"]},
         "today": {"page": "/crm/follow-ups?tab=today", "api": ["crm/follow-ups/?tab=today"]},
