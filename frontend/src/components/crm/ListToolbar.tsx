@@ -4,7 +4,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "@/lib/utils";
 
-export function ListToolbar({ id, value, onSearch, "aria-label": label, placeholder, filter, actions, className = "py-4", controlHeight = "h-10", searchAsYouType }: {
+export function ListToolbar({ id, value, onSearch, "aria-label": label, placeholder, filter, actions, className = "py-4", searchAsYouType }: {
   id?: string;
   value: string;
   onSearch: (value: string) => void;
@@ -14,8 +14,6 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
   actions?: ReactNode;
   /** The wrapper's spacing: the CRM's list toolbar has py-4; inside a filter card it has none. */
   className?: string;
-  /** The search field's height: h-10 in a list toolbar, h-12 beside the CRM's filter selects. */
-  controlHeight?: "h-10" | "h-12";
   /** Whether this text is searched while typing (default: always). A text it refuses is sent only on Enter or the button. */
   searchAsYouType?: (text: string) => boolean;
 }) {
@@ -54,9 +52,9 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
               setText(next);
               clearTimeout(timer.current);
               if (next.trim() !== value && (searchAsYouType?.(next) ?? true)) timer.current = setTimeout(() => send(next.trim()), 300);
-            }} className={cn("rounded-r-none bg-white", controlHeight)} />
-          <Button type="submit" aria-label="Search" className={cn("rounded-l-none", controlHeight)} disabled={text.trim() === value}>
-            <Search className="h-4 w-4" />
+            }} className="rounded-e-none" />
+          <Button type="submit" aria-label="Search" className="h-8 rounded-s-none" disabled={text.trim() === value}>
+            <Search aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
           </Button>
         </form>
         {filter}

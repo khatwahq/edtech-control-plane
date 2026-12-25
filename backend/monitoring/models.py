@@ -377,10 +377,11 @@ class BusinessDay(models.Model):
     only (``Client.business_source``), so nothing is counted twice.
 
     ``day`` is the Africa/Cairo date (the panel's ``TIME_ZONE``) of the report's sample time; the platform resets its
-    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the whole row
-    (totals and per-day counters alike) only if its sample time is not older than the stored one, so a late report
-    (at most 1 hour old, §5.5) can fill a day without a row but never overwrite a newer one. A ``null`` is "not
-    measured". Kept for the life of the client."""
+    per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the values (totals
+    and per-day counters alike) only if its sample time is not older than the stored one, so a late report (at most 1
+    hour old, §5.5) can fill a day without a row but never overwrite a newer one. A value it did not measure leaves the
+    one measured earlier that day. A ``null`` is "not measured" by any report of the day.
+    Kept for the life of the client."""
 
     id = models.BigAutoField(primary_key=True)
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
@@ -392,11 +393,32 @@ class BusinessDay(models.Model):
     active_30d = models.BigIntegerField(null=True, blank=True)
     registrations = models.BigIntegerField(null=True, blank=True)
     # [{"currency": "EUR", "count": 3, "amount": 147.0}], at most 10 currencies (the schema's cap)
-    orders = models.JSONField(default=list, blank=True)
+    orders = models.JSONField(default=list, null=True, blank=True)  # null: no report of the day could read them
     watch_hours = models.FloatField(null=True, blank=True)
     exam_attempts = models.BigIntegerField(null=True, blank=True)
     interactive_answers = models.BigIntegerField(null=True, blank=True)
     daily_actions = models.BigIntegerField(null=True, blank=True)
+    # from edtech-report/4 (null: an older report, or not measured)
+    active_1d = models.BigIntegerField(null=True, blank=True)
+    paying_students = models.BigIntegerField(null=True, blank=True)
+    courses_published = models.BigIntegerField(null=True, blank=True)
+    enrollments_total = models.BigIntegerField(null=True, blank=True)
+    enrollments = models.BigIntegerField(null=True, blank=True)
+    lectures_watched = models.BigIntegerField(null=True, blank=True)
+    lecture_completions = models.BigIntegerField(null=True, blank=True)
+    exam_submissions = models.BigIntegerField(null=True, blank=True)
+    speaking_students = models.BigIntegerField(null=True, blank=True)
+    speaking_students_30d = models.BigIntegerField(null=True, blank=True)
+    speaking_students_month = models.BigIntegerField(null=True, blank=True)
+    speaking_students_total = models.BigIntegerField(null=True, blank=True)
+    speaking_attempts = models.BigIntegerField(null=True, blank=True)
+    speaking_refused_no_minutes = models.BigIntegerField(null=True, blank=True)
+    speaking_refused_service = models.BigIntegerField(null=True, blank=True)
+    speaking_minutes = models.FloatField(null=True, blank=True)
+    speaking_score_avg = models.FloatField(null=True, blank=True)  # 0 to 100
+    courses = models.JSONField(null=True, blank=True)  # [{"id", "title", "enrolled"}], at most 20
+    # [{"gateway", "status", "currency", "count", "amount"}], at most 60
+    orders_by = models.JSONField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(_BusinessScoped)()
 

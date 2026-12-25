@@ -12,6 +12,10 @@ Texts are written by the code that raises the alert. They name the condition and
 carry a secret, a token, a key, a signature or a student's personal data (the callers' contract, design §6.1).
 Email notifications store the recipient's id, never the address. Rows are never deleted by the application.
 
+An alert row can also be a **message** (``message``; ``services.tell``): news that a piece of work finished well. It is
+no condition, so it is written already resolved, at ``info``: whatever reads open alerts (health, Today, the counts of
+problems) never sees it. Only the inbox shows it, and nothing is sent about it.
+
 An ``InboxState`` is what one person did with one alert in their inbox (``notifications.inbox``): read it, put it away.
 It is theirs alone and never changes the alert.
 """
@@ -92,6 +96,8 @@ class Alert(BaseModel):
     # unread again for everyone. Not ``version``, which an acknowledgement moves too.
     revision = models.PositiveSmallIntegerField(default=1)
     escalated_at = models.DateTimeField(null=True, blank=True)  # the last escalation
+    # news for the inbox, not a condition (services.tell): never open, never sent, once per ``dedupe`` for good
+    message = models.BooleanField(default=False, db_default=False)
 
     objects = ScopedManager.from_queryset(AlertQuerySet)()
 
@@ -120,6 +126,14 @@ class Alert(BaseModel):
             ),
             models.CheckConstraint(
                 condition=Q(link="") | Q(link__regex=LINK_PATTERN), name="notifications_alert_link_is_a_panel_path"
+            ),
+            models.CheckConstraint(
+                condition=Q(message=False)
+                | Q(severity="info", resolved_at__isnull=False, acknowledged_at__isnull=True),
+                name="notifications_alert_message_is_no_problem",
+            ),
+            models.UniqueConstraint(
+                fields=["dedupe"], condition=Q(message=True), name="notifications_alert_one_message_per_dedupe"
             ),
         ]
 

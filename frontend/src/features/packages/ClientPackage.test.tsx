@@ -50,7 +50,8 @@ function serve(chosen: ClientPackage, overrides: (request: Request, url: URL) =>
 }
 
 async function openPackageTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
   const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
   await user.click(panel.getByRole("tab", { name: "Package" }));
   return panel;
@@ -60,7 +61,8 @@ describe("A client's chosen package", () => {
   it("a client reader without features.manage sees no Package tab and asks nothing about packages", async () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/clients", meWith("clients.manage"), serve(NONE));
-    await user.click(await screen.findByRole("button", { name: "Client A" }));
+    await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
     const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
     expect(panel.queryByRole("tab", { name: "Package" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/package") || line.includes("/api/features"))).toEqual([]);

@@ -30,8 +30,8 @@ describe("the catalogues", () => {
       if (key !== "language.ar") expect(text, key).not.toMatch(ARABIC);
     }
     const sameAsEnglish = Object.entries(ar).filter(([key, text]) => text === en[key as keyof typeof en] && !ARABIC.test(text));
-    // only names that are not translated: the language's own name, the sample records' names
-    expect(sameAsEnglish.map(([key]) => key).sort()).toEqual(["language.en", "sheet.toastMeta"]);
+    // only names that are not translated: the language's own name, the product's, the sample records' names
+    expect(sameAsEnglish.map(([key]) => key).sort()).toEqual(["language.en", "nav.khatwaAi", "sheet.toastMeta"]);
   });
 
   it("write digits as 0-9 in both languages", () => {

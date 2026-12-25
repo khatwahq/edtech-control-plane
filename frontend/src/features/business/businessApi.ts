@@ -1,4 +1,5 @@
 import { api } from "@/lib/api/api";
+import type { PeriodParams } from "@/lib/period";
 
 /** The page of one client's business numbers. */
 export const businessPath = (clientId: string) => `/clients/${encodeURIComponent(clientId)}/business`;
@@ -43,6 +44,10 @@ export interface ClientBusiness {
   days: BusinessDay[];
   /** The last 12 months, oldest first, this month last. */
   months: BusinessMonth[];
+  /** Only with ?period=: the days it covers; `days` is then the period's days (empty when it is over 92 days long) and `months` its months. */
+  period?: { name: string; from: string; to: string };
+  /** The month series was cut to the newest 120 months. */
+  series_truncated?: boolean;
 }
 
 export interface BusinessClient {
@@ -58,8 +63,8 @@ export const businessApi = api.injectEndpoints({
     getBusinessClients: build.query<{ results: BusinessClient[]; truncated: boolean }, void>({
       query: () => "business/clients/",
     }),
-    getClientBusiness: build.query<ClientBusiness, string>({
-      query: (clientId) => `clients/${encodeURIComponent(clientId)}/business/`,
+    getClientBusiness: build.query<ClientBusiness, { clientId: string; period?: PeriodParams }>({
+      query: ({ clientId, period }) => ({ url: `clients/${encodeURIComponent(clientId)}/business/`, params: period }),
     }),
   }),
 });

@@ -386,3 +386,36 @@ def test_a_message_that_cannot_be_sent_leaves_no_test_running(owner, cf, queued,
     assert (response.status_code, response.json()["code"]) == (409, "not_started")
     assert owner.get(URL).json()["status"] == "connected"  # the last finished one, and it may be asked again
     assert "ConnectionError" in caplog.text and TOKEN not in caplog.text + response.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("error", "asked", "refreshed"),
+    [("unauthorized", 4, 1), ("rejected", 4, 1), ("bad_response", 4, 1), ("network", 1, 1), ("rate_limited", 1, 0)],
+)
+def test_one_refused_zone_never_holds_back_the_others(site, monkeypatch, error, asked, refreshed):
+    """A zone deleted at Cloudflare: it goes to the back of the line, and the daily check of the active zones runs."""
+    zones = [f"{number:032x}" for number in range(1, 5)]
+    for number, zone in enumerate(zones):
+        client = make_client(slug=f"line-{number}")
+        # guard: unscoped-ok: test
+        DomainSetup.objects.create(client=client, domain=client.domain, zone_id=zone, zone_status="pending")
+    first = zones[0]
+    # guard: unscoped-ok: test
+    DomainSetup.objects.exclude(zone_id=first).update(zone_checked_at=timezone.now() - timedelta(hours=1))
+    calls, refreshes = [], []
+
+    class Refusing:
+        def get_zone(self, zone_id):
+            calls.append(zone_id)
+            if zone_id == first:
+                raise ApiError(error)
+            return {"status": "pending", "name_servers": []}
+
+    monkeypatch.setattr(services, "_refresh_active", lambda *args: refreshes.append(args))
+    services.tick(Refusing)
+    assert calls[0] == first and len(calls) == asked and len(refreshes) == refreshed
+    refused = DomainSetup.objects.get(zone_id=first)  # guard: unscoped-ok: test
+    assert refused.zone_checked_at is None and refused.zone_tried_at  # tried, and never shown as an answer
+    services.tick(Refusing)
+    assert calls[asked] != first or asked == 4  # after a sweep cut short, the others come first
+    assert set(calls) == set(zones)

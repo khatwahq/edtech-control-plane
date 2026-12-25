@@ -637,6 +637,7 @@ _register("alert.resolved", "Alert resolved (its condition cleared)", "kind", "s
 _register(
     "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
 )
+_register("notification.told", "Inbox message written: work finished well", "kind", "subject_type", "subject_id")
 _register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
@@ -1079,6 +1080,9 @@ _register(
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 # the providers behind it (decision 57): never a budget's amount, a key or the service's words
 _register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+# a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
+_register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
+_register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------

@@ -7,13 +7,16 @@ alert text or any answer a server permission can read.
 
 **One row per client per day** (``BusinessDay``). The day is the Africa/Cairo date (the panel's ``TIME_ZONE``) of the
 report's sample time (receive time minus ``age_s``, §5.4: a wrong server clock cannot move it); the platform resets its
-per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the whole row, totals
-and per-day counters alike, only if its sample time is not older than the stored one. A late report can fill a day that
-has no row, never overwrite a newer one. A report whose ``business`` is ``null`` (not measured) changes nothing.
+per-day counters at Cairo midnight. The row is a rollup of the day's reports: a report replaces the stored values,
+totals and per-day counters alike, only if its sample time is not older than the stored one. **A value it does not have
+(``null``, or an older schema) leaves the day's last measured one**: a module that could not be read once must not lose
+the day. A measured 0 replaces. Only when the client's source changed to another server is the whole row replaced. A
+late report can fill a day that has no row, or a value nobody measured that day, never overwrite a newer one.
 
 **Read** (``overview``) with ``clients.business_metrics`` only: the latest row, the last 30 days and the last 12 months.
 Month values: per-day counters and orders are summed over the month's rows; the totals (students, active 7 d / 30 d)
-are the month's last row's. Counts and sums only: no row names a person.
+are the month's last row's; what holds for one day only (``DAILY``) is in no month. The latest row also has its
+courses and its orders by gateway and status. Counts and sums only: no row names a person.
 
 With ``period`` (``core.periods``) ``days`` and ``months`` cover the period: ``days`` when it is at most ``DAY_SERIES``
 days long (else empty), ``months`` the newest ``MAX_MONTHS`` of its months (``series_truncated``), each month summing
@@ -39,9 +42,35 @@ from .models import BusinessDay
 DAYS = 30
 MONTHS = 12
 DAY_SERIES = 92  # the longest period answered day by day
-TOTALS = ("students_total", "active_7d", "active_30d")
-COUNTERS = ("registrations", "watch_hours", "exam_attempts", "interactive_answers", "daily_actions")
-FIELDS = (*TOTALS, *COUNTERS)
+TOTALS = (
+    "students_total",
+    "active_7d",
+    "active_30d",
+    "paying_students",
+    "courses_published",
+    "enrollments_total",
+    "speaking_students_30d",
+    "speaking_students_month",
+    "speaking_students_total",
+)
+COUNTERS = (
+    "registrations",
+    "watch_hours",
+    "exam_attempts",
+    "interactive_answers",
+    "daily_actions",
+    "enrollments",
+    "lectures_watched",
+    "lecture_completions",
+    "exam_submissions",
+    "speaking_attempts",
+    "speaking_minutes",
+    "speaking_refused_no_minutes",
+    "speaking_refused_service",
+)
+# Of one day only: distinct students of two days, or two averages, cannot be added. In no month.
+DAILY = ("active_1d", "speaking_students", "speaking_score_avg")
+FIELDS = (*TOTALS, *COUNTERS, *DAILY)
 
 
 def day_of(moment: datetime) -> date:
@@ -50,17 +79,63 @@ def day_of(moment: datetime) -> date:
 
 
 def _values(business: dict) -> dict:
+    speaking = business.get("speaking") or {}  # absent before /4, null when the module is off
     return {
         "students_total": business["students_total"],
         "active_7d": business["active_7d"],
         "active_30d": business["active_30d"],
         "registrations": business["registrations_day"],
-        "orders": [dict(order) for order in business["orders"]],
+        "orders": None if business["orders"] is None else [dict(order) for order in business["orders"]],
         "watch_hours": business["watch_hours_day"],
         "exam_attempts": business["exam_attempts_day"],
         "interactive_answers": business["interactive_answers_day"],
         "daily_actions": business["daily_actions"],
+        **{
+            name: business.get(name)
+            for name in (
+                "active_1d",
+                "paying_students",
+                "courses_published",
+                "enrollments_total",
+                "courses",
+                "orders_by",
+            )
+        },
+        "enrollments": business.get("enrollments_day"),
+        "lectures_watched": business.get("lectures_watched_day"),
+        "lecture_completions": business.get("lecture_completions_day"),
+        "exam_submissions": business.get("exam_submissions_day"),
+        "speaking_students": speaking.get("students_day"),
+        "speaking_students_30d": speaking.get("students_30d"),
+        "speaking_students_month": speaking.get("students_month"),
+        "speaking_students_total": speaking.get("students_total"),
+        "speaking_attempts": speaking.get("attempts_day"),
+        "speaking_minutes": speaking.get("minutes_day"),
+        "speaking_refused_no_minutes": speaking.get("refused_no_minutes_day"),
+        "speaking_refused_service": speaking.get("refused_service_day"),
+        "speaking_score_avg": speaking.get("score_avg_day"),
     }
+
+
+# what names one entry of a list, so that its unknown numbers can be kept too
+_ENTRY_KEYS = {"orders": ("currency",), "orders_by": ("gateway", "status", "currency"), "courses": ("id",)}
+
+
+def _kept(name: str, new, old):
+    """``new``, with what it does not know taken from ``old``, the same day's earlier report."""
+    if new is None:
+        return old
+    if name not in _ENTRY_KEYS or not old:
+        return new
+
+    def key(entry):
+        return tuple(entry.get(part) for part in _ENTRY_KEYS[name])
+
+    before = {key(entry): entry for entry in old}
+    return [
+        {part: before.get(key(entry), {}).get(part) if value is None else value for part, value in entry.items()}
+        for entry in new
+    ]
 
 
 def record(server: Server, report: dict, sampled_at: datetime) -> bool:
@@ -83,10 +158,19 @@ def record(server: Server, report: dict, sampled_at: datetime) -> bool:
             return True
         except IntegrityError:
             row = rows.first()
-    if row is None or sampled_at < row.sampled_at:
-        return False  # an older report never overwrites a newer one
+    if row is None:
+        return False
+    same_source = row.server_id == server.pk
+    if sampled_at < row.sampled_at:  # an older report never overwrites a newer one; it may know what that one did not
+        missing = [name for name in _values(business) if getattr(row, name) is None and values[name] is not None]
+        if not same_source or not missing:
+            return False
+        for name in missing:
+            setattr(row, name, values[name])
+        row.save()
+        return True
     for name, value in values.items():
-        setattr(row, name, value)
+        setattr(row, name, _kept(name, value, getattr(row, name)) if same_source else value)
     row.save()
     return True
 
@@ -107,9 +191,10 @@ def _day(row: BusinessDay | None, day: date) -> dict:
             {"currency": o["currency"], "count": o["count"], "amount": _amount(o["amount"])}
             for o in sorted(row.orders, key=lambda order: order["currency"])
         ]
-        if row is not None
+        if row is not None and row.orders is not None
         else []
     )
+    data["orders_known"] = row is not None and row.orders is not None  # False: [] is "not measured", not "none"
     return data
 
 
@@ -131,7 +216,7 @@ def _month(rows: list[BusinessDay], first: date) -> dict:
         data[name] = round(total, 2) if isinstance(total, float) else total
     orders: dict[str, dict] = {}
     for row in rows:
-        for order in row.orders:
+        for order in row.orders or []:
             entry = orders.setdefault(order["currency"], {"currency": order["currency"], "count": None, "amount": None})
             entry["count"] = _add(entry["count"], order["count"])
             entry["amount"] = _add(entry["amount"], order["amount"])
@@ -205,7 +290,14 @@ def _months_in_database(rows, months: list[date]) -> list[dict]:
 
 def _latest(days) -> dict | None:
     latest = days.order_by("-day").first()
-    return {**_day(latest, latest.day), "sampled_at": latest.sampled_at.isoformat()} if latest else None
+    if latest is None:
+        return None
+    return {
+        **_day(latest, latest.day),
+        "courses": latest.courses,
+        "orders_by": latest.orders_by,
+        "sampled_at": latest.sampled_at.isoformat(),
+    }
 
 
 def _over_period(days, today: date, period: Period) -> dict:

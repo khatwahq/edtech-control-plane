@@ -8,8 +8,9 @@ import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
 
 import { type PlanVersion, useGetClientPlanQuery } from "./financeApi";
-import { BILLING_PERIOD_TEXT, MODEL_TEXT, formatMinor } from "./format";
+import { BILLING_PERIOD_TEXT, MODEL_TEXT } from "./format";
 import { TermsSummary } from "./Terms";
+import { useFinanceText } from "./text";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -22,14 +23,15 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /** The commission of one version: none, the model with "commission: hidden", or the terms in words. */
 function Commission({ version, hidden }: { version: PlanVersion; hidden: boolean }) {
+  const { tx } = useFinanceText();
   const terms = version.commission_terms;
-  if (!terms) return <p className="text-sm text-muted-foreground">None: this version gives no commission line.</p>;
+  if (!terms) return <p className="text-sm text-muted-foreground">{tx("None: this version gives no commission line.")}</p>;
   const currency = terms.currency || version.currency;
   if (hidden) {
     return (
       <dl className="divide-y divide-border text-sm">
-        <Fact label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Fact>
-        <Fact label="Rates and amounts"><span className="text-muted-foreground">commission: hidden</span></Fact>
+        <Fact label={tx("Model")}>{tx(MODEL_TEXT[terms.model] ?? terms.model)}</Fact>
+        <Fact label={tx("Rates and amounts")}><span className="text-muted-foreground">{tx("commission: hidden")}</span></Fact>
       </dl>
     );
   }
@@ -41,30 +43,31 @@ function Commission({ version, hidden }: { version: PlanVersion; hidden: boolean
 }
 
 function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; hidden: boolean; defaultDays: number }) {
+  const { tx, money } = useFinanceText();
   const headingId = `plan-${version.id}`;
   return (
     <section aria-labelledby={headingId} className="space-y-3 rounded-lg border border-border bg-white p-5 shadow-md">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className="text-xl font-medium">{`${version.plan} · contract ${version.contract.number}, v${version.version}`}</h2>
-        {version.in_force && <Badge variant="success">In force</Badge>}
+        <h2 id={headingId} className="text-xl font-medium">{tx("{plan} · contract {number}, v{version}", { plan: version.plan, number: version.contract.number, version: version.version })}</h2>
+        {version.in_force && <Badge variant="success">{tx("In force")}</Badge>}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <dl className="divide-y divide-border text-sm">
-          <Fact label="Period">
-            <Day value={version.starts_on} /> – {version.ends_on ? <Day value={version.ends_on} /> : "open-ended"}
+          <Fact label={tx("Period")}>
+            <Day value={version.starts_on} /> – {version.ends_on ? <Day value={version.ends_on} /> : tx("open-ended")}
           </Fact>
-          <Fact label="Currency">{version.currency}</Fact>
-          <Fact label="Billing">{BILLING_PERIOD_TEXT[version.billing_period] ?? version.billing_period}</Fact>
-          <Fact label="Payment terms">
+          <Fact label={tx("Currency")}>{version.currency}</Fact>
+          <Fact label={tx("Billing")}>{tx(BILLING_PERIOD_TEXT[version.billing_period] ?? version.billing_period)}</Fact>
+          <Fact label={tx("Payment terms")}>
             {version.payment_terms_days === null
-              ? `${defaultDays} days (the Settings' default)`
-              : `${version.payment_terms_days} days`}
+              ? tx("{n} days (the Settings' default)", { n: defaultDays })
+              : tx("{n} days", { n: version.payment_terms_days })}
           </Fact>
-          <Fact label="Base fee">{version.base_fee_minor === null ? "None" : formatMinor(version.base_fee_minor, version.currency)}</Fact>
-          <Fact label="Signed on">{version.signed_on ? <Day value={version.signed_on} /> : "Not recorded"}</Fact>
+          <Fact label={tx("Base fee")}>{version.base_fee_minor === null ? tx("None") : money(version.base_fee_minor, version.currency)}</Fact>
+          <Fact label={tx("Signed on")}>{version.signed_on ? <Day value={version.signed_on} /> : tx("Not recorded")}</Fact>
         </dl>
         <div className="rounded-lg border border-gray-200 p-4">
-          <h3 className="mb-1 text-base font-medium">Commission</h3>
+          <h3 className="mb-1 text-base font-medium">{tx("Commission")}</h3>
           <Commission version={version} hidden={hidden} />
         </div>
       </div>
@@ -79,12 +82,13 @@ function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; h
  * "commission: hidden". Nothing here changes a contract (the Contract tab does, with finance.manage).
  */
 export function PlanTab({ clientId }: { clientId: string }) {
+  const { tx } = useFinanceText();
   const plan = useGetClientPlanQuery(clientId);
-  if (plan.error) return <QueryError title="Could not load this client's plan" error={plan.error} retry={plan.refetch} />;
+  if (plan.error) return <QueryError title={tx("Could not load this client's plan")} error={plan.error} retry={plan.refetch} />;
   if (!plan.currentData) return <Spinner />;
   const { results, commission, default_payment_terms_days: defaultDays } = plan.currentData;
   if (!results.length) {
-    return <EmptyState icon={FileText} title="No plan yet" description="The plan appears here once the client's contract is recorded." />;
+    return <EmptyState icon={FileText} title={tx("No plan yet")} description={tx("The plan appears here once the client's contract is recorded.")} />;
   }
   return (
     <div className="space-y-4">

@@ -28,6 +28,7 @@ from .models import (
     NOTE_MAX,
     PURPOSE_MAX,
     Billing,
+    Expense,
     ExpenseCategory,
     Service,
     Vendor,
@@ -310,3 +311,11 @@ def create_vendor(actor, values: dict, *, request=None) -> Vendor:
 @audit.refusals("finance.vendor_saved", target_type="vendor")
 def update_vendor(actor, pk, values: dict, *, version, request=None) -> Vendor:
     return _update(Vendor, "vendor", actor, pk, values, version, _clean_vendor_fields, request)
+
+
+def record_expense(actor, **expense) -> Expense:
+    """A new expense for another app's money that is one (a provider's top-up), by the ledger's own rules, permission
+    and step-up; see ``ledger.record``."""
+    from . import ledger  # here: the ledger is built on this module
+
+    return ledger.record(actor, **expense)

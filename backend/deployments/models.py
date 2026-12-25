@@ -280,6 +280,12 @@ class DeliveryQuerySet(ScopedQuerySet):
     scope_permissions = frozenset(FEATURES_READERS)
 
 
+CANNOT_RECEIVE = "server_cannot_receive_features"
+CANNOT_ROTATE = "server_cannot_rotate"  # GAP 7: the dispatcher answers 126 to ``features rotate``
+NOT_SENT = (CANNOT_RECEIVE, CANNOT_ROTATE)  # the dispatcher refused the command: the installer never saw the file
+INSTALLER_REFUSED = "installer_refused"
+
+
 class FeatureDelivery(BaseModel):
     """One delivery of one signed features file to one server: ``ssh edtech-ops@<server> features install`` with the
     file on stdin (``remote.install_features``), like a deployment's run. ``trigger`` says who asked: a person
@@ -377,6 +383,25 @@ class FeatureDelivery(BaseModel):
 
     def __str__(self) -> str:
         return f"delivery {self.pk}: {self.state}"
+
+    @classmethod
+    def may_hold(cls, file_id, server_id) -> bool | None:
+        """Whether ``server_id`` holds the file or may hold it: its newest delivery of the file that reached a verdict
+        decides. Confirmed, queued, running, unknown or mismatched: it holds it or may. An installer refusal or the
+        126 (no installer at all): it does not. A delivery where nothing ran (a pre-check or channel refusal, never
+        started) says nothing, and the one before it decides; when every one was such, the file never reached the
+        server. None: no delivery of the file to it at all."""
+        # guard: unscoped-ok: the deliveries of this file to this server (a system read, under the client's lock)
+        rows = cls.objects.filter(file_id=file_id, server_id=server_id).order_by("-created_at")
+        rows = list(rows.values_list("state", "result"))
+        if not rows:
+            return None
+        for state, result in rows:
+            if state in (cls.State.CONFIRMED, cls.State.UNKNOWN, *cls.ACTIVE) or result in ("mismatch",):
+                return True
+            if result in (INSTALLER_REFUSED, *NOT_SENT):
+                return False
+        return False
 
 
 class DeliveryEvent(BaseModel):

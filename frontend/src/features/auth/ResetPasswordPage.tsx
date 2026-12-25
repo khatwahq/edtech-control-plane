@@ -59,13 +59,13 @@ export function ResetPasswordPage() {
         </>
       ) : (
         <form className="space-y-4" onSubmit={submit}>
-          <Field colon={false} label={t("auth.reset.newPassword")} hint={t("auth.reset.passwordHint")}>
+          <Field label={t("auth.reset.newPassword")} hint={t("auth.reset.passwordHint")}>
             <Input name="password" type="password" required minLength={12} autoComplete="new-password" />
           </Field>
-          <Field colon={false} label={t("auth.reset.again")}>
+          <Field label={t("auth.reset.again")}>
             <Input name="again" type="password" required autoComplete="new-password" />
           </Field>
-          <Field colon={false} label={t("auth.totp.codeLabel")} hint={t("auth.reset.codeHint")}>
+          <Field label={t("auth.totp.codeLabel")} hint={t("auth.reset.codeHint")}>
             <Input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
           </Field>
           <FormError message={error} />

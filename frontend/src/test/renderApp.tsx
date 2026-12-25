@@ -10,6 +10,19 @@ import { api, type Me } from "@/lib/api/api";
 
 type Handler = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
 
+/** The Clients list reads the summary and the counts: a test that only serves `/api/clients/` gets them from its rows. */
+async function clientsList(request: Request, url: URL, handler: Handler): Promise<Response | undefined> {
+  if (url.pathname !== "/api/clients/summary/" && url.pathname !== "/api/clients/counts/") return undefined;
+  const list = new URL(url);
+  list.pathname = "/api/clients/";
+  const answer = await handler(new Request(list, request), list);
+  if (!answer?.ok) return answer;
+  const body = await answer.json() as { count: number; results: object[] };
+  const hidden = { hidden: true };
+  return Response.json(url.pathname.endsWith("counts/") ? { all: body.count, uat: 0, live: 0, stopped: 0, archived: 0 }
+    : { ...body, results: body.results.map((row) => ({ health: hidden, version_running: hidden, share: hidden, package: hidden, ...row })) });
+}
+
 /**
  * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me`, `handler` answers the
  * rest (a missing answer is a 404). Returns the router and the fetch mock.
@@ -18,7 +31,7 @@ export function renderApp(path: string, me: Me, handler: Handler = () => undefin
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
     if (url.pathname === "/api/me/") return Response.json(me);
-    return (await handler(request, url)) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
+    return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
   const store = configureStore({
