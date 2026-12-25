@@ -20,9 +20,10 @@ hold no row to lock), the session (step 3), the rows, and the audit events last.
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 
 from audit import services as audit
 from core.querysets import ALL
@@ -36,6 +37,7 @@ MANAGE = "servers.manage"
 COSTS = "servers.costs"
 PRICE_FIELDS = ("monthly_price_minor", "currency")
 LIST_MAX = 100  # entries in one list
+NAME_ONCE = ("catalogs_provider_name_once", "catalogs_region_name_once", "catalogs_plan_name_once")
 LOCK = 734_601  # pg advisory lock: one change of the catalogs at a time
 
 
@@ -156,6 +158,20 @@ def _checked_name(rows: list, value: str, row=None) -> str:
     return name
 
 
+@contextmanager
+def _name_once():
+    """The database has the last word on a name: it folds a few letters unlike Python (the dotted capital I), so a name
+    ``_checked_name`` let through may still be taken there. In a savepoint, so the transaction can still be used."""
+    try:
+        with transaction.atomic():
+            yield
+    except IntegrityError as exc:
+        name = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+        if name not in NAME_ONCE:
+            raise
+        raise Conflict("This name is already used.", "name_taken") from exc
+
+
 def _check_entry(row) -> None:
     if row.is_default and not row.is_active:
         raise Conflict("The default cannot be hidden: choose another default first.", "default_hidden")
@@ -177,7 +193,8 @@ def _record(kind: Kind, request, actor, row, fields, *, created: bool = False) -
 
 def _save(kind: Kind, request, actor, row, fields: list[str]) -> None:
     row.version += 1
-    row.save(update_fields=[*fields, "version", "updated_at"])
+    with _name_once():
+        row.save(update_fields=[*fields, "version", "updated_at"])
     _record(kind, request, actor, row, fields)
 
 
@@ -213,7 +230,8 @@ def create(actor, kind: Kind, *, values: dict, request=None):
         rbac.require_session(actor, request)
         if row.is_default:
             _clear_default(kind, request, actor, rows, row)
-        row.save(force_insert=True)
+        with _name_once():
+            row.save(force_insert=True)
         _record(kind, request, actor, row, values, created=True)
     return row
 

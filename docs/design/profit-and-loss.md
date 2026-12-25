@@ -48,13 +48,16 @@ the newest 120 months; the totals are of the whole period.
 
 Currencies are never added: `totals` and `by_month` have one block per currency. `converted` stands beside them in EGP:
 
-- an expense is converted by the rate stored on it, a payment by the **newest `FxRate` to EGP of the month it was
-  received in** (never a rate the other way round, or of another month);
+- an expense is converted by the rate stored on it, and so is a payment or a refund that has its own rate (`fx_rate`,
+  design/finance.md §1.3). One without is converted by the **newest `FxRate` to EGP of the month it was received in**
+  (never a rate the other way round, or of another month). `basis` says this, and `revenue_rows.rows_with_own_rate` how
+  many of `rows_converted` used their own rate (EGP rows use none);
 - each row is rounded once, half up, to the minor unit. An expense's services share its one rounded amount, so they add
   up to it exactly;
-- a row without such a rate is **left out, never guessed**: counted in `rows_without_rate`, listed per month and currency,
+- a row with neither rate is **left out, never guessed**: counted in `rows_without_rate`, listed per month and currency,
   and its month and the total say `rates_missing`. The EGP profit is then not the whole profit;
-- entering a newer rate for a month changes that month's EGP revenue; an expense's never moves.
+- entering a newer rate for a month changes that month's EGP revenue from payments without their own rate; a payment
+  with one, and an expense, never move.
 
 ## Who
 
@@ -76,12 +79,13 @@ holds totals only: no client, payment, vendor or note. Reading is not audited, a
   "by_month": [{"month", "complete", "currencies": [{"currency", "exponent", …figures}]}],
   "converted": {
     "currency": "EGP", "exponent": 2,
-    "basis": {"revenue": "newest_rate_of_the_month", "expenses": "stored_rate_on_payment_day"},
+    "basis": {"revenue": "own_rate_else_newest_of_the_month", "expenses": "stored_rate_on_payment_day"},
     "total": {"rates_missing", …figures},
     "by_month": [{"month", "complete", "rates_missing", "notes", …figures}],
     "revenue_rows": {"rows_converted", "rows_without_rate",
-                     "totals_without_rate": [{"month", "rows", "currency", "amount_minor", "exponent"}]},
-    "expense_rows": {the same}
+                     "totals_without_rate": [{"month", "rows", "currency", "amount_minor", "exponent"}],
+                     "rows_with_own_rate"},
+    "expense_rows": {the same, without rows_with_own_rate}
   }
 }
 figures:
