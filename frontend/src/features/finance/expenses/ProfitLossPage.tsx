@@ -210,7 +210,7 @@ export function ProfitLossPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5"><div className="min-w-[900px]">
+          <div className="rounded-xl border border-line px-1.5 pt-1.5"><div className="overflow-x-auto"><div className="min-w-[900px]">
             <div role="row" className={cn(cols, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Month")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></span>
               {heads.map((name) => <span key={name} className="text-end">{tx(name)}</span>)}
@@ -226,8 +226,9 @@ export function ProfitLossPage() {
                 <span>{tx("Total")}</span>{cells(total, true)}
               </div>
             </div>
-            <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.")} {tx("Revenue is counted when the money arrives, so it differs from the Revenue page, which counts invoices when they are issued. Khatwa AI's costs are only the ones recorded as expenses: the server and model costs under Khatwa AI, Money are not in its profit.")}{untagged && ` ${tx("“No service” is money received with no service named on it: the columns add up to the profit only with it.")}`}</p>
           </div></div>
+            <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-[1.6] text-t3">{tx("In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.")} {tx("Revenue is counted when the money arrives, so it differs from the Revenue page, which counts invoices when they are issued. Khatwa AI's costs are only the ones recorded as expenses: the server and model costs under Khatwa AI, Money are not in its profit.")}{untagged && ` ${tx("“No service” is money received with no service named on it: the columns add up to the profit only with it.")}`}</p>
+          </div>
         </>
       )}
     </div>
