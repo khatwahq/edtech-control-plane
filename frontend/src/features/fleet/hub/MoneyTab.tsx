@@ -42,7 +42,7 @@ const plus = <Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
  * An amount in its own currency: the board's "EGP 30,000" (Arabic: the number, then ج.م), and the currency's code for any
  * other. No amount (a number the API does not give this reader, or no currency yet) is a dash, never a zero.
  */
-function Amount({ minor, currency, num, unit }: { minor: number | null | undefined; currency: string | null | undefined; num: string; unit: string }) {
+export function Amount({ minor, currency, num, unit }: { minor: number | null | undefined; currency: string | null | undefined; num: string; unit: string }) {
   const { language } = useT();
   if (minor === null || minor === undefined || !currency) return <span className="text-t3">—</span>;
   const digits = formatAxis(minor, currency).slice(currency.length + 1);

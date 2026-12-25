@@ -21,7 +21,7 @@ export interface NavItem {
   allPermissions?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
   except?: string[];
-  /** More paths that mark this entry current in the sidebar (Finance, over the pages of its tab bar). */
+  /** More paths that mark this entry current in the sidebar (Finance, over the pages of its tab bar; the Inbox, over the alerts). */
   alsoActive?: string[];
 }
 
@@ -55,6 +55,8 @@ export const packageManagers = ["features.manage"];
 export const crmReaders = ["crm.view", "crm.manage"];
 // the Pipeline settings (PR C7): those who may read the pipeline (crm OptionsView); only pipeline.configure edits it
 export const pipelineReaders = ["pipeline.configure", ...crmReaders, "crm.assign"];
+/** My messages; the Alerts page is its second tab. */
+export const INBOX_PATH = "/inbox";
 export const FOLLOW_UPS_PATH = "/crm/follow-ups";
 // finance (docs/design/finance.md §7.1): the readers its contracts and Settings answer (finance READERS); finance.manage
 // reads back what it writes. A contract's own terms need nothing more; no other permission opens these pages.
@@ -96,6 +98,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
       { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders },
+      { labelKey: "nav.inbox", to: INBOX_PATH, icon: Bell, alsoActive: ["/alerts"], anyPermission: alertPageReaders },
       { labelKey: "nav.khatwaAi", to: KHATWA_AI_PATH, icon: SparkleIcon, anyPermission: aiReaders },
       { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
     ],
@@ -143,7 +146,7 @@ export const NAV_GROUPS: NavGroup[] = [
  * (Overview, My follow-ups, Onboard a client, Revenue, Business numbers, Fleet status, Releases, Feature packages, Contracts...)
  * is not listed: it stays reachable by the same permission through the command search (NAV_GROUPS), and the Admin, finance
  * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
- * `labelKey` and `icon` rename an entry for the sidebar only (Alerts is the Inbox, Contracts is Finance, as the board draws them).
+ * `labelKey` and `icon` rename an entry for the sidebar only (Contracts is Finance, as the board draws it).
  */
 export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon; alsoActive?: string[] }[] }
 
@@ -151,7 +154,7 @@ export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: 
 const FINANCE_PAGES = ["/finance/payments", "/finance/invoices", "/finance/revenue", EXPENSES_PATH, "/finance/vendors", "/finance/profit-and-loss"];
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
-  { id: "top", items: [{ to: "/" }, { to: "/alerts", labelKey: "nav.inbox" }] },
+  { id: "top", items: [{ to: "/" }, { to: INBOX_PATH }] },
   {
     id: "workspace",
     labelKey: "nav.group.workspace",
@@ -166,7 +169,7 @@ export const AUDIT_PATH = "/audit";
 /** An entry of the sidebar: the catalogue entry of its path, with the sidebar's own label when it has one. */
 export function sidebarItem(to: string, labelKey?: MessageKey, icon?: LucideIcon, alsoActive?: string[]): NavItem | undefined {
   const item = NAV_ITEMS.find((candidate) => candidate.to === to);
-  return item && (labelKey || icon || alsoActive) ? { ...item, labelKey: labelKey ?? item.labelKey, icon: icon ?? item.icon, alsoActive } : item;
+  return item && (labelKey || icon || alsoActive) ? { ...item, labelKey: labelKey ?? item.labelKey, icon: icon ?? item.icon, alsoActive: alsoActive ?? item.alsoActive } : item;
 }
 
 /** The sections of the sidebar with the entries this user may open; a section with none is dropped. */
