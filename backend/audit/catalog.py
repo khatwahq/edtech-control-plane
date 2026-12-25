@@ -694,7 +694,7 @@ _register(
 # Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
 # A refused reveal or duplicate check (the contact throttle) is recorded as refused with ``refusal`` "throttled".
 _register(
-    "crm.prospect_created", "Lead created", "assignee_id", "source", "stage", "contacts",
+    "crm.prospect_created", "Lead created", "assignee_id", "source", "stage", "contacts", "fields",
 )  # fmt: skip
 _register("crm.prospect_updated", "Lead edited", "fields")
 _register(
