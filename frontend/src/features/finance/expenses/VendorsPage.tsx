@@ -159,16 +159,16 @@ export function VendorsPage() {
               const under = [vendor.paid_from, vendor.owner?.name, vendor.currency && currencyWord(vendor.currency, language)].filter(Boolean).join(" · ");
               return (
                 <div key={vendor.id} role="row" className={cn(COLS, "min-h-[50px] items-center rounded-[10px] px-3.5 max-[1280px]:py-2 hover:bg-blue-tint", !vendor.active && "opacity-60", open.some((form) => keyOf(form) === vendor.id) && "bg-blue-tint ring-2 ring-inset ring-primary")}>
-                  <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span className="truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>{vendor.purpose && <span aria-hidden="true" className="truncate text-[12px] text-t3 min-[1400px]:hidden">{vendor.purpose}</span>}
+                  <div className="flex min-w-0 items-center gap-[9px]"><VendorAvatar name={vendor.name} /><span className="flex min-w-0 flex-col gap-px"><span dir="auto" title={vendor.name} className="max-w-full self-start truncate text-[13.5px] font-medium text-t1">{vendor.name}</span>{vendor.purpose && <span aria-hidden="true" dir="auto" title={vendor.purpose} className="max-w-full self-start truncate text-[12px] text-t3 min-[1400px]:hidden">{vendor.purpose}</span>}
                     {(vendor.billing || next) && <span className="text-[12px] text-t3 min-[640px]:hidden">{[vendor.billing && tx(BILLING_TEXT[vendor.billing]), next].filter(Boolean).join(" · ")}</span>}
                     {under && <span className="break-words text-[12px] text-t3 min-[1280px]:hidden">{under}</span>}</span>
                     {!vendor.active && <span className="inline-flex h-5 items-center rounded-sm border border-badge-edge bg-soft px-[7px] text-[11.5px] font-medium text-t2">{tx("Switched off")}</span>}</div>
-                  <span className={cn(WIDE, "truncate text-[12.5px] text-t2")}>{vendor.purpose || "—"}</span>
+                  <span dir="auto" title={vendor.purpose || undefined} className={cn(WIDE, "max-w-full justify-self-start truncate text-[12.5px] text-t2")}>{vendor.purpose || "—"}</span>
                   <div className={PHONE}>{vendor.billing ? <StatusBadge>{tx(BILLING_TEXT[vendor.billing])}</StatusBadge> : <span className="text-t3">—</span>}</div>
                   {vendor.due_day ? <span className="max-[1280px]:hidden font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayOfMonth(vendor.due_day, language)}</span> : <span className={cn(CARD, "text-t3")}>—</span>}
                   {language === "ar" ? <span className={cn(CARD, "text-[13px] text-t2")}>{vendor.currency ? currencyWord(vendor.currency, language) : "—"}</span> : <Mono className={cn(CARD, "text-[12.5px] text-t2")}>{vendor.currency || "—"}</Mono>}
                   <span className={cn(CARD, "inline-flex min-w-0 items-center text-[12.5px] text-t2 ar:text-[13px]")}>{vendor.paid_from ? <PaidFrom label={vendor.paid_from} /> : "—"}</span>
-                  <span title={vendor.owner?.name} className={cn(CARD, "truncate text-[12.5px] ar:text-[13px]", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
+                  <span dir="auto" title={vendor.owner?.name} className={cn(CARD, "max-w-full justify-self-start truncate text-[12.5px] ar:text-[13px]", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
                   {vendor.next_due ? <span className="max-[640px]:hidden whitespace-nowrap font-mono text-[12.5px] text-t2 ar:font-sans ar:text-[13px]">{dayText(vendor.next_due)}</span>
                     : <span className={cn(PHONE, "whitespace-nowrap text-[12.5px] text-t3 ar:text-[13px]")}>{next || "—"}</span>}
                   <div className="flex flex-col items-end justify-center">

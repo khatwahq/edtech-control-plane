@@ -276,6 +276,25 @@ describe("Expenses: add", () => {
   });
 });
 
+describe("Expenses: a comma typed as a decimal point", () => {
+  it("is refused in the amount and in the rate, and nothing is sent", async () => {
+    const user = userEvent.setup();
+    const { handler, seen } = serve();
+    renderApp("/finance/expenses", meWith("finance.expenses.manage"), handler);
+    await user.click(await screen.findByRole("button", { name: "Add expense" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add expense" }));
+    await user.click(sheet.getByRole("combobox", { name: /^Vendor/ }));
+    await user.click(within(await screen.findByRole("option", { name: /Contabo/ })).getByRole("button"));
+    await user.type(sheet.getByLabelText(/Amount/), "8,99");
+    await user.clear(sheet.getByLabelText("Exchange rate"));
+    await user.type(sheet.getByLabelText("Exchange rate"), "58,5");
+    await user.click(sheet.getByRole("button", { name: "Save expense" }));
+    expect(await sheet.findByText("Write an amount in digits, with a dot before any decimals.")).toBeVisible();
+    expect(sheet.getByText("Write the rate with a dot before any decimals, like 48.5, and no commas.")).toBeVisible();
+    expect(seen.posts).toEqual([]);
+  });
+});
+
 describe("Expenses: the receipt", () => {
   async function fill(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("button", { name: "Add expense" }));

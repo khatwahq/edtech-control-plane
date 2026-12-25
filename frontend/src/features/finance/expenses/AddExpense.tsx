@@ -32,9 +32,9 @@ import { EXPENSES_PATH } from "./paths";
 const BASE_CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 
-/** The typed exchange rate as a plain decimal string the API takes (commas dropped); null when it is not a number above zero. */
+/** The typed exchange rate as a plain decimal string the API takes; null when it is not a number above zero. A comma is never dropped: "48,5" would become 485. */
 function rateString(text: string): string | null {
-  const value = text.trim().replace(/,/g, "");
+  const value = text.trim();
   return /^\d{1,10}(\.\d{1,10})?$/.test(value) && Number(value) > 0 ? value : null;
 }
 
@@ -74,7 +74,7 @@ function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, er
               <li key={vendor.id} role="option" aria-selected={vendor.id === value?.id}>
                 <Button variant="bare" size="bare" type="button" onClick={() => { onPick(vendor); setOpen(false); }}
                   className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-start text-[13.5px] text-t1 hover:bg-soft", vendor.id === value?.id && "bg-blue-tint")}>
-                  <span className="truncate">{vendor.name}</span>
+                  <span dir="auto" title={vendor.name} className="truncate">{vendor.name}</span>
                   <span className="ms-auto flex items-center gap-2 text-[12.5px] text-t3">{vendor.category ? categoryName(vendor.category, language) : ""}{vendor.id === value?.id && <Check aria-hidden="true" strokeWidth={2} className="size-3.5 text-primary-text" />}</span>
                 </Button>
               </li>
@@ -170,7 +170,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     if (!paidFrom.trim()) found.paidFrom = "Choose where the money came from.";
     if (mode === "client" && !clientId) found.client = "Choose a client.";
     if (mode === "service" && !service) found.service = "Choose a service.";
-    if (currency !== HOME && rate.trim() && !rateValue) found.rate = "Write the exchange rate as a number above zero.";
+    if (currency !== HOME && rate.trim() && !rateValue) found.rate = rate.includes(",") ? "Write the rate with a dot before any decimals, like 48.5, and no commas." : "Write the exchange rate as a number above zero.";
     return found;
   }
 

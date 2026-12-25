@@ -149,7 +149,7 @@ export function PaidFrom({ label }: { label: string }) {
   const match = /^(.*?)\s*(·+\s*\d+)\s*$/.exec(label);
   return (
     <span title={label} className="inline-flex min-w-0 max-w-full items-center gap-[5px]">
-      <span className="truncate">{match ? match[1] : label}</span>{match && <Mono className="shrink-0 text-[12px] text-t3">{match[2]}</Mono>}
+      <span dir="auto" className="truncate">{match ? match[1] : label}</span>{match && <Mono className="shrink-0 text-[12px] text-t3">{match[2]}</Mono>}
     </span>
   );
 }
