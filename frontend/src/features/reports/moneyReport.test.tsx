@@ -91,6 +91,24 @@ describe("Reports, Money", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: "Year" })).toBeChecked());
   });
 
+  it("says that the client of an old link is not there, and goes back to all of them", async () => {
+    const { fetch } = renderApp("/reports/money?client=gone", meWith(...MAY), (_request, url) => {
+      if (url.pathname !== "/api/reports/money/") return Response.json({ results: [], count: 0, next: null, previous: null });
+      return url.searchParams.get("client") ? apiError(400, "invalid", { fields: { client: ["No such client."] } }) : Response.json(MONEY_REPORT);
+    });
+    expect(await screen.findByText("This client was not found")).toBeVisible();
+    expect(screen.queryByText(/Trying again/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "All clients" }));
+    expect(await kpi("Collected")).toHaveTextContent("EGP 38,500");
+    expect(requestsOf(fetch).filter((line) => line.includes("client=gone"))).toHaveLength(1);
+  });
+
+  it("does not try again by itself after a refusal, only after a failure that can pass", async () => {
+    open(() => apiError(403, "permission_denied"));
+    expect(await screen.findByText("We could not load this report")).toBeVisible();
+    expect(screen.queryByText(/Trying again/)).toBeNull();
+  });
+
   it("says that it could not load, with a way to try again", async () => {
     open(() => apiError(500, "server_error"));
     expect(await screen.findByText("We could not load this report")).toBeVisible();
