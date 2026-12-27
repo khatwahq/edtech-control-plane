@@ -301,6 +301,30 @@ class ActivitySerializer(StrictModelSerializer):
         read_only_fields = fields
 
 
+class FeedSerializer(StrictModelSerializer):
+    """One action in the feed of all leads. ``body`` is plain text. The queryset must ``select_related("author",
+    "prospect")``. The lead's name and stage, never a contact."""
+
+    author = serializers.UUIDField(source="author_id", read_only=True, allow_null=True)
+    author_name = serializers.SerializerMethodField()
+    prospect = serializers.SerializerMethodField()
+
+    def get_author_name(self, obj) -> str | None:
+        return _name(obj.author)
+
+    def get_prospect(self, obj) -> dict:
+        lead = obj.prospect
+        return {"id": str(lead.pk), "name": lead.name, "brand_name": lead.brand_name, "stage": lead.stage_id}
+
+    class Meta:
+        model = ProspectActivity
+        fields = [
+            "id", "kind", "outcome", "occurred_at", "duration_minutes", "body", "author", "author_name", "prospect",
+            "from_stage", "to_stage",
+        ]  # fmt: skip
+        read_only_fields = fields
+
+
 class FollowUpSerializer(StrictModelSerializer):
     """A follow-up with its derived ``status`` (now, Cairo time). The queryset must ``select_related("prospect",
     "assignee")``. No contact data: the prospect's name only, as in the list."""
