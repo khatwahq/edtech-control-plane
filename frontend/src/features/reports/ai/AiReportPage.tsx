@@ -8,12 +8,13 @@ import { Change, KpiCard, NotMeasured } from "../kit/Figures";
 import { ReportBody } from "../kit/ReportFrame";
 import { ReportShell } from "../kit/ReportShell";
 import { ReportEmpty } from "../kit/ReportStates";
+import { UnknownCard } from "../kit/UnknownCard";
 import { type AiReport, useGetAiReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
 import { againstText, CLIENTS, counted, countText, percentOf } from "../words";
-import { CostCard, DaysCard, LeftCard, ScoreCard, UnknownCard } from "./AiCards";
+import { CostCard, DaysCard, LeftCard, ScoreCard } from "./AiCards";
 import { AiClientsCard } from "./AiClientsCard";
-import { whyText } from "./words";
+import { UNKNOWN, whyText } from "./words";
 
 const isEmpty = (report: AiReport) => report.subscribed === 0 && report.by_client.length === 0;
 
@@ -43,7 +44,7 @@ export function AiReportPage() {
             <div className="grid grid-cols-1 gap-3.5 min-[1100px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"><DaysCard report={report} /><ScoreCard report={report} /></div>
             <AiClientsCard report={report} />
             <div className="grid grid-cols-1 gap-3.5 min-[1100px]:grid-cols-2"><LeftCard report={report} /><CostCard report={report} /></div>
-            {report.not_reported.length > 0 && <UnknownCard names={report.not_reported} />}
+            {report.not_reported.length > 0 && <UnknownCard why={fill("The platforms do not report these yet. They come with “Students and learning”.")} questions={report.not_reported.map((name) => fill(UNKNOWN[name] ?? name))} />}
           </>
         )}
       </ReportBody>

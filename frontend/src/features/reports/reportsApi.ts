@@ -143,8 +143,37 @@ export interface AiReport {
   not_reported: string[];
 }
 
+/** What the sellers expect from some leads, in EGP; another currency stands beside it, for a lead has no rate. */
+interface Worth { amount_minor: number; without_rate: Left[]; without_estimate: number }
+interface SalesCount { count: number; previous: number | null; change_bp: number | null }
+interface LeadGroup { name: string | null; count: number; share_bp: number | null; won: number; won_bp: number | null }
+interface SourceFigures { count: number; demos: number; won: number; won_bp: number | null; days_to_win: number | null; collected_minor: number | null }
+export interface SalesReport {
+  period: Span; compared_with: Span | null; scope: string;
+  new: SalesCount; won: SalesCount;
+  /** Won by now, of those that came in. */
+  conversion: { won: number; of: number; bp: number | null; previous_bp: number | null };
+  open: Worth & { count: number };
+  new_by_month: { month: string; count: number; by_source: { source: string | null; count: number }[] }[];
+  funnel: { stage: string; name: string; count: number; of_previous_bp: number | null }[];
+  stage_days: { leads: number; days: number | null; stages: { stage: string; name: string; days: number | null }[] };
+  /** `chance_bp` is measured, and null under `min_closed` ended leads. */
+  forecast: { expected_minor: number | null; min_closed: number; stages: (Worth & { stage: string; name: string; count: number; chance_bp: number | null; closed: number; expected_minor: number | null })[] };
+  stuck: Worth & { after_days: number; count: number; rows: { id: string; name: string; brand_name: string; stage: { slug: string; name: string }; days: number; amount_minor: number | null; currency: string | null; assignee: string | null }[] };
+  lost: { count: number; reasons: { reason: string; name: string; count: number; share_bp: number | null; from_stages: { stage: string | null; count: number }[] }[] };
+  packages: LeadGroup[];
+  subjects: { rows: LeadGroup[]; others: { subjects: number; count: number; won: number; won_bp: number | null } };
+  sources: { collected: { hidden: boolean }; rows: (SourceFigures & { source: string | null; name: string | null })[]; total: SourceFigures };
+  not_recorded: string[];
+}
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getSalesReport: build.query<SalesReport, ReportParams>({
+      query: (params) => ({ url: "reports/sales/", params }),
+      providesTags: ["Prospects", "Payments"],
+      extraOptions: { silent: true },
+    }),
     getAiReport: build.query<AiReport, ReportParams>({
       query: (params) => ({ url: "reports/khatwa-ai/", params }),
       providesTags: ["Clients"],
@@ -168,4 +197,4 @@ const reportsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetAiReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery } = reportsApi;
+export const { useGetAiReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;

@@ -1,4 +1,4 @@
-import type { AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport } from "@/features/reports/reportsApi";
+import type { AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -128,4 +128,29 @@ export const AI_REPORT: AiReport = {
   minutes_left: { why: null, clients: [left("c2", "Bluebird Tutors", 2580, 10000, "2027-01-04"), left("c3", "Sample Client 03", 8020, 10000, null), left("c7", "Sample Client 07", 4560, 5000, null)] },
   by_client: AI_CLIENTS.map(([id, name, minutes, attempts, students, score, money]) => ({ client: client(id, name), subscribed: true, minutes, attempts, students, score, money })),
   not_reported: ["exam_scores_with_and_without", "score_distribution", "recordings_per_student"],
+};
+
+const LEAD_STAGES = [["new", "New"], ["contacted", "Contacted"], ["demo_scheduled", "Demo booked"], ["offer_sent", "Offer sent"]] as const;
+const pounds = (amount: number, without_estimate = 0) => ({ amount_minor: amount * 100, without_rate: [], without_estimate });
+const stuckLead = (n: string, brand_name: string, stage: number, days: number, amount: number, seller: number) => ({ id: `l${n}`, name: `Sample Prospect ${n}`, brand_name, stage: { slug: LEAD_STAGES[stage]![0], name: LEAD_STAGES[stage]![1] }, days, amount_minor: amount * 100, currency: "EGP", assignee: `Sample Seller ${seller}` });
+const ended = (reason: string, name: string, share_bp: number, from: [number, number][]) => ({ reason, name, count: from.reduce((sum, [, n]) => sum + n, 0), share_bp, from_stages: from.map(([stage, count]) => ({ stage: LEAD_STAGES[stage]![0], count })) });
+const group = (name: string | null, count: number, won: number) => ({ name, count, share_bp: Math.round((count * 10_000) / 64), won, won_bp: Math.round((won * 10_000) / count) });
+const source = (slug: string, name: string, count: number, demos: number, won: number, days_to_win: number, paid: number) => ({ source: slug, name, count, demos, won, won_bp: Math.round((won * 10_000) / count), days_to_win, collected_minor: paid * 100 });
+export const SALES_REPORT: SalesReport = {
+  period: { name: "custom", from: "2026-07-01", to: "2026-12-27" }, compared_with: { name: "custom", from: "2026-01-02", to: "2026-06-30" }, scope: "all",
+  new: { count: 64, previous: 57, change_bp: 1228 }, won: { count: 9, previous: 7, change_bp: 2857 }, conversion: { won: 9, of: 64, bp: 1406, previous_bp: 1228 },
+  open: { count: 16, ...pounds(480000) },
+  new_by_month: [[2, 3, 1, 0], [2, 4, 2, 2], [3, 4, 2, 0], [3, 5, 2, 2], [4, 5, 2, 0], [4, 6, 3, 3]].map((counts, i) => ({
+    month: REPORT_MONTHS[i]!, count: counts.reduce((sum, one) => sum + one, 0),
+    by_source: ["referral", "facebook", "whatsapp", "event"].flatMap((slug, n) => (counts[n] ? [{ source: slug, count: counts[n]! }] : [])),
+  })),
+  funnel: ([["new", "New", 64, null], ["contacted", "Contacted", 58, 9063], ["demo_scheduled", "Demo booked", 31, 5345], ["offer_sent", "Offer sent", 19, 6129], ["converted", "Converted", 9, 4737]] as const).map(([stage, name, count, of_previous_bp]) => ({ stage, name, count, of_previous_bp })),
+  stage_days: { leads: 9, days: 23, stages: LEAD_STAGES.map(([stage, name], i) => ({ stage, name, days: [1, 6, 5, 11][i]! })) },
+  forecast: { expected_minor: 14500000, min_closed: 10, stages: LEAD_STAGES.map(([stage, name], i) => ({ stage, name, count: [4, 5, 4, 3][i]!, ...pounds([90000, 130000, 140000, 120000][i]!), chance_bp: [500, 1500, 3500, 6000][i]!, closed: 48, expected_minor: [450000, 1950000, 4900000, 7200000][i]! })) },
+  stuck: { after_days: 14, count: 4, ...pounds(145000), rows: [stuckLead("04", "Sample Academy 03", 3, 24, 45000, 1), stuckLead("11", "Sample Centre 02", 3, 19, 40000, 2), stuckLead("09", "Sample Tutors 04", 2, 17, 35000, 1), stuckLead("13", "Sample School 06", 1, 15, 25000, 3)] },
+  lost: { count: 14, reasons: [ended("price", "Price", 4286, [[1, 1], [2, 1], [3, 4]]), ended("chose_other_provider", "Chose another provider", 2857, [[2, 2], [3, 2]]), ended("no_response", "No response", 2143, [[1, 3]]), ended("not_a_fit", "Not a fit", 714, [[2, 1]])] },
+  packages: [group("Lifetime", 37, 7), group("Monthly", 17, 2), group(null, 10, 0)],
+  subjects: { rows: [group("English", 24, 5), group("Maths", 18, 2), group("Science", 12, 1)], others: { subjects: 3, count: 10, won: 1, won_bp: 1000 } },
+  sources: { collected: { hidden: false }, rows: [source("facebook", "Facebook", 27, 11, 2, 34, 27000), source("referral", "Referral", 18, 11, 5, 18, 52000), source("whatsapp", "WhatsApp", 12, 6, 1, 26, 16500), source("event", "Event", 7, 3, 1, 21, 15000)], total: { count: 64, demos: 31, won: 9, won_bp: 1406, days_to_win: 23, collected_minor: 11050000 } },
+  not_recorded: ["student_count", "source_spend"],
 };

@@ -2,9 +2,9 @@ import { formatRelativeIn } from "@/lib/datetime";
 import type { FilledText } from "@/pages/designV2/useBoardText";
 
 import { HEALTH_REPORT_PATH } from "../paths";
-import type { AttentionItem, Left, OverviewReport } from "../reportsApi";
+import type { AttentionItem, OverviewReport } from "../reportsApi";
 import { daysSince, sinceText } from "../health/words";
-import { CLIENTS, counted, countText, DAYS, DEMOS, INVOICES, LEADS, moneyText, percentOf, SERVERS } from "../words";
+import { amountText, CLIENTS, counted, countText, DAYS, DEMOS, INVOICES, LEADS, percentOf, SERVERS } from "../words";
 
 type Language = "en" | "ar";
 export interface Told { key: string; tone: "bad" | "warn"; title: string; detail: string; to: string }
@@ -15,12 +15,6 @@ function named(parts: string[], count: number, language: Language, fill: FilledT
   const rest = count - shown.length;
   const all = rest > 0 ? [...shown, fill("{n} more", { n: rest })] : shown;
   return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(language === "ar" ? "، " : ", ")}${language === "ar" ? "، و" : ", and "}${all.at(-1)}`;
-}
-
-/** An amount with what has no exchange rate beside it. Pounds of zero are left out when something else came in. */
-export function amountText(minor: number, left: Left[], language: Language): string {
-  const others = left.map((one) => moneyText(one.amount_minor, language, one.currency));
-  return [...(minor !== 0 || others.length === 0 ? [moneyText(minor, language)] : []), ...others].join(" + ");
 }
 
 /** One line for each kind of thing that needs a person: what it is, who, and where to act on it. */
