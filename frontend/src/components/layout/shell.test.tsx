@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { RightRail } from "@/components/layout/RightRail";
 import { NAV_ITEMS, SETTINGS_PATHS } from "@/components/layout/navigation";
 import { RailContext } from "@/components/layout/rail";
-import { meWith, requestsOf } from "@/test/api";
+import type { Me } from "@/lib/api/api";
+import { apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 /** A PATCH /api/me/ handler that answers with the saved preferences. */
@@ -158,16 +159,25 @@ describe("app shell (Design System v3)", () => {
 });
 
 describe("the user menu at the bottom of the sidebar", () => {
-  it("closes to a rail of icons on every page and opens again, with the keyboard kept on its button and nothing stored", async () => {
+  it("closes to a rail of icons on every page and opens again, with the keyboard kept on its button, saved for the user and not in the browser", async () => {
     const user = userEvent.setup();
     const setItem = vi.spyOn(Storage.prototype, "setItem");
-    renderApp("/account", meWith("clients.view", "servers.view", "crm.view", "finance.view", "audit.view"), (_request, url) => (url.pathname === "/api/servers/" ? Response.json({ count: 8, next: null, previous: null, results: [] }) : undefined));
+    let saved: Me = meWith("clients.view", "servers.view", "crm.view", "finance.view", "audit.view");
+    const sent: unknown[] = [];
+    renderApp("/account", saved, async (request, url) => {
+      if (url.pathname === "/api/servers/") return Response.json({ count: 8, next: null, previous: null, results: [] });
+      if (url.pathname !== "/api/me/" || request.method !== "PATCH") return undefined;
+      const body = await request.json() as Partial<Me>;
+      sent.push(body);
+      saved = { ...saved, ...body };
+      return Response.json(saved);
+    });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const before = within(nav).getAllByRole("link").map((link) => link.getAttribute("href"));
     await within(nav).findByRole("link", { name: "Servers, 8" });
     await user.click(screen.getByRole("button", { name: "Close the sidebar" }));
-    const open = screen.getByRole("button", { name: "Open the sidebar" });
-    expect(open).toHaveFocus();
+    const open = await screen.findByRole("button", { name: "Open the sidebar" });
+    await waitFor(() => expect(open).toHaveFocus());
     expect(open).toHaveAttribute("aria-expanded", "false");
     const rail = within(screen.getByRole("navigation", { name: "Main" }));
     expect(screen.getByRole("navigation", { name: "Main" }).closest("aside")).toHaveClass("w-[60px]");
@@ -178,8 +188,25 @@ describe("the user menu at the bottom of the sidebar", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Clients");
     await user.click(rail.getByRole("link", { name: "Clients" }));
     await user.click(await screen.findByRole("button", { name: "Open the sidebar" })); // still closed on the next page
-    expect(screen.getByRole("button", { name: "Close the sidebar" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: "Close the sidebar" })).toHaveFocus();
+    await waitFor(() => expect(sent).toEqual([{ sidebar: "closed" }, { sidebar: "open" }]));
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("opens as the user left it, and goes back when the server refuses the change", async () => {
+    const user = userEvent.setup();
+    let answer: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    renderApp("/account", { ...meWith("clients.view"), sidebar: "closed" }, async (request, url) => {
+      if (url.pathname !== "/api/me/" || request.method !== "PATCH") return undefined;
+      await waiting;
+      return apiError(503, "unavailable");
+    });
+    await user.click(await screen.findByRole("button", { name: "Open the sidebar" }));
+    expect(await screen.findByRole("button", { name: "Close the sidebar" })).toBeVisible(); // at once
+    answer();
+    expect(await screen.findByRole("button", { name: "Open the sidebar" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Close the sidebar" })).toBeNull();
   });
 
   it("names who is signed in, links to the account and signs out", async () => {

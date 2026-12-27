@@ -23,7 +23,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'users.invitation_cancelled': 'الدعوة اتلغت',
   'users.deactivated': 'مستخدم من الفريق اتوقّف',
   'users.reinvited': 'مستخدم موقوف من الفريق اتدعى تاني',
-  'users.preferences_changed': 'اللغة أو الثيم بتاعه اتغيّروا',
+  'users.preferences_changed': 'اللغة أو الثيم أو القايمة الجانبية بتاعته اتغيّروا',
   'users.activated': 'مستخدم مدعو من الفريق اتفعّل',
   'users.totp_reset': 'تطبيق المصادقة اتعمله إعادة ضبط من Owner',
   'users.dangerous_wait_cancelled': 'انتظار الصلاحية الخطيرة اتلغى',
