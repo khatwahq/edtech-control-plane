@@ -25,10 +25,7 @@ class AuditEventSerializer(StrictModelSerializer):
         return self.context.get("target_names", {}).get((event.target_type, event.target_id))
 
     def get_action_label(self, event: AuditEvent) -> str:
-        try:
-            return catalog.get(event.action).label
-        except KeyError:  # an event of a name no longer in the catalog: the key itself
-            return event.action
+        return catalog.label_of(event.action)
 
     class Meta:
         model = AuditEvent

@@ -945,6 +945,14 @@ def open_alerts(server_ids) -> list[Alert]:
     return list(found)
 
 
+def open_alert_counts(server_ids) -> dict:
+    """``{server id: {critical, warning, info}}`` of the open alerts; zeros for a server with none."""
+    counts: dict = defaultdict(lambda: {"critical": 0, "warning": 0, "info": 0})
+    for alert in open_alerts(server_ids):
+        counts[alert.subject_id][alert.severity] += 1
+    return counts
+
+
 def _inventory(server: Server, health: ServerHealth | None, costs: bool) -> dict:
     client = server.client if server.client_id else None
     data = {
@@ -1350,9 +1358,7 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
         .values("server_id")
         .annotate(up=Sum("up"), probed=Sum("probed"))
     }
-    alert_counts: dict = defaultdict(lambda: {"critical": 0, "warning": 0, "info": 0})
-    for alert in open_alerts(ids):
-        alert_counts[alert.subject_id][alert.severity] += 1
+    alert_counts = open_alert_counts(ids)
     today = timezone.localdate(now)
     rows = []
     for server in servers:
@@ -1386,6 +1392,7 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
             "uptime_30d": round(100 * uptime["up"] / uptime["probed"], 3) if uptime and uptime["probed"] else None,
             "last_report_at": _iso(health.last_report_at) if health else None,
             "report_fresh": fresh(health.last_report_at if health else None, REPORT_EVERY, now),
+            "probe_fresh": fresh(health.last_probe_at if health else None, PROBE_EVERY, now),
             "alerts": dict(counts),
             "features_days_left": days_until(stamp(features.get("expires_at")), now),
             "certificate_days_left": days_until(certificate_at(health), now),

@@ -292,3 +292,32 @@ def test_a_message_that_work_is_done_is_no_alert_of_the_server(clock, server):
     actor = sign_in(clock, "both@example.test", {"servers.view": "all", "alerts.view": "all"})
     data = read(actor, server, "page/alerts/")
     assert data["count"] == 1 and [row["kind"] for row in data["results"]] == ["health.down"]
+
+
+def test_the_page_and_the_list_count_the_same_open_alerts(clock, server):
+    row = alert(server)
+    other = alert(make_server())
+    actor = reader(clock)
+    page = read(actor, server)["alerts"]
+    assert page == {"critical": 0, "warning": 0, "info": 0, row.severity: 1}
+    listed = {item["id"]: item for item in actor.get("/api/monitoring/fleet/").json()["results"]}
+    assert listed[str(server.pk)]["alerts"] == page
+    type(row).objects.filter(pk=row.pk).update(resolved_at=NOW)  # guard: unscoped-ok: test
+    assert sum(read(actor, server)["alerts"].values()) == 0 and other.resolved_at is None
+
+
+@pytest.mark.parametrize(("ago", "fresh"), [(None, False), (0, True), (180, True), (181, False)])
+def test_the_list_says_whether_the_outside_probe_is_fresh(clock, server, ago, fresh):
+    if ago is not None:
+        ServerHealth.objects.create(server=server, last_probe_at=NOW - timedelta(seconds=ago))
+    [row] = reader(clock).get("/api/monitoring/fleet/").json()["results"]
+    assert row["probe_fresh"] is fresh
+
+
+def test_each_activity_has_words(clock, server):
+    actor = reader(clock, **{"audit.view": "all"})
+    alert(server)
+    BackupRun.objects.create(server=server, kind="nightly", stamp=NOW, ok=True, size_bytes=1, reported_at=NOW)
+    labels = {item["code"]: item["action_label"] for item in read(actor, server, "page/activity/")["results"]}
+    assert labels == {"alert.opened": audit.label_of("alert.opened"), "backup.finished": "Server backup finished"}
+    assert labels["alert.opened"] != "alert.opened" and audit.label_of("gone.action") == "gone.action"

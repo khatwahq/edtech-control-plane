@@ -69,6 +69,7 @@ def _event(row) -> dict:
     return {
         "at": row.created_at.isoformat(),
         "code": row.action,
+        "action_label": audit.label_of(row.action),
         "category": _category(row.action),
         "outcome": row.outcome,
         "actor": row.actor_label,
@@ -80,6 +81,7 @@ def _run(run: BackupRun) -> dict:
     return {
         "at": run.stamp.isoformat(),
         "code": "backup.finished",
+        "action_label": "Server backup finished",  # a reported run, not an audit action
         "category": "backup",
         "outcome": "success" if run.ok else "refused",
         "actor": None,
