@@ -46,6 +46,7 @@ const CERT = { ok: "text-t2", warn: "font-medium text-warn-text", bad: "font-med
 const GRID = "grid grid-cols-[minmax(0,1.55fr)_104px_minmax(0,1.3fr)_minmax(0,1.45fr)_84px_118px] max-[1180px]:grid-cols-[minmax(0,1.55fr)_96px_minmax(0,1.3fr)_64px_100px] max-[640px]:grid-cols-[minmax(0,1fr)_auto] gap-x-3";
 const WIDE = "max-[1180px]:hidden";
 const MID = "max-[640px]:hidden";
+const DASH = <span className="text-[12px] text-t3">—</span>;
 const HEAD = "flex min-w-0 items-center whitespace-nowrap text-[12px] font-medium text-t3";
 
 /** A server that left the fleet, in the fleet row's shape: nothing about it is watched any more. */
@@ -78,18 +79,18 @@ function ServerRow({ row, now, to, closed }: { row: FleetRow; now: string; to: s
           {row.version && <Mono className="text-[12px] text-t2">{row.version}</Mono>}
         </span>
       </div>
-      <div role="cell" className={MID}>{role === "none" ? <span className="text-t3">—</span> : <StatusBadge>{tx(ROLE[role])}</StatusBadge>}</div>
-      <div role="cell" className="flex min-w-0 flex-col gap-[3px]">
+      <div role="cell" className={MID}>{role === "none" ? DASH : <StatusBadge>{tx(ROLE[role])}</StatusBadge>}</div>
+      <div role="cell" className="flex min-w-0 flex-col gap-[5px]">
         {closed ? <span className="text-[12.5px] text-t3">{closed}</span> : (
           <>
             <span className="flex items-center gap-[7px] whitespace-nowrap text-[12.5px] text-t2"><span aria-hidden="true" className={cn("size-[7px] shrink-0 rounded-full", health.dot)} />{tx(health.word)}</span>
-            <span className={cn("ps-3.5 text-[12px]", health.note)}>{healthNote(row, now, language)}</span>
+            <span className={cn("ps-3.5 text-[12px] ar:text-[12.5px]", health.note)}>{healthNote(row, now, language)}</span>
           </>
         )}
       </div>
-      <div role="cell" className={cn("min-w-0", WIDE)}>{specs ? <Mono className="block truncate text-[12px] text-t2">{specs}</Mono> : <span className="text-t3">—</span>}</div>
-      <div role="cell" className={MID}>{row.version ? <Mono className="block truncate text-[12px] text-t2">{row.version}</Mono> : <span className="text-t3">—</span>}</div>
-      <div role="cell" className={cn("text-[12.5px]", CERT[certificate.tone], MID)}>{certificate.text}</div>
+      <div role="cell" className={cn("min-w-0", WIDE)}>{specs ? <Mono className="block truncate text-[12px] text-t2">{specs}</Mono> : DASH}</div>
+      <div role="cell" className={MID}>{row.version ? <Mono className="inline-block max-w-full truncate align-middle text-[12px] text-t2">{row.version}</Mono> : DASH}</div>
+      <div role="cell" className={cn("text-[12.5px] ar:text-[13px]", CERT[certificate.tone], MID)}>{certificate.text}</div>
     </div>
   );
 }
