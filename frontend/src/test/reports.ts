@@ -1,4 +1,4 @@
-import type { EgpAmount, MoneyReport } from "@/features/reports/reportsApi";
+import type { EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -43,4 +43,28 @@ export const MONEY_REPORT: MoneyReport = {
   },
   forecast: { why: "no_instalments_recorded", months: null },
   by_client: CLIENTS.map(([id, name, months, cost, margin, student]) => ({ client: client(id, name), by_month: months.map((pounds) => pounds * 100), ...egp(months.reduce((sum, one) => sum + one, 0)), cost_minor: cost === null ? null : cost * 100, margin_bp: margin === null ? null : margin * 100, per_student_minor: student === null ? null : Math.round(student * 100) })),
+};
+
+const F: Feature[] = ["courses", "exams", "video_questions", "payments", "khatwa_ai"];
+const healthRow = (id: string, name: string, score: number | null, students: number | null, week: number | null, month: number | null, growth: number | null, ago: number, used: string, minutes: number | null, late: number, reasons: HealthReason[]): HealthRow => ({
+  client: client(id, name), score, state: score === null ? "not_measured" : score >= 75 ? "healthy" : score >= 55 ? "watch" : "at_risk",
+  points: { activity: null, growth: null, payment: null, features: null }, reasons, students, active_7d: week, active_30d: month,
+  active_share_bp: students && week !== null ? Math.round((week / students) * 10_000) : null, growth_bp: growth === null ? null : growth * 100, last_report: `2026-12-${27 - ago}`,
+  features: Object.fromEntries(F.map((name, i) => [name, students === null ? null : used[i] === "1"])) as Record<Feature, boolean | null>, ai_minutes_30d: minutes, days_late: late,
+});
+export const HEALTH_REPORT: HealthReport = {
+  period: { name: "this_month", from: "2026-12-01", to: "2026-12-27" }, as_of: "2026-12-27", client: null, measured: 9, clients: 11,
+  counts: { at_risk: 2, watch: 2, healthy: 5, not_measured: 2 },
+  rows: [
+    healthRow("c15", "Sample Academy 15", 38, 540, 44, 150, -31, 0, "10000", 0, 0, ["active_fell", "few_active"]), healthRow("c12", "Sample Client 12", 46, 690, 96, 310, -18, 0, "11000", 0, 0, ["few_active"]),
+    healthRow("c2", "Bluebird Tutors", 68, 2290, 735, 1260, 6, 0, "11111", 12580, 13, ["invoice_late", "growing"]), healthRow("c5", "Sample Client 05", 71, 310, 120, 210, 0, 0, "11000", 0, 0, ["steady"]),
+    healthRow("c7", "Sample Client 07", 78, 260, 150, 205, 3, 0, "11001", 4560, 0, ["steady"]), healthRow("c8", "Sample Academy 07", 84, 1480, 610, 940, 4, 0, "11110", 0, 0, ["steady"]),
+    healthRow("c1", "Sample Client 01", 86, 1120, 455, 720, 9, 0, "11010", 0, 0, ["growing"]), healthRow("c3", "Sample Client 03", 90, 820, 370, 560, 12, 0, "11111", 18020, 0, ["growing"]),
+    healthRow("c14", "Sample Client 14", 92, 430, 190, 300, 15, 0, "11010", 0, 0, ["growing"]),
+    healthRow("c9", "Sample Client 09", null, null, null, null, null, 9, "", null, 0, ["no_report"]), healthRow("c11", "Sample Client 11", null, null, null, null, null, 8, "", null, 0, ["no_report"]),
+  ],
+  totals: { students: 7940, active_7d: 2770, active_30d: 4655, ai_minutes_30d: 35160 },
+  by_month: ([[4, 1, 0], [4, 1, 0], [5, 1, 1], [5, 2, 0], [5, 2, 1], [5, 2, 2]] as const).map(([healthy, watch, at_risk], i) => ({ month: REPORT_MONTHS[i]!, healthy, watch, at_risk, not_measured: i > 3 ? 2 : 0 })),
+  features: { used_by: { courses: { clients: 9, of: 9 }, exams: { clients: 8, of: 9 }, video_questions: { clients: 3, of: 9 }, payments: { clients: 5, of: 9 }, khatwa_ai: { clients: 3, of: 9 } }, not_reported: ["codes", "community", "parents", "certificates"] },
+  rules: { points: { activity: 40, growth: 25, payment: 20, features: 15 }, healthy_from: 75, watch_from: 55 },
 };

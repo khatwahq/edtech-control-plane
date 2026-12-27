@@ -47,8 +47,10 @@ function ReportTabs({ current, query }: { current: ReportTab["id"]; query: strin
  * The frame of every report (Screens 75 to 84): the title, the tabs, the period, the client and the comparison, then one line that says
  * which days are shown and where the numbers come from. `clients`: null hides the client filter (a lead is not a client).
  */
-export function ReportShell({ current, filters, clients, period, before, source, partial, children }: {
+export function ReportShell({ current, filters, clients, period, before, sentence, source, partial, children }: {
   current: ReportTab["id"]; filters: ReportFilters; clients: ClientRef[] | null; period?: Span; before?: Span | null;
+  /** The line under the filters, for a report that is of one day and compares nothing: the switch is then not shown. */
+  sentence?: string;
   /** Where the numbers come from ("From the panel's records: all 11 clients."); `partial`: some clients are missing from them. */
   source?: ReactNode; partial?: boolean; children: ReactNode;
 }) {
@@ -70,13 +72,13 @@ export function ReportShell({ current, filters, clients, period, before, source,
           <SelectField aria-label={tx("Client · section")} value={filters.client} onValueChange={filters.setClient} className="h-8 w-[170px]"
             options={[{ value: "", label: tx("Client: all") }, ...clients.map((client) => ({ value: client.id, label: client.name }))]} />
         )}
-        <label className="ms-auto inline-flex cursor-pointer items-center gap-2 text-[13px] text-t2">
+        {sentence === undefined && <label className="ms-auto inline-flex cursor-pointer items-center gap-2 text-[13px] text-t2">
           <Switch checked={filters.compare} onCheckedChange={filters.setCompare} />{tx("Compare with the period before")}
-        </label>
+        </label>}
       </div>
       {period && (
         <div className="-mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] leading-[1.65]">
-          <span className="text-t3">{periodSentence(period, filters.compare ? before ?? null : null, language, fill)}</span>
+          <span className="text-t3">{sentence ?? periodSentence(period, filters.compare ? before ?? null : null, language, fill)}</span>
           {source && <span className="ms-auto inline-flex items-center gap-[7px] text-t2 max-sm:ms-0"><Mark aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 flex-none", partial ? "text-warn-text" : "text-t3")} />{source}</span>}
         </div>
       )}

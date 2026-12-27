@@ -125,8 +125,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.expenses", to: EXPENSES_PATH, icon: Receipt, anyPermission: expenseReaders },
       { labelKey: "nav.vendors", to: "/finance/vendors", icon: Store, anyPermission: expenseReaders },
       { labelKey: "nav.profitLoss", to: "/finance/profit-and-loss", icon: Scale, anyPermission: expenseReaders, allPermissions: revenueReaders },
-      // until the other reports are built, the entry needs what the Money report needs
-      { labelKey: "nav.reports", to: REPORTS_PATH, icon: ReportsIcon, anyPermission: expenseReaders, allPermissions: revenueReaders },
+      // until the Overview is built (clients.business_metrics alone), the entry needs what Money or Client health needs
+      { labelKey: "nav.reports", to: REPORTS_PATH, icon: ReportsIcon, anyPermission: ["finance.view", ...expenseReaders], allPermissions: businessReaders },
       { labelKey: "nav.financeSettings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
       { labelKey: "nav.exchangeRates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
       { labelKey: "nav.expenseCategories", to: EXPENSE_CATEGORIES_PATH, icon: Tags, anyPermission: expenseReaders },

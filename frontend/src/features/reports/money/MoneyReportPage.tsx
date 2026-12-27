@@ -2,14 +2,14 @@ import { TriangleAlert } from "lucide-react";
 
 import { ReportsIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
-import { useClientOptions, useAutoRetry } from "@/features/finance/expenses/useExpenseData";
-import { ErrorBanner } from "@/features/finance/expenses/states";
+import { useClientOptions } from "@/features/finance/expenses/useExpenseData";
 import { useT } from "@/i18n";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { BigMoney, Change, KpiCard, NotMeasured } from "../kit/Figures";
+import { ReportBody } from "../kit/ReportFrame";
 import { ReportShell } from "../kit/ReportShell";
-import { ReportEmpty, ReportSkeleton } from "../kit/ReportStates";
+import { ReportEmpty } from "../kit/ReportStates";
 import { type ComparedAmount, type MoneyReport, useGetMoneyReportQuery } from "../reportsApi";
 import { type ReportFilters, useReportFilters } from "../useReportFilters";
 import { againstText, CLIENTS, counted, countText, leftOut, moneyText } from "../words";
@@ -35,7 +35,6 @@ export function MoneyReportPage() {
   const filters = useReportFilters();
   const { clients } = useClientOptions();
   const report = useGetMoneyReportQuery(filters.params);
-  useAutoRetry(report.isError, () => void report.refetch());
   const data = report.isError ? undefined : report.currentData;
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
   const left = data ? leftOut([data.collected.without_rate, data.invoiced.without_rate, data.owed.without_rate]) : [];
@@ -44,9 +43,8 @@ export function MoneyReportPage() {
     <ReportShell current="money" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with}
       source={data && (data.client ? fill("From the panel's own records: {name} only.", { name: data.client.name })
         : fill("From the panel's own records: all {clients}.", { clients: counted(data.per_student.clients, language, CLIENTS) }))}>
-      {report.isError ? <ErrorBanner title={fill("We could not load this report")} since={null} retrying onRetry={() => void report.refetch()} />
-        : !data ? <ReportSkeleton text={fill("Getting the numbers…")} />
-          : isEmpty(data) ? (
+      <ReportBody query={report}>
+        {(data) => isEmpty(data) ? (
             <ReportEmpty icon={ReportsIcon} title={fill("Nothing in this period")} text={fill("No payments and no invoices between these days. Try a longer period.")}>
               {filters.period !== "this_year" && <Button size="compact" className="h-7 px-3" onClick={() => filters.setPeriod("this_year")}>{fill("Show this year")}</Button>}
             </ReportEmpty>
@@ -66,6 +64,7 @@ export function MoneyReportPage() {
               <ByClientCard report={data} />
             </>
           )}
+      </ReportBody>
     </ReportShell>
   );
 }

@@ -20,12 +20,13 @@ export function Legend({ series }: { series: Pick<Series, "label" | "fill">[] })
  * Columns per month, side by side or stacked, drawn as the boards do: three gridlines, the scale on the start edge, the first month at the
  * start (the right in Arabic). A value under zero draws nothing: the tooltip, the label and the table say it.
  */
-export function Columns({ labels, series, stacked = false, height = 150, text }: {
+export function Columns({ labels, series, stacked = false, height = 150, text, whole = false }: {
   labels: string[]; series: Series[]; stacked?: boolean; height?: number; text: (value: number) => string;
+  /** The values are counts: the scale then has whole numbers only. */ whole?: boolean;
 }) {
   const at = (one: Series, index: number) => Math.max(0, one.values[index] ?? 0);
   const highest = Math.max(0, ...labels.map((_, index) => (stacked ? series.reduce((sum, one) => sum + at(one, index), 0) : Math.max(...series.map((one) => at(one, index))))));
-  const top = axisTop(highest);
+  const top = whole ? Math.max(2, 2 * Math.ceil(axisTop(highest) / 2)) : axisTop(highest);
   const ticks = highest > 0 ? [0, 0.5, 1] : [0];
   const step = Math.ceil(labels.length / 8); // more than eight names do not fit under their columns
   const percent = (value: number) => `${(value / top) * 100}%`;

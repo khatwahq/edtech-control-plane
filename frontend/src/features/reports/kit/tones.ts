@@ -7,5 +7,7 @@ export const FILL = {
   ink: "bg-t1",
   pale: "bg-[color-mix(in_srgb,var(--color-t3)_22%,var(--color-surface))]",
   bad: "bg-bad-fill",
+  ok: "bg-success",
+  warn: "bg-warning",
 } as const;
 export type Fill = keyof typeof FILL;
