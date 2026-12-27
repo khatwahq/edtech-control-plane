@@ -1079,3 +1079,16 @@ def report_week(user, key: str, start: datetime, end: datetime) -> dict:
         "demos_booked": report_rows.demos_booked(user, key, start, end),
         **report_rows.ended(user, key, start, end),
     }
+
+
+def report_contacts(user, key: str) -> list:
+    from . import report_rows
+
+    return report_rows.contacts(user, key)
+
+
+def report_followups(user, key: str) -> list:
+    """Those that were not cancelled."""
+    from . import report_rows
+
+    return report_rows.followups(user, key)

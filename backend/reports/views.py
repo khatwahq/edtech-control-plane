@@ -10,6 +10,7 @@ block also its own page's, else ``{"hidden": true}`` |
 | ``/api/reports/operations/`` | the Operations page (Screen 81) | a server read permission; the deployments and the
 alerts in it also theirs, else ``{"hidden": true}`` |
 | ``/api/reports/sales/`` | the Sales page (Screen 80) | a CRM read permission; its scope decides the leads |
+| ``/api/reports/crm-activity/`` | the CRM activity page (Screen 84) | as the Sales page |
 
 Every report takes ``period`` (``core.periods``; default ``this_month``) and ``client`` (a client's id)."""
 
@@ -27,7 +28,7 @@ from expenses import services as expenses
 from fleet.models import Client, Server
 from rbac import services as rbac
 
-from . import health, khatwa_ai, money, operations, overview, sales
+from . import crm_activity, health, khatwa_ai, money, operations, overview, sales
 
 HEALTH_NEEDS = ("clients.business_metrics", "finance.view")
 
@@ -149,5 +150,14 @@ class SalesView(APIView):
         user = request.user
         period = parse_period(request.query_params) or parse_period({"period": "this_month"})
         answer = Response(sales.report(user, sales.crm_key(user), period))
+        answer["Cache-Control"] = "no-store"
+        return answer
+
+
+class CrmActivityView(SalesView):
+    def get(self, request):
+        user = request.user
+        period = parse_period(request.query_params) or parse_period({"period": "this_month"})
+        answer = Response(crm_activity.report(user, sales.crm_key(user), period))
         answer["Cache-Control"] = "no-store"
         return answer

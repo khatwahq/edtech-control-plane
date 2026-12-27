@@ -160,3 +160,24 @@ then no expected total either.
 
 **What no lead has a field for** (`not_recorded`): the number of students, so no «حجمه قد إيه», and the money spent on a source, so no cost
 per lead or per client. Both need a field first.
+
+## 8. CRM activity (Screen 84), `GET /api/reports/crm-activity/`
+
+Needs a CRM read permission. With scope `own` it counts what was done on the reader's own leads, and `scope` says so. No client filter.
+
+A **contact** is a logged call, WhatsApp, meeting or demo; a note is none. A call **reached** the lead unless it ended in no answer, busy or a
+wrong number.
+
+| Block | What it is |
+| --- | --- |
+| `calls`, `answered` | of the period, against the period before |
+| `first_response` | the median time from the lead's coming in to its first contact, for the leads of the period; `not_contacted` counts those still waiting |
+| `overdue` | follow-ups late **now**, by the CRM's own rule |
+| `by_week` | the newest 8 weeks up to the period's last day, from Saturday; a demo is in `meetings` |
+| `by_speed` | the leads of the period by how fast the first contact was, and how many are won by now |
+| `call_times` | the share of calls that reached the lead, by weekday (0 is Monday) and two hours. Under 5 calls: `null`, and it cannot be `best` |
+| `contacts_to_win` | the leads won in the period, by the contacts logged before that |
+| `sellers` | calls, WhatsApp and demos by who logged them; won leads, first contact and late follow-ups by whom they are assigned to. `won_of_demos_bp`: of the leads they showed a demo in the period, those won by now |
+| `on_time` | follow-ups due in the month, done before they were late. A moved follow-up counts by its new day only: the panel does not keep the old one |
+| `outcomes` | how the calls ended |
+| `demos` | leads with a demo planned or logged in the month, and those that had it; a lead counts once a month |
