@@ -31,11 +31,13 @@ _SEPARATORS = re.compile("[\\s\\-().\u00a0/]")
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "0123456789" * 2)
 _E164_DIGITS = re.compile(r"[1-9][0-9]{7,14}")
 _email = EmailValidator()
-# in written text: an address; and 7 digits or more (Arabic ones too) with what people type between them, but no date
+# in written text: an address; and 7 digits or more (Arabic ones too) with what people type between them, every dash
+# and a comma right between two digits included, but no date and no amount written in thousands (1,250,000)
 _ADDRESS_IN_TEXT = re.compile(r"[^\s@<>(),;:]+@[^\s@<>(),;:]+")
 _NUMBER_IN_TEXT = re.compile(
-    r"(?P<date>(?:(?:19|20)\d\d([-/.])\d\d?\2\d\d?|\d\d?([-/.])\d\d?\3(?:19|20)\d\d)(?![-/.]?\d))"
-    r"|\+?\d(?:[\s\-()./]{0,3}\d){6,}"
+    r"(?P<keep>(?:(?:19|20)\d\d([-/.])\d\d?\2\d\d?|\d\d?([-/.])\d\d?\3(?:19|20)\d\d)(?![-/.]?\d)"
+    r"|(?<!\d)[1-9\u0661-\u0669]\d{0,2}(?:[,\u066c]\d{3})+(?![,\u066c]?\d))"
+    r"|\+?\d(?:(?:[\s\-\u2010-\u2015\u2212_()./]{0,3}|[,\u060c\u066c])\d){6,}"
 )
 
 
@@ -141,4 +143,4 @@ def hide_in_text(text: str) -> str:
     """``text`` with every phone number and email address in it replaced by ``•••``: for a list of many leads, where a
     contact somebody typed into a note would be read outside the reveal, its budget and its audit event."""
     text = _ADDRESS_IN_TEXT.sub(MASK * 3, text)
-    return _NUMBER_IN_TEXT.sub(lambda found: found.group("date") or MASK * 3, text)
+    return _NUMBER_IN_TEXT.sub(lambda found: found.group("keep") or MASK * 3, text)

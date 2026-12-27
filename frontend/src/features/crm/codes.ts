@@ -102,6 +102,7 @@ export const ACTIVITY_KIND_TEXT: Record<string, string> = {
   reopened: "Reopened",
   converted: "Converted",
   erased: "Personal data erased",
+  revealed: "Contact shown",
 };
 
 /** Every outcome of a logged activity (backend crm/models.py OUTCOMES). */
@@ -117,6 +118,13 @@ export const OUTCOME_TEXT: Record<string, string> = {
   no_show: "No show",
   rescheduled: "Rescheduled",
   cancelled: "Cancelled",
+  call_back_later: "Call back later",
+  interested: "Interested",
+  not_interested: "Not interested",
+  // which contact was shown (kind "revealed")
+  phone: "Phone",
+  whatsapp: "WhatsApp",
+  email: "Email",
 };
 
 /** A follow-up's kind (backend crm/models.py FollowUp.Kind). */
@@ -131,10 +139,10 @@ export const FOLLOWUP_KIND_TEXT: Record<string, string> = {
 /** The kinds a person logs and their fixed outcomes (backend crm/models.py PEOPLE_KINDS and OUTCOMES). */
 export const LOGGED_KINDS = ["call", "whatsapp", "meeting", "demo", "note"] as const;
 export const OUTCOMES: Record<string, string[]> = {
-  call: ["answered", "no_answer", "busy", "wrong_number"],
-  whatsapp: ["replied", "no_reply", "sent"],
-  meeting: ["held", "no_show", "rescheduled", "cancelled"],
-  demo: ["held", "no_show", "rescheduled", "cancelled"],
+  call: ["answered", "no_answer", "busy", "call_back_later", "interested", "not_interested", "wrong_number"],
+  whatsapp: ["replied", "no_reply", "sent", "call_back_later", "interested", "not_interested"],
+  meeting: ["held", "no_show", "rescheduled", "cancelled", "call_back_later", "interested", "not_interested"],
+  demo: ["held", "no_show", "rescheduled", "cancelled", "call_back_later", "interested", "not_interested"],
 };
 export const TIMED_KINDS = ["call", "meeting", "demo"];
 
