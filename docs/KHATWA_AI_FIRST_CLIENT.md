@@ -10,7 +10,7 @@ Checked against the code on 27 December 2026. Part 5 lists what the panel cannot
 | What | Meaning | Where it is set |
 |---|---|---|
 | Client's monthly pool | All the minutes the client's students share in a month. It starts again on the renewal day | Panel: **Khatwa AI → العملاء → «ضيف عميل»** |
-| Minutes per student | The most one student can use in a month. The service starts every client at **20** | The client's own staff dashboard: **AI Speaking Reviewer → دقايق كل طالب**. Not in the panel yet (part 5) |
+| Minutes per student | The most one student can use in a month. The service starts every client at **20** | The client's own staff dashboard: **AI Speaking Reviewer → دقايق كل طالب**. It is the teacher's decision, not the panel's |
 | Extra minutes | A pack the client asks for when the pool runs low. It is added to this month's pool only | Client asks, you approve in the panel |
 
 The student limit does not reserve anything. 1,000 students with 20 minutes each may use up to 20,000 minutes together;
@@ -36,11 +36,19 @@ Do this after the AI service is running on its own server.
 
    ```sh
    cd /opt/control-plane
-   deploy/scripts/check-env.sh
-   docker compose -f deploy/compose.prod.yml up -d backend
+   C="docker compose -f deploy/compose.prod.yml"
+   if grep -q '^PANEL_MODE=proxy$' deploy/.env; then C="$C -f deploy/compose.proxy.yml"; fi
+   $C ps --format 'table {{.Service}}\t{{.Status}}'
    ```
 
-   **You should see:** `OK` from the check, then the backend started again.
+   **You should see:** the running panel's services. **An empty table means the wrong stack: stop.** Then:
+
+   ```sh
+   deploy/scripts/check-env.sh && $C up -d --no-deps backend
+   sleep 40; $C ps backend
+   ```
+
+   **You should see:** `OK` from the check, then `backend` healthy. The panel is away for a few seconds.
 5. Open **Khatwa AI**. If it still says «البانل مش متوصّل بخدمة الـ AI.» (The panel is not connected to the AI service.),
    one of the two lines is empty or the backend was not started again.
 6. Open **المزودين** (Providers) and press **«اختبر الاتصال»** (Test connection) on Azure Speech and on Claude. Each press is
@@ -120,7 +128,6 @@ which uses the free minutes first and then the paid tier. The steps are in the A
 | 1 | **The panel cannot turn AI Speaking on for a client.** The feature is still marked "not released" in the panel, so a package or a client's own set that has it is refused | Needs a platform release that has Speaking, installed on the client's server with the new student and staff screens on, then a panel update that marks the feature as released |
 | 2 | **No screen makes the client's AI key.** The client's platform cannot call the AI service without one | Make it with the commands in the AI service's go-live runbook (step 5), using the client's own record, not the test one. It is shown once. Type it into the client server's settings as `AISR_API_KEY`, next to `AISR_URL` |
 | 3 | No screen changes a client's pool, price or renewal day after it was added | Get them right in «ضيف عميل». Do not change the pool on the AI service directly: the panel would keep showing the old subscription |
-| 4 | The panel does not show or set the minutes per student | Use the client's staff dashboard (part 2) |
 
 ## 6. Before students start
 
