@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { axisTop, countText, digitsOf, leftOut, percentOf, periodSentence, againstText, tickText } from "./words";
+import { axisTop, countText, digitsOf, leftOut, percentOf, periodSentence, againstText, tickText, wholeTop } from "./words";
 import type { Span } from "./reportsApi";
 
 const fill = (en: string, values?: Record<string, string | number>) => en.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key]));
@@ -32,5 +32,9 @@ describe("the words of a report", () => {
   it("adds what has no rate per currency, never two currencies together", () => {
     const usd = { currency: "USD", amount_minor: 4000, exponent: 2 };
     expect(leftOut([[usd], [usd, { currency: "EUR", amount_minor: 100, exponent: 2 }]])).toEqual([{ ...usd, amount_minor: 8000 }, { currency: "EUR", amount_minor: 100, exponent: 2 }]);
+  });
+
+  it("ends an axis of counts at a round even number", () => {
+    expect([0, 1, 3, 5, 9, 11, 16, 45, 99, 130, 5200].map(wholeTop)).toEqual([2, 2, 4, 6, 10, 12, 20, 50, 100, 150, 6000]);
   });
 });

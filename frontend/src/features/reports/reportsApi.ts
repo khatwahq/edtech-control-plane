@@ -167,8 +167,31 @@ export interface SalesReport {
   not_recorded: string[];
 }
 
+export interface CrmActivityReport {
+  period: Span; compared_with: Span | null; scope: string;
+  calls: SalesCount;
+  answered: { count: number; bp: number | null; previous_bp: number | null };
+  first_response: { median_minutes: number | null; leads: number; not_contacted: number };
+  overdue: { count: number };
+  by_week: { from: string; calls: number; whatsapp: number; meetings: number }[];
+  by_speed: { speed: string; leads: number; won: number; won_bp: number | null }[];
+  /** `weekday` 0 is Monday. `answered_bp` is null under `min_calls` calls. */
+  call_times: { min_calls: number; slot_hours: number; best: CallSlot | null; rows: CallSlot[] };
+  contacts_to_win: { contacts: string; won: number }[];
+  sellers: { seller: { id: string; name: string }; calls: number; answered_bp: number | null; whatsapp: number; demos: number; won: number; won_of_demos_bp: number | null; first_response_minutes: number | null; overdue: number }[];
+  on_time: { month: string; due: number; on_time: number; bp: number | null }[];
+  outcomes: { outcome: string; count: number; share_bp: number | null }[];
+  demos: { month: string; booked: number; held: number }[];
+}
+interface CallSlot { weekday: number; hour: number; calls: number; answered_bp: number | null }
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getCrmActivityReport: build.query<CrmActivityReport, ReportParams>({
+      query: (params) => ({ url: "reports/crm-activity/", params }),
+      providesTags: ["Prospects"],
+      extraOptions: { silent: true },
+    }),
     getSalesReport: build.query<SalesReport, ReportParams>({
       query: (params) => ({ url: "reports/sales/", params }),
       providesTags: ["Prospects", "Payments"],
@@ -197,4 +220,4 @@ const reportsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetAiReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;
+export const { useGetAiReportQuery, useGetCrmActivityReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;

@@ -4,7 +4,7 @@ import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Mono } from "@/features/finance/expenses/bits";
 import { cn } from "@/lib/utils";
 
-import { axisTop, tickText } from "../words";
+import { axisTop, wholeTop, tickText } from "../words";
 import { FILL, type Fill } from "./tones";
 
 /** One series of a chart. `null`: not known, nothing is drawn. */
@@ -30,7 +30,7 @@ export function Plot({ labels, series, highest, height, text, top: end, said: sp
   /** The names are long (a day and its month): every second one is written. */ wide?: boolean;
   slotClass?: string; slot?: (index: number, percent: (value: number) => string) => ReactNode; over?: (share: (value: number) => number) => ReactNode;
 }) {
-  const top = end ?? (whole ? Math.max(2, 2 * Math.ceil(axisTop(highest) / 2)) : axisTop(highest));
+  const top = end ?? (whole ? wholeTop(highest) : axisTop(highest));
   const ticks = highest > 0 ? [0, 0.5, 1] : [0];
   const step = Math.ceil(labels.length / (wide ? 4 : 8)); // more than eight names, or four long ones, do not fit
   const share = (value: number) => value / top;
