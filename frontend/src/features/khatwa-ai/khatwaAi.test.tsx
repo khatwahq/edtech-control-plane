@@ -330,8 +330,6 @@ describe("Khatwa AI: the client platforms' keys", () => {
     expect(await screen.findByText(whole)).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.getByText(whole)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Copy" }));
-    expect(await navigator.clipboard.readText()).toBe(whole);
     await user.click(screen.getByRole("button", { name: "I have put it on the server" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(screen.getByRole("button", { name: "New key" }));

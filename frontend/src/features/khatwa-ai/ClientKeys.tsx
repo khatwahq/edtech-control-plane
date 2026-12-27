@@ -1,4 +1,4 @@
-import { Check, Copy, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
@@ -88,25 +88,13 @@ function NewKey({ client, onClose }: { client: AiClientRef; onClose: () => void 
   );
 }
 
-/** The only time the whole key is on a screen. A click beside the dialog does not lose it. */
+/** The only time the whole key is on a screen. A click beside the dialog does not lose it. The panel never writes to the clipboard: one click selects the whole key. */
 function ShowKey({ client, issued, onDone }: { client: AiClientRef; issued: AiIssuedKey; onDone: () => void }) {
   const { tx } = useAiText();
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(issued.key);
-      setCopied(true);
-    } catch {
-      toast.error(tx("Could not copy. Select the key and copy it by hand."));
-    }
-  }
-
   return (
-    <Modal open mustChoose onClose={onDone} title={tx("The key of {name}", { name: client.name })} description={tx("Copy it now: it cannot be shown again. Put it on the client's server as AISR_API_KEY. Do not send it in a chat or an email.")}>
+    <Modal open mustChoose onClose={onDone} title={tx("The key of {name}", { name: client.name })} description={tx("Click the key to select it, then copy it with Ctrl+C or ⌘C: it cannot be shown again. Put it on the client's server as AISR_API_KEY. Do not send it in a chat or an email.")}>
       <code dir="ltr" aria-label={tx("New key")} className="block select-all break-all rounded-lg border border-line bg-track px-3.5 py-3 font-mono text-[13px] leading-[1.6] text-t1">{issued.key}</code>
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" size="large" onClick={() => void copy()}>{copied ? <Check aria-hidden="true" strokeWidth={1.75} className="size-3.5" /> : <Copy aria-hidden="true" strokeWidth={1.75} className="size-3.5" />}{tx(copied ? "Copied" : "Copy")}</Button>
         <Button size="large" onClick={onDone}>{tx("I have put it on the server")}</Button>
       </div>
     </Modal>
