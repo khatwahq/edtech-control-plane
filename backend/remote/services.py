@@ -55,7 +55,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepareFile
+from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepare, ServerPrepareFile
 from features.models import FeatureFile, MacRotation
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
@@ -641,7 +641,15 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
                 if b"--stage)" in files["edtech-ops-setup.sh"]:
                     stage = "live" if target.live else "uat"  # a live client's server is never marked UAT
                 cidr = str(getattr(settings, "REMOTE_PREPARE_FROM", "") or "")
-                command = actions.prepare_command(target.slug, cidr, stage)
+                # guard: unscoped-ok: the folders of the prepare it was asked to run (a system read)
+                adopt = ServerPrepare.objects.filter(pk=prepare_id).values_list("adopt_app_dir", "adopt_backup_dir")
+                app_dir, backup_dir = adopt.first() or ("", "")
+                if app_dir:
+                    command = actions.adopt_command(
+                        target.slug, cidr, app_dir=app_dir, backup_dir=backup_dir, live=stage == "live"
+                    )
+                else:
+                    command = actions.prepare_command(target.slug, cidr, stage)
             stdin = actions.check_prepare_stdin(_tar(files, ops_key.public_key))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None

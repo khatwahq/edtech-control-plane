@@ -261,7 +261,10 @@ _register(
 # GAP 4, "prepare a new server" (docs/design/prepare-server.md): ids, the tag, fixed codes and the result line's typed
 # fields only; never the session's output, the result line's free text, a key, stdin or an address.
 _PREP = ("prepare_id", "tag")
-_register("server.prepare_requested", "Prepare a new server requested (Owner, label typed, step-up)", *_PREP)
+_register(
+    "server.prepare_requested", "Prepare of a server requested, new or adopted (Owner, label typed, step-up)", *_PREP,
+    "adopt",
+)  # fmt: skip
 _register(
     "server.prepare_host_key_confirmed", "Host key of a server being prepared confirmed and pinned (Owner)", *_PREP,
     "fingerprint",
@@ -278,6 +281,7 @@ _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
     "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
+    "adopt", "adopted_version",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"

@@ -50,7 +50,8 @@ signed file with the **first** deploy of a **fresh** server (``first_gated``): t
 ``owner_required``, ``first_gated_not_needed``, ``not_fresh`` and ``first_gated_file_not_shippable``. Never for an
 ``update`` or a ``reconcile``.
 Fresh (``fresh_server``, fail closed): the server is ``provisioned`` with no installed release; its agent's last report
-has no ``release`` key at all (a version, junk or a ``features`` block all count); none of its deployments ever reached
+has no ``release`` key at all (a version, junk or a ``features`` block all count); it was not adopted with a running
+app (prepare-server.md §9); none of its deployments ever reached
 ``running`` and none of its deliveries ever reached the installer. The fourth signal is the server's own: the
 dry-run's result line (``exitmap.fresh_dry_run``), checked by the engine when the dry-run ends.
 
@@ -294,6 +295,9 @@ def fresh_server(server: Server) -> bool:
     if server.status != Server.Status.PROVISIONED or server.installed_release_id is not None:
         return False
     if not _reports_no_release(server.pk):
+        return False
+    # guard: unscoped-ok: whether the server was adopted with an app already on it (a system read)
+    if ServerPrepare.objects.filter(server=server).exclude(adopted_version="").exists():
         return False
     # guard: unscoped-ok: whether any deployment of this server ever ran deploy.sh (a system read)
     ran = Deployment.objects.filter(server=server).filter(Q(started_at__isnull=False) | Q(state__in=_RAN))

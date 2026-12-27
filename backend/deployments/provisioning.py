@@ -23,6 +23,10 @@ root still accepts the key (a critical alert; ``remove_key`` tries again). Any f
 rows (``server.prepare_finished``, ``server.prepare_key_left``) that the default worker records with their alerts and
 Owner notices. ``tick`` (the default worker, every minute) fails a step still in progress past its deadline.
 
+**Adopting a server that already runs the client's platform** (prepare-server.md §9): the same flow with the folders it
+has (``Folders``). A release older than ``VERIFIER_SINCE`` cannot write the features floor, the setup's last step: such
+a server ends ``ok`` with ``floor_pending`` and is prepared once more after its first deploy from the panel.
+
 Lock order (web): the actor, the server, the prepare row, the session, the step-up, the audit event.
 """
 
@@ -89,10 +93,51 @@ FAILURE_CODES = (
     "not_ssh_worker", "server_not_found", "server_archived", "address_not_public", "host_hold", "no_key",
     "bootstrap_key_expired", "key_unreadable", "host_key_unknown", "auth_refused", "unreachable", "bad_key",
     "not_configured", "invalid_slug", "invalid_from", "invalid_command", "invalid_scripts", "invalid_key",
+    # adopting a server that already runs the client's platform (§9)
+    "adopt_no_app", "adopt_wrong_client", "invalid_app_folder", "invalid_backup_folder",
 )  # fmt: skip
 
 
 # --- helpers ---------------------------------------------------------------------------------------------------------
+
+
+VERIFIER_SINCE = (1, 3, 0)  # the first platform release whose image can verify a features file (FEATURES_INSTALL.md)
+APP_DIR = re.compile(r"/opt(/edtech)?/[a-z0-9]+(-[a-z0-9]+)*")  # remote.actions.check_app_dir checks it again
+_ADOPT_VERSION = re.compile(r"adopt_version=(v\d{1,5}\.\d{1,5}\.\d{1,5})")
+_ADOPT_STOPPED = {66: "adopt_no_app", 67: "adopt_wrong_client"}  # the command's own exit codes, before the setup
+
+
+@dataclass(frozen=True)
+class Folders:
+    """Where a server being adopted keeps the app and its backups."""
+
+    app_dir: str
+    backup_dir: str
+
+
+def check_folders(app_dir: str, backups: str) -> Folders:
+    """``backups``: ``app`` (below the app folder) or ``root`` (``/root/backups``)."""
+    if len(app_dir) > 80 or app_dir == "/opt/edtech" or not APP_DIR.fullmatch(app_dir):
+        raise Invalid("The app folder must be /opt/<name> or /opt/edtech/<name>.", "invalid_app_folder")
+    return Folders(app_dir, "/root/backups" if backups == "root" else f"{app_dir}/backups")
+
+
+def _last_done(server_id) -> ServerPrepare | None:
+    # guard: unscoped-ok: the server's own prepares, for an Owner's request and dialog
+    rows = ServerPrepare.objects.filter(server_id=server_id, state__in=(P.OK, P.KEY_LEFT, P.CLOSING))
+    return rows.order_by("-created_at").first()
+
+
+def adopted_folders(server_id) -> Folders | None:
+    """The folders a server was adopted with, by its newest prepare that did its work; None when it was not."""
+    row = _last_done(server_id)
+    return Folders(row.adopt_app_dir, row.adopt_backup_dir) if row and row.adopt_app_dir else None
+
+
+def floor_pending(row: ServerPrepare) -> bool:
+    """The setup did all but the features floor, because the adopted server runs a release that cannot verify a file:
+    prepare it once more after its first deploy."""
+    return bool(row.adopt_app_dir) and row.state in (P.OK, P.KEY_LEFT, P.CLOSING) and row.result_floor in ("failed",)
 
 
 def _session(request):
@@ -264,8 +309,12 @@ def refused_releases(limit: int = 5) -> list[tuple[Release, str]]:
 
 
 @audit.refusals("server.prepare_requested", target_type="server", target_arg="server")
-def request(actor, server: Server, *, release_id, confirm_label: str, request=None) -> ServerPrepare:
-    """A new prepare of ``server``: the scan of its host key is queued. One active prepare per server."""
+def request(
+    actor, server: Server, *, release_id, confirm_label: str, adopt: Folders | None = None, request=None
+) -> ServerPrepare:
+    """A new prepare of ``server``: the scan of its host key is queued. One active prepare per server. ``adopt``: the
+    folders of a server that already runs the client's platform. A server prepared before keeps the folders it was
+    prepared with: other ones would point its deploys at a second, empty app."""
     with transaction.atomic():
         actor, _permissions = rbac.lock_actor(actor)
         _owner(actor)
@@ -280,6 +329,10 @@ def request(actor, server: Server, *, release_id, confirm_label: str, request=No
         _check_release(release)
         _check_keys(server)
         _busy(server)
+        if _last_done(server.pk) is not None and adopt != adopted_folders(server.pk):
+            raise Conflict(
+                "This server was prepared with other folders. Prepare it again with the same ones.", "other_folders"
+            )
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), PURPOSE)
         try:
@@ -290,12 +343,14 @@ def request(actor, server: Server, *, release_id, confirm_label: str, request=No
                     release=release,
                     requested_by=actor,
                     deadline=timezone.now() + QUEUE_LIMIT,  # SCAN_LIMIT from the claim
+                    adopt_app_dir=adopt.app_dir if adopt else "",
+                    adopt_backup_dir=adopt.backup_dir if adopt else "",
                 )
         except IntegrityError:
             raise Conflict("This server is already being prepared.", "prepare_in_progress") from None
         audit.record(
             "server.prepare_requested", actor=actor, target_type="server", target_id=server.pk, request=request,
-            details=_details(row),
+            details=_details(row, adopt=adopt is not None),
         )  # fmt: skip
         transaction.on_commit(lambda: _send(SSH_SCAN, row.pk))
     return row
@@ -454,6 +509,8 @@ def _finished_event(row: ServerPrepare, **extra) -> None:
             baseline_status=row.baseline.get("status", ""),
             baseline_exit=row.baseline.get("exit_code"),
             baseline_changed=row.baseline.get("changed"),
+            adopt=bool(row.adopt_app_dir),
+            adopted_version=row.adopted_version,
             report_signer=row.result_report_fingerprint_code,
             report_signer_fingerprint=row.result_report_fingerprint,
             **extra,
@@ -796,6 +853,23 @@ def record_baseline(prepare_id, outcome, *, refusal: str = "") -> bool:
         return True
 
 
+def _adopted_version(lines: list[str]) -> str:
+    """The version an adopted server said it runs: the command's own line, printed before the setup's output."""
+    found = next((match for line in lines or [] if (match := _ADOPT_VERSION.fullmatch(line.strip()))), None)
+    return found.group(1) if found else ""
+
+
+def _only_the_floor_is_left(row: ServerPrepare, result: Result, exit_status) -> bool:
+    """An adopted server on a release without the features verifier: the setup's last step, the floor, cannot run there
+    and the setup says ``failed`` with exit 1, every other step done (platform FEATURES_INSTALL.md, "Rollout to
+    existing servers"). ``floor`` is ``failed`` only when that step ran; any earlier failure leaves it ``not_run``."""
+    version = prechecks.semver(row.adopted_version)
+    return (
+        bool(row.adopt_app_dir) and version is not None and version < VERIFIER_SINCE
+        and (result.status, result.exit_code, result.floor, exit_status) == ("failed", 1, "failed", 1)
+    )  # fmt: skip
+
+
 def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
     """The setup's outcome. True when it ended ``ok`` (the server is now ``provisioned``); then the key goes."""
     with transaction.atomic():
@@ -809,6 +883,8 @@ def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
         row.exit_status, row.lost = outcome.exit_status, bool(outcome.lost)
         row.log = scrub(outcome.lines)
         result = parse_result(outcome.lines)
+        if row.adopt_app_dir:
+            row.adopted_version = _adopted_version(outcome.lines)
         if result is not None:
             row.result_status, row.result_exit_code, row.result_changed = (
                 result.status,
@@ -823,8 +899,12 @@ def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
                 logger.warning("prepare %s: report_key_fingerprint ignored (report_key_invalid)", row.pk)
         if outcome.lost:
             code = "lost"
+        elif row.adopt_app_dir and result is None and outcome.exit_status in _ADOPT_STOPPED:
+            code = _ADOPT_STOPPED[outcome.exit_status]
         elif result is None:
             code = "no_result_line"
+        elif _only_the_floor_is_left(row, result, outcome.exit_status):
+            code = ""
         elif not result.ok or outcome.exit_status != 0:
             code = "setup_failed"
         else:

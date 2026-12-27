@@ -886,3 +886,104 @@ def test_prepare_tells_the_setup_the_clients_stage(
     [command] = [call["command"] for call in fake.calls if "edtech-ops-setup.sh" in call["command"]]
     assert actions.PREPARE_FORM.fullmatch(command)
     assert (flag in command) if flag else ("--stage" not in command)
+
+
+# --- adopting a server that already runs the client's platform (prepare-server.md §9) --------------------------------
+
+ADOPT = {"app_dir": "/opt/client-p-app", "backups": "root"}
+FLOOR_LEFT = result_line("failed", 1, floor="failed", reason="the features floor: verifier_unavailable")
+
+
+def ask_adopt(actor, clock, world, adopt=ADOPT):
+    actor.step_up(clock, "deploy.provision")
+    return actor.send("post", url(world), {"release": str(world.release.pk), "confirm": LABEL, "adopt": adopt})
+
+
+def adopting(actor, clock, world, fetched):
+    assert ask_adopt(actor, clock, world).status_code == 202
+    scanned(world)
+    assert confirm(actor, clock, world).status_code == 200
+    hold_over(world)
+    assert start(actor, clock, world).status_code == 202
+    provisioning.fetch(current(world).pk)
+
+
+def test_an_older_server_is_adopted_in_its_own_folders_and_its_floor_waits(boss, clock, world, scan, fetched, fake):
+    adopting(boss, clock, world, fetched)
+    setup = transport.Outcome(1, ["adopt_version=v1.2.0", "edtech-ops-setup: FAILED", FLOOR_LEFT], False, 5)
+    fake.outcomes, fake.outcome = (
+        [transport.Outcome(0, BASELINE_OK, False, 5), setup],
+        transport.Outcome(0, [], False, 5),
+    )
+    prepare_jobs.run(str(current(world).pk))
+    row = current(world)
+    assert row.state == P.OK and row.adopted_version == "v1.2.0" and row.root_line_removed
+    command = fake.calls[1]["command"]
+    assert " --app-dir /opt/client-p-app --backup-dir /root/backups --from " in command and "--stage" not in command
+    server = Server.objects.get(pk=world.server.pk)
+    assert server.status == Server.Status.PROVISIONED
+    assert not prechecks.fresh_server(server)  # it runs a release: a first gated deploy is not for it
+    shown = boss.get(url(world)).json()
+    assert shown["adopted"] == {"app_dir": "/opt/client-p-app", "backup_dir": "/root/backups"}
+    fields = ("adopt", "app_dir", "backup_dir", "adopted_version", "floor_pending")
+    assert [shown["prepare"][name] for name in fields] == [True, "/opt/client-p-app", "/root/backups", "v1.2.0", True]
+    fleet.chain_ssh_events()
+    finished = events("server.prepare_finished")[-1].details
+    assert finished["adopt"] is True and finished["adopted_version"] == "v1.2.0"
+    assert events("server.prepare_requested")[-1].details["adopt"] is True
+
+
+@pytest.mark.parametrize(
+    ("lines", "exit_status", "code"),
+    [
+        (["adopt_no_app"], 66, "adopt_no_app"),
+        (["adopt_wrong_client"], 67, "adopt_wrong_client"),
+        (["adopt_version=v1.3.1", FLOOR_LEFT], 1, "setup_failed"),  # this one can verify: the floor must work
+        ([FLOOR_LEFT], 1, "setup_failed"),  # the version is not known
+        (["adopt_version=v1.2.0", result_line("failed", 1, floor="not_run")], 1, "setup_failed"),
+        (["adopt_version=v1.2.0", result_line("failed", 1, floor="failed")], 2, "setup_failed"),
+    ],
+)
+def test_any_other_failure_of_an_adoption_is_a_failure(
+    boss, clock, world, scan, fetched, fake, lines, exit_status, code
+):
+    adopting(boss, clock, world, fetched)
+    row = run_setup(fake, world, lines, exit_status=exit_status)
+    # guard: not-a-secret: a prepare's fixed failure word
+    assert (row.state, row.failure_code) == (P.FAILED, code)
+    assert Server.objects.get(pk=world.server.pk).status == Server.Status.PLANNED
+
+
+def test_a_new_server_whose_floor_failed_is_still_a_failure(boss, clock, world, scan, fetched, fake):
+    to_running(boss, clock, world, scan, fetched)
+    row = run_setup(fake, world, ["adopt_version=v1.2.0", FLOOR_LEFT], exit_status=1)
+    # guard: not-a-secret: a prepare's fixed failure word
+    assert (row.state, row.failure_code, row.adopted_version) == (P.FAILED, "setup_failed", "")
+
+
+@pytest.mark.parametrize("first", ["new", "adopted"])
+def test_a_prepared_server_is_prepared_again_only_with_its_own_folders(boss, clock, world, db, first):
+    adopted = {"adopt_app_dir": "/opt/client-p-app", "adopt_backup_dir": "/root/backups"}
+    ServerPrepare.objects.create(  # guard: unscoped-ok: test setup
+        server=world.server, client=world.client, release=world.release, requested_by=boss.user, state=P.OK,
+        **(adopted if first == "adopted" else {}),
+    )  # fmt: skip
+    Server.objects.filter(pk=world.server.pk).update(status="provisioned")
+    other = ask(boss, clock, world) if first == "adopted" else ask_adopt(boss, clock, world)
+    # guard: not-a-secret: the API's fixed refusal word
+    assert (other.status_code, other.json()["code"]) == (409, "other_folders")
+    if first == "adopted":
+        elsewhere = ask_adopt(boss, clock, world, {"app_dir": "/opt/client-p-app", "backups": "app"})
+        # guard: not-a-secret: the API's fixed refusal word
+        assert elsewhere.json()["code"] == "other_folders"
+    same = ask_adopt(boss, clock, world) if first == "adopted" else ask(boss, clock, world)
+    assert same.status_code == 202, same.content
+
+
+@pytest.mark.parametrize("app_dir", ["/srv/app", "/opt/edtech", "/opt/a/b", "/opt/../etc", "/opt/a;id", "opt/a"])
+def test_an_app_folder_of_another_form_is_refused(boss, clock, world, app_dir):
+    response = ask_adopt(boss, clock, world, {"app_dir": app_dir, "backups": "app"})
+    # guard: not-a-secret: the API's fixed refusal word
+    assert (response.status_code, response.json()["code"]) == (400, "invalid_app_folder")
+    assert ask_adopt(boss, clock, world, {"app_dir": "/opt/a", "backups": "/srv"}).status_code == 400
+    assert not ServerPrepare.objects.exists()  # guard: unscoped-ok: test

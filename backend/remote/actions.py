@@ -233,6 +233,25 @@ PREPARE_FORM = re.compile(
     + r"( --stage (uat|live))?"
     + re.escape(_PREPARE.split("{stage}")[1])
 )
+# Adopting a server that already runs a client's platform (prepare-server.md §9): the same command, with the app and
+# backup folders the Owner named, both of a closed form. Before the setup it checks that the folder holds an installed
+# platform of this very client and prints the version it runs; else it stops and nothing is changed.
+ADOPT_NO_APP, ADOPT_WRONG_CLIENT, ADOPT_VERSION = "adopt_no_app", "adopt_wrong_client", "adopt_version="
+_APP_DIR = r"/opt(/edtech)?/[a-z0-9]+(-[a-z0-9]+)*"
+APP_DIR = re.compile(_APP_DIR)
+APP_DIR_MAX = 80
+ROOT_BACKUPS = "/root/backups"
+_ADOPT = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    "a={app_dir}; for f in docker-compose.prod.yml .env backend/.env.prod .deploy/current_version; do "
+    'test -s "$a/$f" || {{ cd /; rm -rf -- "$d"; echo adopt_no_app; exit 66; }}; done; '
+    'grep -Eqx \'CLIENT_SLUG="?{slug}"?\' "$a/.env" || '
+    '{{ cd /; rm -rf -- "$d"; echo adopt_wrong_client; exit 67; }}; '
+    'printf "adopt_version=%s\\n" "$(head -c 32 "$a/.deploy/current_version" | tr -cd "v0-9.")"; '
+    'rc=0; bash "$d/edtech-ops-setup.sh" --pubkey "$d/edtech-ops.pub" --app-dir {app_dir} '
+    '--backup-dir {backup_dir} --from {cidr}{stage} || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
 KEY_BLOB = re.compile(r"AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")  # an ssh-ed25519 public key's base64 (68 chars)
 _CLOSE = (
     'set -eu; umask 077; f=/root/.ssh/authorized_keys; test -f "$f" || {{ echo absent; exit 0; }}; '
@@ -294,6 +313,35 @@ def prepare_command(slug: str, cidr: str, stage: str = "") -> str:
     if not PREPARE_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
+
+
+def check_app_dir(value) -> str:
+    """The app folder of a server being adopted: ``/opt/<name>`` or ``/opt/edtech/<name>``, nothing else."""
+    if not _ascii(value) or len(value) > APP_DIR_MAX or not APP_DIR.fullmatch(value) or value in ("/opt/edtech",):
+        raise InvalidArgument("app folder")
+    return value
+
+
+def check_backup_dir(value, app_dir: str) -> str:
+    """Its backup folder: root's own, or the one below the app folder."""
+    if value not in (ROOT_BACKUPS, f"{app_dir}/backups"):
+        raise InvalidArgument("backup folder")
+    return value
+
+
+def adopt_command(slug: str, cidr: str, *, app_dir: str, backup_dir: str, live: bool) -> str:
+    """:func:`prepare_command` for a server that already runs the client's platform. The folders are the ones it has,
+    checked again here; the command stops with ``adopt_no_app`` or ``adopt_wrong_client`` before the setup when they
+    are not this client's. Every value is of a closed form with nothing a shell reads, so the text is built once.
+    ``--stage`` only as ``live``: a server in use is never marked UAT, because go-live deletes demo data on one."""
+    checked = check_app_dir(app_dir)
+    return _ADOPT.format(
+        slug=check_slug(slug),
+        cidr=check_from(cidr),
+        app_dir=checked,
+        backup_dir=check_backup_dir(backup_dir, checked),
+        stage=" --stage live" if live else "",
+    )
 
 
 def rotation_stdin(rotation, paired) -> bytes:

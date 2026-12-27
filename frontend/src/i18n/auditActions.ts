@@ -67,7 +67,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'server.ssh_key_destroyed': 'مفتاح SSH للسيرفر اتدمّر',
   'remote.command_run': 'أمر ثابت اتنفّذ على سيرفر بـ SSH (deploy، dry-run، تثبيت features، أو عرض/ضبط panel-endpoints)',
   'remote.bootstrap_run': 'خطوة bootstrap اتنفّذت على سيرفر بـ root بالمفتاح لمرة واحدة (كل الـ Owners اتبلّغوا)',
-  'server.prepare_requested': 'تجهيز سيرفر جديد اتطلب (Owner، بكتابة الاسم وتأكيد إضافي)',
+  'server.prepare_requested': 'تجهيز سيرفر اتطلب، جديد أو شغّال (Owner، بكتابة الاسم وتأكيد إضافي)',
   'server.prepare_host_key_confirmed': 'الـ host key لسيرفر بيتجهّز اتأكّد واتثبّت (Owner)',
   'server.prepare_started': 'إعداد سيرفر بيتجهّز اتطلب (Owner، بكتابة الاسم وتأكيد إضافي)',
   'server.prepare_key_removal_requested': 'مسح root key بتاع اللوحة اتطلب تاني (Owner)',

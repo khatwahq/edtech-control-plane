@@ -497,6 +497,11 @@ class ServerPrepare(BaseModel):
     # only when the setup ended ok; and what the line said about it: "recorded", "empty" (setup stopped before the key
     # step), "absent" (an older setup) or "invalid" (anything else: ignored as absent). A prepare that ends ``ok``
     # pins it for the monthly ingest (finance.report_keys.pin_from_prepare).
+    # Adopting a server that already runs the client's platform (prepare-server.md §9): its app and backup folders, as
+    # the Owner named them ("" both: a new server, with the standard folders), and the version it said it runs.
+    adopt_app_dir = models.CharField(max_length=80, blank=True)
+    adopt_backup_dir = models.CharField(max_length=100, blank=True)
+    adopted_version = models.CharField(max_length=32, blank=True)
     result_report_fingerprint = models.CharField(max_length=71, blank=True)
     result_report_fingerprint_code = models.CharField(max_length=8, blank=True)
     log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
