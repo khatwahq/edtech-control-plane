@@ -57,7 +57,7 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     held = monitoring.daily_reports(user, list(clients), start - timedelta(days=7), day)
     now = {pk: monitoring.newest_speaking(held.get(pk, {}), day) for pk in clients}
     subscribed = [pk for pk in clients if pk in linked]
-    money = _money(user, Period(period.name, first, period.last), client)
+    money = service_money(user, Period(period.name, first, period.last), client)
     left = _minutes_left(user, clients)
 
     current = _span(held, first, day)
@@ -130,7 +130,7 @@ def _cost_per_minute(user, months: list[date], client: Client | None) -> list[di
     ]
 
 
-def _money(user, period: Period, client: Client | None) -> dict:
+def service_money(user, period: Period, client: Client | None) -> dict:
     found, why = ai.money_report(user, period)
     empty = {"why": why, "currency": "USD", "exponent": 6, "incomplete": [], "totals": None, "clients": None}
     if found is None:

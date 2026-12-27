@@ -7,9 +7,10 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from django.db.models import Min
+from django.db.models import Max, Min
 
-from .models import MetricDay, Outage, UptimeDay
+from . import server_page
+from .models import BackupRun, MetricDay, Outage, UptimeDay
 
 DISK, RESPONSE = "disk_pct_max", "app_mean_ms"
 
@@ -56,3 +57,9 @@ def daily_means(user, key: str, servers: list, first: date, last: date) -> dict:
 
 def first_probed_day(user, key: str) -> date | None:
     return UptimeDay.objects.for_user(user, key).aggregate(day=Min("day"))["day"]
+
+
+def last_good_backups(user, key: str, servers: list) -> dict:
+    """``{server id: when its newest good backup was taken}``; one that never had any is not in it."""
+    rows = BackupRun.objects.for_user(user, key).filter(server__in=servers, ok=True, kind__in=server_page.DUMP_KINDS)
+    return dict(rows.order_by().values("server_id").annotate(at=Max("stamp")).values_list("server_id", "at"))

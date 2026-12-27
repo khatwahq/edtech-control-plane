@@ -2,6 +2,8 @@
 
 | Route | GET | Needs |
 | --- | --- | --- |
+| ``/api/reports/overview/`` | the Overview page (Screen 75) | ``clients.business_metrics`` at scope all; each other
+block also its own page's, else ``{"hidden": true}`` |
 | ``/api/reports/money/`` | the Money page (Screen 76) | what the profit and loss needs (``expenses.profit_loss``) |
 | ``/api/reports/client-health/`` | the Client health page (Screen 77) | ``HEALTH_NEEDS``, at scope all |
 | ``/api/reports/khatwa-ai/`` | the Khatwa AI page (Screen 79) | ``clients.business_metrics`` and the AI Money tab's |
@@ -24,7 +26,7 @@ from expenses import services as expenses
 from fleet.models import Client, Server
 from rbac import services as rbac
 
-from . import health, khatwa_ai, money, operations
+from . import health, khatwa_ai, money, operations, overview
 
 HEALTH_NEEDS = ("clients.business_metrics", "finance.view")
 
@@ -115,5 +117,17 @@ class OperationsView(APIView):
         params, user = request.query_params, request.user
         period = parse_period(params) or parse_period({"period": "this_month"})
         answer = Response(operations.report(user, operations.server_key(user), period, visible_client(user, params)))
+        answer["Cache-Control"] = "no-store"
+        return answer
+
+
+class OverviewView(APIView):
+    permission_classes = [IsAuthenticated, _ReadsNumbers]
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request):
+        params = request.query_params
+        period = parse_period(params) or parse_period({"period": "this_month"})
+        answer = Response(overview.report(request.user, period, chosen_client(params)))
         answer["Cache-Control"] = "no-store"
         return answer

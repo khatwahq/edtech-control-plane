@@ -109,3 +109,25 @@ them the block is `{"hidden": true}`.
 | `recovery` | the mean length of the outages that began in the month and have ended |
 
 The checks' and the metrics' days are UTC days, two or three hours off the Cairo day at its edges.
+
+## 6. Overview (Screen 75), `GET /api/reports/overview/`
+
+Needs `clients.business_metrics` at scope all. It repeats the figures of the other pages and computes few of its own, so a card and the page
+behind it agree. Each block also needs its own page's permission; without it the block is `{"hidden": true}`, and `attention.hidden` names
+the kinds that could not be looked at, so that an empty list is not read as "all is well".
+
+| Block | What it is |
+| --- | --- |
+| `clients` | the clients there are, how many reported today, and how many there were at each month's end |
+| `students` | active in 30 and 7 days, all students, and the last 8 weeks. `change` compares only the clients known at **both** ends (`change.clients`): a client that began to report is not growth |
+| `money` | from the Money page: collected, expenses, profit, what is owed, by month, by kind and the 5 largest clients with the share of the first 3 |
+| `money.recurring` | the support share collected in the last month shown. The Khatwa AI subscriptions stand beside it, in dollars, in `khatwa_ai` |
+| `khatwa_ai` | revenue, cost and margin of the period, or `why` they are not known |
+| `attention` | **today**, whatever the period: clients losing students, late invoices, clients without a report for 7 days, servers with an open backup alert. `count` is of all, at most 5 are named |
+| `week` | the last 7 days as facts: what was collected and from whom, how the active students moved and who moved them most, clients few of whose students are active |
+
+**Where it differs from the board:**
+
+- The panel does not keep the day a client left, so an archived client is in no month of `clients.by_month`.
+- «اتحجز 2 ديمو ومخسرناش ولا عميل محتمل» needs the CRM's report and comes with it.
+- A client counts as «ما بعتش تقرير» after 7 days, the rule of the Client health page; the board names one after 4.

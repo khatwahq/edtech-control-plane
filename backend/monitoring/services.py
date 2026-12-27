@@ -846,3 +846,15 @@ def disk_outlook(points: list, now_pct: float | None, age: int) -> dict:
     from . import server_page
 
     return server_page.disk_outlook(points, now_pct, age)
+
+
+def last_good_backups(user, key: str, servers: list) -> dict:
+    from . import report_operations
+
+    return report_operations.last_good_backups(user, key, servers)
+
+
+def backup_alert_kinds() -> tuple[str, ...]:
+    from . import rules
+
+    return rules.BACKUP_KINDS
