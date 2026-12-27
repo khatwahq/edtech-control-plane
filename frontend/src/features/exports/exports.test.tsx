@@ -55,6 +55,17 @@ describe("The Export button of the Finance pages", () => {
     await waitFor(() => expect(asked).toEqual([{ dataset: "expenses", format: "csv", language: "en", filters: { period: "this_month" } }]));
   });
 
+  it("opens from right to left in Arabic, with the headings asked for in Arabic", async () => {
+    const { handler, asked } = serve();
+    renderApp("/finance/vendors", { ...meWith(...FINANCE), language: "ar" } as ReturnType<typeof meWith>, handler);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByRole("button", { name: "تصدير" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "تصدير" }));
+    expect(await screen.findByRole("menu")).toHaveAttribute("dir", "rtl");
+    await user.click(screen.getByRole("menuitem", { name: "ملف Excel" }));
+    await waitFor(() => expect(asked).toEqual([{ dataset: "vendors", format: "xlsx", language: "ar", filters: {} }]));
+  });
+
   it("says why a file was refused, and saves nothing", async () => {
     const said = vi.spyOn(toast, "error");
     const { handler } = serve({ answer: () => apiError(409, "too_many_rows") });
