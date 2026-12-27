@@ -9,7 +9,8 @@ import type { ApiError } from "@/lib/api/errors";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { BrandPreview } from "./BrandPreview";
-import { type AssetSpec, BrandFields, PictureRow, ProblemCount } from "./BrandForm";
+import { type AssetSpec, BrandClashes, BrandFields, PictureRow, ProblemCount } from "./BrandForm";
+import { useBrandDraft } from "./brandDraft";
 import { focusFirstProblem } from "./brandFields";
 import { brandRefusal } from "./brandProblems";
 import {
@@ -76,7 +77,8 @@ export interface BrandDraft {
 }
 
 export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?: BrandDraft }) {
-  const [values, setValues] = useState<Values>(detail.brand as Values);
+  const form = useBrandDraft(detail as { version: number; brand: Values });
+  const { values, dirty } = form;
   const tx = useBoardText();
   const { language } = useT();
   const kept = useRef<Values | null>(null); // what the last save sent: it needs no second one on the way out
@@ -84,7 +86,6 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
   const [finish, finishing] = useFinishBrandMutation();
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const dirty = (Object.keys(values) as BrandField[]).some((name) => values[name] !== detail.brand[name]);
   const done = Boolean(detail.brand_done);
   // a problem is shown for a field the person has not edited since the last save: a changed field is rechecked on save
   const problems: Record<string, string[] | undefined> = {};
@@ -94,17 +95,18 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
   const busy = saving.isLoading || finishing.isLoading;
   const problemCount = Object.keys(detail.problems).length;
 
-  const set = (name: BrandField) => (value: string) => { setNotice(null); setValues((current) => ({ ...current, [name]: value })); };
+  const set = (name: BrandField) => (value: string) => { setNotice(null); form.set(name, value); };
   const formRef = useRef<HTMLFormElement>(null);
 
   async function persist(): Promise<number | null> {
     setFailure(null);
-    const result = await save({ id: detail.id, version: Math.max(detail.version, draft?.version.current ?? 0), values });
+    const result = await save({ id: detail.id, version: Math.max(detail.version, draft?.version.current ?? 0), values: form.changes });
     if ("error" in result && result.error) {
       setFailure(brandRefusal(result.error, tx, language));
       return null;
     }
     if (draft) draft.version.current = result.data.version;
+    form.saved(result.data as { version: number; brand: Values }, values);
     kept.current = values;
     return result.data.version;
   }
@@ -172,6 +174,7 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
 
         <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface py-3.5">
           <FormError message={failure} />
+          <BrandClashes clashes={form.clashes} />
           {!failure && <ProblemCount count={problemCount} onShow={() => focusFirstProblem(formRef.current, detail.problems)} />}
           {notice && !failure && <p role="status" className="m-0 text-[13px] text-ok-text">{notice}</p>}
           <div className="flex flex-wrap items-center gap-2">

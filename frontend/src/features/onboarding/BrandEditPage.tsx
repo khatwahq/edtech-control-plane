@@ -16,7 +16,8 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { type AssetSpec, type BrandValues, BrandFields, PictureRow, ProblemCount } from "./BrandForm";
+import { type AssetSpec, BrandClashes, BrandFields, PictureRow, ProblemCount } from "./BrandForm";
+import { useBrandDraft } from "./brandDraft";
 import { focusFirstProblem } from "./brandFields";
 import { BrandPreview } from "./BrandPreview";
 import {
@@ -30,7 +31,7 @@ const POLL_MS = 4000;
 
 function failureText(error: unknown): string {
   const apiError = error as ApiError;
-  if (apiError?.code === "stale_version") return "Someone else changed this edit meanwhile. Reload the page to see their changes.";
+  if (apiError?.code === "stale_version") return "Someone else changed this meanwhile. Their changes are on the page now, and what you typed is still here. Check it and try again.";
   return describeApiError(apiError);
 }
 
@@ -81,28 +82,29 @@ function logoOf(edit: BrandEditDetail, side: "before" | "after"): string | null 
 
 /** The Brand form, prefilled with the client's current brand. "Review the change" saves and shows the before/after. */
 function EditForm({ edit }: { edit: BrandEditDetail }) {
-  const [values, setValues] = useState<BrandValues>(edit.brand);
+  const form = useBrandDraft(edit);
+  const { values, dirty } = form;
   const [save, saving] = useSaveBrandEditMutation();
   const [review, reviewing] = usePreviewBrandEditMutation();
   const [cancel, cancelling] = useCancelBrandEditMutation();
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const dirty = (Object.keys(values) as BrandField[]).some((name) => values[name] !== edit.brand[name]);
   const problems: Record<string, string[] | undefined> = {};
   for (const [name, list] of Object.entries(edit.problems)) {
     if (!(name in values) || values[name as BrandField] === edit.brand[name as BrandField]) problems[name] = list;
   }
   const busy = saving.isLoading || reviewing.isLoading || cancelling.isLoading;
-  const set = (name: BrandField) => (value: string) => { setNotice(null); setValues((current) => ({ ...current, [name]: value })); };
+  const set = (name: BrandField) => (value: string) => { setNotice(null); form.set(name, value); };
 
   async function persist(): Promise<number | null> {
     setFailure(null);
-    const result = await save({ id: edit.id, version: edit.version, values });
+    const result = await save({ id: edit.id, version: Math.max(edit.version, form.version), values: form.changes });
     if ("error" in result && result.error) {
       setFailure(failureText(result.error));
       return null;
     }
+    form.saved(result.data, values);
     return result.data.version;
   }
 
@@ -142,6 +144,7 @@ function EditForm({ edit }: { edit: BrandEditDetail }) {
         <BrandFields values={values} problems={problems} onChange={set} assetTile={(spec, problem) => <PictureTile edit={edit} spec={spec} problem={problem} />} />
         <div className="sticky bottom-0 z-10 -mx-1 space-y-2 border-t bg-white/95 px-1 py-4 backdrop-blur">
           {failure && <FormError message={failure} />}
+          <BrandClashes clashes={form.clashes} />
           {!failure && <ProblemCount count={Object.keys(edit.problems).length} onShow={() => focusFirstProblem(formRef.current, edit.problems)} />}
           {notice && !failure && <p role="status" className="text-sm text-green-700">{notice}</p>}
           <div className="flex flex-wrap items-center gap-3">

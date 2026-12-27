@@ -7,6 +7,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { ASSET_SPECS, COLOUR_FIELDS, FONT_FIELDS, FONT_SUGGESTIONS, MORE_GROUPS, NAME_GROUP, HEX, LANGUAGES, type FieldSpec } from "./brandFields";
+import type { BrandClash } from "./brandDraft";
 import { useBrandProblem } from "./brandProblems";
 import type { BrandField } from "./onboardingApi";
 
@@ -27,6 +28,24 @@ export function ProblemCount({ count, onShow }: { count: number; onShow: () => v
         {count === 1 ? tx("1 field needs a look.") : fill("{n} fields need a look.", { n: count })} {tx("Show the first.")}
       </Button>
     </p>
+  );
+}
+
+const SPECS = [...NAME_GROUP.fields, ...COLOUR_FIELDS, ...FONT_FIELDS, ...MORE_GROUPS.flatMap((group) => group.fields)];
+
+/** Someone else saved another value in a field this person changed too: said here, so a save never replaces it without a word. */
+export function BrandClashes({ clashes }: { clashes: BrandClash[] }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
+  if (!clashes.length) return null;
+  return (
+    <div role="status" className="flex flex-col gap-1 rounded-lg bg-warn-tint px-3 py-2 text-[12.5px] text-warn-text">
+      {clashes.map(({ name, theirs }) => {
+        const label = tx(SPECS.find((spec) => spec.name === name)?.label ?? (name === "lang" ? "Language of the client's pages" : name));
+        const value = name === "lang" ? tx(LANGUAGES.find((option) => option.value === theirs)?.label ?? theirs) : theirs;
+        return <p key={name} className="m-0">{fill(theirs ? "{field}: someone else saved “{value}”. Saving again keeps yours." : "{field}: someone else emptied it. Saving again keeps yours.", { field: label, value })}</p>;
+      })}
+    </div>
   );
 }
 

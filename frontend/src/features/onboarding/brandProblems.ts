@@ -25,7 +25,7 @@ export function useBrandProblem(): (sentence: string) => string {
 }
 
 const REFUSED: Record<string, string> = {
-  stale_version: "Someone else changed this meanwhile. Reload the page to see their changes.",
+  stale_version: "Someone else changed this meanwhile. Their changes are on the page now, and what you typed is still here. Check it and try again.",
   brand_has_problems: "Some fields need a look before this step can be finished. They are marked below.",
   asset_type: "Use a PNG, JPG, WebP, ICO or SVG file.", asset_empty: "This file is empty.", asset_too_big: "This file is too big. Logos and icons must be small.",
 };

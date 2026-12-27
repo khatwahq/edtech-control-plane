@@ -205,6 +205,37 @@ describe("the onboarding wizard (W-1)", () => {
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "PUT /api/onboarding/o1/brand/")).toHaveLength(2));
   });
 
+  it("after someone else's save the form takes their fields, sends only this person's, and says where both changed one", async () => {
+    const first = detail();
+    let saved = { ...first, version: 4, brand: { ...first.brand, email: "other@example.test", name_primary: "Their Name" } };
+    let latest = first;
+    const user = userEvent.setup();
+    const bodies: { version: number; values: Record<string, string> }[] = [];
+    renderApp("/onboarding/o1", meWith("clients.onboard"), async (request, url) => {
+      if (url.pathname === "/api/onboarding/o1/brand/" && request.method === "PUT") {
+        const body = (await request.json()) as (typeof bodies)[number];
+        bodies.push(body);
+        if (body.version < 4) { latest = saved; return apiError(409, "stale_version", { version: 4, current: saved }); }
+        saved = { ...saved, version: 5, brand: { ...saved.brand, ...body.values } };
+        latest = saved;
+        return Response.json(saved);
+      }
+      return url.pathname === "/api/onboarding/o1/" ? Response.json(latest) : undefined;
+    });
+    const name = await screen.findByLabelText("Brand name");
+    await user.clear(name);
+    await user.type(name, "My Name");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Brand name: someone else saved “Their Name”. Saving again keeps yours.")).toBeVisible();
+    expect(screen.getByDisplayValue("other@example.test")).toBeVisible(); // a field this person did not touch
+    expect(name).toHaveValue("My Name");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved. You can leave and come back later.")).toBeVisible();
+    expect(bodies).toEqual([{ version: 3, values: { name_primary: "My Name" } }, { version: 4, values: { name_primary: "My Name" } }]);
+    expect(saved.brand.email).toBe("other@example.test");
+    expect(screen.queryByText(/someone else saved/)).toBeNull();
+  });
+
   it("the finished step offers the download and says that the panel cannot send them itself", async () => {
     const d = detail({ brand_done: true, steps_done: 1 });
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
