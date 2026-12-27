@@ -370,6 +370,8 @@ HEALTH_FIELDS = (
     "orders_by",
     "speaking_attempts",
     "speaking_minutes",
+    "speaking_students_30d",
+    "speaking_score_avg",
 )
 
 
@@ -428,3 +430,17 @@ def speaking_minutes(reports: dict, day: date, days: int) -> float | None:
     """The Khatwa AI minutes of the ``days`` ending with ``day``; ``None`` when no report says (the module is off)."""
     known = [row["speaking_minutes"] for row in _window(reports, day, days) if row["speaking_minutes"] is not None]
     return round(sum(known), 1) if known else None
+
+
+def newest_speaking(reports: dict, day: date) -> dict | None:
+    """The newest day of the week ending with ``day`` that has Khatwa AI numbers, else ``None``."""
+    for back in range(MEASURED_DAYS):
+        row = reports.get(day - timedelta(days=back))
+        if row and row["speaking_students_30d"] is not None:
+            return row
+    return None
+
+
+def first_speaking_day(user) -> date | None:
+    rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(speaking_attempts__isnull=False)
+    return rows.aggregate(day=Min("day"))["day"]

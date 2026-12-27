@@ -72,3 +72,23 @@ shows, a few points apart.
 **Where the board shows what is not reported:** 4 of its 9 features (codes, community, parents, certificates) are in no report, so `features`
 names them in `not_reported` and the score counts the other 5. The AI column of the board is the minutes **left**, which only the Khatwa AI
 service knows; here it is the minutes **used** in 30 days.
+
+## 4. Khatwa AI (Screen 79), `GET /api/reports/khatwa-ai/`
+
+Needs `clients.business_metrics` and what the Money tab of Khatwa AI needs. Two sources stand side by side:
+
+| From | What |
+| --- | --- |
+| the platforms' daily reports | `minutes`, `attempts` and their change; `students` (30 days, and their share of the active ones at the same clients); `score`; `by_day` (periods up to 92 days); `by_month` |
+| the Khatwa AI service and the plans kept here | `money` (the Money tab's own report: revenue, cost by provider, server, profit, margin) and `minutes_left`. In US dollars, never converted. When the service is off or silent: `null` and `why` |
+| the usage history kept here | `provider_cost_per_minute`, by the month a client's cycle started in, without the service's server |
+
+- The two count minutes apart: the platform by the length of a recording until its result is in, the service by what it charged. They can
+  differ a little and are never added or mixed.
+- The average score is weighted by the recordings of each day.
+- `minutes_left` is of the cycle a client is in **today**: a plan's minutes renew every month. So the board's "months left" does not exist;
+  `runs_out_on` is the day the minutes end at the cycle's pace so far, `null` when they last until it renews.
+- `measured` of `subscribed` clients sent Khatwa AI numbers in the last week.
+
+**Not reported by any platform yet** (`not_reported`): exam scores of students who use it against the others, how the scores are spread,
+and how often a student comes back. All three are planned in `edtech-learning/1` (DATA_LAYER.md §13).

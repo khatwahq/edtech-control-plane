@@ -803,3 +803,15 @@ def speaking_minutes(reports: dict, day, days: int) -> float | None:
     from . import business
 
     return business.speaking_minutes(reports, day, days)
+
+
+def newest_speaking(reports: dict, day) -> dict | None:
+    from . import business
+
+    return business.newest_speaking(reports, day)
+
+
+def first_speaking_day(user):
+    from . import business
+
+    return business.first_speaking_day(user)

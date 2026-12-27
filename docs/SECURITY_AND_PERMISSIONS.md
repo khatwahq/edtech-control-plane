@@ -1994,6 +1994,7 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 | --- | --- | --- |
 | `GET /api/reports/money/` | `finance.revenue`, `clients.business_metrics`, and `finance.expenses.view` or `.manage`: what the profit and loss needs | 403, nothing partial |
 | `GET /api/reports/client-health/` | `clients.business_metrics` and `finance.view`: the score holds how late an invoice is | 403 |
+| `GET /api/reports/khatwa-ai/` | `clients.business_metrics`, `aireviewer.view` and `aireviewer.costs`: what the Money tab of Khatwa AI needs | 403, nothing partial |
 
 The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
 Definitions: `docs/design/reports.md`.
