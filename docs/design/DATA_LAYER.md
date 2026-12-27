@@ -351,7 +351,7 @@ them itself, or the page shows a daily average. Both are said below.
 | `exams[]`, only those handed in that day | day | `id`, `attempts`, `retakes` (not the student's first), `ungraded` (waiting for a teacher), `with_pass_mark` and `passed`, `score_sum_pct`. The last three without the ungraded ones | attempts, pass rate | the first attempt ever |
 | `questions[]`, only those answered that day | day | `id`, `exam_id`, `answered`, `marks_earned`, `marks_possible` | difficulty of an exam: marks earned of the possible ones, which also fits essays and speaking | the first attempt ever |
 | `cohorts[]`, by month of joining, 24 at most | state | `month`, `joined`, `active`: distinct students active in each calendar month since | still active after 1, 2, 3 months | joining: the first day; activity: as `activity` |
-| `speaking` | state, last 30 days | for students with a recording and for those without: `students`, `exam_attempts`, `score_sum_pct` | AI users against the others | the module on, else `null` |
+| `speaking` | state, last 30 days | for students with a recording and for those without: `students`, `exam_attempts`, `score_sum_pct`; and for those with one, how many students by average score (`0_20`, `21_40`, `41_60`, `61_80`, `81_100`) and by number of recordings (`1`, `2_5`, `6_20`, `over_20`) | AI users against the others; board 79: the students' level, and whether they come back | the module on, else `null` |
 | `measured_by` | | `tracker`: on or off; `watch`: beats, events or none | the words «مش متقاس», per figure and not only per client | |
 
 **Caps:** 50 courses (the most students first), 100 lectures each, 200 exams, 500 questions. A `truncated` flag says when one was
