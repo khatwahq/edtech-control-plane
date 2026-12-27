@@ -815,3 +815,34 @@ def first_speaking_day(user):
     from . import business
 
     return business.first_speaking_day(user)
+
+
+def uptime_of(user, key: str, servers: list, first, last) -> dict:
+    from . import report_operations
+
+    return report_operations.uptime(user, key, servers, first, last)
+
+
+def outages_of(user, key: str, servers: list, start, end) -> list:
+    from . import report_operations
+
+    return report_operations.outages(user, key, servers, start, end)
+
+
+def daily_means_of(user, key: str, servers: list, first, last) -> dict:
+    from . import report_operations
+
+    return report_operations.daily_means(user, key, servers, first, last)
+
+
+def first_probed_day(user, key: str):
+    from . import report_operations
+
+    return report_operations.first_probed_day(user, key)
+
+
+def disk_outlook(points: list, now_pct: float | None, age: int) -> dict:
+    """``server_page.disk_outlook``: when the fullest disk passes the limit."""
+    from . import server_page
+
+    return server_page.disk_outlook(points, now_pct, age)

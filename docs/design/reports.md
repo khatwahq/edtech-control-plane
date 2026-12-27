@@ -92,3 +92,20 @@ Needs `clients.business_metrics` and what the Money tab of Khatwa AI needs. Two 
 
 **Not reported by any platform yet** (`not_reported`): exam scores of students who use it against the others, how the scores are spread,
 and how often a student comes back. All three are planned in `edtech-learning/1` (DATA_LAYER.md §13).
+
+## 5. Operations (Screen 81), `GET /api/reports/operations/`
+
+Needs a server read permission, and shows the servers in service that it reaches. `deployments` and `alerts` keep their own permissions; without
+them the block is `{"hidden": true}`.
+
+| Block | What it is |
+| --- | --- |
+| `uptime` | the share of the panel's checks in which the site, the dashboard and the API all answered; per server also day by day (periods up to 92 days). `down_minutes` is from the outages: the first failed check to the one that saw it well again. A server that is not checked has `null`, and `measured` of `servers` says how many are |
+| `deployments` | runs that have ended. Only one whose version was seen running is a success; a rolled back one is a failure |
+| `alerts` | opened in the period, by kind, and how many of them are still open |
+| `versions` | what is installed **now**, the newest version offered, and the clients held at a version |
+| `disks` | the fullest disk of each server **now**, with the server page's own forecast: when it passes **80%**, not 100% |
+| `response` | the platform's mean time to answer, by month, weighted by the reports |
+| `recovery` | the mean length of the outages that began in the month and have ended |
+
+The checks' and the metrics' days are UTC days, two or three hours off the Cairo day at its edges.

@@ -279,6 +279,7 @@ name = "reports only joins what other apps answer about a period (docs/design/re
 type = "forbidden"
 source_modules = ["reports"]
 forbidden_modules = ["remote", "deployments", "features.signer", "features.signing", "vault", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+ignore_imports = ["reports.operations -> deployments.models"]  # how runs ended, read only: nothing that starts one
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
