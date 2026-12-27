@@ -103,10 +103,10 @@ export function ServerPage() {
         <DetailHeader
           crumbs={[{ label: tx("Servers"), to: "/servers" }, { label: server?.label ?? "…" }]}
           avatar={<ServerIcon aria-hidden="true" strokeWidth={1.75} className="size-[22px]" />}
-          title={server ? <bdi dir="ltr">{server.label}</bdi> : <Skeleton aria-hidden className="h-7 w-56" />}
+          title={server ? <span dir="ltr" className="break-words">{server.label}</span> : <Skeleton aria-hidden className="h-7 w-56" />}
           meta={server && state && (
             <>
-              {server.client_id && <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-primary-text hover:underline"><bdi>{server.client_name}</bdi><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link>}
+              {server.client_id && <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-primary-text hover:underline"><span dir="auto">{server.client_name}</span><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link>}
               {server.client_stage && <StatusBadge>{tx(server.client_stage === "live" ? "Production" : "Staging")}</StatusBadge>}
               <StatusBadge dot tone={state.tone}>{tx(state.word)}</StatusBadge>
               {version && <Mono className="text-[12px] text-t3">{version}</Mono>}

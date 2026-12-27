@@ -11,14 +11,14 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 /** A label and its value, 40 px tall; the label is 168 px wide (150 in the three-card tabs, 120 on a phone). */
 export function Line({ label, narrow, children }: { label: string; narrow?: boolean; children: ReactNode }) {
   return (
-    <div className="flex min-h-10 items-center gap-3 border-t border-line py-1 first:border-t-0">
+    <div className="flex min-h-[41px] items-center gap-3 border-t border-line py-1 first:min-h-10 first:border-t-0">
       <dt className={cn("flex-none text-[12.5px] text-t3 max-[640px]:w-[120px]", narrow ? "w-[150px]" : "w-[168px]")}>{label}</dt>
       <dd className="m-0 inline-flex min-w-0 flex-wrap items-center gap-2">{children}</dd>
     </div>
   );
 }
 export const Lines = ({ children }: { children: ReactNode }) => <dl className="m-0 flex flex-col">{children}</dl>;
-export const Value = ({ children }: { children: string }) => <Mono className="break-all text-[13px] font-medium text-t1">{children}</Mono>;
+export const Value = ({ children }: { children: string }) => <Mono className="whitespace-normal break-all text-[13px] font-medium text-t1">{children}</Mono>;
 export const Words = ({ children }: { children: ReactNode }) => <span className="text-[13.5px] font-medium text-t1">{children}</span>;
 
 /** A value nobody stored: said in words, never a zero or an invented figure. */
@@ -52,7 +52,7 @@ export type Mark = keyof typeof MARK;
 export function CheckLine({ mark, name, text, action }: { mark: Mark; name: string; text: string; action?: ReactNode }) {
   const [colour, Icon] = MARK[mark];
   return (
-    <li className="flex min-h-14 items-center gap-3 border-t border-line py-1.5 first:border-t-0">
+    <li className="flex min-h-[57px] items-center gap-3 border-t border-line py-1.5 first:min-h-14 first:border-t-0">
       <span aria-hidden="true" className={cn("flex size-5 flex-none items-center justify-center rounded-full text-surface", colour)}><Icon strokeWidth={2.5} className="size-3" /></span>
       <span className="flex min-w-0 flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{name}</span><span className="text-[12px] leading-[1.5] text-t3">{text}</span></span>
       {action && <span className="ms-auto flex-none">{action}</span>}

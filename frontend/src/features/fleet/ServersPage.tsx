@@ -43,7 +43,7 @@ const ROLE = { production: "Production", staging: "Staging", none: "No client" }
 const CERT = { ok: "text-t2", warn: "font-medium text-warn-text", bad: "font-medium text-bad", none: "text-t3" } as const;
 
 /** The board's six columns; under 1180 px the specs go, on a phone a row is the server and its health. */
-const GRID = "grid grid-cols-[minmax(0,1.55fr)_104px_minmax(0,1.3fr)_minmax(0,1.45fr)_84px_118px] max-[1180px]:grid-cols-[minmax(0,1.55fr)_96px_minmax(0,1.3fr)_64px_100px] max-[640px]:grid-cols-[minmax(0,1fr)_auto] gap-x-3";
+const GRID = "grid grid-cols-[minmax(0,1.55fr)_104px_minmax(0,1.3fr)_minmax(0,1.45fr)_84px_118px] max-[1180px]:grid-cols-[minmax(0,1.55fr)_96px_minmax(0,1.3fr)_64px_100px] max-[640px]:grid-cols-[minmax(0,1fr)_124px] gap-x-3";
 const WIDE = "max-[1180px]:hidden";
 const MID = "max-[640px]:hidden";
 const DASH = <span className="text-[12px] text-t3">—</span>;

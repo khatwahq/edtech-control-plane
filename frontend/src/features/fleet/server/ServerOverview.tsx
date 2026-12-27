@@ -37,18 +37,18 @@ export function Identity({ data, action }: { data: ServerPageData; action?: Reac
   return (
     <Card title={tx("Identity")} action={action}>
       <Lines>
-        <Line label={tx("Label")}><Value>{server.label}</Value></Line>
+        <Line label={tx("Label · section")}><Value>{server.label}</Value></Line>
         <Line label={tx("Hostname")}>{server.hostname ? <Value>{server.hostname}</Value> : <Missing>Not collected yet</Missing>}</Line>
         <Line label={tx("IP address")}>{server.address ? <><Value>{server.address}</Value><CopyButton value={server.address} label={tx("IP address")} /></> : <Missing />}</Line>
         <Line label={tx("Contabo instance ID")}>{instance ? <><Value>{instance}</Value><CopyButton value={instance} label={tx("Contabo instance ID")} /></> : <Missing />}</Line>
-        <Line label={tx("Plan")}>{plan || specs ? <>{plan && <Words><bdi>{plan}</bdi></Words>}{specs && <Mono className="text-[12px] text-t3">{specs}</Mono>}</> : <Missing />}</Line>
-        <Line label={tx("Region")}>{region ? <Words><bdi>{region}</bdi></Words> : <Missing />}</Line>
-        <Line label={tx("Operating system")}>{server.reported_os ?? server.os ? <Words><bdi>{server.reported_os ?? server.os}</bdi></Words> : <Missing />}</Line>
+        <Line label={tx("Plan")}>{plan || specs ? <>{plan && <Words><span dir="auto">{plan}</span></Words>}{specs && <Mono className="text-[12px] text-t3">{specs}</Mono>}</> : <Missing />}</Line>
+        <Line label={tx("Region")}>{region ? <Words><span dir="auto">{region}</span></Words> : <Missing />}</Line>
+        <Line label={tx("Operating system")}>{server.reported_os ?? server.os ? <Words><span dir="auto">{server.reported_os ?? server.os}</span></Words> : <Missing />}</Line>
         <Line label={tx(provider?.created_date ? "Created on" : "Added to the panel")}><span className="text-[13px] text-t1">{formatInstantDayIn(provider?.created_date ?? server.added_at, language)}</span></Line>
         {cost !== undefined && <Line label={tx("Monthly cost")}>{cost ? <><Value>{`${cost.currency} ${cost.monthly}`}</Value><span className="text-[12.5px] text-t2">{tx("/ mo")}</span></> : <Missing />}</Line>}
-        <Line label={tx("Client")}>{server.client_id ? <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary-text hover:underline"><bdi>{server.client_name}</bdi><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link> : <Missing>No client</Missing>}</Line>
+        <Line label={tx("Client")}>{server.client_id ? <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary-text hover:underline"><span dir="auto">{server.client_name}</span><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link> : <Missing>No client</Missing>}</Line>
         <Line label={tx("Role · section")}>{server.client_stage && ROLES[server.client_stage] ? <StatusBadge>{tx(ROLES[server.client_stage]!)}</StatusBadge> : <span className="text-t3">—</span>}</Line>
-        <Line label={tx("Domains on it")}>{server.domains.length ? server.domains.map((domain) => <Mono key={domain} className="break-all text-[12.5px] text-t2">{domain}</Mono>) : <Missing />}</Line>
+        <Line label={tx("Domains on it")}>{server.domains.length ? server.domains.map((domain) => <Mono key={domain} className="whitespace-normal break-all text-[12.5px] text-t2">{domain}</Mono>) : <Missing />}</Line>
         <Line label={tx("SSH host key")}>{server.ssh_host_key_fingerprint ? <><span title={server.ssh_host_key_fingerprint} className="flex"><Mono className="text-[12px] text-t2">{shortKey(server.ssh_host_key_fingerprint)}</Mono></span><CopyButton value={server.ssh_host_key_fingerprint} label={tx("SSH host key")} /></> : <Missing />}</Line>
         <Line label={tx("Monitoring agent")}>{server.agent_version ? <Mono className="text-[12.5px] text-t2">{server.agent_version}</Mono> : <Missing>Not collected yet</Missing>}</Line>
         <Line label={tx("Uptime")}>{uptime === null ? <Missing>Not reported</Missing> : <Words>{lasted(uptime, language)}</Words>}</Line>

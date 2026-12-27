@@ -79,7 +79,7 @@ export function BackupsTab({ id }: { id: string }) {
           {!data.results.length ? <Quiet>{tx("No backup was reported yet.")}</Quiet> : (
             <Grid label={tx("Backups")} columns="grid-cols-[minmax(0,1.2fr)_90px_minmax(0,1fr)_90px]" heads={[tx("When"), tx("Size"), tx("Kind"), tx("Status")]}
               rows={data.results.map((run) => ({ key: `${run.kind}${run.stamp}`, cells: [
-                when(run.stamp), run.size_bytes === null ? "—" : <Mono key="s" className="text-[12px]">{sizeOf(run.size_bytes)}</Mono>, tx(run.kind === "nightly" ? "Automatic" : "Before a deploy"),
+                when(run.stamp), run.size_bytes === null ? "—" : <Mono key="s" className="text-[12px]">{sizeOf(run.size_bytes)}</Mono>, tx(run.kind === "nightly" ? "Automatic · section" : "Before a deploy"),
                 <StatusBadge key="t" dot tone={run.ok ? "ok" : "bad"}>{tx(run.ok ? "Done" : "Failed")}</StatusBadge>,
               ] }))} foot={<>{fill("Showing {n} of {total}.", { n: data.results.length, total: data.count })}<Pager page={data.page} more={data.page < data.pages} onPage={setPage} /></>} />
           )}
@@ -113,7 +113,7 @@ function Chart({ title, values, unit, ticks }: { title: string; values: (number 
       {!known.length ? <p className="m-0 flex h-[112px] items-center justify-center text-[12.5px] text-t3">{tx("No data for this time.")}</p> : (
         <>
           <p className="sr-only">{fill("Now {now}, highest {high}.", { now: said(last!), high: said(highest) })}</p>
-          <div aria-hidden="true" dir="ltr" className="flex gap-2.5">
+          <div aria-hidden="true" className="flex gap-2.5">
             <div className="relative h-[90px] w-[38px] flex-none">{[0, 50, 100].map((at) => <span key={at} className="absolute end-0 flex translate-y-1/2 leading-none" style={{ bottom: `${at}%` }}><Mono className="text-[11px] text-t3">{`${(top * at) / 100}${unit === "%" ? "%" : ""}`}</Mono></span>)}</div>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <div className="relative h-[90px]">
@@ -157,7 +157,7 @@ export function MonitoringTab({ id }: { id: string }) {
       <Read query={metrics}>{(data) => {
         const ticks = ticksOf(data, language, tx("now"));
         return (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 min-[1280px]:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
             <Chart title={tx("CPU")} unit="%" ticks={ticks} values={data.series.cpu_pct ?? []} />
             <Chart title={tx("RAM")} unit="%" ticks={ticks} values={data.series.mem_pct ?? []} />
             <Chart title={tx("Disk")} unit="%" ticks={ticks} values={data.series.disk_pct_max ?? []} />
@@ -172,7 +172,7 @@ export function MonitoringTab({ id }: { id: string }) {
             <Grid label={tx("Alerts history")} columns="grid-cols-[150px_minmax(0,1fr)_120px_140px]" heads={[tx("When"), tx("Alert"), tx("Status"), tx("Lasted")]}
               rows={data.results.map((alert) => ({ key: alert.id, cells: [
                 when(alert.opened_at), <span key="a" className="text-[13.5px] text-t1">{ALERT_KIND_TITLES[alert.kind]?.[language] ?? alert.kind}</span>,
-                <StatusBadge key="s" dot tone={alert.state === "resolved" ? "ok" : alert.severity === "critical" ? "bad" : "warn"}>{tx(alert.state === "resolved" ? "Resolved" : alert.state === "acknowledged" ? "Seen" : "Open · state")}</StatusBadge>,
+                <StatusBadge key="s" dot tone={alert.state === "resolved" ? "ok" : alert.severity === "critical" ? "bad" : "warn"}>{tx(alert.state === "resolved" ? "Resolved" : alert.state === "acknowledged" ? "Seen" : "Still open")}</StatusBadge>,
                 lasted(alert.duration_s, language),
               ] }))} foot={data.pages > 1 ? <Pager page={data.page} more={data.page < data.pages} onPage={setPage} /> : undefined} />
           )}</Read>
@@ -199,7 +199,7 @@ export function SecurityTab({ data }: { data: ServerPageData }) {
         <Line narrow label={tx("Keys on the server")}><Missing>Not collected yet</Missing></Line>
         <Line narrow label={tx("Password login")}><Missing>Not collected yet</Missing></Line>
         <Line narrow label={tx("Root login")}><Missing>Not collected yet</Missing></Line>
-        <Line narrow label={tx("Host key")}>{server.ssh_host_key_fingerprint ? <Mono className="break-all text-[12px] text-t2">{server.ssh_host_key_fingerprint}</Mono> : <Missing />}</Line>
+        <Line narrow label={tx("Host key")}>{server.ssh_host_key_fingerprint ? <Mono className="whitespace-normal break-all text-[12px] text-t2">{server.ssh_host_key_fingerprint}</Mono> : <Missing />}</Line>
       </Lines></Card>
       <Card title={tx("Security updates")}><Lines>
         <Line narrow label={tx("Waiting to install")}>{security.updates_pending === null ? <Missing>Not reported</Missing> : <Words>{security.updates_pending}</Words>}</Line>
@@ -207,7 +207,7 @@ export function SecurityTab({ data }: { data: ServerPageData }) {
         <Line narrow label={tx("Automatic")}><Missing>Not collected yet</Missing></Line>
       </Lines></Card>
       <Card title={tx("Certificate")} action={<SoonButton size="compact">{tx("Renew now")}</SoonButton>}><Lines>
-        <Line narrow label={tx("Domain")}>{certificate.domain ? <Mono className="break-all text-[12.5px] text-t2">{certificate.domain}</Mono> : <Missing />}</Line>
+        <Line narrow label={tx("Domain")}>{certificate.domain ? <Mono className="whitespace-normal break-all text-[12.5px] text-t2">{certificate.domain}</Mono> : <Missing />}</Line>
         <Line narrow label={tx("Expires")}>{certificate.expires_at ? <><span className="text-[13px] text-t1">{formatInstantDayIn(certificate.expires_at, language)}</span><StatusBadge dot tone={days.tone === "none" ? "neutral" : days.tone}>{days.text}</StatusBadge></> : <Missing>Not checked yet</Missing>}</Line>
         <Line narrow label={tx("Renewal")}><YesNo value={certificate.renewal_timer_enabled} yes="By itself" no="Turned off" /></Line>
       </Lines></Card>
@@ -228,7 +228,7 @@ function ActivityLine({ item }: { item: ServerActivityItem }) {
   return (
     <li className="flex min-h-[54px] items-center gap-3.5 border-t border-line py-2 first:border-t-0">
       <span aria-hidden="true" className={cn("flex size-8 flex-none items-center justify-center rounded-[9px]", item.outcome === "refused" ? "bg-bad-tint text-bad" : colour)}><Icon strokeWidth={1.75} className="size-4" /></span>
-      <span className="flex min-w-0 flex-col"><span className="text-[13.5px] leading-[1.6] text-t1">{activityLine(item, language)}</span>{item.actor && <span dir="auto" className="truncate text-[12px] text-t3">{tx(NOT_A_PERSON[item.actor] ?? item.actor)}</span>}</span>
+      <span className="flex min-w-0 flex-col"><span className="text-[13.5px] leading-[1.6] text-t1">{activityLine(item, language)}</span>{item.actor && <span dir="auto" className="truncate text-[12px] text-t3">{NOT_A_PERSON[item.actor] ? tx(NOT_A_PERSON[item.actor]!) : item.actor}</span>}</span>
       <span className="ms-auto flex-none whitespace-nowrap text-[12px] text-t3">{when(item.at)}</span>
     </li>
   );
