@@ -32,6 +32,18 @@ export const CRM_AR: Record<string, string> = {
   // what was done, and its result
   "Meeting": "مقابلة", "Demo": "ديمو", "Answered": "ردّ", "No answer": "مردّش", "Busy": "مشغول", "Wrong number": "رقم غلط", "Replied": "ردّ على الرسالة", "No reply": "مردّش على الرسالة", "Sent": "اتبعت",
   "Held · control": "تمّت", "No show": "محضرش", "Rescheduled": "اتأجّلت", "Cancelled": "اتلغت", "Call back later": "نكلّمه بعدين", "Interested": "مهتم",
+  // the log action sheet
+  "Result": "النتيجة",
+  "Call · control": "اتصل", "Call · state": "مكالمة", "Last time": "آخر مرة", "What did you do?": "عملت إيه؟", "What was said?": "اتقال إيه؟", "The note": "الملاحظة",
+  "Next step": "الخطوة الجاية", "In 2 hours": "بعد ساعتين", "Tomorrow": "بكرة", "In 2 days": "بعد يومين", "Next week": "الأسبوع الجاي", "Pick a date · control": "تاريخ تاني", "No follow-up": "من غير متابعة", "Keep the one planned": "سيب المتابعة الموجودة",
+  "Change time": "غيّر الساعة", "Follow-up day": "يوم المتابعة", "Follow-up time": "ساعة المتابعة", "What for?": "عشان إيه؟", "What for? For example: demo for him and his partner": "عشان إيه؟ مثلًا: ديمو ليه هو وشريكه", "How": "إزاي",
+  "Was: {stage}": "كانت: {stage}", "Save and next": "احفظ وهات اللي بعده", "Go on": "كمّل", "Close without saving": "اقفل من غير حفظ", "Close without saving what you wrote?": "تقفل من غير ما تحفظ اللي كتبته؟",
+  "It happened earlier, or add how long it took": "حصل قبل كده، أو ضيف خد وقت قد إيه", "When it happened": "حصل إمتى", "When it happened, up to 30 days back": "حصل إمتى، لحد 30 يوم فاتوا", "Now": "دلوقتي", "Day": "اليوم", "Time": "الساعة", "Minutes": "دقايق",
+  "Close the follow-up: {title}, {day}": "اقفل المتابعة: {title}، {day}", "Why was the lead lost?": "خسرناه ليه؟", "More about the reason": "تفاصيل أكتر عن السبب", "The lead's open follow-ups are cancelled.": "المتابعات المفتوحة بتاعته هتتلغي.",
+  "After you save, the lead's page opens. Press “Convert to client” there.": "بعد الحفظ هتتفتح صفحة العميل. دوس هناك على «Convert to client».",
+  "Choose the result.": "اختار النتيجة.", "Write the note.": "اكتب الملاحظة.", "Choose why the lead was lost.": "اختار سبب الخسارة.", "Say why the lead was lost.": "اكتب خسرناه ليه.", "Choose the next step.": "اختار الخطوة الجاية.",
+  "The action is logged.": "الإجراء اتسجّل.", "What is logged is never edited later: a correction is a new note.": "اللي بيتسجّل مبيتعدّلش بعد كده. لو فيه غلطة، سجّل ملاحظة جديدة.", "Show the phone number": "اظهر رقم الموبايل", "Reload": "حمّل تاني",
+  "Not in the future: a planned step is a follow-up.": "الوقت ده لسه مجاش. لو خطوة جاية، سجّلها متابعة.", "At most 30 days ago.": "آخرها 30 يوم فاتوا.", "Today or later.": "اختار النهارده أو يوم بعده.", "Not a time already past.": "الساعة دي عدّت.", "This reason needs a description.": "السبب ده محتاج تفاصيل.", "Choose an active open stage.": "اختار مرحلة شغّالة.", "Choose an active lost reason.": "اختار سبب شغّال.",
   // the lead's form
   "Add lead": "ضيف عميل محتمل", "Edit {name}": "عدّل {name}", "Saved on the version you opened; if someone else changed it meanwhile you will see their change first.": "لو حد تاني عدّل العميل في الوقت ده، هتشوف تعديله الأول.", "A new lead starts at the first stage of the pipeline.": "العميل الجديد بيبدأ من أول مرحلة.",
   "How the teacher is known to students; it becomes the client's name on conversion.": "الاسم اللي الطلبة عارفين المدرس بيه. ده هيبقى اسم العميل لما يتعاقد.", "The subject or field taught, for example “Physics, secondary stage”.": "المادة أو المجال، زي «فيزياء ثانوي».",

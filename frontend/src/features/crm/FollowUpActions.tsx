@@ -16,7 +16,7 @@ import {
   type FollowUp, useCancelFollowUpMutation, useCompleteFollowUpMutation, useGetProspectQuery, useRescheduleFollowUpMutation,
 } from "./crmApi";
 import { shortTime } from "./format";
-import { LogActivityDialog } from "./LogActivityDialog";
+import { LogSheet } from "./leads/LogSheet";
 
 /** Reschedule a follow-up: a new day and an optional time (Cairo), on the version shown. */
 export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" | "version" | "title" | "due_on" | "due_time"> }) {
@@ -58,7 +58,7 @@ export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" |
 }
 
 /**
- * Done and log: C3's Log activity dialog, opened on the follow-up's prospect with "Completes follow-up" set to this
+ * Done and log: the Log action sheet, opened on the follow-up's prospect and set to close this
  * one, so what was done is logged and the follow-up closed in one request. The prospect is loaded only when asked.
  */
 function DoneAndLog({ followUp }: { followUp: FollowUp }) {
@@ -70,7 +70,7 @@ function DoneAndLog({ followUp }: { followUp: FollowUp }) {
         <SquareCheckBig className="h-3.5 w-3.5" aria-hidden="true" /><span>Done and log…</span>
       </Button>
       {open && prospect.currentData && (
-        <LogActivityDialog prospect={prospect.currentData} completes={followUp.id} open onOpenChange={setOpen} />
+        <LogSheet prospect={prospect.currentData} completes={followUp.id} onClose={() => setOpen(false)} />
       )}
       {open && prospect.isError && <FormError message={crmErrorText(prospect.error)} />}
     </>

@@ -19,10 +19,10 @@ import {
 } from "../crmApi";
 import { useGetFollowUpRemindersQuery } from "../followUpsApi";
 import { maySearchAsYouType } from "../format";
-import { LogActivityDialog } from "../LogActivityDialog";
 import { ProspectEditor } from "../ProspectForm";
 import { LeadColumnsMenu, LeadFilterMenu } from "./LeadMenus";
 import { AssignLeads, MoveLeads } from "./LeadsBulk";
+import { LogSheet } from "./LogSheet";
 import { LeadsFooter, LeadsTable } from "./LeadsTable";
 import { ALL_LEAD_COLUMNS, DEFAULT_SORT } from "./leadColumns";
 import { LEAD_VIEWS, type LeadFilter, type LeadValues, type LeadView, MENU_FILTERS, type MenuValues, activeMenu, askedOf, viewFilter, viewOf } from "./leadViews";
@@ -44,12 +44,12 @@ function LeadTabs() {
   );
 }
 
-/** The action's form needs the whole lead (its open follow-ups, its version): asked for when the button is pressed. */
-function LogLead({ lead, onClose }: { lead: Prospect; onClose: () => void }) {
+/** The action's sheet needs the whole lead (its version, which contacts it has): asked for when the button is pressed. */
+function LogLead({ lead, onClose, onNext }: { lead: Prospect; onClose: () => void; onNext?: () => void }) {
   const tx = useBoardText();
   const query = useGetProspectQuery(lead.id);
   if (query.isError) return <FormError message={tx(crmErrorText(query.error))} />;
-  return query.currentData ? <LogActivityDialog prospect={query.currentData} open onOpenChange={(open) => { if (!open) onClose(); }} /> : null;
+  return query.currentData ? <LogSheet prospect={query.currentData} onClose={onClose} onNext={onNext} /> : null;
 }
 
 const pick = (values: LeadValues) => Object.fromEntries(MENU_FILTERS.map((name) => [name, values[name]])) as MenuValues;
@@ -68,7 +68,9 @@ export function LeadsList({ values, page, apply, setPage }: {
   const people = useGetAssigneesQuery(undefined, { skip: !readsAll && !canAssign }).currentData?.results;
   const { shown, show } = useShownContacts();
   const { lookup, found, error: lookupError, loading: lookingUp, submit, clear } = useLeadLookup(values.search, (search) => apply({ search }));
-  const [logging, setLogging] = useState<Prospect | null>(null);
+  // the leads after the one being logged, as the list stood when the sheet opened: saving moves rows, the order of work stays
+  const [queue, setQueue] = useState<Prospect[]>([]);
+  const logging = queue[0];
 
   const sort = values.sort || DEFAULT_SORT;
   const asked = askedOf(values);
@@ -137,7 +139,7 @@ export function LeadsList({ values, page, apply, setPage }: {
             actions={<Button type="button" variant="secondary" onClick={() => { clear(); apply({ ...Object.fromEntries(MENU_FILTERS.map((name) => [name, ""])), search: "", stage: "", assignee: "", never_contacted: "" }); }}>{tx("Clear all")}</Button>} />
           : (rows || !(lookup === null && list.isError)) && (
             <LeadsTable rows={rows} columns={columns} stages={stages} sources={options?.sources} sort={sort} onSort={(next) => apply({ sort: next === DEFAULT_SORT ? "" : next })}
-              dim={lookup === null && list.isFetching && Boolean(rows)} shown={shown} works={works} onShow={(lead, field) => void show(lead, field)} onLog={setLogging}
+              dim={lookup === null && list.isFetching && Boolean(rows)} shown={shown} works={works} onShow={(lead, field) => void show(lead, field)} onLog={(lead) => { const from = (rows ?? []).filter(works); setQueue(from.slice(from.findIndex(({ id }) => id === lead.id))); }}
               chosen={canAssign || canManage ? picked : null} selectable={selectable}
               onChoose={(ids, on) => setPicked((current) => { const next = new Set(current); for (const id of ids) { if (on) next.add(id); else next.delete(id); } return next; })}
               footer={<LeadsFooter chosen={chosen.length} count={lookup !== null ? rows?.length : list.currentData?.count} page={lookup !== null ? 1 : page} rows={rows?.length ?? 0}
@@ -148,7 +150,7 @@ export function LeadsList({ values, page, apply, setPage }: {
                   <SoonButton size="compact"><DownloadIcon />{tx("Export")}</SoonButton>
                 </>} />} />
           )}
-      {logging && <LogLead key={logging.id} lead={logging} onClose={() => setLogging(null)} />}
+      {logging && <LogLead key={logging.id} lead={logging} onClose={() => setQueue([])} onNext={queue.length > 1 ? () => setQueue(queue.slice(1)) : undefined} />}
     </section>
     </TooltipProvider>
   );

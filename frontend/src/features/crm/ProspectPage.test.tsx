@@ -40,17 +40,17 @@ describe("Lead sheet: what each person may do", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
-  it("crm.manage without crm.assign: Log activity, Edit and Mark lost, no Assign; never Convert", async () => {
+  it("crm.manage without crm.assign: Log action, Edit and Mark lost, no Assign; never Convert", async () => {
     open(SALES);
     const bar = await toolbar();
-    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log activity", "Edit", "Mark lost"]);
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log action", "Edit", "Mark lost"]);
     expect(screen.queryByRole("button", { name: /convert/i })).toBeNull();
   });
 
   it("a lead gets Assign too", async () => {
     open(LEAD);
     const bar = await toolbar();
-    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log activity", "Edit", "Assign", "Mark lost"]);
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log action", "Edit", "Assign", "Mark lost"]);
   });
 
   it("crm.assign alone: Assign only", async () => {
@@ -212,68 +212,116 @@ describe("Lead sheet: tabs", () => {
   });
 });
 
-describe("Lead sheet: log activity", () => {
-  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
-    await user.click((await toolbar()).getByRole("button", { name: "Log activity" }));
-    return within(await screen.findByRole("dialog", { name: "Log activity" }));
+describe("Lead sheet: log action", () => {
+  async function openSheet(user: ReturnType<typeof userEvent.setup>) {
+    await user.click((await toolbar()).getByRole("button", { name: "Log action" }));
+    const sheet = within(await screen.findByRole("dialog", { name: /Log action/ }));
+    await sheet.findByRole("checkbox"); // the lead's follow-ups are loaded
+    return sheet;
   }
+  const pick = (user: ReturnType<typeof userEvent.setup>, sheet: ReturnType<typeof within>, group: string, name: RegExp | string) =>
+    user.click(within(sheet.getByRole("radiogroup", { name: group })).getByRole("radio", { name }));
 
-  it("logs a call that moves the stage, completes a follow-up and sets the next one, in one request", async () => {
+  it("logs a call that moves the stage, closes the due follow-up and sets the next one, in one request", async () => {
     const user = userEvent.setup();
     const { bodies, handler } = capture("/api/crm/prospects/p1/activities/", () => Response.json({}, { status: 201 }));
     open(SALES, handler);
-    const dialog = await openDialog(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Answered");
-    await user.type(dialog.getByLabelText("Duration (minutes)"), "15");
-    await user.type(dialog.getByLabelText("What was said"), "Wants a demo next week.");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Move to stage" }), "Contacted");
-    await chooseOption(user, await dialog.findByRole("combobox", { name: "Completes follow-up" }), /Call back about the demo/);
-    await user.click(dialog.getByLabelText("Set the next follow-up"));
-    await user.type(dialog.getByLabelText("Follow-up title"), "Book the demo");
-    await user.type(dialog.getByLabelText("Due time"), "11:00");
-    await user.click(dialog.getByRole("button", { name: "Due day" }));
-    await user.click(document.querySelector<HTMLElement>("button[data-day]:not([disabled])")!);
-    await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({
-      kind: "call", outcome: "answered", duration_minutes: 15, body: "Wants a demo next week.", stage: "contacted", version: 3,
-      completes: { id: "f1", version: 2 },
+    const sheet = await openSheet(user);
+    expect(sheet.getByText("Interested in a demo.")).toBeVisible(); // the last time
+    const save = sheet.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await pick(user, sheet, "Result", "Answered");
+    expect(save).toBeDisabled(); // a lead being worked says its next step
+    expect(sheet.getByText("Choose the next step.")).toBeVisible();
+    await user.type(sheet.getByLabelText("What was said?"), "Wants a demo next week.");
+    await pick(user, sheet, "Stage", "Contacted");
+    expect(sheet.getByText("Was: New")).toBeVisible();
+    await pick(user, sheet, "Next step", "Tomorrow");
+    await user.type(sheet.getByLabelText("What for?"), "Book the demo");
+    await user.click(save);
+    await waitFor(() => expect(bodies).toEqual([{
+      kind: "call", outcome: "answered", body: "Wants a demo next week.", stage: "contacted", version: 3, completes: { id: "f1", version: 2 },
       next_follow_up: { kind: "call", title: "Book the demo", due_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), due_time: "11:00" },
-    });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log activity" })).toBeNull());
+    }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("a note needs its text and has no outcome", async () => {
+  it("a note needs its text, has no result, and leaves the follow-up open", async () => {
+    const user = userEvent.setup();
+    const { bodies, handler } = capture("/api/crm/prospects/p1/activities/", () => Response.json({}, { status: 201 }));
+    open(SALES, handler);
+    const sheet = await openSheet(user);
+    await user.keyboard("4");
+    expect(sheet.queryByRole("radiogroup", { name: "Result" })).toBeNull();
+    expect(sheet.getByRole("checkbox")).not.toBeChecked();
+    expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.type(sheet.getByLabelText("The note"), "Prefers 4 pm."); // a digit typed in the note stays text
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(bodies).toEqual([{ kind: "note", body: "Prefers 4 pm." }]));
+  });
+
+  it("marks the lead lost in the same request, with a reason and no next step", async () => {
+    const user = userEvent.setup();
+    const { bodies, handler } = capture("/api/crm/prospects/p1/activities/", () => Response.json({}, { status: 201 }));
+    open(SALES, handler);
+    const sheet = await openSheet(user);
+    await pick(user, sheet, "Result", "Not interested");
+    await pick(user, sheet, "Stage", "Lost");
+    expect(sheet.queryByRole("radiogroup", { name: "Next step" })).toBeNull();
+    await pick(user, sheet, "Why was the lead lost?", "Other");
+    expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled(); // this reason needs its description
+    await user.type(sheet.getByLabelText("More about the reason"), "Moved abroad.");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies).toEqual([{
+      kind: "call", outcome: "not_interested", version: 3, completes: { id: "f1", version: 2 }, lost: { reason: "other", description: "Moved abroad." },
+    }]));
+  });
+
+  it("offers Won only to a person who may make clients", async () => {
     const user = userEvent.setup();
     open(SALES);
-    const dialog = await openDialog(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Kind" }), "Note");
-    expect(dialog.queryByRole("combobox", { name: "Outcome" })).toBeNull();
-    expect(dialog.getByRole("button", { name: "Log activity" })).toBeDisabled();
+    const sheet = await openSheet(user);
+    expect(within(sheet.getByRole("radiogroup", { name: "Stage" })).getAllByRole("radio").map((chip) => chip.textContent)).toEqual(["New", "Contacted", "Qualified", "Lost"]);
+  });
+
+  it("asks before it closes on something typed", async () => {
+    const user = userEvent.setup();
+    open(SALES);
+    const sheet = await openSheet(user);
+    await user.type(sheet.getByLabelText("What was said?"), "Half a sentence");
+    await user.keyboard("{Escape}");
+    expect(sheet.getByText("Close without saving what you wrote?")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Go on" }));
+    expect(sheet.getByLabelText("What was said?")).toHaveValue("Half a sentence");
+    await user.click(sheet.getByRole("button", { name: "Cancel" }));
+    await user.click(sheet.getByRole("button", { name: "Close without saving" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("a 409 version conflict says why and offers a reload, keeping what was typed", async () => {
     const user = userEvent.setup();
     const { fetch } = open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/activities/"
       ? apiError(409, "stale_version", { version: 4, current: { ...DETAIL, version: 4 } }) : undefined));
-    const dialog = await openDialog(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Busy");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Move to stage" }), "Qualified");
-    await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    expect(await dialog.findByText(/Someone else changed this lead meanwhile/)).toBeVisible();
+    const sheet = await openSheet(user);
+    await pick(user, sheet, "Result", "Busy");
+    await pick(user, sheet, "Stage", "Qualified");
+    await pick(user, sheet, "Next step", "No follow-up");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    expect(await sheet.findByText(/Someone else changed this lead meanwhile/)).toBeVisible();
     const before = requestsOf(fetch).filter((line) => line === "GET /api/crm/prospects/p1/").length;
-    await user.click(dialog.getByRole("button", { name: "Reload" }));
+    await user.click(sheet.getByRole("button", { name: "Reload" }));
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/crm/prospects/p1/").length).toBeGreaterThan(before));
-    expect(dialog.getByRole("combobox", { name: "Move to stage" })).toHaveTextContent("Qualified");
+    expect(sheet.getByRole("radio", { name: "Qualified" })).toBeChecked();
   });
 
   it("a refusal is said in words", async () => {
     const user = userEvent.setup();
     open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/activities/" ? apiError(409, "prospect_lost") : undefined));
-    const dialog = await openDialog(user);
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Busy");
-    await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
+    const sheet = await openSheet(user);
+    await pick(user, sheet, "Result", "Busy");
+    await pick(user, sheet, "Next step", "In 2 hours");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    expect(await sheet.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 });
 

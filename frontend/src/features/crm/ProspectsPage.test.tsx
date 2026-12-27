@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
-import { LEAD, MASKED, PHONE, PROSPECT, READER, SALES, crmServer, crmUser } from "@/test/crm";
+import { DETAIL, LEAD, MASKED, PHONE, PROSPECT, READER, SALES, crmServer, crmUser } from "@/test/crm";
 import { renderApp } from "@/test/renderApp";
 
 import type { Prospect } from "./crmApi";
@@ -443,5 +443,32 @@ describe("Leads list: Add lead", () => {
     expect(alert).toBeVisible();
     expect(alert.textContent).not.toContain(PHONE);
     expect(alert.textContent).not.toContain("duplicate_contact");
+  });
+});
+
+describe("Leads list: Save and next", () => {
+  it("logs one lead, then opens the next one of the list as it stood, and ends at the last", async () => {
+    const user = userEvent.setup();
+    const second = { ...PROSPECT, id: "p2", name: "Sample Prospect 2" };
+    const logged: string[] = [];
+    renderApp("/crm/leads", SALES, crmServer((request, url) => {
+      // saving moves the logged lead to the end, as a later follow-up does
+      if (url.pathname === "/api/crm/prospects/") return Response.json(page(logged.length ? [second, PROSPECT] : [PROSPECT, second]));
+      if (url.pathname === "/api/crm/prospects/p2/") return Response.json({ ...DETAIL, ...second });
+      if (url.pathname.endsWith("/p2/follow-ups/")) return Response.json({ results: [] });
+      if (url.pathname.endsWith("/p2/timeline/")) return Response.json(page([]));
+      if (request.method === "POST" && url.pathname.endsWith("/activities/")) { logged.push(url.pathname.split("/")[4]!); return Response.json({}, { status: 201 }); }
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("button", { name: "Log an action on Sample Prospect 1" }));
+    const first = within(await screen.findByRole("dialog", { name: /Sample Prospect 1/ }));
+    await first.findByRole("checkbox");
+    await user.click(first.getByRole("radio", { name: "Busy" }));
+    await user.click(first.getByRole("radio", { name: "Tomorrow" }));
+    await user.click(first.getByRole("button", { name: /Save and next/ }));
+    const next = within(await screen.findByRole("dialog", { name: /Sample Prospect 2/ }));
+    expect(next.getByRole("radio", { name: "Busy" })).not.toBeChecked(); // a clean sheet
+    expect(next.queryByRole("button", { name: /Save and next/ })).toBeNull();
+    expect(logged).toEqual(["p1"]);
   });
 });

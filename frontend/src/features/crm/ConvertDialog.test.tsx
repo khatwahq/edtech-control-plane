@@ -47,7 +47,7 @@ describe("Convert to client: who sees it", () => {
     open(CONVERTER);
     const bar = within(await screen.findByRole("toolbar", { name: "Lead actions" }));
     expect(bar.getAllByRole("button").map((button) => button.textContent?.trim()))
-      .toEqual(["Log activity", "Edit", "Assign", "Convert to client", "Mark lost"]);
+      .toEqual(["Log action", "Edit", "Assign", "Convert to client", "Mark lost"]);
   });
 
   it.each([
@@ -251,15 +251,16 @@ describe("A converted lead", () => {
     const details = within(screen.getByRole("list", { name: "Lead details" }));
     expect(details.getByRole("link", { name: "Sample Teacher Brand" })).toHaveAttribute("href", "/clients/c9");
     const bar = within(screen.getByRole("toolbar", { name: "Lead actions" }));
-    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log activity", "Edit", "Assign"]);
+    expect(bar.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Log action", "Edit", "Assign"]);
   });
 
-  it("its stage can no longer be moved from Log activity", async () => {
+  it("its stage can no longer be moved from Log action", async () => {
     const user = userEvent.setup();
     open(CONVERTER, converted);
-    await user.click(within(await screen.findByRole("toolbar", { name: "Lead actions" })).getByRole("button", { name: "Log activity" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Log activity" }));
-    expect(dialog.queryByRole("combobox", { name: "Move to stage" })).toBeNull();
+    await user.click(within(await screen.findByRole("toolbar", { name: "Lead actions" })).getByRole("button", { name: "Log action" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Log action/ }));
+    expect(await dialog.findByRole("radiogroup", { name: "Result" })).toBeVisible();
+    expect(dialog.queryByRole("radiogroup", { name: "Stage" })).toBeNull();
   });
 
   it("to a reader who may not see clients: converted, without naming or linking the client", async () => {

@@ -188,52 +188,51 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
 });
 
 describe("My follow-ups: Done and log", () => {
-  it("opens C3's Log activity on the prospect with this follow-up to complete, and logs both in one request", async () => {
+  async function openSheet(user: ReturnType<typeof userEvent.setup>) {
+    await user.click((await item()).getByRole("button", { name: "Done and log…" }));
+    const sheet = await screen.findByRole("dialog", { name: /Log action/ });
+    expect(await within(sheet).findByRole("checkbox", { name: /Close the follow-up: Call back about the demo/ })).toBeChecked();
+    return sheet;
+  }
+
+  it("opens Log action on the prospect, set to close this follow-up, and logs both in one request", async () => {
     const user = userEvent.setup();
     const { bodies, handler } = capture("/api/crm/prospects/p1/activities/", () => Response.json({}, { status: 201 }));
     const { fetch } = open(SALES, handler);
     expect(requestsOf(fetch)).not.toContain("GET /api/crm/prospects/p1/"); // loaded only when asked
-    await user.click((await item()).getByRole("button", { name: "Done and log…" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Log activity" }));
-    expect(await dialog.findByRole("combobox", { name: "Completes follow-up" })).toHaveTextContent("Call back about the demo");
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Answered");
-    await user.type(dialog.getByLabelText("What was said"), "Booked the demo.");
-    await user.click(dialog.getByRole("button", { name: "Log activity" }));
+    const sheet = within(await openSheet(user));
+    await user.click(sheet.getByRole("radio", { name: "Answered" }));
+    await user.type(sheet.getByLabelText("What was said?"), "Booked the demo.");
+    await user.click(sheet.getByRole("radio", { name: "No follow-up" }));
+    await user.click(sheet.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bodies).toEqual([
       { kind: "call", outcome: "answered", body: "Booked the demo.", completes: { id: "f1", version: 2 } },
     ]));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log activity" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("keeps the footer in its own region below the scrolling body, so Log activity stays on screen", async () => {
+  it("keeps the footer in its own region below the scrolling body, so Save stays on screen", async () => {
     const user = userEvent.setup();
     open();
-    await user.click((await item()).getByRole("button", { name: "Done and log…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Log activity" });
-    await within(dialog).findByRole("combobox", { name: "Completes follow-up" });
+    const sheet = await openSheet(user);
     // jsdom has no layout: the structure and classes are what keep the footer in view
-    expect(dialog).toHaveClass("max-h-[90vh]", "flex", "flex-col");
-    expect(dialog).not.toHaveClass("overflow-y-auto"); // the dialog itself never scrolls the footer away
-    const body = within(dialog).getByTestId("log-activity-body");
-    const footer = within(dialog).getByTestId("log-activity-footer");
+    expect(sheet).not.toHaveClass("overflow-y-auto");
+    const body = within(sheet).getByTestId("log-body");
+    const footer = within(sheet).getByTestId("log-footer");
     expect(body).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
     expect(footer).toHaveClass("shrink-0");
-    expect(footer).not.toHaveClass("overflow-y-auto");
-    expect(body).not.toContainElement(footer);
     expect(body.parentElement).toBe(footer.parentElement); // siblings in the form: the footer is outside the scroll
     expect(body.parentElement!.tagName).toBe("FORM");
-    expect(within(body).getByRole("combobox", { name: "Completes follow-up" })).toBeVisible();
-    expect(within(footer).getByRole("button", { name: "Log activity" })).toHaveAttribute("type", "submit");
+    expect(within(footer).getByRole("button", { name: "Save" })).toHaveAttribute("type", "submit");
   });
 
-  it("a lost prospect's refusal is said in words in the dialog", async () => {
+  it("a lost prospect's refusal is said in words in the sheet", async () => {
     const user = userEvent.setup();
     open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/activities/" ? apiError(409, "prospect_lost") : undefined));
-    await user.click((await item()).getByRole("button", { name: "Done and log…" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Log activity" }));
-    await dialog.findByRole("combobox", { name: "Completes follow-up" });
-    await chooseOption(user, dialog.getByRole("combobox", { name: "Outcome" }), "Answered");
-    await user.click(dialog.getByRole("button", { name: "Log activity" }));
-    expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
+    const sheet = within(await openSheet(user));
+    await user.click(sheet.getByRole("radio", { name: "Answered" }));
+    await user.click(sheet.getByRole("radio", { name: "No follow-up" }));
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    expect(await sheet.findByText("This lead is lost. Reopen it first.")).toBeVisible();
   });
 });

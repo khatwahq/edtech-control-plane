@@ -14,7 +14,7 @@ export interface ShownContact { value?: string; error?: string }
 export function useShownContacts() {
   const [reveal] = useRevealContactMutation();
   const [shown, setShown] = useState<Record<string, ShownContact>>({});
-  const show = useCallback(async (prospect: Prospect, field: ContactField) => {
+  const show = useCallback(async (prospect: Pick<Prospect, "id" | "has_whatsapp">, field: ContactField) => {
     const ask = async (which: ContactField) => {
       const request = reveal({ prospectId: prospect.id, field: which });
       const result = await request;
