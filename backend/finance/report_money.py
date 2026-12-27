@@ -15,7 +15,7 @@ from django.db.models import Max, Min
 from core.periods import month_of
 
 from . import revenue, settlement
-from .models import REVENUE, CreditNote, Invoice, Payment, PaymentAllocation, Service
+from .models import REVENUE, VIEW, CreditNote, Invoice, Payment, PaymentAllocation, Service
 from .payment_fx import PAYMENT_FX_CURRENCY, to_egp
 
 UPFRONT, SHARE, OTHER, UNTAGGED = "upfront", "revenue_share", "other", "untagged"
@@ -175,3 +175,25 @@ def days_to_pay(user, first: date, last: date, client_id=None) -> dict:
         "unpaid": settlement.owing(rows).count(),
         "by_client": sorted(clients, key=lambda row: (-row["days"], row["client"]["name"].casefold())),
     }
+
+
+def days_late(user, day: date) -> dict:
+    """``{client id: days}``: how late each client's oldest unpaid invoice was at the end of ``day``, only those above
+    zero. An invoice paid since counts as open until the day the payment that settled it came in; one its credit notes
+    cover was never owed. The caller holds ``finance.view`` at scope all."""
+    rows = settlement.with_settlement(Invoice.objects.for_user(user, VIEW)).filter(
+        due_on__lt=day, status__in=revenue.LIVE
+    )
+    held = list(
+        rows.exclude(settlement=settlement.CREDITED).order_by().values_list("pk", "client_id", "due_on", "settlement")
+    )
+    paid = [pk for pk, _, _, word in held if word == settlement.PAID]
+    # guard: unscoped-ok: the allocations of invoices the caller scoped
+    links = PaymentAllocation.objects.filter(settlement.COUNTS, invoice__in=paid).order_by()
+    settled = dict(links.values("invoice").annotate(day=Max("payment__received_on")).values_list("invoice", "day"))
+    found: dict = {}
+    for pk, client, due_on, _ in held:
+        if pk in settled and settled[pk] <= day:
+            continue
+        found[client] = max(found.get(client, 0), (day - due_on).days)
+    return found

@@ -528,6 +528,7 @@ money_in_egp = report_money.received
 billed_in_egp = report_money.billed
 open_in_egp = report_money.still_open
 days_to_pay = report_money.days_to_pay
+days_late = report_money.days_late
 
 
 def month_rates(user, months: list) -> dict:

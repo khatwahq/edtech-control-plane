@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta
 from itertools import count
 
 from django.db import IntegrityError, transaction
-from django.db.models import BigIntegerField, Count, FloatField, Min, Sum
+from django.db.models import BigIntegerField, Count, FloatField, Max, Min, Sum
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, TruncMonth
 from django.utils import timezone
@@ -356,3 +356,75 @@ def students_near(user, day: date, client=None) -> tuple[dict, int, int]:
     rows = rows.filter(client__in=clients).order_by("client_id", "-day").distinct("client_id")
     found = dict(rows.values_list("client_id", "students_total"))
     return found, len(found), clients.count()
+
+
+# --- the clients' health (reports.health): the days' numbers of many clients at once ---------------------------------
+
+HEALTH_FIELDS = (
+    "students_total",
+    "active_7d",
+    "active_30d",
+    "courses_published",
+    "exam_attempts",
+    "interactive_answers",
+    "orders_by",
+    "speaking_attempts",
+    "speaking_minutes",
+)
+
+
+def daily_reports(user, clients: list, first: date, last: date) -> dict:
+    """``{client id: {day: its numbers}}``, read once for every day the caller asks about."""
+    rows = BusinessDay.objects.for_user(user, "clients.business_metrics")
+    rows = rows.filter(client__in=clients, day__range=(first, last)).order_by()
+    found: dict = {}
+    for row in rows.values("client_id", "day", *HEALTH_FIELDS):
+        found.setdefault(row.pop("client_id"), {})[row.pop("day")] = row
+    return found
+
+
+def last_report_days(user, clients: list, day: date) -> dict:
+    """``{client id: the last day it reported}``, ``day`` or before, however long ago."""
+    rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(client__in=clients, day__lte=day)
+    return dict(rows.order_by().values("client_id").annotate(seen=Max("day")).values_list("client_id", "seen"))
+
+
+def newest_report(reports: dict, day: date) -> dict | None:
+    """The newest day of the week ending with ``day`` that knows the students and the active ones, else ``None``."""
+    for back in range(MEASURED_DAYS):
+        row = reports.get(day - timedelta(days=back))
+        if row and None not in (row["students_total"], row["active_7d"], row["active_30d"]):
+            return row
+    return None
+
+
+def _window(reports: dict, day: date, days: int) -> list[dict]:
+    return [row for back in range(days) if (row := reports.get(day - timedelta(days=back)))]
+
+
+def _any(values) -> bool | None:
+    """Whether any is above zero; ``None``: none is known."""
+    known = [value for value in values if value is not None]
+    return any(value > 0 for value in known) if known else None
+
+
+def features_used(reports: dict, day: date, days: int) -> dict:
+    """What was really used in the ``days`` ending with ``day``; ``None`` for what no report says."""
+    rows = _window(reports, day, days)
+    paid = [
+        None if row["orders_by"] is None else sum(o["count"] or 0 for o in row["orders_by"] if o["status"] == "paid")
+        for row in rows
+    ]
+    return {
+        "courses": _any(row["courses_published"] for row in rows),
+        "exams": _any(row["exam_attempts"] for row in rows),
+        "video_questions": _any(row["interactive_answers"] for row in rows),
+        "payments": _any(paid),
+        "khatwa_ai": _any(row["speaking_attempts"] for row in rows),
+    }
+
+
+def speaking_minutes(reports: dict, day: date, days: int) -> float | None:
+    """The Khatwa AI minutes of the ``days`` ending with ``day``; ``None`` when no report says (the module is off)."""
+    known = [row["speaking_minutes"] for row in _window(reports, day, days) if row["speaking_minutes"] is not None]
+    return round(sum(known), 1) if known else None

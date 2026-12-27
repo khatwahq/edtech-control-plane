@@ -3,6 +3,7 @@
 | Route | GET | Needs |
 | --- | --- | --- |
 | ``/api/reports/money/`` | the Money page (Screen 76) | what the profit and loss needs (``expenses.profit_loss``) |
+| ``/api/reports/client-health/`` | the Client health page (Screen 77) | ``HEALTH_NEEDS``, at scope all |
 
 Every report takes ``period`` (``core.periods``; default ``this_month``) and ``client`` (a client's id)."""
 
@@ -10,15 +11,18 @@ from __future__ import annotations
 
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.periods import parse_period
 from expenses import services as expenses
 from fleet.models import Client
+from rbac import services as rbac
 
-from . import money
+from . import health, money
+
+HEALTH_NEEDS = ("clients.business_metrics", "finance.view")
 
 
 def chosen_client(params) -> Client | None:
@@ -44,5 +48,23 @@ class MoneyView(APIView):
         key = expenses.may_read_profit_and_loss(request.user)  # refused before the query is read
         period = parse_period(request.query_params) or parse_period({"period": "this_month"})
         answer = Response(money.report(request.user, key, period, chosen_client(request.query_params)))
+        answer["Cache-Control"] = "no-store"
+        return answer
+
+
+class _ReadsHealth(BasePermission):
+    def has_permission(self, request, view):
+        held = rbac.effective_permissions(request.user)
+        return all(held.get(key) == "all" for key in HEALTH_NEEDS)
+
+
+class ClientHealthView(APIView):
+    permission_classes = [IsAuthenticated, _ReadsHealth]
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request):
+        params = request.query_params
+        period = parse_period(params) or parse_period({"period": "this_month"})
+        answer = Response(health.report(request.user, period, chosen_client(params)))
         answer["Cache-Control"] = "no-store"
         return answer

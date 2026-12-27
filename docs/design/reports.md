@@ -44,3 +44,31 @@ in the figure but beside it, in `without_rate`, per currency.
 - **«تأسيس» (setup fees)** is not a purpose a payment can have. Such a payment is in `other`.
 - **A client's margin** is only as good as the ledger: a cost that no expense line gives to the client is not in it, and a client without
   any cost has `null`, not 100%.
+
+## 3. Client health (Screen 77), `GET /api/reports/client-health/`
+
+Needs `clients.business_metrics` and `finance.view`. Everything is **as of the period's last day** (today at the latest), and every change is
+over the 30 days before it, whatever the period.
+
+**The score**, out of 100. The weights are the board's; the board does not say what earns full marks, so that is **proposed here**:
+
+| Part | Points | Full marks | None |
+| --- | --- | --- | --- |
+| Activity: active in 7 days, of all students | 40 | 40% or more | 0% |
+| Growth: students active in 30 days, against 30 days before | 25 | +15% or more | a fall of 10% or more (no change: 10 points) |
+| Payment: days the oldest unpaid invoice is late | 20 | nothing late | 30 days |
+| Features: used in 30 days, of those the platform reports | 15 | all | none |
+
+At risk is below 55, watch from 55, healthy from 75. With the board's own example numbers these rules put every client in the state the board
+shows, a few points apart.
+
+- No report in the last 7 days: **no score**, `not_measured`. It is counted apart, never as healthy or at risk.
+- A part that alone is not known (a new client has no growth yet) is left out and the others are scaled to 100.
+- The invoice's **amount** does not change the score, only how late it is: the board names both, and an amount needs a scale nobody gave.
+- `reasons` are codes, the most urgent first: `no_report`, `active_fell`, `few_active`, `invoice_late`, `growing`, `steady`. The page writes the
+  sentence from them and the row's numbers.
+- `by_month`: the same score at each month's end, with what was unpaid **then**. A client is counted from the month it was added.
+
+**Where the board shows what is not reported:** 4 of its 9 features (codes, community, parents, certificates) are in no report, so `features`
+names them in `not_reported` and the score counts the other 5. The AI column of the board is the minutes **left**, which only the Khatwa AI
+service knows; here it is the minutes **used** in 30 days.

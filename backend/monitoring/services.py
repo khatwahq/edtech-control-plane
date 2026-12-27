@@ -773,3 +773,33 @@ def students_near(user, day, client=None) -> tuple[dict, int, int]:
     from . import business
 
     return business.students_near(user, day, client)
+
+
+def daily_reports(user, clients: list, first, last) -> dict:
+    from . import business
+
+    return business.daily_reports(user, clients, first, last)
+
+
+def last_report_days(user, clients: list, day) -> dict:
+    from . import business
+
+    return business.last_report_days(user, clients, day)
+
+
+def newest_report(reports: dict, day) -> dict | None:
+    from . import business
+
+    return business.newest_report(reports, day)
+
+
+def features_used(reports: dict, day, days: int) -> dict:
+    from . import business
+
+    return business.features_used(reports, day, days)
+
+
+def speaking_minutes(reports: dict, day, days: int) -> float | None:
+    from . import business
+
+    return business.speaking_minutes(reports, day, days)
