@@ -3,7 +3,7 @@
 For the owner. It says how to connect the panel to the AI service, how to give a client its minutes, and what the
 provider cards show at the start. Screen names are written as the panel shows them in Arabic, with the English in brackets.
 
-Checked against the code on 27 December 2026. Part 5 lists what the panel cannot do yet: **read it before you promise a date.**
+Checked against the code on 27 December 2026. Part 5 says what the panel cannot do yet: **read it before you promise a date.**
 
 ## The three kinds of minutes
 
@@ -68,8 +68,10 @@ The client must already exist in the panel's client list.
 4. **يوم التجديد** (Renewal day): 1 to 28. The pool starts again on this day every month.
 5. Press **«ضيف عميل»** and type your authenticator code.
 
-**Check the price, minutes and renewal day before you save:** no screen changes them later (part 5). If the panel says
-the client was set up but the subscription was not saved, add the same client again from the same button.
+If the panel says the client was set up but the subscription was not saved, add the same client again from the same button.
+
+To change the price, the minutes or the renewal day later, press **«عدّل»** (Edit) beside the client. A new renewal day starts a new
+month at once: the used minutes go back to 0, and extra minutes approved this month no longer count. The dialog says so too.
 
 The subscription does **not** send an invoice. The monthly price is invoiced from the client's contract, in
 **المالية** (Finance). Inside Khatwa AI it is used for the figures of the **الفلوس** (Money) tab.
@@ -77,6 +79,15 @@ The subscription does **not** send an invoice. The monthly price is invoiced fro
 **Minutes per student:** in the client's staff dashboard, open **AI Speaking Reviewer**. In the card **دقايق كل طالب** (Minutes per
 student), write the number under **الافتراضي لكل الطلاب** (Default for every student) and press **احفظ** (Save). The card also shows
 the number of minutes times the number of students, so you can compare it with the pool.
+
+## The client's key
+
+The client's platform needs a key to use the AI service. In **Khatwa AI → العملاء**, last card, **«مفاتيح منصات العملاء»** (Client platform keys):
+
+1. Choose the client and press **«مفتاح جديد»** (New key), then **«اعمل المفتاح»** (Make the key), and type your authenticator code.
+2. The whole key is shown **once**. Click it to select it, copy it, and put it in the client server's settings as `AISR_API_KEY`, next to
+   `AISR_URL` (the AI service's address). Never send it in a chat or an email.
+3. Later only its first characters are shown. If it is lost, make a new one, put it on the server, then press **«إلغاء المفتاح»** (Revoke) on the old one.
 
 ## 3. Extra minutes
 
@@ -121,13 +132,12 @@ carefully, or the money is counted twice or not at all. After that the panel cou
 alone (`F0`), later recordings wait for the next month. Before real students start, the AI server must use the paid tier (`S0`), or `auto`,
 which uses the free minutes first and then the paid tier. The steps are in the AI service's go-live runbook.
 
-## 5. What is missing today
+## 5. What is still missing (27 December 2026)
 
-| # | Missing | Until it is built |
-|---|---|---|
-| 1 | **The panel cannot turn AI Speaking on for a client.** The feature is still marked "not released" in the panel, so a package or a client's own set that has it is refused | Needs a platform release that has Speaking, installed on the client's server with the new student and staff screens on, then a panel update that marks the feature as released |
-| 2 | **No screen makes the client's AI key.** The client's platform cannot call the AI service without one | Make it with the commands in the AI service's go-live runbook (step 5), using the client's own record, not the test one. It is shown once. Type it into the client server's settings as `AISR_API_KEY`, next to `AISR_URL` |
-| 3 | No screen changes a client's pool, price or renewal day after it was added | Get them right in «ضيف عميل». Do not change the pool on the AI service directly: the panel would keep showing the old subscription |
+**The panel cannot turn AI Speaking on for a client yet.** The feature is still marked "not released" in the panel, so a package or a
+client's own set that has it is refused. It needs, in this order: a platform release that has Speaking; a panel update that marks the
+feature as released; that release on the client's server, with the new student and staff screens on. Then choose it for the client,
+because it is a paid extra that no client gets by itself.
 
 ## 6. Before students start
 
@@ -136,5 +146,5 @@ which uses the free minutes first and then the paid tier. The steps are in the A
 - [ ] The client is in the **العملاء** list with the right pool and renewal day.
 - [ ] The client has at least one extra-minute pack.
 - [ ] The minutes per student are right in the client's staff dashboard.
-- [ ] AI Speaking is on for the client and its AI key is on its server (part 5, rows 1 and 2).
+- [ ] AI Speaking is on for the client (part 5) and its AI key is on its server.
 - [ ] A test student recorded one answer, got a result, and the minutes used went up in **Khatwa AI → العملاء**.
