@@ -31,7 +31,8 @@ export function Plot({ labels, series, highest, height, text, top: end, said: sp
   slotClass?: string; slot?: (index: number, percent: (value: number) => string) => ReactNode; over?: (share: (value: number) => number) => ReactNode;
 }) {
   const top = end ?? (whole ? wholeTop(highest) : axisTop(highest));
-  const ticks = highest > 0 ? [0, 0.5, 1] : [0];
+  const scaled = highest > 0 || end !== undefined; // a known end keeps its scale when every value is zero
+  const ticks = scaled ? [0, 0.5, 1] : [0];
   const step = Math.ceil(labels.length / (wide ? 4 : 8)); // more than eight names, or four long ones, do not fit
   const share = (value: number) => value / top;
   const percent = (value: number) => `${share(value) * 100}%`;
@@ -40,7 +41,7 @@ export function Plot({ labels, series, highest, height, text, top: end, said: sp
       {series.length > 1 && <Legend series={series} />}
       <div className="flex gap-2 pt-1.5">
         <div aria-hidden="true" className="relative w-[34px] flex-none" style={{ height }}>
-          {ticks.map((tick) => <div key={tick} className="absolute inset-x-0 flex h-0 items-center" style={{ bottom: `${tick * 100}%` }}><Mono className="text-[10.5px] text-t3">{highest > 0 ? tickText(tick * top, top) : "0"}</Mono></div>)}
+          {ticks.map((tick) => <div key={tick} className="absolute inset-x-0 flex h-0 items-center" style={{ bottom: `${tick * 100}%` }}><Mono className="text-[10.5px] text-t3">{scaled ? tickText(tick * top, top) : "0"}</Mono></div>)}
         </div>
         <div className="@container flex min-w-0 flex-1 flex-col gap-2">
           <div className="relative" style={{ height }}>
