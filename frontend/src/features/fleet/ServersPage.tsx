@@ -88,7 +88,7 @@ function ServerRow({ row, now, to, closed }: { row: FleetRow; now: string; to: s
           </>
         )}
       </div>
-      <div role="cell" className={cn("min-w-0", WIDE)}>{specs ? <Mono className="block truncate text-[12px] text-t2">{specs}</Mono> : DASH}</div>
+      <div role="cell" className={cn("min-w-0", WIDE)}>{specs ? <Mono className="inline-block max-w-full truncate align-middle text-[12px] text-t2">{specs}</Mono> : DASH}</div>
       <div role="cell" className={MID}>{row.version ? <Mono className="inline-block max-w-full truncate align-middle text-[12px] text-t2">{row.version}</Mono> : DASH}</div>
       <div role="cell" className={cn("text-[12.5px] ar:text-[13px]", CERT[certificate.tone], MID)}>{certificate.text}</div>
     </div>
