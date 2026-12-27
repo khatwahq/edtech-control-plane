@@ -19,7 +19,7 @@ import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText"
 import { useFollow, useSend } from "./setupHooks";
 import { Note, Problem, Typed, Whole } from "./setupParts";
 
-function Request({ view, onCancel }: { view: PrepareView; onCancel?: () => void }) {
+function Request({ view }: { view: PrepareView }) {
   const tx = useBoardText();
   const { language } = useT();
   const { server, provisioning_key: key } = view;
@@ -52,7 +52,7 @@ function Request({ view, onCancel }: { view: PrepareView; onCancel?: () => void 
       )}
       <Typed label={server.label} value={typed} onChange={setTyped} />
       <Problem error={error} />
-      <div className="flex gap-2"><Button type="submit" disabled={!ready || typed.trim() !== server.label || requesting.isLoading}>{tx("Read the fingerprint")}</Button>{onCancel && <Button type="button" variant="ghost" onClick={onCancel}>{tx("Cancel")}</Button>}</div>
+      <div><Button type="submit" disabled={!ready || typed.trim() !== server.label || requesting.isLoading}>{tx("Read the fingerprint")}</Button></div>
     </form>
   );
 }
@@ -170,7 +170,6 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
   const tx = useBoardText();
   const [poll, setPoll] = useState(0);
   const query = useGetPrepareQuery(serverId, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
-  const [again, setAgain] = useState<string | null>(null);
   const view = query.currentData;
   const run = view?.prepare ?? null;
   // while a worker is busy, and during the hour's wait, the page asks again by itself
@@ -179,21 +178,19 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
   useFollow(view ? `${run?.id ?? ""}:${run?.state ?? ""}` : null);
   if (query.isError && !view) return <Problem error={query.error} />;
   if (!view) return <Skeleton aria-hidden className="h-32 rounded-xl" />;
-  const start = !run || (run.state === "failed" && again === run.id);
-  const early = start || run.state === "requested" || run.state === "host_key_shown";
-  const failed = run?.state === "failed" && !start;
+  const early = !run || ["requested", "host_key_shown", "failed"].includes(run.state);
 
-  if (part === "prepare" && early && !failed) return <div className="flex flex-col items-start gap-3"><p className="m-0 text-[13px] text-t2">{tx("The fingerprint comes first.")}</p><Button type="button" variant="secondary" onClick={onOther}>{tx("Confirm the server")}</Button></div>;
-  if (start) return <Request key={run?.id ?? "new"} view={view} onCancel={run ? () => setAgain(null) : undefined} />;
-  if (failed) {
+  if (run?.state === "failed") {
     return (
       <div className="flex flex-col gap-4">
         <Note tone="bad" role="alert" title={tx("Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
         <Technical run={run} />
-        {!view.server.archived && <div><Button type="button" onClick={() => { setAgain(run.id); if (part === "prepare") onOther(); }}>{tx("Start again")}</Button></div>}
+        {!view.server.archived && (part === "prepare" ? <div><Button type="button" onClick={onOther}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} />)}
       </div>
     );
   }
+  if (part === "prepare" && early) return <div className="flex flex-col items-start gap-3"><p className="m-0 text-[13px] text-t2">{tx("The fingerprint comes first.")}</p><Button type="button" variant="secondary" onClick={onOther}>{tx("Confirm the server")}</Button></div>;
+  if (!run) return <Request view={view} />;
   if (run.state === "requested") return <p role="status" className="m-0 flex items-center gap-2 text-[13px] text-t2"><Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />{tx("Reading the server's fingerprint, without logging in…")}</p>;
   if (run.state === "host_key_shown") return <Fingerprint view={view} run={run} />;
   if (part === "confirm") return <div className="flex flex-col items-start gap-3"><p className="m-0 text-[13px] text-t2">{tx("Confirmed fingerprint")}</p><Whole>{run.confirmed_fingerprint || view.server.ssh_host_key_fingerprint}</Whole><Button type="button" variant="secondary" onClick={onOther}>{tx("Go to Prepare")}</Button></div>;

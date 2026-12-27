@@ -117,6 +117,8 @@ describe("the wizard's server steps", () => {
     expect(screen.getByText("line of the log")).not.toBeVisible();
     await user.click(screen.getByRole("button", { name: "Start again" }));
     expect(await screen.findByRole("heading", { name: "Confirm this is your server", level: 2 })).toBeVisible();
+    expect(await screen.findByRole("form", { name: "Read the fingerprint" })).toBeVisible(); // at once, under the reason
+    expect(screen.getByRole("alert")).toHaveTextContent("The setup reported a failure.");
   });
 
   it("a key the server still accepts is said in red and removed by its own request", async () => {
