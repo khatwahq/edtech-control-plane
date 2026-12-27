@@ -447,15 +447,14 @@ PACKAGES = (
         "What most clients run.",
         ["interactive_questions", "exams", "online_sales", "student_tracking", "reports"],
     ),
-    ("Sample Complete", "Every feature that needs no new screens.", None),
+    ("Sample Complete", "Every feature except the paid extras.", None),
     ("Sample Legacy", "An older offer, archived.", ["exams"]),
 )
 CHOICES = {"01": "Sample Standard", "02": "Sample Complete", "03": "Sample Starter", "04": "Sample Standard"}
 
 
 def _packages(context: Context, clients: dict[str, Client]) -> None:
-    # without the features that need the platform's new screens: no made-up server reports them on
-    every = features.screens.without(feature.key for feature in features.catalog.choosable())
+    every = [feature.key for feature in features.catalog.included()]
     for name, description, keys in PACKAGES:
         package = context.mine(Package, "package", {"name__iexact": name}, lambda row: row.description.endswith(MARK))
         if package is FOREIGN:
@@ -661,7 +660,7 @@ def _mac_rotation(context: Context, clients: dict, servers: dict) -> None:
     now = timezone.now().replace(microsecond=0)
     issued = now - timedelta(hours=3)
     old, new = _made_up_fingerprint("seed_panel_demo mac"), _made_up_fingerprint("seed_panel_demo panel")
-    every = features.screens.without(feature.key for feature in features.catalog.choosable())
+    every = [feature.key for feature in features.catalog.included()]
     rotation = _envelope(
         "edtech-features-rotation/1",
         {"client": client.slug, "old_fingerprint": old, "new_fingerprint": new, "issued_at": int(issued.timestamp()),

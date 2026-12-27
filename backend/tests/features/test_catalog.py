@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from features import catalog
+from features import catalog, signer
 from features.catalog import Feature, problems
 
 from .conftest import sign_in
@@ -75,6 +75,15 @@ def test_the_copy_matches_the_platform_keys_and_rules():
         ((Feature("Bad-Key", "A", "a"),), "lower_snake_case"),
         ((Feature("a", "A", "a", gated_since="1.0"),), "gated_since"),
         ((Feature("a", "A", "a", core=True, requires=("b",)), Feature("b", "B", "b")), "not core"),
+        ((Feature("a", "A", "a", opt_in=True),), "can be opt-in"),
+        ((Feature("a", "A", "a", released=True, core=True, opt_in=True),), "can be opt-in"),
+        (
+            (
+                Feature("a", "A", "a", released=True, requires=("b",)),
+                Feature("b", "B", "b", released=True, opt_in=True),
+            ),
+            "must be opt-in too",
+        ),
         ((Feature("a", "A", "a"),), "known groups"),
         ((Feature("a", "A", "a", group="nowhere"),), "known groups"),
     ],
@@ -139,3 +148,10 @@ def test_three_modules_are_gated_from_v1_3_0_as_on_the_platform():
     assert sorted(gating_keys("v1.4.2")) == ["ai_speaking", "exams", "online_sales", "student_tracking"]
     assert gating_keys("v1.2.0") == []
     assert gating_keys("not-a-tag") == []
+
+
+def test_a_paid_extra_can_be_chosen_but_is_in_nothing_that_means_every_module():
+    assert [feature.key for feature in catalog.FEATURES if feature.opt_in] == ["ai_speaking"]
+    assert "ai_speaking" in {feature.key for feature in catalog.choosable()}
+    assert {f.key for f in catalog.choosable()} - {f.key for f in catalog.included()} == {"ai_speaking"}
+    assert signer.every_module() == [feature.key for feature in catalog.included()]

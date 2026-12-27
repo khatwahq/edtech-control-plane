@@ -116,6 +116,7 @@ class CatalogView(_FeaturesView):
                         "control": feature.control,
                         "core": feature.core,
                         "gated_since": feature.gated_since,
+                        "opt_in": feature.opt_in,
                         "choosable": feature.released and not feature.control,
                     }
                     for feature in catalog.FEATURES
