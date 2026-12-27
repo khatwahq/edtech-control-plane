@@ -151,6 +151,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "deploy.confirm": "Confirm a deployment after its dry-run",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",
   "deploy.first_gated": "Deploy a fresh server for the first time with its features file",
+  "clients.domain_manage": "Change a client's domain on the company Cloudflare account",
   "deploy.provision": "Prepare a new server: run the platform's baseline and setup as root, then remove the panel's root key",
   "servers.endpoints": "Point servers at this panel: update their registry host and report addresses",
   "features.deliver": "Deliver a features file to a client's servers",

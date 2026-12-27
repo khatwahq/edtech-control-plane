@@ -17,6 +17,7 @@ import { Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type BrandDraft, BrandStep } from "./BrandStep";
+import { DomainSetup } from "./DomainSetup";
 import type { OnboardingCheck, OnboardingDetail } from "./onboardingApi";
 import { ServerSetup } from "./ServerSetup";
 import { checkWords } from "./wizardSteps";
@@ -146,15 +147,13 @@ function Deploy() {
 
 /** What a step lets the person do here. Whether it is done comes from the check above it, never from this page. */
 export function StepBody({ step, detail, draft, onStep }: { step: string; detail: OnboardingDetail; draft: BrandDraft; onStep: (key: string) => void }) {
-  const tx = useBoardText();
-  const reads = useReads();
   switch (step) {
     case "client": return <ClientFacts detail={detail} />;
     case "contract": case "payment": return <MoneyLink detail={detail} />;
     case "server": return <CreateServer detail={detail} />;
     case "server_setup": return <ServersOf detail={detail} />;
     case "server_confirm": case "prepare": return <Prepare key={step} detail={detail} part={step === "prepare" ? "prepare" : "confirm"} onStep={onStep} />;
-    case "domain": return reads(serverReaders) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the Platform tab")}</Go></Actions> : null;
+    case "domain": return <DomainSetup clientId={detail.client.id} />;
     case "team_access": case "recovery_key": return <Later />;
     case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
     case "deploy": return <Deploy />;
