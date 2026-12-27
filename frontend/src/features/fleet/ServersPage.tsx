@@ -207,7 +207,7 @@ export function ServersPage() {
             <Table busy={loading}>
               {loading ? LOADING : shown.map(({ row, closed: word }) => (
                 <ServerRow key={row.id} row={row} now={now} closed={word}
-                  to={word ? `/servers?closed=true&server=${encodeURIComponent(row.id)}` : `/fleet/servers/${encodeURIComponent(row.id)}/status`} />
+                  to={word ? `/servers?closed=true&server=${encodeURIComponent(row.id)}` : `/servers/${encodeURIComponent(row.id)}`} />
               ))}
             </Table>
             {!loading && <div className="mt-1.5 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">{fill(closed ? "{n} of {total}" : "{n} of {total} · click a row to open the server page", { n: shown.length, total: serversOf(total, language) })}</div>}

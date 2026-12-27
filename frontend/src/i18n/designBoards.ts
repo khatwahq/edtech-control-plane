@@ -1,4 +1,5 @@
 import { EXPENSES_AR } from "./designBoardsExpenses";
+import { SERVER_AR } from "./designBoardsServer";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
@@ -936,5 +937,5 @@ const BASE_AR: Record<string, string> = {
  "We could not load the servers": "مقدرناش نحمّل السيرفرات",
 };
 
-/** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...EXPENSES_AR, ...BASE_AR };
+/** The approved export, then the Finance Expenses boards and the Server page; where both have a word, the approved export wins. */
+export const BOARD_AR: Record<string, string> = { ...SERVER_AR, ...EXPENSES_AR, ...BASE_AR };

@@ -45,6 +45,7 @@ import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
 import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { KhatwaAiPage } from "@/features/khatwa-ai/KhatwaAiPage";
+import { ServerPage } from "@/features/fleet/server/ServerPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
@@ -96,6 +97,8 @@ export const routes: RouteObject[] = [
               { path: "onboarding/:onboardingId", element: <RequirePermission anyOf={onboardReaders}><OnboardingPage /></RequirePermission> },
               { path: "servers", element: <RequirePermission anyOf={serverReaders}><ServersPage /></RequirePermission> },
               { path: "fleet/status", element: <RequirePermission anyOf={serverReaders}><FleetStatusPage /></RequirePermission> },
+              // a server's own page (panel v2); its status page stays for the checks and the alert limits
+              { path: "servers/:id", element: <RequirePermission anyOf={serverReaders}><ServerPage /></RequirePermission> },
               { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },
               { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
