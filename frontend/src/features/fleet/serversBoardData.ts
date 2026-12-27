@@ -6,7 +6,7 @@ export type ServerRole = "production" | "staging" | "none";
 export const HEALTHS: ServerHealthWord[] = ["running", "warning", "down", "maintenance", "unknown"];
 
 /** What the health word needs; the last two only where the answer carries them. */
-export interface HealthFacts { status: string; state: FleetRow["state"]; alerts?: { critical: number; warning: number }; probe_fresh?: boolean }
+export interface HealthFacts { status: string; state: FleetRow["state"]; alerts?: { critical: number; warning: number; info?: number }; probe_fresh?: boolean }
 
 /** One word for a server, by the same rule as the client's health (backend monitoring.client_health._status): an open alert is a warning, and "Running" needs a recent check. */
 export function healthOf(row: HealthFacts): ServerHealthWord {
