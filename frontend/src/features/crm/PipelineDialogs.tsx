@@ -1,6 +1,4 @@
-import { UserPlus } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -10,98 +8,14 @@ import { LabeledSelect } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import type { ApiError } from "@/lib/api/errors";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { crmErrorText, isStale } from "./codes";
-import {
-  type Prospect, type ProspectDetail, useAssignProspectMutation, useBulkAssignMutation, useGetAssigneesQuery,
-  useGetCrmOptionsQuery, useMarkLostMutation,
-} from "./crmApi";
+import { type Prospect, useGetCrmOptionsQuery, useMarkLostMutation } from "./crmApi";
 
 /** The version a refused write reported as current (409 stale_version), so a second try is a decision on it. */
 function currentVersion(error: unknown): number | undefined {
   return isStale(error) ? (error as ApiError).version : undefined;
-}
-
-/**
- * Assign (the Deal CRM's AssignTo, components/leads/AssignTo.tsx): one prospect from its sheet, or the rows chosen in
- * the list (at most 50, all or nothing). crm.assign only; the server applies the three checks of §4.1 and its refusal
- * is shown in words.
- */
-export function AssignDialog({ prospects, onDone, bulk = false }: {
-  prospects: (Prospect | ProspectDetail)[];
-  onDone?: () => void;
-  bulk?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [assignee, setAssignee] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  const [versions, setVersions] = useState<Record<string, number>>({});
-  const people = useGetAssigneesQuery(undefined, { skip: !open }).currentData?.results;
-  const [assignOne, one] = useAssignProspectMutation();
-  const [assignMany, many] = useBulkAssignMutation();
-  const navigate = useNavigate();
-  const busy = one.isLoading || many.isLoading;
-  const target = assignee === "__none__" ? null : assignee;
-  const noun = prospects.length === 1 ? "lead" : "leads";
-
-  async function submit() {
-    setError(null);
-    const items = prospects.map((prospect) => ({ id: prospect.id, version: versions[prospect.id] ?? prospect.version }));
-    if (!bulk) {
-      const result = await assignOne({ ...items[0]!, assignee: target });
-      if (result.error) {
-        setError(result.error);
-        const version = currentVersion(result.error);
-        if (version !== undefined) setVersions({ [items[0]!.id]: version });
-        return;
-      }
-      setOpen(false);
-      toast.success(target ? "Lead assigned." : "Lead unassigned.");
-      // 204: assigned away from someone who sees only their own prospects: done, and no longer theirs to open
-      if (result.data === null) navigate("/crm/leads");
-      onDone?.();
-      return;
-    }
-    const result = await assignMany({ assignee: target, items });
-    if (result.error) { setError(result.error); return; }
-    setOpen(false);
-    toast.success(`${result.data.assigned} ${result.data.assigned === 1 ? "lead" : "leads"} ${target ? "assigned" : "unassigned"}.`);
-    onDone?.();
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { setError(null); setAssignee(""); setVersions({}); setOpen(next); }}>
-      <DialogTrigger asChild>
-        {bulk ? (
-          <Button variant="ghost" className="space-x-2 text-white hover:bg-white/10 hover:text-white">
-            <UserPlus className="w-4 h-4" aria-hidden="true" /><span>Assign</span>
-          </Button>
-        ) : <Button className="space-x-2"><UserPlus className="w-4 h-4" aria-hidden="true" /><span>Assign</span></Button>}
-      </DialogTrigger>
-      {open && (
-        <DialogContent size="form">
-          <DialogHeader>
-            <DialogTitle>{bulk ? `Assign ${prospects.length} ${noun}` : `Assign ${prospects[0]?.name ?? "lead"}`}</DialogTitle>
-          </DialogHeader>
-          <DialogDescription>
-            The assignee sees the {noun} and {prospects.length === 1 ? "its" : "their"} open follow-ups move to them.
-            {bulk ? " All or nothing: if one cannot be assigned, none is." : ""}
-          </DialogDescription>
-          <LabeledSelect label="Assign to" value={assignee} onValueChange={setAssignee}
-            options={[
-              { value: "", label: people ? "Choose a person" : "Loading people…", disabled: true },
-              { value: "__none__", label: "Nobody (unassigned)" },
-              ...(people ?? []).map((person) => ({ value: person.id, label: person.name })),
-            ]} />
-          <FormError message={fieldErrors(error).assignee?.join(" ") ?? (error ? crmErrorText(error) : null)} />
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button disabled={busy || !assignee} onClick={() => void submit()}>Assign</Button>
-          </DialogFooter>
-        </DialogContent>
-      )}
-    </Dialog>
-  );
 }
 
 /**
@@ -118,6 +32,8 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
   onOpenChange?: (open: boolean) => void;
   onLost?: () => void;
 }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   const [ownOpen, setOwnOpen] = useState(false);
   const controlled = shown !== undefined;
   const open = controlled ? shown : ownOpen;
@@ -146,7 +62,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
     }
     onLost?.();
     setOpen(false);
-    toast.success("Lead marked lost.");
+    toast.success(tx("Lead marked lost."));
   }
 
   // a board drop opens it without its trigger: start from the prospect as it is now
@@ -161,25 +77,25 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
     <Dialog open={open} onOpenChange={(next) => {
       setError(null); setReason(""); setDescription(""); setVersion(prospect.version); setOpen(next);
     }}>
-      {!controlled && <DialogTrigger asChild><Button variant="destructive">Mark lost</Button></DialogTrigger>}
+      {!controlled && <DialogTrigger asChild><Button variant="ghost" size="compact">{tx("Mark as lost")}</Button></DialogTrigger>}
       {open && (
         <DialogContent size="form">
-          <DialogHeader><DialogTitle>Mark {prospect.name} lost</DialogTitle></DialogHeader>
-          <DialogDescription>Its open follow-ups are cancelled. It can be reopened later.</DialogDescription>
-          <LabeledSelect label="Reason" value={reason} onValueChange={setReason}
-            options={[{ value: "", label: "Choose a reason", disabled: true }, ...reasons.map((item) => ({ value: item.slug, label: item.name }))]} />
-          <FormError message={fields.reason?.join(" ")} />
+          <DialogHeader><DialogTitle>{fill("Mark {name} lost", { name: prospect.name })}</DialogTitle></DialogHeader>
+          <DialogDescription>{tx("Its open follow-ups are cancelled. It can be reopened later.")}</DialogDescription>
+          <LabeledSelect label={tx("Reason")} value={reason} onValueChange={setReason}
+            options={[{ value: "", label: tx("Choose a reason"), disabled: true }, ...reasons.map((item) => ({ value: item.slug, label: tx(item.name) }))]} />
+          <FormError message={fields.reason?.map(tx).join(" ")} />
           {needsDescription && (
-            <Field label="Description" hint="This reason needs a few words.">
+            <Field label={tx("Description")} hint={tx("This reason needs a few words.")}>
               <Textarea rows={3} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />
             </Field>
           )}
-          <FormError message={fields.description?.join(" ")} />
-          <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
+          <FormError message={fields.description?.map(tx).join(" ")} />
+          <FormError message={error && !Object.keys(fields).length ? tx(crmErrorText(error)) : null} />
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button variant="destructive" disabled={state.isLoading || !reason || (needsDescription && !description.trim())}
-              onClick={() => void submit()}>Mark lost</Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>{tx("Cancel")}</Button>
+            <Button variant="dangerConfirm" disabled={state.isLoading || !reason || (needsDescription && !description.trim())}
+              onClick={() => void submit()}>{tx("Mark lost")}</Button>
           </DialogFooter>
         </DialogContent>
       )}

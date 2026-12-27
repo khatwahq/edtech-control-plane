@@ -153,7 +153,7 @@ export function ProspectEditor({ prospect, onCreated }: { prospect?: ProspectDet
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {prospect ? <Button type="button">{tx("Edit")}</Button>
+        {prospect ? <Button type="button" variant="secondary" size="compact">{tx("Edit")}</Button>
           : <Button type="button"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add lead")}</Button>}
       </DialogTrigger>
       {open && (

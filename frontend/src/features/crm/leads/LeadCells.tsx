@@ -21,7 +21,7 @@ const ACTION_ICON = { call: Phone, whatsapp: MessageCircle, meeting: Users, demo
 export function LeadName({ prospect }: { prospect: Prospect }) {
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5">
-      <Link to={leadPath(prospect)} className="max-w-full truncate text-[13px] font-semibold leading-[1.55] text-t1 hover:underline"><span dir="auto">{prospect.name}</span></Link>
+      <Link to={leadPath(prospect)} dir="auto" className="max-w-full truncate text-[13px] font-semibold leading-[1.55] text-t1 hover:underline">{prospect.name}</Link>
       {prospect.brand_name && <span dir="auto" className="max-w-full truncate text-[11.5px] leading-[1.55] text-t3">{prospect.brand_name}</span>}
     </span>
   );
@@ -61,7 +61,7 @@ export function LeadNext({ prospect }: { prospect: Prospect }) {
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5">
       <span className={cn("whitespace-nowrap text-[12.5px] font-semibold leading-[1.55]", tone)}>{when}</span>
-      <span className={cn("max-w-full truncate text-[11.5px] leading-[1.55]", late ? "text-bad" : "text-t3")}>{where}{where && title && " · "}{title && <span dir="auto">{title}</span>}</span>
+      <span className={cn("flex max-w-full gap-1 whitespace-nowrap text-[11.5px] leading-[1.55]", late ? "text-bad" : "text-t3")}>{where && <span className="flex-none">{where}{title && " · "}</span>}{title && <span dir="auto" className="min-w-0 truncate">{title}</span>}</span>
     </span>
   );
 }

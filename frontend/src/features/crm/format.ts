@@ -25,9 +25,9 @@ function plainDigits(text: string): string {
 export function contactIn(text: string): { phone: string } | { email: string } | null {
   const value = plainDigits(text).trim();
   if (value.includes("@")) return { email: value.split(/\s+/).find((word) => word.includes("@"))! };
-  if (/^[+\d\s()./_,،–—-]+$/.test(value) && /\d/.test(value)) return { phone: value };
-  const number = /\+?\d(?:[\s()./_,،–—-]*\d){4,}/.exec(value);
-  return number && { phone: number[0] };
+  // whatever mark stands between the digits: a dash, a dot, the Arabic comma or thousands mark
+  const number = /^[\d\s\p{P}\p{S}]*\d[\d\s\p{P}\p{S}]*$/u.exec(value) ?? /\+?\d(?:[\s\p{P}\p{S}]*\d){4,}/u.exec(value);
+  return number && { phone: number[0].replace(/[^\d\s+()./-]/g, "").trim() };
 }
 
 /**

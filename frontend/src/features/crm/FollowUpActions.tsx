@@ -8,7 +8,9 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { formatDay } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatDayIn, formatDayTimeIn } from "@/lib/datetime";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
 import { crmErrorText, isStale } from "./codes";
@@ -20,6 +22,9 @@ import { LogSheet } from "./leads/LogSheet";
 
 /** Reschedule a follow-up: a new day and an optional time (Cairo), on the version shown. */
 export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" | "version" | "title" | "due_on" | "due_time"> }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState(followUp.due_on);
   const [time, setTime] = useState(shortTime(followUp.due_time));
@@ -33,23 +38,23 @@ export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" |
     const result = await reschedule({ id: followUp.id, version: followUp.version, due_on: day, due_time: time || null });
     if (result.error) { setError(result.error); return; }
     setOpen(false);
-    toast.success("Follow-up rescheduled.");
+    toast.success(tx("Follow-up moved."));
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setDay(followUp.due_on); setTime(shortTime(followUp.due_time)); setOpen(next); }}>
-      <DialogTrigger asChild><Button variant="outline" size="sm">Reschedule</Button></DialogTrigger>
+      <DialogTrigger asChild><Button variant="secondary" size="sm">{tx("Snooze")}</Button></DialogTrigger>
       {open && (
         <DialogContent size="form">
-          <DialogHeader><DialogTitle>Reschedule “{followUp.title}”</DialogTitle></DialogHeader>
-          <DialogDescription>Now due {formatDay(followUp.due_on)}{followUp.due_time ? `, ${shortTime(followUp.due_time)}` : ""}.</DialogDescription>
+          <DialogHeader><DialogTitle>{fill("Snooze “{title}”", { title: followUp.title })}</DialogTitle></DialogHeader>
+          <DialogDescription>{fill("Now due {day}.", { day: `${formatDayIn(followUp.due_on, language)}${followUp.due_time ? `${language === "ar" ? "،" : ","} ${formatDayTimeIn(followUp.due_time, language)}` : ""}` })}</DialogDescription>
           <form className="grid gap-4" onSubmit={submit}>
-            <Field label="Due day"><DatePicker value={day} onChange={setDay} /></Field>
-            <FormError message={fields.due_on?.join(" ")} />
-            <Field label="Due time" hint="Optional, Cairo time."><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
-            <FormError message={fields.due_time?.join(" ")} />
-            <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
-            <DialogFooter><Button type="submit" disabled={state.isLoading || !day}>Reschedule</Button></DialogFooter>
+            <Field label={tx("Due day")}><DatePicker value={day} onChange={setDay} /></Field>
+            <FormError message={fields.due_on?.map(tx).join(" ")} />
+            <Field label={tx("Due time")} hint={tx("Optional, Cairo time.")}><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
+            <FormError message={fields.due_time?.map(tx).join(" ")} />
+            <FormError message={error && !Object.keys(fields).length ? tx(crmErrorText(error)) : null} />
+            <DialogFooter><Button type="submit" disabled={state.isLoading || !day}>{tx("Snooze")}</Button></DialogFooter>
           </form>
         </DialogContent>
       )}

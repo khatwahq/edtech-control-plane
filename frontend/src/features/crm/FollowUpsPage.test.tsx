@@ -153,7 +153,7 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
     expect(await row.findByText(words)).toBeVisible();
   });
 
-  it("Reschedule sends the new time on the version shown, and a 409 is said in words", async () => {
+  it("Snooze sends the new time on the version shown, and a 409 is said in words", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
     open(SALES, async (request, url) => {
@@ -161,14 +161,14 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
       bodies.push(await request.json());
       return bodies.length === 1 ? apiError(409, "prospect_lost") : Response.json(FOLLOW_UPS[0]);
     });
-    await user.click((await item()).getByRole("button", { name: "Reschedule" }));
+    await user.click((await item()).getByRole("button", { name: "Snooze" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.clear(dialog.getByLabelText("Due time"));
     await user.type(dialog.getByLabelText("Due time"), "16:30");
-    await user.click(dialog.getByRole("button", { name: "Reschedule" }));
+    await user.click(dialog.getByRole("button", { name: "Snooze" }));
     expect(await dialog.findByText("This lead is lost. Reopen it first.")).toBeVisible();
     expect(bodies).toEqual([{ version: 2, due_on: "2026-12-07", due_time: "16:30" }]);
-    await user.click(dialog.getByRole("button", { name: "Reschedule" }));
+    await user.click(dialog.getByRole("button", { name: "Snooze" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
