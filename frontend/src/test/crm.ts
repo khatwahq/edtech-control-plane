@@ -1,5 +1,5 @@
 import type { Me } from "@/lib/api/api";
-import type { CrmOptions, FollowUp, Prospect, ProspectDetail, Activity } from "@/features/crm/crmApi";
+import type { ActivitySummary, CrmOptions, Feed, FollowUp, Prospect, ProspectDetail, Activity } from "@/features/crm/crmApi";
 import type { FollowUpCounts, FollowUpReminders } from "@/features/crm/followUpsApi";
 
 /** Invented CRM test data: "Sample Prospect" names and +20 100 000 xxxx numbers, never a real person's. */
@@ -100,6 +100,21 @@ export const READER = crmUser({ "crm.view": "all" });
 export const SALES = crmUser({ "crm.view": "own", "crm.manage": "own" });
 export const LEAD = crmUser({ "crm.view": "all", "crm.manage": "all", "crm.assign": "all" });
 
+const FEED_ROW = { duration_minutes: null, author: "u1", author_name: "Op Erator", from_stage: "", to_stage: "", prospect: { id: "p1", name: "Sample Prospect 1", brand_name: "Sample Brand", stage: "contacted" } };
+export const FEED: Feed = {
+  count: 3, next: null, previous: null, days: [{ day: "2026-12-08", count: 7 }, { day: "2026-12-07", count: 1 }],
+  results: [
+    { ...FEED_ROW, id: "e1", kind: "call", outcome: "interested", occurred_at: "2026-12-08T11:10:00Z", body: "Wants a demo.", from_stage: "new", to_stage: "contacted" },
+    { ...FEED_ROW, id: "e2", kind: "note", outcome: "", occurred_at: "2026-12-08T09:00:00Z", body: "Prefers evenings.", author: "u2", author_name: "Sample Seller" },
+    { ...FEED_ROW, id: "e3", kind: "whatsapp", outcome: "sent", occurred_at: "2026-12-07T09:00:00Z", body: "" },
+  ],
+};
+const FIGURES = { calls_today: 14, answered_today: 9, whatsapp_today: 6, meetings_today: 1, calls_week: 62, leads_contacted_week: 23, followups_done_week: 18, followups_overdue: 3 };
+export const SUMMARY: ActivitySummary = {
+  today: "2026-12-08", week_from: "2026-12-05", totals: FIGURES,
+  sellers: [{ ...FIGURES, id: "u1", name: "Op Erator", calls_today: 8, calls_week: 31, leads_contacted_week: 11, followups_done_week: 9, followups_overdue: 1 }, { ...FIGURES, id: "u2", name: "Sample Seller", calls_today: 0, calls_week: 2, leads_contacted_week: 2, followups_done_week: 0, followups_overdue: 0 }],
+};
+
 /** Every response the CRM screens ask for, for one prospect; `override` answers first. */
 export function crmServer(override: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
   return async (request: Request, url: URL) => {
@@ -110,6 +125,8 @@ export function crmServer(override: (request: Request, url: URL) => Response | u
     if (get && url.pathname === "/api/crm/assignees/") return Response.json(PEOPLE);
     if (get && url.pathname === "/api/crm/prospects/counts/") return Response.json(COUNTS);
     if (get && url.pathname === "/api/crm/prospects/") return Response.json({ count: 1, next: null, previous: null, results: [PROSPECT] });
+    if (get && url.pathname === "/api/crm/activity/") return Response.json(FEED);
+    if (get && url.pathname === "/api/crm/activity/summary/") return Response.json(SUMMARY);
     if (get && url.pathname === "/api/crm/prospects/p1/") return Response.json(DETAIL);
     if (get && url.pathname === "/api/crm/prospects/p1/timeline/") {
       const rows = url.searchParams.get("kind") === "note" ? [NOTE] : ACTIVITIES;

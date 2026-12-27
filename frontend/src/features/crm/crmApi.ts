@@ -140,6 +140,21 @@ export interface Activity {
   created_at: string;
 }
 
+/** One row of the feed of all leads: what a person did, and to whom. `body` has the contacts typed into it hidden. */
+export interface FeedRow extends Pick<Activity, "id" | "kind" | "outcome" | "occurred_at" | "duration_minutes" | "body" | "author" | "author_name" | "from_stage" | "to_stage"> {
+  prospect: { id: string; name: string; brand_name: string; stage: string };
+}
+/** `days`: each day of the page with its count over the whole filtered list. */
+export interface Feed extends Page<FeedRow> { days: { day: string; count: number }[] }
+export interface FeedFilters { seller?: string; kind?: string; outcome?: string; stage?: string; period?: string; from?: string; to?: string; page?: number }
+
+/** What the sellers did today, and since Saturday ("week"). */
+export interface SalesFigures {
+  calls_today: number; answered_today: number; whatsapp_today: number; meetings_today: number;
+  calls_week: number; leads_contacted_week: number; followups_done_week: number; followups_overdue: number;
+}
+export interface ActivitySummary { today: string; week_from: string; totals: SalesFigures; sellers: (SalesFigures & { id: string; name: string })[] }
+
 export interface FollowUp {
   id: string;
   prospect: string;
@@ -275,6 +290,8 @@ export const crmApi = api.injectEndpoints({
       query: ({ prospectId, kind, page }) => query(`${prospectPath(prospectId)}timeline/`, { kind, page }),
       providesTags: ["Prospects"],
     }),
+    getActivityFeed: build.query<Feed, FeedFilters>({ query: (filters) => query("crm/activity/", { ...filters }), providesTags: ["Prospects"] }),
+    getActivitySummary: build.query<ActivitySummary, void>({ query: () => "crm/activity/summary/", providesTags: ["Prospects"] }),
     getProspectFollowUps: build.query<{ results: FollowUp[] }, string>({
       query: (prospectId) => `${prospectPath(prospectId)}follow-ups/`,
       providesTags: ["Prospects"],
@@ -372,7 +389,7 @@ export const crmApi = api.injectEndpoints({
 export const {
   useAddPipelineRowMutation, useEditPipelineRowMutation, useReorderPipelineMutation,
   useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
-  useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
+  useGetTimelineQuery, useGetActivityFeedQuery, useGetActivitySummaryQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
   useAssignProspectMutation, useBulkAssignMutation,
   useBulkMoveMutation, useLogActivityMutation,
