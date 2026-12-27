@@ -1,3 +1,4 @@
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { cn } from "@/lib/utils";
 
 import { HEX } from "./brandFields";
@@ -29,13 +30,14 @@ interface HeaderProps extends PreviewProps {
 }
 
 function Header({ title, background, mainText, accentText, neutral, namePrimary, nameAccent, fontDisplay, logoUrl }: HeaderProps) {
+  const tx = useBoardText();
   return (
     <figure className="m-0">
-      <figcaption className="mb-1 text-xs font-medium text-muted-foreground">{title}</figcaption>
-      <div className={cn("flex h-12 items-center gap-2 rounded-md border px-3", neutral)} style={{ backgroundColor: background }}>
+      <figcaption className="mb-1 text-[12px] text-t3">{tx(title)}</figcaption>
+      <div className={cn("flex h-12 items-center gap-2 rounded-lg border border-line px-3", neutral)} style={{ backgroundColor: background }}>
         {logoUrl && <img src={logoUrl} alt="" className="h-7 w-auto max-w-[72px] object-contain" />}
-        <span className="truncate text-base font-bold" style={{ color: mainText, fontFamily: `"${fontDisplay}", sans-serif` }}>
-          {namePrimary || "Brand name"}
+        <span dir="auto" className="truncate text-base font-bold" style={{ color: mainText, fontFamily: `"${fontDisplay}", sans-serif` }}>
+          {namePrimary || tx("Brand name")}
           {nameAccent && <span style={{ color: accentText }}> {nameAccent}</span>}
         </span>
       </div>
@@ -51,21 +53,24 @@ function Header({ title, background, mainText, accentText, neutral, namePrimary,
  * outside fonts, the client's pages will.
  */
 export function BrandPreview(props: PreviewProps) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   const primary = valid(props.primary);
   const accent = valid(props.accent);
   const font = props.fontDisplay || "Cairo";
   const { light_surface: light, dark_surface: dark, header_text: white } = props.surfaces;
   const shared = { ...props, fontDisplay: font };
+  const heading = props.heading && tx(props.heading);
   return (
-    <section aria-label={props.heading ? `Headers: ${props.heading}` : "Preview of the headers"} className="space-y-4 rounded-lg border bg-white p-4">
-      <h3 className="text-sm font-semibold">{props.heading ?? "How the headers will look"}</h3>
+    <section aria-label={heading ? fill("Headers: {name}", { name: heading }) : tx("Preview of the headers")} className="flex flex-col gap-3.5 rounded-xl border border-line p-[18px]">
+      <h3 className="m-0 text-[14.5px] font-semibold text-t1">{heading ?? tx("How the headers will look")}</h3>
       <div className="grid gap-3">
-        <Header {...shared} title="Student header, light" background={primary} mainText={white} accentText={accent} neutral="bg-gray-500" />
+        <Header {...shared} title="Student header, light" background={primary} mainText={white} accentText={accent} neutral="bg-soft" />
         <Header {...shared} title="Student header, dark" background={dark} mainText={white} accentText={accent} neutral="" />
         <Header {...shared} title="Staff header, light" background={light} mainText={primary} accentText={primary} neutral="" />
         <Header {...shared} title="Staff header, dark" background={dark} mainText={white} accentText={accent} neutral="" />
       </div>
-      <p className="text-xs text-muted-foreground">Font: {font}. The real font loads on the client's own pages.</p>
+      <p className="m-0 text-[12px] leading-normal text-t3">{fill("Font: {font}. The real font loads on the client's own pages.", { font })}</p>
     </section>
   );
 }

@@ -20,6 +20,7 @@ import { type BrandDraft, BrandStep } from "./BrandStep";
 import { DomainSetup } from "./DomainSetup";
 import type { OnboardingCheck, OnboardingDetail } from "./onboardingApi";
 import { ServerSetup } from "./ServerSetup";
+import { Note } from "./setupParts";
 import { checkWords } from "./wizardSteps";
 
 const LOOK = {
@@ -139,9 +140,19 @@ function Later() {
   return <p className="m-0"><StatusBadge>{tx("Soon")}</StatusBadge></p>;
 }
 
-function Deploy() {
+function Deploy({ detail }: { detail: OnboardingDetail }) {
   const tx = useBoardText();
   const reads = useReads();
+  if (detail.steps.find((step) => step.key === "deploy")?.state === "done") {
+    return (
+      <Note tone="ok" title={tx("The client's platform is live.")}>
+        <div className="flex flex-col items-start gap-2.5">
+          <span>{tx(detail.steps_done === detail.steps_total ? "Every step is done. From here you follow the client on their own page." : "Some steps are still open. They stay in the list beside this one.")}</span>
+          {reads(clientReaders) && <Go to={clientPagePath(detail.client.id)}>{tx("Open the client's page")}</Go>}
+        </div>
+      </Note>
+    );
+  }
   return reads(deployReaders) ? <Actions><Go primary to="/deployments">{tx("Open Deployments")}</Go></Actions> : null;
 }
 
@@ -156,7 +167,7 @@ export function StepBody({ step, detail, draft, onStep }: { step: string; detail
     case "domain": return <DomainSetup clientId={detail.client.id} />;
     case "team_access": case "recovery_key": return <Later />;
     case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
-    case "deploy": return <Deploy />;
+    case "deploy": return <Deploy detail={detail} />;
     default: return null;
   }
 }

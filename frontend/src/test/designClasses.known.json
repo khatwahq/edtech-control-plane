@@ -612,7 +612,6 @@
  "features/onboarding/BrandEditPage.tsx": {
   "bg-amber-50": 2,
   "bg-blue-50": 2,
-  "bg-gray-50": 1,
   "bg-green-50": 1,
   "bg-red-50": 1,
   "bg-white": 6,
@@ -625,31 +624,8 @@
   "text-green-600": 2,
   "text-green-700": 1,
   "text-left": 3,
-  "text-muted-foreground": 14,
+  "text-muted-foreground": 12,
   "text-red-600": 1
- },
- "features/onboarding/BrandForm.tsx": {
-  "bg-white": 6,
-  "text-muted-foreground": 5,
-  "text-red-600": 2
- },
- "features/onboarding/BrandPreview.tsx": {
-  "bg-gray-500": 1,
-  "bg-white": 1,
-  "text-muted-foreground": 2
- },
- "features/onboarding/BrandStep.tsx": {
-  "bg-gray-50": 1,
-  "bg-green-50": 1,
-  "bg-white": 1,
-  "border-green-200": 1,
-  "text-green-600": 1,
-  "text-green-700": 1,
-  "text-muted-foreground": 4
- },
- "features/onboarding/OnboardingListPage.tsx": {
-  "bg-white": 2,
-  "text-muted-foreground": 2
  },
  "features/packages/ClientPackage.tsx": {
   "bg-blue-50": 1,

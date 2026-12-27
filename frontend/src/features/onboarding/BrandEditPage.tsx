@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Check, CircleDot, ExternalLink, ImageUp, Loader2, Undo2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CircleDot, ExternalLink, ImageUp, Loader2, XCircle } from "lucide-react";
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -14,8 +14,9 @@ import { clientPagePath } from "@/features/fleet/clientPath";
 import { useGetClientQuery } from "@/features/fleet/fleetApi";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { type AssetSpec, type BrandValues, BrandFields, ProblemCount } from "./BrandForm";
+import { type AssetSpec, type BrandValues, BrandFields, PictureRow, ProblemCount } from "./BrandForm";
 import { focusFirstProblem } from "./brandFields";
 import { BrandPreview } from "./BrandPreview";
 import {
@@ -35,6 +36,8 @@ function failureText(error: unknown): string {
 
 /** The picture of a role as the client has it now, and its replacement if one was uploaded. */
 function PictureTile({ edit, spec, problem }: { edit: BrandEditDetail; spec: AssetSpec; problem?: string }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   const input = useRef<HTMLInputElement>(null);
   const [replace, replacing] = useReplaceBrandEditAssetMutation();
   const [keep, keeping] = useKeepBrandEditAssetMutation();
@@ -59,30 +62,14 @@ function PictureTile({ edit, spec, problem }: { edit: BrandEditDetail; spec: Ass
     if ("error" in result && result.error) setRefusal(failureText(result.error));
   }
 
+  const label = tx(spec.label);
   return (
-    <div className="flex w-full flex-col gap-3 rounded-lg border p-4">
-      <div>
-        <p className="text-sm font-medium">{spec.label}</p>
-        <p className="text-sm text-muted-foreground">{asset.after.present ? "Replaced. It goes out with this change." : "The client's current file."}</p>
-      </div>
-      <div className="flex h-24 items-center justify-center rounded-md border border-dashed bg-gray-50">
-        {shown
-          ? <img src={brandEditAssetUrl(edit.id, spec.role, shown, bust)} alt={`${spec.label}: ${shown === "after" ? "the replacement" : "the current one"}`} className="max-h-20 max-w-full object-contain" />
-          : <span className="text-sm text-muted-foreground">Not shown here</span>}
-      </div>
-      <input ref={input} type="file" className="sr-only" tabIndex={-1} aria-label={`${spec.label} file`} accept=".png,.jpg,.jpeg,.webp,.ico,.svg" onChange={(event) => void pick(event)} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" disabled={replacing.isLoading} className="space-x-2" onClick={() => input.current?.click()}>
-          <ImageUp className="h-4 w-4" aria-hidden="true" /><span>Replace</span>
-        </Button>
-        {asset.after.present && (
-          <Button type="button" variant="ghost" disabled={keeping.isLoading} className="space-x-2" onClick={() => void undo()}>
-            <Undo2 className="h-4 w-4" aria-hidden="true" /><span>Keep the current one</span>
-          </Button>
-        )}
-      </div>
-      <FormError message={refusal ?? problem} />
-    </div>
+    <PictureRow spec={{ ...spec, required: true } as AssetSpec} note={tx(asset.after.present ? "Replaced. It goes out with this change." : "The client's current file.")} problem={refusal ?? problem}
+      picture={shown ? <img src={brandEditAssetUrl(edit.id, spec.role, shown, bust)} alt={fill(shown === "after" ? "{name}: the replacement" : "{name}: the current one", { name: label })} className="max-h-full max-w-full object-contain" /> : tx("Not shown here")}>
+      <input ref={input} type="file" className="sr-only" tabIndex={-1} aria-label={fill("{name} file", { name: label })} accept=".png,.jpg,.jpeg,.webp,.ico,.svg" onChange={(event) => void pick(event)} />
+      <Button type="button" variant="secondary" disabled={replacing.isLoading} onClick={() => input.current?.click()}><ImageUp aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Replace")}</Button>
+      {asset.after.present && <Button type="button" variant="ghost" disabled={keeping.isLoading} onClick={() => void undo()}>{tx("Keep the current one")}</Button>}
+    </PictureRow>
   );
 }
 

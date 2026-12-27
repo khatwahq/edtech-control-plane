@@ -148,7 +148,6 @@ export function OnboardingPage() {
   const leave = useRef<(() => Promise<boolean>) | null>(null);
   const draft = useMemo<BrandDraft>(() => ({ version, leave }), []);
   useEffect(() => { version.current = Math.max(version.current, detail?.version ?? 0); }, [detail?.version]);
-  const saveAndLeave = async () => { if (!leave.current || await leave.current()) navigate("/onboarding"); };
   if (query.isError && !detail) return <section className="container"><QueryError title={tx("This setup could not be loaded")} error={query.error} retry={query.refetch} /></section>;
   return (
     <section className="container min-w-0">
@@ -157,7 +156,7 @@ export function OnboardingPage() {
         avatar={detail ? initialsOf(detail.client.name) : ""}
         title={detail ? <span dir="auto">{detail.client.name}</span> : <Skeleton aria-hidden className="h-7 w-56" />}
         meta={<StatusBadge dot tone="blue">{tx("Setting up")}</StatusBadge>}
-        actions={<Button type="button" variant="secondary" onClick={() => void saveAndLeave()}>{tx("Save and leave")}</Button>}
+        actions={<Button type="button" variant="secondary" onClick={() => navigate("/onboarding")}>{tx("Save and leave")}</Button>}
       />
       <div className="mt-6">
         {detail ? <Wizard key={detail.id} detail={detail} draft={draft} /> : <div role="status" aria-label={tx("Loading the setup…")} className="flex gap-6"><Skeleton aria-hidden className="h-[560px] w-[300px] rounded-xl max-[1099px]:hidden" /><Skeleton aria-hidden className="h-[420px] flex-1 rounded-xl" /></div>}
