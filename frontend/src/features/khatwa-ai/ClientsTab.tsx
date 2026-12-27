@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -11,6 +11,8 @@ import { formatInstantDayShort } from "@/lib/datetime";
 
 import { AddClientDialog } from "./AddClientDialog";
 import { AI_COSTS, AI_MANAGE, type AiClient, type AiProvider, type AiProviders, type AiRequest, useDecideAiRequestMutation, useGetAiOverviewQuery, useGetAiProvidersQuery, useGetAiRequestsQuery, useSetAiProsodyMutation } from "./khatwaAiApi";
+import { ClientKeys } from "./ClientKeys";
+import { EditClientDialog } from "./EditClientDialog";
 import { dayWords, minutes, usedPercent } from "./format";
 import { Packs } from "./Packs";
 import { refusal, type Tx, useAiText, useAmountText } from "./text";
@@ -20,7 +22,7 @@ import { Card, Cell, ClientName, Kpis, ManageButton, Meter, Modal, MoneyAmount, 
 const REQUEST_COLS = "grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,.9fr)_minmax(0,1.1fr)_190px] @max-[720px]:grid-cols-2";
 const REQUEST_ROW = "min-h-[50px] @max-[720px]:gap-y-2 @max-[720px]:py-3";
 const REQUEST_ACTIONS = "justify-end @max-[720px]:col-span-2";
-const CLIENT_COLS = "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_100px_minmax(0,1.3fr)_90px_150px]";
+const CLIENT_COLS = "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_100px_minmax(0,1.3fr)_90px_150px_96px]";
 
 /** A client's one status: what needs a person first. */
 function statusOf(row: AiClient): { tone: BadgeTone; label: string } {
@@ -84,14 +86,15 @@ export function ClientsTab() {
 
       <Card title={tx("Clients: subscription, pool and usage")}
         action={<ManageButton allowed={manages} variant="secondary" onClick={() => setAdding(true)}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add client")}</ManageButton>}>
-        <Table label={tx("Clients: subscription, pool and usage")} cols={CLIENT_COLS} width="min-w-[820px]" heads={[tx("Client"), tx("Subscription"), tx("Pool (min)"), tx("Used this month"), tx("Renews"), tx("Status")]}>
+        <Table label={tx("Clients: subscription, pool and usage")} cols={CLIENT_COLS} width="min-w-[920px]" heads={[tx("Client"), tx("Subscription"), tx("Pool (min)"), tx("Used this month"), tx("Renews"), tx("Status"), ""]}>
           {clients.length === 0 && <Quiet>{tx("No client uses the AI Speaking Reviewer yet.")}</Quiet>}
-          {clients.map((row) => <ClientRow key={row.client.id} row={row} />)}
+          {clients.map((row) => <ClientRow key={row.client.id} row={row} manages={manages} />)}
         </Table>
       </Card>
 
       <Prosody clients={clients} azure={providers.data?.providers.find((row) => row.id === "azure_speech")} manages={manages} />
       <Packs clients={clients.map((row) => row.client)} manages={manages} />
+      <ClientKeys clients={clients.map((row) => row.client)} />
       {adding && <AddClientDialog clients={clients} onClose={() => setAdding(false)} />}
     </>
   );
@@ -245,8 +248,9 @@ function ProsodyRow({ row, manages }: { row: AiClient; manages: boolean }) {
   );
 }
 
-function ClientRow({ row }: { row: AiClient }) {
+function ClientRow({ row, manages }: { row: AiClient; manages: boolean }) {
   const { tx } = useAiText();
+  const [editing, setEditing] = useState(false);
   const percent = usedPercent(row.used_ms, row.limit_ms);
   const status = statusOf(row);
   return (
@@ -263,6 +267,10 @@ function ClientRow({ row }: { row: AiClient }) {
       </Cell>
       <Cell><span className="font-mono text-[12.5px] text-t2 ar:font-sans">{row.renews_on ? tx("day {n}", { n: Number(row.renews_on.slice(8, 10)) }) : "—"}</span></Cell>
       <Cell><StatusBadge tone={status.tone} dot>{tx(status.label)}</StatusBadge></Cell>
+      <Cell className="justify-end">
+        <ManageButton allowed={manages} variant="ghost" aria-label={`${tx("Edit")}: ${row.client.name}`} onClick={() => setEditing(true)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit")}</ManageButton>
+      </Cell>
+      {editing && <EditClientDialog row={row} onClose={() => setEditing(false)} />}
     </Row>
   );
 }
