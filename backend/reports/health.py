@@ -10,7 +10,8 @@ payment      20      nothing late; none left when the oldest open invoice is 30 
 features     15      every feature the platform reports is used; less in proportion
 ===========  ======  ==========================================================================================
 
-A client that sent no report in the 7 days before the day has **no score**: its numbers are ``None``, never zero. A
+A client that sent no report in the 7 days before the day has **no score**: its numbers are ``None``, never zero. Nor
+has one that reports and has no student yet, for the reason ``no_students``. A
 part that alone is not known (a client younger than 30 days has no growth) is left out, and the others are scaled up to
 100; ``parts`` then has ``None`` for it."""
 
@@ -71,7 +72,7 @@ def state(total: int | None) -> str:
 def reasons(facts: dict) -> list[str]:
     """What to say about the client first, as codes; the page has the numbers beside them."""
     if facts["active_share"] is None:
-        return ["no_report"]
+        return ["no_report" if facts["students"] is None else "no_students"]
     growth = facts["growth"]
     found = [
         ("active_fell", growth is not None and growth <= FALL),
@@ -152,7 +153,7 @@ def report(user, period: Period, client: Client | None = None) -> dict:
         "period": period.data(first),
         "as_of": day.isoformat(),
         "client": {"id": str(client.pk), "name": client.name} if client else None,
-        "measured": sum(row["score"] is not None for row in rows),
+        "measured": sum(row["students"] is not None for row in rows),
         "clients": len(rows),
         "counts": {name: sum(row["state"] == name for row in rows) for name in STATES},
         "rows": rows,
