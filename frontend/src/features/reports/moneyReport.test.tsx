@@ -1,0 +1,105 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { apiError, meWith, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+import { MONEY_REPORT } from "@/test/reports";
+
+import type { MoneyReport } from "./reportsApi";
+
+const MAY = ["finance.revenue", "clients.business_metrics", "finance.expenses.view"];
+
+function open(body: MoneyReport | (() => Response) = MONEY_REPORT, path = "/reports/money", permissions = MAY) {
+  return renderApp(path, meWith(...permissions), (_request, url) => {
+    if (url.pathname === "/api/reports/money/") return typeof body === "function" ? body() : Response.json(body);
+    return Response.json({ results: [], count: 0, next: null, previous: null });
+  });
+}
+const card = async (name: string) => within(await screen.findByRole("region", { name }));
+const kpi = async (name: string) => await screen.findByRole("group", { name });
+const row = (region: ReturnType<typeof within>, name: string) => [...region.getByRole("rowheader", { name }).closest("[role=row]")!.children].map((cell) => cell.textContent);
+
+describe("Reports, Money", () => {
+  it("opens from /reports, asks once for this month and says the days and what they are compared with", async () => {
+    const { fetch } = open(MONEY_REPORT, "/reports");
+    expect(await screen.findByText("1 to 27 Dec 2026, compared with the same days of November.")).toBeVisible();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
+    expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);
+    expect(await kpi("Not collected yet")).toHaveTextContent("EGP 1,850 of it is late");
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85Collected ÷ 7,940 students (9 clients)");
+  });
+
+  it("shows a chart and the same numbers as a table", async () => {
+    open();
+    const billed = await card("Invoiced against collected");
+    expect(billed.getByRole("img", { name: "Dec: Invoiced 42,650 · Collected 38,500" })).toBeInTheDocument();
+    await userEvent.click(billed.getByRole("radio", { name: "Table" }));
+    expect(row(billed, "Sep")).toEqual(["Sep", "EGP11,300", "EGP9,500"]);
+  });
+
+  it("names the month that lost money, and keeps the loss in the table", async () => {
+    open();
+    const profit = await card("Profit and loss: cash in and out");
+    expect(profit.getByText("In pounds. September lost EGP 2,850.")).toBeVisible();
+    expect(row(profit, "Profit")).toEqual(["Profit", "7,300", "15,300", "−2,850", "9,784", "17,900", "24,164"]);
+  });
+
+  it("says what is not known in words, never as a zero", async () => {
+    open({ ...MONEY_REPORT, per_student: { amount_minor: null, students: null, measured: 0, clients: 11 } });
+    expect(await kpi("Collected per student")).toHaveTextContent("Not measuredNo client sent its student numbers");
+    const clients = await card("Money per client and month");
+    expect(row(clients, "Sample Client 09").at(-1)).toBe("Not measured");
+    expect((await card("What should come in over the next 3 months?")).getByText(/^Not possible yet/)).toBeVisible();
+  });
+
+  it("warns about clients under half, and never hides the lowest behind the best", async () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...MONEY_REPORT.by_client[0]!, client: { id: `x${i}`, name: `Client ${i}` }, margin_bp: 9000 - i * 1000 }));
+    open({ ...MONEY_REPORT, by_client: many });
+    const margin = await card("What does each client leave us after its cost?");
+    expect(margin.getByText("4 clients leave less than half. The least: Client 8.")).toBeVisible();
+    expect(margin.getAllByRole("listitem").map((item) => item.firstChild!.textContent)).toEqual(["Client 0", "Client 1", "Client 2", "Client 6", "Client 7", "Client 8"]);
+  });
+
+  it("lists what has no exchange rate, once per currency", async () => {
+    const usd = [{ currency: "USD", amount_minor: 4000, exponent: 2 }];
+    open({ ...MONEY_REPORT, collected: { ...MONEY_REPORT.collected, without_rate: usd }, owed: { ...MONEY_REPORT.owed, without_rate: usd } });
+    expect(await screen.findByText(/^Not counted here, because there is no exchange rate:/)).toHaveTextContent("USD 80");
+  });
+
+  it("has no profit for one client, and says why", async () => {
+    const { fetch } = open({ ...MONEY_REPORT, client: { id: "c1", name: "Sample Client 01" }, profit: { why: "company_wide", cards: null, by_month: null, expenses_by_category: null } }, "/reports/money?client=c1");
+    expect((await card("Profit and loss: cash in and out")).getByText(/^Expenses belong to the whole company/)).toBeVisible();
+    expect(screen.getByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
+    expect(requestsOf(fetch).some((line) => line.includes("client=c1"))).toBe(true);
+  });
+
+  it("asks for one day for Today, and hides the changes when the comparison is off", async () => {
+    const { fetch } = open(MONEY_REPORT, "/reports/money?period=today");
+    await screen.findByText(/^1 to 27 Dec/);
+    expect(requestsOf(fetch).some((line) => /period=custom&from=(\S{10})&to=\1/.test(line))).toBe(true);
+    await userEvent.click(screen.getByRole("switch", { name: "Compare with the period before" }));
+    expect(await screen.findByText("1 to 27 Dec 2026.")).toBeVisible();
+    expect(await kpi("Collected")).not.toHaveTextContent("vs");
+  });
+
+  it("offers this year when the period has nothing", async () => {
+    const none = { amount_minor: 0, without_rate: [] };
+    open({ ...MONEY_REPORT, by_client: [], owed: { ...MONEY_REPORT.owed, ...none }, collected: { ...none, previous_minor: 0, change_bp: null }, invoiced: { ...none, previous_minor: 0, change_bp: null },
+      by_month: MONEY_REPORT.by_month.map((one) => ({ ...one, invoiced: none, collected: none })), profit: { why: "company_wide", cards: null, by_month: null, expenses_by_category: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Show this year" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Year" })).toBeChecked());
+  });
+
+  it("says that it could not load, with a way to try again", async () => {
+    open(() => apiError(500, "server_error"));
+    expect(await screen.findByText("We could not load this report")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it.each([[["finance.expenses.view"]], [["finance.revenue", "clients.business_metrics"]]])("is refused without all it needs: %j", async (permissions) => {
+    const { fetch } = open(MONEY_REPORT, "/reports/money", permissions);
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).some((line) => line.includes("/api/reports/"))).toBe(false);
+  });
+});

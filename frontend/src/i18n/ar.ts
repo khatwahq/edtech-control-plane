@@ -74,6 +74,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "nav.expenses": "المصروفات",
   "nav.vendors": "المورّدين",
   "nav.profitLoss": "الأرباح والخسائر",
+  "nav.reports": "التقارير",
   "nav.expenseCategories": "بنود المصروفات",
   "nav.exchangeRates": "أسعار الصرف",
   "nav.group.admin": "الإدارة",
