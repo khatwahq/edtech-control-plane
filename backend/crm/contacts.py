@@ -31,6 +31,12 @@ _SEPARATORS = re.compile("[\\s\\-().\u00a0/]")
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "0123456789" * 2)
 _E164_DIGITS = re.compile(r"[1-9][0-9]{7,14}")
 _email = EmailValidator()
+# in written text: an address; and 7 digits or more (Arabic ones too) with what people type between them, but no date
+_ADDRESS_IN_TEXT = re.compile(r"[^\s@<>(),;:]+@[^\s@<>(),;:]+")
+_NUMBER_IN_TEXT = re.compile(
+    r"(?P<date>(?:(?:19|20)\d\d([-/.])\d\d?\2\d\d?|\d\d?([-/.])\d\d?\3(?:19|20)\d\d)(?![-/.]?\d))"
+    r"|\+?\d(?:[\s\-()./]{0,3}\d){6,}"
+)
 
 
 class InvalidContact(ValueError):
@@ -129,3 +135,10 @@ def mask(field: str, value: str | None) -> str | None:
     if field == "email":
         return value[0] + MASK * 3 + "@" + MASK * 3
     return MASK * 4 + " " + value[-2:]
+
+
+def hide_in_text(text: str) -> str:
+    """``text`` with every phone number and email address in it replaced by ``•••``: for a list of many leads, where a
+    contact somebody typed into a note would be read outside the reveal, its budget and its audit event."""
+    text = _ADDRESS_IN_TEXT.sub(MASK * 3, text)
+    return _NUMBER_IN_TEXT.sub(lambda found: found.group("date") or MASK * 3, text)

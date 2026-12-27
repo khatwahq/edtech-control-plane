@@ -152,12 +152,13 @@ FIRST_LINE = 160
 
 
 def last_action(activity, now) -> dict | None:
-    """What a person last did on a lead, for its row: ``text`` is the first line of what was written, at most
-    ``FIRST_LINE`` characters, and ``more`` says that there is more of it on the timeline."""
+    """What a person last did on a lead, for its row: ``text`` is the first line of what was written, without the
+    contacts in it (``contacts.hide_in_text``), at most ``FIRST_LINE`` characters. ``more`` says that the timeline has
+    more of it."""
     if activity is None:
         return None
     whole = activity.body.strip()
-    line = whole.splitlines()[0].strip() if whole else ""
+    line = contacts.hide_in_text(whole.splitlines()[0].strip()) if whole else ""
     text = line if len(line) <= FIRST_LINE else line[: FIRST_LINE - 1].rstrip() + "\u2026"
     return {
         "id": str(activity.pk),

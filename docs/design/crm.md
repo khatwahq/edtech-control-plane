@@ -557,7 +557,7 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
 
 **The leads list (Screen 70)**, `GET /api/crm/prospects/`. Each row has, besides the fields above:
 
-- `last_action`: what a person last did (`kind`, `outcome`, `by`, `by_name`, `at`), with the first line of what was written
+- `last_action`: what a person last did (`kind`, `outcome`, `by`, `by_name`, `at`), with the first line of what was written, any phone number or email address in it shown as `•••`
   (`text`, at most 160 characters) and `more` when the timeline has more. What the services recorded is not an action.
 - `never_contacted`: nobody ever called, messaged or met the lead. A note alone does not count as contact.
 - `next_follow_up` with its `id`, `kind`, `title` and `version`, so it can be done or snoozed from the row.
