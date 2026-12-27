@@ -118,6 +118,14 @@ def test_text_that_looks_like_a_formula_and_odd_characters_stay_text():
     assert row == {"A": "=1+1 <b> & ", "B": Decimal(46389), "C": Decimal(3), "E": Decimal("-1234.50")}
 
 
+def test_a_rate_keeps_its_decimals_and_an_amount_shows_two():
+    columns = ["amount", "fx_rate"]
+    rows = [{"amount": Decimal("1234.50"), "fx_rate": Decimal("48.1235")}]
+    with zipfile.ZipFile(io.BytesIO(xlsxfile.render(columns, columns, rows, sheet="x", right_to_left=False))) as made:
+        text = made.read("xl/worksheets/sheet1.xml").decode()
+    assert '<c r="A2" s="3"><v>1234.50</v></c><c r="B2" s="0"><v>48.1235</v></c>' in text
+
+
 # --- each says what its tab says --------------------------------------------------------------------------------------
 
 

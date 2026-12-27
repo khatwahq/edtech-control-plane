@@ -54,7 +54,8 @@ def _cell(place: str, value) -> str:
     if isinstance(value, bool):
         return _text(place, "yes" if value else "no")
     if isinstance(value, Decimal):
-        return f'<c r="{place}" s="{_TWO}"><v>{value:f}</v></c>'
+        style = _TWO if value.as_tuple().exponent >= -2 else 0  # an exchange rate keeps every decimal it has
+        return f'<c r="{place}" s="{style}"><v>{value:f}</v></c>'
     if isinstance(value, int):
         return f'<c r="{place}"><v>{value}</v></c>'
     if isinstance(value, date) and not isinstance(value, datetime):
