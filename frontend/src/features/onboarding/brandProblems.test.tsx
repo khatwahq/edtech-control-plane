@@ -28,6 +28,7 @@ it("every sentence the server can say about a brand field has its Arabic", () =>
   const { result } = renderHook(() => useBrandProblem(), { wrapper: ({ children }) => plain(children) });
   expect(said.filter((sentence) => !/[\u0600-\u06ff]/.test(result.current(sentence)))).toEqual([]);
   expect(result.current(said.find((sentence) => sentence.includes("too faint"))!)).not.toMatch(/The |\{/);
+  expect(result.current(said.find((sentence) => sentence.startsWith("Use a colour"))!)).toMatch(/#1f3a8a/); // the server's own example
 });
 
 it("every label and hint of the form has its Arabic", () => {

@@ -5,6 +5,7 @@ import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText"
 /** The server's sentences that carry a value (backend brand_form.py): the pattern, and the same sentence with the value named. */
 const WITH_VALUES: [RegExp, string][] = [
   [/^Too long: at most (?<n>\d+) characters\.$/, "Too long: at most {n} characters."],
+  [/^Use a colour like (?<colour>#\w+) \(a # and 3 or 6 letters or digits\)\.$/, "Use a colour like {colour} (a # and 3 or 6 letters or digits)."],
   [/^This file cannot be used \(.*\)\. Upload another\.$/, "This file cannot be used. Upload another."],
   [/^(?<what>.+) is too faint to read: (?<ratio>[\d.]+) to 1, it needs (?<need>[\d.]+) to 1\. Pick a different colour\.$/, "{what} is too faint to read: {ratio} to 1, it needs {need} to 1. Pick a different colour."],
 ];
