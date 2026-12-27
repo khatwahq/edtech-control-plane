@@ -22,6 +22,7 @@ import { InvoiceStateBadge } from "./InvoiceStateBadge";
 import { NewInvoiceButton } from "./NewInvoice";
 import { useCount, useFinanceAccess, useDayText } from "./hooks";
 import { CellAmount, ClientCell, ClientSearch, FinanceError, FinanceFrame, Head, ListRow, ListTable, RowMenu } from "./parts";
+import { OpenCorrections } from "./OpenCorrections";
 import { MarkPaidSheet } from "./RecordPayment";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_120px_100px_96px_30px] min-[1180px]:grid-cols-[120px_minmax(0,1.5fr)_120px_112px_92px_150px_30px]";
@@ -82,6 +83,7 @@ export function InvoicesPage() {
         <EmptyBlock icon={FileBoardIcon} title={tx("No invoices yet")} text={tx("A draft is built for each contract on the first of the month. You can also build one for a closed month here.")}><NewInvoiceButton /></EmptyBlock>
       ) : !list.isError && (
         <>
+          <OpenCorrections onOpen={(invoice) => apply({ invoice })} />
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl size="sm" label={tx("Invoice state")} value={state} onValueChange={(next) => apply({ state: next })} className="max-w-full flex-wrap"
               options={[segment("", "All"), segment("open", "Waiting for payment"), segment("late", "Overdue · state"), segment("draft", "Draft"), segment("paid", "Paid · state")]} />
