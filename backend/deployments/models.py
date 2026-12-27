@@ -152,6 +152,9 @@ class Deployment(BaseModel):
     first_gated_file = models.ForeignKey(
         "features.FeatureFile", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # an Owner said that the Mac-signed features file is installed on this adopted server, whose release cannot confirm
+    # one to the panel (prepare-server.md §9); kind ``first`` only. deploy.sh checks the file itself
+    mac_features_file = models.BooleanField(default=False)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
@@ -515,6 +518,13 @@ class ServerPrepare(BaseModel):
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    @property
+    def floor_pending(self) -> bool:
+        """The setup did all but the features floor, because the adopted server runs a release that cannot verify a
+        file: prepare it once more after its first deploy."""
+        done = self.state in (self.State.OK, self.State.KEY_LEFT, self.State.CLOSING)
+        return done and bool(self.adopt_app_dir) and self.result_floor in ("failed",)
 
     ACTIVE = (
         State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,

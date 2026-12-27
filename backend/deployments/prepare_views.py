@@ -112,7 +112,7 @@ def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
         "backup_dir": row.adopt_backup_dir or (f"/opt/edtech/{slug}/backups" if slug else ""),
         "adopt": bool(row.adopt_app_dir),
         "adopted_version": row.adopted_version,  # what the server said it runs; "" before the setup ran
-        "floor_pending": provisioning.floor_pending(row),  # prepare it once more after its first deploy
+        "floor_pending": row.floor_pending,  # prepare it once more after its first deploy
         "version": row.version,
     }
 

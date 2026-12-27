@@ -84,6 +84,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
     "Only an Owner may do this: deploy a fresh server with its features file, deploy to a live client without a second " +
     "person, or go live without a recent off-site backup.",
   first_gated_not_needed: "This release gates no module, so its first deploy needs no features file. Request a plain deployment.",
+  mac_file_not_needed: "This deployment needs no such statement. Request a plain deployment.",
+  not_adopted: "Only the first deploy of a server the panel took over on a release before v1.3.0 can go ahead with its Mac-signed features file.",
   not_fresh:
     "This server is not fresh: it runs, ran or was sent a release or a features file, or its dry-run did not say it " +
     "is fresh. A first deploy with a features file is only for a server that has never run a release. Use the " +
@@ -316,7 +318,7 @@ export const QUIET_REFUSALS = new Set([
   "release_not_available", "release_not_mirrored", "release_not_built_for_client", "release_not_staging_verified",
   "above_pin", "server_not_of_client", "server_archived", "server_state", "host_key_not_pinned", "host_hold",
   "no_ssh_key", "version_unknown", "same_version", "downgrade", "server_down", "backup_stale",
-  "features_file_not_confirmed", "server_busy", "owner_required", "first_gated_not_needed", "not_fresh", "first_gated_file_not_shippable",
+  "features_file_not_confirmed", "server_busy", "owner_required", "first_gated_not_needed", "not_fresh", "first_gated_file_not_shippable", "mac_file_not_needed", "not_adopted",
 ]);
 
 /** Before the run starts: the only states Cancel works in. */

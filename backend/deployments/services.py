@@ -101,6 +101,7 @@ logger = logging.getLogger(__name__)
 
 PURPOSE_REQUEST, PURPOSE_CONFIRM, PURPOSE_RECONCILE = "deploy.request", "deploy.confirm", "deploy.reconcile"
 PURPOSE_APPROVE = "deploy.approve"
+PURPOSE_MAC_FILE = "deploy.mac_features_file"  # an Owner's first deploy of an adopted server on its Mac-signed file
 PURPOSE_FIRST_GATED = "deploy.first_gated"  # GAP 11b: an Owner's first deploy of a fresh server with its features file
 CONFIRM_WINDOW = timedelta(minutes=30)  # DATA_MODEL.md §2.3: awaiting confirmation expires 30 min after the dry-run
 RUN_LIMIT = timedelta(minutes=30)  # a run with no result after this is unknown (the 25 min deploy limit, + margin)
@@ -238,7 +239,7 @@ def _first_gated_file(client: Client, file_id) -> FeatureFile:
 @_audited("deployment.requested")
 def request(
     actor, client: Client, *, release_id, server_ids, reason: str, first_gated_file_id=None, confirm_slug: str = "",
-    request=None,
+    mac_features_file: bool = False, request=None,
 ) -> DeployJob:  # fmt: skip
     """A new job for ``client``: every server in ``server_ids`` passes the pre-checks, then a dry-run is queued for
     each. One active job per client (``client_busy``); one active deployment per server (``server_busy``).
@@ -246,7 +247,11 @@ def request(
     ``first_gated_file_id`` (GAP 11b): an Owner's first deploy of ONE fresh server with the client's signed features
     file, the client's slug typed (``confirm_slug``) and step-up ``deploy.first_gated`` instead of ``deploy.request``.
     A plain request refused ``features_file_not_confirmed`` answers ``first_gated_available`` (and, when true, what
-    the dialog shows: ``prechecks.first_gated_offer``)."""
+    the dialog shows: ``prechecks.first_gated_offer``).
+
+    ``mac_features_file``: an Owner's first deploy of ONE adopted server below v1.3.0, saying that its Mac-signed
+    features file is installed (``prechecks``); the slug typed and step-up ``deploy.mac_features_file``. The same
+    refusal answers ``mac_features_file_available``."""
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError({"reason": ["Give a reason."]})
@@ -256,6 +261,8 @@ def request(
     gated = first_gated_file_id is not None
     if gated and len(ids) != 1:
         raise Invalid("A first deploy with a features file names exactly one server.", "invalid_servers")
+    if mac_features_file and (gated or len(ids) != 1):
+        raise Invalid("A deploy on the Mac-signed features file names one server and no file.", "invalid_servers")
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         prechecks.check_person(permissions, client)
@@ -263,8 +270,10 @@ def request(
         owner = rbac.is_owner(actor)
         if gated and not owner:
             raise Forbidden("Only an Owner may deploy a fresh server with its features file.", "owner_required")
+        if mac_features_file and not owner:
+            raise Forbidden("Only an Owner may deploy on the Mac-signed features file.", "owner_required")
         client = _lock_client(client.pk)
-        if gated and (confirm_slug or "").strip() not in (client.slug,):
+        if (gated or mac_features_file) and (confirm_slug or "").strip() not in (client.slug,):
             raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
         file = _first_gated_file(client, first_gated_file_id) if gated else None
         # guard: unscoped-ok: the release named in the request; the pre-checks decide whether it may be deployed
@@ -277,15 +286,21 @@ def request(
             raise Invalid("No such server.", "unknown_server")
         try:
             kinds = {
-                server.pk: prechecks.check(permissions, client, server, release, first_gated=file, owner=owner)
+                server.pk: prechecks.check(
+                    permissions, client, server, release, first_gated=file, mac_file=mac_features_file, owner=owner
+                )
                 for server in servers
             }
         except CheckRefused as exc:
             if exc.code in ("features_file_not_confirmed",):
-                exc.extra = prechecks.first_gated_offer(client, servers, release, owner=owner)
+                exc.extra = {
+                    **prechecks.first_gated_offer(client, servers, release, owner=owner),
+                    **prechecks.mac_file_offer(servers, owner=owner),
+                }
             raise
         rbac.require_session(actor, request)
-        accounts.require_step_up(_session(request), PURPOSE_FIRST_GATED if gated else PURPOSE_REQUEST)
+        purpose = PURPOSE_FIRST_GATED if gated else PURPOSE_MAC_FILE if mac_features_file else PURPOSE_REQUEST
+        accounts.require_step_up(_session(request), purpose)
         try:
             with transaction.atomic():
                 job = DeployJob.objects.create(  # guard: unscoped-ok: system write under the locks
@@ -302,6 +317,7 @@ def request(
                         from_version=prechecks.known_version(server),
                         backup_unverified_no_agent=prechecks.BACKUP_UNVERIFIED in prechecks.warnings(server),
                         first_gated_file=file,
+                        mac_features_file=mac_features_file,
                     )
                     for server in servers
                 ]
@@ -314,7 +330,7 @@ def request(
                 target_type="deployment",
                 target_id=row.pk,
                 request=request,
-                details=_details(row, kind=row.kind, stage=row.stage, reason_given=True),
+                details=_details(row, kind=row.kind, stage=row.stage, reason_given=True, adopt=row.mac_features_file),
             )
             if file is not None:
                 audit.record(
@@ -337,7 +353,7 @@ def _recheck(permissions: dict, row: Deployment, *, owner: bool = False) -> None
         prechecks.check_reconcile(permissions, client, server, row.release, original=row.reconciles)
     else:
         prechecks.check(permissions, client, server, row.release, job=row.job, deployment=row,
-                        first_gated=row.first_gated_file, owner=owner)  # fmt: skip
+                        first_gated=row.first_gated_file, mac_file=row.mac_features_file, owner=owner)  # fmt: skip
 
 
 def _choose_rule(actor, row: Deployment, reason: str) -> str:

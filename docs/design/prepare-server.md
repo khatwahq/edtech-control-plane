@@ -201,7 +201,14 @@ user, and it may run a release older than v1.3.0. The flow, the rights, the step
   FEATURES_INSTALL.md, "Rollout to existing servers"). For an adopted server that said it runs a version below v1.3.0, exactly
   that answer counts as done, with `floor_pending`. Prepare it once more after its first deploy. Every other failure stays one.
 - **Not fresh.** `prechecks.fresh_server` is false for it: a first deploy with a features file is not for a server that has data.
-- **Not changed by this:** a release that gates modules still needs a features file the panel saw confirmed
-  (`features_file_not_confirmed`), and one can be confirmed only by a server on v1.3.0 or later. So the first deploy of an
-  adopted server below v1.3.0 is still refused. That rule is the next change (OPEN: how the Mac-signed file already on the
-  server is recognised).
+- **Its first deploy** (`mac_features_file`). A release that gates modules needs a features file the panel saw confirmed
+  (`features_file_not_confirmed`). A server below v1.3.0 cannot confirm one, and its trusted key cannot move from the Mac's to the
+  panel's before that deploy. So an **Owner** may state that the Mac-signed file is installed on it: the client's slug typed,
+  step-up `deploy.mac_features_file`, kept on the deployment and in the `deployment.requested` event. Only for kind `first`, one
+  server, whose newest prepare is an adoption with `floor_pending` (`not_adopted` otherwise). It is checked again at each step.
+  - The panel cannot see that file. What protects the client is deploy.sh: the new release's own code reads the real file and
+    refuses (exit 15) when a module that has data would go off. The dry-run shows that before anything changes.
+  - After it: prepare once more with the same folders, then move the client to the panel's key (GAP 7). From then on every
+    deploy is a normal one, and the statement is refused.
+- **Assumed, to be confirmed on the server before a real run:** root may log in with a key (Prepare needs it), and the
+  version it runs. A rehearsal on a throwaway v1.2.0 host comes first.

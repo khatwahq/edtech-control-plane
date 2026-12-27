@@ -134,12 +134,6 @@ def adopted_folders(server_id) -> Folders | None:
     return Folders(row.adopt_app_dir, row.adopt_backup_dir) if row and row.adopt_app_dir else None
 
 
-def floor_pending(row: ServerPrepare) -> bool:
-    """The setup did all but the features floor, because the adopted server runs a release that cannot verify a file:
-    prepare it once more after its first deploy."""
-    return bool(row.adopt_app_dir) and row.state in (P.OK, P.KEY_LEFT, P.CLOSING) and row.result_floor in ("failed",)
-
-
 def _session(request):
     return getattr(request, "staff_session", None)
 

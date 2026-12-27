@@ -653,7 +653,7 @@ _register(
 _D = ("job_id", "server_id", "tag")
 _register(
     "deployment.requested", "Deployment requested (pre-checks passed; a dry-run follows)", *_D, "kind", "stage",
-    "reason_given",
+    "reason_given", "adopt",
 )  # fmt: skip
 _register(
     "deployment.dry_run_finished", "Deployment dry-run finished", *_D, "state", "result", "exit_status", "lost",
