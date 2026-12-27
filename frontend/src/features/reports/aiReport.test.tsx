@@ -76,6 +76,28 @@ describe("Reports, Khatwa AI", () => {
     expect(row(left, "Sample Client 03")[3]).toBe("Lasts");
   });
 
+  it("says that a balance has run out when it is empty or its day has passed", async () => {
+    const [one, two, three] = AI_REPORT.minutes_left.clients!;
+    open({ minutes_left: { why: null, clients: [{ ...two!, runs_out_on: "2020-01-01" }, { ...three!, left_ms: 0, runs_out_on: null }, { ...one!, runs_out_on: "2099-01-04" }] } });
+    const left = await card("When do the minutes run out?");
+    expect(left.getByText("2 clients have run out: offer them a top-up. Bluebird Tutors runs out around 4 Jan, before it renews: offer it a top-up.")).toBeVisible();
+    await userEvent.click(left.getByRole("radio", { name: "Table" }));
+    expect(row(left, "Sample Client 03")[3]).toBe("Has run out");
+  });
+
+  it("tells one client that does not use it from having no client on it", async () => {
+    open({ client: { id: "c5", name: "Sample Client 05" }, subscribed: 0, measured: 0, by_client: [] });
+    expect(await screen.findByText("Sample Client 05 does not use Khatwa AI")).toBeVisible();
+    expect(screen.getByText("It shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
+  });
+
+  it("says that a client is archived when the list of clients says so", async () => {
+    const empty = { ...AI_REPORT, client: { id: "c5", name: "Sample Client 05" }, subscribed: 0, measured: 0, by_client: [] };
+    renderApp("/reports/khatwa-ai?client=c5", meWith(...MAY, "clients.view"), (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
+      : url.pathname === "/api/clients/" ? { results: [{ id: "c5", name: "Sample Client 05", status: "archived" }], count: 1, next: null, previous: null } : { results: [], count: 0, next: null, previous: null }));
+    expect(await screen.findByText("Sample Client 05 is archived")).toBeVisible();
+  });
+
   it("answers whether a minute gets cheaper from the months that are known", async () => {
     const [first, ...rest] = AI_REPORT.provider_cost_per_minute;
     open({ provider_cost_per_minute: [{ ...first!, micro_usd: null }, ...rest] });

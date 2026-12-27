@@ -116,6 +116,7 @@ const DAILY = [315, 307, 262, 197, 349, 381, 397, 385, 350, 305, 224, 408, 434, 
 const AI_CLIENTS: [string, string, number, number, number, number, AiMoneyFigures][] = [
   ["c2", "Bluebird Tutors", 7420, 44520, 610, 73, aiMoney(161, 14, 12, 400)], ["c3", "Sample Client 03", 1980, 11880, 240, 70, aiMoney(43, 4, 8, 400)], ["c7", "Sample Client 07", 440, 2640, 70, 68, aiMoney(10, 1, 4, 150)],
 ];
+// far ahead, for the page compares it with today
 const left = (id: string, name: string, minutes: number, limit: number, runs_out_on: string | null) => ({ client: client(id, name), limit_ms: limit * 60_000, left_ms: minutes * 60_000, used_ms: (limit - minutes) * 60_000, renews_on: "2027-01-10", runs_out_on });
 export const AI_REPORT: AiReport = {
   period: MONEY_REPORT.period, compared_with: MONEY_REPORT.compared_with, client: null, subscribed: 3, measured: 3,
@@ -125,7 +126,7 @@ export const AI_REPORT: AiReport = {
   by_month: ([[null, null], [null, null], [5200, 61], [7100, 65], [9300, 69], [9840, 72]] as const).map(([minutes, score], i) => ({ month: REPORT_MONTHS[i]!, minutes, attempts: minutes === null ? null : minutes * 6, score })),
   provider_cost_per_minute: [3.4, 3.2, 3.0, 2.9, 2.7, 2.6].map((cents, i) => ({ month: REPORT_MONTHS[i]!, micro_usd: Math.round(cents * 10_000) })),
   money: { why: null, currency: "USD", exponent: 6, incomplete: [], totals: aiMoney(214, 19, 24, 950), clients: Object.fromEntries(AI_CLIENTS.map((row) => [row[0], row[6]])) },
-  minutes_left: { why: null, clients: [left("c2", "Bluebird Tutors", 2580, 10000, "2027-01-04"), left("c3", "Sample Client 03", 8020, 10000, null), left("c7", "Sample Client 07", 4560, 5000, null)] },
+  minutes_left: { why: null, clients: [left("c2", "Bluebird Tutors", 2580, 10000, "2099-01-04"), left("c3", "Sample Client 03", 8020, 10000, null), left("c7", "Sample Client 07", 4560, 5000, null)] },
   by_client: AI_CLIENTS.map(([id, name, minutes, attempts, students, score, money]) => ({ client: client(id, name), subscribed: true, minutes, attempts, students, score, money })),
   not_reported: ["exam_scores_with_and_without", "score_distribution", "recordings_per_student"],
 };
