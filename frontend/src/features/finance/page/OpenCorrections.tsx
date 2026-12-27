@@ -22,12 +22,12 @@ export function OpenCorrections({ onOpen }: { onOpen: (invoice: string) => void 
       <ul className="m-0 mt-1.5 list-none p-0">
         {rows.map((row) => (
           <li key={row.id}>
-            <button type="button" onClick={() => onOpen(row.invoice.id)} className="flex min-h-9 w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg py-1 text-start text-[13px] text-t1 hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+            <Button type="button" variant="bare" onClick={() => onOpen(row.invoice.id)} className="h-auto min-h-9 w-full flex-wrap justify-start gap-x-3 gap-y-0.5 px-0 py-1 text-start text-[13px] font-normal whitespace-normal text-t1 hover:underline">
               <bdi dir="ltr" className="font-mono text-[12.5px] font-medium">{row.invoice.number}</bdi>
               <span className="min-w-0 break-words">{row.client.name}</span>
               <span className="text-t2">{month(row.period)}</span>
               <span className="text-t2">{row.difference_minor === null ? tx("Amount hidden") : tx(row.difference_minor > 0 ? "{amount} too little" : "{amount} too much", { amount: money(Math.abs(row.difference_minor), row.currency) })}</span>
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
