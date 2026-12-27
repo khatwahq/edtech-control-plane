@@ -171,6 +171,16 @@ export interface FollowUp {
   version: number;
 }
 
+/** The leads to work on now, each once. `next_follow_up` of a row is the follow-up that put it there. */
+export type SalesGroup = "overdue" | "today" | "never_contacted";
+export interface SalesToday {
+  date: string;
+  done: number;
+  to_go: number;
+  groups: Record<SalesGroup, { count: number; results: Prospect[] }>;
+  tomorrow: { count: number; results: FollowUp[] };
+}
+
 export interface Counts {
   stages: Record<string, number>;
   open: number;
@@ -290,6 +300,7 @@ export const crmApi = api.injectEndpoints({
       query: ({ prospectId, kind, page }) => query(`${prospectPath(prospectId)}timeline/`, { kind, page }),
       providesTags: ["Prospects"],
     }),
+    getSalesToday: build.query<SalesToday, { assignee?: string }>({ query: (filters) => query("crm/today/", filters), providesTags: ["Prospects"] }),
     getActivityFeed: build.query<Feed, FeedFilters>({ query: (filters) => query("crm/activity/", { ...filters }), providesTags: ["Prospects"] }),
     getActivitySummary: build.query<ActivitySummary, void>({ query: () => "crm/activity/summary/", providesTags: ["Prospects"] }),
     getProspectFollowUps: build.query<{ results: FollowUp[] }, string>({
@@ -389,7 +400,7 @@ export const crmApi = api.injectEndpoints({
 export const {
   useAddPipelineRowMutation, useEditPipelineRowMutation, useReorderPipelineMutation,
   useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
-  useGetTimelineQuery, useGetActivityFeedQuery, useGetActivitySummaryQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
+  useGetTimelineQuery, useGetSalesTodayQuery, useGetActivityFeedQuery, useGetActivitySummaryQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
   useAssignProspectMutation, useBulkAssignMutation,
   useBulkMoveMutation, useLogActivityMutation,

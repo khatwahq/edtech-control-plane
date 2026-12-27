@@ -102,6 +102,7 @@
         "converted": {"page": "/crm/leads/{converted_prospect}", "note": "a converted lead (PR C6): Converted to its client, with the link", "api": [{"path": "crm/prospects/{converted_prospect}/", "check": ["converted_client", "converted_client_name", "converted_at"]}]}
       }
     },
+    "/crm/today": {"page": "/crm/today", "api": [{"path": "crm/today/?assignee=anyone", "check": ["groups.overdue.count", "groups.today.count", "tomorrow"]}]},
     "/crm/activity": {"page": "/crm/activity", "api": [{"path": "crm/activity/?period=30d", "check": ["results", "days"]}, {"path": "crm/activity/summary/", "check": ["totals", "sellers"]}]},
     "/crm/follow-ups": {
       "page": "/crm/follow-ups",

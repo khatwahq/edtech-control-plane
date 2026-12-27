@@ -15,27 +15,19 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { crmErrorText } from "../codes";
 import {
-  type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery, useGetProspectQuery, useGetProspectsQuery,
+  type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery, useGetProspectsQuery,
 } from "../crmApi";
 import { maySearchAsYouType } from "../format";
 import { ProspectEditor } from "../ProspectForm";
 import { LeadColumnsMenu, LeadFilterMenu } from "./LeadMenus";
 import { AssignLeads, MoveLeads } from "./LeadsBulk";
-import { LogSheet } from "./LogSheet";
+import { LogLead } from "./LogLead";
 import { LeadsFooter, LeadsTable } from "./LeadsTable";
 import { ALL_LEAD_COLUMNS, DEFAULT_SORT } from "./leadColumns";
 import { LEAD_VIEWS, type LeadFilter, type LeadValues, type LeadView, MENU_FILTERS, type MenuValues, activeMenu, askedOf, viewFilter, viewOf } from "./leadViews";
 import { LeadTabs } from "./LeadTabs";
 import { useLeadLookup } from "./useLeadLookup";
 import { useShownContacts } from "./useShownContacts";
-
-/** The action's sheet needs the whole lead (its version, which contacts it has): asked for when the button is pressed. */
-function LogLead({ lead, onClose, onNext }: { lead: Prospect; onClose: () => void; onNext?: () => void }) {
-  const tx = useBoardText();
-  const query = useGetProspectQuery(lead.id);
-  if (query.isError) return <FormError message={tx(crmErrorText(query.error))} />;
-  return query.currentData ? <LogSheet prospect={query.currentData} onClose={onClose} onNext={onNext} /> : null;
-}
 
 const pick = (values: LeadValues) => Object.fromEntries(MENU_FILTERS.map((name) => [name, values[name]])) as MenuValues;
 
@@ -135,7 +127,7 @@ export function LeadsList({ values, page, apply, setPage }: {
                   <SoonButton size="compact"><DownloadIcon />{tx("Export")}</SoonButton>
                 </>} />} />
           )}
-      {logging && <LogLead key={logging.id} lead={logging} onClose={() => setQueue([])} onNext={queue.length > 1 ? () => setQueue(queue.slice(1)) : undefined} />}
+      {logging && <LogLead key={logging.id} id={logging.id} onClose={() => setQueue([])} onNext={queue.length > 1 ? () => setQueue(queue.slice(1)) : undefined} />}
     </section>
     </TooltipProvider>
   );

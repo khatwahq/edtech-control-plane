@@ -158,7 +158,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
   {
     id: "workspace",
     labelKey: "nav.group.workspace",
-    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon, alsoActive: ["/crm/follow-ups", "/crm/activity"] }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
+    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon, alsoActive: ["/crm/today", "/crm/follow-ups", "/crm/activity"] }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
   },
   { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }, { to: KHATWA_AI_PATH }] },
 ];
