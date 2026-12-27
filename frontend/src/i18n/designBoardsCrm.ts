@@ -88,5 +88,6 @@ export const CRM_AR: Record<string, string> = {
   "This lead has no such contact any more. Reload the page.": "البيان ده مبقاش موجود عند العميل. حمّل الصفحة تاني.", "This lead no longer exists, or it is no longer assigned to you. Reload the page.": "العميل ده مبقاش موجود، أو مبقاش متوزّع عليك. حمّل الصفحة تاني.",
   "Someone else changed this lead meanwhile, so nothing was saved. Reload to see their change, then try again.": "حد تاني عدّل العميل في الوقت ده، فمفيش حاجة اتحفظت. حمّل الصفحة تاني وجرّب.",
   "This page is out of date. Reload it and try again.": "الصفحة دي قديمة. حمّلها تاني وجرّب.",
+  "Too many contact requests. Try again later.": "طلبات كتير على بيانات التواصل. جرّب تاني بعد شوية.",
   "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.": "طلبت أرقام كتير في وقت قصير. إظهار الأرقام والبحث برقم أو إيميل والتأكد من التكرار كلهم بيتحسبوا. استنى شوية وجرّب.",
 };
