@@ -74,6 +74,8 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
         ("0100,555,0123", "•••"),
         ("0100\u060c555\u060c0123", "•••"),
         ("20,100,555,0123", "•••"),
+        ("0100\u066c555\u066c0123", "•••"),
+        *[(text, text) for text in ("1\u066c250\u066c000", "\u0661\u066c\u0662\u0665\u0660\u066c\u0660\u0660\u0660")],
         ("He offered 1,250,000 EGP, for 1,200 students", "He offered 1,250,000 EGP, for 1,200 students"),
     ],
 )
