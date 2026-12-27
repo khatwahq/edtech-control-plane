@@ -136,7 +136,7 @@ export function LeadContact({ prospect, contacts, canWork }: { prospect: Prospec
         <Fact name={tx("Added by")}><span dir="auto">{prospect.created_by_name || "—"}</span></Fact>
         {prospect.estimate_minor !== null && <Fact name={tx("Estimate")}><Num className="font-mono text-[12.5px] font-medium text-t1">{money(prospect.estimate_minor, prospect.estimate_currency).replace(/\.00(?!\d)/, "")}</Num></Fact>}
         {prospect.package && <Fact name={tx("Package")}><span dir="auto">{prospect.package.name}</span></Fact>}
-        {prospect.notes && <Fact name={tx("Summary")}><p dir="auto" className="m-0 whitespace-pre-line break-words text-start leading-[1.7]">{prospect.notes}</p></Fact>}
+        {prospect.notes && <Fact name={tx("Summary")}><p dir="auto" className="m-0 w-fit max-w-full whitespace-pre-line break-words text-start leading-[1.7]">{prospect.notes}</p></Fact>}
       </dl>
       {canWork && <p className="m-0 flex items-center gap-2 text-[12px] text-t3"><Info aria-hidden="true" strokeWidth={1.75} className="size-3.5 flex-none" />{tx("Showing a number or an email is recorded.")}</p>}
     </LeadCard>

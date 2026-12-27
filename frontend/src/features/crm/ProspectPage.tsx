@@ -85,7 +85,8 @@ export function ProspectPage() {
   const query = useGetProspectQuery(id);
   if (query.isError) {
     const missing = (query.error as Partial<ApiError>).status === 404;
-    return <ClientsError title={tx(missing ? "This lead does not exist, or it is not yours to see" : "Could not load this lead")} detail={tx(describeApiError(query.error))} retry={() => void query.refetch()} />;
+    if (missing) return <ClientsError title={tx("This lead does not exist, or it is not yours to see")} text={tx("It may have been given to someone else. The leads list shows the ones you can see.")} detail="" retry={() => void query.refetch()} />;
+    return <ClientsError title={tx("Could not load this lead")} detail={tx(describeApiError(query.error))} retry={() => void query.refetch()} />;
   }
   return query.currentData ? <Lead key={id} prospect={query.currentData} /> : <Spinner />;
 }

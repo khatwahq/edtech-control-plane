@@ -56,6 +56,7 @@ export const CRM_AR: Record<string, string> = {
   "Lead added": "العميل اتضاف", "Stage changed": "المرحلة اتغيّرت", "Assigned": "اتوزّع على مسؤول", "Marked lost": "اتسجّل خسارة", "Reopened": "اتفتح تاني", "Personal data erased": "البيانات الشخصية اتمسحت",
   "Could not load the timeline": "معرفناش نحمّل اللي حصل", "Nothing of this kind yet.": "مفيش حاجة من النوع ده لسه.", "Nothing logged yet.": "مفيش حاجة متسجّلة لسه.",
   "Lost on {day}": "خسرناه يوم {day}", "Converted to {client} on {day}. Its stage is final.": "بقى عميل فعلي يوم {day}: {client}. مرحلته نهائية.", "the client": "العميل", "a client": "عميل",
+  "It may have been given to someone else. The leads list shows the ones you can see.": "ممكن يكون اتوزّع على حد تاني. قايمة العملاء المحتملين فيها كل اللي تقدر تشوفهم.",
   "This lead does not exist, or it is not yours to see": "العميل ده مش موجود، أو مش متوزّع عليك", "Could not load this lead": "معرفناش نحمّل العميل ده",
   "After you save, press “Convert to client” above.": "بعد الحفظ، دوس «حوّل لعميل» اللي فوق.",
   // marking it lost
@@ -94,5 +95,6 @@ export const CRM_AR: Record<string, string> = {
   "This lead has no such contact any more. Reload the page.": "البيان ده مبقاش موجود عند العميل. حمّل الصفحة تاني.", "This lead no longer exists, or it is no longer assigned to you. Reload the page.": "العميل ده مبقاش موجود، أو مبقاش متوزّع عليك. حمّل الصفحة تاني.",
   "Someone else changed this lead meanwhile, so nothing was saved. Reload to see their change, then try again.": "حد تاني عدّل العميل في الوقت ده، فمفيش حاجة اتحفظت. حمّل الصفحة تاني وجرّب.",
   "This page is out of date. Reload it and try again.": "الصفحة دي قديمة. حمّلها تاني وجرّب.",
+  "Too many contact requests. Try again later.": "طلبات كتير على بيانات التواصل. جرّب تاني بعد شوية.",
   "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.": "طلبت أرقام كتير في وقت قصير. إظهار الأرقام والبحث برقم أو إيميل والتأكد من التكرار كلهم بيتحسبوا. استنى شوية وجرّب.",
 };

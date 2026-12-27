@@ -97,6 +97,7 @@ describe("Lead page: states", () => {
   it("a lead the caller may not see answers 404 and says so", async () => {
     open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/" ? apiError(404, "not_found") : undefined));
     expect(await screen.findByText("This lead does not exist, or it is not yours to see")).toBeVisible();
+    expect(screen.queryByText(/connection problem/)).toBeNull();
   });
 
   it("a failed load shows the error with Try again", async () => {
