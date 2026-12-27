@@ -21,6 +21,11 @@ export interface FleetRow {
   client_name: string | null;
   stage: string | null;
   provider: string;
+  /** "" when none is recorded. */
+  address: string;
+  vcpu: number | null;
+  ram_mb: number | null;
+  disk_gb: number | null;
   status: string;
   state: HealthState;
   since: string | null;
@@ -35,6 +40,8 @@ export interface FleetRow {
   report_fresh: boolean;
   alerts: AlertCounts;
   features_days_left: number | null;
+  /** Whole days, 0 on the last one, negative once expired; null when no certificate was read. */
+  certificate_days_left: number | null;
   renewal_date: string | null;
   worst: number;
   /**

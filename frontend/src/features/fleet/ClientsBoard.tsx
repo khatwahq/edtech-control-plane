@@ -4,7 +4,7 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Link } from "react-router";
-import { AlertTriangle, Lock, RefreshCw, Search, Users } from "lucide-react";
+import { AlertTriangle, Lock, RefreshCw, Search, Server, Users } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Num } from "@/components/ds/Num";
@@ -523,8 +523,8 @@ export function TableFooter({ page, pageSize, rows, count, hasPrevious, hasNext,
 /* ------------------------------------------------------------------ states */
 
 /** "No clients yet" and "No client matches": a dashed box with an icon tile, a title, a sentence and the way out. */
-export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "search"; title: string; text: string; actions: ReactNode }) {
-  const Icon = icon === "users" ? Users : Search;
+export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "search" | "server"; title: string; text: string; actions: ReactNode }) {
+  const Icon = { users: Users, search: Search, server: Server }[icon];
   return (
     <div className="rounded-xl border border-dashed border-line-panel">
       <div className="flex flex-col items-center gap-3 px-5 py-[34px] text-center">
@@ -538,14 +538,14 @@ export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "
 }
 
 /** The list could not be loaded: the board's red card with the way to try again; the last good rows stay under it, dimmed. */
-export function ClientsError({ detail, retry }: { detail: string; retry: () => void }) {
+export function ClientsError({ detail, retry, title, text }: { detail: string; retry: () => void; title?: string; text?: string }) {
   const tx = useBoardText();
   return (
     <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-bad-tint text-bad"><AlertTriangle strokeWidth={1.75} className="size-[18px]" /></span>
       <div className="flex flex-1 flex-col gap-[5px]">
-        <span className="text-[14.5px] font-semibold text-bad">{tx("We could not load clients")}</span>
-        <span className="text-[12.5px] leading-[1.65] text-t2">{tx("Your data is safe. This is a connection problem on our side.")}</span>
+        <span className="text-[14.5px] font-semibold text-bad">{title ?? tx("We could not load clients")}</span>
+        <span className="text-[12.5px] leading-[1.65] text-t2">{text ?? tx("Your data is safe. This is a connection problem on our side.")}</span>
         {detail ? <span className="text-[12px] text-t3">{detail}</span> : null}
       </div>
       <Button type="button" size="compact" onClick={retry}><RefreshCw aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Try again")}</Button>

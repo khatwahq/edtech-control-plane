@@ -52,15 +52,13 @@ async function openLimits(user: ReturnType<typeof userEvent.setup>) {
 
 describe("Alert limits", () => {
   it("is no longer in the server sheet, which links to the status page instead", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view", "monitoring.limits"), async (_request, url) => {
+    renderApp("/servers?server=s1", meWith("servers.view", "monitoring.limits"), async (_request, url) => {
       if (url.pathname === "/api/servers/") return Response.json({ count: 1, next: null, previous: null, results: [SERVER] });
       if (url.pathname === "/api/servers/s1/") return Response.json(SERVER);
       if (url.pathname === "/api/servers/s1/report-tokens/") return Response.json({ results: [] });
       if (url.pathname === "/api/clients/choices/") return Response.json({ results: [], truncated: false });
       return undefined;
     });
-    await user.click(await screen.findByRole("button", { name: "web-1" }));
     const sheet = within(await screen.findByRole("dialog", { name: "web-1" }));
     expect(await sheet.findByRole("link", { name: /Open the system status/ })).toHaveAttribute("href", "/fleet/servers/s1/status");
     expect(sheet.queryByRole("table", { name: "Alert limits" })).toBeNull();
