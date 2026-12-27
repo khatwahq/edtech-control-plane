@@ -58,6 +58,23 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
     assert (said["text"], said["more"]) == (text, more)
 
 
+@pytest.mark.parametrize(
+    ("body", "text"),
+    [
+        ("Call him on +20 100 555 0123 at 5", "Call him on ••• at 5"),
+        ("رقمه ٠١٠٠٥٥٥٠١٢٣ بعد العصر", "رقمه ••• بعد العصر"),
+        ("0100-555-0123/0100.555.0124", "•••"),
+        ("Write to someone@example.test, please", "Write to •••, please"),
+        ("Demo on 2027-01-05 at 10:30", "Demo on 2027-01-05 at 10:30"),
+        ("Exams end 5/1/2027, 300 students, 45,000 EGP", "Exams end 5/1/2027, 300 students, 45,000 EGP"),
+        ("20-10-2012-3456", "•••"),
+    ],
+)
+def test_a_contact_typed_into_a_note_is_not_in_the_list(lead, body, text):
+    act(make_prospect(lead.user, name="One"), body=body)
+    assert listed(lead)["One"]["last_action"]["text"] == text
+
+
 def test_never_contacted_is_no_call_message_or_meeting_whatever_was_noted(lead):
     make_prospect(lead.user, name="New")
     act(make_prospect(lead.user, name="Noted"), kind="note", outcome="", body="Met his cousin")
