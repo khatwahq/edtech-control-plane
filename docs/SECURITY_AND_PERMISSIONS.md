@@ -1922,11 +1922,13 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
 
 `amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
 
-### 6.2zh Data export (decision 56; `exports/`; no screen)
+### 6.2zh Data export (decision 56; `exports/`)
 
 `GET /api/exports/datasets/` lists what the caller may export. `POST /api/exports/` with
-`{dataset, format: "csv", filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
-filters stay out of URLs and access logs. No table, no migration, no file kept.
+`{dataset, format, language, filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
+filters stay out of URLs and access logs. No table, no migration, no file kept. `format` is `csv` or `xlsx`. With a
+`language` (`en`, `ar`) the file is for a person: headings and codes in words, without the panel's own ids, and the Arabic
+Excel sheet runs from right to left. Without one it keeps the API's column names and codes.
 
 | Dataset | Needs | Rows | Filters |
 | --- | --- | --- | --- |
@@ -1935,6 +1937,10 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
 | `vendors` | the same | the register, switched-off vendors too (`active`) | none |
+| `contracts` | `finance.export` and `finance.view` | the Contracts tab: status, plan, value | `client`, `status` |
+| `invoices`, `payments` | the same | `finance` in two: invoices with credit notes; payments with refunds and reversals | `client`, `period` |
+| `revenue_share` | also `sales.view` and `clients.business_metrics` | the Revenue tab of one month: a client's sales and our share | `period` (the current month) |
+| `profit_and_loss` | `finance.export`, `finance.expenses.view` or `manage`, `finance.revenue` and `clients.business_metrics` | the page's months, in EGP, without a total row | that page's |
 
 - **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
@@ -1956,7 +1962,8 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   invoice's own month. An amount that is hidden is empty in every column. A payment's `purpose` and `service` are the
   ones that count now (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
-  sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
+  sign gets a leading `'`; numbers are written as numbers. In Excel files (`exports.xlsxfile`, no library) text is stored
+  as text, never as a formula, and amounts and days are real numbers and days. Amounts are exact decimals beside their currency, never
   added up. None is converted, except a payment's `amount_egp`: its amount by the rate stored on it, empty without one.
 - **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
 - **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,

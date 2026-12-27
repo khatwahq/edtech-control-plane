@@ -384,7 +384,8 @@ def test_the_cap_counts_every_kind_of_finance_row(owner, clock, monkeypatch):
     ("body", "expected"),
     [
         ({"dataset": "secret words", "format": "csv"}, "unknown_dataset"),
-        ({"dataset": "clients", "format": "xlsx"}, "unknown_format"),
+        ({"dataset": "clients", "format": "pdf"}, "unknown_format"),
+        ({"dataset": "clients", "format": "csv", "language": "fr"}, "unknown_language"),
         ({"dataset": "clients", "format": "csv", "filters": {"search": "someone"}}, "invalid_filters"),
         ({"dataset": "clients", "format": "csv", "filters": {"status": "someone"}}, "invalid_filters"),
         ({"dataset": "clients", "format": "csv", "filters": ["someone"]}, "invalid_filters"),

@@ -1107,6 +1107,7 @@ _register(
     "A data file exported, or an export refused",
     "dataset",
     "format",
+    "language",
     "filter_client",
     "filter_period",
     "filter_status",
