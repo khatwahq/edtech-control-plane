@@ -24,11 +24,11 @@ const run = (over: Partial<PrepareRun>): PrepareRun => ({
 });
 
 function open(at: "server_confirm" | "prepare", first: PrepareView, me = OWNER, refuse?: Response) {
-  const state = { view: first, sent: [] as [string, unknown][] };
+  const state = { view: first, sent: [] as [string, unknown][], checks: 0 };
   renderApp("/onboarding/o1", me, async (request, url) => {
     if (request.method === "GET") {
       if (url.pathname === "/api/onboarding/o1/") return Response.json(setup(at));
-      if (url.pathname === "/api/onboarding/o1/checks/") return Response.json({ results: [] });
+      if (url.pathname === "/api/onboarding/o1/checks/") { state.checks += 1; return Response.json({ results: [] }); }
       if (url.pathname === "/api/servers/") return Response.json(page([{ id: "s1", label: "box-1", address: "198.51.100.7", status: "planned", archived_at: null, client: "c1" }]));
       if (url.pathname === "/api/servers/s1/prepare/") return Response.json(state.view);
       return undefined;
@@ -95,6 +95,19 @@ describe("the wizard's server steps", () => {
     open("prepare", { ...VIEW, prepare: run({ state: "baseline" }) });
     const stages = within(await screen.findByRole("list", { name: "Stages" }));
     expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "running now", "not started", "not started"]);
+  });
+
+  it("asks for the step's line again as soon as the prepare moves on", async () => {
+    const user = userEvent.setup();
+    const state = open("server_confirm", { ...VIEW, prepare: run({ state: "host_key_shown" }) });
+    const form = within(await screen.findByRole("form", { name: "Confirm the fingerprint" }));
+    await waitFor(() => expect(state.checks).toBeGreaterThan(0));
+    const before = state.checks;
+    state.view = { ...VIEW, prepare: run({ state: "confirmed", confirmed_fingerprint: PIN }) };
+    await user.click(form.getByRole("checkbox"));
+    await user.click(form.getByRole("button", { name: "Confirm the fingerprint" }));
+    expect(await screen.findByRole("button", { name: "Go to Prepare" })).toBeVisible();
+    await waitFor(() => expect(state.checks).toBeGreaterThan(before));
   });
 
   it("a failure says why, keeps the server's own words closed, and starts again from the fingerprint", async () => {

@@ -1,5 +1,6 @@
 import { Check, CircleAlert, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useDispatch } from "react-redux";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,6 +13,7 @@ import {
 } from "@/features/fleet/prepareApi";
 import { prepareFailureText } from "@/features/fleet/prepareCodes";
 import { useT } from "@/i18n";
+import { api } from "@/lib/api/api";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { formatExactIn } from "@/lib/datetime";
@@ -219,6 +221,14 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
   // while a worker is busy, and during the hour's wait, the page asks again by itself
   const every = run && WORKING.includes(run.state) ? PREPARE_POLL_MS : run?.state === "confirmed" ? 30_000 : 0;
   useEffect(() => setPoll(every), [every]);
+  // the step's own line, its done mark and the server's state follow the prepare at once, not at the next look
+  const dispatch = useDispatch();
+  const seen = useRef<string | null>(null);
+  const now = view ? `${run?.id ?? ""}:${run?.state ?? ""}` : null;
+  useEffect(() => {
+    if (seen.current !== null && now !== null && seen.current !== now) dispatch(api.util.invalidateTags(["Onboarding", "Servers"]));
+    if (now !== null) seen.current = now;
+  }, [now, dispatch]);
   if (query.isError && !view) return <Problem error={query.error} />;
   if (!view) return <Skeleton aria-hidden className="h-32 rounded-xl" />;
   const start = !run || (run.state === "failed" && again === run.id);
