@@ -303,15 +303,19 @@ class ActivitySerializer(StrictModelSerializer):
 
 
 class FeedSerializer(StrictModelSerializer):
-    """One action in the feed of all leads. ``body`` is plain text. The queryset must ``select_related("author",
-    "prospect")``. The lead's name and stage, never a contact."""
+    """One action in the feed of all leads. The queryset must ``select_related("author", "prospect")``. The lead's name
+    and stage, never a contact: ``body`` is plain text without those typed into it (``contacts.hide_in_text``)."""
 
+    body = serializers.SerializerMethodField()
     author = serializers.UUIDField(source="author_id", read_only=True, allow_null=True)
     author_name = serializers.SerializerMethodField()
     prospect = serializers.SerializerMethodField()
 
     def get_author_name(self, obj) -> str | None:
         return _name(obj.author)
+
+    def get_body(self, obj) -> str:
+        return contacts.hide_in_text(obj.body)
 
     def get_prospect(self, obj) -> dict:
         lead = obj.prospect

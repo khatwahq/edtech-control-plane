@@ -9,7 +9,8 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from crm import feed
+from core.periods import parse_period
+from crm import feed, views
 from crm.models import ProspectActivity
 
 from .conftest import LEAD, SALES, make_followup, make_prospect, phone, sign_in, staff
@@ -21,7 +22,9 @@ NOW = timezone.make_aware(datetime(2027, 1, 6, 15))  # a Wednesday; its week beg
 
 @pytest.fixture(autouse=True)
 def wednesday(monkeypatch):
-    monkeypatch.setattr(timezone, "now", lambda: NOW)
+    """The feed's and the periods' clock only: the sign-in keeps the real one."""
+    monkeypatch.setattr(feed, "_now", lambda: NOW)
+    monkeypatch.setattr(views, "parse_period", lambda params: parse_period(params, NOW.date()))
 
 
 @pytest.fixture
@@ -55,12 +58,12 @@ def test_the_feed_is_every_action_newest_first_with_its_lead_and_no_contact(team
     lead, one, two = team
     a = make_prospect(one, name="A", brand_name="Centre", phone=phone(8))
     b = make_prospect(two, name="B")
-    act(a, one, body="Wants a demo", outcome="interested", ago=timedelta(hours=1))
+    act(a, one, body="Wants a demo, on 01005550123", outcome="interested", ago=timedelta(hours=1))
     act(b, two, kind="note", outcome="", body="Exams end soon", ago=timedelta(days=1))
     ProspectActivity.objects.create(prospect=a, kind="assigned", occurred_at=NOW, author=lead.user)
     data = read(lead)
     assert [(row["prospect"]["name"], row["kind"], row["body"]) for row in data["results"]] == [
-        ("A", "call", "Wants a demo"),
+        ("A", "call", "Wants a demo, on •••"),
         ("B", "note", "Exams end soon"),
     ]
     assert data["results"][0]["prospect"] == {"id": str(a.pk), "name": "A", "brand_name": "Centre", "stage": "new"}

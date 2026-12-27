@@ -27,6 +27,10 @@ FIGURES = (
 )  # fmt: skip
 
 
+def _now() -> datetime:
+    return timezone.now()
+
+
 def week_start(day: date) -> date:
     return day - timedelta(days=(day.weekday() - SATURDAY) % 7)
 
@@ -73,7 +77,7 @@ _DAY = timedelta(days=1)
 def summary(user, key: str, now: datetime | None = None) -> dict:
     """``totals`` and one row per seller who did something this week or has a follow-up overdue. A lead two sellers were
     in touch with counts once in the total and once for each of them, so the rows can add up to more."""
-    now = now or timezone.now()
+    now = now or _now()
     today = timezone.localtime(now).date()
     day, week = midnight(today), midnight(week_start(today))
     calls, on_day = Q(kind="call"), Q(occurred_at__gte=day)

@@ -585,7 +585,7 @@ stage, the follow-up it completes, the next one), with three additions:
 **CRM Activity (Screen 73)**, for `crm.view` or `crm.manage`; under `own`, the actions on the caller's own leads.
 
 - `GET /api/crm/activity/`: what people did, newest first, 50 a page at most. Each row: who, when, the lead (id, name, brand, stage
-  now), `kind`, `outcome`, `body`, and `from_stage` and `to_stage` when the action moved the lead. `days` gives each day of the page
+  now), `kind`, `outcome`, `body` (contacts typed into it shown as `•••`), and `from_stage` and `to_stage` when the action moved the lead. `days` gives each day of the page
   with its count over the whole filtered list, for the headings.
   Filters: `seller` (`me`, or an id at scope `all`), `kind`, `outcome`, `stage`, and `period` with `from` and `to`; "today" and
   "yesterday" are `period=custom` with that day twice.
