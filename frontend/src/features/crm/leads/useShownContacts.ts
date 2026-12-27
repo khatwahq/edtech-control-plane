@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import type { ApiError } from "@/lib/api/errors";
 
@@ -14,6 +14,8 @@ export interface ShownContact { value?: string; error?: string }
 export function useShownContacts() {
   const [reveal] = useRevealContactMutation();
   const [shown, setShown] = useState<Record<string, ShownContact>>({});
+  // what is on screen or being asked for: pressing again asks (and records) nothing
+  const asked = useRef(new Map<string, ContactField>());
   const show = useCallback(async (prospect: Pick<Prospect, "id" | "has_whatsapp">, field: ContactField) => {
     const ask = async (which: ContactField) => {
       const request = reveal({ prospectId: prospect.id, field: which });
@@ -21,9 +23,14 @@ export function useShownContacts() {
       request.reset(); // the answer is not kept in the store
       return result;
     };
+    if (asked.current.get(prospect.id) === field) return;
+    asked.current.set(prospect.id, field);
+    let which = field;
     let result = await ask(field);
     // the masked number of a lead without a phone is its WhatsApp number: the row does not say which one it is
-    if (field === "phone" && prospect.has_whatsapp && (result.error as ApiError | undefined)?.code === "contact_not_set") result = await ask("whatsapp");
+    if (field === "phone" && prospect.has_whatsapp && (result.error as ApiError | undefined)?.code === "contact_not_set") { which = "whatsapp"; result = await ask(which); }
+    if (result.error) asked.current.delete(prospect.id);
+    else asked.current.set(prospect.id, which);
     setShown((current) => ({ ...current, [prospect.id]: result.error ? { error: crmErrorText(result.error) } : { value: result.data.value } }));
   }, [reveal]);
   return { shown, show };

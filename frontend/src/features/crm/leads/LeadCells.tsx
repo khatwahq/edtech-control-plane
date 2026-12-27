@@ -35,15 +35,13 @@ export function LeadPhone({ prospect, shown, canShow, onShow }: { prospect: Pros
   const value = shown?.value;
   return (
     <span className="flex min-w-0 items-center gap-2">
-      {canShow && (prospect.has_whatsapp
-        ? <Button type="button" variant="secondary" size="icon" className="size-7 flex-none" title={tx("Show the WhatsApp number")} aria-label={fill("Show the WhatsApp number of {name}", { name: prospect.name })} onClick={() => onShow("whatsapp")}><MessageCircle aria-hidden="true" strokeWidth={1.75} className="size-3.5" /></Button>
-        : <span aria-hidden="true" className="size-7 flex-none" />)}
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         <Num className={cn("whitespace-nowrap font-mono text-[11.5px]", value ? "select-all text-t1" : "text-t2")}>{value ?? prospect.phone_masked}</Num>
         {value ? <span className="text-[11.5px] leading-[1.55] text-t3">{tx("Logged")}</span>
           : canShow && <Button type="button" variant="ghost" className={LINK} aria-label={fill("Show the phone of {name}", { name: prospect.name })} onClick={() => onShow("phone")}>{tx("Show · control")}</Button>}
         {shown?.error && <span role="alert" className="whitespace-normal text-[11.5px] leading-[1.4] text-bad">{tx(shown.error)}</span>}
       </span>
+      {canShow && prospect.has_whatsapp && <Button type="button" variant="secondary" size="icon" className="size-7 flex-none" title={tx("Show the WhatsApp number")} aria-label={fill("Show the WhatsApp number of {name}", { name: prospect.name })} onClick={() => onShow("whatsapp")}><MessageCircle aria-hidden="true" strokeWidth={1.75} className="size-3.5" /></Button>}
     </span>
   );
 }
@@ -52,7 +50,7 @@ export function LeadStage({ prospect, stages }: { prospect: Prospect; stages: St
   const tx = useBoardText();
   const stage = stages?.find((one) => one.slug === prospect.stage);
   const { tone, dot } = stageLook(stage);
-  return <span className="flex min-w-0"><StatusBadge tone={tone} dot={dot} className="max-w-full"><span className="truncate">{tx(stage?.name ?? prospect.stage)}</span></StatusBadge></span>;
+  return <span className="flex min-w-0"><StatusBadge tone={tone} dot={dot} className="max-w-full"><span dir="auto" className="truncate">{tx(stage?.name ?? prospect.stage)}</span></StatusBadge></span>;
 }
 
 export function LeadNext({ prospect }: { prospect: Prospect }) {
