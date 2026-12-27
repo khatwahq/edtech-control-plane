@@ -2,14 +2,14 @@ import { ArrowUpDown, MoreHorizontal, Plus, RotateCw, TriangleAlert } from "luci
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { isTypingTarget } from "@/components/ds/useListKeys";
-import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { ExportButton } from "@/features/exports/ExportButton";
 import { cn } from "@/lib/utils";
 
-import { Amount, FinanceTabs, Soon } from "../expenses/bits";
+import { Amount, FinanceTabs } from "../expenses/bits";
 import { useFinanceText } from "../text";
 import { NewInvoiceButton } from "./NewInvoice";
 import { RecordPaymentButton } from "./RecordPayment";
@@ -29,14 +29,14 @@ export function PlusMark() {
 }
 
 /** The Finance page's frame, as Screen 22 draws it: the title with its three buttons, then the tab bar. */
-export function FinanceFrame({ current, paused, children }: { current: "contracts" | "payments" | "invoices" | "revenue"; /** Finance could not be loaded: nothing is recorded until it is. */ paused?: boolean; children: ReactNode }) {
+export function FinanceFrame({ current, paused, exportFilters, children }: { current: "contracts" | "payments" | "invoices" | "revenue"; /** Finance could not be loaded: nothing is recorded until it is. */ paused?: boolean; /** The tab's own filters, for its file. */ exportFilters?: Record<string, string | undefined>; children: ReactNode }) {
   const { tx } = useFinanceText();
   return (
     <div className="flex min-w-0 flex-col gap-6 [line-height:normal]">
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="m-0 text-[28px] font-semibold leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">{tx("Finance")}</h1>
         <span className="ms-auto flex flex-wrap gap-2">
-          <Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
+          <ExportButton dataset={current === "revenue" ? "revenue_share" : current} filters={exportFilters} disabled={paused} />
           <RecordPaymentButton variant="secondary" disabled={paused} />
           <NewInvoiceButton />
         </span>

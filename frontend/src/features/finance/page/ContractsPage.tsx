@@ -140,7 +140,7 @@ export function ContractsPage() {
   const newContract = access.canManage && access.readsClients ? <NewContractDialog trigger={<Button><PlusMark />{tx("New contract")}</Button>} /> : null;
 
   return (
-    <FinanceFrame current="contracts" paused={failed}>
+    <FinanceFrame current="contracts" paused={failed} exportFilters={{ status: values.status }}>
       {failed && <FinanceError onRetry={retry} />}
       {!data && !failed && <LoadingLine>{tx("Loading finance…")}</LoadingLine>}
       {access.readsPayments && <Figures data={overview.currentData} failed={overview.isError} canSee={access.readsAll} />}
