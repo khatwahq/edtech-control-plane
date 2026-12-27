@@ -45,7 +45,7 @@ def test_the_copy_matches_the_platform_keys_and_rules():
     expected = {
         "interactive_questions": ((), True, False),
         "lecture_chapters": ((), True, False),
-        "ai_speaking": (("exams",), False, False),
+        "ai_speaking": (("exams",), True, False),
         "vstream_video": (("lecture_studio",), False, False),
         "payment_gateway": (("online_sales",), False, False),
         "suspended_mode": ((), False, True),
@@ -94,8 +94,9 @@ def test_the_catalog_endpoint_needs_features_manage(clock):
     assert body["platform_commit"] == catalog.PLATFORM_COMMIT
     assert [row["key"] for row in body["features"]] == [feature.key for feature in catalog.FEATURES]
     by_key = {row["key"]: row for row in body["features"]}
-    assert by_key["suspended_mode"]["choosable"] is False and by_key["ai_speaking"]["choosable"] is False
+    assert by_key["suspended_mode"]["choosable"] is False and by_key["payment_gateway"]["choosable"] is False
     assert by_key["exams"]["choosable"] is True and by_key["ai_speaking"]["requires"] == ["exams"]
+    assert by_key["ai_speaking"]["choosable"] is True and by_key["ai_speaking"]["gated_since"] == "v1.4.0"
     assert body["groups"][0] == {"key": "learning", "label": "Learning", "label_ar": "التعليم"}
     assert {row["group"] for row in body["features"]} <= {group["key"] for group in body["groups"]}
     assert by_key["exams"]["group"] == "learning" and by_key["parent_portal"]["group"] == "communication"
@@ -132,8 +133,9 @@ def test_three_modules_are_gated_from_v1_3_0_as_on_the_platform():
     from features.services import gating_keys
 
     gated = {f.key: f.gated_since for f in catalog.FEATURES if f.gated_since}
+    assert gated.pop("ai_speaking") == "v1.4.0"  # new in that release, not a module that existed before its gate
     assert gated == {"exams": "v1.3.0", "online_sales": "v1.3.0", "student_tracking": "v1.3.0"}
     assert sorted(gating_keys("v1.3.0")) == ["exams", "online_sales", "student_tracking"]
-    assert sorted(gating_keys("v1.4.2")) == ["exams", "online_sales", "student_tracking"]
+    assert sorted(gating_keys("v1.4.2")) == ["ai_speaking", "exams", "online_sales", "student_tracking"]
     assert gating_keys("v1.2.0") == []
     assert gating_keys("not-a-tag") == []

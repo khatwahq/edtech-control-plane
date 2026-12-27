@@ -290,7 +290,8 @@ on one stdin"). Owner answers of 15 Dec (Q1 to Q4) decide the shape.
    a client reader, checked before the upload is read: 403 first) uploads the `rotation.json` the Mac wrote with
    `features_sign.py sign --rotation=<the panel's active public key>`. `…/mac-rotation/check/` verifies it and shows
    what it says (both fingerprints, its expiry, its sha256 to compare with the one the Mac printed) and the paired
-   file's set: **every released module ON** (Q3). Nothing is stored by the check; the check itself is audited
+   file's set: **every released module ON** (Q3), except a feature that needs the new screens (AI speaking): that one is
+   turned on by a normal request. Nothing is stored by the check; the check itself is audited
    (`features.mac_rotation_checked`: a refused upload with its code, a passed one with its sha256 and fingerprints).
 2. **Verify before storing** (`features.signer.verify_mac_rotation`, the platform's `verify_rotation` order and codes):
    size (`too_large`), JSON with no duplicate key (`bad_json`), `bad_format`, `unsigned`, `bad_encoding`, the

@@ -1741,8 +1741,9 @@ def verify_mac_rotation(raw: bytes, client_slug: str, *, now: datetime) -> MacRo
 
 def every_module() -> list[str]:
     """The paired file's set (owner answer Q3): every released module of the catalog, with its requirements, in
-    catalog order. Never ``suspended_mode`` (a control switch)."""
-    return _product([feature.key for feature in catalog.choosable()])
+    catalog order. Never ``suspended_mode`` (a control switch), and never a feature that needs the platform's new
+    screens (AI speaking): moving a client's key does not turn on what it did not ask for; that is a normal request."""
+    return screens.without(_product([feature.key for feature in catalog.choosable()]))
 
 
 def servers_on_mac_key(client: Client) -> bool:

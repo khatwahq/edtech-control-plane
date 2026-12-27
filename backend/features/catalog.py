@@ -83,6 +83,8 @@ FEATURES: tuple[Feature, ...] = (
         "AI speaking review",
         "AI review of a student's recorded speaking answer.",
         requires=("exams",),
+        released=True,
+        gated_since="v1.4.0",  # the first platform release with AI speaking
         group="learning",
     ),
     Feature(
