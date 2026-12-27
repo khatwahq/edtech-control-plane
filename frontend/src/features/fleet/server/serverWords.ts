@@ -21,6 +21,9 @@ export function lasted(seconds: number, language: Lang): string {
   return parts.slice(first, first + 2).filter(([n]) => n > 0).map(([n, unit]) => amountOf(n, unit, language)).join(language === "ar" ? " و" : " ");
 }
 
+/** Whether an outside check (one a minute) is still worth believing: three of its intervals, as the backend counts it. */
+export const isRecent = (at: string | null, now: string) => at !== null && new Date(now).getTime() - new Date(at).getTime() <= 180_000;
+
 /** "4:12", minutes and seconds; null while it runs or when it never started. */
 export function clockOf(started: string | null, finished: string | null): string | null {
   if (!started || !finished) return null;

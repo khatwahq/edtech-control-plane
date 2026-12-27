@@ -17,6 +17,8 @@ export interface ServerPageData {
   };
   /** false: this reader may not see what Contabo says; `provider` is null then. */
   provider_access: boolean;
+  /** This server's open alerts, where the answer carries them. */
+  alerts?: { critical: number; warning: number; info: number };
   provider: { instance_id: S; status: S; product_name: S; region_name: S; data_center: S; vcpu: N; ram_mb: N; disk_mb: N; created_date: S; cancel_date: S; fetched_at: S; matched_by: S; ambiguous: boolean } | null;
   resources: {
     reported_at: S; fresh: boolean; uptime_s: N;

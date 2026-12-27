@@ -1,6 +1,5 @@
-import { Check, Copy, HelpCircle, TriangleAlert, X } from "lucide-react";
+import { Check, HelpCircle, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -18,23 +17,14 @@ export function Line({ label, narrow, children }: { label: string; narrow?: bool
   );
 }
 export const Lines = ({ children }: { children: ReactNode }) => <dl className="m-0 flex flex-col">{children}</dl>;
-export const Value = ({ children }: { children: string }) => <Mono className="whitespace-normal break-all text-[13px] font-medium text-t1">{children}</Mono>;
+/** One click selects the whole value, ready for the keyboard: the panel makes no clipboard call (decision 22). */
+export const Value = ({ children }: { children: string }) => <Mono className="select-all whitespace-normal break-all text-[13px] font-medium text-t1">{children}</Mono>;
 export const Words = ({ children }: { children: ReactNode }) => <span className="text-[13.5px] font-medium text-t1">{children}</span>;
 
 /** A value nobody stored: said in words, never a zero or an invented figure. */
 export function Missing({ children = "Not recorded" }: { children?: string }) {
   const tx = useBoardText();
   return <span className="text-[12.5px] text-t3">{tx(children)}</span>;
-}
-
-export function CopyButton({ value, label }: { value: string; label: string }) {
-  const tx = useBoardText();
-  return (
-    <Button type="button" variant="bare" size="bare" aria-label={`${tx("Copy")}: ${label}`} className="text-t3 hover:text-t1"
-      onClick={() => void navigator.clipboard.writeText(value).then(() => toast.success(tx("Copied")), () => toast.error(tx("Could not copy")))}>
-      <Copy aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
-    </Button>
-  );
 }
 
 export function YesNo({ value, good = true, yes = "Yes", no = "No" }: { value: boolean | null; good?: boolean; yes?: string; no?: string }) {

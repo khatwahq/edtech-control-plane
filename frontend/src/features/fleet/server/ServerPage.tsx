@@ -21,24 +21,26 @@ import { SoonButton } from "../ClientsBoard";
 import { clientPagePath } from "../clientPath";
 import { useGetClientChoicesQuery } from "../fleetApi";
 import { ServerSheet } from "../ServerSheet";
+import { healthOf } from "../serversBoardData";
 import { HealthChecks, Identity, Resources } from "./ServerOverview";
 import { ActivityTab, BackupsTab, DangerTab, DeploymentsTab, MonitoringTab, SecurityTab } from "./ServerTabs";
 import { type ServerPageData, useGetServerPageQuery } from "./serverPageApi";
-import { lasted } from "./serverWords";
+import { isRecent, lasted } from "./serverWords";
 
 const TABS = ["overview", "deployments", "backups", "monitoring", "security", "activity", "danger"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_NAMES: Record<Tab, string> = { overview: "Overview", deployments: "Deployments", backups: "Backups", monitoring: "Monitoring", security: "Security & access", activity: "Activity", danger: "Danger zone" };
 const REFRESH_MS = 60_000;
 
-/** The header's badge: what the last check and the agent say of this one server. */
-function stateOf({ server }: ServerPageData): { tone: "ok" | "warn" | "bad" | "neutral"; word: string } {
-  if (server.archived) return { tone: "neutral", word: "Archived" };
-  if (server.status === "decommissioned") return { tone: "neutral", word: "Decommissioned" };
-  if (server.status === "maintenance" || server.state === "maintenance") return { tone: "neutral", word: "Maintenance" };
-  if (server.state === "down") return { tone: "bad", word: "Down · state" };
-  if (server.state === "degraded" || server.state === "silent") return { tone: "warn", word: "Warning" };
-  return server.state === "ok" ? { tone: "ok", word: "Running · state" } : { tone: "neutral", word: "Unknown" };
+const HEALTH_BADGE = {
+  running: ["ok", "Running · state"], warning: ["warn", "Warning"], down: ["bad", "Down · state"], maintenance: ["neutral", "Maintenance"], unknown: ["neutral", "Unknown"],
+} as const;
+
+/** The header's badge, by the list's own rule, so a server has one word everywhere. */
+function stateOf({ server, health, alerts, now }: ServerPageData): readonly ["ok" | "warn" | "bad" | "neutral", string] {
+  if (server.archived) return ["neutral", "Archived"];
+  if (server.status === "decommissioned") return ["neutral", "Decommissioned"];
+  return HEALTH_BADGE[healthOf({ status: server.status, state: server.state, alerts, probe_fresh: isRecent(health.platform.checked_at, now) })];
 }
 
 function Down({ data, again, busy }: { data: ServerPageData; again: () => void; busy: boolean }) {
@@ -108,9 +110,10 @@ export function ServerPage() {
             <>
               {server.client_id && <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-primary-text hover:underline"><span dir="auto">{server.client_name}</span><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link>}
               {server.client_stage && <StatusBadge>{tx(server.client_stage === "live" ? "Production" : "Staging")}</StatusBadge>}
-              <StatusBadge dot tone={state.tone}>{tx(state.word)}</StatusBadge>
+              <StatusBadge dot tone={state[0]}>{tx(state[1])}</StatusBadge>
               {version && <Mono className="text-[12px] text-t3">{version}</Mono>}
-              {version && server.version_since && <><span className="text-t3">·</span><span className="text-[12.5px] text-t3">{tx("since")} {formatInstantDayShortIn(server.version_since, language)}</span></>}
+              {/* the date belongs to the recorded release, so it is left out when the server reports another */}
+              {version && server.version_since && version === server.installed_release_tag && <><span className="text-t3">·</span><span className="text-[12.5px] text-t3">{tx("since")} {formatInstantDayShortIn(server.version_since, language)}</span></>}
             </>
           )}
           actions={server && (

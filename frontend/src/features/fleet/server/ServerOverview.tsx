@@ -13,17 +13,14 @@ import { SoonButton } from "../ClientsBoard";
 import { clientPagePath } from "../clientPath";
 import { Card } from "../hub/parts";
 import { amountOf, certificateOf, specsOf } from "../serversBoardData";
-import { CheckLine, CopyButton, Line, Lines, type Mark, Missing, Value, Words } from "./pieces";
+import { CheckLine, Line, Lines, type Mark, Missing, Value, Words } from "./pieces";
 import type { ServerPageData } from "./serverPageApi";
-import { lasted, sizeOf } from "./serverWords";
+import { isRecent, lasted, sizeOf } from "./serverWords";
 import { useWhen } from "./useWhen";
 
 const ROLES: Record<string, string> = { live: "Production", uat: "Staging" };
 /** Amber from here on, red from the alert's critical limit. */
 const HIGH = 70, FULL = 90;
-
-/** "SHA256:8Hq2tXw0…c4Yk9dLm": enough to compare at a glance; the copy button gives the whole of it. */
-const shortKey = (key: string) => (key.length > 26 ? `${key.slice(0, 15)}…${key.slice(-8)}` : key);
 
 export function Identity({ data, action }: { data: ServerPageData; action?: ReactNode }) {
   const tx = useBoardText();
@@ -39,8 +36,8 @@ export function Identity({ data, action }: { data: ServerPageData; action?: Reac
       <Lines>
         <Line label={tx("Label · section")}><Value>{server.label}</Value></Line>
         <Line label={tx("Hostname")}>{server.hostname ? <Value>{server.hostname}</Value> : <Missing>Not collected yet</Missing>}</Line>
-        <Line label={tx("IP address")}>{server.address ? <><Value>{server.address}</Value><CopyButton value={server.address} label={tx("IP address")} /></> : <Missing />}</Line>
-        <Line label={tx("Contabo instance ID")}>{instance ? <><Value>{instance}</Value><CopyButton value={instance} label={tx("Contabo instance ID")} /></> : <Missing />}</Line>
+        <Line label={tx("IP address")}>{server.address ? <Value>{server.address}</Value> : <Missing />}</Line>
+        <Line label={tx("Contabo instance ID")}>{instance ? <Value>{instance}</Value> : <Missing />}</Line>
         <Line label={tx("Plan")}>{plan || specs ? <>{plan && <Words><span dir="auto">{plan}</span></Words>}{specs && <Mono className="text-[12px] text-t3">{specs}</Mono>}</> : <Missing />}</Line>
         <Line label={tx("Region")}>{region ? <Words><span dir="auto">{region}</span></Words> : <Missing />}</Line>
         <Line label={tx("Operating system")}>{server.reported_os ?? server.os ? <Words><span dir="auto">{server.reported_os ?? server.os}</span></Words> : <Missing />}</Line>
@@ -49,7 +46,7 @@ export function Identity({ data, action }: { data: ServerPageData; action?: Reac
         <Line label={tx("Client")}>{server.client_id ? <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary-text hover:underline"><span dir="auto">{server.client_name}</span><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link> : <Missing>No client</Missing>}</Line>
         <Line label={tx("Role · section")}>{server.client_stage && ROLES[server.client_stage] ? <StatusBadge>{tx(ROLES[server.client_stage]!)}</StatusBadge> : <span className="text-t3">—</span>}</Line>
         <Line label={tx("Domains on it")}>{server.domains.length ? server.domains.map((domain) => <Mono key={domain} className="whitespace-normal break-all text-[12.5px] text-t2">{domain}</Mono>) : <Missing />}</Line>
-        <Line label={tx("SSH host key")}>{server.ssh_host_key_fingerprint ? <><span title={server.ssh_host_key_fingerprint} className="flex"><Mono className="text-[12px] text-t2">{shortKey(server.ssh_host_key_fingerprint)}</Mono></span><CopyButton value={server.ssh_host_key_fingerprint} label={tx("SSH host key")} /></> : <Missing />}</Line>
+        <Line label={tx("SSH host key")}>{server.ssh_host_key_fingerprint ? <Mono className="select-all whitespace-normal break-all text-[12px] text-t2">{server.ssh_host_key_fingerprint}</Mono> : <Missing />}</Line>
         <Line label={tx("Monitoring agent")}>{server.agent_version ? <Mono className="text-[12.5px] text-t2">{server.agent_version}</Mono> : <Missing>Not collected yet</Missing>}</Line>
         <Line label={tx("Uptime")}>{uptime === null ? <Missing>Not reported</Missing> : <Words>{lasted(uptime, language)}</Words>}</Line>
       </Lines>
@@ -121,11 +118,13 @@ export function HealthChecks({ data }: { data: ServerPageData }) {
   const version = platform.reported_version ?? platform.installed_version;
   const cert = data.certificate;
   const days = certificateOf(cert.days_left, language);
+  const expired = cert.days_left !== null && cert.days_left < 0;
+  const checked = isRecent(platform.checked_at, data.now);
   const backupAge = backup.last_ok ? (new Date(data.now).getTime() - new Date(backup.last_ok.stamp).getTime()) / 3_600_000 : null;
   const rows: { mark: Mark; name: string; text: string; action?: ReactNode }[] = [
     {
-      name: tx("Platform"), mark: platform.answering === null ? "none" : platform.answering ? "ok" : "bad",
-      text: platform.answering === null ? tx("Not checked yet.") : !platform.answering ? fill("Not answering at the last check, {when}.", { when: when(platform.checked_at) })
+      name: tx("Platform"), mark: platform.answering === null || !checked ? "none" : platform.answering ? "ok" : "bad",
+      text: platform.answering === null ? tx("Not checked yet.") : !checked ? fill("Not known now: the last check was {when}.", { when: when(platform.checked_at) }) : !platform.answering ? fill("Not answering at the last check, {when}.", { when: when(platform.checked_at) })
         : platform.response_ms === null ? tx("Answering.") : version ? fill("Running {version} and answering in {ms} ms", { version, ms: Math.round(platform.response_ms) }) : fill("Answering in {ms} ms", { ms: Math.round(platform.response_ms) }),
     },
     {
@@ -138,8 +137,9 @@ export function HealthChecks({ data }: { data: ServerPageData }) {
       text: !backup.last_ok ? tx("No good backup was reported yet.") : backup.last_ok.size_bytes === null ? when(backup.last_ok.stamp) : `${when(backup.last_ok.stamp)}${language === "ar" ? "،" : ","} ${sizeOf(backup.last_ok.size_bytes)}`,
     },
     {
-      name: tx("Certificate"), mark: cert.error ? "bad" : days.tone === "none" ? "none" : days.tone,
-      text: cert.error ? tx("The last check could not read it.") : cert.days_left === null ? tx("Not checked yet.") : cert.days_left < 0 ? tx("It has expired.") : fill(cert.names_missing?.length ? "Expires {in}. It does not cover every domain." : "Expires {in}.", { in: days.text }),
+      name: tx("Certificate"), mark: expired || cert.error ? "bad" : days.tone === "none" ? "none" : days.tone,
+      // an expired certificate is itself a failed check, so the date is said before the failure
+      text: expired ? tx("It has expired.") : cert.error ? tx("The last check could not read it.") : cert.days_left === null ? tx("Not checked yet.") : fill(cert.names_missing?.length ? "Expires {in}. It does not cover every domain." : "Expires {in}.", { in: days.text }),
       action: days.tone === "warn" || days.tone === "bad" ? <SoonButton size="compact">{tx("Renew now")}</SoonButton> : undefined,
     },
   ];

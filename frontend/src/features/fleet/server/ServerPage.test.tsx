@@ -46,7 +46,7 @@ describe("Server page: overview", () => {
   it("shows who the server is, and says what nobody collects instead of inventing it", async () => {
     renderApp("/servers/s1", VIEWER, serve());
     const identity = await card("Identity");
-    for (const text of ["203.0.113.52", "14820931", "Cloud VPS 20", "6 vCPU · 12 GB · 200 GB", "Ubuntu 24.04 LTS", "learn.client-one.example", "41 days 6 h", "SHA256:8Hq2tXw0…c4Yk9dLm"]) expect(identity.getByText(text)).toBeVisible();
+    for (const text of ["203.0.113.52", "14820931", "Cloud VPS 20", "6 vCPU · 12 GB · 200 GB", "Ubuntu 24.04 LTS", "learn.client-one.example", "41 days 6 h", DATA.server.ssh_host_key_fingerprint!]) expect(identity.getByText(text)).toBeVisible();
     expect(identity.getAllByText("Not collected yet")).toHaveLength(2); // the hostname and the agent's version
     expect(identity.queryByText("Monthly cost")).toBeNull(); // the server leaves the cost out for this reader
   });
@@ -81,6 +81,24 @@ describe("Server page: overview", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Students of Client One may not reach their lessons.");
     await user.click(screen.getByRole("tab", { name: "Security & access" }));
     expect(screen.getByRole("alert")).toHaveTextContent("This server is not answering");
+  });
+
+  it("has the list's word: an open alert is a warning, and an old check is not Running", async () => {
+    renderApp("/servers/s1", VIEWER, serve({ ...DATA, alerts: { critical: 0, warning: 1, info: 0 } }));
+    expect(await screen.findByText("Warning")).toBeVisible();
+    expect(screen.queryByText("Running")).toBeNull();
+  });
+
+  it("an old check is said as not known, never as answering", async () => {
+    renderApp("/servers/s1", VIEWER, serve({ ...DATA, health: { ...DATA.health, platform: { ...DATA.health.platform, checked_at: "2026-12-27T15:00:00Z" } } }));
+    expect(await screen.findByText(/^Not known now: the last check was /)).toBeVisible();
+    expect(screen.getByText("Unknown")).toBeVisible();
+  });
+
+  it("an expired certificate says so, though its check failed; the version's date needs the recorded release", async () => {
+    renderApp("/servers/s1", VIEWER, serve({ ...DATA, server: { ...DATA.server, installed_release_tag: "v1.3.0" }, certificate: { ...DATA.certificate, days_left: -2, error: "expired" } }));
+    expect(await screen.findByText("It has expired.")).toBeVisible();
+    expect(screen.queryByText(/^since /)).toBeNull();
   });
 
   it("actions nothing backs yet are in place and say Soon", async () => {
