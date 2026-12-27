@@ -273,4 +273,7 @@ export const REPORTS_AR: Record<string, string> = {
   "The reports are about the clients there are now.": "التقارير عن العملاء الموجودين دلوقتي.",
   "Only {month} has scores so far, so there is nothing to compare.": "{month} بس اللي فيه درجات لحد دلوقتي، فمفيش حاجة نقارن بيها.",
   "Every feature we have an answer for is used by more than a third of the clients.": "كل ميزة عندنا رد عنها بيستخدمها أكتر من تلت العملاء.",
+  "without {amount}, which has no exchange rate": "من غير {amount} اللي مالوش سعر صرف",
+  "Nothing was looked at.": "ما بصّيناش على حاجة.",
+  "{client} · {number} · {amount}": "{client} · {number} · {amount}",
 };

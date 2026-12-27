@@ -23,7 +23,7 @@ export function AttentionCard({ report, query }: { report: OverviewReport; query
   const unseen = hidden.map((name) => fill(UNSEEN[name])).join(language === "ar" ? "، " : ", ");
   return (
     <ReportCard title={fill("Needs you · report")} foot={unseen ? fill("Not looked at, because you have no permission to see it: {what}.", { what: unseen }) : undefined}
-      chart={told.length === 0 ? <CardNote>{fill("Nothing needs you today.")}</CardNote> : (
+      chart={told.length === 0 ? <CardNote>{fill(hidden.length === Object.keys(UNSEEN).length ? "Nothing was looked at." : "Nothing needs you today.")}</CardNote> : (
         <ul className="m-0 flex list-none flex-col p-0">
           {told.map((row) => (
             <li key={row.key} className="flex min-h-[60px] items-center gap-2.5 border-t border-line py-2">
@@ -42,10 +42,11 @@ export function AttentionCard({ report, query }: { report: OverviewReport; query
 
 const MARK = { good: [Check, "text-ok-text"], warn: [TriangleAlert, "text-warn-text"], info: [Info, "text-primary-text"] } as const;
 
-export function WeekCard({ week }: { week: OverviewReport["week"] }) {
+/** With one client chosen the sales line is left out: leads are of no client. */
+export function WeekCard({ week, oneClient }: { week: OverviewReport["week"]; oneClient: boolean }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  const lines = weekLines(week, language, fill);
+  const lines = weekLines(week, language, fill).filter((line) => !oneClient || line.key !== "sales");
   return (
     <ReportCard title={fill("What changed this week")} sub={fill("{range}. Sentences written from the numbers.", { range: formatDayRange(week.from, week.to, language) })}
       chart={lines.length === 0 ? <CardNote>{fill("Nothing was measured in these 7 days.")}</CardNote> : (

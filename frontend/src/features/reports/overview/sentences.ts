@@ -44,7 +44,8 @@ export function attentionText(item: AttentionItem, asOf: string, query: string, 
     }
     case "invoice_late": {
       const first = item.rows[0]!;
-      const amount = (row: typeof first) => fill("{client} · {amount}", { client: row.client.name, amount: amountText(row.amount_minor, row.without_rate, language) });
+      const amount = (row: typeof first) => one ? fill("{client} · {amount}", { client: row.client.name, amount: amountText(row.amount_minor, row.without_rate, language) })
+        : fill("{client} · {number} · {amount}", { client: row.client.name, number: row.invoice, amount: amountText(row.amount_minor, row.without_rate, language) });
       return {
         key: item.code, tone: "bad", to: one ? `/finance/invoices?search=${encodeURIComponent(first.invoice)}` : "/finance/invoices?state=late",
         title: one ? fill("Invoice {number} is {days} late", { number: first.invoice, days: counted(first.days, language, DAYS) }) : fill("{invoices} are late, the oldest by {days}", { invoices: counted(item.count, language, INVOICES), days: counted(first.days, language, DAYS) }),
