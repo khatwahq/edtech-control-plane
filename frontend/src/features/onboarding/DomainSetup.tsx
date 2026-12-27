@@ -131,7 +131,7 @@ function Records({ state }: { state: DomainState }) {
 }
 
 /** The parts after the domain is on Cloudflare: records, nameservers, and going through Cloudflare. */
-function OnCloudflare({ clientId, state, server, manage }: { clientId: string; state: DomainState; server?: Server; manage: boolean }) {
+function OnCloudflare({ clientId, state, server, seesServers, manage }: { clientId: string; state: DomainState; server?: Server; seesServers: boolean; manage: boolean }) {
   const tx = useBoardText();
   const owner = isOwner(useMe());
   const settings = useId();
@@ -158,7 +158,7 @@ function OnCloudflare({ clientId, state, server, manage }: { clientId: string; s
         <p className="m-0 text-[13px] leading-[1.6] text-t2">{tx("The panel makes the records of the domain, www, dashboard and api, and points them at the server. It never touches any other record.")}</p>
         <Records state={state} />
         {differences("records")}
-        {!server && <p className="m-0 text-[13px] text-t3">{tx("The records are written once the server is set up.")}</p>}
+        {!server && <p className="m-0 text-[13px] text-t3">{tx(seesServers ? "The records are written once the server is set up." : "Writing the records needs the permission to see servers.")}</p>}
         {refused("records")}
         {manage && server && <div><Button type="button" variant={state.records.length && !asked ? "secondary" : "default"} disabled={busy} onClick={() => run("records")}>{tx(state.records.length ? "Write the records again" : "Write the records")}</Button></div>}
       </Part>
@@ -225,7 +225,7 @@ export function DomainSetup({ clientId }: { clientId: string }) {
           <details className="text-[13px] text-t2"><summary className="cursor-pointer">{tx("The domain stays somewhere else")}</summary><div className="mt-2"><ByHand domain={state.domain} server={server} /></div></details>
         </Part>
       )}
-      {state.enabled && state.zone.added && <OnCloudflare clientId={clientId} state={state} server={server} manage={manage} />}
+      {state.enabled && state.zone.added && <OnCloudflare clientId={clientId} state={state} server={server} seesServers={seesServers} manage={manage} />}
       {!manage && <p className="m-0 text-[12.5px] text-t3">{tx("Changing the domain needs the permission to manage clients' domains.")}</p>}
     </div>
   );

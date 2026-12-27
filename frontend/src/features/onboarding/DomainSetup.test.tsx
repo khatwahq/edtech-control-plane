@@ -121,6 +121,12 @@ describe("the wizard's domain step", () => {
     expect(screen.queryByRole("button", { name: "Add to Cloudflare" })).toBeNull();
   });
 
+  it("does not call a server missing that the person just may not see", async () => {
+    open(state(), meWith("clients.onboard", "clients.view"));
+    expect(await screen.findByText("Writing the records needs the permission to see servers.")).toBeVisible();
+    expect(screen.queryByText("The records are written once the server is set up.")).toBeNull();
+  });
+
   it("offers records only for a server that is set up, and no change to someone who only reads", async () => {
     open(state(), meWith("clients.onboard", "clients.view", "servers.view"), undefined, "planned");
     expect(await screen.findByText("The records are written once the server is set up.")).toBeVisible();

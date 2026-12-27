@@ -1,5 +1,6 @@
 /** The Arabic of the wizard's domain step (board Screen 49). */
 export const DOMAIN_AR: Record<string, string> = {
+  "Writing the records needs the permission to see servers.": "كتابة السجلات محتاجة صلاحية إنك تشوف السيرفرات.",
   "Type the domain": "اكتب الدومين", "Client domain": "دومين العميل", "Type only the domain name, like name.com": "اكتب اسم الدومين بس، زي name.com", "The name only, with no https:// and no www.": "الاسم بس، من غير https:// ومن غير www.", "Save the domain": "احفظ الدومين",
   "These four names must point at the server:": "الأسماء الأربعة دي لازم تشاور على السيرفر:", "The server's address": "عنوان السيرفر", "Change the nameservers": "غيّر الـ nameservers", "Before you change them": "قبل ما تغيّرهم",
   "Copy every other record the domain already has into Cloudflare, email above all. After the change only Cloudflare's records answer, and email that was not copied stops.": "انقل كل السجلات التانية اللي على الدومين لـ Cloudflare، وأهمها الإيميل. بعد التغيير سجلات Cloudflare بس هي اللي بترد، والإيميل اللي متنقلش هيقف.",
