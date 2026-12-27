@@ -142,6 +142,7 @@ describe("Server page: tabs", () => {
     const metrics = { range: "24h", bucket_seconds: 300, at, series: { cpu_pct: at.map((_, index) => (index < 276 ? 10 : 30)), mem_pct: at.map(() => 48), disk_pct_max: at.map(() => 71), response_ms: at.map(() => null) } };
     const { fetch } = renderApp("/servers/s1?tab=monitoring", VIEWER, serve(DATA, (url) => (url.pathname.endsWith("/page/metrics/") ? metrics : undefined)));
     expect(within(await screen.findByRole("region", { name: "CPU" })).getByText("Now 30%, highest 30%.")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "CPU" })).getByText("now").parentElement).toHaveTextContent("20020814now"); // Cairo's hours, six apart
     expect(within(screen.getByRole("region", { name: "Response time (ms)" })).getByText("No data for this time.")).toBeVisible();
     expect(requestsOf(fetch).filter((line) => line.includes("/page/alerts/"))).toEqual([]);
   });
@@ -164,5 +165,7 @@ describe("the page's words", () => {
     expect(activityLine(run, "en")).toBe("The nightly backup finished: 3.8 GB.");
     expect(activityLine({ ...run, params: { kind: "nightly", ok: false } }, "ar")).toBe("النسخة الاحتياطية الليلية فشلت.");
     expect(activityLine({ ...run, code: "alert.opened", params: {} }, "ar")).toBe("تنبيه اتفتح");
+    expect(activityLine({ ...run, code: "alert.opened", params: {} }, "en")).toBe("Alert opened");
+    expect(activityLine({ ...run, code: "server.prepared", action_label: "Server is ready", params: {} }, "en")).toBe("Server is ready");
   });
 });

@@ -52,8 +52,8 @@ export function activityLine(item: ServerActivityItem, language: Lang): string {
     return ar ? `${kind} خلصت${size ? `: \u2068${size}\u2069` : ""}.` : `${kind} finished${size ? `: ${size}` : ""}.`;
   }
   const tag = typeof params.tag === "string" ? params.tag : "";
-  // the feed carries the action's key only: its words are the key's own, "Server host key changed"
-  const words = item.code.replace(/[._]/g, " ");
+  // without the audit log's words, the key's own: "Server host key changed"
+  const words = item.action_label ?? item.code.replace(/[._]/g, " ");
   const said = ar ? AUDIT_ACTION_AR[item.code] ?? item.code : words.charAt(0).toUpperCase() + words.slice(1);
   return tag ? `${said} · \u2068${tag}\u2069` : said;
 }

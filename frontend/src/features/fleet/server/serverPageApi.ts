@@ -51,7 +51,7 @@ export interface ServerAlerts {
   page: number; pages: number; count: number;
 }
 export type ActivityFilter = "all" | "deploy" | "access" | "backup";
-export interface ServerActivityItem { at: string; code: string; category: S; outcome: "success" | "refused"; actor: S; params: Record<string, unknown> }
+export interface ServerActivityItem { at: string; code: string; /** The audit log's English words; an older server leaves them out. */ action_label?: string; category: S; outcome: "success" | "refused"; actor: S; params: Record<string, unknown> }
 export interface ServerActivity { results: ServerActivityItem[]; page: number; has_more: boolean; ended_early: boolean }
 
 const at = (id: string) => `servers/${encodeURIComponent(id)}/page/`;

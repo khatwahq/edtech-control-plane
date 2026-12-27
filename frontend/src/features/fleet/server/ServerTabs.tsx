@@ -12,7 +12,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useT } from "@/i18n";
 import { ALERT_KIND_TITLES } from "@/i18n/alertKinds";
-import { formatInstantDayIn } from "@/lib/datetime";
+import { cairoDayOf, formatClock, formatInstantDayIn, formatLongDay } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -129,10 +129,10 @@ function Chart({ title, values, unit, ticks }: { title: string; values: (number 
   );
 }
 
-function ticksOf(metrics: ServerMetrics, language: "en" | "ar", now: string): string[] {
-  const { at, range } = metrics;
-  const format = new Intl.DateTimeFormat(language === "ar" ? "ar-EG-u-nu-latn" : "en-GB", range === "24h" ? { hour: "2-digit", hourCycle: "h23", timeZone: "Africa/Cairo" } : { weekday: "short", timeZone: "Africa/Cairo" });
-  return [...[0, 0.25, 0.5, 0.75].map((share) => format.format(new Date(at[Math.floor(at.length * share)] ?? at[0]!))), now];
+/** Under a chart: Cairo's hour ("06") over a day, the weekday over a week, and "now" at the end. */
+function ticksOf({ at, range }: ServerMetrics, language: "en" | "ar", now: string): string[] {
+  const said = (value: string) => (range === "24h" ? formatClock(value).slice(0, 2) : formatLongDay(cairoDayOf(value), language).split(language === "ar" ? "،" : " ")[0]!);
+  return [...[0, 0.25, 0.5, 0.75].flatMap((share) => at[Math.floor(at.length * share)] ?? []).map(said), now];
 }
 
 export function MonitoringTab({ id }: { id: string }) {
