@@ -47,7 +47,7 @@ export function DeploymentsTab({ id }: { id: string }) {
         rows={results.map((row) => {
           const [tone, word] = resultOf(row);
           return { key: row.id, cells: [
-            <Mono key="v" className="text-[12.5px] font-medium text-t1">{row.tag}</Mono>, when(row.started_at ?? row.created_at), <span key="b" dir="auto" className="block truncate text-[13.5px]">{row.requested_by}</span>,
+            <Mono key="v" className="text-[12.5px] font-medium text-t1">{row.tag}</Mono>, when(row.started_at ?? row.created_at), <span key="b" dir="auto" className="inline-block max-w-full truncate align-middle text-[13.5px]">{row.requested_by}</span>,
             <StatusBadge key="r" dot tone={tone}>{tx(word)}</StatusBadge>, <Mono key="d" className="text-[12px] text-t2">{clockOf(row.started_at, row.finished_at) ?? "—"}</Mono>,
             <span key="o" className="flex justify-end"><Button asChild variant="ghost" size="compact"><Link to={`/deployments/${encodeURIComponent(row.id)}`}>{tx("Open log")}</Link></Button></span>,
           ] };
