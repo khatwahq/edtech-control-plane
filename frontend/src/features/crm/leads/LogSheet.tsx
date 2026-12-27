@@ -60,7 +60,7 @@ function LastTime({ prospectId }: { prospectId: string }) {
         <span className="font-semibold">{tx("Last time")}</span><StatusBadge tone={tone}>{tx(text === "Held" ? "Held · control" : text)}</StatusBadge>
         <span>{formatInstantDayIn(last.occurred_at, language)}{language === "ar" ? "،" : ","} {formatDayTimeIn(formatClock(last.occurred_at), language)}</span>
       </div>
-      {last.body && <p dir="auto" className="m-0 line-clamp-3 whitespace-pre-line text-start text-[13px] leading-[1.65] text-t1">{last.body}</p>}
+      {last.body && <p dir="auto" className="m-0 w-fit max-w-full line-clamp-3 whitespace-pre-line text-start text-[13px] leading-[1.65] text-t1">{last.body}</p>}
     </div>
   );
 }
