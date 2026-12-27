@@ -43,7 +43,7 @@ export function MoneyReportPage() {
     <ReportShell current="money" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with}
       source={data && (data.client ? fill("From the panel's own records: {name} only.", { name: data.client.name })
         : fill("From the panel's own records: all {clients}.", { clients: counted(data.per_student.clients, language, CLIENTS) }))}>
-      <ReportBody query={report}>
+      <ReportBody query={report} filters={filters}>
         {(data) => isEmpty(data) ? (
             <ReportEmpty icon={ReportsIcon} title={fill("Nothing in this period")} text={fill("No payments and no invoices between these days. Try a longer period.")}>
               {filters.period !== "this_year" && <Button size="compact" className="h-7 px-3" onClick={() => filters.setPeriod("this_year")}>{fill("Show this year")}</Button>}
