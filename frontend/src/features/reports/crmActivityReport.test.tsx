@@ -69,6 +69,21 @@ describe("Reports, CRM follow-up", () => {
     expect(row(times, "Saturday").slice(0, 3)).toEqual(["Saturday", "—", "52%"]);
   });
 
+  it("names no best time when only one time has enough calls", async () => {
+    const one = CRM_ACTIVITY_REPORT.call_times.best!;
+    open({ call_times: { ...CRM_ACTIVITY_REPORT.call_times, rows: [one] } });
+    const times = await card("When is the best time to call?");
+    expect(times.getByText("Only one time has enough calls, so there is nothing to compare it with.")).toBeVisible();
+    expect(times.queryByText(/answer\.$/)).toBeNull();
+  });
+
+  it("keeps the scale of a share when every month is at zero", async () => {
+    open({ on_time: CRM_ACTIVITY_REPORT.on_time.map((one) => ({ ...one, on_time: 0, bp: 0 })) });
+    const months = await card("Are follow-ups done on time?");
+    expect(months.getByText("100")).toBeInTheDocument();
+    expect(months.getByText("50")).toBeInTheDocument();
+  });
+
   it("says how many contacts it takes", async () => {
     open();
     expect((await card("How many contacts does it take to win?")).getByText("Most took 5 or more. Nobody was won with one or two.")).toBeVisible();

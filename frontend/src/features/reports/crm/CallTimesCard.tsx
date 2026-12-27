@@ -39,7 +39,7 @@ export function CallTimesCard({ report }: { report: CrmActivityReport }) {
   const strength = (bp: number) => STRENGTH[high === low ? 4 : Math.round(((bp - low) / (high - low)) * 4)];
   const partial = rows.some((row) => row.answered_bp === null) || rows.length < days.length * hours.length;
   return (
-    <ReportCard title={title} sub={fill("{day}, from {hour}: {p} answer.", { day: dayName(best.weekday), hour: hourText(best.hour, language), p: percentOf(best.answered_bp ?? 0) })} foot={partial ? few : undefined}
+    <ReportCard title={title} sub={known.length === 1 ? fill("Only one time has enough calls, so there is nothing to compare it with.") : fill("{day}, from {hour}: {p} answer.", { day: dayName(best.weekday), hour: hourText(best.hour, language), p: percentOf(best.answered_bp ?? 0) })} foot={partial ? few : undefined}
       chart={(
         <TooltipProvider delayDuration={100}>
           <div className="relative overflow-x-auto">

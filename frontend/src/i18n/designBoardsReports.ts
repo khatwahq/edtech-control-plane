@@ -464,6 +464,7 @@ export const REPORTS_AR: Record<string, string> = {
   "Up to today": "لحد النهارده",
   "When is the best time to call?": "أحسن وقت نتصل إمتى؟",
   "A time needs {n} calls or more before its share means something.": "الوقت محتاج {n} مكالمات أو أكتر عشان نسبته يبقى ليها معنى.",
+  "Only one time has enough calls, so there is nothing to compare it with.": "وقت واحد بس عليه مكالمات كفاية، فمفيش حاجة نقارنه بيها.",
   "Too few calls to say.": "المكالمات قليلة، مش كفاية للحكم.",
   "{day}, from {hour}: {p} answer.": "{day} من {hour}: {p} بيردّوا.",
   "{p} of {n} calls answered": "ردّوا على {p} من {n} مكالمة",
