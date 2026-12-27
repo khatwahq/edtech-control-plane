@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { initialsOf } from "@/features/fleet/hub/hubData";
 import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
+import type { BrandDraft } from "./BrandStep";
 import { type OnboardingDetail, type OnboardingStep, useGetOnboardingChecksQuery, useGetOnboardingQuery, useKeepStepMutation } from "./onboardingApi";
 import { CheckNote, StepBody } from "./WizardStep";
 import { STEP_WORDS } from "./wizardSteps";
@@ -62,7 +63,29 @@ function Explain({ title, children }: { title: string; children: string }) {
   return <div className="flex flex-col gap-1"><h3 className="m-0 text-[13px] font-semibold text-t1">{title}</h3><p className="m-0 max-w-[720px] text-[13px] leading-[1.7] text-t2">{children}</p></div>;
 }
 
-function Wizard({ detail }: { detail: OnboardingDetail }) {
+/**
+ * Keeps the step the person is on, for the next visit. One request at a time, each with the version the last one gave;
+ * of several quick moves only the last is sent. If it is refused nothing is lost: the wizard opens elsewhere next time.
+ */
+function useKeepPlace(id: string, version: BrandDraft["version"]) {
+  const [keep] = useKeepStepMutation();
+  const wanted = useRef<string | null>(null);
+  const running = useRef(false);
+  return useCallback(async (step: string) => {
+    wanted.current = step;
+    if (running.current) return;
+    running.current = true;
+    while (wanted.current !== null) {
+      const next: string = wanted.current;
+      wanted.current = null;
+      const result = await keep({ id, step: next, version: version.current });
+      if (result.data) version.current = result.data.version;
+    }
+    running.current = false;
+  }, [id, keep, version]);
+}
+
+function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { steps } = detail;
@@ -72,22 +95,28 @@ function Wizard({ detail }: { detail: OnboardingDetail }) {
   const words = wordsOf(step);
   const checks = useGetOnboardingChecksQuery(detail.id, { pollingInterval: 30_000, refetchOnMountOrArgChange: true });
   const check = checks.currentData?.results.find((row) => row.step === step.key);
-  const [keep] = useKeepStepMutation();
+  const keepPlace = useKeepPlace(detail.id, draft.version);
+  const [leaving, setLeaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   useEffect(() => { if (moved.current) heading.current?.focus(); moved.current = false; }, [chosen]);
 
-  function go(key: string) {
-    if (key === chosen) return;
+  async function go(key: string) {
+    if (key === chosen || leaving) return;
+    if (draft.leave.current) { // the Brand form: what was typed is saved first, and a refusal keeps the person there
+      setLeaving(true);
+      const kept = await draft.leave.current();
+      setLeaving(false);
+      if (!kept) return;
+    }
     moved.current = true;
     setChosen(key);
-    // only where the person left; if it is refused (another tab moved on) nothing is lost
-    void keep({ id: detail.id, step: key, version: detail.version });
+    void keepPlace(key);
   }
   const before = steps[open - 1], after = steps[open + 1];
   return (
     <div className="flex flex-col items-stretch gap-6 min-[1100px]:flex-row min-[1100px]:items-start">
-      <StepList steps={steps} open={open} onOpen={go} />
+      <StepList steps={steps} open={open} onOpen={(key) => void go(key)} />
       <section aria-labelledby="wizard-step" className="flex min-w-0 flex-1 flex-col gap-5 rounded-xl border border-line p-6 max-[640px]:p-4">
         <div className="flex flex-col gap-1.5">
           <span className="text-[12.5px] text-t3">{fill("Step {n} of {total}", { n: open + 1, total: steps.length })}</span>
@@ -95,10 +124,10 @@ function Wizard({ detail }: { detail: OnboardingDetail }) {
         </div>
         <div className="flex flex-col gap-3.5 rounded-xl bg-soft p-4"><Explain title={tx("What happens")}>{tx(words.happens)}</Explain>{words.todo && <Explain title={tx("What you do")}>{tx(words.todo)}</Explain>}</div>
         {checks.isError ? <p role="alert" className="m-0 text-[13px] text-bad">{tx("The panel could not check this step now.")}</p> : <CheckNote check={check} />}
-        <StepBody step={step.key} detail={detail} />
+        <StepBody step={step.key} detail={detail} draft={draft} />
         <div className="flex items-center gap-2 border-t border-line pt-[18px]">
-          <Button type="button" variant="ghost" disabled={!before} onClick={() => before && go(before.key)}>{tx("Back")}</Button>
-          <Button type="button" className="ms-auto" disabled={!after} onClick={() => after && go(after.key)}>{tx("Continue")}</Button>
+          <Button type="button" variant="ghost" disabled={!before || leaving} onClick={() => before && void go(before.key)}>{tx("Back")}</Button>
+          <Button type="button" className="ms-auto" disabled={!after || leaving} onClick={() => after && void go(after.key)}>{tx("Continue")}</Button>
         </div>
       </section>
     </div>
@@ -114,6 +143,12 @@ export function OnboardingPage() {
   const tx = useBoardText();
   const query = useGetOnboardingQuery(onboardingId, { refetchOnMountOrArgChange: true });
   const detail = query.currentData;
+  const navigate = useNavigate();
+  const version = useRef(0);
+  const leave = useRef<(() => Promise<boolean>) | null>(null);
+  const draft = useMemo<BrandDraft>(() => ({ version, leave }), []);
+  useEffect(() => { version.current = Math.max(version.current, detail?.version ?? 0); }, [detail?.version]);
+  const saveAndLeave = async () => { if (!leave.current || await leave.current()) navigate("/onboarding"); };
   if (query.isError && !detail) return <section className="container"><QueryError title={tx("This setup could not be loaded")} error={query.error} retry={query.refetch} /></section>;
   return (
     <section className="container min-w-0">
@@ -122,10 +157,10 @@ export function OnboardingPage() {
         avatar={detail ? initialsOf(detail.client.name) : ""}
         title={detail ? <span dir="auto">{detail.client.name}</span> : <Skeleton aria-hidden className="h-7 w-56" />}
         meta={<StatusBadge dot tone="blue">{tx("Setting up")}</StatusBadge>}
-        actions={<Button asChild variant="secondary"><Link to="/onboarding">{tx("Save and leave")}</Link></Button>}
+        actions={<Button type="button" variant="secondary" onClick={() => void saveAndLeave()}>{tx("Save and leave")}</Button>}
       />
       <div className="mt-6">
-        {detail ? <Wizard key={detail.id} detail={detail} /> : <div role="status" aria-label={tx("Loading the setup…")} className="flex gap-6"><Skeleton aria-hidden className="h-[560px] w-[300px] rounded-xl max-[1099px]:hidden" /><Skeleton aria-hidden className="h-[420px] flex-1 rounded-xl" /></div>}
+        {detail ? <Wizard key={detail.id} detail={detail} draft={draft} /> : <div role="status" aria-label={tx("Loading the setup…")} className="flex gap-6"><Skeleton aria-hidden className="h-[560px] w-[300px] rounded-xl max-[1099px]:hidden" /><Skeleton aria-hidden className="h-[420px] flex-1 rounded-xl" /></div>}
       </div>
     </section>
   );

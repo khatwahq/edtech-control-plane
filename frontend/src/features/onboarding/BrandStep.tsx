@@ -1,5 +1,5 @@
 import { Check, ImageUp, Lock, Trash2 } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
@@ -75,7 +75,14 @@ function AssetTile({ id, version, spec, asset, problem }: {
  * finished only when nothing is wrong, and the files for the platform can then be downloaded. Every refusal is
  * shown under its own field in plain words; the server decides each one, with the platform's own checker.
  */
-export function BrandStep({ detail }: { detail: OnboardingDetail }) {
+/** What the wizard shares with this form: the newest version it knows, and how to keep what was typed before leaving. */
+export interface BrandDraft {
+  version: RefObject<number>;
+  /** Saves the draft if something was typed; false: it could not be saved, and the form says why. Null while the form is not open. */
+  leave: RefObject<(() => Promise<boolean>) | null>;
+}
+
+export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?: BrandDraft }) {
   const [values, setValues] = useState<Values>(detail.brand as Values);
   const [save, saving] = useSaveBrandMutation();
   const [finish, finishing] = useFinishBrandMutation();
@@ -96,7 +103,7 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
 
   async function persist(): Promise<number | null> {
     setFailure(null);
-    const result = await save({ id: detail.id, version: detail.version, values });
+    const result = await save({ id: detail.id, version: Math.max(detail.version, draft?.version.current ?? 0), values });
     if ("error" in result && result.error) {
       const error = result.error as ApiError;
       setFailure(error.code === "stale_version"
@@ -104,8 +111,19 @@ export function BrandStep({ detail }: { detail: OnboardingDetail }) {
         : describeApiError(error));
       return null;
     }
+    if (draft) draft.version.current = result.data.version;
     return result.data.version;
   }
+
+  const leave = async () => !dirty || await persist() !== null;
+  const latest = useRef(leave);
+  latest.current = leave;
+  useEffect(() => {
+    if (!draft) return;
+    const { leave: slot } = draft;
+    slot.current = () => latest.current();
+    return () => { slot.current = null; };
+  }, [draft]);
 
   async function onSave(event: FormEvent) {
     event.preventDefault();

@@ -30,10 +30,19 @@ const CODES: Record<string, string> = {
   server_in_service: "The server is in service.", prepared: "The server is prepared.", prepared_key_left: "Prepared, but the panel's setup key is still on the server.", ready_to_prepare: "Ready to prepare.", prepare_in_progress: "Prepare is running or waiting for you.",
   brand_finished: "The brand is finished.", brand_unfinished: "The brand is not finished yet.",
   release_running: "A release is running on the server.", ready_to_deploy: "Ready for the first deploy.", ready_with_features_file: "Ready, with the client's features file.", client_busy: "Another deploy of this client is running.", server_busy: "Something else is running on this server.", no_release: "No release is ready to deploy.", features_file_not_confirmed: "The server does not have the client's features file yet.",
+  address_not_public: "The server's address is not a public one.", host_key_duplicate: "Another server has the same fingerprint.",
+  no_address: "The server has no address yet.", no_client: "The server is not assigned to a client yet.", no_provisioning_key: "The panel's setup key for this server was not made yet.", provisioning_key_expired: "The panel's setup key for this server has expired.",
+  no_edtech_ops_key: "The panel's deploy key for this server was not made yet.", no_usable_release: "No release can prepare a server yet.", no_server_scripts: "No release can prepare a server yet.", not_configured: "The panel's own address is not set, so it cannot prepare a server.", server_state: "This server is past this step.",
   hidden: "Your role may not see this.", not_checked: "The panel cannot check this step yet.",
 };
 const BY_STATUS = { ok: "Done.", blocked: "Something this step needs is still missing.", warn: "This step is not finished.", off: "The panel cannot check this step yet." } as const;
 
+/** Who may see where a step stands, by step: said in place of a bare refusal. */
+const WHO: Record<string, string> = {
+  contract: "Only someone who may read the client's money sees where this stands.", payment: "Only someone who may read the client's money sees where this stands.", server_setup: "Only someone who may read what Contabo reports sees where this stands.",
+  domain: "Only someone who may read clients sees where this stands.", prepare: "Only an Owner sees where this stands.", deploy: "Only someone who may deploy to this client sees where this stands.",
+};
+
 /** One sentence for a check; a code the panel does not know yet still says where the step stands. */
-export const checkWords = (code: string, status: keyof typeof BY_STATUS): string => (Object.hasOwn(CODES, code) ? CODES[code]! : BY_STATUS[status]);
-export const ALL_CHECK_WORDS = [...Object.values(CODES), ...Object.values(BY_STATUS)];
+export const checkWords = (code: string, status: keyof typeof BY_STATUS, step = ""): string => (code === "hidden" && Object.hasOwn(WHO, step) ? WHO[step]! : Object.hasOwn(CODES, code) ? CODES[code]! : BY_STATUS[status]);
+export const ALL_CHECK_WORDS = [...Object.values(CODES), ...Object.values(BY_STATUS), ...Object.values(WHO)];

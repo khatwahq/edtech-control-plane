@@ -85,6 +85,48 @@ describe("the onboarding wizard (W-1)", () => {
     expect(screen.getByRole("heading", { name: "Contract", level: 2 })).toBeVisible();
   });
 
+  it("saves what was typed in Brand before leaving, by any way out, and stays when it cannot", async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    let refuse = true;
+    const { router } = renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail(), checks(), async (request, url) => {
+      if (request.method !== "PUT") return undefined;
+      const body = await request.json() as { version: number; step?: string; values?: { name_primary: string } };
+      sent.push(`${url.pathname.split("/").at(-2)} v${body.version} ${body.step ?? body.values!.name_primary}`);
+      if (body.values && refuse) return apiError(503, "unavailable");
+      return Response.json(detail({ version: body.version + 1, ...(body.values ? { brand: { ...detail().brand, ...body.values } } : {}) }));
+    }));
+    const name = await screen.findByRole("textbox", { name: "Brand name" });
+    await user.clear(name);
+    await user.type(name, "New Co");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(sent).toEqual(["brand v3 New Co"]));
+    expect(screen.getByRole("form", { name: "Brand" })).toBeVisible(); // refused: still here, with the text
+    expect(name).toHaveValue("New Co");
+    refuse = false;
+    await user.click(screen.getByRole("button", { name: "Save and leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
+    expect(sent.at(-1)).toBe("brand v3 New Co");
+  });
+
+  it("of several quick moves the last one is kept, on the version the first answer gave", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    let release: () => void = () => undefined;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail({ resume_step: "client" }), checks(), async (request, url) => {
+      if (!url.pathname.endsWith("/step/")) return undefined;
+      const body = await request.json() as { version: number };
+      sent.push(body);
+      if (sent.length === 1) await first;
+      return Response.json(detail({ version: body.version + 1 }));
+    }));
+    const next = await screen.findByRole("button", { name: "Continue" });
+    for (let n = 0; n < 3; n++) await user.click(next);
+    release();
+    await waitFor(() => expect(sent).toEqual([{ step: "contract", version: 3 }, { step: "server", version: 4 }]));
+  });
+
   it("offers a step's own action only to who may do it, and says what the panel cannot do yet", async () => {
     const user = userEvent.setup();
     const server = { id: "s1", label: "client-1", address: "", status: "planned", archived_at: null, client: "c1" };
@@ -93,6 +135,7 @@ describe("the onboarding wizard (W-1)", () => {
     expect(await screen.findByText("client-1")).toBeVisible();
     expect(screen.getByText("No address yet")).toBeVisible();
     expect(screen.getByText("Only an Owner can do this step.")).toBeVisible();
+    expect(await screen.findByText("Only an Owner sees where this stands.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Prepare server" })).toBeNull();
     expect(requestsOf(fetch)).toContain("GET /api/servers/?client=c1");
     await user.click(screen.getByRole("button", { name: /^Team access/ }));

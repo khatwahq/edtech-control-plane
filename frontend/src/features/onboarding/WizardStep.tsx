@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { BrandStep } from "./BrandStep";
+import { type BrandDraft, BrandStep } from "./BrandStep";
 import type { OnboardingCheck, OnboardingDetail } from "./onboardingApi";
 import { checkWords } from "./wizardSteps";
 
@@ -33,7 +33,7 @@ export function CheckNote({ check }: { check: OnboardingCheck | undefined }) {
   const { box, mark, Icon } = LOOK[check.status];
   return (
     <p role="status" className={cn("m-0 flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.6] text-t1", box)}>
-      <Icon aria-hidden="true" strokeWidth={1.75} className={cn("mt-[3px] size-4 flex-none", mark)} />{tx(checkWords(check.code, check.status))}
+      <Icon aria-hidden="true" strokeWidth={1.75} className={cn("mt-[3px] size-4 flex-none", mark)} />{tx(checkWords(check.code, check.status, check.step))}
     </p>
   );
 }
@@ -144,7 +144,7 @@ function Deploy() {
 }
 
 /** What a step lets the person do here. Whether it is done comes from the check above it, never from this page. */
-export function StepBody({ step, detail }: { step: string; detail: OnboardingDetail }) {
+export function StepBody({ step, detail, draft }: { step: string; detail: OnboardingDetail; draft: BrandDraft }) {
   const tx = useBoardText();
   const reads = useReads();
   switch (step) {
@@ -155,7 +155,7 @@ export function StepBody({ step, detail }: { step: string; detail: OnboardingDet
     case "server_confirm": case "prepare": return <Prepare detail={detail} />;
     case "domain": return reads(serverReaders) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the Platform tab")}</Go></Actions> : null;
     case "team_access": case "recovery_key": return <Later />;
-    case "brand": return <BrandStep key={detail.id} detail={detail} />;
+    case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
     case "deploy": return <Deploy />;
     default: return null;
   }
