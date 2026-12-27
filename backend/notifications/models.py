@@ -34,10 +34,11 @@ ALERT_READERS = ("alerts.view", "alerts.ack")
 # An alert may be meant for the holders of one permission only, and Owners: its ``audience`` (design/finance.md §7.4,
 # so an operator never sees a client's payment state). Such an alert is shown in-app and emailed only to them, never to
 # the other alert readers, and never sent to Telegram (one shared chat that no permission can narrow; FQ11).
-AUDIENCES = ("finance.view", "finance.expenses.view")
+AUDIENCES = ("finance.view", "finance.manage", "finance.expenses.view")
 # Who holds an audience: the permission itself, or one that reads the same things.
 AUDIENCE_HOLDERS = {
     "finance.view": ("finance.view",),
+    "finance.manage": ("finance.manage",),  # something only its holders can decide
     "finance.expenses.view": ("finance.expenses.view", "finance.expenses.manage"),
 }
 AUDIENCE_READERS = tuple(key for keys in AUDIENCE_HOLDERS.values() for key in keys)

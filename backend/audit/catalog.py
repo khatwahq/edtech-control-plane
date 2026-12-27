@@ -910,6 +910,16 @@ _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
 )
 _register(
+    "finance.invoice_correction_found", "The month's newer numbers differ, or no longer differ, from an issued invoice",
+    "correction_id", "invoice_id", "client_id", "number", "period", "differs", "report_id", "report_version",
+    "sales_totals_id",
+)  # fmt: skip
+_register(
+    "finance.invoice_correction_closed", "Correction of an issued invoice settled or dismissed", "correction_id",
+    "closing_id", "invoice_id", "client_id", "number", "period", "outcome",
+    "reason_given",
+)  # fmt: skip
+_register(
     "finance.credit_note_issued", "Credit note issued against an invoice", "credit_note_id", "number", "invoice_id",
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
