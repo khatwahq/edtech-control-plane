@@ -1988,6 +1988,15 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
+### 6.2zm The Reports section (`reports/`; read only)
+
+| Route | Needs, all at scope `all` | Without it |
+| --- | --- | --- |
+| `GET /api/reports/money/` | `finance.revenue`, `clients.business_metrics`, and `finance.expenses.view` or `.manage`: what the profit and loss needs | 403, nothing partial |
+
+The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
+Definitions: `docs/design/reports.md`.
+
 ### 6.2zk Settings, Catalogs: providers, regions and server plans (`catalogs/`)
 
 What a form may offer for a server. No new permission key and nothing seeded: the lists start empty.

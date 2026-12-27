@@ -763,3 +763,13 @@ def client_states(user, key: str, client_ids=None, *, now: datetime | None = Non
     from . import client_health  # client_health imports this module
 
     return client_health.client_states(user, key, client_ids, now=now)
+
+
+# --- the Reports section (docs/design/reports.md) --------------------------------------------------------------------
+
+
+def students_near(user, day, client=None) -> tuple[dict, int, int]:
+    """``business.students_near``: the caller holds ``clients.business_metrics``."""
+    from . import business
+
+    return business.students_near(user, day, client)
