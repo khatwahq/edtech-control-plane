@@ -29,7 +29,7 @@ export interface AiClient {
   used_bp: number | null;
   /** The day the next cycle starts (YYYY-MM-DD). */
   renews_on: string | null;
-  /** The renewal day as set (1 to 31); `renews_on` is its place in the coming month, which can be shorter. */
+  /** The renewal day as set: 1 to 28, or later on a client set up before that rule; `renews_on` is its place in the coming month, which can be shorter. */
   cycle_day?: number | null;
   pending_requests: number | null;
   /** Intonation and rhythm scored too, at a higher rate; null (or missing) when the AI service has no such option yet. */

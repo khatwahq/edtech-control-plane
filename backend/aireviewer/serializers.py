@@ -41,7 +41,9 @@ def _minutes():
 
 
 def _cycle_day():
-    return WholeNumber(min_value=1, max_value=31, required=False)
+    """Every month has the 28th, so the renewal is on the day that was typed. A tenant that already has a later day
+    keeps it until someone changes it."""
+    return WholeNumber(min_value=1, max_value=28, required=False)
 
 
 class LinkSerializer(Closed):
