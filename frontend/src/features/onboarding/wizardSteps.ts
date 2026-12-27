@@ -29,13 +29,22 @@ const CODES: Record<string, string> = {
   zone_not_active: "Waiting for the domain's nameservers to change.", dns_snapshot_stale: "The records were not checked lately.", dns_api_proxied: "The records are right, but large uploads would fail through Cloudflare.", dns_pointed: "The four addresses point at the server.", dns_waiting_for_server: "The records are written once the server is set up.", dns_records_incomplete: "Some of the four addresses are missing.",
   server_in_service: "The server is in service.", prepared: "The server is prepared.", prepared_key_left: "Prepared, but the panel's setup key is still on the server.", ready_to_prepare: "Ready to prepare.", prepare_in_progress: "Prepare is running or waiting for you.",
   brand_finished: "The brand is finished.", brand_unfinished: "The brand is not finished yet.",
-  release_running: "A release is running on the server.", ready_to_deploy: "Ready for the first deploy.", ready_with_features_file: "Ready, with the client's features file.", client_busy: "Another deploy of this client is running.", server_busy: "Something else is running on this server.", no_release: "No release is ready to deploy.", features_file_not_confirmed: "The server does not have the client's features file yet.",
+  release_running: "A release is running on the server.", ready_to_deploy: "Ready for the first deploy.", ready_with_features_file: "Ready, with the client's features file.", client_busy: "Another deploy of this client is running.", server_busy: "Something else is running on this server.", no_release: "No release is ready to deploy.", release_not_built_for_client: "No release was built with this client's brand yet.", features_file_not_confirmed: "The server does not have the client's features file yet.",
   address_not_public: "The server's address is not a public one.", host_key_duplicate: "Another server has the same fingerprint.",
   no_address: "The server has no address yet.", no_client: "The server is not assigned to a client yet.", no_provisioning_key: "The panel's setup key for this server was not made yet.", provisioning_key_expired: "The panel's setup key for this server has expired.",
   no_edtech_ops_key: "The panel's deploy key for this server was not made yet.", no_usable_release: "No release can prepare a server yet.", no_server_scripts: "No release can prepare a server yet.", not_configured: "The panel's own address is not set, so it cannot prepare a server.", server_state: "This server is past this step.",
   hidden: "Your role may not see this.", not_checked: "The panel cannot check this step yet.",
 };
 const BY_STATUS = { ok: "Done.", blocked: "Something this step needs is still missing.", warn: "This step is not finished.", off: "The panel cannot check this step yet." } as const;
+
+/** The refusals of the server steps, in words; null for one that is not known here. */
+const REFUSED: Record<string, string> = {
+  confirmation_mismatch: "The name you typed is not the server's name.", fingerprint_mismatch: "The fingerprint changed while you were looking at it. Read it again.", host_hold: "The one-hour wait is still running.", host_key_changed: "The confirmed fingerprint changed meanwhile. Start again.",
+  owner_required: "Only an Owner can do this. After an account recovery an Owner has to wait too.", unknown_release: "That release cannot set a server up any more. Choose another.", wrong_state: "Something changed meanwhile. The page shows where it stands now.",
+  step_up_required: "It needs your code. Try again.", server_archived: "This server is archived.",
+};
+export const refusalWords = (code: string | undefined): string | null => (code === undefined ? null : Object.hasOwn(REFUSED, code) ? REFUSED[code]! : Object.hasOwn(CODES, code) ? CODES[code]! : null);
+export const ALL_REFUSALS = Object.values(REFUSED);
 
 /** Who may see where a step stands, by step: said in place of a bare refusal. */
 const WHO: Record<string, string> = {
