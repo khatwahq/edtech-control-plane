@@ -212,6 +212,36 @@ export function formatInstantDayShortIn(value: string, language: "en" | "ar"): s
   return parts ? formatDayShortIn(`${parts.year}-${two(parts.month)}-${two(parts.day)}`, language) : "—";
 }
 
+/** "3 دقايق", "ساعتين", "11 يوم": a counted unit as Egyptian Arabic says it. */
+function countedAr(count: number, [one, two, few]: [string, string, string]): string {
+  return count === 1 ? one : count === 2 ? two : `${count} ${count <= 10 ? few : one}`;
+}
+
+/**
+ * How long ago something was done, on Cairo's calendar: minutes and hours for today, "Yesterday", then whole days
+ * ("3 days ago", "من 3 أيام"). Two in the afternoon of the day before is yesterday, not "22 h ago".
+ */
+export function formatDaysAgoIn(value: string, now: Date, language: "en" | "ar"): string {
+  const [day, today] = [cairoDayOf(value), cairoDayOf(now.toISOString())];
+  if (!day) return "—";
+  const days = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
+  if (days < 0) return formatRelativeIn(value, now, language);
+  if (days === 1) return language === "ar" ? "امبارح" : "Yesterday";
+  if (days > 1) return language === "ar" ? `من ${countedAr(days, ["يوم", "يومين", "أيام"])}` : `${days} days ago`;
+  const minutes = Math.floor((now.getTime() - Date.parse(value)) / 60_000);
+  if (language !== "ar") return formatRelative(value, now);
+  if (minutes < 1) return "دلوقتي";
+  return `من ${minutes < 60 ? countedAr(minutes, ["دقيقة", "دقيقتين", "دقايق"]) : countedAr(Math.round(minutes / 60), ["ساعة", "ساعتين", "ساعات"])}`;
+}
+
+/** A Cairo time of day ("14:30:00") as the panel says it: "2:30 PM", "2:30 م". "" for none. */
+export function formatDayTimeIn(time: string | null | undefined, language: "en" | "ar"): string {
+  const match = /^(\d{2}):(\d{2})/.exec(time ?? "");
+  if (!match) return "";
+  const hour = Number(match[1]);
+  return `${hour % 12 || 12}:${match[2]} ${language === "ar" ? (hour < 12 ? "ص" : "م") : hour < 12 ? "AM" : "PM"}`;
+}
+
 /** `formatMonth` ("Dec 2026", a month as YYYY-MM) in the panel's language: "ديسمبر 2026" in Arabic. */
 export function formatMonthIn(month: string, language: "en" | "ar"): string {
   const match = /^(\d{4})-(\d{2})$/.exec(month);

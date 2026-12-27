@@ -142,7 +142,7 @@ describe("Leads board: columns and cards", () => {
     expect(document.body.textContent).not.toMatch(/\+20|@example|phone|email/i);
   });
 
-  it("the empty board says so, with New lead for a manager", async () => {
+  it("the empty board says so, with Add lead for a manager", async () => {
     renderApp("/crm/leads?view=board", LEAD, boardServer([]));
     expect(await screen.findByText("No leads yet")).toBeVisible();
     expect(screen.queryByRole("region", { name: "New" })).toBeNull();
@@ -163,18 +163,16 @@ describe("Leads board: columns and cards", () => {
 
 describe("Leads board: the toggle, the search and the drawer", () => {
   // never in browser storage: the static guard (backend tests/guards) fails on any use of it in frontend/src
-  it("the table/board toggle lives in the URL, and leaves the stage pill behind", async () => {
+  it("the table/board toggle lives in the URL, and leaves the stage filter behind", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/crm/leads?stage=contacted&search=sample", LEAD, boardServer(ROWS));
-    await screen.findByRole("table", { name: "Leads" });
-    expect(screen.getByRole("button", { name: "Table" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Board" }));
+    await user.click(await screen.findByRole("button", { name: "Show as a board" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=sample&view=board"));
     expect(await screen.findByRole("region", { name: "Contacted" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Table" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=sample"));
-    expect(await screen.findByRole("table", { name: "Leads" })).toBeVisible();
+    expect(await screen.findByRole("group", { name: "Lead views" })).toBeVisible();
   });
 
   it("the search and the drawer's filters apply to every column and to its counts", async () => {
@@ -317,7 +315,7 @@ describe("Leads board: who may drag", () => {
     const { fetch } = renderApp("/crm/leads?view=board", READER, boardServer(ROWS));
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     expect(screen.queryAllByRole("button", { name: /^Move / })).toEqual([]);
-    expect(screen.queryByRole("button", { name: "New lead" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add lead" })).toBeNull();
     await dragTo("Sample Prospect 1", 1);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(writes(fetch)).toEqual([]);

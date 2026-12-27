@@ -61,8 +61,22 @@ export interface CrmOptions {
   sources: Source[];
 }
 
-/** A prospect in the list: no contact data at all. */
-export interface Prospect {
+export type Priority = "high" | "medium" | "low";
+
+/** What a person last did on a lead: the first line of what was written, with any contact in it hidden by the server. */
+export interface LastAction {
+  id: string;
+  kind: string;
+  outcome: string;
+  by: string;
+  by_name: string;
+  at: string;
+  text: string;
+  more: boolean;
+}
+
+/** What the lists, the board and the sheet all say about a prospect. No contact in clear. */
+export interface ProspectBase {
   id: string;
   name: string;
   brand_name: string;
@@ -73,15 +87,25 @@ export interface Prospect {
   assignee_name: string | null;
   lost_reason: string | null;
   last_activity_at: string | null;
-  /** The earliest open follow-up's day, time and status; never its title. Null: "No next step". */
+  /** The earliest open follow-up's day, time and status. Null: "No next step". */
   next_follow_up: { due_on: string; due_time: string | null; status: FollowUpStatus } | null;
+  priority: Priority;
   version: number;
   created_at: string;
   updated_at: string;
 }
 
+/** A row of the leads list (docs/design/crm.md §12): also what was done last, the next step's words and the MASKED phone. */
+export interface Prospect extends ProspectBase {
+  next_follow_up: { id: string; kind: string; title: string; version: number; due_on: string; due_time: string | null; status: FollowUpStatus } | null;
+  last_action: LastAction | null;
+  never_contacted: boolean;
+  phone_masked: string | null;
+  has_whatsapp: boolean;
+}
+
 /** The sheet: each contact MASKED ("+20 10• ••• ••34"), or null when not set. "Show" is its own audited request. */
-export interface ProspectDetail extends Prospect {
+export interface ProspectDetail extends ProspectBase {
   notes: string;
   lost_description: string;
   lost_at: string | null;
@@ -133,6 +157,9 @@ export interface Counts {
   open: number;
   mine: number;
   no_next_step: number;
+  due_today: number;
+  overdue: number;
+  never_contacted: number;
 }
 
 export interface Assignee {
@@ -142,7 +169,7 @@ export interface Assignee {
 
 /** The list's filters as the URL keeps them (never a contact: those go through the POST lookup). */
 export type ProspectFilters = Partial<Record<
-  | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort"
+  | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort" | "never_contacted" | "priority"
   | "created_from" | "created_to" | "activity_from" | "activity_to"
   // the counts only: "true" for the board's column headers, where the next follow-up status applies too (PR C4)
   | "board",
@@ -155,6 +182,7 @@ export interface ProspectInput {
   subject?: string;
   source?: string | null;
   notes?: string;
+  priority?: Priority;
   phone?: string;
   whatsapp?: string;
   email?: string;
@@ -284,6 +312,11 @@ export const crmApi = api.injectEndpoints({
       query: (body) => ({ url: "crm/prospects/assign/", method: "POST", body }),
       ...write,
     }),
+    /** Up to 50 leads to an open stage, all or nothing. */
+    bulkMove: build.mutation<{ moved: number }, { stage: string; items: { id: string; version: number }[] }>({
+      query: (body) => ({ url: "crm/prospects/move/", method: "POST", body }),
+      ...write,
+    }),
     logActivity: build.mutation<unknown, ActivityInput & { prospectId: string }>({
       query: ({ prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}activities/`, method: "POST", body }),
       ...write,
@@ -339,7 +372,8 @@ export const {
   useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
   useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
-  useAssignProspectMutation, useBulkAssignMutation, useLogActivityMutation, useAddNoteMutation,
+  useAssignProspectMutation, useBulkAssignMutation,
+  useBulkMoveMutation, useLogActivityMutation, useAddNoteMutation,
   useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
   useConvertProspectMutation, useGetProspectByClientQuery,
 } = crmApi;
