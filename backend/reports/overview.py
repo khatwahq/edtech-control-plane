@@ -247,7 +247,7 @@ def _attention(figures: dict | None, sick: dict | None, backups: list | None) ->
         "no_report": [
             {"client": row["client"], "last_report": row["last_report"]}
             for row in rows
-            if row["state"] == "not_measured"
+            if "no_report" in row["reasons"]
         ],
         "backup": backups or [],
     }
