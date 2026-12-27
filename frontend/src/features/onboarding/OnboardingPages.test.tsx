@@ -6,18 +6,20 @@ import { renderApp } from "@/test/renderApp";
 
 import { FIELD_NAMES } from "./brandFields";
 import type { BrandField, OnboardingDetail } from "./onboardingApi";
+import { ALL_CHECK_WORDS, STEP_WORDS } from "./wizardSteps";
+import { BOARD_AR } from "@/i18n/designBoards";
 
-const STEP_KEYS = ["client", "contract", "server", "domain", "brand", "prepare", "package", "deploy", "support", "live"];
+const STEP_KEYS = ["client", "contract", "payment", "server", "server_setup", "server_confirm", "domain", "team_access", "recovery_key", "prepare", "brand", "deploy"];
 
 function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
   const brand = Object.fromEntries(FIELD_NAMES.map((name) => [name, ""])) as Record<BrandField, string>;
   Object.assign(brand, { name_primary: "Example Co", color_primary: "#1f3a8a", color_accent: "#f2b01e", font_body: "Cairo", font_display: "Cairo", lang: "ar" });
   return {
-    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 0, steps_total: 10,
+    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 0, steps_total: 12, resume_step: "brand",
     updated_at: "2026-12-16T10:00:00Z", created_at: "2026-12-16T09:00:00Z", version: 3,
     steps: STEP_KEYS.map((key, index) => ({
       key, title: key === "brand" ? "Brand" : `Step ${key}`, hint: "A hint", live: key === "brand",
-      state: index < 4 ? "current" : "next", link: key === "contract" ? "/finance/contracts" : null,
+      state: index < 2 ? "done" : key === "brand" ? "current" : "next", checked: true, link: null,
     })),
     brand, problems: {}, labels: {},
     assets: { logo: { present: false, size: 0, suffix: "" }, iconmark: { present: false, size: 0, suffix: "" }, favicon: { present: false, size: 0, suffix: "" } },
@@ -48,22 +50,55 @@ describe("the onboarding wizard (W-1)", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/onboarding"))).toEqual([]);
   });
 
-  it("shows every step as done, current or next, with Brand live and the rest coming next", async () => {
-    const d = detail();
-    renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
-    const steps = within(await screen.findByRole("navigation", { name: "Onboarding steps" }));
-    expect(steps.getAllByRole("listitem")).toHaveLength(10);
-    expect(steps.getAllByText("Coming next")).toHaveLength(9);
+  const checks = (over: Record<string, [string, string]> = {}) => ({ results: STEP_KEYS.map((step) => ({ step, code: over[step]?.[0] ?? "not_checked", status: over[step]?.[1] ?? "off" })) });
+  const wizard = (d: OnboardingDetail, found = checks(), more: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) => (request: Request, url: URL) => {
+    if (url.pathname === "/api/onboarding/o1/checks/") return Response.json(found);
+    if (url.pathname === "/api/onboarding/o1/" && request.method === "GET") return Response.json(d);
+    return more(request, url);
+  };
+
+  it("opens the step the person left, beside the 12 steps with the done ones marked", async () => {
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail()));
+    const steps = within(await screen.findByRole("navigation", { name: "Wizard steps" }));
+    expect(steps.getAllByRole("listitem")).toHaveLength(12);
+    expect(steps.getByText("Setting up the client · 2 of 12 done")).toBeVisible();
+    expect(steps.getByRole("button", { name: /^Contract, done/ })).toBeVisible();
+    expect(steps.getByRole("button", { current: "step" })).toHaveTextContent("Brand");
+    expect(screen.getByText("Step 11 of 12")).toBeVisible();
     expect(screen.getByRole("form", { name: "Brand" })).toBeInTheDocument();
   });
 
-  it("a step that is not live says so and links to today's screen", async () => {
-    const d = detail();
+  it("moves with Continue and Back, keeps the place on the server and says what the check found", async () => {
     const user = userEvent.setup();
-    renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
-    await user.click(await screen.findByRole("button", { name: /Step contract/ }));
-    expect(await screen.findByText(/not part of the wizard yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open that screen" })).toHaveAttribute("href", "/finance/contracts");
+    const kept: unknown[] = [];
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail({ resume_step: "contract" }), checks({ contract: ["contract_ended", "warn"], payment: ["brand_new_code", "blocked"] }), async (request, url) => {
+      if (url.pathname !== "/api/onboarding/o1/step/") return undefined;
+      kept.push(await request.json());
+      return Response.json(detail({ resume_step: "payment", version: 4 }));
+    }));
+    expect(await screen.findByText("The recorded contract has ended.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("heading", { name: "First payment", level: 2 })).toHaveFocus();
+    expect(screen.getByText("Something this step needs is still missing.")).toBeVisible(); // a code the panel does not know yet
+    await waitFor(() => expect(kept).toEqual([{ step: "payment", version: 3 }]));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Contract", level: 2 })).toBeVisible();
+  });
+
+  it("offers a step's own action only to who may do it, and says what the panel cannot do yet", async () => {
+    const user = userEvent.setup();
+    const server = { id: "s1", label: "client-1", address: "", status: "planned", archived_at: null, client: "c1" };
+    const { fetch } = renderApp("/onboarding/o1", meWith("clients.onboard", "servers.view"), wizard(detail({ resume_step: "prepare" }), checks({ prepare: ["hidden", "off"] }), (_request, url) =>
+      (url.pathname === "/api/servers/" ? Response.json({ count: 1, next: null, previous: null, results: [server] }) : undefined)));
+    expect(await screen.findByText("client-1")).toBeVisible();
+    expect(screen.getByText("No address yet")).toBeVisible();
+    expect(screen.getByText("Only an Owner can do this step.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Prepare server" })).toBeNull();
+    expect(requestsOf(fetch)).toContain("GET /api/servers/?client=c1");
+    await user.click(screen.getByRole("button", { name: /^Team access/ }));
+    expect(screen.getByText("Soon")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Contract/ }));
+    expect(screen.queryByRole("link", { name: "Open the Money tab" })).toBeNull(); // no finance permission
   });
 
   it("shows a problem next to its own field and no JSON or path anywhere", async () => {
@@ -120,4 +155,9 @@ describe("the onboarding wizard (W-1)", () => {
     await user.upload(input, new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" }));
     expect(await screen.findByText(/This SVG contains something that is not allowed/)).toBeInTheDocument();
   });
+});
+
+it("every sentence of the wizard has its Arabic", () => {
+  const words = [...ALL_CHECK_WORDS, ...Object.values(STEP_WORDS).flatMap((step) => Object.values(step))];
+  expect(words.filter((word) => !Object.hasOwn(BOARD_AR, word))).toEqual([]);
 });

@@ -1,94 +1,132 @@
-import { ArrowLeft, Check, Circle, CircleDot } from "lucide-react";
-import { useState } from "react";
+import { Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { PageHeader } from "@/components/crm/PageHeader";
-import { Badge } from "@/components/ui/badge";
+import { DetailHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { initialsOf } from "@/features/fleet/hub/hubData";
 import { cn } from "@/lib/utils";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { BrandStep } from "./BrandStep";
-import { type OnboardingStep, useGetOnboardingQuery } from "./onboardingApi";
+import { type OnboardingDetail, type OnboardingStep, useGetOnboardingChecksQuery, useGetOnboardingQuery, useKeepStepMutation } from "./onboardingApi";
+import { CheckNote, StepBody } from "./WizardStep";
+import { STEP_WORDS } from "./wizardSteps";
 
-const STATE_TEXT = { done: "Done", current: "Current", next: "Next" } as const;
+const wordsOf = (step: OnboardingStep) => STEP_WORDS[step.key] ?? { name: step.title, line: step.hint, title: step.title, happens: step.hint, todo: "" };
 
-function StepIcon({ state }: { state: OnboardingStep["state"] }) {
-  if (state === "done") return <Check className="h-4 w-4 text-green-600" aria-hidden="true" />;
-  if (state === "current") return <CircleDot className="h-4 w-4 text-primary-text" aria-hidden="true" />;
-  return <Circle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
+/** A step's mark: a tick when the panel's records say it is done, a dot on the open one, an empty ring otherwise. */
+function Mark({ done, open }: { done: boolean; open: boolean }) {
+  if (done) return <span aria-hidden="true" className="flex size-5 flex-none items-center justify-center rounded-full bg-primary text-primary-foreground"><Check strokeWidth={2.6} className="size-3" /></span>;
+  return <span aria-hidden="true" className={cn("flex size-5 flex-none items-center justify-center rounded-full", open ? "border-2 border-primary" : "border-[1.5px] border-line-panel")}>{open && <span className="size-2 rounded-full bg-primary" />}</span>;
 }
 
-/** The steps of the flow, in order, each done, current or next. Only the live steps can be opened here. */
-function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: string; onOpen: (key: string) => void }) {
+function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: number; onOpen: (key: string) => void }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
+  const done = steps.filter((step) => step.state === "done").length;
+  // on a narrow screen the steps are one row: bring the open one into it, never moving the page
+  const row = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const frame = row.current?.getBoundingClientRect(), item = row.current?.children[open]?.getBoundingClientRect();
+    if (frame && item) row.current!.scrollLeft += item.left + item.width / 2 - (frame.left + frame.width / 2);
+  }, [open]);
   return (
-    <nav aria-label="Onboarding steps">
-      <ol className="space-y-1">
-        {steps.map((step, index) => (
-          <li key={step.key}>
-            <Button type="button" variant="ghost" aria-current={step.key === open ? "step" : undefined} onClick={() => onOpen(step.key)}
-              className={cn("h-auto w-full justify-start gap-3 whitespace-normal py-2 text-left", step.key === open && "bg-accent")}>
-              <StepIcon state={step.state} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{index + 1}. {step.title}</span>
-                <span className="block text-xs font-normal text-muted-foreground">
-                  {step.live ? STATE_TEXT[step.state] : "Coming next"}
+    <nav aria-label={tx("Wizard steps")} className="min-w-0 max-w-full rounded-xl border border-line p-2.5 min-[1100px]:w-[300px] min-[1100px]:flex-none">
+      <p className="m-0 px-3 pb-2.5 pt-2 text-[12.5px] font-medium text-t3">{fill("Setting up the client · {done} of {total} done", { done, total: steps.length })}</p>
+      <ol ref={row} className="relative m-0 flex list-none gap-0.5 overflow-x-auto p-0 min-[1100px]:flex-col">
+        {steps.map((step, index) => {
+          const words = wordsOf(step);
+          const isOpen = index === open;
+          return (
+            <li key={step.key} className="max-[1099px]:w-[210px] max-[1099px]:flex-none">
+              <Button type="button" variant="bare" size="bare" aria-current={isOpen ? "step" : undefined} onClick={() => onOpen(step.key)}
+                className={cn("flex h-full w-full items-start justify-start gap-3 whitespace-normal rounded-[9px] border-0 px-3 py-[9px] text-start hover:bg-soft", isOpen && "bg-blue-tint hover:bg-blue-tint")}>
+                <Mark done={step.state === "done"} open={isOpen} />
+                <span className="flex min-w-0 flex-col gap-px">
+                  <span className={cn("text-[13.5px]", isOpen ? "font-semibold text-t1" : step.state === "done" ? "font-medium text-t1" : "font-medium text-t3")}>{tx(words.name)}{step.state === "done" && <span className="sr-only">, {tx("done")}</span>}</span>
+                  <span className="text-[12px] font-normal text-t3">{tx(words.line)}</span>
                 </span>
-              </span>
-            </Button>
-          </li>
-        ))}
+              </Button>
+            </li>
+          );
+        })}
       </ol>
     </nav>
   );
 }
 
-function ComingNext({ step }: { step: OnboardingStep }) {
+function Explain({ title, children }: { title: string; children: string }) {
+  return <div className="flex flex-col gap-1"><h3 className="m-0 text-[13px] font-semibold text-t1">{title}</h3><p className="m-0 max-w-[720px] text-[13px] leading-[1.7] text-t2">{children}</p></div>;
+}
+
+function Wizard({ detail }: { detail: OnboardingDetail }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
+  const { steps } = detail;
+  const [chosen, setChosen] = useState<string>(() => detail.resume_step ?? steps.find((step) => step.state === "current")?.key ?? steps.at(-1)!.key);
+  const open = Math.max(0, steps.findIndex((step) => step.key === chosen));
+  const step = steps[open]!;
+  const words = wordsOf(step);
+  const checks = useGetOnboardingChecksQuery(detail.id, { pollingInterval: 30_000, refetchOnMountOrArgChange: true });
+  const check = checks.currentData?.results.find((row) => row.step === step.key);
+  const [keep] = useKeepStepMutation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  useEffect(() => { if (moved.current) heading.current?.focus(); moved.current = false; }, [chosen]);
+
+  function go(key: string) {
+    if (key === chosen) return;
+    moved.current = true;
+    setChosen(key);
+    // only where the person left; if it is refused (another tab moved on) nothing is lost
+    void keep({ id: detail.id, step: key, version: detail.version });
+  }
+  const before = steps[open - 1], after = steps[open + 1];
   return (
-    <div className="rounded-lg border bg-white p-6">
-      <Badge variant="outline">Coming next</Badge>
-      <h3 className="mt-3 text-lg font-semibold">{step.title}</h3>
-      <p className="mt-1 text-sm text-muted-foreground">{step.hint}. This step is not part of the wizard yet.</p>
-      {step.link && (
-        <div className="mt-4">
-          <p className="mb-2 text-sm">Until then, you can do it on the screen that already exists.</p>
-          <Button asChild variant="outline"><Link to={step.link}>Open that screen</Link></Button>
+    <div className="flex flex-col items-stretch gap-6 min-[1100px]:flex-row min-[1100px]:items-start">
+      <StepList steps={steps} open={open} onOpen={go} />
+      <section aria-labelledby="wizard-step" className="flex min-w-0 flex-1 flex-col gap-5 rounded-xl border border-line p-6 max-[640px]:p-4">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] text-t3">{fill("Step {n} of {total}", { n: open + 1, total: steps.length })}</span>
+          <h2 id="wizard-step" ref={heading} tabIndex={-1} className="m-0 text-[20px] font-semibold text-t1 outline-none en:tracking-[-0.02em]">{tx(words.title)}</h2>
         </div>
-      )}
+        <div className="flex flex-col gap-3.5 rounded-xl bg-soft p-4"><Explain title={tx("What happens")}>{tx(words.happens)}</Explain>{words.todo && <Explain title={tx("What you do")}>{tx(words.todo)}</Explain>}</div>
+        {checks.isError ? <p role="alert" className="m-0 text-[13px] text-bad">{tx("The panel could not check this step now.")}</p> : <CheckNote check={check} />}
+        <StepBody step={step.key} detail={detail} />
+        <div className="flex items-center gap-2 border-t border-line pt-[18px]">
+          <Button type="button" variant="ghost" disabled={!before} onClick={() => before && go(before.key)}>{tx("Back")}</Button>
+          <Button type="button" className="ms-auto" disabled={!after} onClick={() => after && go(after.key)}>{tx("Continue")}</Button>
+        </div>
+      </section>
     </div>
   );
 }
 
-/** One client's onboarding: the steps on one side, the open step on the other. Resumable: the draft is on the server. */
+/**
+ * One client's setup, `/onboarding/<id>` (panel v2 boards "Wizard"): the 12 steps beside the open one. A step is done when
+ * the panel's own records say so, read each time, so nothing here marks a step by hand and any step can be opened.
+ */
 export function OnboardingPage() {
   const { onboardingId = "" } = useParams();
-  const query = useGetOnboardingQuery(onboardingId);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const detail = query.data;
-  const open = chosen ?? detail?.steps.find((step) => step.live && step.state !== "done")?.key ?? "brand";
-  const step = detail?.steps.find((item) => item.key === open);
-
+  const tx = useBoardText();
+  const query = useGetOnboardingQuery(onboardingId, { refetchOnMountOrArgChange: true });
+  const detail = query.currentData;
+  if (query.isError && !detail) return <section className="container"><QueryError title={tx("This setup could not be loaded")} error={query.error} retry={query.refetch} /></section>;
   return (
     <section className="container min-w-0">
-      <PageHeader title={detail ? `Onboard ${detail.client.name}` : "Onboard a client"}
-        subtitle="Steps to get a new client ready. Your work is saved, so you can leave and come back." />
-      <div className="mt-4">
-        <Button asChild variant="ghost" className="space-x-2"><Link to="/onboarding"><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span>All onboardings</span></Link></Button>
+      <DetailHeader
+        crumbs={[{ label: tx("Client setup"), to: "/onboarding" }, { label: detail?.client.name ?? "…" }]}
+        avatar={detail ? initialsOf(detail.client.name) : ""}
+        title={detail ? <span dir="auto">{detail.client.name}</span> : <Skeleton aria-hidden className="h-7 w-56" />}
+        meta={<StatusBadge dot tone="blue">{tx("Setting up")}</StatusBadge>}
+        actions={<Button asChild variant="secondary"><Link to="/onboarding">{tx("Save and leave")}</Link></Button>}
+      />
+      <div className="mt-6">
+        {detail ? <Wizard key={detail.id} detail={detail} /> : <div role="status" aria-label={tx("Loading the setup…")} className="flex gap-6"><Skeleton aria-hidden className="h-[560px] w-[300px] rounded-xl max-[1099px]:hidden" /><Skeleton aria-hidden className="h-[420px] flex-1 rounded-xl" /></div>}
       </div>
-      {query.isError ? (
-        <div className="mt-4"><QueryError title="Could not load this onboarding" error={query.error} retry={query.refetch} /></div>
-      ) : !detail || !step ? (
-        <div className="mt-4 space-y-4" aria-busy="true"><Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>
-      ) : (
-        <div className="mt-4 grid gap-6 md:grid-cols-4">
-          <div className="md:col-span-1"><StepList steps={detail.steps} open={open} onOpen={setChosen} /></div>
-          <div className="min-w-0 md:col-span-3">
-            <h2 className="mb-4 text-xl font-semibold">{step.title}</h2>
-            {step.key === "brand" ? <BrandStep key={detail.id} detail={detail} /> : <ComingNext step={step} />}
-          </div>
-        </div>
-      )}
     </section>
   );
 }
