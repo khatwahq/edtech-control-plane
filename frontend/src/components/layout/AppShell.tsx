@@ -40,6 +40,8 @@ export function AppShell() {
   const attention = useFollowUpReminders(followUps);
   const [drawer, setDrawer] = useState(false);
   const [searching, setSearching] = useState(false);
+  // open or closed to its icons; kept while the panel is open, on every page (the panel writes no browser storage)
+  const [closed, setClosed] = useState(false);
   const [railNode, setRailNode] = useState<HTMLElement | null>(null);
   const [railUsers, setRailUsers] = useState(0);
   const register = useCallback(() => {
@@ -66,8 +68,8 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen bg-canvas text-t1">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-nav">{t("shell.skip")}</a>
-      <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 lg:block">
-        <SidebarContent me={me} counts={counts} onSearch={openSearch} />
+      <aside className={cn("sticky top-0 hidden h-screen shrink-0 lg:block", closed ? "w-[60px]" : "w-[232px]")}>
+        <SidebarContent me={me} counts={counts} onSearch={openSearch} rail={closed} onRail={setClosed} />
       </aside>
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent side="left" className="w-[260px] max-w-[85vw] border-line-panel bg-canvas p-0 sm:max-w-[260px] lg:hidden">

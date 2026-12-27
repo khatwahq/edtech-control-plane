@@ -158,6 +158,30 @@ describe("app shell (Design System v3)", () => {
 });
 
 describe("the user menu at the bottom of the sidebar", () => {
+  it("closes to a rail of icons on every page and opens again, with the keyboard kept on its button and nothing stored", async () => {
+    const user = userEvent.setup();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    renderApp("/account", meWith("clients.view", "servers.view", "crm.view", "finance.view", "audit.view"), (_request, url) => (url.pathname === "/api/servers/" ? Response.json({ count: 8, next: null, previous: null, results: [] }) : undefined));
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const before = within(nav).getAllByRole("link").map((link) => link.getAttribute("href"));
+    await within(nav).findByRole("link", { name: "Servers, 8" });
+    await user.click(screen.getByRole("button", { name: "Close the sidebar" }));
+    const open = screen.getByRole("button", { name: "Open the sidebar" });
+    expect(open).toHaveFocus();
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    const rail = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(screen.getByRole("navigation", { name: "Main" }).closest("aside")).toHaveClass("w-[60px]");
+    expect(rail.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(before); // the same entries, in the same order
+    expect(rail.getByRole("link", { name: "Servers, 8" })).toHaveTextContent("8"); // the count stays
+    expect(rail.queryByText("Servers")).toBeNull();
+    await user.hover(rail.getByRole("link", { name: "Clients" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Clients");
+    await user.click(rail.getByRole("link", { name: "Clients" }));
+    await user.click(await screen.findByRole("button", { name: "Open the sidebar" })); // still closed on the next page
+    expect(screen.getByRole("button", { name: "Close the sidebar" })).toHaveFocus();
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
   it("names who is signed in, links to the account and signs out", async () => {
     const user = userEvent.setup();
     renderApp("/", meWith());
