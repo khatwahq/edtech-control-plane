@@ -7,6 +7,7 @@ export const MONEY_REPORT_PATH = "/reports/money";
 export const AI_REPORT_PATH = "/reports/khatwa-ai";
 export const SALES_REPORT_PATH = "/reports/sales";
 export const CRM_ACTIVITY_REPORT_PATH = "/reports/crm-activity";
+export const OPERATIONS_REPORT_PATH = "/reports/operations";
 export const HEALTH_REPORT_PATH = "/reports/client-health";
 
 export interface ReportTab {
@@ -31,6 +32,6 @@ export const REPORT_TABS: ReportTab[] = [
   { id: "khatwa-ai", label: "Khatwa AI", to: AI_REPORT_PATH, open: every("clients.business_metrics", "aireviewer.view", "aireviewer.costs") },
   { id: "sales", label: "CRM sales", to: SALES_REPORT_PATH, open: any("crm.view", "crm.manage") },
   { id: "crm-activity", label: "CRM follow-up", to: CRM_ACTIVITY_REPORT_PATH, open: any("crm.view", "crm.manage") },
-  { id: "operations", label: "Operations · report", open: any("servers.view", "servers.manage", "servers.set_host_key") },
+  { id: "operations", label: "Operations · report", to: OPERATIONS_REPORT_PATH, open: any("servers.view", "servers.manage", "servers.set_host_key") },
   { id: "library", label: "All reports", open: every("clients.business_metrics") },
 ];

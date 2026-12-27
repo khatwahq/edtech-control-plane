@@ -185,11 +185,35 @@ export interface CrmActivityReport {
 }
 interface CallSlot { weekday: number; hour: number; calls: number; answered_bp: number | null }
 
+interface ServerRef { id: string; label: string }
+export interface OperationsDeployments { hidden: false; worked: number; failed: number; success_bp: number | null; previous_bp: number | null; by_month: { month: string; worked: number; failed: number }[] }
+export interface OperationsAlerts { hidden: false; count: number; previous: number | null; change_bp: number | null; open: number; by_kind: { kind: string; count: number; open: number }[] }
+export interface OperationsReport {
+  period: Span; compared_with: Span | null; client: ClientRef | null; servers: number; measured: number;
+  uptime: {
+    bp: number | null; previous_bp: number | null; down_minutes: number;
+    /** `days` is empty for a period over 92 days; a day that was not checked is null. */
+    rows: { server: ServerRef; client: ClientRef | null; bp: number | null; down_minutes: number | null; days: (number | null)[] }[];
+  };
+  deployments: Hidden | OperationsDeployments;
+  alerts: Hidden | OperationsAlerts;
+  versions: { newest: string | null; on_newest: number; unknown: number; rows: { tag: string; published_at: string | null; servers: number }[]; pinned: { client: ClientRef; tag: string }[] };
+  /** Now, whatever the period. `days` until the use passes `threshold_pct`. */
+  disks: { server: ServerRef; used_bp: number | null; forecast: { threshold_pct: number; status: "passed" | "growing" | "not_growing" | "not_enough_data"; days: number | null; basis_days: number } }[];
+  response: { month: string; ms: number | null }[];
+  recovery: { month: string; minutes: number | null; outages: number }[];
+}
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
     getCrmActivityReport: build.query<CrmActivityReport, ReportParams>({
       query: (params) => ({ url: "reports/crm-activity/", params }),
       providesTags: ["Prospects"],
+      extraOptions: { silent: true },
+    }),
+    getOperationsReport: build.query<OperationsReport, ReportParams>({
+      query: (params) => ({ url: "reports/operations/", params }),
+      providesTags: ["Servers", "Deployments", "Alerts"],
       extraOptions: { silent: true },
     }),
     getSalesReport: build.query<SalesReport, ReportParams>({
@@ -220,4 +244,4 @@ const reportsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetAiReportQuery, useGetCrmActivityReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;
+export const { useGetAiReportQuery, useGetCrmActivityReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOperationsReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;
