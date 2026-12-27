@@ -326,4 +326,7 @@ export const REPORTS_AR: Record<string, string> = {
   "Minutes": "الدقايق",
   "Day": "اليوم",
   "Score": "الدرجة",
+  "without {amount}, which has no exchange rate": "من غير {amount} اللي مالوش سعر صرف",
+  "Nothing was looked at.": "ما بصّيناش على حاجة.",
+  "{client} · {number} · {amount}": "{client} · {number} · {amount}",
 };

@@ -12,7 +12,7 @@ import { ReportShell } from "../kit/ReportShell";
 import { NoClients } from "../kit/ReportStates";
 import { type OverviewAi, type OverviewMoney, type OverviewReport, useGetOverviewReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { againstText, counted, countText, DAYS, INVOICES, platformSource } from "../words";
+import { againstText, counted, countText, DAYS, INVOICES, moneyText, platformSource } from "../words";
 import { AttentionCard, WeekCard } from "./NowCards";
 import { ClientsCard, DependenceCard, MoneyFlowCard, ProfitTrendCard, SourcesCard, StudentsCard } from "./TrendCards";
 
@@ -37,9 +37,9 @@ export function ReportsOverviewPage() {
       <ReportBody query={query} filters={filters}>
         {(report) => report.clients.count === 0 ? <NoClients client={report.client} text={fill("The first client you add shows here, with its money and its students.")} onAll={() => filters.setClient("")} /> : (
           <>
-            {!report.money.hidden && <LeftOut lists={[report.money.collected.without_rate, report.money.owed.without_rate, report.money.recurring.without_rate]} />}
+            {!report.money.hidden && <LeftOut lists={[report.money.collected.without_rate, report.money.owed.without_rate]} />}
             <OverviewKpis report={report} compare={filters.compare} />
-            <div className={PAIR}><AttentionCard report={report} query={filters.query} /><WeekCard week={report.week} /></div>
+            <div className={PAIR}><AttentionCard report={report} query={filters.query} /><WeekCard week={report.week} oneClient={report.client !== null} /></div>
             <div className={PAIR}>{!report.money.hidden && <MoneyFlowCard money={report.money} />}<StudentsCard students={report.students} />
               {!report.money.hidden && <SourcesCard money={report.money} />}{!report.money.hidden && !report.client && <DependenceCard money={report.money} />}
               {!report.money.hidden && report.money.profit && <ProfitTrendCard money={report.money} />}{!report.client && <ClientsCard clients={report.clients} />}</div>
@@ -78,11 +78,14 @@ function MoneyKpis({ money, ai, change, oneMonth }: { money: OverviewMoney; ai: 
   const { overdue, latest } = money.owed;
   const late = latest[0] ? counted(latest[0].days, language, DAYS) : "";
   const invoices = counted(overdue.invoices, language, INVOICES);
+  // the support share is of a whole month: its payments may also be among the collected ones, so what has no rate is named here and never added to theirs
+  const noRate = money.recurring.without_rate.map((one) => moneyText(one.amount_minor, language, one.currency)).join(" + ");
+  const support = oneMonth && ai?.revenue_micro ? fill("Support share, and {amount} from Khatwa AI beside it", { amount: `$${amountDigits(ai.revenue_micro, 0)}` }) : fill("Support share");
   const company = <Words>{fill("Only for all clients together.")}</Words>;
   return (
     <>
       <KpiCard label={fill("Collected")} sub={change(money.collected.change_bp)}><BigMoney minor={money.collected.amount_minor} /></KpiCard>
-      <KpiCard label={fill("Comes back every month")} sub={oneMonth && ai?.revenue_micro ? fill("Support share, and {amount} from Khatwa AI beside it", { amount: `$${amountDigits(ai.revenue_micro, 0)}` }) : fill("Support share")}>
+      <KpiCard label={fill("Comes back every month")} sub={noRate ? `${support} · ${fill("without {amount}, which has no exchange rate", { amount: noRate })}` : support}>
         <BigMoney minor={money.recurring.amount_minor} />
       </KpiCard>
       <KpiCard label={fill("Late · report")} tone={overdue.invoices > 0 ? "bad" : undefined}

@@ -73,6 +73,40 @@ describe("Reports, Overview", () => {
     expect(screen.getByRole("status")).toHaveTextContent("USD 40");
   });
 
+  it("never adds a payment without a rate twice: the support share names its own", async () => {
+    const usd = (amount_minor: number) => [{ currency: "USD", amount_minor, exponent: 2 }];
+    open({ money: { ...OVERVIEW_MONEY, collected: { ...OVERVIEW_MONEY.collected, without_rate: usd(150000) }, recurring: { ...OVERVIEW_MONEY.recurring, without_rate: usd(150000) } } });
+    expect(await screen.findByText("Not counted here, because there is no exchange rate: USD 1,500")).toBeVisible();
+    expect(await kpi("Comes back every month")).toHaveTextContent("without USD 1,500, which has no exchange rate");
+  });
+
+  it("names the support share's own when the period collected none of it", async () => {
+    open({ money: { ...OVERVIEW_MONEY, recurring: { ...OVERVIEW_MONEY.recurring, without_rate: [{ currency: "USD", amount_minor: 150000, exponent: 2 }] } } });
+    expect(await kpi("Comes back every month")).toHaveTextContent("without USD 1,500, which has no exchange rate");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("leaves the sales of the whole company out of one client's week", async () => {
+    open({ client: { id: "c1", name: "Sample Client 01" } });
+    const week = await card("What changed this week");
+    expect(week.getByText(/We collected/)).toBeVisible();
+    expect(week.queryByText(/demo/)).toBeNull();
+  });
+
+  it("does not say that nothing needs you when nothing was looked at", async () => {
+    open({ attention: { as_of: "2026-12-27", hidden: ["money", "client_health", "backups"], items: [] } });
+    const needs = await card("Needs you");
+    expect(needs.getByText("Nothing was looked at.")).toBeVisible();
+    expect(needs.queryByText("Nothing needs you today.")).toBeNull();
+  });
+
+  it("tells the late invoices of one client apart by their numbers", async () => {
+    const late = OVERVIEW_REPORT.attention.items.find((item) => item.code === "invoice_late")!;
+    const [one] = late.rows as Extract<AttentionItem, { code: "invoice_late" }>["rows"];
+    open(attention({ code: "invoice_late", count: 21, rows: [{ ...one!, invoice: "INV-1" }, { ...one!, invoice: "INV-2" }] }));
+    expect((await card("Needs you")).getByText(/· INV-1 · .*· INV-2 · .*and 19 more/)).toBeVisible();
+  });
+
   it("answers its questions in the lines under the titles", async () => {
     open();
     expect((await card("Where does our money come from?")).getByText("75% is licences paid once. 21% comes back every month.")).toBeVisible();
