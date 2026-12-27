@@ -215,6 +215,16 @@ def record_usage(link: AiTenant, usage: service.Usage, read_at: datetime) -> boo
     return True
 
 
+def keep_usage_before_a_new_cycle(link: AiTenant) -> None:
+    """A new renewal day starts a new cycle on the service at once, and it answers for the current cycle only: what was
+    used since the last reading would never reach the history. So the cycle that ends is read and kept first; when it
+    cannot be read the change is refused, before anything is sent."""
+    read_at = timezone.now()
+    with _reading():
+        usage = service.usage(link.remote_id)
+    record_usage(link, usage, read_at)
+
+
 def snapshot_usage() -> tuple[int, int, list[str]]:
     """Reads the current usage of every linked client, for the system (no user, read calls only). Returns how many
     rows were added, how many readings added none, and the error code of each failed call: one client's failure does
@@ -290,6 +300,8 @@ def update_tenant(actor, client_id, *, values: dict, request=None) -> tuple[AiTe
         before = service.get_tenant(link.remote_id)
     if "prosody_enabled" in values and before.prosody_enabled is None:
         raise Conflict("The AI server does not have this option yet. Update it first.", "prosody_not_supported")
+    if values.get("cycle_day", before.cycle_day) != before.cycle_day:
+        keep_usage_before_a_new_cycle(link)
     action = "aireviewer.tenant_updated"
     details = {
         **values,

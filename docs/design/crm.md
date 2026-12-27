@@ -217,7 +217,8 @@ A prospect is a private person who has not signed anything. The fields and their
   counts is its size.
 - **Demos** (`demos` in `GET /api/crm/follow-ups/counts/`): `this_week`, the demos due in the Cairo week `from`..`to`
   (Sunday to Saturday), done ones included and cancelled ones not; `next`, the date, time and status of the earliest
-  open demo that is not overdue, or null. No name and no title. With the page's `?assignee=` and scope.
+  open demo that is not overdue, or null. A converted lead's open demo still counts (a lost lead's
+  are cancelled with it, §2.4). No name and no title. With the page's `?assignee=` and scope.
 - **Audit**: `crm.prospect_created` and `crm.prospect_updated` name the fields (`estimate_minor`,
   `estimate_currency`, `package`), never an amount, a currency or a package.
 

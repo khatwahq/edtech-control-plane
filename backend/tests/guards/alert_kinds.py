@@ -1,8 +1,9 @@
 """Finds every alert kind the backend can raise, for the guard on ``notifications.categories`` (test_alert_kinds.py).
 
-It starts at the places a kind goes in (**sinks**): the first argument of ``notifications.services.open_alert``, an
-``alert_kind=`` of an outbox row, an ``"alert_kind"`` key, an ``Alert`` row written directly. The expression there is
-traced back to strings: a constant of any module, a branch, a local name, a loop over constants, one place of a tuple.
+It starts at the places a kind goes in (**sinks**): the first argument of ``notifications.services.open_alert``
+or ``tell``, an ``alert_kind=`` of an outbox row, an ``"alert_kind"`` key, an ``Alert`` row written directly. The
+expression there is traced back to strings: a constant of any module, a branch, a local name, a loop over constants,
+one place of a tuple.
 A kind that is a parameter makes every caller of that function a sink too. What cannot be traced is **reported**, never
 skipped, so a kind built in a way this does not understand fails the guard instead of escaping it.
 """
@@ -60,7 +61,7 @@ class Finder:
         self.modules = modules
         self.kinds: dict[str, str] = {}  # kind: where it was found first
         self.unresolved: list[str] = []
-        self.sinks = [Sink("notifications.services.open_alert", "kind")]
+        self.sinks = [Sink("notifications.services.open_alert", "kind"), Sink("notifications.services.tell", "kind")]
 
     def run(self) -> Finder:
         for module in self.modules:

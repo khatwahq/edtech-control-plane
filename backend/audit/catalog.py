@@ -637,6 +637,7 @@ _register("alert.resolved", "Alert resolved (its condition cleared)", "kind", "s
 _register(
     "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
 )
+_register("notification.told", "Inbox message written: work finished well", "kind", "subject_type", "subject_id")
 _register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
@@ -909,6 +910,16 @@ _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
 )
 _register(
+    "finance.invoice_correction_found", "The month's newer numbers differ, or no longer differ, from an issued invoice",
+    "correction_id", "invoice_id", "client_id", "number", "period", "differs", "report_id", "report_version",
+    "sales_totals_id",
+)  # fmt: skip
+_register(
+    "finance.invoice_correction_closed", "Correction of an issued invoice settled or dismissed", "correction_id",
+    "closing_id", "invoice_id", "client_id", "number", "period", "outcome",
+    "reason_given",
+)  # fmt: skip
+_register(
     "finance.credit_note_issued", "Credit note issued against an invoice", "credit_note_id", "number", "invoice_id",
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
@@ -1056,6 +1067,7 @@ _register(
     "pool_minutes",
     "starts_on",
     "minutes_set",
+    "cycle_day",
 )
 _register(
     "aireviewer.packs_replaced",
@@ -1069,6 +1081,9 @@ _register(
 _register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
 # the providers behind it (decision 57): never a budget's amount, a key or the service's words
 _register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+# a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
+_register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
+_register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------

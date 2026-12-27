@@ -13,10 +13,10 @@ interface FilterSelectProps {
 export function FilterSelect({ label, value, onValueChange, options, placeholder }: FilterSelectProps) {
   const id = useId();
   return (
-    <div className="space-y-2 mb-2">
+    <div className="mb-2 space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value || "any"} onValueChange={(next) => onValueChange(next === "any" ? "" : next)}>
-        <SelectTrigger id={id} className="h-12 w-full"
+        <SelectTrigger id={id} className="w-full"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();

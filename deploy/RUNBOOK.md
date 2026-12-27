@@ -597,6 +597,7 @@ docker compose -f deploy/compose.prod.yml exec -T backend python manage.py airev
 **You should see:** `ai usage snapshot: <n> recorded, <n> unchanged, 0 failed`. Recorded usage is never deleted.
 The same command then checks the AI providers' monthly budgets (an Inbox warning to Owners, nothing is stopped). A line
 `ai budget check: failed (<code>)` is about that check only: the usage was recorded, and the next hour tries again.
+`ai wallet check: failed (<code>)` says the same of the providers' balances (an Inbox alert to Owners when one runs low).
 
 ## 17. After one week of working HTTPS: raise HSTS
 

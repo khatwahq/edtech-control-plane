@@ -49,6 +49,13 @@ export interface OnboardingStep {
   link: string | null;
 }
 
+/** One check of the go-live list (backend onboarding checks): its step, a stable code and where it stands. */
+export interface OnboardingCheck {
+  step: string;
+  code: string;
+  status: "ok" | "blocked" | "warn" | "off";
+}
+
 export interface OnboardingSummary {
   id: string;
   client: ClientChoice;
@@ -95,6 +102,10 @@ const onboardingApi = api.injectEndpoints({
     }),
     getOnboardingClients: build.query<{ results: ClientChoice[] }, void>({
       query: () => "onboarding/clients/",
+      providesTags: ["Onboarding"],
+    }),
+    getOnboardingChecks: build.query<{ results: OnboardingCheck[] }, string>({
+      query: (id) => `${onboardingPath(id)}checks/`,
       providesTags: ["Onboarding"],
     }),
     getOnboarding: build.query<OnboardingDetail, string>({
@@ -144,6 +155,7 @@ export const {
   useGetOnboardingsQuery,
   useGetOnboardingClientsQuery,
   useGetOnboardingQuery,
+  useGetOnboardingChecksQuery,
   useStartOnboardingMutation,
   useSaveBrandMutation,
   useFinishBrandMutation,

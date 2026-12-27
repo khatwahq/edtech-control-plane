@@ -1324,7 +1324,7 @@ def days_until(at: datetime | None, now: datetime) -> int | None:
     return None if at is None else int((at - now).total_seconds() // 86400)
 
 
-def _certificate_at(health: ServerHealth | None) -> datetime | None:
+def certificate_at(health: ServerHealth | None) -> datetime | None:
     """The stored expiry the TLS alert counts from: the last certificate that was read. A later check that fails keeps
     it (an expired certificate is itself a failed check); a server without a probe target has none."""
     return None if health is None or health.target_error else health.tls_not_after
@@ -1388,7 +1388,7 @@ def fleet(user, key: str, servers, *, costs: bool, filters: dict, now: datetime 
             "report_fresh": fresh(health.last_report_at if health else None, REPORT_EVERY, now),
             "alerts": dict(counts),
             "features_days_left": days_until(stamp(features.get("expires_at")), now),
-            "certificate_days_left": days_until(_certificate_at(health), now),
+            "certificate_days_left": days_until(certificate_at(health), now),
             "renewal_date": server.renewal_date.isoformat() if server.renewal_date else None,
             "worst": _worst(state, counts["critical"], counts["warning"]),
         }

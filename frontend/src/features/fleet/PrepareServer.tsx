@@ -149,7 +149,7 @@ function RequestStep({ view, onCancel }: { view: PrepareView; onCancel?: () => v
       </section>
       <FormError message={error ? describeApiError(error) : null} />
       <DialogFooter>
-        {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Back</Button>}
+        {onCancel && <Button type="button" variant="ghost" onClick={onCancel}>Back</Button>}
         <Button type="submit" disabled={!ready || !release || typed.trim() !== server.label || sending.isLoading}>
           Read the host key
         </Button>

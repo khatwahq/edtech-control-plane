@@ -59,9 +59,12 @@ describe("Alerts page", () => {
     expect(critical).toHaveClass("bg-severity-critical", "text-severity-critical-foreground");
     expect(warning).toHaveAttribute("data-severity", "warning");
     expect(warning).toHaveClass("bg-severity-warning", "text-severity-warning-foreground", "border-severity-warning-edge");
-    const title = screen.getByRole("heading", { name: "Alerts", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, no banner, no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+    // the second page of the Inbox: its title and its tabs, this one current, and the same entry current in the sidebar
+    expect(screen.getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
+    const tabs = within(screen.getByRole("navigation", { name: "Inbox" }));
+    expect(tabs.getByRole("link", { name: "Messages" })).toHaveAttribute("href", "/inbox");
+    expect(tabs.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /^Inbox/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("lists the active alerts with their severity and flags an undelivered message", async () => {

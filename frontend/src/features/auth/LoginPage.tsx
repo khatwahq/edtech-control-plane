@@ -85,7 +85,7 @@ export function LoginPage() {
       >
         {/* keys: React must never reuse the email input's DOM node (and its value) for the code field */}
         <form key={useRecovery ? "recovery" : "totp"} className="space-y-4" onSubmit={submitCode}>
-          <Field colon={false} label={useRecovery ? t("auth.totp.recoveryLabel") : t("auth.totp.codeLabel")}>
+          <Field label={useRecovery ? t("auth.totp.recoveryLabel") : t("auth.totp.codeLabel")}>
             <Input
               name="code"
               required
@@ -121,11 +121,11 @@ export function LoginPage() {
   return (
     <AuthCard title={t("auth.signIn.title")} description={t("auth.signIn.description")}>
       <form key="password" className="space-y-4" onSubmit={submitPassword}>
-        <Field colon={false} label={t("auth.email")}>
+        <Field label={t("auth.email")}>
           <Input name="email" type="email" required autoFocus autoComplete="username" placeholder={t("auth.emailPlaceholder")} />
         </Field>
         <div className="space-y-1.5">
-          <Field colon={false} label={t("auth.password")} htmlFor={passwordId}>
+          <Field label={t("auth.password")} htmlFor={passwordId}>
             <span className="relative block w-full">
               <Input id={passwordId} name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password"
                 placeholder={t("auth.passwordPlaceholder")} className="h-12 pe-10" />

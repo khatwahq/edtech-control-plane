@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { STATE_INFO, STEP_LABELS, STEP_STATUS_TEXT, type StateTone } from "./codes";
 import type { DeploymentStep } from "./deploymentsApi";
@@ -14,10 +15,11 @@ const TONE_VARIANT: Record<StateTone, "success" | "gold" | "destructive" | "oran
 };
 
 export function DeploymentStateBadge({ state, className }: { state: string; className?: string }) {
+  const tx = useBoardText();
   const info = STATE_INFO[state];
   return (
     <Badge variant={info ? TONE_VARIANT[info.tone] : "secondary"} className={cn("whitespace-nowrap", className)}>
-      {info?.label ?? state.replaceAll("_", " ")}
+      {info ? tx(info.label) : state.replaceAll("_", " ")}
     </Badge>
   );
 }

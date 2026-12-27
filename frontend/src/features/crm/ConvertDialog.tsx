@@ -101,7 +101,7 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
         </DialogTrigger>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] flex flex-col">
+        <DialogContent size="form" className="max-h-[90vh] flex flex-col overflow-hidden">
           {done ? (
             <>
               <DialogHeader><DialogTitle>{prospect.name} is now a client</DialogTitle></DialogHeader>
@@ -160,7 +160,7 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
                 <FormError message={error && !Object.keys(fields).length ? convertErrorText(error) : null} />
                 {convertedTo && <ClientLinks clientId={convertedTo} />}
                 <DialogFooter>
-                  <Button type="button" variant="outline" onClick={() => reset(false)}>Cancel</Button>
+                  <Button type="button" variant="ghost" onClick={() => reset(false)}>Cancel</Button>
                   <Button type="submit" disabled={busy || !ready || Boolean(convertedTo)}>{busy ? "Converting…" : "Convert"}</Button>
                 </DialogFooter>
               </form>

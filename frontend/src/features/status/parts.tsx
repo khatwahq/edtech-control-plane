@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { SEVERITY_LOOK } from "@/components/ui/severity";
 import { RelativeTime } from "@/components/ui/when";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { isStale, LIMITS_TEXT, RANGE_LABELS, SOURCES, STATE_LABELS } from "./format";
 import type { Badge, ChartRange, HealthState, ValueRow } from "./statusApi";
@@ -41,11 +42,12 @@ const STATE_BADGE: Record<HealthState, Badge> = {
 };
 
 export function StateBadge({ state, className }: { state: HealthState; className?: string }) {
+  const tx = useBoardText();
   const look = BADGE_LOOK[STATE_BADGE[state] ?? "stale"];
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
       <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", look.dot)} />
-      {STATE_LABELS[state] ?? state}
+      {tx(STATE_LABELS[state] ?? state)}
     </span>
   );
 }

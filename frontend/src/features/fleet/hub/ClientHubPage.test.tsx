@@ -1,9 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "../fleetApi";
+import { activityText } from "./activityText";
 
 const CLIENT: ClientDetail = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
@@ -33,6 +35,20 @@ describe("Client hub", () => {
     expect(await screen.findAllByText("Not available yet")).not.toHaveLength(0);
   });
 
+  it("the header says since when, and the tabs follow the board's order", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage"), serve);
+    expect(await screen.findByText("since 2 Dec 2026")).toBeVisible();
+    const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support"]);
+  });
+
+  it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "finance.view"), serve);
+    expect(await screen.findByRole("tab", { name: "Money" })).toBeVisible();
+    const tabs = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Overview", "Platform", "Features", "Money", "People & support"]);
+  });
+
   it("a tab the person cannot open is not shown, and its data is never asked for", async () => {
     const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view"), serve);
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
@@ -45,5 +61,173 @@ describe("Client hub", () => {
     const { fetch } = renderApp("/clients/c1", meWith("servers.view"), serve);
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/clients"))).toEqual([]);
+  });
+
+  it("the header has exactly Open platform and the next step: no Manage client button", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [{ step: "brand", status: "warn" }]));
+    expect(await screen.findByRole("link", { name: /Next step: Brand/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open platform" })).toBeVisible();
+    expect(screen.queryByText("Manage client")).toBeNull();
+  });
+
+  it("Platform is the servers, the domain card and the data card: no Deployments table, no pin section", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat", "clients.manage"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
+    expect(screen.getByText("Data and video")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Deploy" })).toBeNull();
+    expect(screen.queryByText("Pinned release", { selector: "h2" })).toBeNull();
+    const card = within(screen.getByText("Domain and deploy").closest("section")!);
+    expect(card.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", "/deployments");
+    expect(card.getByRole("link", { name: "Pinned release" })).toBeVisible();
+  });
+
+  it("Create server opens the real create dialog for this client, only with servers.manage", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "servers.manage"), serve);
+    await user.click(await screen.findByRole("button", { name: "Create server" }));
+    expect(await screen.findByRole("heading", { name: "Create server for Client A" })).toBeVisible();
+    expect(screen.queryByText("Client")).toBeNull();
+  });
+
+  it("without servers.manage there is no Create server button", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view"), serve);
+    await screen.findByText("Domain and deploy");
+    expect(screen.queryByRole("button", { name: "Create server" })).toBeNull();
+  });
+
+  it("the old ?tab=releases address opens Platform; without servers.view there is no Platform tab", async () => {
+    renderApp("/clients/c1?tab=releases", meWith("clients.view", "servers.view"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("data-state", "active");
+  });
+
+  it("a deploy reader without servers.view gets no Platform tab", async () => {
+    renderApp("/clients/c1?tab=platform", meWith("clients.view", "deploy.uat"), serve);
+    await screen.findByRole("heading", { name: "Client A", level: 1 });
+    expect(screen.queryByRole("tab", { name: "Platform" })).toBeNull();
+  });
+
+  it("the People tab lists the contacts; Add person only with clients.manage", async () => {
+    renderApp("/clients/c1?tab=people", meWith("clients.view"), serve);
+    expect(await screen.findByText("Pat Contact")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Add person/ })).toBeNull();
+  });
+
+  it("Features and Deployments tabs follow their own permissions and ask for nothing otherwise", async () => {
+    const { fetch } = renderApp("/clients/c1?tab=features", meWith("clients.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Features" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Deployments" })).toBeNull();
+    expect(requestsOf(fetch).filter((line) => /features|deployments/.test(line))).toEqual([]);
+  });
+
+  it("the tabs follow the board's order, each behind its own permission", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "clients.onboard", "finance.view", "audit.view"), serve);
+    await screen.findByRole("tab", { name: "Platform" });
+    const names = within(screen.getByRole("tablist", { name: "Client sections" })).getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, "").trim());
+    expect(names.slice(0, 3)).toEqual(["Overview", "Platform", "Features"]);
+    expect(names.indexOf("Brand & look")).toBeGreaterThan(2);
+    expect(names.indexOf("Money")).toBeGreaterThan(names.indexOf("Brand & look"));
+    expect(names.indexOf("People & support")).toBeGreaterThan(names.indexOf("Money"));
+    expect(names).not.toContain("Deployments");
+    expect(names).not.toContain("Releases");
+  });
+
+  it("a features manager sees the Features tab", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "features.manage"), serve);
+    expect(await screen.findByRole("tab", { name: "Features" })).toBeVisible();
+  });
+
+  it("clients.manage sees Add person on the People tab", async () => {
+    renderApp("/clients/c1?tab=people", meWith("clients.view", "clients.manage"), serve);
+    expect(await screen.findByRole("button", { name: /Add person/ })).toBeVisible();
+  });
+
+  it("Suspend is offered only with clients.suspend", async () => {
+    renderApp("/clients/c1", meWith("clients.view"), serve);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Suspend/ })).toBeNull();
+  });
+
+  it("clients.suspend sees Suspend in the header", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "clients.suspend"), serve);
+    expect(await screen.findByRole("button", { name: /^Suspend/ })).toBeVisible();
+  });
+});
+
+const row = (state: string, client_id: string | null = "c1") => ({ id: `s-${state}`, label: state, client_id, state });
+function serveHeader(states: string[], checks: { step: string; status: string }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
+  return (request: Request, url: URL) => {
+    if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [...states.map((state) => row(state)), row("down", "other")] });
+    if (url.pathname === "/api/onboarding/") return Response.json({ results: onboardings });
+    if (url.pathname === "/api/onboarding/o1/checks/") return Response.json({ results: checks.map((check) => ({ ...check, code: check.step })) });
+    return serve(request, url);
+  };
+}
+const SERVERS_ME = meWith("clients.view", "servers.view", "clients.onboard");
+
+describe("Client hub header: health and next step", () => {
+  it.each([
+    [["ok", "ok"], "Healthy"],
+    [["ok", "degraded"], "Warning"],
+    [["ok", "degraded", "down"], "Down"],
+    [["ok", "silent"], "Down"],
+  ])("health of %j is %s (another client's servers do not count)", async (states, word) => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader(states));
+    expect(await screen.findByText(word)).toBeVisible();
+  });
+
+  it("no health chip without servers, with only maintenance, or without a server reader", async () => {
+    for (const [me, states] of [[SERVERS_ME, []], [SERVERS_ME, ["maintenance", "unknown"]], [meWith("clients.view", "clients.onboard"), ["ok"]]] as const) {
+      const { fetch } = renderApp("/clients/c1", me, serveHeader([...states]));
+      expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText(/^(Healthy|Warning|Down)$/)).toBeNull();
+      if (me !== SERVERS_ME) expect(requestsOf(fetch).filter((line) => line.includes("monitoring"))).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("Next step names the first step that is not ok or off, and links to where it is done", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok" }, { step: "contract", status: "off" }, { step: "server_setup", status: "blocked" }, { step: "brand", status: "warn" },
+    ]));
+    const link = await screen.findByRole("link", { name: /Next step: Server setup/ });
+    expect(link).toHaveAttribute("href", "/clients/c1?tab=platform");
+  });
+
+  it("Next step is hidden when every step is ok, without an onboarding row, and without onboarding access", async () => {
+    for (const [me, handler] of [
+      [SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "brand", status: "off" }])],
+      [SERVERS_ME, serveHeader([], [{ step: "brand", status: "warn" }], [])],
+      [meWith("clients.view"), serveHeader([], [{ step: "brand", status: "warn" }])],
+    ] as const) {
+      renderApp("/clients/c1", me, handler);
+      expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("link", { name: /Next step/ })).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe("hub activity text", () => {
+  it("English shows the catalog label; Arabic the Egyptian sentence by key; unknown falls back", () => {
+    const event = { action: "clients.created", action_label: "A client was created" };
+    expect(activityText(event, "en")).toBe("A client was created");
+    expect(activityText(event, "ar")).toBe("عميل اتعمل");
+    expect(activityText({ action: "x.unknown_event" }, "ar")).toBe("x.unknown_event");
+    expect(activityText({ action: "x.unknown_event", action_label: "Words" }, "ar")).toBe("Words");
+  });
+  it("a deployment event is Egyptian Arabic by key, never the English label", () => {
+    expect(activityText({ action: "deployment.verified", action_label: "Deployment verified against the reported version" }, "ar")).toBe("deploy اتأكّد على الإصدار اللي السيرفر بلّغ بيه");
+  });
+  it("a client edit names what changed (field names only, known ones, never a value)", () => {
+    const event = { action: "clients.updated", action_label: "Client edited", details: { fields: ["domain", "notes", "unknown_field", 5], support_whatsapp: "set" } };
+    expect(activityText(event, "en")).toBe("Client edited: Domain, Notes");
+    expect(activityText(event, "ar")).toBe("عميل اتعدّل: الدومين، الملاحظات");
+    expect(activityText({ ...event, details: null }, "ar")).toBe("عميل اتعدّل");
+    expect(activityText({ ...event, details: { fields: "domain" } }, "en")).toBe("Client edited");
+    expect(activityText({ action: "clients.created", action_label: "x", details: { fields: ["domain"] } }, "en")).toBe("x");
   });
 });

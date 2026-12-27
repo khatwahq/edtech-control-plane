@@ -424,7 +424,8 @@ through these actions (409 `use_suspend_action` on a plain edit); one undecided 
 "The client's current package" is, as built, its **newest signed file's set** (the latest intent: a file signed after
 the installed or confirmed one, even one not yet confirmed or one that failed), falling back to the base when there is
 no newer file: a pending change never blocks a suspension, and the un-suspension restores that change rather than the
-older confirmed set (PR 3i review; `features.signer.intent_of`).
+older confirmed set (PR 3i review; `features.signer.intent_of`). One exception: a feature that needs screens and is on
+no server yet is left out (SECURITY_AND_PERMISSIONS.md, "A feature that needs screens").
 
 ### 4.2 What a suspended platform does (decision 29)
 

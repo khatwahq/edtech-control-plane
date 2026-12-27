@@ -44,7 +44,8 @@ function serve(client: ClientDetail, state: Suspension, overrides: (request: Req
 }
 
 async function openClient(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
   return within(await screen.findByRole("dialog", { name: "Client A" }));
 }
 
@@ -54,20 +55,20 @@ const OWNER = { ...meWith("clients.view", "clients.suspend", "features.sign"), r
 describe("Suspending a client", () => {
   it("the clients list shows Suspension pending, not Suspended, until the file is installed (Supervisor 22:35)", async () => {
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, HELD));
-    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest("[role=row]") as HTMLElement;
     await waitFor(() => expect(within(row).getByText("Suspension pending")).toBeInTheDocument());
-    expect(within(row).queryByText("Suspended")).toBeNull();
+    expect(within(row).queryByText("Stopped")).toBeNull();
   });
 
   it("the clients list shows Suspended once done, and the plain status for a client never suspended", async () => {
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, { ...SENT, state: "suspended" }));
-    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
-    expect(await within(row).findByText("Suspended")).toBeInTheDocument();
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest("[role=row]") as HTMLElement;
+    expect(await within(row).findByText("Stopped")).toBeInTheDocument(); // the board's word for a suspended client
   });
 
   it("the clients list shows Un-suspension pending while the un-suspend is not installed", async () => {
     renderApp("/clients", meWith("clients.view"), serve(CLIENT, { ...HELD, status: "active", state: "unsuspension_pending" }));
-    const row = (await screen.findByRole("button", { name: "Client A" })).closest("tr")!;
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest("[role=row]") as HTMLElement;
     await waitFor(() => expect(within(row).getByText("Un-suspension pending")).toBeInTheDocument());
   });
 
@@ -212,7 +213,7 @@ describe("Suspending a client", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Suspend Client A?" }));
     await user.type(dialog.getByLabelText("Reason"), "Overdue");
     await user.click(dialog.getByRole("button", { name: "Suspend client" }));
-    expect(await dialog.findByText(/An Owner may cancel it on the Features file tab/)).toBeVisible();
+    expect(await dialog.findByText(/An Owner may cancel it on the client's page, under Features, Technical details/)).toBeVisible();
   });
 
   it("a second Owner sees Approve now and Cancel; Approve asks for a fresh code first, then a confirm", async () => {
@@ -316,5 +317,32 @@ describe("Suspending a client", () => {
     const form = within(await screen.findByRole("dialog", { name: "Edit client Client A" }));
     expect(form.queryByRole("combobox", { name: "Status" })).toBeNull();
     expect(form.getByRole("combobox", { name: "Kind" })).toBeVisible();
+  });
+
+  it("a state that cannot be read says so on the client's page, instead of no note", async () => {
+    let fails = true;
+    const user = userEvent.setup();
+    renderApp("/clients/c1", meWith("clients.view"), serve(SUSPENDED, SENT, (_request, url) =>
+      (fails && url.pathname === "/api/clients/c1/suspension/" ? apiError(500, "server_error") : undefined)));
+    const title = await screen.findByText("Could not load the client's suspension");
+    expect(screen.queryByRole("status", { name: "Suspension pending" })).toBeNull();
+    fails = false;
+    await user.click(within(title.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("status", { name: "Suspension pending" })).toBeVisible();
+  });
+
+  it("an Owner who reads Arabic gets the note, its actions and the dialog in Arabic", async () => {
+    const user = userEvent.setup();
+    const me = { ...OWNER, language: "ar" as const };
+    renderApp("/clients/c1", me, serve(SUSPENDED, { ...HELD, servers_disagreeing: ["alpha-1"] }));
+    const note = await screen.findByRole("status", { name: "الإيقاف مستني" });
+    expect(note).toHaveTextContent("الإيقاف مستني لحد 12:15 (القاهرة)");
+    expect(within(note).getByRole("button", { name: "وافق دلوقتي" })).toBeVisible();
+    // names stay as they are; every other word is Arabic
+    expect(note.textContent!.replace(/alpha-1|Owners?/g, "")).not.toMatch(/[A-Za-z]{2,}/);
+    await user.click(screen.getByRole("button", { name: "إلغاء الإيقاف" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("alert");
+    expect(dialog.textContent!.replace(/Client A|Owners?|features|Features/g, "")).not.toMatch(/[A-Za-z]{2,}/);
   });
 });

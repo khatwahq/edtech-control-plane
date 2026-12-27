@@ -58,6 +58,12 @@ class LockOrderViolation(RuntimeError):
     """A row lock or row change after the audit head lock in the same transaction (DEVELOPMENT.md, "Lock order")."""
 
 
+def visible_events(user):
+    """The events ``user`` may read, as the audit page scopes them (``audit.view``; ``own``: the events they did), for
+    another app's read-only view of one thing's history."""
+    return AuditEvent.objects.for_user(user, "audit.view")
+
+
 def recorded(action: str, *, outcome: str = SUCCESS, by=None, between=None, **details) -> bool:
     """Whether the log holds an event of ``action`` with ``outcome`` whose details carry each of ``details`` (compared
     as details are stored: a UUID as its text), done by the staff user whose id is ``by`` when it is given, and
@@ -200,9 +206,16 @@ def record(
 def batch():
     """Holds the events recorded inside the block and appends them, in order, when the block ends normally: the head
     lock is then the last lock of the transaction. Must run inside the transaction of the change; a block that raises
-    appends nothing. Nested blocks join the outermost."""
-    if getattr(_state, "pending", None) is not None:
-        yield
+    appends nothing. Nested blocks join the outermost; a nested one that raises takes its own events back, so a caller
+    that catches the error (its savepoint is undone) records nothing that did not happen."""
+    joined = getattr(_state, "pending", None)
+    if joined is not None:
+        before = len(joined)
+        try:
+            yield
+        except BaseException:
+            del joined[before:]
+            raise
         return
     if not connection.in_atomic_block:
         raise RuntimeError("audit.batch() runs inside the transaction of the change it records")

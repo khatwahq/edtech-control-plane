@@ -40,7 +40,17 @@ from rest_framework.views import APIView
 from notifications.models import Alert
 from rbac import services as rbac
 
-from . import allocations, commission, delivery, finance_settings, invoices, order_credits, overdue, settlement
+from . import (
+    allocations,
+    commission,
+    corrections,
+    delivery,
+    finance_settings,
+    invoices,
+    order_credits,
+    overdue,
+    settlement,
+)
 from .exceptions import StaleVersion
 from .models import (
     READERS,
@@ -258,6 +268,10 @@ def _one(user, pk) -> dict:
     hidden = data["commission"] == "hidden"
     data["allocations"] = [] if hidden else [allocations.data(link) for link in links]
     data["allocations_hidden"] = hidden and links.exists()
+    correction = corrections.readable(user, _reader(user)).filter(invoice=row).first()
+    data["correction"] = (
+        corrections.data(correction, BUSINESS in rbac.effective_permissions(user)) if correction is not None else None
+    )
     data["sends"] = [delivery.send_data(send) for send in sends.order_by("-sent_at", "-id")]  # PR F9: newest first
     return data
 

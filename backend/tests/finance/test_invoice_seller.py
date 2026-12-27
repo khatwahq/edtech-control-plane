@@ -147,7 +147,8 @@ def test_the_sellers_texts_are_one_visible_line(field):
     for code in (0x85, 0x2028, 0x2029, 0x202E, 0x2066, 0x9B):
         with pytest.raises(Invalid):
             checked(f"First{chr(code)}Seller")
-    for text in (chr(0x200B), f" {chr(0x200D)}{chr(0xFEFF)} "):
+    blank = [0x200B, 0x3164, 0x2800, 0x034F, 0xFE0F, 0xFFA0]  # a filler, an empty braille cell, marks on nothing
+    for text in (*map(chr, blank), f" {chr(0x200D)}{chr(0xFEFF)} "):
         with pytest.raises(Invalid):
             checked(text)
     arabic = f"شركت{chr(0x200C)}مثال {chr(0x200F)}(تجريبي) 😀"  # a joiner and a direction mark belong to the text

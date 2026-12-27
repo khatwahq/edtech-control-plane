@@ -143,6 +143,13 @@ export interface Deliveries {
 
 const signerPath = (clientId: string, rest: string) => `clients/${encodeURIComponent(clientId)}/features/${rest}/`;
 
+/** The client's "Powered by Khatwa" switch and the client version a change names. */
+export interface PoweredBy {
+  client: string;
+  powered_by_khatwa: boolean;
+  version: number;
+}
+
 export const signerApi = api.injectEndpoints({
   endpoints: (build) => ({
     /** The chosen set a signing would sign now, and the version the request names (features.sign). */
@@ -175,6 +182,16 @@ export const signerApi = api.injectEndpoints({
       // a stale version reloads the chosen set, so the dialog shows what would be signed now
       invalidatesTags: (_result, error) => (!error ? ["Signing"] : (error as { code?: string }).code === "stale_version" ? ["ChosenPackage"] : []),
     }),
+    getPoweredBy: build.query<PoweredBy, string>({
+      query: (clientId) => signerPath(clientId, "powered-by"),
+      providesTags: ["Signing"],
+    }),
+    // features.sign and a step-up (purpose features.sign): the base query asks for a fresh code and sends it once more.
+    setPoweredBy: build.mutation<PoweredBy, { clientId: string; shown: boolean; reason: string; version: number }>({
+      query: ({ clientId, shown, reason, version }) => ({ url: signerPath(clientId, "powered-by"), method: "POST", body: { powered_by_khatwa: shown, reason, version } }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (!error ? ["Signing", "Clients"] : (error as { code?: string }).code === "stale_version" ? ["Signing", "Clients"] : []),
+    }),
     getMacRotations: build.query<{ results: MacRotation[] }, string>({
       query: (clientId) => signerPath(clientId, "mac-rotation"),
       providesTags: ["Signing"],
@@ -201,6 +218,8 @@ export const signerApi = api.injectEndpoints({
 
 export const {
   useGetSignableQuery,
+  useGetPoweredByQuery,
+  useSetPoweredByMutation,
   useGetSigningRequestsQuery,
   useGetFeatureFilesQuery,
   useGetDeliveriesQuery,

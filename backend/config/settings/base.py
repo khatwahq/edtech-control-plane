@@ -410,6 +410,12 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute=0, hour=6, day_of_month=3),
     },
     "finance-reconcile-sales": {"task": "finance.tasks.reconcile_sales", "schedule": 5 * 60},
+    # finance (design/finance.md §2.4): issued invoices whose month's sales or orders changed since. Finds, never fixes.
+    "finance-invoice-corrections": {
+        "task": "finance.tasks.check_invoice_corrections",
+        "schedule": 15 * 60,
+        "options": {"expires": 600},
+    },
     "finance-overdue-invoices": {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),

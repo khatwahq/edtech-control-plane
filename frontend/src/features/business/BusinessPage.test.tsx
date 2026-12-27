@@ -161,4 +161,44 @@ describe("Business numbers", () => {
     expect(screen.queryByRole("button", { name: /export|download|copy|print|csv/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /export|download|csv/i })).toBeNull();
   });
+
+  it.each([
+    ["7 days", "?period=7d"], ["30 days", "?period=30d"], ["This month", "?period=this_month"], ["Last month", "?period=last_month"],
+    ["This year", "?period=this_year"], ["Lifetime", "?period=lifetime"],
+  ])("the period filter: %s asks for %s, and the history follows the period", async (label, query) => {
+    const user = userEvent.setup();
+    const answer: ClientBusiness = { ...BUSINESS, days: DAYS.slice(-7), period: { name: "x", from: "2027-03-24", to: "2027-03-30" } };
+    const { fetch } = renderApp("/clients/c1/business", meWith("clients.business_metrics"),
+      (_request, url) => (url.pathname === "/api/clients/c1/business/" ? Response.json(url.search ? answer : BUSINESS) : undefined));
+    expect(await screen.findByRole("radio", { name: "Last 30 days / 12 months" })).toBeChecked();
+    expect(screen.getByRole("tab", { name: "12 months" })).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: label }));
+    const chart = await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
+    await waitFor(() => expect(within(chart).getAllByRole("listitem")).toHaveLength(7));
+    expect(requestsOf(fetch).filter((line) => line.includes("/business/"))).toEqual(["GET /api/clients/c1/business/", `GET /api/clients/c1/business/${query}`]);
+    // the 30 days / 12 months switch is the default window's; a period replaces it
+    expect(screen.queryByRole("tab", { name: "12 months" })).toBeNull();
+    expect(screen.getByText("24 to 30 Mar 2027")).toBeVisible();
+  });
+
+  it("a period longer than 92 days answers months only: the charts show them", async () => {
+    const user = userEvent.setup();
+    const answer: ClientBusiness = { ...BUSINESS, days: [], period: { name: "lifetime", from: "2026-01-01", to: "2027-03-30" }, series_truncated: true };
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"),
+      (_request, url) => (url.pathname === "/api/clients/c1/business/" ? Response.json(url.search ? answer : BUSINESS) : undefined));
+    await user.click(await screen.findByRole("radio", { name: "Lifetime" }));
+    const chart = await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
+    await waitFor(() => expect(within(chart).getAllByRole("listitem")).toHaveLength(12));
+    expect(screen.getByText(/Only the newest 120 months are shown/)).toBeVisible();
+  });
+
+  it("keeps the period in the URL", async () => {
+    const user = userEvent.setup();
+    const { fetch, router } = renderApp("/clients/c1/business?period=custom&from=2026-03-01&to=2026-03-10", meWith("clients.business_metrics"), serve());
+    expect(await screen.findByRole("radio", { name: "Custom" })).toBeChecked();
+    await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
+    expect(requestsOf(fetch).filter((line) => line.includes("/business/"))).toEqual(["GET /api/clients/c1/business/?period=custom&from=2026-03-01&to=2026-03-10"]);
+    await user.click(screen.getByRole("radio", { name: "30 days" }));
+    expect(router.state.location.search).toBe("?period=30d");
+  });
 });

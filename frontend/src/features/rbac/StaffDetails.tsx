@@ -113,7 +113,7 @@ function LifecycleForm({ user, action, close, ...options }: StaffProps & { actio
       {action === "reinvite" && <StaffRolePicker {...options} value={roles} onChange={setRoles} errors={roleErrors} />}
       <FormError message={error && !roleErrors?.length ? describeApiError(error) : undefined} />
       <div className="flex flex-wrap justify-end gap-2">
-        <AlertDialogCancel asChild><Button variant="outline">Go back</Button></AlertDialogCancel>
+        <AlertDialogCancel asChild><Button variant="ghost">Go back</Button></AlertDialogCancel>
         <Button variant={action === "deactivate" || action === "cancel" ? "destructive" : "default"} onClick={confirm}>{label}</Button>
       </div>
     </fieldset>
