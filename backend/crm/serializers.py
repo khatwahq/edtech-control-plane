@@ -1,5 +1,6 @@
 """Explicit serializers for the crm API. Inputs are closed (an unknown field answers 400). Outputs never carry a
-contact: the list has none at all, the detail has each one masked (``contacts``), and only the reveal returns one."""
+contact in clear: the leads list has the phone masked, the detail each one masked (``contacts``), and only the reveal
+returns one."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from .models import (
     Color,
     FollowUp,
     LostReason,
+    Priority,
     Prospect,
     ProspectActivity,
     Source,
@@ -93,9 +95,10 @@ def _next_followup(obj, now) -> dict | None:
 
 
 class ProspectSerializer(StrictModelSerializer):
-    """A prospect in a list: no contact data at all (§2.6). The queryset must ``select_related("assignee",
-    "package")``. ``package``: the package the lead is interested in, archived or not. ``next_follow_up`` is set when
-    the queryset was annotated by ``views.with_next_followup`` (else null)."""
+    """A prospect in a list, with no contact data (§2.6; ``ProspectRowSerializer`` adds the masked phone). The
+    queryset must ``select_related("assignee", "package")``. ``package``: the package the lead is interested in,
+    archived or not. ``next_follow_up`` is set when the queryset was annotated by ``views.with_next_followup`` (else
+    null)."""
 
     stage = serializers.CharField(source="stage_id", read_only=True)
     source = serializers.CharField(source="source_id", read_only=True, allow_null=True)
@@ -135,12 +138,73 @@ class ProspectSerializer(StrictModelSerializer):
             "estimate_minor",
             "estimate_currency",
             "package",
+            "priority",
             "last_activity_at",
             "next_follow_up",
             "version",
             "created_at",
             "updated_at",
         ]
+        read_only_fields = fields
+
+
+FIRST_LINE = 160
+
+
+def last_action(activity, now) -> dict | None:
+    """What a person last did on a lead, for its row: ``text`` is the first line of what was written, at most
+    ``FIRST_LINE`` characters, and ``more`` says that there is more of it on the timeline."""
+    if activity is None:
+        return None
+    whole = activity.body.strip()
+    line = whole.splitlines()[0].strip() if whole else ""
+    text = line if len(line) <= FIRST_LINE else line[: FIRST_LINE - 1].rstrip() + "\u2026"
+    return {
+        "id": str(activity.pk),
+        "kind": activity.kind,
+        "outcome": activity.outcome,
+        "by": str(activity.author_id),
+        "by_name": activity.author.name,
+        "at": activity.occurred_at,
+        "text": text,
+        "more": text != whole,
+    }
+
+
+class ProspectRowSerializer(ProspectSerializer):
+    """A row of the leads list: the prospect, its next step with its words, what was done last and its phone,
+    **masked**. The context holds the page's own ``actions``, ``steps`` and ``contacted`` (``views.row_facts``), so a
+    page costs a fixed number of queries."""
+
+    next_follow_up = serializers.SerializerMethodField()
+    last_action = serializers.SerializerMethodField()
+    never_contacted = serializers.SerializerMethodField()
+    phone_masked = serializers.SerializerMethodField()
+    has_whatsapp = serializers.SerializerMethodField()
+
+    def get_next_follow_up(self, obj) -> dict | None:
+        step = self.context["steps"].get(obj.pk)
+        if step is None:
+            return None
+        facts = due_facts(step.due_on, step.due_time, self.context["now"])
+        return {**facts, "id": str(step.pk), "kind": step.kind, "title": step.title, "version": step.version}
+
+    def get_last_action(self, obj) -> dict | None:
+        return last_action(self.context["actions"].get(obj.pk), self.context["now"])
+
+    def get_never_contacted(self, obj) -> bool:
+        return obj.pk not in self.context["contacted"]
+
+    def get_phone_masked(self, obj) -> str | None:
+        """The phone, or the WhatsApp number of a lead without one, as the sheet masks it."""
+        field = "phone" if obj.has_contact("phone") else "whatsapp"
+        return contacts.mask(field, contacts.unseal(obj, field))
+
+    def get_has_whatsapp(self, obj) -> bool:
+        return obj.has_contact("whatsapp")
+
+    class Meta(ProspectSerializer.Meta):
+        fields = [*ProspectSerializer.Meta.fields, "last_action", "never_contacted", "phone_masked", "has_whatsapp"]
         read_only_fields = fields
 
 
@@ -316,6 +380,7 @@ class _ProspectFields(ClosedSerializer):
     estimate_minor = serializers.IntegerField(min_value=0, max_value=ESTIMATE_MAX, required=False, allow_null=True)
     estimate_currency = serializers.RegexField(CURRENCY, required=False, allow_null=True, allow_blank=True)
     package = serializers.UUIDField(required=False, allow_null=True)
+    priority = serializers.ChoiceField(choices=Priority.choices, required=False)
 
 
 class ProspectCreateSerializer(_ProspectFields):
@@ -354,6 +419,11 @@ class BulkItemSerializer(ClosedSerializer):
 
 class BulkAssignSerializer(ClosedSerializer):
     assignee = serializers.UUIDField(allow_null=True)
+    items = BulkItemSerializer(many=True, allow_empty=False, max_length=BULK_MAX)
+
+
+class BulkStageSerializer(ClosedSerializer):
+    stage = serializers.SlugField(max_length=40)
     items = BulkItemSerializer(many=True, allow_empty=False, max_length=BULK_MAX)
 
 

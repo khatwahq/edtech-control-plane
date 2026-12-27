@@ -170,7 +170,7 @@ A prospect is a private person who has not signed anything. The fields and their
 | activity `body`, `notes`, follow-up `title` | plain (free text cannot be searched once encrypted) | not searched in v1 | sheet only |
 
 - Recommended (CQ3 option 1). The cost: no "numbers starting with 010" search. The gain: the most sensitive fields
-  are not in a dump, the list API carries no contact data at all, and a person who wants to copy contact details must
+  are not in a dump, the list API carries at most a masked phone, and a person who wants to copy contact details must
   open each prospect and press "Show", which is logged and throttled. Export is banned (decision 22), so this is the
   remaining bulk path, and it is the one this closes.
 - **Search by phone or email is a `POST`** (`/api/crm/prospects/lookup/`, the value in the body), never a query
@@ -436,7 +436,8 @@ the split: both stay out unless the owner adds them.
 
 - **At rest**: contacts encrypted under `DATA_KEK`; a dump or backup alone does not hold them (the KEK is never in
   the backup, SECURITY_AND_PERMISSIONS.md §3). Names and free text are plain, and are erased on the retention clock.
-- **In answers**: lists, the board, counts and "My follow-ups" carry no contact data; the detail carries it masked;
+- **In answers**: the board, counts and "My follow-ups" carry no contact data; the leads list (Screen 70) carries the phone
+  **masked**, as the detail does, and its next follow-up's title; the detail carries it masked;
   only a reveal by a `crm.manage` holder returns one field, audited and throttled (a burst beyond the limit is 429,
   recorded as refused, so an insider copying contacts one by one shows in the audit log).
 - **Elsewhere**: never in the audit log, a notification, a log line, a URL (the lookup is a `POST`) or browser
@@ -552,3 +553,18 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
   - C8 waits for the lawyer's check (Q9) before it runs on real data.
   - The digest part of C5 waits for the channel decision.
 
+## 12. The redesign of 27 December 2026 (boards 70 to 74): what the API gives
+
+**The leads list (Screen 70)**, `GET /api/crm/prospects/`. Each row has, besides the fields above:
+
+- `last_action`: what a person last did (`kind`, `outcome`, `by`, `by_name`, `at`), with the first line of what was written
+  (`text`, at most 160 characters) and `more` when the timeline has more. What the services recorded is not an action.
+- `never_contacted`: nobody ever called, messaged or met the lead. A note alone does not count as contact.
+- `next_follow_up` with its `id`, `kind`, `title` and `version`, so it can be done or snoozed from the row.
+- `priority` (`high`, `medium`, `low`; `medium` for every lead there was), `phone_masked` and `has_whatsapp`.
+
+The saved filters: `assignee=me`, `next=today`, `next=overdue`, `never_contacted=true`; also `priority=` and the sort `-priority`.
+`counts/` gives `mine`, `due_today`, `overdue` and `never_contacted` over the open leads, as those filters list them.
+
+**In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
+`version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.
