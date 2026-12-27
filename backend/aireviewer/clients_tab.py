@@ -211,7 +211,10 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
     The service is asked first and the row is written only after it said yes, so the panel never records a plan that is
     not in force; when the answer is lost nothing is recorded and the error says the outcome is unknown. Repeating is
     safe: the pool is set, not added to. A plan that starts before the one in force corrects an earlier month: it is
-    recorded, and today's minutes stay as they are."""
+    recorded, and today's minutes stay as they are.
+
+    ``cycle_day`` changes the renewal day in the same call. The service counts a month by its first day, so a new
+    renewal day starts a new one at once: minutes used and extra minutes of the old one no longer count."""
     services._require(actor, MANAGE)
     services._require_enabled()
     services._panel_client(client_id, writable=True)
@@ -226,12 +229,14 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
         price_micro, minutes = standard.standard_price_micro, standard.standard_pool_ms // MS_PER_MINUTE
     else:
         price_micro, minutes = values["price_micro"], values["minutes"]
+    cycle_day = values.get("cycle_day")
     action = "aireviewer.plan_recorded"
     details = {
         "remote_ref": link.remote_id,
         "kind": values["kind"],
         "pool_minutes": minutes,
         "starts_on": values["starts_on"].isoformat(),
+        **({"cycle_day": cycle_day} if cycle_day else {}),
     }
     services._authorise(actor, request, TENANT_PURPOSE, action, link.client_id, details)
 
@@ -252,9 +257,12 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
                 created_by=actor,
             )
             applies = in_force([*rows, row], today) is row
-            if applies:
-                after = service.update_tenant(link.remote_id, {"pool_minutes": minutes}, changed_by=str(actor.pk))
-                if after.pool_ms != row.pool_ms:
+            wanted = {"pool_minutes": minutes} if applies else {}
+            if cycle_day:
+                wanted["cycle_day"] = cycle_day
+            if wanted:
+                after = service.update_tenant(link.remote_id, wanted, changed_by=str(actor.pk))
+                if (applies and after.pool_ms != row.pool_ms) or (cycle_day and after.cycle_day != cycle_day):
                     raise service.ServiceError(service.BAD_RESPONSE)
             row.save()
             services._record(

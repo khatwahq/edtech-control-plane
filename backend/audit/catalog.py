@@ -1057,6 +1057,7 @@ _register(
     "pool_minutes",
     "starts_on",
     "minutes_set",
+    "cycle_day",
 )
 _register(
     "aireviewer.packs_replaced",
