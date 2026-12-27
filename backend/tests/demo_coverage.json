@@ -59,6 +59,19 @@
       }
     },
     "/fleet/status": {"page": "/fleet/status", "api": [{"path": "monitoring/fleet/", "check": ["results", "summary.servers"]}]},
+    "/servers/:id": {
+      "page": "/servers/{status_server}",
+      "sweep_allows": ["No deploy on this server yet."],
+      "api": [{"path": "servers/{status_server}/page/", "check": ["server.label", "resources.reported_at", "health.backup.last_ok"]}],
+      "tabs": {
+        "deployments": {"page": "/servers/{status_server}?tab=deployments", "api": ["deployments/"], "note": "the seed's deployments are on other servers of its fleet; this one's own list may be empty"},
+        "backups": {"page": "/servers/{status_server}?tab=backups", "api": ["servers/{status_server}/page/backups/?kind=dump"]},
+        "monitoring": {"page": "/servers/{status_server}?tab=monitoring", "api": [{"path": "servers/{status_server}/page/metrics/?range=24h", "check": ["series.cpu_pct"]}, "servers/{status_server}/page/alerts/"]},
+        "security": {"page": "/servers/{status_server}?tab=security", "api": [{"path": "servers/{status_server}/page/", "check": ["security.reported_at", "certificate.expires_at"]}]},
+        "activity": {"page": "/servers/{status_server}?tab=activity", "api": ["servers/{status_server}/page/activity/"]},
+        "danger": {"page": "/servers/{status_server}?tab=danger", "exempt": "three actions nothing backs yet, marked Soon: no read of its own"}
+      }
+    },
     "/fleet/servers/:id/status": {
       "page": "/fleet/servers/{status_server}/status",
       "api": [{"path": "servers/{status_server}/status/", "check": ["tabs.overview"]}, {"path": "servers/{status_server}/status/history/?range=24h", "check": ["series.cpu_pct"]}],
