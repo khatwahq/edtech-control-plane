@@ -211,6 +211,7 @@ export function ServersPage() {
                   to={word ? `/servers?closed=true&server=${encodeURIComponent(row.id)}` : `/servers/${encodeURIComponent(row.id)}`} />
               ))}
             </Table>
+            {closed && [archived, ended].some((list) => list.currentData?.next) && <p role="note" className="m-0 px-3.5 pt-2 text-[12.5px] text-t3">{tx("Only the first 100 of each kind are listed here, by name.")}</p>}
             {!loading && <div className="mt-1.5 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">{fill(closed ? "{n} of {total}" : "{n} of {total} · click a row to open the server page", { n: shown.length, total: serversOf(total, language) })}</div>}
           </div>
         )}

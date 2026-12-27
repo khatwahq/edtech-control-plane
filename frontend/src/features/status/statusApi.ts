@@ -38,6 +38,8 @@ export interface FleetRow {
   uptime_30d: number | null;
   last_report_at: string | null;
   report_fresh: boolean;
+  /** Whether the outside check is recent; an older server leaves it out. */
+  probe_fresh?: boolean;
   alerts: AlertCounts;
   features_days_left: number | null;
   /** Whole days, 0 on the last one, negative once expired; null when no certificate was read. */

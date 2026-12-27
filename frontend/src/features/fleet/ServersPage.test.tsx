@@ -118,6 +118,7 @@ describe("a server's row in words", () => {
     expect(healthOf(ROW)).toBe("running");
     expect(healthOf({ ...ROW, state: "silent" })).toBe("warning");
     expect(healthOf({ ...ROW, alerts: { critical: 1, warning: 0, info: 0 } })).toBe("warning");
+    expect(healthOf({ ...ROW, probe_fresh: false })).toBe("unknown"); // an old "ok" proves nothing
     expect(healthOf({ ...ROW, state: "down", status: "maintenance" })).toBe("maintenance");
   });
 
