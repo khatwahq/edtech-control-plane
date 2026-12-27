@@ -212,3 +212,21 @@ def test_strict_serializer_catches_meta_changed_after_the_class():
     good.Meta = type("Meta", (), {"model": User, "fields": ("id",), "depth": 1})
     with pytest.raises(ImproperlyConfigured, match="depth"):
         _ = good().fields
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "address", ["/api/crm/prospects/?stage=%00", "/api/crm/prospects/?a=1&search=x%00y", "/api/%00/"]
+)
+def test_a_null_byte_in_the_address_is_a_400_in_the_apis_shape(client, address):
+    answer = client.get(address)
+    assert answer.status_code == 400
+    assert answer.json() == {
+        "status": 400, "code": "null_byte", "message": "The address holds a null byte.", "fields": {},
+    }  # fmt: skip
+    assert answer["X-Request-ID"] and answer["Content-Security-Policy"]
+
+
+@pytest.mark.django_db
+def test_an_escaped_percent_sign_is_no_null_byte(client):
+    assert client.get("/api/crm/prospects/?search=%2500").status_code in (401, 403)
