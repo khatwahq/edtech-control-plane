@@ -473,9 +473,15 @@ class CompletesSerializer(ClosedNested):
     version = _version()
 
 
+class LostWithSerializer(ClosedNested):
+    reason = serializers.SlugField(max_length=40)
+    description = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
 class ActivityCreateSerializer(ClosedSerializer):
     """What a person did (§2.3), and optionally, in the same request: ``stage`` (with the prospect's ``version``),
-    ``completes`` (an open follow-up of the prospect, with its ``version``) and ``next_follow_up``."""
+    ``completes`` (an open follow-up of the prospect, with its ``version``) and ``next_follow_up``; or ``lost`` (with
+    the ``version``) instead of a stage and a next step."""
 
     kind = serializers.ChoiceField(choices=PEOPLE_KINDS)
     outcome = serializers.ChoiceField(
@@ -488,6 +494,7 @@ class ActivityCreateSerializer(ClosedSerializer):
     version = _version()
     completes = CompletesSerializer(required=False)
     next_follow_up = FollowUpFields(required=False)
+    lost = LostWithSerializer(required=False)
 
 
 class NoteSerializer(ClosedSerializer):

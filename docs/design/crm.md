@@ -568,3 +568,16 @@ The saved filters: `assignee=me`, `next=today`, `next=overdue`, `never_contacted
 
 **In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
 `version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.
+
+**The quick log (Screens 71 and 72)** is one request, `POST /api/crm/prospects/<id>/activities/`, as before (what was done, the
+stage, the follow-up it completes, the next one), with three additions:
+
+- **How the lead took it**: `call_back_later`, `interested` and `not_interested` are results of a call, a message, a meeting and a
+  demo, next to the kind's own ones.
+- **`lost`** (`reason`, `description`, with the prospect's `version`): the lead is marked lost in the same step. There is then no stage
+  to move to and no next follow-up, and its other open follow-ups are cancelled, as by "Mark as lost". Won stays the conversion.
+- **A contact that was shown is on the timeline**: kind `revealed`, with `outcome` = `phone`, `whatsapp` or `email`, who and when; never
+  the contact itself. «اظهر», the call button and the WhatsApp button all go through the reveal, so each is one entry, one
+  audit event and one of the reveal budget. It is not an action: `last_action` and `never_contacted` do not count it.
+
+"Snooze" is the follow-up's reschedule.
