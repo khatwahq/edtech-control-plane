@@ -77,6 +77,7 @@ export function counted(n: number, language: Language, words: { en: [string, str
 export const INVOICES = { en: ["invoice", "invoices"] as [string, string], ar: ["فاتورة واحدة", "فاتورتين", "فواتير", "فاتورة"] as [string, string, string, string] };
 export const CLIENTS = { en: ["client", "clients"] as [string, string], ar: ["عميل واحد", "عميلين", "عملاء", "عميل"] as [string, string, string, string] };
 export const MONTHS = { en: ["month", "months"] as [string, string], ar: ["شهر", "شهرين", "شهور", "شهر"] as [string, string, string, string] };
+export const ATTEMPTS = { en: ["attempt", "attempts"] as [string, string], ar: ["محاولة واحدة", "محاولتين", "محاولات", "محاولة"] as [string, string, string, string] };
 export const DAYS = { en: ["day", "days"] as [string, string], ar: ["يوم", "يومين", "أيام", "يوم"] as [string, string, string, string] };
 
 /** The top of a chart's axis: the nearest round number over the highest value. */
