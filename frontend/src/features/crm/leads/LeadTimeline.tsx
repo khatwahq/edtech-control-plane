@@ -59,7 +59,7 @@ function Entry({ activity, stages }: { activity: Activity; stages: Stage[] | und
           {activity.duration_minutes ? <span>{fill("{n} min", { n: activity.duration_minutes })}</span> : null}
           <time dateTime={activity.occurred_at} className="ms-auto whitespace-nowrap">{formatDayTimeIn(formatClock(activity.occurred_at), language)}</time>
         </div>
-        {person && activity.body && <p dir="auto" className="m-0 whitespace-pre-line break-words text-start text-[13.5px] leading-[1.7] text-t1">{activity.body}</p>}
+        {person && activity.body && <p dir="auto" className="m-0 w-fit max-w-full whitespace-pre-line break-words text-start text-[13.5px] leading-[1.7] text-t1">{activity.body}</p>}
         {!person && activity.kind !== "revealed" && <Change activity={activity} stages={stages} />}
       </div>
     </article>

@@ -56,6 +56,7 @@ export const CRM_AR: Record<string, string> = {
   "Lead added": "العميل اتضاف", "Stage changed": "المرحلة اتغيّرت", "Assigned": "اتوزّع على مسؤول", "Marked lost": "اتسجّل خسارة", "Reopened": "اتفتح تاني", "Personal data erased": "البيانات الشخصية اتمسحت",
   "Could not load the timeline": "معرفناش نحمّل اللي حصل", "Nothing of this kind yet.": "مفيش حاجة من النوع ده لسه.", "Nothing logged yet.": "مفيش حاجة متسجّلة لسه.",
   "Lost on {day}": "خسرناه يوم {day}", "Converted to {client} on {day}. Its stage is final.": "بقى عميل فعلي يوم {day}: {client}. مرحلته نهائية.", "the client": "العميل", "a client": "عميل",
+  "It may have been given to someone else. The leads list shows the ones you can see.": "ممكن يكون اتوزّع على حد تاني. قايمة العملاء المحتملين فيها كل اللي تقدر تشوفهم.",
   "This lead does not exist, or it is not yours to see": "العميل ده مش موجود، أو مش متوزّع عليك", "Could not load this lead": "معرفناش نحمّل العميل ده",
   "After you save, press “Convert to client” above.": "بعد الحفظ، دوس «حوّل لعميل» اللي فوق.",
   // marking it lost

@@ -2,7 +2,8 @@
 
 /** The initials of a name, for the sheet's avatar (as the Deal CRM's `avatar()`). */
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  // "(Cairo)." gives its letter, not its bracket
+  const words = name.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
   return (words.length > 1 ? `${words[0]![0]}${words.at(-1)![0]}` : (words[0] ?? "?").slice(0, 2)).toUpperCase();
 }
 
