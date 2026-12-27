@@ -5,12 +5,15 @@ export type ServerHealthWord = "running" | "warning" | "down" | "maintenance" | 
 export type ServerRole = "production" | "staging" | "none";
 export const HEALTHS: ServerHealthWord[] = ["running", "warning", "down", "maintenance", "unknown"];
 
-/** One word for a server, by the same rule as the client's health (backend monitoring.client_health._status): an open alert is a warning. */
-export function healthOf(row: FleetRow): ServerHealthWord {
+/** What the health word needs; the last two only where the answer carries them. */
+export interface HealthFacts { status: string; state: FleetRow["state"]; alerts?: { critical: number; warning: number }; probe_fresh?: boolean }
+
+/** One word for a server, by the same rule as the client's health (backend monitoring.client_health._status): an open alert is a warning, and "Running" needs a recent check. */
+export function healthOf(row: HealthFacts): ServerHealthWord {
   if (row.status === "maintenance" || row.state === "maintenance") return "maintenance";
   if (row.state === "down") return "down";
-  if (row.state === "degraded" || row.state === "silent" || row.alerts.critical || row.alerts.warning) return "warning";
-  return row.state === "ok" ? "running" : "unknown";
+  if (row.state === "degraded" || row.state === "silent" || row.alerts?.critical || row.alerts?.warning) return "warning";
+  return row.state === "ok" && row.probe_fresh !== false ? "running" : "unknown";
 }
 
 /** Its client's stage: Live is production, UAT is staging; no client, no role. */

@@ -925,6 +925,7 @@ const BASE_AR: Record<string, string> = {
  "No server matches": "مفيش سيرفر مطابق",
  "No servers yet": "مفيش سيرفرات لسه",
  "Nothing matches {terms}. Clear the filters to see all {total}.": "مفيش حاجة مطابقة لـ {terms}. امسح الفلاتر علشان تشوف الـ {total}.",
+ "Only the first 100 of each kind are listed here, by name.": "هنا أول 100 من كل نوع بس، بترتيب الاسم.",
  "Provider: any": "المزوّد: أي مزوّد",
  "Role · section": "الدور",
  "Role: any": "الدور: أي دور",
