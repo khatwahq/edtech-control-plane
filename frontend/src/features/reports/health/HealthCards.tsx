@@ -86,12 +86,14 @@ export function TrendCard({ report }: { report: HealthReport }) {
   const { language } = useT();
   const title = fill("Is client health getting better or worse?");
   const rows = report.by_month;
-  const [first, last] = [rows[0]!, rows.at(-1)!];
+  const scored = rows.filter((row) => DRAWN.some((state) => row[state] > 0)); // a month without a score is no starting point
+  if (scored.length === 0) return <ReportCard title={title} chart={<CardNote>{fill("No client had a score in these months.")}</CardNote>} />;
+  const [first, last] = [scored[0]!, scored.at(-1)!];
   const values = { a: first.at_risk, b: last.at_risk, first: formatMonthLongIn(first.month, language), last: formatMonthLongIn(last.month, language) };
-  const sub = last.at_risk > first.at_risk ? fill("Worse: at risk went from {a} in {first} to {b} in {last}.", values)
+  const sub = first === last ? fill("Only {month} has scores so far, so there is nothing to compare.", { month: values.first })
+    : last.at_risk > first.at_risk ? fill("Worse: at risk went from {a} in {first} to {b} in {last}.", values)
     : last.at_risk < first.at_risk ? fill("Better: at risk went from {a} in {first} to {b} in {last}.", values) : fill("At risk is the same as in {first}: {b}.", { first: values.first, b: values.b });
   const names = rows.map((row) => formatMonthNameIn(row.month, language));
-  if (rows.every((row) => DRAWN.every((state) => row[state] === 0))) return <ReportCard title={title} chart={<CardNote>{fill("No client had a score in these months.")}</CardNote>} />;
   return (
     <ReportCard title={title} sub={sub}
       chart={<Columns whole stacked labels={names} text={countText} series={DRAWN.map((state) => ({ label: fill(STATE[state].label), fill: STATE[state].fill, values: rows.map((row) => row[state]) }))} />}
@@ -112,7 +114,7 @@ export function FeaturesCard({ report }: { report: HealthReport }) {
   if (rows.length === 0) return <ReportCard title={title} foot={missing} chart={<CardNote>{fill("No client sent a report in this time.")}</CardNote>} />;
   const share = (feature: Feature) => fill("{a} of {b}", { a: used_by[feature].clients, b: used_by[feature].of });
   const rare = FEATURES.filter((feature) => used_by[feature].of > 0 && used_by[feature].clients * 3 <= used_by[feature].of);
-  const sub = rare.length > 0 ? fill("Used by a third of the clients or fewer: {features}.", { features: join(rare.map((feature) => `${fill(FEATURE[feature])} (${share(feature)})`)) }) : fill("Every feature is used by more than a third of the clients.");
+  const sub = rare.length > 0 ? fill("Used by a third of the clients or fewer: {features}.", { features: join(rare.map((feature) => `${fill(FEATURE[feature])} (${share(feature)})`)) }) : fill(FEATURES.every((feature) => used_by[feature].of > 0) ? "Every feature is used by more than a third of the clients." : "Every feature we have an answer for is used by more than a third of the clients.");
   const word = (value: boolean | null) => (value === null ? fill("not known") : value ? fill("uses it") : fill("does not use it"));
   return (
     <ReportCard title={title} sub={sub} foot={missing}

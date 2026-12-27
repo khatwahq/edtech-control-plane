@@ -100,7 +100,7 @@ describe("app shell (Design System v3)", () => {
   it.each([
     // finance.view alone also opens Alerts (the Inbox): its finance alerts (#86)
     [["finance.view"], "/finance/settings", ["Workspace"], ["/finance/contracts"]],
-    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Workspace"], ["/finance/contracts"]],
+    [["finance.manage", "users.view", "clients.business_metrics"], "/roles", ["Workspace"], ["/finance/contracts", "/reports"]],
   ])("shows Finance to finance readers (%j); Settings opens the first Settings page", async (keys, target, groups, links) => {
     renderApp("/account", meWith(...keys));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));

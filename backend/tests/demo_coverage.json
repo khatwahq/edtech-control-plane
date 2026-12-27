@@ -162,6 +162,7 @@
     "/finance/profit-and-loss": {"page": "/finance/profit-and-loss", "api": [{"path": "finance/profit-and-loss/", "check": ["converted.by_month"]}]},
     "/reports": {"exempt": "opens the first report this person may read"},
     "/reports/client-health": {"page": "/reports/client-health", "api": [{"path": "reports/client-health/", "check": ["rows", "by_month"]}]},
+    "/reports/overview": {"page": "/reports/overview", "api": [{"path": "reports/overview/", "check": ["clients", "students"]}]},
     "/reports/money": {"page": "/reports/money", "api": [{"path": "reports/money/", "check": ["by_month", "by_client"]}]},
     "/finance/expense-categories": {"page": "/finance/expense-categories", "api": ["finance/expense-categories/"]},
     "/finance/rates": {"page": "/finance/rates", "api": ["finance/fx-rates/"]},

@@ -1,0 +1,111 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { meWith, requestsOf } from "@/test/api";
+import { renderApp } from "@/test/renderApp";
+import { OVERVIEW_MONEY, OVERVIEW_REPORT } from "@/test/reports";
+
+import type { AttentionItem, OverviewReport } from "./reportsApi";
+
+const ALL = ["clients.business_metrics", "finance.revenue", "finance.view", "finance.expenses.view", "aireviewer.view", "aireviewer.costs"];
+const open = (changes: Partial<OverviewReport> = {}, permissions = ALL, path = "/reports/overview") => renderApp(path, meWith(...permissions), (_request, url) =>
+  Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, ...changes } : { results: [], count: 0, next: null, previous: null }));
+const card = async (name: string) => within(await screen.findByRole("region", { name }));
+const kpi = (name: string) => screen.findByRole("group", { name });
+const row = (region: ReturnType<typeof within>, name: string) => [...region.getByRole("rowheader", { name }).closest("[role=row]")!.children].map((cell) => cell.textContent);
+const attention = (...items: AttentionItem[]) => ({ attention: { as_of: "2026-12-27", hidden: [], items } });
+
+describe("Reports, Overview", () => {
+  it("is where the section opens, with the eight numbers", async () => {
+    open({}, ALL, "/reports");
+    expect(await kpi("Collected")).toHaveTextContent("EGP 38,500");
+    expect(await kpi("Comes back every month")).toHaveTextContent("EGP 6,900Support share, and $950 from Khatwa AI beside it");
+    expect(await kpi("Late")).toHaveTextContent("EGP 1,8501 invoice, 13 days late");
+    expect(await kpi("Net profit")).toHaveTextContent("EGP 24,164");
+    expect(await kpi("Khatwa AI margin")).toHaveTextContent("73%Cost $257 of $950 revenue");
+    expect(await kpi("Active clients")).toHaveTextContent("119 sent a report today");
+    expect(await kpi("Students, active in 30 days")).toHaveTextContent(/4,655.*7%.*vs November.*of 7,940/);
+  });
+
+  it("lists what needs a person, each with the page where it is dealt with", async () => {
+    open();
+    const needs = await card("Needs you");
+    const link = (name: RegExp) => needs.getByRole("link", { name }).getAttribute("href");
+    expect(link(/Sample Academy 15 is losing students/)).toBe("/reports/client-health?client=c15");
+    expect(link(/Invoice INV-0021 is 13 days late/)).toBe("/finance/invoices?search=INV-0021");
+    expect(link(/2 clients sent no report/)).toBe("/reports/client-health");
+    expect(link(/The backup of sample-live-03 has a problem/)).toBe("/fleet/servers/s1/status");
+    expect(needs.getByText("Sample Client 09 (9 days ago), and Sample Client 11 (8 days ago)")).toBeVisible();
+  });
+
+  it("names two of many and counts the rest, from the server's count and not from the names it sent", async () => {
+    const rows = ["A", "B", "C"].map((name) => ({ client: { id: name, name }, growth_bp: -2000 }));
+    open(attention({ code: "losing_students", count: 7, rows }));
+    const needs = await card("Needs you");
+    expect(needs.getByText("7 clients are losing students")).toBeVisible();
+    expect(needs.getByText("A fell 20%, B fell 20%, and 5 more")).toBeVisible();
+  });
+
+  it("does not say that all is well about what this person may not see", async () => {
+    open({ money: { hidden: true }, khatwa_ai: { hidden: true }, attention: { as_of: "2026-12-27", hidden: ["money", "client_health"], items: [] }, week: { ...OVERVIEW_REPORT.week, collected: { hidden: true }, sales: { hidden: true } } }, ["clients.business_metrics"]);
+    const needs = await card("Needs you");
+    expect(needs.getByText("Not looked at, because you have no permission to see it: late invoices, client health.")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Collected" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Khatwa AI margin" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Is the profit growing?" })).toBeNull();
+    expect((await card("What changed this week")).queryByText(/collected/)).toBeNull();
+  });
+
+  it("writes the week from the facts", async () => {
+    open();
+    const week = await card("What changed this week");
+    expect(week.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "We collected EGP 30,000 from Sample Client 14.", "Active students rose by 85, the most at Sample Client 14 and Sample Client 03.",
+      "Few students of Sample Client 12 open it: only 14% were active in the week.", "2 demos booked, and we lost no lead.",
+    ]);
+  });
+
+  it("keeps money without an exchange rate in the sentence and in a line above", async () => {
+    const usd = [{ currency: "USD", amount_minor: 4000, exponent: 2 }];
+    open({ money: { ...OVERVIEW_MONEY, collected: { ...OVERVIEW_MONEY.collected, without_rate: usd } }, week: { ...OVERVIEW_REPORT.week, collected: { hidden: false, amount_minor: 0, without_rate: usd, clients: 1, rows: [{ client: { id: "a", name: "A" }, amount_minor: 0, without_rate: usd }] } } });
+    expect(await screen.findByText("We collected USD 40 from A.")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("USD 40");
+  });
+
+  it("answers its questions in the lines under the titles", async () => {
+    open();
+    expect((await card("Where does our money come from?")).getByText("75% is licences paid once. 21% comes back every month.")).toBeVisible();
+    expect((await card("How many clients do we depend on?")).getByText("The 3 largest bring 51% of all the money.")).toBeVisible();
+    expect((await card("Is the profit growing?")).getByText("3 months of profit in a row. Only September lost money.")).toBeVisible();
+    expect((await card("Are we adding clients?")).getByText("From 5 to 11 in 6 months.")).toBeVisible();
+  });
+
+  it("shows a month's loss in the table of money in and out", async () => {
+    open();
+    const flow = await card("Money in and out, 6 months");
+    await userEvent.click(flow.getByRole("radio", { name: "Table" }));
+    expect(row(flow, "Sep")).toEqual(["Sep", "EGP9,500", "EGP12,350", "EGP−2,850"]);
+  });
+
+  it("draws a week without a report as not measured, never as zero", async () => {
+    const [first, ...rest] = OVERVIEW_REPORT.students.by_week;
+    open({ students: { ...OVERVIEW_REPORT.students, by_week: [{ ...first!, active_30d: null, active_7d: null, measured: 0 }, ...rest] } });
+    const students = await card("Active students");
+    await userEvent.click(students.getByRole("radio", { name: "Table" }));
+    expect(row(students, "8 Nov")).toEqual(["8 Nov", "Not measured", "Not measured"]);
+  });
+
+  it("gives one client no share of the company's expenses", async () => {
+    open({ client: { id: "c1", name: "Sample Client 01" }, money: { ...OVERVIEW_MONEY, expenses: null, profit: null, profit_why: "company_wide", by_month: OVERVIEW_MONEY.by_month.map((one) => ({ ...one, expenses_minor: null, profit_minor: null, rates_missing: null })) } });
+    expect(await kpi("Expenses")).toHaveTextContent("Only for all clients together.");
+    expect((await card("Money in and out, 6 months")).getByText("Expenses belong to the whole company, so they are not here for one client.")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Is the profit growing?" })).toBeNull();
+  });
+
+  it("is refused without clients.business_metrics", async () => {
+    const { fetch } = open({}, ["finance.view"]);
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(requestsOf(fetch).some((line) => line.includes("/api/reports/"))).toBe(false);
+  });
+});

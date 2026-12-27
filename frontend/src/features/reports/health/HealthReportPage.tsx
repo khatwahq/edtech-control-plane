@@ -2,15 +2,14 @@ import { useClientOptions } from "@/features/finance/expenses/useExpenseData";
 import { useT } from "@/i18n";
 import { formatDayIn } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
-import { Users } from "lucide-react";
 
 import { KpiCard } from "../kit/Figures";
 import { ReportBody } from "../kit/ReportFrame";
 import { ReportShell } from "../kit/ReportShell";
-import { ReportEmpty } from "../kit/ReportStates";
+import { NoClients } from "../kit/ReportStates";
 import { type HealthReport, useGetHealthReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { CLIENTS, counted, countText } from "../words";
+import { countText, platformSource } from "../words";
 import { FeaturesCard, RulesCard, ScatterCard, TrendCard } from "./HealthCards";
 import { HealthTable } from "./HealthTable";
 
@@ -31,10 +30,9 @@ export function HealthReportPage() {
   return (
     <ReportShell current="health" filters={filters} clients={[...clients, ...chosen]} period={data?.period} partial={silent > 0}
       sentence={data ? fill("As of {day}. Every change is over the 30 days before it.", { day: formatDayIn(data.as_of, language) }) : ""}
-      source={data && (silent > 0 ? fill("Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.", { n: data.measured, clients: counted(data.clients, language, CLIENTS), silent: silent })
-        : fill("Platform numbers from all {clients}.", { clients: counted(data.clients, language, CLIENTS) }))}>
+      source={data && platformSource(data, language, fill)}>
       <ReportBody query={query} filters={filters}>
-        {(report) => report.rows.length === 0 ? <ReportEmpty icon={Users} title={fill("No client yet")} text={fill("The first client you add shows here, with a score after its first report.")} /> : (
+        {(report) => report.rows.length === 0 ? <NoClients client={report.client} text={fill("The first client you add shows here, with a score after its first report.")} onAll={() => filters.setClient("")} /> : (
           <>
             <HealthKpis report={report} />
             <HealthTable report={report} />

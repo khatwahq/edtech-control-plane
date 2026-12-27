@@ -12,7 +12,7 @@ export const FEATURE: Record<Feature, string> = { courses: "Courses · report", 
 export const UNREPORTED: Record<string, string> = { codes: "codes", community: "community", parents: "parents", certificates: "certificates" };
 
 const REASON: Record<HealthReason, string> = {
-  no_report: "No report, so we cannot score it", no_students: "It reports, but has no students yet", active_fell: "Active students fell {p} in 30 days",
+  no_report: "No report, so we cannot score it", no_students: "It reports, but has no students", active_fell: "Active students fell {p} in 30 days",
   few_active: "Only {p} active in the week", invoice_late: "An invoice is late", growing: "Growing {p}", steady: "Steady use, and nothing is late",
 };
 

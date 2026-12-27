@@ -1,5 +1,3 @@
-import { TriangleAlert } from "lucide-react";
-
 import { ReportsIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { useClientOptions } from "@/features/finance/expenses/useExpenseData";
@@ -7,6 +5,7 @@ import { useT } from "@/i18n";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { BigMoney, Change, KpiCard, NotMeasured } from "../kit/Figures";
+import { LeftOut } from "../kit/LeftOut";
 import { ReportBody } from "../kit/ReportFrame";
 import { ReportShell } from "../kit/ReportShell";
 import { ReportEmpty } from "../kit/ReportStates";
@@ -37,7 +36,6 @@ export function MoneyReportPage() {
   const report = useGetMoneyReportQuery(filters.params);
   const data = report.isError ? undefined : report.currentData;
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
-  const left = data ? leftOut([data.collected.without_rate, data.invoiced.without_rate, data.owed.without_rate]) : [];
 
   return (
     <ReportShell current="money" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with}
@@ -50,12 +48,7 @@ export function MoneyReportPage() {
             </ReportEmpty>
           ) : (
             <>
-              {left.length > 0 && (
-                <div role="status" className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-meta leading-[1.65] text-warn-text">
-                  <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
-                  <span>{fill("Not counted here, because there is no exchange rate:")} {left.map((one) => moneyText(one.amount_minor, language, one.currency)).join(" · ")}</span>
-                </div>
-              )}
+              <LeftOut lists={[data.collected.without_rate, data.invoiced.without_rate, data.owed.without_rate]} />
               <MoneyKpis report={data} filters={filters} />
               <div className="grid grid-cols-1 gap-3.5 min-[1100px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"><BilledCard report={data} /><AgesCard report={data} /></div>
               <div className="grid grid-cols-1 gap-3.5 min-[1100px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"><ProfitCard report={data} /><CategoriesCard report={data} /></div>
