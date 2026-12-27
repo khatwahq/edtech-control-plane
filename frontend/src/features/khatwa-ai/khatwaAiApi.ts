@@ -7,11 +7,12 @@ import type { PeriodParams } from "@/lib/period";
  * millionths of its currency, as the service counts them; nothing is converted. `enabled: false` means the panel is not
  * connected to the service. A value the API could not read is null, never 0. Reading needs aireviewer.view, amounts
  * aireviewer.costs; every write needs aireviewer.manage and a fresh step-up, which the base query asks for on its 403.
- * No provider key is ever sent, received or typed here.
+ * No provider key is ever sent, received or typed here. A client's own key (AiIssuedKey) is received once, when it is made.
  */
 export const AI_VIEW = "aireviewer.view";
 export const AI_MANAGE = "aireviewer.manage";
 export const AI_COSTS = "aireviewer.costs";
+export const AI_KEYS = "aireviewer.keys";
 
 export interface AiMoney { amount_micro: number; currency: string; exponent: number }
 export interface AiClientRef { id: string; name: string; slug: string }
@@ -19,7 +20,7 @@ export interface AiClientRef { id: string; name: string; slug: string }
 export interface AiClient {
   client: AiClientRef;
   /** kind is null when the panel has no plan on record for the client yet. */
-  plan: { kind: "standard" | "custom" | null; price: AiMoney | null; pool_ms: number | null };
+  plan: { kind: "standard" | "custom" | null; price: AiMoney | null; pool_ms: number | null; /** false: an older standard, no longer the one on offer */ is_current_standard?: boolean | null };
   status: "active" | "suspended" | null;
   used_ms: number | null;
   /** The pool of the current cycle, approved extra minutes included. */
@@ -28,6 +29,8 @@ export interface AiClient {
   used_bp: number | null;
   /** The day the next cycle starts (YYYY-MM-DD). */
   renews_on: string | null;
+  /** The renewal day as set (1 to 31); `renews_on` is its place in the coming month, which can be shorter. */
+  cycle_day?: number | null;
   pending_requests: number | null;
   /** Intonation and rhythm scored too, at a higher rate; null (or missing) when the AI service has no such option yet. */
   prosody_enabled?: boolean | null;
@@ -50,6 +53,11 @@ export interface AiRequest {
    */
   invoice_item?: "added" | "no_price" | "missing" | "waiting_contract" | "reversed" | null;
 }
+
+/** A key the client's platform sends to the AI service. `prefix`, its first characters, is all that can be read again. */
+export interface AiKey { id: string; label: string; prefix: string; revoked_at: string | null; last_used_at: string | null; created_at: string }
+/** `key` is the whole key: in this one answer only, never stored or logged. */
+export interface AiIssuedKey extends AiKey { key: string }
 
 export interface AiPack { id: string; duration_ms: number; price: AiMoney | null }
 /** The service keeps a client's packs as one list: a change sends the whole list with the list's version. */
@@ -224,8 +232,30 @@ export const khatwaAiApi = api.injectEndpoints({
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
     /** Plans are append-only: a change is a new one. The standard plan's price and minutes are the API's own. */
-    addAiPlan: build.mutation<unknown, { client: string; starts_on: string } & ({ kind: "standard" } | { kind: "custom"; price_micro: number; minutes: number })>({
+    addAiPlan: build.mutation<unknown, { client: string; starts_on: string; /** only to change it with the plan */ cycle_day?: number } & ({ kind: "standard" } | { kind: "custom"; price_micro: number; minutes: number })>({
       query: ({ client, ...body }) => ({ url: `ai-reviewer/clients/${id(client)}/plan/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    /** The renewal day alone; with a plan change it goes along in `addAiPlan`, so one code is asked for. */
+    setAiRenewalDay: build.mutation<unknown, { client: string; cycle_day: number }>({
+      query: ({ client, ...body }) => ({ url: `ai-reviewer/clients/${id(client)}/`, method: "PATCH", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    getAiKeys: build.query<{ results: AiKey[] }, string>({
+      query: (client) => `ai-reviewer/clients/${id(client)}/keys/`,
+      providesTags: ["KhatwaAi"],
+      extraOptions: { silent: true },
+    }),
+    /** The caller must reset() the mutation as soon as the key was copied, so it does not stay in the store. */
+    issueAiKey: build.mutation<AiIssuedKey, { client: string; label: string }>({
+      query: ({ client, ...body }) => ({ url: `ai-reviewer/clients/${id(client)}/keys/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
+    }),
+    revokeAiKey: build.mutation<AiKey, { client: string; key: string }>({
+      query: ({ client, key }) => ({ url: `ai-reviewer/clients/${id(client)}/keys/${id(key)}/revoke/`, method: "POST", body: {} }),
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
@@ -266,4 +296,5 @@ export const {
   useGetAiOverviewQuery, useGetAiRequestsQuery, useDecideAiRequestMutation, useAddAiClientMutation, useSetAiProsodyMutation, useGetAiPacksQuery,
   useSaveAiPacksMutation, useAddAiPlanMutation, useGetAiMoneyQuery, useGetAiProvidersQuery, useSetAiBudgetMutation, useTestAiProviderMutation,
   useGetAiWalletsQuery, useTopUpAiWalletMutation, useReconcileAiWalletMutation, useGetAiVendorsQuery, useGetAiCashQuery,
+  useSetAiRenewalDayMutation, useGetAiKeysQuery, useIssueAiKeyMutation, useRevokeAiKeyMutation,
 } = khatwaAiApi;
