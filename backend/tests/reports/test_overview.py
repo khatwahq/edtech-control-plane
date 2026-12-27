@@ -150,6 +150,7 @@ def test_the_students_and_a_client_that_only_began_to_report(reader):
 
 def test_what_needs_a_person_today_whatever_the_period(reader, books):
     losing, silent = client_since("Losing"), client_since("Silent")
+    say(client_since("New"), TODAY, students=0, week=0, month=0)  # it did report
     say(losing, TODAY - timedelta(days=30), month=100)
     say(losing, TODAY, month=69)
     say(silent, date(2026, 12, 6))

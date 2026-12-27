@@ -63,9 +63,10 @@ At risk is below 55, watch from 55, healthy from 75. With the board's own exampl
 shows, a few points apart.
 
 - No report in the last 7 days: **no score**, `not_measured`. It is counted apart, never as healthy or at risk.
+- It reports but has no student yet (a new platform): no score either, for the reason `no_students`. `measured` counts it, as it did report.
 - A part that alone is not known (a new client has no growth yet) is left out and the others are scaled to 100.
 - The invoice's **amount** does not change the score, only how late it is: the board names both, and an amount needs a scale nobody gave.
-- `reasons` are codes, the most urgent first: `no_report`, `active_fell`, `few_active`, `invoice_late`, `growing`, `steady`. The page writes the
+- `reasons` are codes, the most urgent first: `no_report`, `no_students`, `active_fell`, `few_active`, `invoice_late`, `growing`, `steady`. The page writes the
   sentence from them and the row's numbers.
 - `by_month`: the same score at each month's end, with what was unpaid **then**. A client is counted from the month it was added.
 
