@@ -124,10 +124,38 @@ the kinds that could not be looked at, so that an empty list is not read as "all
 | `money.recurring` | the support share collected in the last month shown. The Khatwa AI subscriptions stand beside it, in dollars, in `khatwa_ai` |
 | `khatwa_ai` | revenue, cost and margin of the period, or `why` they are not known |
 | `attention` | **today**, whatever the period: clients losing students, late invoices, clients without a report for 7 days, servers with an open backup alert. `count` is of all, at most 5 are named |
-| `week` | the last 7 days as facts: what was collected and from whom, how the active students moved and who moved them most, clients few of whose students are active |
+| `week` | the last 7 days as facts: what was collected and from whom, how the active students moved and who moved them most, clients few of whose students are active, and in `sales` the demos booked and the leads won and lost (for a reader of every lead) |
 
 **Where it differs from the board:**
 
 - The panel does not keep the day a client left, so an archived client is in no month of `clients.by_month`.
-- «اتحجز 2 ديمو ومخسرناش ولا عميل محتمل» needs the CRM's report and comes with it.
 - A client counts as «ما بعتش تقرير» after 7 days, the rule of the Client health page; the board names one after 4.
+
+## 7. Sales (Screen 80), `GET /api/reports/sales/`
+
+Needs a CRM read permission; with scope `own` it is the report of the reader's own leads, and `scope` says so. There is no client filter: a
+lead is not a client.
+
+Two sets, never mixed. **Came in**: the leads added in the period, followed to where they are now. **Ended**: the leads won or lost in the
+period, whenever they came in.
+
+| Block | Set | What it is |
+| --- | --- | --- |
+| `new`, `new_by_month` | came in | the count, and by month and source |
+| `won` | ended | converted in the period |
+| `conversion` | came in | won **by now**, of those that came in. The newest leads had the least time, so a short period reads low |
+| `open` | now | open leads and what the sellers expect from them, in EGP; another currency stands beside it (`without_rate`): a lead has no rate |
+| `funnel` | came in | how many got to each stage or past it, for the stages as they are set up; `of_previous_bp` is the share of the step before |
+| `stage_days` | won | average days in each stage; the parts add up to the whole |
+| `forecast` | now | the open worth by stage, times the stage's chance |
+| `stuck` | now | more than 14 days in the same stage, whatever was logged meanwhile |
+| `lost` | lost | by reason, and from which stage |
+| `packages`, `subjects` | came in | by package (`null`: not decided) and by subject, the 8 most common |
+| `sources` | came in | leads, demos, won, days to win, and what those clients have paid so far (for a reader of the revenue) |
+
+**The chance of a stage is measured, not set.** The board shows 5, 15, 35 and 60%, and the panel has no place where such a number is entered.
+So it is the share that was won among all leads that ever reached the stage and have ended. Under 10 of them there is no chance (`null`), and
+then no expected total either.
+
+**What no lead has a field for** (`not_recorded`): the number of students, so no «حجمه قد إيه», and the money spent on a source, so no cost
+per lead or per client. Both need a field first.

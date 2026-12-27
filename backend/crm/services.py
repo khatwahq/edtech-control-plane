@@ -1038,3 +1038,44 @@ def today_follow_ups(user, held, limit: int) -> dict | None:
         ],
         "can_act": "crm.manage" in held,
     }
+
+
+# --- for the Reports section (docs/design/reports.md §7) --------------------------------------------------------------
+
+
+def report_leads(user, key: str) -> list:
+    from . import report_rows
+
+    return report_rows.leads(user, key)
+
+
+def report_stages() -> list:
+    """The open stages in their order, the switched off ones too."""
+    from . import report_rows
+
+    return report_rows.open_stages()
+
+
+def report_names() -> dict[str, dict[str, str]]:
+    from . import report_rows
+
+    return {
+        "stages": report_rows.names(Stage),
+        "sources": report_rows.names(Source),
+        "lost_reasons": report_rows.names(LostReason),
+    }
+
+
+def leads_with_a_demo(user, key: str) -> set:
+    from . import report_rows
+
+    return report_rows.with_a_demo(user, key)
+
+
+def report_week(user, key: str, start: datetime, end: datetime) -> dict:
+    from . import report_rows
+
+    return {
+        "demos_booked": report_rows.demos_booked(user, key, start, end),
+        **report_rows.ended(user, key, start, end),
+    }

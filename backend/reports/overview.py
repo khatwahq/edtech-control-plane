@@ -24,7 +24,7 @@ from notifications import services as alerts
 from notifications.models import ALERT_READERS, Subject
 from rbac import services as rbac
 
-from . import health, khatwa_ai, money, operations
+from . import health, khatwa_ai, money, operations, sales
 
 SERIES, SERIES_MAX = 6, 24
 WEEKS, WEEK = 8, 7
@@ -274,6 +274,7 @@ def _week(user, clients: list, reports: dict, sick, reads_money, today: date, cl
         "from": first.isoformat(),
         "to": today.isoformat(),
         "collected": _collected(user, first, today, client) if reads_money else HIDDEN,
+        "sales": sales.week(user, first, today),
         "students": {
             "change": total,
             "clients": len(moved),

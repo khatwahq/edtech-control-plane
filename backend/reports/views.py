@@ -9,6 +9,7 @@ block also its own page's, else ``{"hidden": true}`` |
 | ``/api/reports/khatwa-ai/`` | the Khatwa AI page (Screen 79) | ``clients.business_metrics`` and the AI Money tab's |
 | ``/api/reports/operations/`` | the Operations page (Screen 81) | a server read permission; the deployments and the
 alerts in it also theirs, else ``{"hidden": true}`` |
+| ``/api/reports/sales/`` | the Sales page (Screen 80) | a CRM read permission; its scope decides the leads |
 
 Every report takes ``period`` (``core.periods``; default ``this_month``) and ``client`` (a client's id)."""
 
@@ -26,7 +27,7 @@ from expenses import services as expenses
 from fleet.models import Client, Server
 from rbac import services as rbac
 
-from . import health, khatwa_ai, money, operations, overview
+from . import health, khatwa_ai, money, operations, overview, sales
 
 HEALTH_NEEDS = ("clients.business_metrics", "finance.view")
 
@@ -129,5 +130,24 @@ class OverviewView(APIView):
         params = request.query_params
         period = parse_period(params) or parse_period({"period": "this_month"})
         answer = Response(overview.report(request.user, period, chosen_client(params)))
+        answer["Cache-Control"] = "no-store"
+        return answer
+
+
+class _ReadsLeads(BasePermission):
+    def has_permission(self, request, view):
+        return sales.crm_key(request.user) is not None
+
+
+class SalesView(APIView):
+    """A lead is no client, so ``client`` is not read here."""
+
+    permission_classes = [IsAuthenticated, _ReadsLeads]
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request):
+        user = request.user
+        period = parse_period(request.query_params) or parse_period({"period": "this_month"})
+        answer = Response(sales.report(user, sales.crm_key(user), period))
         answer["Cache-Control"] = "no-store"
         return answer
