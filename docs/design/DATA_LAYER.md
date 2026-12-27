@@ -1,6 +1,7 @@
 # The data layer: answer any question later without collecting again
 
-Status: **proposal**, 2026-12-25. Docs only, nothing is built. The owner's goal: keep every number of the first clients'
+Status: **proposal**, 2026-12-25, extended on 2026-12-28 with §13, the numbers of the Learning report. Docs only, nothing is
+built. The owner's goal: keep every number of the first clients'
 first months, so that a question nobody asked yet can be answered from data that is already there.
 
 **Fact** = read in the platform's code (`main` at `7a7641a`). **Measured** = on synthetic rows on a laptop (§5).
@@ -8,9 +9,18 @@ first months, so that a question nobody asked yet can be answered from data that
 
 ## 1. The short version
 
+**There are two tracks, and they do not wait for each other.**
+
+- **Track A, counts (§13):** each client's server sends one signed document of counts for every closed day. No row about a
+  person leaves the server. It feeds the Learning report. It can start as soon as this document is approved.
+- **Track B, rows (§2 to §12):** pseudonymised rows in a store of their own, for questions nobody asked yet. It waits for the
+  contract and the lawyer (§7).
+
+Both need the same thing first: that the client's server **records** what it does not record today (§3).
+
 1. **What is urgent is recording, not exporting.** Raw rows stay on the client's server, so an export can start later
    and still reach back. What is not recorded today is lost for good. The gaps are listed in §3 and come first. The largest, which minutes were watched, is
-   already closed in code that waits for its release.
+   already closed in the platform's code (`main`) and waits for its release.
 2. **Pseudonyms are random, not a keyed hash.** With a hash, whoever holds the key can compute the pseudonym again from
    the student's id, so nothing can be "dropped". A random id in a table on the client's own server can (§6).
 3. **The store is PostgreSQL 17, partitioned by month, next to compressed files that are never changed.** ClickHouse
@@ -34,11 +44,15 @@ first months, so that a question nobody asked yet can be answered from data that
 
 | | Today | Why it matters | Proposal (platform) |
 | --- | --- | --- | --- |
-| S1 | **Watch beats are not stored on `main`.** Each one updates one `LectureProgress` row per student and lecture (`courses/progress.py`), so only the last state remains, and the study seconds per student and day (`StudyDay`). | no way to say which minutes were watched, watched twice or skipped, or when | **already built, not released:** platform PR #321 (on top of #319) adds `WatchBeat`, append-only: one row about every 15 s of play, with the parts played since the last one. Release both |
+| S1 | **Watch beats are not stored on any client's server yet.** Each one updates one `LectureProgress` row per student and lecture (`courses/progress.py`), so only the last state remains, and the study seconds per student and day (`StudyDay`). | no way to say which minutes were watched, watched twice or skipped, or when | **built and merged, not released:** platform PRs #319 and #321 add `WatchBeat`, append-only: one row about every 15 s of play, with the parts played since the last one. They are in the next release |
 | S2 | The redesigned student page sends no beat at all until #319 is released; the older screens send none, also after it. Older players send no parts. | watch time before that is missing, not zero | write the date down per client (§8) |
 | S3 | **Every scroll tick is one event** (`frontend/src/lib/tracker.ts`), with no limit. | this can become most of the largest table, and it answers one question only: how far down | one event per page view with the deepest point |
 | S4 | A click stores up to 50 characters of what was clicked, and a copy up to 100 characters of the text. | can hold a name or an answer | keep the element's kind and a fixed name; never the text |
 | S5 | `WatchBeat` does not hold the playback speed. It can be estimated from the parts and the time between beats. | "do they watch faster?" is answered roughly | one more field, if the owner wants it exact (Question O6); better early |
+
+| S6 | **The device is only a browser text.** An iPad calls itself a Mac, so tablets count as computers. | the devices figure is wrong for tablets, and cannot be corrected later | one word per session (phone, tablet, computer), worked out in the browser: a small platform PR is open |
+| S7 | **Only the first and last opening of a lecture are kept.** | "active in March" is not known for a client without the tracker, except from exams and study days | one row per opening, like `WatchBeat` |
+| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: a migration, after 1 January |
 
 Two more facts to know:
 
@@ -296,3 +310,95 @@ unless asked.
 | O4 | Gender and governorate? | yes, never shown for fewer than 10 students |
 | O5 | Who may write free SQL? | two named people at most |
 | O6 | Store the playback speed with each beat (S5)? | yes if question 5 or 13 matters to you; it is a small field |
+
+## 13. Track A: the numbers of the Learning report (boards 78 and 75)
+
+The facts about the platform are its session's, read on `main` at `09d37c8e`, and checked here against the models.
+
+### 13.1 A document of its own, once a day
+
+**`edtech-learning/1`: one signed document for each closed Cairo day and client.** It is built like `edtech-sales-totals/1`: its own
+signing prefix, the server's report key and token, the registered address, retries until the panel has it.
+
+Not `edtech-report/5`, for three reasons. The report goes out every 60 seconds and may hold 64 KB. These figures change once a
+day and are heavy to compute. And they grow with the number of courses and questions. The report stays small and stays `/4`.
+
+- **A day can be sent again.** So the days before the feature can be filled from the raw data, and a correction is possible.
+  The panel keeps every version; the newest `generated_at` of a day counts.
+- **A day is complete or absent.** The server sends it after midnight, for the day that closed.
+- **Limit:** 512 KB as JSON, sent compressed, with the caps below. Counted from field sizes, not measured.
+- **Off by default**, one switch per client in the panel, like the sales events.
+
+### 13.2 Two kinds of numbers
+
+- A **count of the day** can be added up over any period: attempts, passes, answers, sessions.
+- A **state at the end of the day** cannot: how many ever reached lecture 5, how a joining month is doing. The report shows the
+  newest one inside the period.
+
+Distinct students of two days can never be added. Where the board asks for them over a period, the server has to count
+them itself, or the page shows a daily average. Both are said below.
+
+### 13.3 What is in it, and which figure it feeds
+
+| Block | Kind | Fields | Feeds (board 78) | Known from |
+| --- | --- | --- | --- | --- |
+| `activity` | state | `active_30d`, `paying_30d`, `active_and_paying_30d` | paying among the active; paying against active by week | the first day; earlier days without the tracker only from exams and study days (S7) |
+| `hours` | day | 24 numbers: distinct students active in each Cairo hour | hour by weekday: the panel averages the same weekdays of the period | tracker on, else `null` |
+| `devices` | day | sessions on phone, tablet, computer, unknown | devices | tracker on; tablets right only from S6 |
+| `courses[]` | state | `id`, and for each lecture in today's order: `id`, `opened`, `completed`, and `reached`: of those who opened lecture 1, how many opened this one | where students stop, lecture by lecture | the first day. The order is today's: a course put in another order changes its old curve |
+| `exams[]`, only those handed in that day | day | `id`, `attempts`, `attempts_with_pass_mark`, `passed`, `score_sum_pct` | attempts, pass rate | the first attempt ever |
+| `questions[]`, only those answered that day | day | `id`, `exam_id`, `answered`, `right` | difficulty of an exam: the share of right answers | the first attempt ever |
+| `cohorts[]`, by month of joining, 24 at most | state | `month`, `joined`, `active`: distinct students active in each calendar month since | still active after 1, 2, 3 months | joining: the first day; activity: as `activity` |
+| `speaking` | state, last 30 days | for students with a recording and for those without: `students`, `exam_attempts`, `score_sum_pct` | AI users against the others | the module on, else `null` |
+| `measured_by` | | `tracker`: on or off; `watch`: beats, events or none | the words «مش متقاس», per figure and not only per client | |
+
+**Caps:** 50 courses (the most students first), 100 lectures each, 200 exams, 500 questions. A `truncated` flag says when one was
+reached. Nothing is cut without saying so.
+
+**Already sent today** by `edtech-report/4`, and not repeated: active students, watch hours, exam attempts, registrations, speaking
+minutes. The weekly lines of the board come from those.
+
+**Not from a platform at all:** the CRM's first response time is the panel's own, from a lead's creation to the first call, message
+or meeting logged. It needs no document.
+
+### 13.4 Definitions the page has to show
+
+- **Active**: as `active_30d` today: opened the platform or a lecture, or handed in an exam.
+- **Stopped at lecture n**: opened it and never the next one, among students who opened lecture 1. Over several courses the counts are
+  added, not the percentages.
+- **Pass rate**: only of attempts at exams that have a pass mark, with the number of attempts it covers.
+- **Difficulty**, proposed: easy from 80% right answers, medium from 60%, hard below.
+- **Still active after k months**: active in the k-th calendar month after the month of joining. A month that has not ended says «لسه بدري».
+  Board 78 shows a figure for November already in December; by this rule it appears on 1 January.
+- **AI users against the others** shows a difference and not a cause: better students may simply use it more. The page says so.
+
+### 13.5 In the panel
+
+- One append-only table keeps each document as it was signed: client, server, day, `generated_at`, the payload with its
+  sha256 and signature. Changes and deletions are refused by the database, as for the sales totals. Nothing is ever purged.
+- The reports read views over it: the newest document of each day. New questions about old days need no new collection, as long as
+  the count is in the payload.
+- **Size:** at 40 KB a day on average (an assumption), about 15 MB a client and year.
+- **Permission:** `clients.business_metrics`, as the business numbers today. Every figure carries "measured N of M clients", and
+  `null` is «مش متقاس», never 0.
+- The panel that accepts the schema is deployed **before** any server sends it, the rule of `edtech-report`.
+
+### 13.6 Open, to be decided before the schema is written
+
+| | Question | Options | Recommendation |
+| --- | --- | --- | --- |
+| P1 | May exam and course **titles** leave the client's server? The board lists exams by title | ids only ("Exam 12"); titles for clients that agree | titles, with a line in the contract. The schema has the field from the start, `null` until then |
+| P2 | **Small groups.** An exam that 3 students took says something about 3 people | always send; send the size and leave the rest `null` under 5 students | under 5: the size only |
+| P3 | What is **"paying"**? | running access that was paid for (as `/4`); paid something this month | send both, and the page names which it shows |
+
+### 13.7 Order of work
+
+| | Step | Where | Needs |
+| --- | --- | --- | --- |
+| 1 | S6 (device word), S7 (openings) | platform | nothing; **each week without them is lost** |
+| 2 | P1 to P3 | owner, Supervisor | |
+| 3 | the schema and a signed test vector, in both repositories | panel and platform | 2 |
+| 4 | the panel accepts and stores it, with the switch per client | panel | 3 |
+| 5 | the server computes and sends it; the days before are filled in | platform | 4 deployed |
+| 6 | the report's API and page 78 | panel | 4 |
+| 7 | S8 (keep usage when an account is deleted) | platform | after 1 January |
