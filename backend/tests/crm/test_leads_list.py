@@ -68,6 +68,13 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
         ("Demo on 2027-01-05 at 10:30", "Demo on 2027-01-05 at 10:30"),
         ("Exams end 5/1/2027, 300 students, 45,000 EGP", "Exams end 5/1/2027, 300 students, 45,000 EGP"),
         ("20-10-2012-3456", "•••"),
+        ("0100 – 555 – 0123", "•••"),
+        ("0100—555—0123", "•••"),
+        ("0100_555_0123", "•••"),
+        ("0100,555,0123", "•••"),
+        ("رقمه ٠١٠٠،٥٥٥،٠١٢٤ بعد العصر", "رقمه ••• بعد العصر"),
+        ("20,100,555,0123", "•••"),
+        ("He offered 1,250,000 EGP, for 1,200 students", "He offered 1,250,000 EGP, for 1,200 students"),
     ],
 )
 def test_a_contact_typed_into_a_note_is_not_in_the_list(lead, body, text):
