@@ -101,7 +101,7 @@ function Differences({ plan, picked, onPick }: { plan: PlanItem[]; picked: strin
           ))}
         </fieldset>
       )}
-      {manual.length > 0 && <Note tone="warn" title={tx("Some names have more than one record")}>{tx("The panel does not choose between them. Leave one record for each on Cloudflare's own site, then try again:")}<ul dir="ltr" className="m-0 list-none p-0">{manual.map((item) => <li key={item.name}><Mono className="whitespace-normal break-all text-[12.5px]">{item.name}</Mono></li>)}</ul></Note>}
+      {manual.length > 0 && <Note tone="warn" title={tx("Some names have more than one record")}>{tx("The panel does not choose between them. Leave one record for each on Cloudflare's own site, then try again:")}<ul className="m-0 list-none p-0">{manual.map((item) => <li key={item.name}><Mono className="whitespace-normal break-all text-[12.5px]">{item.name}</Mono></li>)}</ul></Note>}
     </>
   );
 }
@@ -125,7 +125,7 @@ function Records({ state }: { state: DomainState }) {
   if (!state.records.length) return null;
   return (
     <ul aria-label={tx("Records the panel wrote")} className="m-0 flex list-none flex-col rounded-lg border border-line p-0">
-      {state.records.map((record) => <li key={`${record.type} ${record.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-line px-3.5 py-2 first:border-t-0"><span className="flex min-w-0 flex-col"><Mono className="whitespace-normal break-all text-[12.5px] text-t1">{record.name}</Mono><Mono className="whitespace-normal break-all text-[12px] text-t3">{`${record.type} ${record.content}`}</Mono></span><span className="ms-auto text-[12.5px] text-t3">{tx(record.proxied ? "Through Cloudflare" : "Straight to the server")}</span></li>)}
+      {state.records.map((record) => <li key={`${record.type} ${record.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-line px-3.5 py-2 first:border-t-0"><span className="flex min-w-0 flex-col items-start"><Mono className="whitespace-normal break-all text-[12.5px] text-t1">{record.name}</Mono><Mono className="whitespace-normal break-all text-[12px] text-t3">{`${record.type} ${record.content}`}</Mono></span><span className="ms-auto text-[12.5px] text-t3 max-[640px]:ms-0 max-[640px]:w-full">{tx(record.proxied ? "Through Cloudflare" : "Straight to the server")}</span></li>)}
     </ul>
   );
 }
