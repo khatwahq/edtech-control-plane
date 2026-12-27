@@ -325,6 +325,8 @@ day and are heavy to compute. And they grow with the number of courses and quest
 
 - **A day can be sent again.** So the days before the feature can be filled from the raw data, and a correction is possible.
   The panel keeps every version; the newest `generated_at` of a day counts.
+- **A closed day still changes.** An essay is graded days later, and a browser that was offline sends its events late. So the
+  server counts the last 30 days again every night, and sends only the days whose content changed.
 - **A day is complete or absent.** The server sends it after midnight, for the day that closed.
 - **Limit:** 512 KB as JSON, sent compressed, with the caps below. Counted from field sizes, not measured.
 - **Off by default**, one switch per client in the panel, like the sales events.
@@ -343,11 +345,11 @@ them itself, or the page shows a daily average. Both are said below.
 | Block | Kind | Fields | Feeds (board 78) | Known from |
 | --- | --- | --- | --- | --- |
 | `activity` | state | `active_30d`, `paying_30d`, `active_and_paying_30d` | paying among the active; paying against active by week | the first day; earlier days without the tracker only from exams and study days (S7) |
-| `hours` | day | 24 numbers: distinct students active in each Cairo hour | hour by weekday: the panel averages the same weekdays of the period | tracker on, else `null` |
+| `hours` | day | 24 numbers by the clock: distinct students active in each Cairo hour. On the day the clock jumps forward the missing hour is `null`; on the day it goes back, the doubled hour counts its students once | hour by weekday: the panel averages the same weekdays of the period | tracker on, else `null` |
 | `devices` | day | sessions on phone, tablet, computer, unknown | devices | tracker on; tablets right only from S6 |
 | `courses[]` | state | `id`, and for each lecture in today's order: `id`, `opened`, `completed`, and `reached`: of those who opened lecture 1, how many opened this one | where students stop, lecture by lecture | the first day. The order is today's: a course put in another order changes its old curve |
-| `exams[]`, only those handed in that day | day | `id`, `attempts`, `attempts_with_pass_mark`, `passed`, `score_sum_pct` | attempts, pass rate | the first attempt ever |
-| `questions[]`, only those answered that day | day | `id`, `exam_id`, `answered`, `right` | difficulty of an exam: the share of right answers | the first attempt ever |
+| `exams[]`, only those handed in that day | day | `id`, `attempts`, `retakes` (not the student's first), `ungraded` (waiting for a teacher), `with_pass_mark` and `passed`, `score_sum_pct`. The last three without the ungraded ones | attempts, pass rate | the first attempt ever |
+| `questions[]`, only those answered that day | day | `id`, `exam_id`, `answered`, `marks_earned`, `marks_possible` | difficulty of an exam: marks earned of the possible ones, which also fits essays and speaking | the first attempt ever |
 | `cohorts[]`, by month of joining, 24 at most | state | `month`, `joined`, `active`: distinct students active in each calendar month since | still active after 1, 2, 3 months | joining: the first day; activity: as `activity` |
 | `speaking` | state, last 30 days | for students with a recording and for those without: `students`, `exam_attempts`, `score_sum_pct` | AI users against the others | the module on, else `null` |
 | `measured_by` | | `tracker`: on or off; `watch`: beats, events or none | the words «مش متقاس», per figure and not only per client | |
@@ -367,7 +369,9 @@ or meeting logged. It needs no document.
 - **Stopped at lecture n**: opened it and never the next one, among students who opened lecture 1. Over several courses the counts are
   added, not the percentages.
 - **Pass rate**: only of attempts at exams that have a pass mark, with the number of attempts it covers.
-- **Difficulty**, proposed: easy from 80% right answers, medium from 60%, hard below.
+- **Pass rate with retakes and without** are two numbers. The page says which it shows, and that ungraded attempts are left out.
+- **Difficulty**, proposed: easy from 80% of the possible marks, medium from 60%, hard below.
+- **Hours** come from the student's own clock. A wrong clock gives a wrong hour; the server drops times in the future.
 - **Still active after k months**: active in the k-th calendar month after the month of joining. A month that has not ended says «لسه بدري».
   Board 78 shows a figure for November already in December; by this rule it appears on 1 January.
 - **AI users against the others** shows a difference and not a cause: better students may simply use it more. The page says so.
@@ -388,14 +392,14 @@ or meeting logged. It needs no document.
 | | Question | Options | Recommendation |
 | --- | --- | --- | --- |
 | P1 | May exam and course **titles** leave the client's server? The board lists exams by title | ids only ("Exam 12"); titles for clients that agree | titles, with a line in the contract. The schema has the field from the start, `null` until then |
-| P2 | **Small groups.** An exam that 3 students took says something about 3 people | always send; send the size and leave the rest `null` under 5 students | under 5: the size only |
+| P2 | **Small groups.** An exam that 3 students took says something about 3 people | always send; send the size and leave the rest `null` under 5 students | under 5: the size only. For counts of the day the **panel** applies it to the total of the period: 3 attempts a day are 90 in a month, and no single day may hide them. For the states (courses, joining months, speaking) the server applies it |
 | P3 | What is **"paying"**? | running access that was paid for (as `/4`); paid something this month | send both, and the page names which it shows |
 
 ### 13.7 Order of work
 
 | | Step | Where | Needs |
 | --- | --- | --- | --- |
-| 1 | S6 (device word), S7 (openings) | platform | nothing; **each week without them is lost** |
+| 1 | S6 (device word, open), S7 (openings, next) | platform | nothing; **each week without them is lost** |
 | 2 | P1 to P3 | owner, Supervisor | |
 | 3 | the schema and a signed test vector, in both repositories | panel and platform | 2 |
 | 4 | the panel accepts and stores it, with the switch per client | panel | 3 |
