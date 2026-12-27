@@ -1,4 +1,4 @@
-import type { EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport } from "@/features/reports/reportsApi";
+import type { AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -106,4 +106,26 @@ export const OVERVIEW_REPORT: OverviewReport = {
     students: { change: 85, clients: 9, most: [{ client: client("c14", "Sample Client 14"), change: 40 }, { client: client("c3", "Sample Client 03"), change: 25 }] },
     few_active: [{ client: client("c12", "Sample Client 12"), active_share_bp: 1391 }],
   },
+};
+
+const aiMoney = (azure: number, deepseek: number, server: number, revenue: number): AiMoneyFigures => {
+  const cost = azure + deepseek + server;
+  return { revenue_micro: revenue * 1e6, azure_micro: azure * 1e6, server_micro: server * 1e6, cost_micro: cost * 1e6, profit_micro: (revenue - cost) * 1e6, margin_bp: Math.round(((revenue - cost) / revenue) * 10_000), llm: { anthropic_micro: 0, deepseek_micro: deepseek * 1e6 } };
+};
+const DAILY = [315, 307, 262, 197, 349, 381, 397, 385, 350, 305, 224, 408, 434, 424, 442, 412, 335, 247, 456, 477, 487, 467, 437, 357, 276, 286, 390];
+const AI_CLIENTS: [string, string, number, number, number, number, AiMoneyFigures][] = [
+  ["c2", "Bluebird Tutors", 7420, 44520, 610, 73, aiMoney(161, 14, 12, 400)], ["c3", "Sample Client 03", 1980, 11880, 240, 70, aiMoney(43, 4, 8, 400)], ["c7", "Sample Client 07", 440, 2640, 70, 68, aiMoney(10, 1, 4, 150)],
+];
+const left = (id: string, name: string, minutes: number, limit: number, runs_out_on: string | null) => ({ client: client(id, name), limit_ms: limit * 60_000, left_ms: minutes * 60_000, used_ms: (limit - minutes) * 60_000, renews_on: "2027-01-10", runs_out_on });
+export const AI_REPORT: AiReport = {
+  period: MONEY_REPORT.period, compared_with: MONEY_REPORT.compared_with, client: null, subscribed: 3, measured: 3,
+  minutes: { count: 9840, previous: 8340, change_bp: 1799 }, attempts: { count: 59040, previous: 50034, change_bp: 1800 },
+  students: { count: 920, share_of_active_bp: 2706 }, score: { average: 72, previous: 69 },
+  by_day: DAILY.map((minutes, i) => ({ day: `2026-12-${String(i + 1).padStart(2, "0")}`, minutes, attempts: minutes * 6 })),
+  by_month: ([[null, null], [null, null], [5200, 61], [7100, 65], [9300, 69], [9840, 72]] as const).map(([minutes, score], i) => ({ month: REPORT_MONTHS[i]!, minutes, attempts: minutes === null ? null : minutes * 6, score })),
+  provider_cost_per_minute: [3.4, 3.2, 3.0, 2.9, 2.7, 2.6].map((cents, i) => ({ month: REPORT_MONTHS[i]!, micro_usd: Math.round(cents * 10_000) })),
+  money: { why: null, currency: "USD", exponent: 6, incomplete: [], totals: aiMoney(214, 19, 24, 950), clients: Object.fromEntries(AI_CLIENTS.map((row) => [row[0], row[6]])) },
+  minutes_left: { why: null, clients: [left("c2", "Bluebird Tutors", 2580, 10000, "2027-01-04"), left("c3", "Sample Client 03", 8020, 10000, null), left("c7", "Sample Client 07", 4560, 5000, null)] },
+  by_client: AI_CLIENTS.map(([id, name, minutes, attempts, students, score, money]) => ({ client: client(id, name), subscribed: true, minutes, attempts, students, score, money })),
+  not_reported: ["exam_scores_with_and_without", "score_distribution", "recordings_per_student"],
 };
