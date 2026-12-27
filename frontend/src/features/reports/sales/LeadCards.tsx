@@ -129,7 +129,7 @@ export function SourcesTable({ report }: { report: SalesReport }) {
   const cells = (row: typeof total) => [mono(countText(row.count)), mono(countText(row.demos)), mono(countText(row.won)), <span key="share" className="font-mono font-semibold text-t1">{percent(row.won_bp)}</span>, mono(row.days_to_win === null ? "—" : String(Math.round(row.days_to_win))),
     ...(paid ? [<RowMoney key="paid" minor={row.collected_minor ?? 0} className="font-semibold text-t1" />] : [])];
   return (
-    <ReportCard title={title} sub={sub} foot={paid ? undefined : fill("What the clients paid needs the revenue permission.")}
+    <ReportCard title={title} sub={sub} foot={paid ? fill("Paid so far counts pounds. A payment in another currency counts only when it has an exchange rate.") : fill("What the clients paid needs the revenue permission.")}
       action={<Soon><Button variant="ghost" size="compact" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />Excel</Button></Soon>}
       table={<ReportTable label={title} min={640} columns={["Source · report", "Leads · report", "Demos · report", "Won · report", "Share won", "Days to win", ...(paid ? ["Paid so far"] : [])].map((head) => ({ key: head, head: fill(head) }))}
         rows={[...rows.map((row) => ({ key: row.source ?? "none", cells: [nameOf(row), ...cells(row)] })), { key: "total", strong: true, tone: "soft" as const, cells: [fill("Total"), ...cells(total)] }]} />} />

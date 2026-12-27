@@ -45,10 +45,10 @@ describe("Reports, CRM sales", () => {
     expect(row(arrivals, "Dec")).toEqual(["Dec", "6", "4", "3", "3"]);
   });
 
-  it("points at the step that loses the most leads, not at the smallest share", async () => {
+  it("points at the step where the most leads stop, not at the smallest share", async () => {
     open();
     const funnel = await card("Where do the leads drop out?");
-    expect(funnel.getByText("Most are lost between “Contacted” and “Demo booked”: 53% go on.")).toBeVisible();
+    expect(funnel.getByText("Most stop between “Contacted” and “Demo booked”: 53% went on.")).toBeVisible();
     await table(funnel);
     expect(row(funnel, "New")).toEqual(["New", "64", "—"]);
   });
