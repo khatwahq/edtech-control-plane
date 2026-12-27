@@ -182,3 +182,18 @@ def test_the_queries_do_not_grow(reader):
     for name in ("Two", "Three", "Four"):
         add(name)
     assert cost() == before
+
+
+def test_a_new_platform_without_students_did_report(reader):
+    say(client_since("New"), TODAY, students=0, week=0, month=0)
+    client_since("Silent")
+    data = read(reader)
+    rows = {row["client"]["name"]: row for row in data["rows"]}
+    assert (rows["New"]["score"], rows["New"]["state"], rows["New"]["reasons"]) == (
+        None,
+        "not_measured",
+        ["no_students"],
+    )
+    assert rows["New"]["students"] == 0 and rows["New"]["last_report"] == "2026-12-15"
+    assert rows["Silent"]["reasons"] == ["no_report"]
+    assert (data["measured"], data["counts"]["not_measured"]) == (1, 2)
