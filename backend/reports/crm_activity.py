@@ -49,7 +49,7 @@ def _held(demo) -> bool:
 
 
 def _within(rows, first: date, last: date) -> list:
-    return [row for row in rows if first <= _day(row.at) <= last]
+    return [row for row in rows if first <= row.day <= last]
 
 
 def report(user, key: str, period: Period) -> dict:
@@ -57,7 +57,7 @@ def report(user, key: str, period: Period) -> dict:
     last = min(period.last, _day(now))
     contacts, leads = crm.report_contacts(user, key), crm.report_leads(user, key)
     followups = crm.report_followups(user, key)
-    first = period.since(min((_day(row.at) for row in contacts), default=None))
+    first = period.since(min((row.day for row in contacts), default=None))
     before = compared_with(period)
     months = last_months(first, last, SERIES)[-SERIES_MAX:]
     by_lead = defaultdict(list)
@@ -237,7 +237,7 @@ def _on_time(followups: list, month: date, now: datetime) -> dict:
 
 def _demos(contacts: list, followups: list, month: date) -> dict:
     """Leads with a demo in the month, planned or logged, and those that had it. A lead counts once."""
-    logged = [row for row in contacts if row.kind == "demo" and month_of(_day(row.at)) == month]
+    logged = [row for row in contacts if row.kind == "demo" and month_of(row.day) == month]
     planned = {row.lead for row in followups if row.kind == "demo" and month_of(row.due_on) == month}
     return {
         "month": f"{month:%Y-%m}",

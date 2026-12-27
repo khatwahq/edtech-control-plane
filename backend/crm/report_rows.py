@@ -6,6 +6,9 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from functools import cached_property
+
+from django.utils import timezone
 
 from .models import LOST, WON, FollowUp, Prospect, ProspectActivity, Stage
 
@@ -57,6 +60,11 @@ class Contact:
     at: datetime
     author_id: object
     author: str
+
+    @cached_property
+    def day(self) -> date:
+        """Its day in Cairo, worked out once: a report asks for it for every week and month it shows."""
+        return timezone.localtime(self.at).date()
 
 
 @dataclass(frozen=True)
