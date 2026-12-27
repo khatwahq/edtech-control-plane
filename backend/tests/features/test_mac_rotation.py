@@ -349,6 +349,16 @@ def test_the_panels_own_rules(boss, clock, active, mac, place, setup, code):
     _refused(check(boss, place, raw), code)
 
 
+def test_a_move_of_a_client_suspended_since_is_refused_by_the_signer_too(boss, clock, active, mac, place):
+    """No kind but a suspend cuts a client off: the move asked before the suspension signs nothing after it."""
+    assert ask(boss, clock, place, rotation(mac))[0].status_code in (201, 202)
+    req = SigningRequest.objects.get(client=place)
+    Client.objects.filter(pk=place.pk).update(status="suspended")
+    assert signer.sign(req.pk) == "refused"
+    req.refresh_from_db()
+    assert req.refusal == "client_suspended" and not FeatureFile.objects.filter(client=place).exists()
+
+
 def _file(client, *, state, version=1_800_000_000) -> FeatureFile:
     request = SigningRequest.objects.create(client=client, kind="sign", state="signed")  # guard: unscoped-ok: test
     now = timezone.now()

@@ -239,7 +239,7 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.3 Schema validation
 
-- A versioned schema (`edtech-report/3`; `/1` and `/2` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
+- A versioned schema (`edtech-report/4`; `/1` to `/3` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
   0–100, counts ≥ 0 and capped), every string an enum or a strict pattern (route templates
   `^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$`, image refs, version `^v\d+\.\d+\.\d+$`, exception class
   names `^[A-Za-z_][A-Za-z0-9_.]{0,80}$`), lists capped (containers 30, routes 50, mounts 10, interfaces 8).
@@ -250,11 +250,31 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
   shows "unknown"). A `/1` report has the three values absent, read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
   shared vectors are `backend/monitoring/schema/report-v1.json` and `report-v2.json`; the two differ only in the
   version and the three keys. The new values are kept in the sample's `detail` (no new column, not charted).
-- `edtech-report/3` (current) is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
+- `edtech-report/4` (current, 2026-12-25) is `/3` plus the detailed counts inside `business`: active today, paying
+  students, published courses, enrolments (in all, today, and by course: the 20 largest), lectures watched and
+  completed, exams submitted, today's orders by gateway and status, and Speaking (distinct students, recordings,
+  minutes, refusals, the average score; `null` when the module is off). Counts and sums only, as before, and one text:
+  a course's public title (one plain line of at most 120 characters, or `null`). Older reports leave the new values
+  unknown. Shared vector: `report-v4.json`, which differs from `report-v3.json` only in the version and these keys.
+- `edtech-report/3` is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
   the running backend really uses for its flags `ui_v2` and `staff_ui_v2` (after defaults and validation), or `null`
   when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
   `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
   `report-v2.json` only in the version and this key.
+- **What `release.ui` is for.** `features.models.NEEDS_SCREENS` is one small table: a feature and the screens it needs
+  (`ai_speaking`: both). Turning such a feature on for a client is refused (`screens_not_on`) unless the newest live
+  report of **every** server of the client in service (`fleet` `IN_SERVICE`: ready or in maintenance) says each screen
+  is on; no server in service, no report, `ui: null`, a `/1` or `/2` report, or a report 5 minutes old or more (the
+  state rule of a silent agent, §5.5) counts as not on. A client that already has the feature is never
+  refused: the newest file a server of it may hold has it (`features.models.held_file`; a file that failed on every
+  server, or expired undelivered, does not count). A suspend or un-suspend is never refused: it leaves out such a
+  feature only when no server may hold it and the client's newest confirmed file does not have it. (A renewal, a key
+  rotation or an un-suspend can therefore bring it to a replacement server whose screens are off: the alert below.) When a screen goes off later, the next report opens the warning
+  `features.screens_off` on the server (never muted). It is decided by what **that** server may have on
+  (`features.models.features_on`: the newest file it confirmed, and any newer one it may have taken), so a server that
+  refused a newer file is judged by the older one it still runs. It closes when every screen needed is on again, the
+  server took a file without the feature, or the server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
+  or replayed report (a spooled `/2` one after an update) changes neither the flags nor the alert (§5.4, §5.5).
 - **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
   goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps
   a copy of `report_schema.py` and of the vectors and takes both whole when its agent moves to a new version.
@@ -309,6 +329,7 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
 | TLS days left | < 14 | < 3 | daily |
 | TLS name missing from the certificate | any | — | daily |
 | agent silent | 15 min | 60 min | — |
+| a screen off that the client's features file needs (`features.screens_off`) | any | — | 1 report |
 | CPU % | 80 | 95 | 5 min |
 | memory % | 85 | 95 | 5 min |
 | disk % (any mount) | 80 | 90 | 1 report |
@@ -527,7 +548,8 @@ counters and orders summed per month, the totals from the month's last day) and 
 `BusinessDay` row's day is the **Africa/Cairo** date (the panel's `TIME_ZONE`) of the report's sample time; the
 platform resets its per-day counters at Cairo midnight. The row is a rollup: a report replaces it, totals and per-day
 counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
-fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
+fills a day without a row but never overwrites a newer one. A value a report did not measure (`null`) leaves the one
+measured earlier that day. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
 
 **Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last

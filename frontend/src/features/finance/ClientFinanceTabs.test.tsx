@@ -53,7 +53,7 @@ const HIDDEN = (invoice: Invoice): Invoice => (invoice.commission === "shown"
   ? { ...invoice, commission: "hidden", subtotal_minor: null, total_minor: null, credit_notes: invoice.credit_notes.map((note) => ({ ...note, amount_minor: null })) }
   : invoice);
 const PAYMENT = (patch: Partial<Payment>): Payment => ({
-  id: "p", client: CLIENT, kind: "payment", method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
+  id: "p", client: CLIENT, kind: "payment", purpose: "upfront", purpose_from: "row", purpose_version: 0, service: "lms", service_from: "purpose", service_version: 0, method: "bank_transfer", amount_minor: 150_000, currency: "XXX", exponent: 2,
   received_on: "2026-11-20", reference: "TRX-1", note: "", reverses: null, reversed_by: null, reason: "", duplicate_confirmed: false,
   duplicate_reason: null, recorded_by: "u9", recorded_at: "2026-11-20T10:00:00Z", ...patch,
 });
@@ -147,7 +147,7 @@ const ALL = ["finance.view", "finance.record_payment", "clients.business_metrics
 describe("A client's finance page: the read-only tabs (PR F7b)", () => {
   it("shows the seven tabs in the note's order to a reader of every API, and keeps the tab in the address", async () => {
     const user = userEvent.setup();
-    const { router, fetch } = open("", ...ALL);
+    const { router, fetch } = open("?tab=contract", ...ALL);
     await screen.findByRole("heading", { name: "Demo Client A: finance" });
     expect(tabNames()).toEqual(["Contract", "Plan", "Servers", "Releases", "Transactions", "Invoices", "Payments"]);
     for (const [tab, search] of [["Plan", "?tab=plan"], ["Servers", "?tab=servers"], ["Releases", "?tab=releases"], ["Transactions", "?tab=transactions"]]) {

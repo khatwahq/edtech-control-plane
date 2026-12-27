@@ -52,7 +52,7 @@ export function NumberedPagination({ page, totalPages, setPage, hasPrevious, has
       >
         <span className="sr-only">Previous page</span>
         <svg
-          className="h-4 w-4"
+          className="h-4 w-4 rtl:rotate-180"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -105,7 +105,7 @@ export function NumberedPagination({ page, totalPages, setPage, hasPrevious, has
       >
         <span className="sr-only">Next page</span>
         <svg
-          className="h-4 w-4"
+          className="h-4 w-4 rtl:rotate-180"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"

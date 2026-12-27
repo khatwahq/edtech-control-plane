@@ -13,7 +13,9 @@ export function scrollEdges(element: HTMLElement): ScrollEdges {
   const hidden = element.scrollWidth - element.clientWidth;
   if (hidden <= 1) return NONE;
   const offset = Math.abs(element.scrollLeft);
-  return { left: offset > 1, right: offset < hidden - 1 };
+  const [behind, ahead] = [offset > 1, offset < hidden - 1];
+  // in a right-to-left box the first columns are at the right, and scrolling goes left
+  return getComputedStyle(element).direction === "rtl" ? { left: ahead, right: behind } : { left: behind, right: ahead };
 }
 
 /**

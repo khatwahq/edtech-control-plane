@@ -39,6 +39,11 @@ export interface AlertDetail extends Alert {
   delivery: Partial<Record<"email" | "telegram", Record<DeliveryState, number>>>;
 }
 
+/** An alert's link is a path of this panel only (the server checks it too): never "//", a scheme or another host. */
+export function isPanelPath(link: string | undefined): link is string {
+  return Boolean(link) && /^\/[a-z0-9_-][a-z0-9/_-]*$/.test(link!);
+}
+
 export type AlertFilters = Record<"search" | "state" | "severity", string> & { page: number; page_size?: number };
 
 export const alertsApi = api.injectEndpoints({

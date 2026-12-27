@@ -102,13 +102,13 @@ export function FleetStatusPage() {
 
       <div className="rounded-[8px] border bg-white shadow-md">
         <div className="flex flex-wrap items-end gap-4 border-b border-border p-4">
-          <LabeledSelect label="Reachability" colon={false} wrapperClassName="flex w-44 flex-col gap-2" value={values.state}
+          <LabeledSelect label="Reachability" wrapperClassName="flex w-44 flex-col gap-2" value={values.state}
             onValueChange={(state) => apply({ state })}
             options={[{ value: "", label: "Every state" }, ...STATES.map((state) => ({ value: state, label: STATE_LABELS[state] }))]} />
-          <LabeledSelect label="Client" colon={false} wrapperClassName="flex w-56 flex-col gap-2" value={values.client}
+          <LabeledSelect label="Client" wrapperClassName="flex w-56 flex-col gap-2" value={values.client}
             onValueChange={(client) => apply({ client })}
             options={[{ value: "", label: "Every client" }, ...(data?.clients ?? []).map((client) => ({ value: client.id, label: client.name }))]} />
-          <LabeledSelect label="Provider" colon={false} wrapperClassName="flex w-44 flex-col gap-2" value={values.provider}
+          <LabeledSelect label="Provider" wrapperClassName="flex w-44 flex-col gap-2" value={values.provider}
             onValueChange={(provider) => apply({ provider })}
             options={[{ value: "", label: "Every provider" }, ...(data?.providers ?? []).map((provider) => ({ value: provider, label: provider }))]} />
           {filtered && (

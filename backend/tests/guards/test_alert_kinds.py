@@ -43,6 +43,7 @@ def test_proof_the_finder_collects_new_kinds_and_reports_what_it_cannot_trace():
         "    kind = 'example.late' if late else KNOWN\n"
         "    alerts.open_alert(kind, 'info')\n"
         "    alerts.open_alert('example.direct', 'info')\n"
+        "    alerts.tell('example.news')\n"
         "    Row.objects.create(alert_kind='example.stored')\n"
         "    Alert.objects.create(kind='example.row')\n"
     )
@@ -51,6 +52,7 @@ def test_proof_the_finder_collects_new_kinds_and_reports_what_it_cannot_trace():
         "example.late",
         "example.constant",
         "example.direct",
+        "example.news",
         "example.stored",
         "example.row",
     }

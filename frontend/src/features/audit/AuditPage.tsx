@@ -207,20 +207,20 @@ export function AuditPage() {
       <div className="px-6 mt-8">
         <div className="bg-white rounded-xl shadow-sm p-6 mb-8 transition-all duration-300 hover:shadow-md space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            <LabeledSelect colon={false} label="Time period" value={period} onValueChange={choosePeriod} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
+            <LabeledSelect label="Time period" value={period} onValueChange={choosePeriod} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
               options={[
                 { value: "any", label: "Any time" },
                 ...PERIODS.map(([value, label]) => ({ value, label })),
                 ...(period === "custom" ? [{ value: "custom", label: "Chosen dates", disabled: true }] : []),
               ]} />
-            <LabeledSelect colon={false} label="Outcome" value={values.outcome} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
+            <LabeledSelect label="Outcome" value={values.outcome} className="w-full" wrapperClassName="space-y-2" labelClassName="text-sm font-medium"
               onValueChange={(outcome) => apply({ outcome })}
               options={[{ value: "", label: "Any outcome" }, { value: "success", label: "Success" }, { value: "refused", label: "Refused" }]} />
             <div className="md:col-span-2 space-y-2">
               <Label htmlFor={searchId} className="text-sm font-medium">Search actions</Label>
-              <ListToolbar id={searchId} aria-label="Search actions" placeholder="Search actions" value={values.action} className="" controlHeight="h-12"
+              <ListToolbar id={searchId} aria-label="Search actions" placeholder="Search actions" value={values.action} className=""
                 onSearch={(action) => apply({ action })}
-                filter={<FilterDrawer groups={FILTER_GROUPS} values={values} triggerHeight="h-12"
+                filter={<FilterDrawer groups={FILTER_GROUPS} values={values}
                   onApply={(next) => apply(next)} />} />
             </div>
           </div>

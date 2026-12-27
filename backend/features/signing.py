@@ -29,11 +29,12 @@ from notifications import services as notifications
 from notifications.models import Severity, Subject
 from rbac import services as rbac
 
-from . import tasks
+from . import screens, tasks
 from .exceptions import Conflict, Forbidden, RotationRefused
 from .models import SIGN, MacRotation, SignEvent, SigningRequest
 from .services import _check_version, _clean_reason, _lock_choice, _lock_client, _require, _require_client_reader
 from .services import check_set as _check_set
+from .suspension import waiting as suspension_waiting
 
 logger = logging.getLogger("features.signing")
 
@@ -64,12 +65,23 @@ def request_signing(actor, client: Client, *, reason: str, version: int | None, 
         _require(permissions, SIGN)
         _require_client_reader(permissions)
         client = _lock_client(client.pk)
+        if suspension_waiting(client) is not None:  # the signer refuses it too (``signer.plan``)
+            raise Conflict(
+                "A suspend or un-suspend of this client is still waiting for the signer, and it goes first. Ask for "
+                "the file again once the client is active: a suspended client's suspension has to be ended first.",
+                "suspension_waiting",
+            )
+        if client.status == Client.Status.SUSPENDED:  # also after a suspend was cancelled: the status stays
+            raise Conflict(
+                "This client is suspended. End the suspension first, then ask for the file.", "end_suspension_first"
+            )
         choice = _lock_choice(client.pk)
         _check_version(version, choice.version if choice else 0)
         if choice is None:
             raise Conflict("Choose a package for this client first.", "no_chosen_package")
         reason = _clean_reason(reason)
         features = _check_set(list(choice.features))  # the catalog may have changed since it was chosen
+        screens.check(client, features)  # and so may the screens of its servers
         rbac.require_session(actor, request)
         session = getattr(request, "staff_session", None)
         step_up_at = accounts.take_step_up(session, SIGN_PURPOSE)
@@ -257,9 +269,11 @@ def _rotation_modules(client: Client) -> list[str]:
     from . import signer
 
     try:
-        return signer.rotation_modules(client)
+        modules = signer.rotation_modules(client)
     except signer.Refusal as refusal:  # the client's confirmed file does not verify: the signer alerts on it too
         raise _rotation_refused(refusal.code) from None
+    screens.check(client, modules)  # a first move turns on every released module
+    return modules
 
 
 def _rotation_bytes(text) -> bytes:

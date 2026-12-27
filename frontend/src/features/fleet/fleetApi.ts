@@ -159,6 +159,18 @@ export const NEXT_STATUS: Record<ServerStatus, ServerStatus[]> = {
 };
 
 export type ClientFilters = Record<"stage" | "status" | "support_policy" | "kind" | "search", string> & { page: number; page_size?: number };
+/** One part of a summary row: hidden when the viewer lacks the permission that guards it on its own page. */
+type Part<T> = { hidden: true } | ({ hidden: false } & T);
+export type HealthStatus = "healthy" | "warn" | "down" | "unknown" | "maintenance";
+/** A row of `GET /api/clients/summary/`: the list row with what each app says about the client. */
+export interface ClientSummary extends Client {
+  health: Part<{ status: HealthStatus | null }>;
+  version_running: Part<{ running: string | null; source: string | null; versions: string[] }>;
+  share: Part<{ model: string | null; rate_bp: number | null; rates_bp: number[] }>;
+  package: Part<{ package: { id: string; name: string } | null; custom: boolean; outdated: boolean; matches_package: boolean }>;
+}
+export type SummaryFilters = ClientFilters & { health: string; updates_blocked: string };
+export type ClientCounts = Record<"all" | "uat" | "live" | "stopped" | "archived", number>;
 export type ServerFilters = Record<"status" | "provider" | "assigned" | "client" | "search" | "archived", string> & { page: number; page_size?: number };
 
 export type ClientInput = Partial<Pick<Client, "name" | "kind" | "support_policy" | "support_until" | "contract_start" | "contract_end" | "notes" | "domain">> &
@@ -197,6 +209,20 @@ export const fleetApi = api.injectEndpoints({
         status: (value) => (value === "all" ? ["include_archived", "true"] : ["status", value]),
       }),
       providesTags: ["Clients"],
+      extraOptions: { silent: true },
+    }),
+    /** The Clients list: one request for a page of clients with their health, version, share and package. */
+    getClientSummary: build.query<Page<ClientSummary>, SummaryFilters>({
+      query: (filters) => listQuery("clients/summary/", filters, {
+        status: (value) => (value === "all" ? ["include_archived", "true"] : ["status", value]),
+      }),
+      providesTags: ["Clients", "Servers"],
+      extraOptions: { silent: true },
+    }),
+    /** How many clients each tab has under the other filters. */
+    getClientCounts: build.query<ClientCounts, Pick<SummaryFilters, "search" | "kind" | "support_policy" | "health" | "updates_blocked">>({
+      query: (filters) => listQuery("clients/counts/", filters),
+      providesTags: ["Clients", "Servers"],
       extraOptions: { silent: true },
     }),
     getClient: build.query<ClientDetail, string>({
@@ -403,7 +429,9 @@ fleetApi.enhanceEndpoints({
 });
 
 export const {
-  useGetClientsQuery, useGetClientQuery, useCreateClientMutation, useUpdateClientMutation, useArchiveClientMutation,
+  useGetClientsQuery,
+  useGetClientSummaryQuery,
+  useGetClientCountsQuery, useGetClientQuery, useCreateClientMutation, useUpdateClientMutation, useArchiveClientMutation,
   useAddContactMutation, useUpdateContactMutation, useRemoveContactMutation,
   useGetClientRunningQuery, useGetServersQuery, useGetServerQuery, useCreateServerMutation, useUpdateServerMutation, useArchiveServerMutation,
   useSetHostKeyMutation, useRevertHostKeyMutation, useGetClientChoicesQuery, useSetPinMutation, useSetInstalledMutation,

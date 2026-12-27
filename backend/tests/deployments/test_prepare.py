@@ -231,6 +231,12 @@ def test_the_happy_path_ends_with_a_fresh_provisioned_server_and_the_key_gone(bo
     assert ServerCredential.objects.get(pk=world.bootstrap.pk).destroyed_at is not None
     assert {sha for sha, _ in fetched.asked} == {world.release.commit_sha}
     fleet.chain_ssh_events()
+    (news,) = Alert.objects.filter(kind=fleet.PREPARED)  # one inbox message, no problem and nothing sent
+    assert news.message and news.subject_id == world.server.pk and LABEL in news.text
+    assert news.link == f"/fleet/servers/{world.server.pk}/status" and not news.notifications.exists()
+    assert SshEvent.objects.filter(action="server.prepare_finished").update(chained_at=None) == 1
+    fleet.chain_ssh_events()  # the same event recorded again
+    assert Alert.objects.filter(kind=fleet.PREPARED).count() == 1
     finished = events("server.prepare_finished")[-1]
     assert finished.details["state"] == "ok" and finished.details["root_line_removed"] is True
     assert [e.details["step"] for e in events("remote.prepare_run")] == [
@@ -551,6 +557,7 @@ def test_a_failed_setup_keeps_its_log_and_alerts_and_can_be_run_again(boss, cloc
     assert row.result_reason == "missing docker" and "missing docker" in row.log
     fleet.chain_ssh_events()
     assert Alert.objects.filter(kind="server.prepare_failed", resolved_at__isnull=True).exists()
+    assert not Alert.objects.filter(kind=fleet.PREPARED).exists()
     # Run again: a new attempt; the pin is known now, so it goes straight to confirmed
     assert ask(boss, clock, world).status_code == 202
     assert scanned(world).state == P.CONFIRMED
@@ -602,6 +609,7 @@ def test_a_key_root_still_accepts_is_left_with_a_critical_alert(boss, clock, wor
     fleet.chain_ssh_events()
     alert = Alert.objects.get(kind="server.prepare_root_key_left", resolved_at__isnull=True)
     assert alert.severity == "critical" and "authorized_keys" in alert.text
+    assert not Alert.objects.filter(kind=fleet.PREPARED).exists()
     # the Owner removes it again
     fake.login_result = True
     boss.step_up(clock, "deploy.provision")

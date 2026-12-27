@@ -6,6 +6,10 @@
 | | provider's values only with ``servers.provider`` |
 | ``/api/servers/<id>/page/backups/?kind=&page=`` | a server reader: the reported backup runs, 30 a page |
 | ``/api/servers/<id>/page/metrics/?range=24h`` or ``7d`` | a server reader: 288 or 168 points a series |
+| ``/api/servers/<id>/page/alerts/?page=`` | a server reader who may read alerts (``alerts.view`` or ``ack``) |
+| ``/api/servers/<id>/page/activity/?filter=&page=`` | a server reader with ``audit.view`` (``own``: own events) |
+
+``page/deploys/`` is ``deployments.server_page``.
 """
 
 from __future__ import annotations
@@ -16,8 +20,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from fleet.models import SERVER_READERS, Server
+from notifications.models import ALERT_READERS
 
-from . import server_page, status
+from . import server_activity, server_page, status
 from .models import BackupRun
 from .views import _Holds, _reader_key
 
@@ -35,6 +40,13 @@ class _ServerPage(APIView):
         return key, server
 
 
+def _page(request, last: int = 1000) -> int:
+    page = request.query_params.get("page", "1")
+    if not (page.isascii() and page.isdigit()) or not 1 <= int(page) <= last:
+        raise ValidationError({"page": [f"A page number from 1 to {last}."]})
+    return int(page)
+
+
 class ServerPageView(_ServerPage):
     def get(self, request, pk):
         key, server = self._server(request, pk)
@@ -44,13 +56,12 @@ class ServerPageView(_ServerPage):
 class ServerPageBackupsView(_ServerPage):
     def get(self, request, pk):
         kind = request.query_params.get("kind") or None
-        if kind is not None and kind not in BackupRun.Kind.values:
-            raise ValidationError({"kind": [f"One of {', '.join(BackupRun.Kind.values)}."]})
-        page = request.query_params.get("page", "1")
-        if not (page.isascii() and page.isdigit()) or not 1 <= int(page) <= 1000:
-            raise ValidationError({"page": ["A page number from 1."]})
+        kinds = (*BackupRun.Kind.values, "dump")
+        if kind is not None and kind not in kinds:
+            raise ValidationError({"kind": [f"One of {', '.join(kinds)}."]})
+        page = _page(request)
         key, server = self._server(request, pk)
-        return Response(server_page.backups(request.user, key, server, kind=kind, page=int(page)))
+        return Response(server_page.backups(request.user, key, server, kind=kind, page=page))
 
 
 class ServerPageMetricsView(_ServerPage):
@@ -60,3 +71,26 @@ class ServerPageMetricsView(_ServerPage):
             raise ValidationError({"range": [f"One of {', '.join(server_page.METRIC_RANGES)}."]})
         key, server = self._server(request, pk)
         return Response(server_page.metrics(request.user, key, server, name, status.clock()))
+
+
+class ServerPageAlertsView(_ServerPage):
+    def get_permissions(self):
+        return [*super().get_permissions(), _Holds(*ALERT_READERS)]
+
+    def get(self, request, pk):
+        page = _page(request)
+        _, server = self._server(request, pk)
+        return Response(server_page.alerts(request.user, server, page=page, now=status.clock()))
+
+
+class ServerPageActivityView(_ServerPage):
+    def get_permissions(self):
+        return [*super().get_permissions(), _Holds(server_activity.PERMISSION)]
+
+    def get(self, request, pk):
+        chosen = request.query_params.get("filter", "all")
+        if chosen not in server_activity.FILTERS:
+            raise ValidationError({"filter": [f"One of {', '.join(server_activity.FILTERS)}."]})
+        page = _page(request, server_activity.LAST_PAGE)
+        key, server = self._server(request, pk)
+        return Response(server_activity.activity(request.user, key, server, chosen=chosen, page=page))

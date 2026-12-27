@@ -838,9 +838,9 @@ Added after review:
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
 | `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider) | all | **yes** |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget, reconcile a provider's balance; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider; record a provider's top-up, which also needs `finance.expenses.manage` and its step-up `finance.expenses`, because it is an expense) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
-| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
+| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -949,7 +949,7 @@ dangerous: reading an alert changes nothing, and acknowledging one records who h
 | --- | --- | --- |
 | list and read alerts, with the delivery state of their messages (`GET /api/alerts/`, `/api/alerts/<id>/`) | `alerts.view` or `alerts.ack` | — |
 | acknowledge an alert (`POST /api/alerts/<id>/acknowledge/`) | `alerts.ack` | the alert's version (428/409 `stale_version`); not resolved (409 `alert_resolved`); not already acknowledged (409 `already_acknowledged`); the actor's permission again after the lock |
-| the inbox (`GET /api/inbox/`, `/api/inbox/count/`, `/api/inbox/<id>/`) | every signed-in staff user, for the alerts their permissions show them **now** (the same rule as the list above, audiences included); empty without any | the typed fields and `subject_name` each need the reader's own permission on that object (servers, clients, finance, expenses) and are null without it; an invoice total that would reveal the commission also needs `clients.business_metrics` |
+| the inbox (`GET /api/inbox/`, `/api/inbox/count/`, `/api/inbox/<id>/`) | every signed-in staff user, for the alerts their permissions show them **now** (the same rule as the list above, audiences included), and the news that work finished well (`notifications.services.tell`: the alert readers; never emailed or sent, audited as `notification.told`); empty without any | the typed fields and `subject_name` each need the reader's own permission on that object (servers, clients, finance, expenses) and are null without it; an invoice total that would reveal the commission also needs `clients.business_metrics` |
 | mark an inbox item read, done, or not done (`POST /api/inbox/<id>/read/`, `/done/`, `/restore/`), or all read (`/api/inbox/read-all/`) | the person themselves, for items they may see now (404 otherwise) | the item's `revision` (428/409 `stale_version` with the item as it is); for all, the `items` the list showed, each `{id, revision}`: one that escalated meanwhile or was not shown stays unread. Personal state only: it changes no alert and no record of the business, so it needs no step-up and writes no audit event |
 | receive alert emails | every active, activated holder of `alerts.view` or `alerts.ack` | checked again when each email is sent: a deactivated user or one who lost both keys is skipped (`cancelled`) |
 
@@ -1094,7 +1094,7 @@ that would happen). Any role may hold it; no role holds it at install except the
 | read the catalog and the packages (`GET /api/features/catalog/`, `/api/features/packages/`, `/api/features/packages/<id>/`) | `features.manage` | a feature's `group` (and `groups`, their labels) is for display only: never in a package or a signed file; the clients on an older version are listed only to a holder who also reads clients (`clients.view`/`manage`) |
 | create a package (`POST /api/features/packages/`) | `features.manage` + step-up | only catalog keys, released, never a control switch (`suspended_mode`), requirements in the set, core keys included, not empty (400 with a fixed code); a unique name (409 `name_taken`) |
 | edit, archive, restore (`PATCH …/<id>/`, `POST …/archive/`, `…/restore/`) | `features.manage` + step-up | the package's version (428 `version_required`, 409 `stale_version`); an archived package is not edited (409 `archived`); a package a client is meant to have is not archived (409 `package_in_use`) |
-| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`) |
+| read or choose a client's package (`GET`/`POST /api/clients/<id>/package/`), re-apply the current version (`POST …/package/reapply/`) | `features.manage` **and** a client reader, + step-up to write | a written reason; the choice's version (0 for the first); not an archived client (409 `archived`) or package (409 `package_archived`); re-apply only from an older version (409 `not_outdated`, `no_package`); a set that turns on a feature whose screens are not on at the client (409 `screens_not_on`; the message names the screens, never a server) |
 
 - **Record only.** No route signs, writes or sends a features file, and nothing reaches a server: the chosen package
   is what the client is *meant* to have (the answer carries `delivered: false` and says so). Signing, delivery, days
@@ -1159,6 +1159,32 @@ request); a third since 17 Dec, **`features.suspend_approve`** (a second Owner a
   mismatch is refused with a critical alert); a pending file (signed, not confirmed) blocks package changes and
   renewals; the envelope is at most 65 536 bytes. Refusal codes are stable (`requester_lacks_permission`,
   `step_up_not_fresh`, `file_pending`, `suspended_mode_mismatch`, …).
+- **A feature that needs screens** (`features.screens`: `ai_speaking` needs the new student and staff screens) is
+  refused with `screens_not_on` when it is being turned on for a client whose servers do not all report them on
+  (design/observability.md §5.3): on choosing or re-applying a package, a custom set, asking for a file and a move from
+  the Mac key, and again by the signer just before it signs. "Already has it" means the newest file a server of the
+  client **may hold** (`features.models.held_file`): one that can still be delivered, or that a server in service took
+  or may have taken. A file every server refused, that expired undelivered, or that only servers out of service
+  confirmed does not count (a replacement server starts without it); one that expired after some servers took it does. A renewal or key rotation is never refused by the rule, nor
+  a suspend or un-suspend of **any** client: that keeps the client's latest intent and re-signs what the client
+  has, as a renewal does. It leaves out only a feature that needs screens, that no server may hold **and** that the
+  client's newest confirmed file does not have (`features.models.had_features`), with what requires it, whatever the
+  reports say. So for these two kinds the confirmed file counts even while its server is out of service: that server
+  may come back and must not lose the feature. A replacement server whose screens are off may then get the feature by
+  an un-suspend, as by a renewal; the alert of that server (`features.screens_off`) tells it. Such a file names no
+  package (it shows as a custom set), the Owners' notice names what was left out, and the chosen package does not
+  change. Turning the feature on afterwards is a normal request.
+- **A suspension goes before a waiting request.** While a suspend or un-suspend is undecided, the signer refuses a
+  person's `sign` request of that client (`suspension_waiting`), so the suspension signs the set it was recorded and
+  told with; web refuses such a request at once (409 `suspension_waiting`), and any
+  such request of a suspended client (409 `end_suspension_first`; the status stays after a suspend is cancelled). The signer
+  refuses both too, whether or not the client has a file: only a suspend, with its hold, may put `suspended_mode` in a
+  client's file. A renewal of a suspended client is signed as before. The notice of an un-suspend names a feature of
+  the chosen package that is still left out, so that an Owner can have it asked for. If a feature that needs screens stops being
+  held before the suspension is signed (a file fails, a server leaves service), it is left out: the request takes the
+  signed set, `features.file_signed` records it and every Owner is told. The other way round nothing is added: a
+  feature the request or its hold left out stays out even if a server that holds it comes back. The hold is never
+  started again for either.
 - **Holds** (S2): risky = removes a key of the base, adds or drops `suspended_mode`, a suspend or un-suspend, or a
   rotation. **Owner, 17 Dec:** an un-suspend is risky but **not held** (signed at once after the same re-checks), and a
   suspend is held `FEATURES_SUSPEND_HOLD_MINUTES` (15; production 15 to 1440) instead of the hour below. The base is the verified installed payload when the server reports one (3h plugs it in), else the newest
@@ -1608,6 +1634,8 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 | issue (`…/issue/`) | `finance.manage` + step-up `finance.invoice` | the flag (409 `issuing_disabled`, audited); a draft with lines and a total ≥ 0 (409 `not_a_draft`, `empty_invoice`, `negative_total`); up to date: its lines are worked out again, and a difference marks the draft and refuses (409 `stale_draft`: rebuild it); revenue share missing for a reason the contract has terms for is confirmed by naming every reason (409 with that reason; design/finance.md §3.3); the version |
 | void (`…/void/`) | `finance.manage` + step-up `finance.invoice` | a reason and a code (400); issued or overdue (409 `not_issued`, `already_void`); no credit note (409 `has_credit_notes`); no payment linked (409 `has_payments`); no later invoice crediting its orders (409 `orders_credited`); the version |
 | issue a credit note (`…/credit-notes/`) | `finance.manage` + step-up `finance.invoice` | the flag; an amount > 0 and a reason (400); issued or overdue (409 `not_issued`); the sum of credit notes ≤ the total (409 `credit_exceeds_total`); with an open order credit, whether the note is for it (409 `order_credit_open`, `credit_exceeds_order_credit`; 400 `no_order_credit`); the version |
+| read what was corrected after invoicing (an invoice's `correction`, `GET /api/finance/corrections/`; design/finance.md §2.4.1) | `finance.view` or `finance.manage`, through `for_user` | every figure (sales, orders, commission, the difference) needs `clients.business_metrics` too (else null and `"figures": "hidden"`); the state, the dates and the decision stay |
+| settle or dismiss it (`POST /api/finance/invoices/<id>/correction/close/`) | `finance.manage` **and** `clients.business_metrics` + step-up `finance.invoice` | checked first (403, audited); the correction's version (428, 409 `stale_version`); open, on an issued invoice (409 `correction_not_open`); settled: one document (400 `document_required`) of this client (400 `unknown_document`), its currency (409 `document_other_currency`), made after the difference was found (409 `document_too_old`), in its direction (409 `document_wrong_direction`), used once (409 `document_used`), not a note for reversed orders (409 `document_for_orders`); dismissed: a reason (400 `reason_required`) |
 
 - **Immutable once issued** (model and database triggers, finance migration 0009): an issued invoice keeps every
   column but its status (issued → overdue, issued/overdue → void), the void's fields and its version; its lines never
@@ -1618,7 +1646,9 @@ No new permission. New step-up purposes `finance.settings` and `finance.invoice`
 - **Audit** (never an amount, a rate or a free text): `finance.settings_changed` (field names), `finance.invoice_drafted`,
   `finance.adjustment_added`, `finance.invoice_issued` (number, `snapshot_sha256`, report id and version),
   `finance.invoice_voided` (number, `reason_kind`), `finance.credit_note_issued`, `finance.invoice_overdue` (the daily
-  sweep), `finance.charge_recorded` and `finance.charge_reversed` (ids, service and kind; the reason stays on the row).
+  sweep), `finance.charge_recorded` and `finance.charge_reversed` (ids, service and kind; the reason stays on the row),
+  `finance.invoice_correction_found` (by the system) and `finance.invoice_correction_closed` (ids, the number, the month,
+  the outcome; the reason stays on the row).
   `finance.commission_terms_set` gains `from_settings`.
 - **Grants (FQ8).** The four finance permissions are granted like any other through the roles API: an Owner can put
   each into a role and give it (`finance.manage`: step-up and the 24 h wait); a non-Owner cannot grant one they do not
@@ -1660,6 +1690,7 @@ table `finance_proposaldismissal` (finance migration 0013).
 | --- | --- | --- |
 | the "invoice overdue" warning (the daily sweep, the day after the due date) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | once per invoice (its dedupe); in-app and email, never Telegram; the client's name and the invoice number, never an amount; links to the client's contracts in Finance (`/finance/contracts/<id>`) |
 | the "service charge waits for a contract" warning (when a charge is recorded or a contract changes, and daily at 06:45) | read and emailed: `finance.view` holders and Owners (audience `finance.view`) | one per client; in-app and email, never Telegram; the client's name only, never an amount or what was bought; links to the client's finance page (`/finance/contracts/<id>`); clears by itself |
+| the "changed after its invoice was issued" warning (new numbers of an invoiced month; design/finance.md §2.4.1) | read and emailed: `finance.manage` holders and Owners (audience `finance.manage`, notifications migration 0008) | one per invoice, opened by new data only; in-app and email, never Telegram; the client's name and the month, never an amount; links to `/finance/contracts/<id>`; clears by itself, by the decision or by a void |
 | the suspension proposal (the sweep, from `FinanceSettings.overdue_proposal_days`, read at each run) | read and emailed: **Owners only** (audience `owners`): no permission, `alerts.*` and `finance.*` included, reaches it | once per invoice; in-app and email, never Telegram; never an amount; links to `/clients/<id>` (the Clients page with the client's sheet and its Suspend action); audited `finance.suspension_proposal_opened` (ids, number, days) |
 | dismiss a proposal (`POST /api/finance/suspension-proposals/<alert id>/dismiss/`) | the **Owner role** (no step-up: §5 asks none and §7.2 asks one for money writes only) | checked first (403 `owner_only`, audited, before the body is read or the proposal looked up); a reason (400); the alert's version (428, 409 `stale_version`); still open (409 `proposal_closed`); a proposal only (404). Audited `finance.suspension_proposal_dismissed` (ids, number, `returns_on`; never the reason) |
 

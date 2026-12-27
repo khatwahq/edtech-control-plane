@@ -17,6 +17,12 @@ export interface ApiError {
   client_id?: string;
   /** Only on finance's `409 duplicate_reference` / `possible_duplicate`: the ids of the earlier rows that match. */
   payments?: string[];
+  /** Only on finance's `409 draft_exists` / `already_issued`: the invoice the month already has. */
+  invoice?: string;
+  /** Only when an invoice is refused for revenue share missing from its draft: every reason that must be confirmed. */
+  missing_commission?: string[];
+  /** Only on `409 order_credit_open`: what the client's next invoice still gives back for reversed orders, in minor units. */
+  open_minor?: number;
   /**
    * Only on a deploy request's `409 features_file_not_confirmed` (GAP 11b): whether an Owner may ship the client's
    * signed features file with the first deploy of this fresh server, and, when true, what the dialog shows.
@@ -59,6 +65,7 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
     if (isApiErrorBody(error.data)) {
       const {
         code, message, fields, purpose, version, current, retry_after: retryAfter, client_id: clientId, payments,
+        invoice, missing_commission: missingCommission, open_minor: openMinor,
         first_gated_available: firstGatedAvailable, first_gated: firstGated,
       } = error.data;
       return {
@@ -71,6 +78,9 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0 ? { retry_after: retryAfter } : {}),
         ...(typeof clientId === "string" && clientId ? { client_id: clientId } : {}),
         ...(Array.isArray(payments) && payments.every((id) => typeof id === "string") ? { payments } : {}),
+        ...(typeof invoice === "string" && invoice ? { invoice } : {}),
+        ...(Array.isArray(missingCommission) && missingCommission.every((code) => typeof code === "string") ? { missing_commission: missingCommission } : {}),
+        ...(typeof openMinor === "number" && Number.isSafeInteger(openMinor) ? { open_minor: openMinor } : {}),
         ...(typeof firstGatedAvailable === "boolean" ? { first_gated_available: firstGatedAvailable && isOffer(firstGated) } : {}),
         ...(firstGatedAvailable === true && isOffer(firstGated) ? { first_gated: firstGated } : {}),
       };

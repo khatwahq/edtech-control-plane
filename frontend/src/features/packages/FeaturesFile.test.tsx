@@ -65,7 +65,8 @@ function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides:
 }
 
 async function openTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Client A" }));
+  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
   const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
   await user.click(panel.getByRole("tab", { name: "Features file" }));
   await panel.findByRole("heading", { name: "Features file" });
@@ -82,7 +83,8 @@ describe("The features file tab", () => {
   it("is not offered without features.manage or features.sign, and asks nothing about signing", async () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/clients", meWith("clients.view"), serve([]));
-    await user.click(await screen.findByRole("button", { name: "Client A" }));
+    await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
     const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
     expect(panel.queryByRole("tab", { name: "Features file" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/features/"))).toEqual([]);

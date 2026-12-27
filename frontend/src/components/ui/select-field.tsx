@@ -1,8 +1,9 @@
 import { useId } from "react";
 
+import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-import { LABEL_COLON } from "./field";
+import { FormError } from "./field";
 import { Label } from "./label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
@@ -16,7 +17,7 @@ export interface SelectOption {
 }
 
 /**
- * A form's single choice, in the CRM's select (the FilterSelect trigger: h-12, full width, Radix listbox). There is
+ * A form's single choice, in the panel's select (32 px, Radix listbox). There is
  * no native select element anywhere in the panel; this replaces it, with "" allowed as an ordinary option value.
  */
 export function SelectField({ value, onValueChange, options, id, className, disabled, "aria-label": label, "aria-describedby": describedBy }: {
@@ -29,10 +30,11 @@ export function SelectField({ value, onValueChange, options, id, className, disa
   "aria-label"?: string;
   "aria-describedby"?: string;
 }) {
+  const { dir } = useT();
   return (
-    <Select value={value === "" ? EMPTY : value} disabled={disabled}
+    <Select dir={dir} value={value === "" ? EMPTY : value} disabled={disabled}
       onValueChange={(next) => onValueChange(next === EMPTY ? "" : next)}>
-      <SelectTrigger id={id} aria-label={label} aria-describedby={describedBy} className={className ?? "h-12 w-full"}>
+      <SelectTrigger id={id} aria-label={label} aria-describedby={describedBy} className={cn(className ?? "w-full", value === "" && options.some((option) => option.value === "" && option.disabled) && "text-t3")}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -46,23 +48,22 @@ export function SelectField({ value, onValueChange, options, id, className, disa
   );
 }
 
-/** A labelled SelectField, laid out like the CRM's leads SelectField (components/leads/SelectField.tsx): gap-2, h-10. */
-export function LabeledSelect({ label, hint, wrapperClassName = "flex flex-col gap-2", labelClassName, colon = true, ...props }: Omit<Parameters<typeof SelectField>[0], "id" | "aria-label"> & {
+/** A labelled SelectField, spaced as Field: the label above, the help below. */
+export function LabeledSelect({ label, hint, error, wrapperClassName = "flex flex-col gap-1.5", labelClassName, required, ...props }: Omit<Parameters<typeof SelectField>[0], "id" | "aria-label"> & {
   label: string;
   hint?: string;
-  /** The CRM's form SelectField wraps in flex-col gap-2; its Activity filters wrap in space-y-2. */
+  error?: string | null;
   wrapperClassName?: string;
-  /** The CRM's Activity filters give their labels text-sm font-medium (which also sets the 20px line height). */
   labelClassName?: string;
-  /** The CRM's form colon (field.tsx LABEL_COLON); its filter labels have none. */
-  colon?: boolean;
+  required?: boolean;
 }) {
   const id = useId();
   return (
     <div className={wrapperClassName}>
-      <Label htmlFor={id} className={cn(colon && LABEL_COLON, labelClassName)}>{label}</Label>
-      <SelectField id={id} aria-describedby={hint ? `${id}-hint` : undefined} className="w-full h-10" {...props} />
-      {hint && <p id={`${id}-hint`} className="text-sm text-muted-foreground">{hint}</p>}
+      <Label htmlFor={id} className={labelClassName} required={required}>{label}</Label>
+      <SelectField id={id} aria-describedby={hint || error ? `${id}-hint` : undefined} className="w-full" {...props} />
+      <FormError id={`${id}-hint`} message={error} />
+      {hint && !error && <p id={`${id}-hint`} className="m-0 text-[12px] leading-normal text-t3">{hint}</p>}
     </div>
   );
 }

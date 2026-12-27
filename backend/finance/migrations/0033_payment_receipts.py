@@ -56,7 +56,7 @@ BACKWARD = (
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0031_payment_fx_rate'),
+        ('finance', '0032_invoice_corrections'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

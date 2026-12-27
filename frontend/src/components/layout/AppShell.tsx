@@ -76,7 +76,7 @@ export function AppShell() {
           <SidebarContent me={me} counts={counts} onSearch={openSearch} onNavigate={() => setDrawer(false)} />
         </SheetContent>
       </Sheet>
-      <div className="relative m-2 flex min-h-[calc(100vh-16px)] min-w-0 flex-1 rounded-2xl border border-line-panel bg-surface lg:ms-0">
+      <div id="shell-card" className="relative m-2 flex min-h-[calc(100vh-16px)] min-w-0 flex-1 rounded-2xl border border-line-panel bg-surface lg:ms-0">
         <Button type="button" variant="ghost" size="icon" onClick={() => setDrawer(true)} aria-label={t("shell.menu")} aria-expanded={drawer} aria-controls="main-nav"
           className="absolute start-3 top-3 z-10 size-9 lg:hidden">
           <Menu aria-hidden="true" className="size-5" strokeWidth={1.75} />

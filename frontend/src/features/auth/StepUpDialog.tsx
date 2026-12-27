@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
@@ -61,23 +61,23 @@ export function StepUpDialog() {
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => (open ? undefined : close(false))}>
       <DialogContent>
-        <DialogTitle>{t("auth.stepUp.title")}</DialogTitle>
+        <DialogHeader><DialogTitle>{t("auth.stepUp.title")}</DialogTitle></DialogHeader>
         <DialogDescription>
           {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
         </DialogDescription>
-        <form className="mt-4 space-y-4" onSubmit={submit}>
+        <form className="grid gap-4" onSubmit={submit}>
           <Field label={t("auth.totp.codeLabel")}>
             <Input name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
           </Field>
           <FormError message={error} />
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => close(false)}>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => close(false)}>
               {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={state.isLoading}>
               {t("common.confirm")}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

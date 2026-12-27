@@ -79,7 +79,7 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
         ) : <Button className="space-x-2"><UserPlus className="w-4 h-4" aria-hidden="true" /><span>Assign</span></Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <DialogHeader>
             <DialogTitle>{bulk ? `Assign ${prospects.length} ${noun}` : `Assign ${prospects[0]?.name ?? "lead"}`}</DialogTitle>
           </DialogHeader>
@@ -95,7 +95,7 @@ export function AssignDialog({ prospects, onDone, bulk = false }: {
             ]} />
           <FormError message={fieldErrors(error).assignee?.join(" ") ?? (error ? crmErrorText(error) : null)} />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button disabled={busy || !assignee} onClick={() => void submit()}>Assign</Button>
           </DialogFooter>
         </DialogContent>
@@ -163,7 +163,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
     }}>
       {!controlled && <DialogTrigger asChild><Button variant="destructive">Mark lost</Button></DialogTrigger>}
       {open && (
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent size="form">
           <DialogHeader><DialogTitle>Mark {prospect.name} lost</DialogTitle></DialogHeader>
           <DialogDescription>Its open follow-ups are cancelled. It can be reopened later.</DialogDescription>
           <LabeledSelect label="Reason" value={reason} onValueChange={setReason}
@@ -177,7 +177,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
           <FormError message={fields.description?.join(" ")} />
           <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button variant="destructive" disabled={state.isLoading || !reason || (needsDescription && !description.trim())}
               onClick={() => void submit()}>Mark lost</Button>
           </DialogFooter>

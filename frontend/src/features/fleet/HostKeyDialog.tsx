@@ -84,7 +84,7 @@ export function HostKeyDialog({ server }: { server: Server }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button type="button" variant="outline" size="sm">Set address and host key</Button></DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[625px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Set the address and host key of {server.label}</DialogTitle>
           </DialogHeader>

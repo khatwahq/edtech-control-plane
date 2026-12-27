@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { NavLink, useLocation, useMatch } from "react-router";
+import { Link, useLocation, useMatch } from "react-router";
 
 import { Num } from "@/components/ds/Num";
 import { useT } from "@/i18n";
@@ -48,19 +48,18 @@ export function SidebarItem({ item: { icon, labelKey, to, except }, matches, cou
   const { pathname } = useLocation();
   const under = useMatch({ path: to, end: to === "/" });
   const exact = under && !except?.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-  // NavLink marks every path under `to` current; an `except` path is another entry's
+  // every path under `to` is current; an `except` path is another entry's
   const isActive = Boolean(exact) || (matches?.some((path) => pathname === path || pathname.startsWith(`${path}/`)) ?? false);
   const shown = count && count.value > 0 ? count : undefined;
   return (
-    <NavLink
+    <Link
       to={to}
-      end={to === "/"}
       onClick={onNavigate}
       aria-label={shown ? `${label}, ${shown.label}` : label}
-      aria-current={isActive ? "page" : false}
+      aria-current={isActive ? "page" : undefined}
       className="block rounded-md"
     >
       <SidebarRow icon={Icon} label={label} active={isActive} count={shown?.value} />
-    </NavLink>
+    </Link>
   );
 }

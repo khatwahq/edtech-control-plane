@@ -194,7 +194,7 @@ export function DeployDialog({ client, releases, warnings }: {
         <Button type="button" size="sm" className="gap-1.5"><Rocket aria-hidden="true" className="h-4 w-4" />Deploy</Button>
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Deploy to {client.name}</DialogTitle></DialogHeader>
           <DialogDescription>
             The pre-checks run first, then a dry-run that changes nothing. You then confirm by typing the client&apos;s

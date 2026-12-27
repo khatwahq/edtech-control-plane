@@ -4,6 +4,7 @@ import { DELIVERY_TEXT, deliveryText } from "./refusals";
 
 /** The codes a features delivery ends with, read from the backend (CI checks out the whole repository). */
 const DELIVERY = readFrontendFile("../backend/deployments/delivery.py");
+const MODELS = readFrontendFile("../backend/deployments/models.py");
 const PRECHECKS = readFrontendFile("../backend/deployments/prechecks.py");
 const REMOTE = readFrontendFile("../backend/remote/services.py");
 const TRANSPORT = readFrontendFile("../backend/remote/transport.py");
@@ -34,7 +35,7 @@ function deliveryCodes(): string[] {
     ...codes(DELIVERY, /refuse\("([a-z0-9_]+)"\)/g),
     ...codes(DELIVERY, /Mapped\(D\.[A-Z]+, "([a-z0-9_]+)"/g),
     ...codes(DELIVERY, /return "((?:requester|permission)_[a-z_]+)"/g),
-    ...codes(DELIVERY, /^(?:CANNOT_RECEIVE|CANNOT_ROTATE|INSTALLER_REFUSED) = "([a-z_]+)"/gm),
+    ...codes(MODELS, /^(?:CANNOT_RECEIVE|CANNOT_ROTATE|INSTALLER_REFUSED) = "([a-z_]+)"/gm),
     ...codes(body(PRECHECKS, "_check_server"), /refuse\("([a-z_]+)"\)/g),
     ...codes(REMOTE, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !DEPLOY_ONLY.includes(code)),
     ...codes(TRANSPORT, /ConnectFailed\("([a-z_]+)"\)/g),

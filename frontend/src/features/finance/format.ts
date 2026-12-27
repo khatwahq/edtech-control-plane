@@ -38,12 +38,22 @@ export function formatAxis(minor: number, currency: string): string {
   return formatMinor(minor, currency).replace(/\.0+$/, "");
 }
 
+/**
+ * A typed number without its thousands commas ("1,500.50" is "1500.50"); null when a comma stands anywhere else. "48,50"
+ * is how many people write 48.50, so dropping that comma would make it a hundred times larger.
+ */
+export function withoutGroups(text: string): string | null {
+  const value = text.trim();
+  if (!value.includes(",")) return value;
+  return /^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(value) ? value.replace(/,/g, "") : null;
+}
+
 /** An amount typed in the currency's main unit ("1500", "1500.5", "1,500.50"), as whole minor units. */
 export function parseAmount(text: string, currency: string): { minor: number | null; error?: string } {
-  const value = text.trim().replace(/,/g, "");
-  if (!value) return { minor: null };
+  const value = withoutGroups(text);
+  if (value === "") return { minor: null };
   const places = exponent(currency);
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(value);
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value ?? "");
   if (!match) return { minor: null, error: "Write an amount in digits, with a dot before any decimals." };
   const fraction = match[2] ?? "";
   if (fraction.length > places) {
@@ -106,6 +116,17 @@ export function parseWhole(text: string): number | null {
   return /^\d{1,9}$/.test(value) ? Number(value) : Number.NaN;
 }
 
+/** A sentence with its `{name}` places filled in; `wrap` can set each value apart from the text around it. `{n:one:few}` counts in Arabic. */
+export const fillText = (text: string, values: Record<string, string | number> = {}, wrap = (value: string) => value) =>
+  text.replace(/\{(\w+)(?::([^:}]+):([^}]+))?\}/g, (place, name: string, one?: string, few?: string) => {
+    if (!Object.hasOwn(values, name)) return place;
+    const value = values[name]!;
+    return one ? `${value} ${Number(value) >= 3 && Number(value) <= 10 ? few : one}` : wrap(String(value));
+  });
+
+/** English as it is written: the words of `termsLine` for a page that is not translated. */
+const PLAIN = { tx: (en: string, values?: Record<string, string | number>) => fillText(en, values), money: formatMinor, rate: formatRate };
+
 /** The commission models (backend finance/models.py CommissionTerms.Model), in the words of design/finance.md §11.1. */
 export const MODEL_TEXT: Record<string, string> = {
   student_band: "Student bands",
@@ -117,10 +138,11 @@ export const MODEL_TEXT: Record<string, string> = {
 };
 
 /**
- * The models the terms form offers, in the owner's order; tiered is retired (commission_model_retired). per_order is set
- * through the API only until the form has its amount field, and it is never a default (per_order_not_default).
+ * The models the Settings' default can take, in the owner's order; tiered is retired (commission_model_retired). per_order
+ * is never a default (per_order_not_default): only a contract's own terms offer it.
  */
 export const NEW_MODELS = ["student_band", "flat", "hybrid", "percent"] as const;
+export const CONTRACT_MODELS = [...NEW_MODELS, "per_order"] as const;
 
 /** What each model takes, in words (a hint under the model). */
 export const MODEL_HINT: Record<string, string> = {
@@ -146,22 +168,28 @@ export function minimumLabel(model: string): string {
 }
 
 /** Which numbers a model uses (design/finance.md §11.1). */
-export function modelUses(model: string): { rate: boolean; minimum: boolean; bands: boolean } {
+export function modelUses(model: string): { rate: boolean; minimum: boolean; bands: boolean; perOrder: boolean } {
   return {
     rate: model === "percent" || model === "hybrid" || model === "student_band",
     minimum: model === "flat" || model === "hybrid",
     bands: model === "student_band",
+    // its minimum and cap are optional limits on the month, not numbers it needs
+    perOrder: model === "per_order",
   };
 }
 
-/** Commission terms in one line for a table cell: the model and the numbers it uses. */
-export function termsLine(terms: { model: string; rate_bp: number | null; minimum_minor: number | null; bands: unknown[] | null } | null, currency: string): string {
-  if (!terms) return "No commission terms";
+/** Commission terms in one line for a table cell: the model and the numbers it uses, in the words of `text` (./text.ts). */
+export function termsLine(terms: { model: string; rate_bp: number | null; minimum_minor: number | null; bands: unknown[] | null; per_order_minor?: number | null } | null, currency: string, { tx, money, rate } = PLAIN): string {
+  if (!terms) return tx("No commission terms");
   const uses = modelUses(terms.model);
-  const parts = [MODEL_TEXT[terms.model] ?? terms.model];
-  if (uses.bands) parts.push(terms.bands?.length ? `${terms.bands.length} ${terms.bands.length === 1 ? "band" : "bands"}` : "no bands");
-  if (uses.rate && terms.model !== "student_band") parts.push(terms.rate_bp === null ? "rate not set" : formatRate(terms.rate_bp));
-  if (uses.minimum) parts.push(terms.minimum_minor === null ? `${minimumLabel(terms.model).toLowerCase()} not set` : `${minimumLabel(terms.model).toLowerCase()} ${formatMinor(terms.minimum_minor, currency)}`);
+  const parts = [tx(MODEL_TEXT[terms.model] ?? terms.model)];
+  if (uses.bands) parts.push(!terms.bands?.length ? tx("no bands") : terms.bands.length === 1 ? tx("1 band") : tx("{n} bands", { n: terms.bands.length }));
+  if (uses.rate && terms.model !== "student_band") parts.push(terms.rate_bp === null ? tx("rate not set") : rate(terms.rate_bp));
+  if (uses.perOrder) parts.push(terms.per_order_minor == null ? tx("amount not set") : money(terms.per_order_minor, currency));
+  if (uses.minimum || (uses.perOrder && terms.minimum_minor !== null)) {
+    const label = tx(minimumLabel(terms.model)).toLowerCase();
+    parts.push(terms.minimum_minor === null ? tx("{label} not set", { label }) : `${label} ${money(terms.minimum_minor, currency)}`);
+  }
   return parts.join(" · ");
 }
 

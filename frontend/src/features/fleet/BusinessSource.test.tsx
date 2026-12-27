@@ -40,7 +40,8 @@ describe("The client's business link", () => {
   it("shows on the client's sheet only to a holder of clients.business_metrics", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.view", "clients.business_metrics"), serve());
-    await user.click(await screen.findByRole("button", { name: "Client A" }));
+    await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Client A" }));
     expect(await sheet.findByRole("link", { name: "Business numbers" })).toHaveAttribute("href", "/clients/c1/business");
   });
@@ -48,7 +49,8 @@ describe("The client's business link", () => {
   it("is hidden without it, and so is the nav item", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.view", "clients.manage", "servers.view"), serve());
-    await user.click(await screen.findByRole("button", { name: "Client A" }));
+    await user.click(await screen.findByRole("button", { name: "More: Client A" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Client A" }));
     await sheet.findByText("Support policy");
     expect(sheet.queryByRole("link", { name: "Business numbers" })).toBeNull();
