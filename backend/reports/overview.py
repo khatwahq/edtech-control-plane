@@ -80,7 +80,7 @@ def report(user, period: Period, client: Client | None = None) -> dict:
         "money": _money(figures) if figures else HIDDEN,
         "khatwa_ai": _khatwa_ai(user, Period(period.name, first, period.last), client) if reads_ai else HIDDEN,
         "attention": {"as_of": today.isoformat(), "hidden": hidden, **_attention(figures, sick, backups)},
-        "week": _week(user, clients, reports, sick, reads_money, today, client),
+        "week": _week(user, clients, reports, reads_money, today, client),
     }
 
 
@@ -261,12 +261,14 @@ def _attention(figures: dict | None, sick: dict | None, backups: list | None) ->
     }
 
 
-def _week(user, clients: list, reports: dict, sick, reads_money, today: date, client: Client | None) -> dict:
+def _week(user, clients: list, reports: dict, reads_money, today: date, client: Client | None) -> dict:
     """What changed in the 7 days that end today, as facts: the page writes the sentences."""
     first = today - timedelta(days=WEEK - 1)
     now, then = _active(reports, clients, today), _active(reports, clients, today - timedelta(days=WEEK))
     names = {row.pk: _name(row) for row in clients}
     moved = {pk: now[pk]["active_30d"] - then[pk]["active_30d"] for pk in now.keys() & then.keys()}
+    shares = [(row["active_7d"] / row["students_total"], pk) for pk, row in now.items() if row["students_total"]]
+    few = [(share, pk) for share, pk in shares if share < health.FEW_ACTIVE]  # the Client health page's own limit
     total = sum(moved.values()) if moved else None
     way = 1 if (total or 0) >= 0 else -1  # who moved it most, in the direction it went
     leading = sorted(((pk, by) for pk, by in moved.items() if by * way > 0), key=lambda item: -item[1] * way)
@@ -280,10 +282,9 @@ def _week(user, clients: list, reports: dict, sick, reads_money, today: date, cl
             "most": [{"client": names[pk], "change": by} for pk, by in leading[:2]],
         },
         "few_active": [
-            {"client": row["client"], "active_share_bp": row["active_share_bp"]}
-            for row in (sick["rows"] if sick else [])
-            if "few_active" in row["reasons"]
-        ][:NAMED],
+            {"client": names[pk], "active_share_bp": round(share * 10_000)}
+            for share, pk in sorted(few, key=lambda item: (item[0], names[item[1]]["name"].casefold()))[:NAMED]
+        ],
     }
 
 
