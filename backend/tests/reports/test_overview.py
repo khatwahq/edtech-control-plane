@@ -89,8 +89,9 @@ def test_without_the_numbers_there_is_no_page(clock):  # noqa: F811
 
 def test_with_the_numbers_alone_the_rest_is_hidden_and_said_so(clock):  # noqa: F811
     one = client_since("One")
-    say(one, TODAY)
+    say(one, TODAY, week=14)
     data = read(sign_in(clock, "numbers@example.test", {NUMBERS: "all"}))
+    assert [row["active_share_bp"] for row in data["week"]["few_active"]] == [1_400]  # the numbers are enough for it
     assert data["money"] == data["khatwa_ai"] == data["week"]["collected"] == {"hidden": True}
     assert data["attention"]["hidden"] == ["money", "client_health", "backups"] and data["attention"]["items"] == []
     assert data["students"]["active_30d"] == 60
