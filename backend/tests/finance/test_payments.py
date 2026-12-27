@@ -405,8 +405,8 @@ def test_the_same_amount_without_a_reference_within_7_days_is_a_possible_duplica
 @pytest.mark.parametrize(
     "change",
     [
-        {"received_on": day(-18)},  # 8 days earlier
-        {"received_on": day(-2)},  # 8 days later
+        {"received_on": -18},  # 8 days earlier
+        {"received_on": -2},  # 8 days later
         {"amount_minor": 250_001},
         {"currency": "XTS"},
         {"method": "cash"},
@@ -416,6 +416,8 @@ def test_the_same_amount_without_a_reference_within_7_days_is_a_possible_duplica
 def test_a_different_amount_currency_method_kind_or_week_is_not_a_duplicate(clock, recorder, change):
     client = make_client()
     paid(recorder, clock, client, received_on=day(-10))
+    if "received_on" in change:  # worked out here, not when the file loads: a run may cross midnight in Cairo
+        change = {"received_on": day(change["received_on"])}
     assert pay(recorder, clock, client, **change).status_code == 201
 
 
