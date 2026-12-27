@@ -76,7 +76,7 @@ export const CRM_AR: Record<string, string> = {
   "Add lead": "ضيف عميل محتمل", "Edit {name}": "عدّل {name}", "Saved on the version you opened; if someone else changed it meanwhile you will see their change first.": "لو حد تاني عدّل العميل في الوقت ده، هتشوف تعديله الأول.", "A new lead starts at the first stage of the pipeline.": "العميل الجديد بيبدأ من أول مرحلة.",
   "How the teacher is known to students; it becomes the client's name on conversion.": "الاسم اللي الطلبة عارفين المدرس بيه. ده هيبقى اسم العميل لما يتعاقد.", "The subject or field taught, for example “Physics, secondary stage”.": "المادة أو المجال، زي «فيزياء ثانوي».",
   "No source": "من غير مصدر", "Leave empty to keep the current one ({current}).": "سيبها فاضية عشان تفضل زي ما هي ({current}).", "Not set.": "مش متسجّل.", "Egypt (+20) is assumed when no country code is typed.": "لو ما كتبتش كود الدولة، هنعتبره مصر (\u2066+20\u2069).",
-  "A short standing summary. Dated notes go in the Notes tab.": "ملخص قصير ثابت. الملاحظات اللي بتاريخ مكانها تبويب الملاحظات.", "Lead added.": "العميل اتضاف.", "Lead updated.": "العميل اتعدّل.",
+  "A short standing summary. A dated note is logged as an action.": "ملخص قصير ثابت. الملاحظة اللي بتاريخ بتتسجّل كإجراء.", "Lead added.": "العميل اتضاف.", "Lead updated.": "العميل اتعدّل.",
   // refusals
   "You don't have the CRM permission for this lead.": "مالكش صلاحية على العميل ده.", "You can't give someone access to this lead that you don't have yourself.": "مينفعش تدّي حد صلاحية على العميل ده وإنت مش معاك.",
   "This person can't be given this lead: they can't see it (they need the permission to view leads).": "الشخص ده مينفعش ياخد العميل: محتاج صلاحية يشوف العملاء المحتملين الأول.",

@@ -123,7 +123,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
           </div>
         );
       })}
-      <Field label={tx("Notes")} hint={tx("A short standing summary. Dated notes go in the Notes tab.")}>
+      <Field label={tx("Notes")} hint={tx("A short standing summary. A dated note is logged as an action.")}>
         <Textarea rows={3} maxLength={1000} value={draft.notes} onChange={set("notes")} />
       </Field>
       {fieldError("notes")}
