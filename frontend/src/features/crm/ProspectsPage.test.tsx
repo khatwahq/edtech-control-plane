@@ -445,3 +445,36 @@ describe("Leads list: Add lead", () => {
     expect(alert.textContent).not.toContain("duplicate_contact");
   });
 });
+
+describe("Leads list: a contact stays out of the address, and is asked for once", () => {
+  it("a number in Arabic digits, alone or beside a name, goes through the POST lookup only", async () => {
+    const user = userEvent.setup();
+    const { fetch, router } = renderApp("/crm/leads", SALES, crmServer((_request, url) => (url.pathname.endsWith("/lookup/") ? Response.json({ results: [PROSPECT] }) : undefined)));
+    const box = await screen.findByRole("searchbox", { name: "Search leads" });
+    for (const text of ["٠١٠٠٠٠٠٠٠٠١", "أحمد ٠١٠٠٠٠٠٠٠٠١"]) {
+      await user.clear(box);
+      await user.type(box, text);
+      await new Promise((resolve) => setTimeout(resolve, 400)); // longer than the search's own wait
+      expect(router.state.location.search).toBe("");
+      await user.keyboard("{Enter}");
+      expect(await screen.findByText("Only a lead with exactly this phone number or email is shown.")).toBeVisible();
+      expect(router.state.location.search).toBe("");
+    }
+    const asked = decodeURIComponent(urlsOf(fetch));
+    expect(asked).not.toMatch(/[٠-٩]|1000000001/);
+    expect(asked.match(/POST .*lookup/g)).toHaveLength(2);
+  });
+
+  it("asking again for a number already shown sends nothing", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderApp("/crm/leads", SALES, crmServer((_request, url) => {
+      if (url.pathname === "/api/crm/prospects/") return Response.json(page([{ ...PROSPECT, has_whatsapp: true }]));
+      return url.pathname.endsWith("/reveal/") ? Response.json({ field: "whatsapp", value: PHONE }) : undefined;
+    }));
+    const button = await screen.findByRole("button", { name: "Show the WhatsApp number of Sample Prospect 1" });
+    await user.dblClick(button);
+    expect(await screen.findByText(PHONE)).toBeVisible();
+    await user.click(button);
+    expect(requestsOf(fetch).filter((line) => line.endsWith("/reveal/"))).toHaveLength(1);
+  });
+});
