@@ -53,9 +53,9 @@ export function FunnelCard({ report }: { report: SalesReport }) {
   const all = report.new.count;
   if (all === 0) return <ReportCard title={title} chart={<CardNote>{fill("No lead came in during this period.")}</CardNote>} />;
   const drops = steps.flatMap((step, index) => (index > 0 && step.of_previous_bp !== null && step.of_previous_bp < 10_000 ? [{ from: steps[index - 1]!, to: step, bp: step.of_previous_bp }] : []));
-  // the step that loses the most leads, not the smallest share: one of two at the end is no news
+  // "stop", not "are lost": some may still be open there. The step where the most leads stop, not the smallest share: one of two at the end is no news
   const worst = [...drops].sort((a, b) => (b.from.count - b.to.count) - (a.from.count - a.to.count))[0];
-  const sub = worst ? fill("Most are lost between “{from}” and “{to}”: {p} go on.", { from: fill(worst.from.name), to: fill(worst.to.name), p: percentOf(worst.bp) }) : undefined;
+  const sub = worst ? fill("Most stop between “{from}” and “{to}”: {p} went on.", { from: fill(worst.from.name), to: fill(worst.to.name), p: percentOf(worst.bp) }) : undefined;
   const share = (bp: number | null) => (bp === null ? null : percentOf(bp));
   return (
     <ReportCard title={title} sub={sub} foot={fill("Of the leads that came in during the period: how many got to each stage or past it by now.")}
