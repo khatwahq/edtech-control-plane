@@ -84,12 +84,14 @@ def pack_price(**options):
 
 
 class PlanSerializer(Closed):
-    """``price_micro`` and ``minutes`` are needed for a custom plan and ignored for the standard one."""
+    """``price_micro`` and ``minutes`` are needed for a custom plan and ignored for the standard one. ``cycle_day`` is
+    the renewal day, sent only to change it with the plan: one change on the service, one step-up."""
 
     kind = serializers.ChoiceField(choices=("standard", "custom"))
     price_micro = plan_price(required=False, allow_null=True)
     minutes = WholeNumber(min_value=1, max_value=MAX_MINUTES, required=False, allow_null=True)
     starts_on = serializers.DateField()
+    cycle_day = _cycle_day()
 
     def validate(self, attrs):
         if attrs["kind"] == "custom":
