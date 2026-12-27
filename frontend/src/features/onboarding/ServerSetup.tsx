@@ -121,7 +121,7 @@ function Stages({ run }: { run: PrepareRun }) {
         {STAGES.map(([state, name, text], index) => (
           <li key={state} aria-current={index === at ? "step" : undefined} className="flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 first:border-t-0">
             {index < at ? <span aria-hidden="true" className="flex size-5 flex-none items-center justify-center rounded-full bg-success text-surface"><Check strokeWidth={2.6} className="size-3" /></span>
-              : index === at ? <Loader2 aria-hidden="true" className="size-5 flex-none animate-spin text-primary motion-reduce:animate-none" /> : <span aria-hidden="true" className="size-5 flex-none rounded-full border-[1.5px] border-line-panel" />}
+              : index === at ? <Loader2 aria-hidden="true" className="size-5 flex-none animate-spin text-primary-text motion-reduce:animate-none" /> : <span aria-hidden="true" className="size-5 flex-none rounded-full border-[1.5px] border-line-panel" />}
             <span className="flex min-w-0 flex-col"><span className={cn("text-[13.5px] font-medium", index <= at ? "text-t1" : "text-t3")}>{tx(name)}</span><span className="text-[12px] text-t3">{tx(text)}</span></span>
             <span className="sr-only">{tx(index < at ? "done" : index === at ? "running now" : "not started")}</span>
           </li>
