@@ -214,7 +214,8 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
     recorded, and today's minutes stay as they are.
 
     ``cycle_day`` changes the renewal day in the same call. The service counts a month by its first day, so a new
-    renewal day starts a new one at once: minutes used and extra minutes of the old one no longer count."""
+    renewal day starts a new one at once: minutes used and extra minutes of the old one no longer count. What
+    the old one used is kept in the panel's history first."""
     services._require(actor, MANAGE)
     services._require_enabled()
     services._panel_client(client_id, writable=True)
@@ -229,7 +230,8 @@ def set_plan(actor, client_id, *, values: dict, request=None) -> tuple[AiPlan | 
         price_micro, minutes = standard.standard_price_micro, standard.standard_pool_ms // MS_PER_MINUTE
     else:
         price_micro, minutes = values["price_micro"], values["minutes"]
-    cycle_day = values.get("cycle_day")
+    if cycle_day := values.get("cycle_day"):
+        services.keep_usage_before_a_new_cycle(link)
     action = "aireviewer.plan_recorded"
     details = {
         "remote_ref": link.remote_id,
