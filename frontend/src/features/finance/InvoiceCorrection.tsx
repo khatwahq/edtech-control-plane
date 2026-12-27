@@ -46,14 +46,14 @@ export function CorrectionSection({ invoice, correction, canManage }: { invoice:
           <TableHeader><TableRow><TableHead><span className="sr-only">{tx("Figure")}</span></TableHead><TableHead>{tx("As invoiced")}</TableHead><TableHead>{tx("By today's data")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {([
-              ["The month's sales", money(invoiced.sales_minor, currency), money(now.sales_minor, currency)],
-              ["Orders counted", String(invoiced.orders), String(now.orders)],
-              ["Our share of them", money(invoiced.commission_minor, currency), money(now.commission_minor, currency)],
-            ] as const).map(([label, before, after]) => (
+              ["The month's sales", invoiced.sales_minor, now.sales_minor, true],
+              ["Orders counted", invoiced.orders, now.orders, false],
+              ["Our share of them", invoiced.commission_minor, now.commission_minor, true],
+            ] as const).filter(([, before, after]) => before !== null || after !== null).map(([label, before, after, isMoney]) => (
               <TableRow key={label}>
                 <TableCell>{tx(label)}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{before}</TableCell>
-                <TableCell className="whitespace-nowrap font-medium tabular-nums">{after}</TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">{isMoney ? money(before, currency) : before ?? "—"}</TableCell>
+                <TableCell className="whitespace-nowrap font-medium tabular-nums">{isMoney ? money(after, currency) : after ?? "—"}</TableCell>
               </TableRow>
             ))}
           </TableBody>

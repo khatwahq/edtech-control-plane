@@ -57,6 +57,17 @@ describe("an issued invoice corrected after it went out", () => {
     expect(share).toHaveTextContent(/EGP 800.*EGP 680/);
   });
 
+  it.each([
+    ["a share of the sales has no order count", { orders: null }, ["The month's sales", "Our share of them"]],
+    ["an amount per order has no sales", { sales_minor: null }, ["Orders counted", "Our share of them"]],
+  ])("%s, so that row is left out", async (_name, none, shown) => {
+    const row = correction();
+    renderApp("/finance/invoices?invoice=i1", meWith(...ALL), serve({ row: { ...row, invoiced: { ...row.invoiced, ...none }, now: { ...row.now, ...none } } }).handler);
+    const table = within((await section()).getByRole("table", { name: "As invoiced and now" }));
+    expect(table.getAllByRole("row").slice(1).map((line) => within(line).getAllByRole("cell")[0]!.textContent)).toEqual(shown);
+    expect(table.queryByText(/null|—/)).toBeNull();
+  });
+
   it("offers only what can settle it, and names the correction's version", async () => {
     const user = userEvent.setup();
     const { handler, sent } = serve({ others: [invoice("i2", {

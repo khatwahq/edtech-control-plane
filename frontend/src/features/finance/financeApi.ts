@@ -217,7 +217,13 @@ export interface CreditNote {
 export type CorrectionState = "open" | "settled" | "dismissed" | "cleared";
 
 /** What the month's data says now against what was issued (backend finance/corrections.py). */
-interface CorrectionFigures { sales_minor: number; orders: number; commission_minor: number }
+interface CorrectionFigures {
+  /** null: no line is a share of the sales. */
+  sales_minor: number | null;
+  /** null: no line is an amount per order. */
+  orders: number | null;
+  commission_minor: number;
+}
 
 /**
  * An issued invoice whose month was corrected after it went out. A difference is a state, never a document: the invoice
