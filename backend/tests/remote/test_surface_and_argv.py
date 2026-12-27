@@ -577,4 +577,5 @@ def test_the_adopt_command_says_the_running_version_then_runs_the_setup(tmp_path
 )  # fmt: skip
 def test_the_adopt_command_stops_before_the_setup(tmp_path, case, code, word):
     got, lines, folder = _adopt_here(tmp_path, **case)
+    # guard: not-a-secret: a shell's exit code
     assert (got, lines) == (code, [word]) and not folder.exists()
