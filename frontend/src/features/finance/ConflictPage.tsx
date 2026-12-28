@@ -1,27 +1,27 @@
-import {
-  AlertCircle, ArrowLeft, CalendarDays, CheckCircle, CheckCircle2, Crown, FileWarning, Fingerprint, Hash, KeyRound,
-  Receipt, Users, type LucideIcon,
-} from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { Link, useParams } from "react-router";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { TriangleAlert } from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { useParams } from "react-router";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
-import { PageHeader } from "@/components/crm/PageHeader";
+import { DetailHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { QueryError } from "@/components/ui/query-error";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
+import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { formatExact, formatMonth } from "@/lib/datetime";
+import { initialsOf } from "@/features/fleet/hub/hubData";
+import { useT } from "@/i18n";
 import type { ApiError } from "@/lib/api/errors";
+import { formatExactIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
-import { conflictErrorText, errorCode } from "./codes";
+import { conflictErrorText, labelOf, METHOD_TEXT } from "./codes";
 import { formatMinorUnits, short } from "./format";
-import { type Conflict, type ConflictSide, KEPT, useGetConflictQuery, useResolveConflictMutation } from "./financeApi";
+import { type Conflict, type ConflictSide, KEPT, type ReportTotal, useGetConflictQuery, useResolveConflictMutation } from "./financeApi";
+import { type FinanceText, useFinanceText } from "./text";
 
 /** A side of the comparison: the kept report, or candidate N. */
 interface Column {
@@ -31,168 +31,163 @@ interface Column {
   kept: boolean;
 }
 
-const STATE_TEXT: Record<string, string> = {
-  accepted: "Counts now",
-  superseded: "Superseded by a newer version",
-  rejected: "Not used",
-  open: "Waiting for a decision",
-  chosen: "Chosen",
+const STATE: Record<string, [string, BadgeTone]> = {
+  accepted: ["Counts now", "ok"],
+  chosen: ["Counts now", "ok"],
+  superseded: ["Superseded by a newer version", "neutral"],
+  rejected: ["Not used", "neutral"],
+  open: ["Waiting for a decision", "warn"],
 };
 
-function columnsOf(conflict: Conflict): Column[] {
+function columnsOf(conflict: Conflict, tx: FinanceText["tx"]): Column[] {
   return [
-    { choice: KEPT, title: "Kept report", side: conflict.kept, kept: true },
-    ...conflict.candidates.map((side, index) => ({ choice: side.id, title: `Candidate ${index + 1}`, side, kept: false })),
+    { choice: KEPT, title: tx("Kept report"), side: conflict.kept, kept: true },
+    ...conflict.candidates.map((side, index) => ({ choice: side.id, title: tx("Candidate {n}", { n: index + 1 }), side, kept: false })),
   ];
 }
 
 interface Row {
   key: string;
   label: string;
-  icon: LucideIcon;
   values: string[];
+  mono?: boolean;
 }
 
-/** The compared fields, one row each; a total row per (currency, method) any side carries. */
-function rowsOf(columns: Column[], totalsVisible: boolean): Row[] {
+const totalKey = (total: ReportTotal) => `${total.currency} ${total.method}`;
+
+/** The compared fields, one row each; a total row per (method, currency) any side carries. */
+function rowsOf(columns: Column[], totalsVisible: boolean, language: "en" | "ar", { tx, unit }: FinanceText): Row[] {
   const rows: Row[] = [
-    { key: "received", label: "Received (Cairo)", icon: CalendarDays, values: columns.map((c) => formatExact(c.side.received_at)) },
-    { key: "signer", label: "Signed by key", icon: KeyRound, values: columns.map((c) => short(c.side.signed_by)) },
-    { key: "sha", label: "Payload SHA-256", icon: Fingerprint, values: columns.map((c) => short(c.side.payload_sha256)) },
+    { key: "received", label: tx("Received (Cairo)"), values: columns.map((c) => formatExactIn(c.side.received_at, language)) },
+    { key: "signer", label: tx("Signed by key"), mono: true, values: columns.map((c) => short(c.side.signed_by)) },
+    { key: "sha", label: tx("Content fingerprint"), mono: true, values: columns.map((c) => short(c.side.payload_sha256)) },
   ];
   if (!totalsVisible) return rows;
-  const keys = [...new Set(columns.flatMap((c) => (c.side.totals ?? []).map((t) => `${t.currency} · ${t.method}`)))].sort();
-  for (const key of keys) {
+  const totals = new Map(columns.flatMap((c) => (c.side.totals ?? []).map((total) => [totalKey(total), total] as const)));
+  for (const [key, { currency, method }] of [...totals].sort(([a], [b]) => a.localeCompare(b))) {
     const values = columns.map((c) => {
-      const total = (c.side.totals ?? []).find((t) => `${t.currency} · ${t.method}` === key);
-      return total ? `${formatMinorUnits(total.paid_minor, total.exponent)} (${total.paid_count} paid)` : "—";
+      const total = c.side.totals?.find((one) => totalKey(one) === key);
+      return total ? tx("{amount} ({n} paid)", { amount: formatMinorUnits(total.paid_minor, total.exponent), n: total.paid_count }) : "—";
     });
-    rows.push({ key: `total:${key}`, label: key, icon: Receipt, values });
+    const known = labelOf(METHOD_TEXT, method.toLowerCase());
+    rows.push({ key: `total:${key}`, label: `${known === method.toLowerCase() ? method : tx(known)} · ${unit(currency)}`, values });
   }
   return rows;
 }
 
 const differs = (row: Row) => new Set(row.values).size > 1;
 
-function StatusBadge({ open }: { open: boolean }) {
-  return open ? (
-    <Badge className="bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-100">
-      <AlertCircle className="h-3 w-3 mr-1" aria-hidden="true" />Open
-    </Badge>
-  ) : (
-    <Badge className="bg-green-100 text-green-800 border-green-200 hover:bg-green-100">
-      <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />Resolved
-    </Badge>
-  );
-}
-
-function Stat({ icon: Icon, tone, label, children }: { icon: LucideIcon; tone: string; label: string; children: ReactNode }) {
+function Warn({ role, children }: { role?: "status" | "alert"; children: ReactNode }) {
   return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="flex items-center gap-3">
-          <div className={cn("p-2 rounded-lg", tone)}><Icon className="h-5 w-5" aria-hidden="true" /></div>
-          <div>
-            <p className="text-sm text-gray-500">{label}</p>
-            <p className="text-xl font-semibold">{children}</p>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <div role={role} className="flex items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-[13px] leading-[1.6] text-t1">
+      <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-4 flex-none text-warn-text" /><span className="min-w-0">{children}</span>
+    </div>
   );
 }
 
 /**
- * The confirm step (the Deal CRM's MergeDialog): the version picked, what changes, and Confirm. The server then asks
- * for the step-up (the panel's StepUpDialog) and answers; a refusal is said here in words, each 409 in its own.
+ * The confirm step: the version picked, what changes, and the action. The server then asks for the step-up (the panel's
+ * StepUpDialog) and answers; a refusal is said here in words, each 409 in its own.
  */
-function UseVersionDialog({ conflict, column, close }: { conflict: Conflict; column: Column; close: () => void }) {
+function UseVersion({ conflict, column, close }: { conflict: Conflict; column: Column; close: () => void }) {
+  const { tx, month } = useFinanceText();
   const [resolve, state] = useResolveConflictMutation();
   const [error, setError] = useState<unknown>(null);
-  const others = conflict.candidates.filter((side) => side.id !== column.choice && side.state === "open").length;
+  const othersLeft = conflict.candidates.some((side) => side.id !== column.choice && side.state === "open");
 
-  async function confirm() {
-    setError(null);
+  async function confirm(event: FormEvent) {
+    event.preventDefault();
+    if (state.isLoading || error) return;
     const result = await resolve({ id: conflict.id, choice: column.choice, version: conflict.version });
     if (result.error) { setError(result.error); return; }
-    toast.success(column.kept ? "Conflict resolved: the kept report still counts." : "Conflict resolved: the chosen report now counts.");
+    toast.success(tx(column.kept ? "Conflict resolved: the kept report still counts." : "Conflict resolved: the chosen report now counts."));
     close();
   }
 
-  const code = errorCode(error);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
-      <DialogContent className="max-w-[95vw] sm:max-w-2xl max-h-[95vh] overflow-y-auto p-0">
-        <div className="sticky top-0 z-10 bg-white border-b px-6 py-4">
-          <DialogHeader>
-            <DialogTitle className="text-xl flex items-center gap-2">
-              <span>Use this version?</span>
-              <Badge variant="outline" className="bg-amber-50 text-amber-600 border-amber-200">{column.title}</Badge>
-            </DialogTitle>
-            <DialogDescription>
-              {conflict.client.name}, {formatMonth(conflict.period)}, version {conflict.report_version}.
-            </DialogDescription>
-          </DialogHeader>
-        </div>
-        <div className="px-6 py-4 space-y-4">
-          <div className="bg-gradient-to-r from-primary/5 to-primary/10 rounded-xl p-4 border border-primary/20">
-            <div className="flex items-center gap-2 mb-3">
-              <CheckCircle className="h-5 w-5 text-primary-text" aria-hidden="true" />
-              <h4 className="text-sm font-semibold text-gray-900">What happens</h4>
-            </div>
-            <ul className="list-disc ps-6 space-y-1 text-sm text-gray-700">
-              {column.kept ? (
-                <li>The kept report stays the one that counts for this month.</li>
-              ) : (
-                <li>
-                  This report (SHA-256 <code dir="ltr">{short(column.side.payload_sha256)}</code>) becomes the one that
-                  counts for this version. The kept report is marked “not used” and stays stored.
-                </li>
-              )}
-              {(column.kept ? conflict.candidates.some((side) => side.state === "open") : others > 0) && (
-                <li>The other reports are marked “not used” and stay stored.</li>
-              )}
-              <li>Every alert of this conflict is closed. Your choice is recorded in the audit log.</li>
-              {conflict.invoiced && (
-                <li className="text-amber-700">
-                  This month is already invoiced. The invoice is not changed: decide on a credit note or an adjustment
-                  separately.
-                </li>
-              )}
-            </ul>
-            <p className="mt-3 text-xs text-gray-500">You will be asked for your authenticator code to confirm.</p>
+    <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) close(); }}>
+      <SheetFrame title={tx("Use this version?")} description={tx("What choosing this report changes")}>
+        <SheetForm onSubmit={(event) => void confirm(event)} busy={state.isLoading || Boolean(error)} error={error ? tx(conflictErrorText(error)) : null}
+          submit={tx(state.isLoading ? "Resolving…" : "Use this version")} note={tx("You will be asked for your authenticator code to confirm.")}>
+          <div className="flex flex-col gap-1">
+            <span className="text-[14.5px] font-semibold text-t1">{column.title}</span>
+            <span className="text-[13px] text-t3">{tx("{client} · {month} · version {n}", { client: conflict.client.name, month: month(conflict.period), n: conflict.report_version })}</span>
           </div>
-          {error ? (
-            <div role="alert" data-code={code}
-              className={cn("rounded-xl border p-4 text-sm", code === "conflict_outdated" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-red-200 bg-red-50 text-red-700")}>
-              {conflictErrorText(error)}
-            </div>
-          ) : null}
-          <DialogFooter className="gap-2 pt-2 border-t">
-            <Button type="button" variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={() => void confirm()} disabled={state.isLoading || Boolean(error)}
-              className="space-x-2 shadow-lg shadow-primary/20">
-              <CheckCircle className="h-4 w-4" aria-hidden="true" />
-              <span>{state.isLoading ? "Resolving…" : "Use this version"}</span>
-            </Button>
-          </DialogFooter>
-        </div>
-      </DialogContent>
-    </Dialog>
+          <section aria-labelledby="what-happens" className="flex flex-col gap-2.5 rounded-xl bg-soft p-4">
+            <h3 id="what-happens" className="m-0 text-[13.5px] font-semibold text-t1">{tx("What happens")}</h3>
+            <ul className="m-0 flex list-disc flex-col gap-1.5 ps-5 text-[13px] leading-[1.6] text-t2">
+              <li>{column.kept ? tx("The kept report stays the one that counts for this month.")
+                : tx("This report ({sha}) becomes the one that counts for this version. The kept report is marked as not used and stays stored.", { sha: short(column.side.payload_sha256) })}</li>
+              {othersLeft && <li>{tx("The other reports are marked as not used and stay stored.")}</li>}
+              <li>{tx("Every alert of this conflict is closed. Your choice is recorded in the audit log.")}</li>
+            </ul>
+          </section>
+          {conflict.invoiced && <Warn>{tx("This month is already invoiced. The invoice is not changed: decide on a credit note or an adjustment separately.")}</Warn>}
+        </SheetForm>
+      </SheetFrame>
+    </DialogPrimitive.Root>
+  );
+}
+
+/** The reports side by side: one column each with its state and its action, one row per field, the differing ones marked. */
+function Comparison({ conflict, columns, rows, onPick }: { conflict: Conflict; columns: Column[]; rows: Row[]; onPick?: (column: Column) => void }) {
+  const { tx } = useFinanceText();
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <p className="m-0 text-[12.5px] text-t3 min-[700px]:hidden">{tx("Scroll sideways to see every report and its button.")}</p>
+      <div className="overflow-x-auto">
+        <table aria-label={tx("Reports side by side")} className="border-collapse text-[13px]" style={{ width: "100%", minWidth: 170 + columns.length * 210 }}>
+          <thead>
+            <tr className="border-b border-line align-top">
+              <th scope="col" className="w-[24%] pb-3.5 pe-4 text-start text-[12.5px] font-medium text-t3">{tx("Field")}</th>
+              {columns.map((column) => {
+                const [words, tone] = STATE[column.side.state] ?? [column.side.state, "neutral" as const];
+                return (
+                  <th key={column.choice} scope="col" className="pb-3.5 pe-4 text-start font-normal">
+                    <div className="flex flex-col items-start gap-2">
+                      <h3 className="m-0 text-[14px] font-semibold text-t1">{column.title}</h3>
+                      <StatusBadge dot tone={tone}>{tx(words)}</StatusBadge>
+                      {onPick && (column.kept || column.side.state === "open") && (
+                        <Button type="button" variant="secondary" size="compact" onClick={() => onPick(column)} disabled={conflict.newer_version !== null && !column.kept}
+                          aria-label={`${tx("Use this version")}: ${column.title}`}>{tx("Use this version")}</Button>
+                      )}
+                    </div>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} data-differs={differs(row) || undefined} className="border-b border-line last:border-b-0">
+                <th scope="row" className="py-3 pe-4 text-start align-top font-medium text-t2">
+                  <span className="flex flex-wrap items-center gap-2">{row.label}{differs(row) && <StatusBadge tone="warn">{tx("Differs")}</StatusBadge>}</span>
+                </th>
+                {row.values.map((value, index) => (
+                  <td key={columns[index]!.choice} className={cn("py-3 pe-4 text-start align-top [overflow-wrap:anywhere]", differs(row) ? "font-medium text-t1" : "text-t2")}>
+                    <span dir="auto" className={cn(row.mono && "font-mono text-[12.5px]")}>{value}</span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
 /**
- * "Resolve conflict" (`/finance/conflicts/<kept report id>`; FQ12, decision 44), the Deal CRM's duplicate case detail:
- * two (or more) reports of one month and version side by side, their differences marked as the CRM marks differing
- * fields, and "Use this version" on each for a finance.manage holder while the conflict is open. Reached from the
- * conflict alert's link; no export, no copy, no print (decision 22).
+ * "Resolve conflict" (`/finance/conflicts/<kept report id>`; FQ12, decision 44): two or more reports of one month and
+ * version side by side, their differences marked, and "Use this version" on each for a finance.manage holder while the
+ * conflict is open. Reached from the conflict alert's link; no export, no copy, no print (decision 22).
  */
 export function ConflictPage() {
   const { id = "" } = useParams();
   const me = useMe();
+  const { language } = useT();
+  const text = useFinanceText();
+  const { tx, month } = text;
   const canResolve = hasPermission(me, "finance.view") && hasPermission(me, "finance.manage");
   const conflict = useGetConflictQuery(id);
   const [picked, setPicked] = useState<Column | null>(null);
@@ -202,137 +197,57 @@ export function ConflictPage() {
     const missing = (conflict.error as Partial<ApiError>).status === 404;
     return (
       <section className="container">
-        <QueryError title={missing ? "This conflict does not exist" : "Could not load this conflict"} error={conflict.error} retry={conflict.refetch} />
+        <QueryError title={tx(missing ? "This conflict does not exist" : "Could not load this conflict")} error={conflict.error} retry={conflict.refetch} />
       </section>
     );
   }
-  if (!data) return <section className="container"><Spinner /></section>;
+  if (!data) {
+    return (
+      <section className="container flex flex-col gap-6" role="status" aria-label={tx("Loading the conflict…")}>
+        <Skeleton aria-hidden className="h-16 w-72" /><Skeleton aria-hidden className="h-[360px] w-full rounded-xl" />
+      </section>
+    );
+  }
 
   const open = data.state === "open";
-  const columns = columnsOf(data);
-  const rows = rowsOf(columns, data.totals_visible);
+  const columns = columnsOf(data, tx);
+  const rows = rowsOf(columns, data.totals_visible, language, text);
   const differing = rows.filter(differs).length;
-  const template = { gridTemplateColumns: `minmax(120px, 200px) repeat(${columns.length}, minmax(220px, 1fr))` };
-  const outdated = data.newer_version !== null;
-  // the report that counts for this version: the kept one while the conflict is open, then the one chosen
-  const counting = open ? columns[0]! : columns.find((column) => column.side.state === "chosen" || column.side.state === "accepted") ?? columns[0]!;
 
   return (
-    <section className="container min-w-0">
-      <Link to="/alerts" className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline mb-4">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />Alerts
-      </Link>
+    <section className="container flex min-w-0 flex-col gap-6">
+      <DetailHeader
+        crumbs={[{ label: tx("Alerts"), to: "/alerts" }, { label: tx("Resolve conflict") }]}
+        avatar={initialsOf(data.client.name)}
+        title={tx("Resolve conflict")}
+        meta={<>
+          <StatusBadge dot tone={open ? "warn" : "ok"}>{tx(open ? "Needs a decision" : "Resolved")}</StatusBadge>
+          <span className="text-[13px] text-t3">{tx("{client} · {month} · version {n}", { client: data.client.name, month: month(data.period), n: data.report_version })}</span>
+        </>}
+      />
 
-      <PageHeader level={1} title="Resolve conflict"
-        subtitle={`${data.client.name} — ${formatMonth(data.period)} — version ${data.report_version}`} />
-
-      <Card className="mt-6">
-        <CardContent className="p-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-center gap-4 flex-wrap">
-              <div className="flex items-center gap-2">
-                <FileWarning className="h-5 w-5 text-primary-text" aria-hidden="true" />
-                <span className="font-semibold text-xl">Monthly report, version {data.report_version}</span>
-              </div>
-              <StatusBadge open={open} />
-            </div>
-            <div className="flex items-center gap-6 text-sm text-gray-500 flex-wrap">
-              <span>Client: {data.client.name}</span>
-              <span>Month: {formatMonth(data.period)}</span>
-            </div>
-          </div>
-          <p className="mt-4 pt-4 border-t border-gray-100 text-sm text-gray-600">
-            {data.candidates.length === 1 ? "Two different reports claim" : `${columns.length} different reports claim`} this
-            version: a broken agent or a forged report.{" "}
-            {open ? "The kept report counts until a finance manager chooses. Nothing closes this conflict by itself." : "A finance manager has chosen the report that counts."}
-          </p>
-          {data.invoiced && (
-            <p className="mt-2 text-sm text-amber-700">This month is already invoiced. A choice here never changes the invoice.</p>
-          )}
-          {open && outdated && (
-            <div role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-              Version {data.newer_version} of this month has already settled the numbers. Another report of version{" "}
-              {data.report_version} can no longer be used: keep the first report to close the conflict.
-            </div>
-          )}
-          {!open && data.replaced_by && (
-            <p className="mt-2 text-sm text-gray-600">A candidate was chosen: it now counts for this version.</p>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Stat icon={Users} tone="bg-primary/10 text-primary-text" label="Reports compared">{columns.length}</Stat>
-        <Stat icon={Crown} tone="bg-green-100 text-green-600" label={open ? "Kept report" : "Counts now"}>#{short(counting.side.payload_sha256)}</Stat>
-        <Stat icon={Hash} tone="bg-amber-100 text-amber-600" label="Differing fields">{differing}</Stat>
-      </div>
-
-      <div className="mt-6 mb-8">
-        <CardHeader className="px-0 pt-0">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Users className="h-5 w-5 text-gray-500" aria-hidden="true" />Side by side
-            {differing > 0 && (
-              <Badge variant="outline" className="bg-amber-50 text-amber-600 border-amber-200">
-                {differing} {differing === 1 ? "difference" : "differences"}
-              </Badge>
-            )}
-          </CardTitle>
-        </CardHeader>
-        {!data.totals_visible && (
-          <p className="mb-3 text-sm text-gray-500">
-            The totals are a client's sales: they are shown only with the business metrics permission as well.
-          </p>
+      <div className="flex flex-col gap-3">
+        <p className="m-0 max-w-[820px] text-[13.5px] leading-[1.65] text-t2">
+          {columns.length === 2 ? tx("Two different reports claim this version: a broken agent or a forged report.") : tx("{n} different reports claim this version: a broken agent or a forged report.", { n: columns.length })}{" "}
+          {tx(open ? "The kept report counts until a finance manager chooses. Nothing closes this conflict by itself." : "A finance manager has chosen the report that counts.")}
+          {!open && data.replaced_by && ` ${tx("A candidate was chosen: it now counts for this version.")}`}
+        </p>
+        {data.invoiced && <Warn>{tx("This month is already invoiced. A choice here never changes the invoice.")}</Warn>}
+        {open && data.newer_version !== null && (
+          <Warn role="status">{tx("Version {newer} of this month has already settled the numbers. Another report of version {n} can no longer be used: keep the first report to close the conflict.", { newer: data.newer_version, n: data.report_version })}</Warn>
         )}
-        <p className="mb-2 text-xs text-gray-500 lg:hidden">Scroll sideways to see every report and its button.</p>
-        <div className="border rounded-xl overflow-x-auto bg-white">
-          <div className="grid divide-x bg-gray-50 border-b" style={template}>
-            <div className="p-3" />
-            {columns.map((column) => (
-              <div key={column.choice} className="p-3">
-                <div className={cn("rounded-xl p-4 border-2", column === counting ? "border-primary bg-primary/5" : "border-gray-200 bg-white")}>
-                  <div className="flex items-center gap-3 mb-3">
-                    {column === counting ? <Crown className="h-6 w-6 text-yellow-500" aria-hidden="true" /> : <div className="w-6 h-6 rounded-full bg-gray-300" aria-hidden="true" />}
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-bold text-gray-900 truncate">{column.title}</h3>
-                      <p className="text-xs text-gray-500">{STATE_TEXT[column.side.state] ?? column.side.state}</p>
-                    </div>
-                  </div>
-                  {open && canResolve && (column.kept || column.side.state === "open") && (
-                    <Button type="button" variant="secondary" onClick={() => setPicked(column)} disabled={outdated && !column.kept}
-                      aria-label={`Use this version: ${column.title}`}
-                      className="w-full hover:bg-primary-strong hover:text-white">
-                      Use this version
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="divide-y" role="table" aria-label="Reports side by side">
-            {rows.map((row) => {
-              const conflicting = differs(row);
-              const Icon = row.icon;
-              return (
-                <div key={row.key} role="row" data-differs={conflicting || undefined}
-                  className={cn("grid divide-x", conflicting && "bg-amber-50/30")} style={template}>
-                  <div role="rowheader" className="p-3 bg-gray-50/50 flex items-center gap-2">
-                    <span className="text-gray-400"><Icon className="h-4 w-4" aria-hidden="true" /></span>
-                    <span className="text-sm font-medium text-gray-600">{row.label}</span>
-                    {conflicting && <span className="text-amber-500 text-xs" aria-label="differs">⚠</span>}
-                  </div>
-                  {row.values.map((value, index) => (
-                    <div role="cell" key={columns[index]!.choice} className={cn("p-3", conflicting && "bg-amber-50/20")}>
-                      <p className={cn("text-sm tabular-nums", value === "—" ? "text-gray-400 italic" : "text-gray-900")} dir="ltr">{value}</p>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
-      {picked && <UseVersionDialog conflict={data} column={picked} close={() => setPicked(null)} />}
+      <section aria-labelledby="side-by-side" className="flex min-w-0 flex-col gap-4 rounded-xl border border-line p-[22px] max-[640px]:p-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 id="side-by-side" className="m-0 text-[16px] font-semibold text-t1">{tx("Side by side")}</h2>
+          {differing > 0 && <span className="text-[13px] text-t3">{differing === 1 ? tx("1 difference") : tx("{n} differences", { n: differing })}</span>}
+        </div>
+        {!data.totals_visible && <p className="m-0 text-[13px] leading-[1.6] text-t3">{tx("The totals are a client's sales: they are shown only with the business metrics permission as well.")}</p>}
+        <Comparison conflict={data} columns={columns} rows={rows} onPick={open && canResolve ? setPicked : undefined} />
+      </section>
+
+      {picked && <UseVersion conflict={data} column={picked} close={() => setPicked(null)} />}
     </section>
   );
 }
