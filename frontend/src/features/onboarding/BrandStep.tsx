@@ -98,7 +98,7 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
   const set = (name: BrandField) => (value: string) => { setNotice(null); form.set(name, value); };
   const formRef = useRef<HTMLFormElement>(null);
 
-  async function persist(): Promise<number | null> {
+  async function persist(): Promise<OnboardingDetail | null> {
     setFailure(null);
     const result = await save({ id: detail.id, version: Math.max(detail.version, draft?.version.current ?? 0), values: form.changes });
     if ("error" in result && result.error) {
@@ -108,7 +108,7 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
     if (draft) draft.version.current = result.data.version;
     form.saved(result.data as { version: number; brand: Values }, values);
     kept.current = values;
-    return result.data.version;
+    return result.data;
   }
 
   // leaving by a link, the browser's back or the sidebar: what was typed is saved first; closing the tab asks
@@ -143,13 +143,13 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
 
   async function onFinish() {
     if (busy) return;
-    const version = dirty ? await persist() : detail.version;
-    if (version === null) return;
-    const result = await finish({ id: detail.id, version });
+    const saved = dirty ? await persist() : detail;
+    if (!saved) return;
+    const result = await finish({ id: detail.id, version: saved.version });
     if ("error" in result && result.error) {
       const error = result.error as ApiError;
       setFailure(brandRefusal(error, tx, language));
-      if (error.code === "brand_has_problems") focusFirstProblem(formRef.current, detail.problems);
+      if (error.code === "brand_has_problems") focusFirstProblem(formRef.current, saved.problems);
       return;
     }
     setNotice(tx("Brand step finished."));

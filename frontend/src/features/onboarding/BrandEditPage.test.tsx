@@ -288,6 +288,27 @@ describe("editing a client's brand", () => {
     expect(screen.getByRole("link", { name: "Pull request #41" })).toHaveAttribute("href", PR.url);
   });
 
+  it("the first refused review already moves focus to the field the save found wrong", async () => {
+    const user = userEvent.setup();
+    let latest = edit();
+    renderApp(BRAND_PAGE, BRAND_EDITOR, async (request, url) => {
+      if (request.method === "PUT" && url.pathname === `${EDIT_API}brand/`) {
+        latest = { ...latest, brand: { ...latest.brand, phone: "abc" }, version: 6, problems: { phone: ["Use digits and spaces only."] } };
+        return Response.json(latest);
+      }
+      if (request.method === "POST" && url.pathname === `${EDIT_API}preview/`) return apiError(400, "brand_has_problems");
+      return readEdit(request, url, latest);
+    });
+
+    const phone = await screen.findByRole("textbox", { name: "Phone" });
+    await user.clear(phone);
+    await user.type(phone, "abc");
+    await user.click(screen.getByRole("button", { name: "Review the change" }));
+
+    expect(await screen.findByText("Some fields need a look first. They are marked below.")).toBeVisible();
+    expect(document.activeElement).toBe(phone);
+  });
+
   it("moves focus to the phone field from the draft's problem count", async () => {
     const user = userEvent.setup();
     const latest = edit({ problems: { phone: ["Use digits and spaces only."] } });

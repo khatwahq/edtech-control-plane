@@ -109,7 +109,7 @@ function EditForm({ edit }: { edit: BrandEditDetail }) {
   const busy = saving.isLoading || reviewing.isLoading || cancelling.isLoading;
   const set = (name: BrandField) => (value: string) => { setNotice(null); form.set(name, value); };
 
-  async function persist(): Promise<number | null> {
+  async function persist(): Promise<BrandEditDetail | null> {
     setFailure(null);
     const result = await save({ id: edit.id, version: Math.max(edit.version, form.version), values: form.changes });
     if ("error" in result && result.error) {
@@ -117,7 +117,7 @@ function EditForm({ edit }: { edit: BrandEditDetail }) {
       return null;
     }
     form.saved(result.data, values);
-    return result.data.version;
+    return result.data;
   }
 
   async function onSave(event: FormEvent) {
@@ -128,13 +128,13 @@ function EditForm({ edit }: { edit: BrandEditDetail }) {
 
   async function onReview() {
     if (busy) return;
-    const version = dirty ? await persist() : edit.version;
-    if (version === null) return;
-    const result = await review({ id: edit.id, version });
+    const saved = dirty ? await persist() : edit;
+    if (!saved) return;
+    const result = await review({ id: edit.id, version: saved.version });
     if ("error" in result && result.error) {
       const error = result.error as ApiError;
       setFailure(error.code === "brand_has_problems" ? tx("Some fields need a look first. They are marked below.") : failureText(error));
-      if (error.code === "brand_has_problems") focusFirstProblem(formRef.current, (error as { problems?: Record<string, unknown> }).problems ?? edit.problems);
+      if (error.code === "brand_has_problems") focusFirstProblem(formRef.current, saved.problems);
     }
   }
 
@@ -266,7 +266,7 @@ function Review({ edit }: { edit: BrandEditDetail }) {
 function Step({ done, current, children }: { done: boolean; current: boolean; children: ReactNode }) {
   return (
     <li className="flex items-start gap-3">
-      <span aria-hidden="true" className={cn("mt-px flex size-5 flex-none items-center justify-center rounded-full", done ? "bg-primary text-primary-foreground" : current ? "text-primary" : "border-[1.5px] border-line-panel")}>
+      <span aria-hidden="true" className={cn("mt-px flex size-5 flex-none items-center justify-center rounded-full", done ? "bg-primary text-primary-foreground" : current ? "text-primary-text" : "border-[1.5px] border-line-panel")}>
         {done ? <Check strokeWidth={2.6} className="size-3" /> : current && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />}
       </span>
       <span className={current ? "font-medium text-t1" : done ? "text-t1" : "text-t3"}>{children}</span>
@@ -329,7 +329,7 @@ function OpenEdit({ id }: { id: string }) {
   if (edit.state === "reading") {
     return (
       <div role="status" className="flex items-center gap-3 rounded-xl border border-line p-[22px] text-[13.5px] text-t2">
-        <Loader2 aria-hidden="true" className="size-4 flex-none animate-spin text-primary motion-reduce:animate-none" />
+        <Loader2 aria-hidden="true" className="size-4 flex-none animate-spin text-primary-text motion-reduce:animate-none" />
         <span>{fill("Reading {name}'s current brand from the platform. This takes a few seconds.", { name: edit.client.name })}</span>
       </div>
     );
