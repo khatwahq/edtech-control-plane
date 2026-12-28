@@ -4,7 +4,7 @@ import { STATE_INFO } from "@/features/deployments/codes";
 
 import { BOARD_AR } from "./designBoards";
 
-const sources = import.meta.glob<string>(["../features/deployments/{DeploymentsPage,DeploymentsFrame,DeploymentsError,NewDeployment}.tsx", "../features/releases/{releaseState,pollErrors}.ts", "../features/releases/{ReleasesPage,ReleaseSheet,ReleaseChecks,ReleaseRebuilds}.tsx"], { query: "?raw", import: "default", eager: true });
+const sources = import.meta.glob<string>(["../features/deployments/{DeploymentsPage,DeploymentsFrame,DeploymentsError,NewDeployment,DeployDialog,FirstGatedDialog}.tsx", "../features/releases/{releaseState,pollErrors}.ts", "../features/releases/{ReleasesPage,ReleaseSheet,ReleaseChecks,ReleaseRebuilds}.tsx"], { query: "?raw", import: "default", eager: true });
 const places = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("the words of the Deployments pages", () => {

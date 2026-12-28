@@ -122,7 +122,7 @@ describe("Deploy on a client", () => {
     renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT));
     const dialog = await openDeployDialog(user);
     const options = await optionsOf(user, dialog.getByRole("combobox", { name: "Release" }));
-    expect(options.map((option) => option.name)).toEqual(["Choose a release", "v1.2.0 (published 7 Dec 2026)", "v1.1.0"]);
+    expect(options.map((option) => option.name)).toEqual(["Choose a release", "v1.2.0 · 7 Dec 2026", "v1.1.0"]);
     expect(await dialog.findByRole("checkbox", { name: /server-one/ })).toBeInTheDocument();
     expect(dialog.getByText(/runs v1\.0\.0/)).toBeInTheDocument();
     expect(dialog.queryByRole("checkbox", { name: /server-planned/ })).toBeNull();
