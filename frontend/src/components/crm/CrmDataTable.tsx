@@ -56,7 +56,8 @@ function HeaderContent<T>({ header }: { header: Header<T, unknown> }) {
   if (header.isPlaceholder) return null;
   return header.column.getCanSort() ? (
     <Button type="button" variant="ghost" onClick={header.column.getToggleSortingHandler()}
-      className="w-full" aria-label={`Sort by ${name}`}>
+      // at the column's start edge, where its values are
+      className="w-full justify-start px-0" aria-label={`Sort by ${name}`}>
       {flexRender(header.column.columnDef.header, header.getContext())}
       {sorted === "asc" ? <ArrowUp className="ml-2 h-4 w-4" />
         : sorted === "desc" ? <ArrowDown className="ml-2 h-4 w-4" />

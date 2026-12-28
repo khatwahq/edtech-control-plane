@@ -85,7 +85,8 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
   const releaseOf = (id: string) => running.currentData?.results.find((entry) => entry.server.id === id)?.release?.tag;
   const head = (label: string) => <div className="text-[12px] font-medium leading-4 text-t3 ar:text-[12.5px]">{label}</div>;
   const health = useClientHealth(client.id);
-  const environment = ENVIRONMENT[client.stage];
+  // a server carries no environment of its own: with two of them the stage cannot say which is which
+  const environment = rows.length > 1 ? undefined : ENVIRONMENT[client.stage];
   const stagingServer = client.stage === "uat" ? rows[0] : undefined;
   const COLS = "grid grid-cols-[minmax(0,1.5fr)_100px_110px_112px_minmax(0,1.3fr)_70px_40px] gap-x-4";
   /** What stands where a server would: never "No server yet" for a list that did not load. */
@@ -100,7 +101,7 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
       ) : undefined}>
         {rows.length === 0 ? noServer : (
           <div className="overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5"><div className="min-w-[800px]">
-            <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
+            <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health · section"))}{head(tx("Status · section"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
               <div key={row.id} className={`${COLS} h-12 items-center rounded-lg px-4`}>
                 <Cut className="text-[12.5px] font-medium text-t1">{row.label}</Cut>

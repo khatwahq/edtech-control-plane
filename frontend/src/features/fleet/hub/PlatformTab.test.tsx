@@ -68,6 +68,13 @@ describe("Platform tab: certificate and last deploy", () => {
     await waitFor(() => expect(screen.getAllByText("No server yet")).toHaveLength(2));
   });
 
+  it("with two servers neither is given the stage's environment", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers: [SERVER, { ...SERVER, id: "s2", label: "client-a-2" }] }));
+    await screen.findByText("client-a-2");
+    const card = within(screen.getByRole("heading", { name: "Servers", level: 2 }).closest("section")!);
+    expect(card.queryByText("Staging")).toBeNull();
+  });
+
   it("a recorded release that did not load is said so, never No deploy yet", async () => {
     renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view"), serve({ running: FAIL }));
     await waitFor(() => expect(within(row("Last deploy")).getByRole("button", { name: "Try again" })).toBeVisible());
