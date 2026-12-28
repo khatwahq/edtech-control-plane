@@ -104,7 +104,109 @@ export const REGISTRY_AR: Record<string, string> = {
 /** The Arabic of a code, or undefined when this build has none (the English then says it, with the code in it). */
 export function deployCodeAr(code: string): string | undefined {
   if (Object.hasOwn(REFUSAL_AR, code)) return REFUSAL_AR[code];
+  if (Object.hasOwn(RESULT_AR, code)) return RESULT_AR[code];
   const registry = code.startsWith("registry_") ? code.slice("registry_".length) : "";
   if (Object.hasOwn(REGISTRY_AR, registry)) return `مخزن الملفات رفض قبل ما أي حاجة تشتغل: ${REGISTRY_AR[registry]}.`;
+  const rerun = code.startsWith("rerun_") ? code.slice("rerun_".length) : "";
+  if (Object.hasOwn(MAPPED_AR, rerun)) return `اتحسم بمراجعة اتعادت: ${MAPPED_AR[rerun]}.`;
   return undefined;
 }
+
+/** deploy.sh's results (codes.ts RESULT_TEXT). */
+export const RESULT_AR: Record<string, string> = {
+  dry_run_ok: "التجربة عدّت: خطة النشر تحت.",
+  deployed: "الإصدار اتركّب.",
+  unchanged: "الإصدار كان شغّال أصلًا. اتأكدنا منه ومفيش حاجة اتبدّلت.",
+  updated_images: "نفس الإصدار شغّال بنسخة الموقع ولوحة التحكم اللي اتبنت من جديد للعميل: اتحمّلت واشتغلت.",
+  rebuild_images_unchanged: "التجربة بتقول مفيش حاجة هتتغيّر: السيرفر عليه أصلًا نسخة الموقع ولوحة التحكم الجديدة.",
+  deploy_script_too_old: "التجربة ما قالتش أنهي ملفات هتتغيّر. برنامج النشر على السيرفر ده قديم ومش بيشوف النسخ اللي اتبنت من جديد. شغّل تجهيز v1.3.0 تاني، أو يبقى السيرفر عليه النسخ دي أصلًا.",
+  rebuild_not_delivered: "برنامج النشر قال مفيش تغيير، يعني النسخة الجديدة ما وصلتش. البرنامج على السيرفر ده قديم. شغّل تجهيز v1.3.0 تاني، أو يبقى السيرفر عليه النسخ دي أصلًا.",
+  same_version_check: "الإصدار الموقّع فيه نسخة من البرنامج غير اللي شغّالة (exit 11). مفيش حاجة اتغيّرت. قول للمطوّر.",
+  lock_busy: "فيه نشر تاني كان ماسك السيرفر (exit 3). مفيش حاجة اتغيّرت.",
+  bad_arguments: "برنامج النشر رفض الأمر (exit 2، غلطة في اللوحة). مفيش حاجة اتغيّرت.",
+  preflight: "فحص ما قبل النشر على السيرفر فشل (exit 4). مفيش حاجة اتغيّرت.",
+  backup: "النسخة الاحتياطية اللي قبل النشر فشلت (exit 10). مفيش حاجة اتغيّرت.",
+  images: "ملفات الإصدار أو كلمة سر المخزن فيها مشكلة (exit 11). مفيش حاجة اتغيّرت.",
+  pre_switch_check: "قاعدة البيانات أو Redis أو فحص البرنامج فشل قبل التبديل (exit 12). مفيش حاجة اتغيّرت.",
+  migration_gate: "فحص تغييرات قاعدة البيانات وقّف الإصدار (exit 13). قاعدة البيانات ما اتغيّرتش.",
+  migrate: "تغيير قاعدة البيانات فشل (exit 14). النسخة القديمة لسه شغّالة، وممكن يكون جزء متوافق من التغييرات اتطبّق.",
+  features_gate: "فحص المزايا رفض الإصدار (exit 15). مفيش حاجة اتغيّرت.",
+  rolled_back: "النسخة الجديدة ما عدّتش الفحص فرجعنا للي قبلها (exit 20). النسخة القديمة شغّالة.",
+  rollback_failed: "الرجوع فشل، أو مكانش فيه نسخة قبلها (exit 21). مش معروف إيه اللي شغّال: لازم حد يبص عليه.",
+  dispatcher_refused: "السيرفر رفض الأمر (exit 126). مفيش حاجة اتغيّرت.",
+  interrupted: "النشر اتقطع قبل التبديل (exit 130). مفيش حاجة اتغيّرت.",
+  interrupted_after_switch: "النشر اتقطع بعد التبديل (exit 130). مش معروف إيه اللي شغّال لحد ما نراجعه.",
+  lost: "الاتصال بالسيرفر اتقطع. مش معروف إيه اللي شغّال لحد ما نراجعه.",
+  no_result: "مفيش نتيجة رجعت. مش معروف إيه اللي شغّال لحد ما نراجعه.",
+  result_disagrees: "نتيجة برنامج النشر مش متفقة مع كود الخروج. مش معروف إيه اللي شغّال لحد ما نراجعه.",
+  unexpected_exit: "برنامج النشر خلص بكود مش متوقّع. مش معروف إيه اللي شغّال لحد ما نراجعه.",
+  worker_error: "البرنامج اللي بينفّذ وقف بسبب خطأ. مش هنفترض أي حاجة عن اللي حصل.",
+  unfinished_switch: "التجربة لقت تبديل قديم ما كملش. راجع النشر ده الأول قبل ما تعمل واحد جديد.",
+  succeeded_unrecorded: "اتراجع: السيرفر بيقول إن عليه الإصدار المطلوب، وثابت عليه.",
+  not_switched_or_rolled_back: "اتراجع: السيرفر بيقول إن عليه النسخة اللي قبلها (ما اتبدّلش، أو رجع).",
+};
+
+/** What a reconcile's re-run settled (codes.ts MAPPED_STATE_TEXT). */
+export const MAPPED_AR: Record<string, string> = {
+  succeeded: "اتركّب",
+  succeeded_with_warning: "اتركّب مع تحذير",
+  unchanged: "كان شغّال أصلًا",
+  failed_nothing_changed: "فشل ومفيش حاجة اتغيّرت",
+  blocked_by_migration_gate: "وقف عند فحص قاعدة البيانات",
+  failed_after_migrate: "فشل بعد تغيير قاعدة البيانات",
+  rolled_back: "رجع للي قبله",
+  needs_human: "محتاج حد يبص عليه",
+  unknown: "مش معروف",
+};
+
+/** What each state means and what happens next (codes.ts STATE_INFO). */
+export const STATE_AR: Record<string, string> = {
+  dry_running: "الفحص الأولي عدّى. التجربة شغّالة على السيرفر ومش بتغيّر حاجة.",
+  awaiting_confirmation: "التجربة عدّت. أكّد خلال 30 دقيقة منها، وإلا النشر بينتهي.",
+  approved: "اتأكد. ابدأ النشر خلال نفس الـ 30 دقيقة.",
+  queued: "النشر في الدور ومستني يبدأ.",
+  running: "النشر شغّال على السيرفر. كل خطوة بتظهر أول ما توصل.",
+  verifying: "النشر خلص. اللوحة بتستنى لحد 10 دقايق إن السيرفر يقول إنه على الإصدار المطلوب.",
+  unknown: "مفيش حاجة بتأكّد إيه اللي شغّال على السيرفر. اللوحة بتتابع، وتقدر تراجعه.",
+  needs_human: "مش واضح إيه اللي شغّال على السيرفر. بص عليه (BREAK_GLASS.md §3)، أو راجعه من هنا.",
+  dry_run_failed: "التجربة ما عدّتش. مفيش حاجة اتغيّرت على السيرفر.",
+  cancelled: "اتلغى قبل ما يبدأ. مفيش حاجة اتغيّرت على السيرفر.",
+  expired: "ما اتأكدش أو ما بدأش خلال 30 دقيقة من التجربة. مفيش حاجة اتغيّرت على السيرفر.",
+  failed_nothing_changed: "النشر وقف قبل التبديل. السيرفر على نفس النسخة اللي كان عليها.",
+  blocked_by_migration_gate: "فحص تغييرات قاعدة البيانات وقّف الإصدار. مفيش حاجة اتغيّرت ولا اتبدّلت.",
+  failed_after_migrate: "تغيير قاعدة البيانات فشل. النسخة القديمة شغّالة، وممكن يكون جزء متوافق من التغييرات اتطبّق.",
+  verified: "اتركّب واتأكدنا: السيرفر بيقول إنه على الإصدار الجديد.",
+  verified_rolled_back: "النسخة الجديدة فشلت ورجعنا. السيرفر بيقول إنه على النسخة اللي قبلها.",
+  degraded: "النشر خلص، بس السيرفر ما قالش إنه على الإصدار المطلوب خلال 10 دقايق.",
+  reconciled: "اتحسم من كلام السيرفر نفسه، أو بمراجعة اتعادت.",
+  closed: "تجربة المراجعة دي ما لقتش حاجة تتعاد، فاتقفلت باللي السيرفر قاله.",
+};
+
+/** deploy.sh's steps and how each ended (codes.ts STEP_LABELS, STEP_STATUS_TEXT). */
+export const STEP_AR: Record<string, string> = {
+  arguments: "قراية الأمر",
+  dispatch: "استلام الأمر",
+  preflight: "فحص ما قبل النشر",
+  lock: "حجز السيرفر للنشر",
+  recover: "إصلاح تبديل ما كملش",
+  recover_verify: "التأكد من الإصلاح",
+  images: "تحميل ملفات الإصدار",
+  unchanged: "شغّال أصلًا",
+  backup: "نسخة احتياطية قبل النشر",
+  verify_images: "التأكد من الملفات",
+  dependencies: "قاعدة البيانات وRedis",
+  check_deploy: "فحص البرنامج",
+  migration_gate: "فحص تغييرات قاعدة البيانات",
+  features_gate: "فحص المزايا",
+  migrate: "تغيير قاعدة البيانات",
+  switch: "التبديل للنسخة الجديدة",
+  verify: "التأكد إنها شغّالة",
+  rollback: "الرجوع للنسخة اللي قبلها",
+  rollback_verify: "التأكد من الرجوع",
+  prune: "مسح الملفات القديمة",
+  registry_logout: "الخروج من مخزن الملفات",
+  same_version_check: "التأكد إن البرنامج نفسه ما اتغيّرش",
+  update_images: "تشغيل النسخ الجديدة",
+  other: "خطوة تانية",
+};
+export const STEP_STATUS_AR: Record<string, string> = { ok: "تمام", failed: "فشلت", planned: "في الخطة", warning: "تحذير", skipped: "اتخطّت", rejected: "اترفضت", other: "غير كده" };

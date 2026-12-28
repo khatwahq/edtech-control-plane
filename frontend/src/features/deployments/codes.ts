@@ -1,6 +1,6 @@
 import type { Severity } from "@/components/ui/severity";
 import { translate, type Language, type MessageKey } from "@/i18n/core";
-import { deployCodeAr, WARNING_AR } from "@/i18n/deployCodes";
+import { deployCodeAr, STATE_AR, STEP_AR, STEP_STATUS_AR, WARNING_AR } from "@/i18n/deployCodes";
 import { en } from "@/i18n/en";
 
 /**
@@ -260,6 +260,11 @@ export function describeCode(code: string): string {
 export function describeCodeIn(code: string, language: Language): string {
   return (language === "ar" && deployCodeAr(code)) || describeCode(code);
 }
+
+/** What a state means, a step's name and how it ended, in the reader's language. */
+export const stateIn = (state: string, language: Language): string => (language === "ar" && STATE_AR[state]) || STATE_INFO[state]?.text || "";
+export const stepIn = (step: string, language: Language): string => (language === "ar" && STEP_AR[step]) || STEP_LABELS[step] || step;
+export const stepStatusIn = (status: string, language: Language): string => (language === "ar" && STEP_STATUS_AR[status]) || STEP_STATUS_TEXT[status] || status;
 
 /** A pre-check warning in the reader's language. */
 export function warningIn(code: string, language: Language): string {

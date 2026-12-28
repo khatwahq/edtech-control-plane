@@ -22,7 +22,7 @@ import { permissionFor } from "./logic";
  * "New deployment": the client first, then the same form as on the client's own page. Not here for a person who may not
  * deploy or may not see servers. `paused`: the releases are not known (loading, or they could not be read).
  */
-export function NewDeployment({ paused, release }: { paused: boolean; /** Its row's button: this release is chosen already. */ release?: { id: string; tag: string } }) {
+export function NewDeployment({ paused, release, again }: { /** After one that did not work: its client and release are chosen already. */ again?: { client: string; release: string }; paused: boolean; /** Its row's button: this release is chosen already. */ release?: { id: string; tag: string } }) {
   const tx = useBoardText();
   const me = useMe();
   const [open, setOpen] = useState(false);
@@ -32,24 +32,24 @@ export function NewDeployment({ paused, release }: { paused: boolean; /** Its ro
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {release ? <Button size="compact" variant="secondary" disabled={paused} aria-label={`${tx("Deploy · control")} ${release.tag}`}><DeploymentsIcon aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Deploy · control")}</Button>
+        {again ? <Button size="compact" disabled={paused}>{tx("Try again · section")}</Button> : release ? <Button size="compact" variant="secondary" disabled={paused} aria-label={`${tx("Deploy · control")} ${release.tag}`}><DeploymentsIcon aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Deploy · control")}</Button>
           : <Button disabled={paused}><DeploymentsIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("New deployment")}</Button>}
       </DialogTrigger>
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{tx("New deployment")}{release && <> · <bdi dir="ltr">{release.tag}</bdi></>}</DialogTitle></DialogHeader>
           <DeploySteps />
-          <ChooseClient release={release?.id} onDone={() => setOpen(false)} />
+          <ChooseClient first={again?.client} release={release?.id ?? again?.release} onDone={() => setOpen(false)} />
         </DialogContent>
       )}
     </Dialog>
   );
 }
 
-function ChooseClient({ release, onDone }: { release?: string; onDone: () => void }) {
+function ChooseClient({ first = "", release, onDone }: { first?: string; release?: string; onDone: () => void }) {
   const tx = useBoardText();
   const me = useMe();
-  const [client, setClient] = useState("");
+  const [client, setClient] = useState(first);
   const { clients } = useClientOptions();
   const mine = clients.filter((row) => row.status !== "archived" && hasPermission(me, permissionFor(row.stage)));
   return (

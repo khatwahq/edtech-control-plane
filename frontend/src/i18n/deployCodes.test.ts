@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { describeCodeIn, REFUSAL_TEXT, REGISTRY_TEXT, WARNING_TEXT } from "@/features/deployments/codes";
+import { describeCodeIn, MAPPED_STATE_TEXT, REFUSAL_TEXT, REGISTRY_TEXT, RESULT_TEXT, STATE_INFO, STEP_LABELS, STEP_STATUS_TEXT, WARNING_TEXT } from "@/features/deployments/codes";
 
-import { REFUSAL_AR, REGISTRY_AR, WARNING_AR } from "./deployCodes";
+import { MAPPED_AR, REFUSAL_AR, REGISTRY_AR, RESULT_AR, STATE_AR, STEP_AR, STEP_STATUS_AR, WARNING_AR } from "./deployCodes";
 
 describe("the Arabic of the deploy engine's codes", () => {
-  it.each([["refusals", REFUSAL_TEXT, REFUSAL_AR], ["registry", REGISTRY_TEXT, REGISTRY_AR], ["warnings", WARNING_TEXT, WARNING_AR]])("has every code of the %s, and no other", (_name, en, ar) => {
+  it.each([
+    ["refusals", REFUSAL_TEXT, REFUSAL_AR], ["registry", REGISTRY_TEXT, REGISTRY_AR], ["warnings", WARNING_TEXT, WARNING_AR],
+    ["results", RESULT_TEXT, RESULT_AR], ["re-runs", MAPPED_STATE_TEXT, MAPPED_AR], ["states", STATE_INFO, STATE_AR],
+    ["steps", STEP_LABELS, STEP_AR], ["step ends", STEP_STATUS_TEXT, STEP_STATUS_AR],
+  ] as [string, object, Record<string, string>][])("has every code of the %s, and no other", (_name, en, ar) => {
     expect(Object.keys(ar).sort()).toEqual(Object.keys(en).sort());
     for (const text of Object.values(ar)) expect(text).toMatch(/[\u0600-\u06ff]/);
   });
