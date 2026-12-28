@@ -208,6 +208,14 @@ export function formatDayShortIn(day: string | null | undefined, language: "en" 
   return language === "ar" ? AR_DAY_SHORT.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : formatDayShort(day!);
 }
 
+const AR_WEEKDAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", weekday: "long" });
+
+/** `formatWeekday` ("Wednesday", a Cairo calendar day) in the panel's language: "الأربعاء" in Arabic. */
+export function formatWeekdayIn(day: string, language: "en" | "ar"): string {
+  const parts = dayParts(day);
+  return parts && language === "ar" ? AR_WEEKDAY.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : formatWeekday(day);
+}
+
 /** `formatInstantDayShort` ("7 Dec": an instant's Cairo day) in the panel's language. */
 export function formatInstantDayShortIn(value: string, language: "en" | "ar"): string {
   const parts = cairoParts(value);
