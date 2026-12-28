@@ -461,8 +461,8 @@ def test_the_baseline_command_is_one_literal_with_no_value_from_anyone():
 APP_COMMAND = (
     'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
     'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
-    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/client-a --slug client-a --files "$d/files" </dev/null '
-    '|| rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/client-a --slug client-a --files "$d/files" '
+    '--owner-keys "$d/owner-keys.pub" </dev/null || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
 )
 
 
@@ -487,25 +487,33 @@ ENV_COMMAND = (
     'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
     'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
     'rc=0; bash "$d/server-env.sh" --app-dir /opt/edtech/client-a --slug client-a --domain client-a.example '
-    f"--features-key {FEATURES_PUBLIC} --registry-host registry.example.com/edtech </dev/null || rc=$?; "
+    f"--features-key {FEATURES_PUBLIC} --registry-host registry.example.com/edtech "
+    '--seal-to "$d/recovery.pub" </dev/null || rc=$?; '
     'cd /; rm -rf -- "$d"; exit $rc'
 )
 
 
-def env_command(slug="client-a", domain="client-a.example", key=FEATURES_PUBLIC, registry="registry.example.com/edtech",
-                seal=False):  # fmt: skip
-    return actions.prepare_env_command(slug, domain, key, registry, seal=seal)
+def env_command(
+    slug="client-a", domain="client-a.example", key=FEATURES_PUBLIC, registry="registry.example.com/edtech"
+):
+    return actions.prepare_env_command(slug, domain, key, registry)
 
 
-def test_the_env_command_holds_four_public_values_and_nothing_else():
+def test_the_env_command_holds_four_public_values_and_is_always_sealed():
     assert env_command() == ENV_COMMAND
-    sealed = env_command(seal=True)
-    assert sealed == ENV_COMMAND.replace(" </dev/null", ' --seal-to "$d/recovery.pub" </dev/null')
-    for command in (ENV_COMMAND, sealed):
-        assert actions.PREPARE_ENV_FORM.fullmatch(command) and "--adopt" not in command
-        for changed in (command + ";", command.replace("--slug client-a", "--slug client-b"),
-                        command.replace(" </dev/null", " --adopt </dev/null")):  # fmt: skip
-            assert not actions.PREPARE_ENV_FORM.fullmatch(changed)
+    assert "--adopt" not in ENV_COMMAND and ' --seal-to "$d/recovery.pub" ' in ENV_COMMAND
+    for changed in (ENV_COMMAND + ";", ENV_COMMAND.replace("--slug client-a", "--slug client-b"),
+                    ENV_COMMAND.replace(" </dev/null", " --adopt </dev/null"),
+                    ENV_COMMAND.replace(' --seal-to "$d/recovery.pub"', "")):  # fmt: skip
+        assert not actions.PREPARE_ENV_FORM.fullmatch(changed)
+
+
+def test_the_peoples_keys_go_as_whole_lines_of_one_form():
+    line = f"{RECOVERY} panel-access-{uuid.UUID(int=7)}"
+    assert actions.owner_key_lines([line, line]) == (line + "\n").encode() * 2
+    for bad in ([], [RECOVERY], [line + "\n" + line], ['command="id" ' + line], [line + " x"], [None], [line, ""]):
+        with pytest.raises(actions.InvalidArgument):
+            actions.owner_key_lines(bad)
 
 
 @pytest.mark.parametrize(

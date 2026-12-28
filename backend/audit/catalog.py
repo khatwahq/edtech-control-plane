@@ -220,6 +220,9 @@ _register(
     "hold_until",
     "reverted",
 )
+# the people who may log in to client servers (O4): the public fingerprint and how many servers have the key, no name
+_register("server_access.added", "SSH key added to the server access list", "fingerprint", "servers")
+_register("server_access.removed", "SSH key removed from the server access list", "fingerprint", "servers")
 _register(
     "server.host_key_mismatch",
     "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",

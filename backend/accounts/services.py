@@ -53,6 +53,7 @@ STEP_UP_PURPOSES = {
     "exports.create": "export a data file (decision 56)",
     "session.ip_changed": "the network changed; confirm before the next write",
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
+    "servers.access": "add or remove a person's SSH key for client servers",
     "servers.secrets": "issue, rotate or revoke a server's report token",
     "features.manage": "create, edit, archive or restore a feature package, or choose a client's package",
     "features.sign": "ask the signer to sign a client's chosen features set (decision 36)",

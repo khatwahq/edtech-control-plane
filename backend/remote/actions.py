@@ -198,7 +198,8 @@ PREPARE_STDIN_MAX = 4 * 1024 * 1024  # the tar of the scripts: a few hundred KB 
 # one of the names the panel writes itself.
 SCRIPT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 PREPARE_RECIPIENT = "recovery.pub"  # the company recovery key's PUBLIC half: server-env.sh seals to it
-RESERVED_NAMES = frozenset({PREPARE_PUBKEY, PREPARE_SUMS, PREPARE_RECIPIENT})
+PREPARE_OWNER_KEYS = "owner-keys.pub"  # the people of the server access list, one public key a line
+RESERVED_NAMES = frozenset({PREPARE_PUBKEY, PREPARE_SUMS, PREPARE_RECIPIENT, PREPARE_OWNER_KEYS})
 # What edtech-ops-setup.sh needs next to it (it refuses without them): a release whose list lacks one is refused before
 # any connection.
 REQUIRED_SCRIPTS = (
@@ -247,7 +248,8 @@ APP_ROLE = re.compile(r"[a-z][a-z_]{0,39}")
 _APP = (
     'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
     'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
-    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/{slug} --slug {slug} --files "$d/files" </dev/null || rc=$?; '
+    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/{slug} --slug {slug} --files "$d/files" '
+    '--owner-keys "$d/owner-keys.pub" </dev/null || rc=$?; '
     'cd /; rm -rf -- "$d"; exit $rc'
 )
 APP_SLUG_MIN, APP_SLUG_MAX = 3, 40  # server-app.sh's own limits
@@ -259,15 +261,14 @@ PREPARE_APP_FORM = re.compile(
     + re.escape(_APP.split("{slug}")[2])
 )
 # The env step (§9): four public values. Every secret is made by server-env.sh on the server and stays there. Never
-# ``--adopt``. ``--seal-to`` only when the panel holds the recovery key's public half.
+# ``--adopt``. Always sealed to the company recovery key (owner decision O5).
 _ENV = (
     'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
     'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
     'rc=0; bash "$d/server-env.sh" --app-dir /opt/edtech/{slug} --slug {slug} --domain {domain} '
-    "--features-key {key} --registry-host {registry}{seal} </dev/null || rc=$?; "
+    '--features-key {key} --registry-host {registry} --seal-to "$d/recovery.pub" </dev/null || rc=$?; '
     'cd /; rm -rf -- "$d"; exit $rc'
 )
-_SEAL = ' --seal-to "$d/recovery.pub"'
 FEATURES_KEY = re.compile(r"[A-Za-z0-9_-]{43}")  # an Ed25519 public key, base64url without padding
 TAKEN_LABELS = ("www.", "api.", "dashboard.")  # the script adds these itself: the domain is the apex
 PREPARE_ENV_FORM = re.compile(
@@ -281,8 +282,7 @@ PREPARE_ENV_FORM = re.compile(
     + FEATURES_KEY.pattern
     + re.escape(" --registry-host ")
     + r"[a-z0-9.:/_-]+"
-    + rf"({re.escape(_SEAL)})?"
-    + re.escape(_ENV.split("{seal}")[1])
+    + re.escape(_ENV.split("{registry}")[1])
 )
 # The sites step (§9): the client's slug and domain, the panel's contact address for the certificate, the server's own
 # address. Never ``--adopt`` or ``--staging``.
@@ -367,17 +367,28 @@ def recipient_line(public_key: str) -> bytes:
     return (line + "\n").encode("ascii")
 
 
-def prepare_env_command(slug: str, domain: str, features_key: str, registry_host: str, *, seal: bool) -> str:
+OWNER_KEY_LINE = re.compile(
+    r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,2} panel-access-[0-9a-f-]{36}"
+)
+
+
+def owner_key_lines(lines: list[str]) -> bytes:
+    """The people's public keys as server-app.sh reads them: at least one, each a whole line of the one form."""
+    if not lines or not all(_ascii(line) and OWNER_KEY_LINE.fullmatch(line) for line in lines):
+        raise InvalidArgument("access keys")
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def prepare_env_command(slug: str, domain: str, features_key: str, registry_host: str) -> str:
     """The env step's one root command: unpack and check as the baseline's, then ``server-env.sh`` with no stdin. The
     values are public: the client's slug and domain, the public key that features files are checked with, and the
-    panel's own registry host. ``seal``: the recovery key's public half is in the tar."""
+    panel's own registry host. The recovery key's public half is in the tar."""
     if check_domain(domain).startswith(TAKEN_LABELS):
         raise InvalidArgument("domain")
     if not _ascii(features_key) or not FEATURES_KEY.fullmatch(features_key):
         raise InvalidArgument("features key")
     command = _ENV.format(
         slug=_app_slug(slug), domain=domain, key=features_key, registry=check_registry_host(registry_host),
-        seal=_SEAL if seal else "",
     )  # fmt: skip
     if not PREPARE_ENV_FORM.fullmatch(command):
         raise InvalidArgument("command")

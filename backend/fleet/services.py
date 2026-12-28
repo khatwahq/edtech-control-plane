@@ -37,6 +37,7 @@ from rbac import services as rbac
 from releases.models import RELEASE_READERS, Release
 from vault import services as vault
 
+from . import access_keys  # noqa: F401  (the people who may log in to servers, for deployments, remote and onboarding)
 from . import endpoints as endpoint_rules  # noqa: F401  (GAP 15: the panel-endpoints rules, for deployments and remote)
 from .client_list import Pages, client_rows, listed_clients, matching_clients  # noqa: F401  (for clientlist)
 from .eligibility import Eligibility
