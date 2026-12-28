@@ -18,6 +18,12 @@ export function modulesText(n: number, language: Language): string {
   return n === 1 ? "ميزة واحدة" : n === 2 ? "ميزتين" : `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "مزايا" : "ميزة"}`;
 }
 
+/** Days left on a features file, as Arabic counts them. */
+export function daysLeftText(n: number, language: Language): string {
+  if (language === "en") return `${n} ${n === 1 ? "day" : "days"} left`;
+  return `فاضل ${n === 1 ? "يوم" : n === 2 ? "يومين" : `${n} ${n >= 3 && n <= 10 ? "أيام" : "يوم"}`}`;
+}
+
 /** Why the server refused a package or a client's move to its newest version (backend features.services). */
 export const PACKAGE_REFUSALS: Record<string, string> = {
   name_taken: "Another package has this name.",

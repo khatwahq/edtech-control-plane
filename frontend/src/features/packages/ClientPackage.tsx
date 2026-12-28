@@ -1,14 +1,14 @@
 import { Info } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
 import { SelectField } from "@/components/ui/select-field";
 import { Spinner } from "@/components/ui/spinner";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { RelativeTime } from "@/components/ui/when";
 import { fieldErrors } from "@/lib/api/errorMessages";
@@ -28,8 +28,7 @@ import { packageErrorText } from "./words";
 
 /** The wording that keeps the chosen package from being read as the installed set. */
 export const NOT_DELIVERED =
-  "Chosen package (not delivered yet: signing and delivery come in 3d/3h). This is what the client is meant to have; " +
-  "the client's server does not run it.";
+  "This is the package the client is meant to have. Its servers get it only after a features file is signed and delivered.";
 
 export const CUSTOM = "__custom__";
 
@@ -146,9 +145,10 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
 function FormDialog({ trigger, title, children }: {
   trigger: string;
   title: string;
-  children: (close: () => void) => React.ReactNode;
+  children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const fill = useFilledBoardText();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button type="button" variant="outline" size="sm">{trigger}</Button></DialogTrigger>
@@ -156,8 +156,7 @@ function FormDialog({ trigger, title, children }: {
         <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
           <DialogDescription>
-            Each change asks for a fresh code from your authenticator app and is recorded in the audit log. It is a record
-            only: nothing is signed or sent to the client&apos;s server.
+            {fill("Each change asks for a fresh code from your authenticator app and is recorded in the audit log. It is a record only: nothing is signed or sent to the client's server.")}
           </DialogDescription>
           {children(() => setOpen(false))}
         </DialogContent>
@@ -168,74 +167,64 @@ function FormDialog({ trigger, title, children }: {
 
 /**
  * The client sheet's Package tab (features.manage and a client reader): the package, or the custom set, this client
- * is MEANT to have. Never the installed set: signing and delivery are not built (PRs 3d and 3h), so the server runs
- * whatever it ran before. Days left, the file's version and the server's confirmation come with them.
+ * is MEANT to have. Never the installed set: what its servers run is on the Features file tab.
  */
 export function ClientPackageSection({ clientId, clientName, archived }: { clientId: string; clientName: string; archived: boolean }) {
+  const fill = useFilledBoardText();
   const { currentData: data, error, refetch } = useGetClientPackageQuery(clientId);
   const catalog = useGetCatalogQuery().currentData?.features;
-  if (error) return <QueryError title="Could not load the chosen package" error={error} retry={refetch} />;
+  if (error) return <QueryError title={fill("Could not load the chosen package")} error={error} retry={refetch} />;
   if (!data) return <Spinner />;
   const chosen = data.chosen_package;
   return (
-    <section aria-labelledby="chosen-package-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 id="chosen-package-heading" className="text-base font-semibold">Chosen package</h3>
-        <Badge variant="orange">Not delivered</Badge>
-      </div>
-      <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-        <p>{NOT_DELIVERED}</p>
+    <section aria-labelledby="chosen-package-heading" className="flex flex-col gap-4">
+      <h3 id="chosen-package-heading" className="m-0 text-[14px] font-semibold text-t1">{fill("Chosen package")}</h3>
+      <div role="note" className="flex items-start gap-2 rounded-xl bg-soft p-3 text-[13px] leading-[1.6] text-t2">
+        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-t3" />
+        <p className="m-0">{fill(NOT_DELIVERED)}</p>
       </div>
       {chosen ? (
-        <dl className="divide-y divide-border text-sm">
-          <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Package</dt>
-            <dd className="col-span-2 space-y-1">
-              {chosen.package ? (
-                <>
-                  <span className="font-medium">{chosen.package.name}</span>{" "}
-                  <span className="text-muted-foreground">version {chosen.package_version}</span>
-                  {chosen.outdated && (
-                    <p><Badge variant="gold">Older version: the package is now at version {chosen.package.version}</Badge></p>
-                  )}
-                  {chosen.package.archived && <p><Badge variant="secondary">Package archived</Badge></p>}
-                </>
-              ) : (
-                <span className="font-medium">A custom set</span>
-              )}
-            </dd>
-          </div>
-          <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Features chosen</dt>
-            <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
-          </div>
-          <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Reason</dt>
-            <dd className="col-span-2 whitespace-pre-wrap break-words">{chosen.reason}</dd>
-          </div>
-          <div className="grid grid-cols-3 gap-2 py-2">
-            <dt className="text-muted-foreground">Chosen</dt>
-            <dd className="col-span-2"><RelativeTime value={chosen.chosen_at} now={new Date()} /></dd>
-          </div>
+        <dl className="m-0 divide-y divide-line text-[13.5px] text-t1">
+          <Row label={fill("Package")}>
+            {chosen.package ? (
+              <div className="flex flex-col items-start gap-1.5">
+                <span className="font-medium">{fill("{name} version {version}", { name: chosen.package.name, version: chosen.package_version ?? "" })}</span>
+                {chosen.outdated && <StatusBadge tone="warn" className="h-auto max-w-full whitespace-normal">{fill("Older version: the package is now at version {version}", { version: chosen.package.version })}</StatusBadge>}
+                {chosen.package.archived && <StatusBadge>{fill("Package archived")}</StatusBadge>}
+              </div>
+            ) : <span className="font-medium">{fill("A custom set")}</span>}
+          </Row>
+          <Row label={fill("Modules chosen")}><FeatureBadges catalog={catalog} features={chosen.features} /></Row>
+          <Row label={fill("Reason")}><span dir="auto" className="whitespace-pre-wrap break-words">{chosen.reason}</span></Row>
+          <Row label={fill("Chosen")}><RelativeTime value={chosen.chosen_at} now={new Date()} /></Row>
         </dl>
       ) : (
-        <p className="text-sm text-muted-foreground">No package has been chosen for this client yet.</p>
+        <p className="m-0 text-[13px] text-t2">{fill("No package has been chosen for this client yet.")}</p>
       )}
       {archived ? (
-        <p className="text-sm text-muted-foreground">An archived client&apos;s package cannot change.</p>
+        <p className="m-0 text-[13px] text-t2">{fill("An archived client's package cannot change.")}</p>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <FormDialog trigger={chosen ? "Change package" : "Choose package"} title={`Choose the package for ${clientName}`}>
+          <FormDialog trigger={fill(chosen ? "Change package" : "Choose package")} title={fill("Choose the package for {client}", { client: clientName })}>
             {(close) => <ChooseForm clientId={clientId} data={data} onDone={close} />}
           </FormDialog>
           {chosen?.outdated && chosen.package && !chosen.package.archived && (
-            <FormDialog trigger={`Re-apply version ${chosen.package.version}`} title={`Re-apply ${chosen.package.name} for ${clientName}`}>
+            <FormDialog trigger={fill("Re-apply version {version}", { version: chosen.package.version })}
+              title={fill("Re-apply {name} for {client}", { name: chosen.package.name, client: clientName })}>
               {(close) => <ReapplyForm clientId={clientId} data={data} onDone={close} />}
             </FormDialog>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-3 py-2.5">
+      <dt className="text-[13px] text-t3">{label}</dt>
+      <dd className="m-0 min-w-0">{children}</dd>
+    </div>
   );
 }

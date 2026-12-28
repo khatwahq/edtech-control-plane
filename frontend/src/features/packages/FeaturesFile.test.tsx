@@ -328,7 +328,7 @@ describe("The features file tab", () => {
     const files = within(await panel.findByRole("table", { name: "Signed files" }));
     expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Delivery"]);
     expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toHaveAttribute("title", FILE.signer_fingerprint);
-    expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 features");
+    expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 modules");
     expect(files.getByText("Signed, not delivered")).toBeVisible();
     expect(files.getByText(/^Issued/)).toBeVisible();
     expect(files.getByText(/^Expires/)).toBeVisible();
@@ -348,15 +348,13 @@ describe("The features file tab", () => {
     expect(panel.queryByText(/chat\.whatsapp\.com/)).toBeNull();
   });
 
-  it("keeps the lists' footers below their rows inside the sheet, not stuck over them", async () => {
+  it("shows each list whole, with no page controls, and says when one is empty", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([HELD], [FILE]));
+    renderApp("/clients", meWith("clients.view", "features.sign"), serve([HELD], []));
     const panel = await openTab(user);
-    for (const text of ["Showing 1 to 1 of 1 requests", "Showing 1 to 1 of 1 files"]) {
-      const footer = (await panel.findByText(text)).closest(".border-t");
-      expect(footer).not.toBeNull();
-      expect(footer).not.toHaveClass("sticky");
-    }
+    expect(within(await panel.findByRole("table", { name: "Signing requests" })).getAllByRole("row")).toHaveLength(2);
+    expect(within(await panel.findByRole("table", { name: "Signed files" })).getByText("No results.")).toBeVisible();
+    expect(panel.queryByRole("button", { name: /page/i })).toBeNull();
   });
 });
 

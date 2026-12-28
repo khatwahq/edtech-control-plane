@@ -657,24 +657,6 @@
   "text-left": 1,
   "text-muted-foreground": 3
  },
- "features/packages/ClientPackage.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-blue-700": 1,
-  "text-foreground": 1,
-  "text-muted-foreground": 7
- },
- "features/packages/FeaturesFile.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-blue-700": 1,
-  "text-foreground": 1,
-  "text-muted-foreground": 13,
-  "text-orange-700": 1
- },
- "features/packages/MacRotation.tsx": {
-  "text-muted-foreground": 5
- },
  "features/rbac/InviteStaffDialog.tsx": {
   "mr-2": 1
  },

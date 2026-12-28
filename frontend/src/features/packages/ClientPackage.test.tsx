@@ -86,9 +86,8 @@ describe("A client's chosen package", () => {
     }));
     const panel = await openPackageTab(user);
     expect(await panel.findByRole("heading", { name: "Chosen package" })).toBeVisible();
-    expect(panel.getByText("Not delivered")).toBeVisible();
     expect(panel.getByRole("note")).toHaveTextContent(
-      "Chosen package (not delivered yet: signing and delivery come in 3d/3h). This is what the client is meant to have; the client's server does not run it.",
+      "This is the package the client is meant to have. Its servers get it only after a features file is signed and delivered.",
     );
     expect(panel.getByText("No package has been chosen for this client yet.")).toBeVisible();
     // nothing about an installed set, days left or a file version
