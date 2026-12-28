@@ -38,6 +38,8 @@ export const SETTINGS_AR: Record<string, string> = {
   "Package archived.": "الباقة اتأرشفت.",
   "Package saved.": "الباقة اتحفظت.",
   "Package created.": "الباقة اتعملت.",
+  "Added: {names}": "اتضاف: {names}",
+  "Removed: {names}": "اتشال: {names}",
   "Name and description": "الاسم والوصف",
   "Name · section": "الاسم",
   "Description · section": "الوصف",

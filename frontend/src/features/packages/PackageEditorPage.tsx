@@ -99,6 +99,8 @@ function Editor({ item, catalog }: { item?: Package; catalog: Catalog }) {
     ...(draft.description !== opened.description ? { description: draft.description } : {}),
     ...(!same(draft.features, opened.features) ? { features: draft.features } : {}),
   };
+  const added = draft.features.filter((key) => !opened.features.includes(key));
+  const removed = opened.features.filter((key) => !draft.features.includes(key));
   const missing = missingRequirements(catalog.features, draft.features);
   const clients = item?.clients ?? 0;
   const ready = !busy && !locked && Boolean(draft.name.trim()) && draft.features.length > 0 && !missing.length && (!base || Object.keys(changes).length > 0);
@@ -116,7 +118,10 @@ function Editor({ item, catalog }: { item?: Package; catalog: Catalog }) {
       const current = staleCurrent<Package>(result.error);
       if (current) {
         const theirs = draftOf(current);
-        setDraft({ ...theirs, ...changes });
+        // of the modules, only those this person switched are carried onto the other person's set
+        const features = catalog.features.map((one) => one.key)
+          .filter((key) => (added.includes(key) || (theirs.features.includes(key) && !removed.includes(key))));
+        setDraft({ ...theirs, ...changes, features });
         setOpened(theirs);
         setBase(current);
       }
@@ -167,6 +172,9 @@ function Editor({ item, catalog }: { item?: Package; catalog: Catalog }) {
             <Row term={fill("Modules")}><Mono>{base && opened.features.length !== draft.features.length ? `${opened.features.length} → ${draft.features.length}` : draft.features.length}</Mono></Row>
             {base && <Row term={fill("Clients using it")}><Mono>{clients}</Mono></Row>}
           </dl>
+          {base && added.length > 0 && <p className="m-0 text-[12.5px] leading-[1.6] text-t2">{fill("Added: {names}", { names: list(added) })}</p>}
+          {base && removed.length > 0 && <p className="m-0 text-[12.5px] leading-[1.6] text-t2">{fill("Removed: {names}", { names: list(removed) })}</p>}
+          {!locked && !draft.features.length && <p role="note" className="m-0 text-[12.5px] leading-[1.6] text-warn-text">{fill("Choose at least one module.")}</p>}
           {missing.length > 0 && <p role="alert" className="m-0 text-[12.5px] leading-[1.6] text-bad">{fill("Some modules need others that are off:")} {list(missing)}.</p>}
           {!locked && clients > 0 && (
             <SegmentedControl label={fill("Who gets this")} value={everyone} onValueChange={(value) => setEveryone(value as "all" | "new")} className="w-full"
