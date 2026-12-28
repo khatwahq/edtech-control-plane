@@ -478,6 +478,11 @@ group in the document: an exam or a question on one day, a lecture, a joining mo
 - **A part beside its whole** (Supervisor, 28 December 2026). 138 of 140 says that 2 did not. So when the difference is 1 to 9, the part
   is withheld and the whole is given: reached and completed of opened, active of joined, the paying pairs, retakes, ungraded and
   attempts with a pass mark. The panel refuses a document that sends such a pair.
+- **A withheld total** is not given away by its parts: when it is `"hidden"`, at least one part is withheld too; when it is `"<10"`, all
+  of them are; when it is `null`, all of them are `null`. Passed and failed are also checked beside all the attempts, whatever the
+  number with a pass mark is.
+- **The score sum** belongs to the graded attempts. When 1 to 9 students are graded it is withheld, also when `ungraded` is `"hidden"`
+  or `"<10"`. The panel refuses what it can see (at most 9 graded attempts); the server counts the students.
 - **A late grade on a withheld day** also changes the month's `rest`, so the last day of that month gets a new revision too.
 - **A later revision** can push a group over or under the limit. Older revisions are kept but no page, export or API shows them.
 - The panel applies the same limit once more to what it shows, so a mistake at a server is not passed on.
