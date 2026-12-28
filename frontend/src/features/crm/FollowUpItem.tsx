@@ -46,6 +46,7 @@ export function FollowUpItem({ followUp, canWork, showLead, showAssignee, onLog 
   async function done() {
     setError(null);
     const result = await complete({ id: followUp.id, version: followUp.version });
+    if ((result.error as { code?: string } | undefined)?.code === "followup_closed") toast.error(tx(crmErrorText(result.error))); // the row leaves the list
     if (result.error) setError(result.error);
     else toast.success(tx("Follow-up done."));
   }

@@ -273,6 +273,14 @@ const write = {
   invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error ? [] : ["Prospects" as const]),
 };
 
+// A follow-up write also reloads when someone else was there first (a newer version, or already closed): the row then
+// shows as it is now, and the next try carries its new version.
+const followUpWrite = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) =>
+    !error || error.code === "stale_version" || error.code === "followup_closed" ? ["Prospects" as const] : [],
+};
+
 // A pipeline write reloads the lists once the server accepted it, or when it refused a stale version (someone changed
 // the list meanwhile): every screen then shows the pipeline as it is now (a prospect names its stage by slug, so it
 // shows a renamed stage's new name and colour with no prospect reloaded).
@@ -357,15 +365,15 @@ export const crmApi = api.injectEndpoints({
     }),
     completeFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
       query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/complete/`, method: "POST", body: { version } }),
-      ...write,
+      ...followUpWrite,
     }),
     cancelFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
       query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/cancel/`, method: "POST", body: { version } }),
-      ...write,
+      ...followUpWrite,
     }),
     rescheduleFollowUp: build.mutation<FollowUp, { id: string; version: number; due_on: string; due_time: string | null }>({
       query: ({ id: followUpId, ...body }) => ({ url: `crm/follow-ups/${id(followUpId)}/reschedule/`, method: "POST", body }),
-      ...write,
+      ...followUpWrite,
     }),
     /** Converts an open prospect into a new client (PR C6): once; no undo. It also adds a client (and its contact). */
     convertProspect: build.mutation<ConvertResult, ConvertInput>({

@@ -155,6 +155,33 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
     await waitFor(() => expect(bodies).toEqual([{ version: 2 }]));
   });
 
+  it("after a stale refusal the list is read again, and the next Done carries the new version", async () => {
+    const user = userEvent.setup();
+    let version = 2;
+    const sent: unknown[] = [];
+    open(SALES, async (request, url) => {
+      if (url.pathname === "/api/crm/follow-ups/") return Response.json({ count: 1, next: null, previous: null, results: [{ ...FOLLOW_UPS[0], version, due_time: version === 3 ? "18:45:00" : "14:00:00" }] });
+      if (url.pathname !== "/api/crm/follow-ups/f1/complete/") return undefined;
+      sent.push(await request.json());
+      version = 3;
+      return sent.length === 1 ? apiError(409, "stale_version", { version: 3 }) : Response.json({ ...FOLLOW_UPS[0], status: "done" });
+    });
+    const row = await item();
+    await user.click(row.getByRole("button", { name: "Done" }));
+    expect(await row.findByText(/It has been reloaded/)).toBeVisible();
+    await row.findByText(/18:45|6:45/); // the row as it is now
+    await user.click(row.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 2 }, { version: 3 }]));
+  });
+
+  it("at own scope, a colleague's follow-up offers no action: the server would refuse it", async () => {
+    open({ ...SALES, permissions: { "crm.view": "all", "crm.manage": "own" } }, (_request, url) => (url.pathname === "/api/crm/follow-ups/"
+      ? Response.json({ count: 2, next: null, previous: null, results: [{ ...FOLLOW_UPS[0], assignee: SALES.id }, { ...FOLLOW_UPS[0], id: "other", title: "A colleague's step", assignee: "someone-else" }] })
+      : undefined));
+    expect((await item()).getByRole("button", { name: "Done" })).toBeVisible();
+    expect((await item("A colleague's step")).queryByRole("button")).toBeNull();
+  });
+
   it.each([
     ["stale_version", "Someone else changed this follow-up meanwhile. It has been reloaded: try again."],
     ["prospect_lost", "This lead is lost. Reopen it first."],
