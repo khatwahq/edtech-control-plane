@@ -172,6 +172,7 @@ const LATER: Record<string, readonly [string, string]> = {
   app: ["App folder", "The app's folder on the server, with the release's files."],
   env: ["Settings files", "The app's settings; their secrets are made on the server and stay there."],
   sites: ["Web addresses and certificate", "The client's addresses answer from this server, with their certificate."],
+  harden: ["Firewall and logins", "The firewall goes on, and root and password logins go off."],
 };
 /** Nothing broke: something outside is not ready yet, and the same prepare is run again. */
 const LATER_AGAIN = ["sites_dns_not_ready", "sites_certificate_later"];
@@ -216,7 +217,7 @@ function resultRows({ baseline, result, release, app_dir, stages = [] }: Prepare
     "Base system": baseline ? [["Result", baseline.status], ["Exit code", baseline.exit_code], ["Packages installed", baseline.installed], ["Docker", baseline.docker], ["Docker Compose", baseline.compose], ["Swap", baseline.swap],
       ["Time zone", baseline.timezone], ["SSH Include line", baseline.ssh_include], ["Changes made", baseline.changed]] : [],
     "Server user and folders": result.status ? [["Result", result.status], ["Exit code", result.exit_code], ["Release", release.tag], ["App folder", app_dir], ["Release floor", result.floor], ["Release signing key", result.release_key], ["Changes made", result.changed]] : [],
-    ...Object.fromEntries(stages.map(({ name, summary }) => [LATER[name]?.[0] ?? name, summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Certificate", summary.cert ?? null], ["Certificate ends", summary.cert_expiry ?? null], ["Changes made", summary.changed]] : []])),
+    ...Object.fromEntries(stages.map(({ name, summary }) => [LATER[name]?.[0] ?? name, summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Certificate", summary.cert ?? null], ["Certificate ends", summary.cert_expiry ?? null], ["Firewall", summary.ufw ?? null], ["SSH settings", summary.sshd ?? null], ["People with a key", summary.owner_keys ?? null], ["Changes made", summary.changed]] : []])),
   };
 }
 
@@ -289,11 +290,13 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
 
   if (run?.state === "failed") {
     const calm = LATER_AGAIN.includes(run.failure_code);
+    // root login may be off already: read first, a plain second try may not get in
+    const read = run.failure_code === "harden_lost" || run.failure_code === "harden_lockout";
     return (
       <div className="flex flex-col gap-4">
         <Note tone={calm ? "warn" : "bad"} role="alert" title={tx(calm ? "Not ready yet: run it again later." : "Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
-        <Technical run={run} alone={alone} open={calm} />
-        {!view.server.archived && (part === "prepare" || (alone && again !== run.id) ? <div><Button type="button" onClick={onOther ?? (() => setAgain(run.id))}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} alone={alone} />)}
+        <Technical run={run} alone={alone} open={calm || read} />
+        {!view.server.archived && (part === "prepare" || (alone && again !== run.id) ? <div><Button type="button" variant={read ? "secondary" : "default"} onClick={onOther ?? (() => setAgain(run.id))}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} alone={alone} />)}
       </div>
     );
   }
