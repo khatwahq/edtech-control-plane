@@ -38,6 +38,9 @@ UNAUTHENTICATED_ALLOWLIST: dict[str, str] = {
     "code, nothing read back",
     "/hooks/sales-totals/": "the platform's signed monthly sales totals (edtech-sales-totals/1): the same per-server "
     "report token, source-address rule, trusted Ed25519 key and switch as /hooks/sales/; 204 or an error code",
+    "/hooks/learning/": "the platform's signed daily learning document (edtech-learning/1): the same per-server "
+    "report token, source-address rule and trusted Ed25519 key as /hooks/sales/; off by default (410), and per client; answers "
+    "204 or an error code, with the highest number held on a conflict",
     "/hooks/sales/": "the platform's signed sales events (edtech-sales/1): the same per-server report token, "
     "source-address rule and trusted Ed25519 key as /hooks/monthly/; off by default (410); answers only the last "
     "accepted sequence number or an error code",
