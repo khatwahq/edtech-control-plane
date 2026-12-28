@@ -10,6 +10,8 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { STAGE_LABELS, labelOf } from "@/features/fleet/labels";
 import { useFilterSet } from "@/lib/useFilterSet";
+import { useT } from "@/i18n";
+import { statusText } from "@/i18n/statusRows";
 import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -91,6 +93,7 @@ function Stat({ label, value, detail, alert }: { label: string; value: number | 
  * filters and the cost line stay put.
  */
 export function FleetStatusPage() {
+  const { language } = useT();
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const me = useMe();
@@ -177,7 +180,7 @@ export function FleetStatusPage() {
                             <Figure>{row.version ?? "—"}</Figure>
                             {days !== null && (
                               <p className={cn("m-0 whitespace-nowrap text-[12px]", days <= 30 ? "text-warn-text" : "text-t3")}>
-                                {days < 0 ? tx("features: expired") : fill("features: {count} days left", { count: days })}
+                                {days < 0 ? tx("features: expired") : `${tx("features:")} ${statusText(`${days} days left`, language)}`}
                               </p>
                             )}
                           </td>

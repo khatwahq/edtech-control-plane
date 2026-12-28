@@ -14,7 +14,7 @@ export const STATUS_AR: Record<string, string> = {
   "Worst alert": "أسوأ تنبيه", "None · state": "مفيش", "{count} critical": "حرج: {count}", "{count} warning": "تحذير: {count}",
   "CPU": "المعالج", "Memory": "الميموري", "Uptime 30 d": "التشغيل في 30 يوم", "Reported": "آخر تقرير", "stale": "قديم",
   "p95": "زمن الرد (p95)", "Monthly cost": "التكلفة الشهرية", "No client": "من غير عميل",
-  "features: {count} days left": "ملف المزايا: باقي {count} يوم", "features: expired": "ملف المزايا: مدته خلصت",
+  "features:": "ملف المزايا:", "features: expired": "ملف المزايا: مدته خلصت",
   "billed monthly:": "بتتدفع كل شهر:", "billed yearly:": "بتتدفع كل سنة:", "Monthly cost by currency": "التكلفة الشهرية بكل عملة",
   "Monthly cost of these servers, by currency (not converted):": "التكلفة الشهرية للسيرفرات دي بكل عملة (من غير تحويل):",
   "as of · state": "آخر قياس", "an unknown time": "وقت مش معروف",

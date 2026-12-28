@@ -635,6 +635,7 @@ table {
 }
 .scroll-x-frame {
   position: relative;
+  --scroll-fade: rgb(17 24 39 / 0.14);
 }
 .scroll-x-frame::before,
 .scroll-x-frame::after {
@@ -650,11 +651,11 @@ table {
 }
 .scroll-x-frame::before {
   left: 0;
-  background: linear-gradient(to right, rgb(17 24 39 / 0.14), transparent);
+  background: linear-gradient(to right, var(--scroll-fade), transparent);
 }
 .scroll-x-frame::after {
   right: 0;
-  background: linear-gradient(to left, rgb(17 24 39 / 0.14), transparent);
+  background: linear-gradient(to left, var(--scroll-fade), transparent);
 }
 .scroll-x-frame[data-more-left]::before,
 .scroll-x-frame[data-more-right]::after {
@@ -816,6 +817,10 @@ table {
 }
 .dark .border-white {
   border-color: var(--color-line-panel);
+}
+/* a dark shade cannot be seen on a dark table: the edge that hides columns is lit instead */
+.dark .scroll-x-frame {
+  --scroll-fade: rgb(152 160 174 / 0.28);
 }
 .dark .scroll-x-visible::-webkit-scrollbar-track {
   background: var(--color-soft);

@@ -156,12 +156,13 @@ describe("Fleet status page", () => {
   });
 
   it("has no English sentence left in Arabic, and every heading starts where its values start", async () => {
-    const rows = [...ROWS, fleetRow({ id: "s3", label: "web-3", client_name: null, stage: null, features_days_left: -2, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
+    const rows = [...ROWS, fleetRow({ id: "s4", label: "web-4", features_days_left: 4 }), fleetRow({ id: "s3", label: "web-3", client_name: null, stage: null, features_days_left: -2, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
     renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true, rows));
     const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
     const text = (screen.getByRole("main").textContent ?? "").replaceAll(/Client [AB]|Provider [XY]/g, "");
     expect(text.match(/[A-Za-z']{3,} [A-Za-z']{2,}/g)).toBeNull();
     expect(within(table).getByText("ملف المزايا: مدته خلصت")).toBeVisible();
+    expect(within(table).getByText("ملف المزايا: باقي 4 أيام")).toBeVisible();
     for (const cell of table.querySelectorAll("th, td")) expect(cell).toHaveClass("text-start");
   });
 
