@@ -184,7 +184,7 @@ setup".
 
 The platform's signed release brings four more scripts since v1.3.1: `server-app.sh`, `server-env.sh`, `server-sites.sh`
 and `server-harden.sh`. Until now an Owner ran them by hand, and without them a first deploy cannot work. The panel runs
-them after the setup, one pull request each. **This section covers the frame they share and the first three.**
+them after the setup, one pull request each. **This section covers the frame they share and the four steps.**
 
 - **The frame** (`provisioning.STAGES`): a step has a state, a limit, the script's name in its result line, and the fields
   kept for the Owner. After the setup ended `ok`, the same ssh-worker job runs each step as a root session of its own with
@@ -229,9 +229,18 @@ them after the setup, one pull request each. **This section covers the frame the
   - **`sites_certificate_later`** (exit 4): Let's Encrypt did not answer or its limit was reached.
   - After both, **"Run again"** repeats the whole prepare: the earlier steps change nothing the second time. The one-time key
     lives 24 h; if DNS takes longer, a new key is needed. So: set the DNS records first, then prepare.
-- **One domain for each client.** The env files and the sites use the client's one recorded domain, so a client's second server
-  gets the same addresses. While that domain points to the other server, `sites` stops at `sites_dns_not_ready` and changes nothing.
-  A test server with a domain of its own needs a domain on the server's record: not built.
+- **One domain for each client.** The env files and the sites use the client's one recorded domain. A prepare of a client's second
+  server, while another of its servers is set up, is refused before anything runs: `second_server`. A test server with a domain of
+  its own needs a domain on the server's record: after 1 January 2027.
+- **`harden`** is the last step. `server-harden.sh` turns the firewall on (SSH limited, the web open) and root and password logins off.
+  - **Just before it**, the panel logs in with its lasting `edtech-ops` key and sends `ping`, which runs nothing. Without the right
+    answer the step does not start: `ops_login_failed`, and root's login stays on.
+  - The script checks by itself that a listed person's key works for `deploy`. If not, it changes nothing: `harden_lockout` (exit 5).
+  - **The panel's root key line goes in the same session**, only after a success: nobody can log in as root again. The closing step
+    then sees root refuse the key, which is the proof it needs, and destroys the key.
+  - The firewall drops more than five new SSH connections in 30 seconds from one address. From the `ping` to the end the panel opens
+    four.
+  - `harden_lost`: the server may be locked down already. "Run again" then cannot log in as root; the provider's console can.
 - **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
 - **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
   take no other, and a failure after the setup would come too late.

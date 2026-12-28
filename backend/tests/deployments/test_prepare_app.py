@@ -25,6 +25,7 @@ from releases import services as releases
 from releases.models import Release
 from remote import actions, prepare_jobs, transport
 from tests.accounts.conftest import make_user
+from tests.fleet.conftest import make_server
 
 from .conftest import events
 from .test_prepare import (  # noqa: F401  (fixtures: boss, fetched, scan, world)
@@ -64,7 +65,7 @@ PATHS = {
 FILES = {role: f"# {path}: a stand-in\n".encode() for role, path in PATHS.items()}
 STEPS = {
     name: f"#!/bin/sh\n# {name}: a stand-in, never run\n".encode()
-    for name in ("server-app.sh", "server-env.sh", "server-sites.sh")
+    for name in ("server-app.sh", "server-env.sh", "server-sites.sh", "server-harden.sh")
 }
 WITH_APP = {**SCRIPTS, **STEPS}
 REGISTRY, HOOKS = "registry.example.com/edtech", "https://hooks.example.com"
@@ -120,6 +121,20 @@ def sites_line(status="ok", exit_code=0, **extra) -> str:
     )  # fmt: skip
 
 
+PING_OK = json.dumps(
+    {"step": "result", "tool": "edtech-ops-dispatch", "status": "ok", "exit_code": 0, "changed": 0, "reason": None,
+     "verb": "ping"}
+)  # fmt: skip
+
+
+def harden_line(status="ok", exit_code=0, **extra) -> str:
+    return json.dumps(
+        {"step": "result", "tool": "server-harden", "status": status, "exit_code": exit_code, "changed": 5,
+         "reason": None, "ufw": "enabled", "sshd": "hardened", "owner_keys": 1, "reload": "done", "sha256": "a" * 64,
+         **extra}
+    )  # fmt: skip
+
+
 def outcome(lines, exit_status=0, lost=False) -> transport.Outcome:
     return transport.Outcome(None if lost else exit_status, lines, lost, 5)
 
@@ -143,12 +158,13 @@ def apps(world, fetched, settings):  # noqa: F811
     return world
 
 
-def run(fake, world, app=None, env=None, sites=None):  # noqa: F811
-    """The ssh-worker's whole job: baseline, setup, app, env and sites (ok by default), then the key."""
+def run(fake, world, app=None, env=None, sites=None, ping=None, harden=None):  # noqa: F811
+    """The ssh-worker's whole job: baseline, setup, the four steps (ok by default), then the key."""
     app = app or outcome(["server-app: ok; changed: 21", app_line()])
     env = env or outcome([".env: DB_NAME DB_PASSWORD", env_line()])
     sites = sites or outcome(["server-sites: ok; changed: 9", sites_line()])
-    fake.outcomes = [outcome(BASELINE_OK), outcome(SETUP_OK), app, env, sites]
+    ping, harden = ping or outcome([PING_OK]), harden or outcome(["server-harden: ok; changed: 5", harden_line()])
+    fake.outcomes = [outcome(BASELINE_OK), outcome(SETUP_OK), app, env, sites, ping, harden]
     fake.outcome = outcome(["removed"])
     prepare_jobs.run(str(current(world).pk))
     return current(world)
@@ -165,7 +181,7 @@ def test_the_app_step_runs_after_the_setup_with_the_signed_files(boss, clock, ap
     to_running(boss, clock, apps, scan, fetched)
     row = run(fake, apps)
     assert row.state == P.OK and row.root_line_removed
-    baseline, setup, app, _env, _sites, close = fake.calls
+    baseline, setup, app, _env, _sites, _ping, _harden, close = fake.calls
     assert app["username"] == "root" and app["pinned"] == setup["pinned"]
     assert app["command"] == actions.prepare_app_command(SLUG) and actions.PREPARE_CLOSE_FORM.fullmatch(
         close["command"]
@@ -192,7 +208,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
     to_running(boss, clock, apps, scan, fetched)
     assert boss.get(url(apps)).json()["prepare"]["stages"] == []
     run(fake, apps)
-    (shown, _env, _sites) = boss.get(url(apps)).json()["prepare"]["stages"]
+    (shown, _env, _sites, _harden) = boss.get(url(apps)).json()["prepare"]["stages"]
     assert shown["name"] == "app" and shown["exit_status"] == 0 and not shown["lost"]
     assert shown["started_at"] and shown["finished_at"] and "server-app: ok" in shown["log"]
     assert shown["summary"] == {
@@ -203,7 +219,8 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
     finished = events("server.prepare_finished")[-1].details
     assert (finished["app_status"], finished["app_exit"], finished["app_changed"]) == ("ok", 0, 21)
     assert [e.details["step"] for e in events("remote.prepare_run")] == [
-        "prepare_scan", "prepare_baseline", "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_close",
+        "prepare_scan", "prepare_baseline", "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_ping",
+        "prepare_harden", "prepare_close",
     ]  # fmt: skip
 
 
@@ -314,7 +331,7 @@ def test_a_malformed_list_is_refused_and_the_release_is_not_offered(boss, clock,
     assert "v1.3.2" not in [row["tag"] for row in shown["releases"]]
 
 
-@pytest.mark.parametrize("missing", ["server-app.sh", "server-env.sh", "server-sites.sh"])
+@pytest.mark.parametrize("missing", ["server-app.sh", "server-env.sh", "server-sites.sh", "server-harden.sh"])
 def test_files_without_a_steps_script_are_refused(boss, clock, world, missing):  # noqa: F811
     scripts = {name: content for name, content in WITH_APP.items() if name != missing}
     release = app_release("v1.3.2", scripts=scripts)
@@ -496,6 +513,7 @@ def test_env_files_that_did_not_end_ok_stop_the_prepare(boss, clock, apps, scan,
         ("no_contact", "no_contact_email"),
         ("no_person", "no_access_key"),
         ("no_recovery", "no_recovery_key"),
+        ("second", "second_server"),
     ],
 )
 def test_what_the_env_files_need_is_asked_for_before_anything_runs(boss, clock, apps, settings, change, code):  # noqa: F811
@@ -508,6 +526,8 @@ def test_what_the_env_files_need_is_asked_for_before_anything_runs(boss, clock, 
         AccessKey.objects.update(removed_at=timezone.now())  # guard: unscoped-ok: test
     elif change == "no_recovery":
         settings.ENV_BACKUP_RECIPIENT = ""
+    elif change == "second":
+        make_server(label="first-one", status="ready", client=apps.client)
     elif change == "no_contact":
         settings.ACME_CONTACT_EMAIL = "not an address"
     elif change == "no_registry":
@@ -582,6 +602,64 @@ def test_the_panel_and_the_ssh_worker_share_the_contact_address_rule():
     assert provisioning.CONTACT_EMAIL.pattern.endswith(actions.EMAIL.pattern)
     for value in (CONTACT, "a+b@c.example", "", "a@b", "a b@c.example", "x" * 250 + "@c.example"):
         assert bool(provisioning.CONTACT_EMAIL.fullmatch(value)) == actions.contact_email_ok(value)
+
+
+# --- the last step: firewall and logins -------------------------------------------------------------------------------
+
+
+def test_the_last_step_proves_the_panels_login_then_closes_roots(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps)
+    assert row.state == P.OK
+    ping, harden = fake.calls[5:7]
+    assert (ping["username"], ping["command"], ping["stdin"]) == ("edtech-ops", "ping", b"")
+    assert harden["username"] == "root" and "server-harden.sh" in harden["command"]
+    assert harden["command"] == actions.prepare_harden_command(apps.bootstrap.public_key)
+    shown = boss.get(url(apps)).json()["prepare"]["stages"][3]
+    assert shown["name"] == "harden" and shown["summary"] == {
+        "status": "ok", "exit_code": 0, "changed": 5, "ufw": "enabled", "sshd": "hardened", "reload": "done",
+        "owner_keys": 1, "reason": "",
+    }  # fmt: skip
+
+
+def test_root_refusing_the_key_after_the_last_step_is_the_expected_end(boss, clock, apps, scan, fetched, fake,  # noqa: F811
+                                                                       monkeypatch):  # fmt: skip
+    to_running(boss, clock, apps, scan, fetched)
+    real = transport.run
+
+    def locked(**call):
+        if "server-harden.sh" not in call["command"] and call["username"] == "root" and len(fake.calls) >= 7:
+            raise transport.ConnectFailed("auth_refused")
+        return real(**call)
+
+    monkeypatch.setattr(transport, "run", locked)
+    row = run(fake, apps)
+    assert row.state == P.OK and row.root_line_removed
+    assert ServerCredential.objects.get(pk=apps.bootstrap.pk).destroyed_at is not None
+
+
+@pytest.mark.parametrize("answer", [outcome([], 126), outcome([PING_OK], 1), outcome([], lost=True), outcome(["{}"])])
+def test_without_the_panels_own_login_root_stays_open(boss, clock, apps, scan, fetched, fake, answer):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps, ping=answer)
+    assert row.state == P.FAILED and row.failure_code in ("ops_login_failed",)
+    assert len(fake.calls) == 6 and fake.logins == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (outcome([harden_line("failed", 5, reason="no_owner_key")], 5), "harden_lockout"),
+        (outcome([harden_line("failed", 1, reason="missing ufw")], 1), "harden_failed"),
+        (outcome([], lost=True), "harden_lost"),
+        (outcome(["done"]), "harden_no_result"),
+    ],
+)
+def test_a_last_step_that_did_not_end_ok(boss, clock, apps, scan, fetched, fake, answer, code):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps, harden=answer)
+    assert row.state == P.FAILED and row.failure_code in (code,)
+    assert len(fake.calls) == 7 and fake.logins == []
 
 
 # --- a first deploy after an unfinished prepare (QA on #417) ---------------------------------------------------------

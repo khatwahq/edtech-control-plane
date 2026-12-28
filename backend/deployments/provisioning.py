@@ -7,20 +7,19 @@ host-key scan (``remote.prepare_jobs.scan``: no login, nothing runs). ``record_s
 (no pin yet), straight to ``confirmed`` (the pin exists and the server presents it) or ``failed``
 (``host_key_mismatch``, with the critical host-key alert). ``confirm_host_key`` (an Owner, the presented fingerprint
 echoed) pins it through ``fleet.set_host_key`` (step-up ``servers.set_host_key``, every Owner told, the 1-hour hold).
-``run`` (an Owner, the label typed, step-up ``deploy.provision``, the hold over) queues the default worker's
-``fetch`` (the release's scripts from its commit, each checked against the signed sha256), which queues the
-ssh-worker's run (``remote.prepare_jobs.run``). That job runs two root sessions, each with the scripts on stdin:
-first the platform's ``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :func:`record_baseline` decides on its
-result line's ``status`` and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``,
-``edtech-ops-setup.sh`` (``running``), and then the steps of ``STAGES`` the release brings files for
-(``app``: ``server-app.sh``,
-``env``: ``server-env.sh``, ``sites``: ``server-sites.sh``; :func:`record_stage`). ``record_run`` decides on the
-setup's result line the same way
-(:func:`parse_result`; GAP 4c: it also keeps the report-signing key's fingerprint the line names, which the prepare
-pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``ok`` the server becomes
-``provisioned``; after the last step the same job removes the panel's root key line (``record_close``): ``ok``, or
-``key_left`` when root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure ends
-``failed`` with a fixed ``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is idempotent).
+``run`` (an Owner, the label typed, step-up ``deploy.provision``, the hold over) queues the default worker's ``fetch``
+(the release's scripts from its commit, each checked against the signed sha256), which queues the ssh-worker's run
+(``remote.prepare_jobs.run``). That job runs two root sessions, each with the scripts on stdin: first the platform's
+``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :func:`record_baseline` decides on its result line's ``status``
+and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``, ``edtech-ops-setup.sh`` (``running``),
+and then the steps of ``STAGES`` the release brings files for (``app``: ``server-app.sh``, ``env``: ``server-env.sh``,
+``sites``: ``server-sites.sh``, ``harden``: ``server-harden.sh``; :func:`record_stage`). ``record_run`` decides on the
+setup's result line the same way (:func:`parse_result`; GAP 4c: it also keeps the report-signing key's fingerprint the
+line names, which the prepare pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``ok`` the
+server becomes ``provisioned``; after the last step the same job removes the panel's root key line (``record_close``):
+``ok``, or ``key_left`` when root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure
+ends ``failed`` with a fixed ``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is
+idempotent).
 
 **The ssh-worker's side** (``claim_*``/``record_*``): it has no ``DATA_KEK``, so its outcomes are ``fleet.SshEvent``
 rows (``server.prepare_finished``, ``server.prepare_key_left``) that the default worker records with their alerts and
@@ -49,7 +48,7 @@ from envbackup import services as envbackup
 from features.models import SigningKey
 from finance import services as finance
 from fleet import services as fleet
-from fleet.models import Server, ServerCredential
+from fleet.models import DELIVERY_STATUSES, Server, ServerCredential
 from rbac import services as rbac
 from releases import services as releases
 from releases.models import Release
@@ -71,6 +70,7 @@ RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
 APP_LIMIT = timedelta(minutes=8)  # the transport's 5 minutes, and a margin
 ENV_LIMIT = timedelta(minutes=13)  # the transport's 10 minutes, and a margin
 SITES_LIMIT = timedelta(minutes=13)  # the same
+HARDEN_LIMIT = timedelta(minutes=8)
 CLOSE_LIMIT = timedelta(minutes=10)
 # The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
 # a row). Until the ssh-worker claims it, a step's deadline is this wait; the step's own limit (SCAN_LIMIT, RUN_LIMIT,
@@ -92,10 +92,12 @@ FAILURE_CODES = (
     "requester_not_owner", "server_state", "worker_error",
     # the baseline before the setup (GAP 4b): its result line decides, as the setup's does
     "baseline_missing", "baseline_failed", "baseline_no_result", "baseline_lost",
-    # the steps after the setup (server-app.sh, server-env.sh, server-sites.sh): the same three ways to fail
+    # the steps after the setup (``STAGES``): the same three ways to fail
     "app_failed", "app_no_result", "app_lost", "env_failed", "env_no_result", "env_lost",
     # the sites step tells two failures apart by its exit code: DNS not ready (nothing changed), and "try later"
     "sites_failed", "sites_no_result", "sites_lost", "sites_dns_not_ready", "sites_certificate_later",
+    # the last step: the login of the panel did not answer, or the script would lock everybody out (nothing changed)
+    "harden_failed", "harden_no_result", "harden_lost", "harden_lockout", "ops_login_failed",
     # the release and its scripts (releases.server_scripts, the GitHub fetch)
     "release_not_deployable", "invalid_version", "release_not_verified", "no_server_scripts", "bad_server_scripts",
     "bad_server_files",
@@ -207,6 +209,19 @@ def _people_problems() -> Iterator[Conflict]:
         yield Conflict("Set the company recovery key first: the server's secrets are sealed to it.", "no_recovery_key")
 
 
+def _second_server(server: Server) -> Iterator[Conflict]:
+    """The panel records one domain for each client, so a second server would be given the first one's addresses."""
+    # guard: unscoped-ok: whether the client of the server being prepared has another one already set up
+    others = Server.objects.filter(
+        client_id=server.client_id, archived_at__isnull=True, status__in=DELIVERY_STATUSES
+    ).exclude(pk=server.pk)
+    if server.client_id is not None and others.exists():
+        yield Conflict(
+            "This client has one domain, and another of its servers uses it. A test server needs a domain of its own.",
+            "second_server",
+        )
+
+
 def _sites_problems(server: Server) -> Iterator[Conflict]:
     """What the sites and the certificate need (``server-sites.sh``). The domain is asked for by the env files."""
     if server.address and ":" in server.address:
@@ -217,6 +232,7 @@ def _sites_problems(server: Server) -> Iterator[Conflict]:
 
 def _step_problems(server: Server) -> Iterator[Conflict]:
     yield from _people_problems()
+    yield from _second_server(server)
     yield from _env_problems(server)
     yield from _sites_problems(server)
 
@@ -893,6 +909,10 @@ STAGES: dict[str, Stage] = {
         P.SITES, SITES_LIMIT, "server-sites",
         words=("dns", "cert", "cert_expiry", "renew_dry_run", "reload"), counts=("sites", "kept", "added"),
         exits={3: "sites_dns_not_ready", 4: "sites_certificate_later"},
+    ),
+    ServerPrepareStage.Name.HARDEN.value: Stage(
+        P.HARDEN, HARDEN_LIMIT, "server-harden",
+        words=("ufw", "sshd", "reload"), counts=("owner_keys",), exits={5: "harden_lockout"},
     ),
 }  # fmt: skip
 STAGE_AUDIT = (("status", "status"), ("exit", "exit_code"), ("changed", "changed"))

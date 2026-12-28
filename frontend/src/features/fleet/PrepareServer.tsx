@@ -265,6 +265,7 @@ const WORKING_TEXT: Record<string, string> = {
   app: "Creating the deploy user and the app folder, with the release's files…",
   env: "Writing the app's env files; their secrets are made on the server…",
   sites: "Setting up the web addresses and the certificate…",
+  harden: "Turning the firewall on, and root and password logins off…",
   closing: "Removing the panel's root key from the server…",
 };
 
@@ -275,13 +276,14 @@ const STEP_LABEL: Record<string, string> = {
   app: "Deploy user and app folder",
   env: "Env files",
   sites: "Web addresses and certificate",
+  harden: "Firewall and logins",
   closing: "Remove the panel's root key",
 };
 
 function Working({ run }: { run: PrepareRun }) {
   // an older release brings no app files: its prepare goes from the setup straight to closing
   const skipped = run.state === "closing" && !run.stages.length;
-  const steps = ["fetching", "baseline", "running", ...(skipped ? [] : ["app", "env", "sites"]), "closing"];
+  const steps = ["fetching", "baseline", "running", ...(skipped ? [] : ["app", "env", "sites", "harden"]), "closing"];
   return (
     <div className="grid gap-3" aria-live="polite">
       <p className="flex items-center gap-2 text-sm font-medium text-gray-900"><Spinner />{WORKING_TEXT[run.state]}</p>

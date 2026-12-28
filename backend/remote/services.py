@@ -79,6 +79,7 @@ __all__ = [
     "prepare_baseline",
     "prepare_close",
     "prepare_env",
+    "prepare_harden",
     "prepare_scan",
     "prepare_sites",
     "purge_demo_apply",
@@ -102,6 +103,8 @@ TIMEOUTS = {
     RemoteAction.PREPARE_APP: 5 * 60,  # local files and one user: no network, no packages
     RemoteAction.PREPARE_ENV: 10 * 60,  # may install one package (age), and apt may wait 5 minutes for its lock
     RemoteAction.PREPARE_SITES: 10 * 60,  # Let's Encrypt: the certificate, then a renewal rehearsal
+    RemoteAction.PREPARE_PING: 30,
+    RemoteAction.PREPARE_HARDEN: 5 * 60,  # local settings only: no network, no packages
     RemoteAction.PREPARE_CLOSE: 2 * 60,
     # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
     RemoteAction.ENDPOINTS_SHOW: 60,
@@ -692,6 +695,8 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             elif step == RemoteAction.PREPARE_SITES:
                 email = str(getattr(settings, "ACME_CONTACT_EMAIL", "") or "").strip()
                 command = actions.prepare_sites_command(target.slug, target.domain, email, target.address)
+            elif step == RemoteAction.PREPARE_HARDEN:
+                command = actions.prepare_harden_command(target.credential.public_key)
             else:
                 # a setup without the flag (an older release) gets none: it would refuse it as unknown
                 stage = ""
@@ -741,6 +746,31 @@ def prepare_sites(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.
     """After the env files: ``server-sites.sh`` checks the four names' DNS on the server, then sets up the nginx sites
     and the certificate (``actions.prepare_sites_command``). Exit 3: DNS not ready, nothing changed; 4: try later."""
     return _prepare_session(RemoteAction.PREPARE_SITES, server_id, prepare_id, release_id)
+
+
+def _prove_ops_login(server_id, prepare_id) -> None:
+    """The panel's lasting login (``edtech-ops``) works now: ``ping`` runs nothing on the server. Root's login closes in
+    the next session, so without this proof nobody but the listed people could reach the server again."""
+    step = RemoteAction.PREPARE_PING
+    try:
+        _require_ssh_worker()
+        target = _target(server_id, step, ServerCredential.Kind.SSH_EDTECH_OPS, states=PREPARE_STATES)
+        result = _connect_and_run(
+            target, action=step, username=actions.EDTECH_OPS_USER, command=actions.PING, stdin=b""
+        )
+        if result.lost or result.exit_status != 0 or not actions.ping_ok(result.lines):
+            raise RemoteRefused(actions.PING_FAILED)
+    except RemoteRefused as exc:
+        _prepare_event(server_id, prepare_id, step, refusal=exc.code)
+        raise RemoteRefused(actions.PING_FAILED) from None
+    _prepare_event(server_id, prepare_id, step, result=result)
+
+
+def prepare_harden(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """The last step: the proof above, then ``server-harden.sh`` and the removal of the panel's own root key line in one
+    root session (``actions.prepare_harden_command``). Exit 5: the script would lock everybody out, nothing changed."""
+    _prove_ops_login(server_id, prepare_id)
+    return _prepare_session(RemoteAction.PREPARE_HARDEN, server_id, prepare_id, release_id)
 
 
 def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:

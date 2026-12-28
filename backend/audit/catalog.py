@@ -282,7 +282,8 @@ _register(
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
     "baseline_status", "baseline_exit", "baseline_changed",
     "app_status", "app_exit", "app_changed", "env_status", "env_exit",
-    "env_changed", "sites_status", "sites_exit", "sites_changed", "report_signer", "report_signer_fingerprint",
+    "env_changed", "sites_status", "sites_exit", "sites_changed",
+    "harden_status", "harden_exit", "harden_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
