@@ -378,6 +378,22 @@ def test_nobody_can_work_out_a_small_side(total):
     assert all(count > 1 for answer, count in answers.items() if HIDDEN in answer)
 
 
+def course(*lectures) -> bytes:
+    """The vector with one course of ``(opened, reached)`` lectures."""
+    data = json.loads(PAYLOAD)
+    rows = [{"id": i, "opened": o, "completed": None, "reached": r} for i, (o, r) in enumerate(lectures, start=1)]
+    data["state"]["courses"] = [{"id": 1, "title": None, "lectures": rows}]
+    return document.canonical(data)
+
+
+def test_reached_is_a_part_of_those_who_opened_lecture_one():
+    """138 of the 140 who started is 2 who stopped, however many opened the later lecture itself (QA on #439)."""
+    assert refused(course((140, 140), (300, 138))) == "can_be_worked_out"
+    assert refused(course((140, 140), (300, 141))) == "does_not_add_up"
+    assert refused(course((18, 18), (300, SMALL))) == "can_be_worked_out"
+    document.parse(course((140, 140), (300, HIDDEN), (300, 130), (300, 140)))
+
+
 @pytest.mark.parametrize("day", ["0001-01-31", "1999-01-31", "2023-12-31"])
 def test_a_day_before_any_platform(day):
     assert refused(changed("day", day)) == "day_too_old"

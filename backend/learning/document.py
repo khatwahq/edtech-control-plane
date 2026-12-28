@@ -232,7 +232,10 @@ def _course(raw: Any) -> dict:
     row = base._object(raw, ("id", "title", "lectures"))
     _id(row["id"])
     _title(row["title"])
-    ids = [_lecture(lecture)["id"] for lecture in base._list(row["lectures"], MAX_LECTURES)]
+    lectures = [_lecture(lecture) for lecture in base._list(row["lectures"], MAX_LECTURES)]
+    for lecture in lectures:  # ``reached`` is a part of those who opened lecture 1, not only of its own ``opened``
+        _part(lecture["reached"], lectures[0]["opened"])
+    ids = [lecture["id"] for lecture in lectures]
     if len(ids) != len(set(ids)):  # in the course's own order, so not sorted
         raise Invalid("bad_list")
     return row
