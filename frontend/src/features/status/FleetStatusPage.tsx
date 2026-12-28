@@ -23,16 +23,16 @@ import { type FleetRow, type HealthState, useGetFleetStatusQuery } from "./statu
 const FILTERS = ["state", "client", "provider"] as const;
 const STATES: HealthState[] = ["down", "silent", "degraded", "unknown", "maintenance", "ok"];
 const COLUMNS = ["Server", "Worst alert", "Reachability", "CPU", "Memory", "Disk", "p95", "Uptime 30 d", "Version", "Reported"];
-const HEAD = "whitespace-nowrap px-3 py-2.5 text-start text-[12.5px] font-medium text-t3";
-const CELL = "px-3 py-3 text-start align-middle";
+const HEAD = "first:ps-4 last:pe-4 px-2 py-2.5 text-start align-bottom leading-[1.4] text-[12.5px] font-medium text-t3";
+const CELL = "px-2 py-3 text-start align-middle first:ps-4 last:pe-4";
 
 /** A figure or an amount: it reads left to right and still stands at the column's start. */
 const Figure = ({ children, className }: { children: ReactNode; className?: string }) => <span dir="ltr" className={cn("whitespace-nowrap tabular-nums", className)}>{children}</span>;
 
 /**
  * A usage number, red at or above its critical mark and amber at or above its warning mark (the default limits). When
- * the row's values are not current it is dimmed, without a level colour, and says when it was measured. That line stays
- * on one line (MaybeStale): the table scrolls sideways inside its card, so a stale row is two lines tall, not three.
+ * the row's values are not current it is dimmed, without a level colour, and says when it was measured (MaybeStale).
+ * That line may wrap, so all the columns fit a 1440 px screen; on a narrower one the table scrolls inside its card.
  */
 function usage(row: FleetRow, stale: boolean, now: string, value: number | null, warning: number, critical: number, text: string) {
   const level = value !== null && value >= critical ? "font-semibold text-bad" : value !== null && value >= warning ? "font-semibold text-warn-text" : "";
@@ -152,7 +152,7 @@ export function FleetStatusPage() {
             <div className="scroll-x-frame" {...edgeAttributes(edges)}>
               <div ref={scroller} role="region" aria-label={tx("Fleet status table, scrolls sideways")} tabIndex={0}
                 className="scroll-x-visible overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-                <table aria-label={tx("Fleet status")} className="border-collapse text-[13px] text-t1">
+                <table aria-label={tx("Fleet status")} className="w-full! min-w-[1060px]! border-collapse text-[13px] text-t1">
                   <thead className="border-b border-line bg-soft">
                     <tr>{[...COLUMNS, ...(seesCosts ? ["Monthly cost"] : [])].map((heading) => <th key={heading} scope="col" className={HEAD}>{tx(heading)}</th>)}</tr>
                   </thead>
@@ -164,7 +164,7 @@ export function FleetStatusPage() {
                         <tr key={row.id} data-stale={stale || undefined}>
                           <td className={CELL}>
                             <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary-text hover:underline"><bdi dir="ltr" className="font-sans">{row.label}</bdi></Link>
-                            <p className="m-0 max-w-[15rem] whitespace-normal text-[12px] text-t3">
+                            <p className="m-0 min-w-[9rem] whitespace-normal text-[12px] text-t3">
                               {row.client_name ? <span dir="auto">{row.client_name}</span> : tx("No client")}
                               {row.stage && <> · {tx(labelOf(STAGE_LABELS, row.stage))}</>}{row.provider && <> · <span dir="auto">{row.provider}</span></>}
                             </p>
@@ -179,7 +179,7 @@ export function FleetStatusPage() {
                           <td className={CELL}>
                             <Figure>{row.version ?? "—"}</Figure>
                             {days !== null && (
-                              <p className={cn("m-0 whitespace-nowrap text-[12px]", days <= 30 ? "text-warn-text" : "text-t3")}>
+                              <p className={cn("m-0 text-[12px]", days <= 30 ? "text-warn-text" : "text-t3")}>
                                 {days < 0 ? tx("features: expired") : `${tx("features:")} ${statusText(`${days} days left`, language)}`}
                               </p>
                             )}

@@ -70,7 +70,7 @@ export function MaybeStale({ stale, at, now, children, className, align = "start
   return (
     <span data-stale="true" className={cn("inline-flex flex-col", align === "end" ? "items-end text-end" : "items-start")}>
       <span className={cn(className, "font-normal text-t3")}>{children}</span>
-      <span className="whitespace-nowrap text-[11.5px] font-normal text-t3">{tx("as of · state")} <RelativeTime value={at} now={now} empty={tx("an unknown time")} /></span>
+      <span className="text-[11.5px] font-normal text-t3">{tx("as of · state")} <RelativeTime value={at} now={now} empty={tx("an unknown time")} className="whitespace-nowrap" /></span>
     </span>
   );
 }
