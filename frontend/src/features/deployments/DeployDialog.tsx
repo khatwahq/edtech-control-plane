@@ -137,7 +137,7 @@ function DeployForm({ client, release: first, releases, warnings, onDone }: {
                     </span>
                   </Label>
                 </div>
-                {codes.map((code, index) => <Note key={code} id={noteIds[index]} icon={TriangleAlert}>{warningIn(code, language, !server.installed_release_tag)}</Note>)}
+                {codes.map((code, index) => <Note key={code} id={noteIds[index]} icon={TriangleAlert}>{warningIn(code, language, server.status === "provisioned" && !server.installed_release_tag)}</Note>)}
               </div>
             );
           })
