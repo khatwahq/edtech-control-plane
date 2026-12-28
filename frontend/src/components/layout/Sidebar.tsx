@@ -30,7 +30,7 @@ export function SidebarContent({ me, counts, onSearch, onNavigate }: {
 }) {
   const { t } = useT();
   const sections = visibleSidebar(me);
-  // Settings opens the first Settings page this person may open (Roles, Staff, Pipeline, the finance Settings, the Audit log).
+  // Settings opens its first page, General, which everyone may open.
   const settings = settingsPages(me);
   const firstSettingsPage = settings[0];
   return (
