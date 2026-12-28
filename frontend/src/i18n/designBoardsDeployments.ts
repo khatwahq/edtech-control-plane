@@ -156,7 +156,7 @@ export const DEPLOYMENTS_AR: Record<string, string> = {
   "Modules": "المزايا",
   "Owners only. One code covers the deploy and the file; the trial run, the confirmation and the run follow as usual.": "للمالكين بس. كود واحد بيغطّي النشر والملف، والتجربة والتأكيد والتشغيل زي المعتاد.",
   "Request first deploy": "اطلب أول نشر",
-  "The client's short name, exactly. It then asks for a new code.": "الاسم المختصر للعميل بالظبط. بعدها هنطلب كود جديد.",
+  "The client's short name, exactly. It then asks for a new code.": "الرابط المختصر للعميل بالظبط. بعدها هنطلب كود جديد.",
   "This server has never run a release.": "السيرفر ده عمره ما شغّل إصدار.",
   "Type {slug} to confirm": "اكتب {slug} علشان تأكّد",
   "Version {n}": "نسخة {n}",
