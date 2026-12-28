@@ -29,6 +29,7 @@ const VIEW: PrepareView = {
   provisioning_key: { public_key: PUBLIC, fingerprint: "SHA256:" + "k".repeat(43), expires_at: "2026-12-17T10:00:00Z" },
   edtech_ops_key: { fingerprint: "SHA256:" + "o".repeat(43) },
   from_configured: true,
+  blockers: [],
   releases: [{ id: "r1", tag: "v1.3.0" }],
   refused_releases: [],
   host_commands: {
@@ -145,7 +146,7 @@ describe("Prepare server", () => {
 
   it("without a provisioning key shows the host command and does not start", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, edtech_ops_key: null, from_configured: false })));
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, edtech_ops_key: null, from_configured: false, blockers: ["not_configured", "no_provisioning_key", "no_edtech_ops_key"] })));
     const dialog = await openPrepare(user);
     expect(dialog.getByText("The panel's setup key for this server was not made yet.")).toBeVisible();
     expect(dialog.getByText(VIEW.host_commands.provisioning_key)).toBeVisible();
@@ -360,7 +361,7 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
 
   it("an older release is not offered, and says why", async () => {
     const user = userEvent.setup();
-    const view = { ...VIEW, releases: [], refused_releases: [{ tag: "v1.2.9", code: "baseline_missing" }] };
+    const view = { ...VIEW, releases: [], blockers: ["no_usable_release"], refused_releases: [{ tag: "v1.2.9", code: "baseline_missing" }] };
     renderApp("/servers", OWNER, serve(() => view));
     const dialog = await openPrepare(user);
     const list = within(dialog.getByRole("list", { name: "Releases not offered" }));

@@ -43,6 +43,7 @@ const REFUSED: Record<string, string> = {
   owner_required: "Only an Owner can do this. After an account recovery an Owner has to wait too.", unknown_release: "That release cannot set a server up any more. Choose another.", wrong_state: "Something changed meanwhile. The page shows where it stands now.",
   step_up_required: "It needs your code. Try again.", server_archived: "This server is archived.",
   // what the steps after the setup need, asked before the run starts
+  keys_ready: "This server already has both keys.",
   no_access_key: "Add at least one person's SSH key to Server access first.",
   no_recovery_key: "Set the company recovery key first: the server's secrets are sealed to it.",
   second_server: "This client has one domain only; a staging server needs a domain of its own.",
