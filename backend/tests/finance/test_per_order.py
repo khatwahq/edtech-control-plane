@@ -107,7 +107,8 @@ def test_the_contract_write_stores_it_reads_it_back_and_audits_no_amount(boss, c
     assert (stored["model"], stored["per_order_minor"], stored["rate_bp"]) == ("per_order", FEE, None)
     assert stored["has_rate"] is True
     (event_,) = events("finance.commission_terms_set")
-    assert event_.details["model"] == "per_order" and str(FEE) not in str(event_.details)
+    said = {**event_.details, "version_id": ""}  # a random id: it may hold the same four digits
+    assert said["model"] == "per_order" and str(FEE) not in str(said)
 
     # a later version may go back to a percentage: the earlier one keeps its amount
     assert add_version(boss, clock, made, commission_terms=terms()).status_code == 200
