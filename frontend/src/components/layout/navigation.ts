@@ -160,7 +160,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     labelKey: "nav.group.workspace",
     items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
   },
-  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }, { to: KHATWA_AI_PATH }] },
+  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon, alsoActive: ["/releases"] }, { to: KHATWA_AI_PATH }] },
 ];
 
 /** The path of the entry at the bottom of the sidebar above Settings (the audit log has no Settings tab of its own). */

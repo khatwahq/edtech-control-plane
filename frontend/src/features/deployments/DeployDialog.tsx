@@ -47,8 +47,9 @@ function ServerWarning({ id, code }: { id: string; code: string }) {
   );
 }
 
-function DeployForm({ client, releases, warnings, onDone }: {
+function DeployForm({ client, release: first, releases, warnings, onDone }: {
   client: ClientDetail;
+  release?: string;
   releases: EligibleRelease[];
   warnings: Record<string, string[]>;
   onDone: (deploymentId?: string) => void;
@@ -57,7 +58,7 @@ function DeployForm({ client, releases, warnings, onDone }: {
     client: client.id, status: "", provider: "", assigned: "", search: "", archived: "", page: 1, page_size: 200,
   });
   const candidates = (servers.currentData?.results ?? []).filter((server) => IN_SERVICE.has(server.status) && !server.archived_at);
-  const [release, setRelease] = useState("");
+  const [release, setRelease] = useState(releases.some((row) => row.id === first) ? first! : "");
   const [chosen, setChosen] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const [send, sending] = useRequestDeploymentMutation();
@@ -184,8 +185,10 @@ export function DeploySteps() {
 }
 
 /** The form for this client, or why there is none. `onDone` closes the dialog; one deployment then opens its page. */
-export function DeployChoice({ client, releases, warnings, onDone }: {
+export function DeployChoice({ client, release, releases, warnings, onDone }: {
   client: ClientDetail;
+  /** Chosen before the form opened; left empty when this client may not receive it. */
+  release?: string;
   releases: EligibleRelease[] | undefined;
   warnings?: Record<string, string[]>;
   onDone: () => void;
@@ -202,7 +205,7 @@ export function DeployChoice({ client, releases, warnings, onDone }: {
   }
   if (!releases) return <Spinner />;
   return (
-    <DeployForm client={client} releases={releases} warnings={warnings ?? {}}
+    <DeployForm client={client} release={release} releases={releases} warnings={warnings ?? {}}
       onDone={(deploymentId) => {
         onDone();
         if (deploymentId) void navigate(`/deployments/${encodeURIComponent(deploymentId)}`);
