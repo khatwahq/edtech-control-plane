@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
+import { STEP_UP_AR } from "@/i18n/stepUpPurposes";
 import { setStepUpHandler } from "@/lib/api/stepUp";
 
 import { useAuthError } from "./authErrors";
@@ -21,7 +22,7 @@ interface Pending {
  * and the base query retries the request once.
  */
 export function StepUpDialog() {
-  const { t } = useT();
+  const { t, language } = useT();
   const authErrorMessage = useAuthError();
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
@@ -63,7 +64,7 @@ export function StepUpDialog() {
       <DialogContent>
         <DialogHeader><DialogTitle>{t("auth.stepUp.title")}</DialogTitle></DialogHeader>
         <DialogDescription>
-          {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
+          {sentence((pending && (language === "ar" ? STEP_UP_AR : STEP_UP_LABELS)[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
         </DialogDescription>
         <form className="grid gap-4" onSubmit={submit}>
           <Field label={t("auth.totp.codeLabel")}>
