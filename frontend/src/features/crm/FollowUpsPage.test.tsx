@@ -192,6 +192,16 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
     await waitFor(() => expect(said).toHaveBeenCalledWith("This follow-up is already done or cancelled."));
   });
 
+  it("says so from the Snooze dialog too", async () => {
+    const user = userEvent.setup();
+    const said = vi.spyOn(toast, "error");
+    open(SALES, (_request, url) => (url.pathname === "/api/crm/follow-ups/f1/reschedule/"
+      ? apiError(409, "stale_version", { version: 3, current: { ...FOLLOW_UPS[0], version: 3, cancelled_at: "2026-12-08T10:00:00Z" } }) : undefined));
+    await user.click((await item()).getByRole("button", { name: "Snooze" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Snooze" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("This follow-up is already done or cancelled."));
+  });
+
   it.each([
     ["stale_version", "Someone else changed this follow-up meanwhile. It has been reloaded: try again."],
     ["prospect_lost", "This lead is lost. Reopen it first."],

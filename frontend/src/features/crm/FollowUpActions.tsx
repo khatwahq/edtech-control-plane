@@ -11,7 +11,7 @@ import { formatDayIn, formatDayTimeIn } from "@/lib/datetime";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
-import { followUpErrorText } from "./codes";
+import { closedMeanwhile, followUpErrorText } from "./codes";
 import { type FollowUp, useRescheduleFollowUpMutation } from "./crmApi";
 import { shortTime } from "./format";
 
@@ -31,7 +31,12 @@ export function RescheduleDialog({ followUp, quiet }: { followUp: Pick<FollowUp,
     event.preventDefault();
     setError(null);
     const result = await reschedule({ id: followUp.id, version: followUp.version, due_on: day, due_time: time || null });
-    if (result.error) { setError(result.error); return; }
+    if (result.error) {
+      // a closed row leaves the list and takes this dialog with it, so the reason is also said outside both
+      if (closedMeanwhile(result.error)) toast.error(tx("This follow-up is already done or cancelled."));
+      setError(result.error);
+      return;
+    }
     setOpen(false);
     toast.success(tx("Follow-up moved."));
   }
