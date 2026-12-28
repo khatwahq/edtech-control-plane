@@ -1,36 +1,23 @@
-import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import { SEVERITY_LOOK } from "@/components/ui/severity";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { RelativeTime } from "@/components/ui/when";
+import { useT } from "@/i18n";
+import { statusName, statusText } from "@/i18n/statusRows";
+import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { isStale, LIMITS_TEXT, RANGE_LABELS, SOURCES, STATE_LABELS } from "./format";
 import type { Badge, ChartRange, HealthState, ValueRow } from "./statusApi";
 
-/**
- * A badge's look: warning and critical are the severity colours (solid amber, solid red: components/ui/severity-badge),
- * the others the CRM's soft notice colours (text, surface, edge) with a dot of the same family.
- */
-const BADGE_LOOK: Record<Badge, { label: string; pill: string; dot: string }> = {
-  healthy: { label: "healthy", pill: "bg-green-50 text-green-700 border-green-200", dot: "bg-green-500" },
-  warning: { label: "warning", pill: SEVERITY_LOOK.warning.pill, dot: SEVERITY_LOOK.warning.dot },
-  critical: { label: "critical", pill: SEVERITY_LOOK.critical.pill, dot: SEVERITY_LOOK.critical.dot },
-  stale: { label: "stale", pill: "bg-gray-50 text-gray-600 border-gray-200", dot: "bg-gray-400" },
-  muted: { label: "muted", pill: "bg-blue-50 text-blue-700 border-blue-200", dot: "bg-blue-400" },
-};
+const BADGE_TONES: Record<Badge, BadgeTone> = { healthy: "ok", warning: "warn", critical: "bad", stale: "neutral", muted: "blue" };
 
-export function ValueBadge({ badge, className }: { badge: Badge; className?: string }) {
-  const look = BADGE_LOOK[badge];
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
-      <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", look.dot)} />
-      {look.label}
-    </span>
-  );
+/** A value's level as a badge. `children` names it in the row's own words ("running"); without them it is the level. */
+export function ValueBadge({ badge, children }: { badge: Badge; children?: ReactNode }) {
+  const tx = useBoardText();
+  return <StatusBadge dot tone={BADGE_TONES[badge]}>{children ?? tx(`${badge} · state`)}</StatusBadge>;
 }
 
 const STATE_TONES: Record<HealthState, BadgeTone> = {
@@ -54,11 +41,13 @@ export function WorstBadge({ severity }: { severity: "critical" | "warning" }) {
 
 /** "Source: server agent · last check 2 min ago · data fresh · limits: warning 80, critical 95", the time on hover. */
 export function SourceLine({ row, now }: { row: ValueRow; now: string }) {
-  const limits = row.limits ? LIMITS_TEXT(row.limits) : "";
+  const { language } = useT();
+  const tx = useBoardText();
+  const limits = row.limits ? LIMITS_TEXT(row.limits, language) : "";
   return (
-    <p className="mt-0.5 text-xs text-gray-500">
-      Source: {SOURCES[row.source]}
-      {row.source !== "panel" && <> · last check <RelativeTime value={row.checked_at} now={now} /> · {row.fresh ? "data fresh" : "data stale"}</>}
+    <p className="m-0 mt-0.5 text-[12px] leading-[1.6] text-t3">
+      {tx("Source:")} {tx(SOURCES[row.source])}
+      {row.source !== "panel" && <> · {tx("last check")} <RelativeTime value={row.checked_at} now={now} /> · {tx(row.fresh ? "data fresh" : "data stale")}</>}
       {limits && ` · ${limits}`}
     </p>
   );
@@ -87,35 +76,38 @@ export function MaybeStale({ stale, at, now, children, className, align = "start
 }
 
 /**
- * The rows of a section: name, detail line and source line on the left, value and badge on the right. A value the
- * agent or the probe measured is shown stale when its source is (`fresh` false), and an agent value is also stale
- * while the server is down or its agent silent.
+ * The rows of a section: name, detail line and source line at the start, value and badge at the end (under them on a
+ * phone). A value the agent or the probe measured is shown stale when its source is (`fresh` false), and an agent value
+ * is also stale while the server is down or its agent silent.
  */
 export function ValueRows({ rows, now, label, state }: { rows: ValueRow[]; now: string; label: string; state: HealthState }) {
+  const { language } = useT();
   return (
-    <ul aria-label={label} className="divide-y divide-border">
-      {rows.map((row) => (
-        <li key={row.key} aria-label={row.name} className="flex items-start justify-between gap-4 px-5 py-3.5">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-gray-900">{row.name}</p>
-            {row.detail && <p className="mt-0.5 text-sm text-gray-600 break-words">{row.detail}</p>}
-            <SourceLine row={row} now={now} />
-          </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <MaybeStale stale={isStale(row, state)} at={row.checked_at} now={now} align="end" className="text-sm font-semibold text-gray-900 tabular-nums">
-              <span dir="ltr">{row.value}</span>
-            </MaybeStale>
-            <ValueBadge badge={row.badge} />
-          </div>
-        </li>
-      ))}
+    <ul aria-label={label} className="m-0 list-none divide-y divide-line p-0">
+      {rows.map((row) => {
+        const name = statusName(row.name, language);
+        return (
+          <li key={row.key} aria-label={name} className="flex items-start justify-between gap-x-6 gap-y-2 px-5 py-3.5 max-sm:flex-col">
+            <div className="min-w-0">
+              <p className="m-0 text-[13.5px] font-medium text-t1">{name}</p>
+              {row.detail && <p className="m-0 mt-0.5 break-words text-[13px] text-t2">{statusText(row.detail, language)}</p>}
+              <SourceLine row={row} now={now} />
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <MaybeStale stale={isStale(row, state)} at={row.checked_at} now={now} align="end" className="text-[13.5px] font-semibold tabular-nums text-t1">
+                <span dir="auto">{statusText(row.value, language)}</span>
+              </MaybeStale>
+              <ValueBadge badge={row.badge} />
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-/** A card of the page: an icon tile, a title and a sub-line, an optional badge or action, and its content. */
-export function Section({ icon: Icon, title, subtitle, badge, action, children, id, className }: {
-  icon: LucideIcon;
+/** A card of the page: a title and a sub-line, an optional badge or action, and its content. */
+export function Section({ title, subtitle, badge, action, children, id, className }: {
   title: string;
   subtitle?: ReactNode;
   badge?: Badge;
@@ -125,14 +117,11 @@ export function Section({ icon: Icon, title, subtitle, badge, action, children, 
   className?: string;
 }) {
   return (
-    <section aria-labelledby={id} className={cn("rounded-xl border border-border bg-white shadow-sm", className)}>
-      <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="rounded-lg bg-brand-soft p-2 text-primary-text"><Icon aria-hidden="true" className="h-5 w-5" /></div>
-          <div className="min-w-0">
-            <h2 id={id} className="text-base font-semibold text-gray-900">{title}</h2>
-            {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
-          </div>
+    <section aria-labelledby={id} className={cn("min-w-0 overflow-hidden rounded-xl border border-line", className)}>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <h2 id={id} className="m-0 text-[15px] font-semibold leading-[1.4] text-t1">{title}</h2>
+          {subtitle && <p className="m-0 mt-0.5 text-[12.5px] leading-[1.6] text-t3">{subtitle}</p>}
         </div>
         {action}
         {badge && <ValueBadge badge={badge} />}
@@ -142,16 +131,48 @@ export function Section({ icon: Icon, title, subtitle, badge, action, children, 
   );
 }
 
+/** The words of a section with nothing in it. */
+export const Nothing = ({ children }: { children: ReactNode }) => <p className="m-0 px-5 py-8 text-center text-[13px] text-t3">{children}</p>;
+
+/** One figure of a strip: its name, the figure and a line under it. */
+export function Tile({ label, children, detail }: { label: string; children: ReactNode; detail?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1 rounded-xl border border-line px-[18px] py-4">
+      <span className="text-meta font-medium text-t3">{label}</span>
+      {children}
+      {detail && <span className="text-[12px] text-t3 ar:text-[12.5px]">{detail}</span>}
+    </div>
+  );
+}
+
+export const HEAD = "whitespace-nowrap px-3 py-2.5 text-start text-[12.5px] font-medium text-t3 first:ps-5 last:pe-5";
+export const CELL = "px-3 py-3 text-start align-middle first:ps-5 last:pe-5";
+
+/** A figure, a size, a code: it reads left to right and still stands at the column's start. */
+export const Figure = ({ children, className }: { children: ReactNode; className?: string }) =>
+  <span dir="ltr" className={cn("whitespace-nowrap tabular-nums", className)}>{children}</span>;
+
+/** A table of the page. Where the card is narrower it scrolls sideways inside the card, with the fades that say so. */
+export function StatusTable({ label, head, children }: { label: string; head: ReactNode; children: ReactNode }) {
+  const [scroller, edges] = useScrollEdges<HTMLDivElement>();
+  return (
+    <div className="scroll-x-frame" {...edgeAttributes(edges)}>
+      <div ref={scroller} role="group" aria-label={label} tabIndex={0}
+        className="scroll-x-visible overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+        <table aria-label={label} className="border-collapse text-[13px] text-t1">
+          <thead className="border-b border-line bg-soft"><tr>{head}</tr></thead>
+          <tbody className="divide-y divide-line">{children}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 /** The "24 hours / 7 days / 30 days" switch above the charts. */
 export function RangeSwitch({ value, onChange }: { value: ChartRange; onChange: (range: ChartRange) => void }) {
+  const tx = useBoardText();
   return (
-    <div role="group" aria-label="Chart range" className="inline-flex rounded-md border border-border bg-tabs-surface p-0.5">
-      {(Object.keys(RANGE_LABELS) as ChartRange[]).map((range) => (
-        <Button key={range} type="button" variant="ghost" size="sm" aria-pressed={value === range} onClick={() => onChange(range)}
-          className={cn("h-8 px-3 text-sm font-normal text-gray-600", value === range && "bg-white font-medium text-gray-900 shadow-sm hover:bg-white")}>
-          {RANGE_LABELS[range]}
-        </Button>
-      ))}
-    </div>
+    <SegmentedControl label={tx("Chart range")} value={value} onValueChange={(range) => onChange(range as ChartRange)}
+      options={(Object.keys(RANGE_LABELS) as ChartRange[]).map((range) => ({ value: range, label: tx(RANGE_LABELS[range]) }))} />
   );
 }

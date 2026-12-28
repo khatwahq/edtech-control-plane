@@ -76,11 +76,11 @@ describe("Server status page", () => {
     const user = userEvent.setup();
     const { fetch } = renderApp(PATH, meWith("servers.view"), serve());
     const panel = await openTab(user, /Infrastructure/);
-    expect(await panel.findByText(/CPU: 20%/)).toBeInTheDocument();
-    await user.click(panel.getByRole("button", { name: "7 days" }));
-    expect(await panel.findByText(/CPU: 70%/)).toBeInTheDocument();
-    expect(panel.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(panel.getByRole("button", { name: "30 days" }));
+    await waitFor(() => expect(panel.getByText(/^CPU:/)).toHaveTextContent("CPU: 20%"));
+    await user.click(panel.getByRole("radio", { name: "7 days" }));
+    await waitFor(() => expect(panel.getByText(/^CPU:/)).toHaveTextContent("CPU: 70%"));
+    expect(panel.getByRole("radio", { name: "7 days" })).toHaveAttribute("aria-checked", "true");
+    await user.click(panel.getByRole("radio", { name: "30 days" }));
     await waitFor(() => expect(calls(fetch, "/api/servers/s1/status/history/").map((url) => url.searchParams.get("range")))
       .toEqual(expect.arrayContaining(["24h", "7d", "30d"])));
     expect(calls(fetch, "/api/servers/s1/status/history/").every((url) => url.searchParams.get("group") === "infrastructure")).toBe(true);
@@ -95,13 +95,16 @@ describe("Server status page", () => {
     expect(panel.getByText("1–10 of 24 routes")).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: /p95/ })).toHaveAttribute("aria-sort", "descending");
 
-    await user.click(panel.getByRole("button", { name: "3" }));
+    await user.click(panel.getByRole("button", { name: "Next" }));
+    expect(await panel.findByText("11–20 of 24 routes")).toBeInTheDocument();
+    await waitFor(() => expect(panel.getByRole("button", { name: "Next" })).toBeEnabled());
+    await user.click(panel.getByRole("button", { name: "Next" }));
     expect(await panel.findByText("21–24 of 24 routes")).toBeInTheDocument();
 
     await user.click(panel.getByRole("button", { name: "Sort by Requests" }));
     await waitFor(() => expect(within(table).getByRole("columnheader", { name: /Requests/ })).toHaveAttribute("aria-sort", "descending"));
     await user.click(panel.getByRole("button", { name: "Sort by Requests" }));
-    await user.click(panel.getByRole("button", { name: "Last day" }));
+    await user.click(panel.getByRole("radio", { name: "Last day" }));
     await waitFor(() => {
       const last = calls(fetch, "/api/servers/s1/status/routes/").at(-1)!;
       expect(Object.fromEntries(last.searchParams)).toEqual({ window: "day", sort: "requests", order: "asc", page: "1" });
@@ -135,11 +138,10 @@ describe("Server status page", () => {
     }
   });
 
-  it("shows the empty states: no server errors, no deploys, nothing in maintenance", async () => {
+  it("shows the empty states: no server errors, nothing in maintenance", async () => {
     const user = userEvent.setup();
     renderApp(PATH, meWith("servers.view"), serve());
     expect((await openTab(user, "Errors")).getByText("No server errors in this period")).toBeInTheDocument();
-    expect((await openTab(user, "Deploy")).getByText("No deploys recorded yet")).toBeInTheDocument();
     expect((await openTab(user, "Runtime")).getByText("No maintenance window recorded.")).toBeInTheDocument();
   });
 
@@ -184,7 +186,7 @@ describe("Server status page", () => {
       alerts: [{ kind: "backup.failed", severity: "critical", text: "Backup failed", opened_at: NOW, last_seen_at: NOW, acknowledged: false }],
     })));
     const header = within((await screen.findByRole("heading", { level: 1 })).closest("header")!);
-    await waitFor(() => expect(header.getByText("Critical")).toHaveAttribute("data-severity", "critical"));
+    await waitFor(() => expect(header.getByText("Critical").closest("[data-severity]")).toHaveAttribute("data-severity", "critical"));
     expect(header.getByText("Up")).toBeInTheDocument();
   });
 
@@ -243,11 +245,59 @@ describe("Server status page", () => {
     expect((await panel.findAllByText("From 7 Dec 2026, 11:58 to 7 Dec 2026, 11:59, Cairo time."))[0]).toBeInTheDocument();
   });
 
-  it("has the v3 page header: a 34 px title and no banner picture", async () => {
+  it("has one title, and sends a reader of deployments to their page", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view", "deploy.uat"), serve());
+    expect(await screen.findByRole("heading", { name: "System status", level: 1 })).toHaveClass("text-[28px]");
+    expect((await openTab(user, "Deploy")).getByRole("link", { name: "Open deployments" })).toHaveAttribute("href", "/deployments");
+  });
+
+  it("has no link to the deployments for someone who cannot read them", async () => {
+    const user = userEvent.setup();
     renderApp(PATH, meWith("servers.view"), serve());
-    const title = await screen.findByRole("heading", { name: "Server status", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+    expect((await openTab(user, "Deploy")).queryByRole("link", { name: "Open deployments" })).toBeNull();
+  });
+
+  it("has no English sentence left in Arabic on any tab, the server's own words included", async () => {
+    const user = userEvent.setup();
+    const row = (key: string, name: string, value: string, detail: string, source: "agent" | "probe" | "panel" = "agent") => valueRow({ key, name, value, detail, source });
+    const tabs = {
+      overview: [row("tls", "TLS certificate", "89 days left", "expires 6 Mar 2027 · covers the four names", "probe"), row("agent", "Agent report", "2 min ago", "the agent reports every 60 s"), row("renewal", "Provider renewal", "in 25 days", "1 Jan 2027 · Provider X", "panel")],
+      infrastructure: [row("memory", "Memory usage", "61 %", "3 GB free of 8 GB · swap 0 B of 2 GB")],
+      database: [row("db_connections", "Connections used of the maximum", "12 %", "12 of 100 · active 3 · idle 8 · idle in transaction 1")],
+      app: [row("app_rpm", "Requests per minute (last hour)", "42 req/min", "2,520 requests in the last hour")],
+      errors: [row("app_timeouts", "Timeouts and cancelled requests (last hour)", "3", "timed out 1 · cancelled by the user 2")],
+      security: [row("ufw", "Firewall (ufw)", "active", "")],
+      backups: [row("backup_nightly", "Nightly backup", "5 h ago", "3.8 GB · 412 dump entries")],
+      deploy: [row("installed", "Installed version (panel record)", "v1.9.0", "recorded 1 Dec 2026, 12:00 Cairo time", "panel")],
+      jobs: [row("beat", "Scheduler last run", "1 min ago", "")],
+      runtime: [row("maintenance", "Maintenance", "not in maintenance", "", "panel")],
+    };
+    const base = serverStatus();
+    const status = serverStatus({
+      tabs, server: { ...base.server, stage: "live", cost: { amount: "540.00", currency: "USD", period: "year", monthly: "45.00" } },
+      backups: [{ kind: "nightly", stamp: NOW, ok: true, size: 2 ** 30, dump_entries: 412 }],
+      errors: [{ route: "/api/things/{id}/", status: 500, exception: "ValueError", count: 3 }],
+      maintenance: [{ started_at: NOW, planned_end: NOW, ended_at: null, reason: "x", ended_by_system: false }],
+    });
+    renderApp(PATH, { ...meWith("servers.view", "servers.costs", "deploy.uat", "monitoring.limits"), language: "ar" }, (request, url) =>
+      url.pathname === "/api/servers/s1/limits/"
+        ? Response.json({ drift: { vcpu: { entered: 4, reported: 8 } }, states: { cpu: { level: "warning", value: 88, muted: true } }, results: [{
+          key: "cpu", label: "CPU", unit: "%", lower_is_worse: false, editable: true, default: { warning: 80, critical: 95, sustained: 300 }, fleet: null, override: null,
+          effective: { warning: 80, critical: 95, sustained: 300 }, override_version: null, bounds: { warning: [50, 95], critical: [70, 100], sustained: [60, 3600] },
+        }] })
+        : serve(status)(request, url));
+    const names = (await screen.findAllByRole("tab")).map((tab) => tab.textContent!);
+    expect(names).toHaveLength(11);
+    for (const [index, name] of names.entries()) {
+      expect(name).not.toMatch(/[A-Za-z]/);
+      await user.click(screen.getAllByRole("tab")[index]!);
+      const panel = await screen.findByRole("tabpanel");
+      await waitFor(() => expect(within(panel).queryAllByRole("status")).toHaveLength(0));
+      const text = panel.textContent!.replaceAll(/Client A|Provider X|Debian 13/g, "");
+      expect(text.match(/[A-Za-z']{3,} [A-Za-z']{2,}/g), name).toBeNull();
+      for (const cell of panel.querySelectorAll("thead th")) expect(cell).toHaveClass("text-start");
+    }
   });
 
   it("shows the containers, disks, network and the deploy facts", async () => {
