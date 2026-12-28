@@ -56,7 +56,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepareFile
-from features.models import FeatureFile, MacRotation
+from features.models import FeatureFile, MacRotation, SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
 from releases import services as releases
@@ -78,6 +78,7 @@ __all__ = [
     "prepare_app",
     "prepare_baseline",
     "prepare_close",
+    "prepare_env",
     "prepare_scan",
     "purge_demo_apply",
     "purge_demo_dry_run",
@@ -98,6 +99,7 @@ TIMEOUTS = {
     RemoteAction.PREPARE_BASELINE: 20 * 60,  # apt on a fresh VPS: the platform asks for at least 15 minutes
     RemoteAction.PREPARE: 15 * 60,
     RemoteAction.PREPARE_APP: 5 * 60,  # local files and one user: no network, no packages
+    RemoteAction.PREPARE_ENV: 10 * 60,  # may install one package (age), and apt may wait 5 minutes for its lock
     RemoteAction.PREPARE_CLOSE: 2 * 60,
     # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
     RemoteAction.ENDPOINTS_SHOW: 60,
@@ -622,12 +624,30 @@ def _sums(members: dict[str, bytes]) -> bytes:
     return "".join(lines).encode("ascii")
 
 
-def _tar(scripts: dict[str, bytes], pubkey: str, files: dict[str, bytes]) -> bytes:
+def _features_key() -> str:
+    """The public key the client's app checks its features files with: the panel's active signing key, or "" (the
+    command refuses it: ``invalid_features_key``)."""
+    # guard: unscoped-ok: the panel's one active signing key, its public part only
+    return SigningKey.objects.filter(state=SigningKey.State.ACTIVE).values_list("public_key", flat=True).first() or ""
+
+
+def _env_command(target: _Target) -> tuple[str, dict[str, bytes]]:
+    """The env step's command and what goes next to the scripts: the recovery key's public half, when it is set."""
+    recipient = str(getattr(settings, "ENV_BACKUP_RECIPIENT", "") or "").strip()
+    extra = {actions.PREPARE_RECIPIENT: actions.recipient_line(recipient)} if recipient else {}
+    registry, _hooks = _panel_endpoints()
+    command = actions.prepare_env_command(target.slug, target.domain, _features_key(), registry, seal=bool(extra))
+    return command, extra
+
+
+def _tar(scripts: dict[str, bytes], pubkey: str, files: dict[str, bytes], extra: dict[str, bytes]) -> bytes:
     """The stdin of a prepare command: a plain tar (no compression, fixed owner, mode and time) of the scripts, the
     edtech-ops public key line, for the app step its files (``files/<role>`` and their own ``SHA256SUMS``, which
-    server-app.sh reads), and the panel's ``SHA256SUMS`` of all of them (checked on the server too)."""
+    server-app.sh reads), what else a step needs (``extra``, a reserved name), and the panel's ``SHA256SUMS`` of all of
+    them (checked on the server too)."""
     members = {actions.check_script_name(name): content for name, content in scripts.items()}
     members[actions.PREPARE_PUBKEY] = (pubkey.strip() + "\n").encode("ascii")
+    members.update(extra)
     if files:
         members.update({actions.app_member(role): content for role, content in files.items()})
         members[actions.APP_FILES + actions.PREPARE_SUMS] = _sums(files)
@@ -657,10 +677,13 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
         if ops_key is None:
             raise RemoteRefused("no_key")
         try:
+            extra: dict[str, bytes] = {}
             if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
             elif step == RemoteAction.PREPARE_APP:
                 command = actions.prepare_app_command(target.slug)
+            elif step == RemoteAction.PREPARE_ENV:
+                command, extra = _env_command(target)
             else:
                 # a setup without the flag (an older release) gets none: it would refuse it as unknown
                 stage = ""
@@ -668,7 +691,7 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
                     stage = "live" if target.live else "uat"  # a live client's server is never marked UAT
                 cidr = str(getattr(settings, "REMOTE_PREPARE_FROM", "") or "")
                 command = actions.prepare_command(target.slug, cidr, stage)
-            stdin = actions.check_prepare_stdin(_tar(scripts, ops_key.public_key, files))
+            stdin = actions.check_prepare_stdin(_tar(scripts, ops_key.public_key, files, extra))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
         result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
@@ -696,6 +719,12 @@ def prepare_app(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UU
     """After the setup: ``server-app.sh`` for the client's folder, with the release's checked files next to the scripts
     (``actions.prepare_app_command``). Its JSON result line comes last (platform EDTECH_OPS.md "Prepare stage S3")."""
     return _prepare_session(RemoteAction.PREPARE_APP, server_id, prepare_id, release_id)
+
+
+def prepare_env(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """After the app step: ``server-env.sh`` writes the production env files (``actions.prepare_env_command``). The
+    secrets in them are made on the server; none is sent, and the script prints the names of the keys only."""
+    return _prepare_session(RemoteAction.PREPARE_ENV, server_id, prepare_id, release_id)
 
 
 def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:

@@ -184,7 +184,7 @@ setup".
 
 The platform's signed release brings four more scripts since v1.3.1: `server-app.sh`, `server-env.sh`, `server-sites.sh`
 and `server-harden.sh`. Until now an Owner ran them by hand, and without them a first deploy cannot work. The panel runs
-them after the setup, one pull request each. **This section covers the frame they share and the first one.**
+them after the setup, one pull request each. **This section covers the frame they share and the first two.**
 
 - **The frame** (`provisioning.STAGES`): a step has a state, a limit, the script's name in its result line, and the fields
   kept for the Owner. After the setup ended `ok`, the same ssh-worker job runs each step as a root session of its own with
@@ -200,9 +200,24 @@ them after the setup, one pull request each. **This section covers the frame the
 - **The files** come from the release's `server_files`: a path, a sha256, a mode and a fixed role for each. They are fetched
   and checked as the scripts are (§2), again in the ssh-worker, and twice on the server (`sha256sum -c`, and the script's own
   check). The panel names no file itself: it accepts the list as signed, in its strict form, and the release's own script knows
-  the roles. A list out of form, or files without `server-app.sh`, is refused `bad_server_files`.
+  the roles. A list out of form, or files without the script of a step, is refused `bad_server_files`.
+- **`env`** runs `server-env.sh --app-dir … --slug … --domain <domain> --features-key <public key> --registry-host <host>`:
+  the app's `.env` and `backend/.env.prod`. **The database password, the secret key and the health token are made on the
+  server and never leave it**; the script prints the names of the keys only. The four values the panel sends are public: the
+  client's slug and domain, the panel's active signing key (its public part) and the panel's registry host. Never `--adopt`.
+  - **Sealed copy:** when `ENV_BACKUP_RECIPIENT` is set, its line goes along as `recovery.pub` with `--seal-to`, and the server keeps
+    `/root/edtech-env-<slug>.age`, which only the recovery key's holder can open. The step shows its sha256. When it is not set the
+    files are written without a copy, and `sealed_sha256` is empty. Bringing the copy into the panel's vault is not built yet.
+  - **Asked for before anything runs**, for a release that brings the step: `no_domain`, `domain_not_apex` (`www.`, `api.` and
+    `dashboard.` are added by the script), `endpoints_not_configured`, `no_features_key`.
+  - A second run keeps both files. A changed domain or signing key is therefore **not** written into files that exist.
 - **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
 - **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
   take no other, and a failure after the setup would come too late.
 - **What an app step can overwrite:** it installs the release's own compose file, scripts and templates over different ones. A
   prepare is only possible on a planned or provisioned server, which has never been deployed to.
+- **An unfinished prepare and the first deploy.** The setup makes a server `provisioned`, so a step that fails after it does not
+  stop a first deploy. The deploy dialog then warns `prepare_unfinished`. A warning and not a refusal: an Owner may have
+  finished the step by hand.
+- **`uid 1000 is taken`** means that the provider's image has a user of its own. The dialog says what to do: reinstall the server
+  with root login only.

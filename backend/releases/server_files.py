@@ -13,7 +13,8 @@ import re
 from . import server_scripts
 from .models import Release
 
-APP_SCRIPT = "server-app.sh"  # the script that installs them: a release with files and without it is refused
+# The scripts of the steps after the setup: a release with files and without one of them is refused
+STEP_SCRIPTS = ("server-app.sh", "server-env.sh")
 ROLE = re.compile(r"[a-z][a-z_]{0,39}")  # server-app.sh's own form of a role in SHA256SUMS
 PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 MODES = frozenset({"0644", "0755"})
@@ -43,12 +44,14 @@ def _entry(entry) -> tuple[str, str, str]:
 def listed(release: Release) -> tuple[server_scripts.Listed, dict[str, str]] | None:
     """The release's pinned files as ``({role: sha256}, {role: path})``; ``None`` for a release that lists none (before
     v1.3.1: its prepare ends after the setup, as it always did). ``Refused``: whatever ``server_scripts.listed``
-    refuses, or ``bad_server_files`` (an entry out of form, a role or a path twice, or no script to install them)."""
+    refuses, or ``bad_server_files`` (an entry out of form, a role or a path twice, or a step's script missing)."""
     scripts = server_scripts.listed(release)
     entries = server_scripts.signed(release).get("server_files")
     if entries is None:
         return None
-    if not isinstance(entries, list) or not 0 < len(entries) <= MAX_FILES or APP_SCRIPT not in scripts.files:
+    if not isinstance(entries, list) or not 0 < len(entries) <= MAX_FILES:
+        raise server_scripts.Refused("bad_server_files")
+    if any(name not in scripts.files for name in STEP_SCRIPTS):
         raise server_scripts.Refused("bad_server_files")
     found = [_entry(entry) for entry in entries]
     digests = {role: digest for role, _path, digest in found}
