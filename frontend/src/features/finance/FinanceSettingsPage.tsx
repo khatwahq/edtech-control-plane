@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { LeaveQuestion } from "@/features/settings/LeaveQuestion";
 import { Card, Columns, HINT } from "@/features/settings/parts";
 import { useT } from "@/i18n";
 import { fieldErrors } from "@/lib/api/errorMessages";
@@ -203,7 +204,7 @@ function ShareCard({ edit, canManage, settings }: { edit: Edit; canManage: boole
   const terms = settings.commission_terms;
   const hint = tx("Which count picks a client's student band. Until it is chosen, a student-band contract gives no revenue share line.");
   return (
-    <FormCard part="share" title={tx("Revenue share")} edit={edit} canManage={canManage}>
+    <FormCard part="share" title={tx("Revenue share · section")} edit={edit} canManage={canManage}>
       <p className={HINT}>{tx("The default a new contract starts from. A signed contract keeps the share it was signed with.")}</p>
       {edit.hidden ? (
         <p className="m-0 text-[13px] leading-[1.65] text-t2">{terms && <><span className="font-medium text-t1">{tx(MODEL_TEXT[terms.model] ?? terms.model)}</span>. </>}{tx("Your role does not see its numbers, so it cannot change them.")}</p>
@@ -273,6 +274,7 @@ function Settings({ settings }: { settings: FinanceSettings }) {
         <p className={HINT}>{tx("Last changed")} <DateText>{formatExactIn(settings.updated_at, language)}</DateText>{!canManage && <>. {tx("Only someone who may change the finance settings can edit these.")}</>}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-5"><WaysToPay /><WhereClientsPay /></div>
+      <LeaveQuestion dirty={edit.dirty("invoices") || edit.dirty("share")} text={tx("Your changes to these settings are not saved.")} />
     </Columns>
   );
 }

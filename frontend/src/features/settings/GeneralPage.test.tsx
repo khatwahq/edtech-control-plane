@@ -70,4 +70,18 @@ describe("General settings", () => {
     expect(await screen.findByText("Could not load the company name")).toBeVisible();
     expect(screen.getByRole("region", { name: "My language and display" })).toBeVisible();
   });
+
+  it("asks before a new company name is lost, and not when nothing changed", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/settings", meWith("finance.manage"), settings());
+    await user.type(await screen.findByLabelText("Company name"), " Two");
+    const security = () => within(screen.getByRole("navigation", { name: "Settings" })).getByRole("link", { name: "Security" });
+    await user.click(security());
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).getByRole("button", { name: "Keep editing" }));
+    expect(router.state.location.pathname).toBe("/settings");
+    await user.clear(screen.getByLabelText("Company name"));
+    await user.type(screen.getByLabelText("Company name"), FINANCE.company_name!);
+    await user.click(security());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
+  });
 });

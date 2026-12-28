@@ -183,7 +183,7 @@ export function FxRatesPage() {
           <h2 className="m-0 text-[17px] font-semibold text-t1">{tx("Exchange rates")}</h2>
           <p className={HINT}>{tx("Used when a server's cost and the client's invoices are in different currencies. A month without a rate shows no margin.")}</p>
         </div>
-        {canManage && rates && <EnterRate rates={rates} />}
+        {canManage && rates && <span className="ms-auto max-[760px]:ms-0"><EnterRate rates={rates} /></span>}
       </div>
       {error && !rates ? <QueryError title={tx("Could not load the exchange rates")} error={error} retry={refetch} />
         : !rates ? <LoadingLine>{tx("Loading")}</LoadingLine>

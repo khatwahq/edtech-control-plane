@@ -21,6 +21,7 @@ import type { ApiError } from "@/lib/api/errors";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
+import { LeaveQuestion } from "./LeaveQuestion";
 import { Card, Columns, Fixed, HINT, LABEL } from "./parts";
 
 const COMPANY_NAME_MAX = 200;
@@ -92,6 +93,7 @@ function Workspace() {
         <Fixed label={fill("Time zone")} hint={fill("Every date and time in the panel is in Cairo time.")}><span dir="ltr">Africa/Cairo</span></Fixed>
         <Fixed label={fill("Currency")} hint={fill("The panel's own totals are in this currency.")}>{fill("EGP · Egyptian pound")}</Fixed>
       </div>
+      <LeaveQuestion dirty={dirty} text={fill("The new company name is not saved.")} />
     </Card>
   );
 }
@@ -122,7 +124,7 @@ function Notifications() {
 
 function MyDisplay() {
   const fill = useFilledBoardText();
-  const { language, preferences, setLanguage, setTheme } = usePreferences();
+  const { language, preferences, setLanguage, setTheme, t } = usePreferences();
   return (
     <Card title={fill("My language and display")}>
       <div className="flex flex-col gap-2">
@@ -133,7 +135,7 @@ function MyDisplay() {
       <div className="flex flex-col gap-2">
         <span className={LABEL}>{fill("Theme")}</span>
         <SegmentedControl label={fill("Theme")} value={preferences.theme ?? "auto"} onValueChange={(value) => setTheme(value === "auto" ? null : (value as Theme))}
-          options={[{ value: "light", label: fill("Light") }, { value: "dark", label: fill("Dark") }, { value: "auto", label: fill("Same as my device") }]} />
+          options={[{ value: "light", label: t("theme.light") }, { value: "dark", label: t("theme.dark") }, { value: "auto", label: t("userMenu.followSystem") }]} />
       </div>
       <Fixed label={fill("Date format")} hint={fill("Dates are written with the month's name, so day and month are never mixed up.")}><time dateTime={SAMPLE_DAY}>{formatInstantDayIn(SAMPLE_DAY, language)}</time></Fixed>
     </Card>

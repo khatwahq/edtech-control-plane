@@ -13,6 +13,7 @@ export const INVOICE_SETTINGS_AR: Record<string, string> = {
   "Invoice numbers are given automatically.": "أرقام الفواتير بتتحدد تلقائيًا.",
   "The company name is empty, so no invoice is emailed.": "اسم الشركة فاضي، فمفيش فاتورة بتتبعت بالإيميل.",
   "Write it in General": "اكتبه في عام",
+  "Revenue share · section": "نسبة الإيراد",
   "The default a new contract starts from. A signed contract keeps the share it was signed with.": "الافتراضي اللي بيبدأ منه أي عقد جديد. العقد المتوقّع بيفضل على النسبة اللي اتوقّع بيها.",
   "Your role does not see its numbers, so it cannot change them.": "دورك مش بيشوف أرقامها، فمش هتقدر تغيّرها.",
   "No default share": "من غير نسبة افتراضية",
@@ -32,6 +33,7 @@ export const INVOICE_SETTINGS_AR: Record<string, string> = {
   "Last changed": "آخر تغيير",
   "Only someone who may change the finance settings can edit these.": "اللي معاه صلاحية تغيير إعدادات المالية بس هو اللي يقدر يعدّلها.",
   "Could not load the finance settings": "ما قدرناش نحمّل إعدادات المالية",
+  "Your changes to these settings are not saved.": "تغييراتك في الإعدادات دي لسه ما اتحفظتش.",
   "Finance settings saved.": "إعدادات المالية اتحفظت.",
   // exchange rates
   "Exchange rates": "أسعار الصرف",

@@ -1,8 +1,6 @@
 import { useCallback, useState } from "react";
-import { useBlocker } from "react-router";
 
 import { SettingsFrame } from "@/components/crm/SettingsFrame";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { hasPermission } from "@/features/auth/permissions";
@@ -10,6 +8,7 @@ import { useMe } from "@/features/auth/useMe";
 import { Mono } from "@/features/finance/expenses/bits";
 import { LoadingLine } from "@/features/finance/expenses/states";
 import { PlusMark } from "@/features/finance/page/parts";
+import { LeaveQuestion } from "@/features/settings/LeaveQuestion";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useUrlFilter } from "@/lib/useUrlFilters";
@@ -46,8 +45,6 @@ export function RolesPage() {
   const own = Boolean(role && me.roles?.some((one) => one.id === role.id));
 
   const beyond = Boolean(role && catalog.data && beyondReach(catalog.data, role.permissions, me.permissions));
-  // another page, by a link or the browser's Back: asked about first, as another role is
-  const leaving = useBlocker(({ currentLocation, nextLocation }) => dirty && nextLocation.pathname !== currentLocation.pathname);
 
   const go = useCallback((id: string) => {
     setDirty(false);
@@ -100,18 +97,7 @@ export function RolesPage() {
             )}
           </div>
         )}
-      {(next !== null || leaving.state === "blocked") && (
-        <AlertDialog open onOpenChange={(open) => { if (!open) { setNext(null); leaving.reset?.(); } }}>
-          <AlertDialogContent>
-            <AlertDialogTitle>{fill("Leave without saving?")}</AlertDialogTitle>
-            <AlertDialogDescription>{fill("Your changes to this role are not saved.")}</AlertDialogDescription>
-            <AlertDialogFooter>
-              <AlertDialogCancel asChild><Button variant="ghost">{fill("Keep editing")}</Button></AlertDialogCancel>
-              <Button variant="dangerConfirm" onClick={() => { if (leaving.state === "blocked") leaving.proceed(); else if (next !== null) go(next); }}>{fill("Leave without saving")}</Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
+      <LeaveQuestion dirty={dirty} text={fill("Your changes to this role are not saved.")} step={next === null ? null : () => go(next)} onStay={() => setNext(null)} />
     </SettingsFrame>
   );
 }
