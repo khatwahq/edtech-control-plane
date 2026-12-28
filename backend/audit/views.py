@@ -115,7 +115,8 @@ class AuditEventListView(APIView):
 
     def get(self, request):
         params = request.query_params
-        events = AuditEvent.objects.for_user(request.user, PERMISSION).filter(_search(request.user, params), **_filters(params))
+        found = _search(request.user, params)
+        events = AuditEvent.objects.for_user(request.user, PERMISSION).filter(found, **_filters(params))
         paginator = NewestFirst()
         page = paginator.paginate_queryset(events.annotate(actor_name=F("actor__name")), request, view=self)
         context = {"target_names": targets.names(request.user, page)}
