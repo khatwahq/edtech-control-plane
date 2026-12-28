@@ -190,7 +190,7 @@ export const TEAM_AR: Record<string, string> = {
   "Language": "اللغة",
   "Saved for you only. In Arabic the whole panel runs right to left.": "بتتحفظ ليك إنت بس. اللوحة كلها بتتقلب يمين لشمال في العربي.",
   "Theme": "المظهر",
-  "Same as my device": "زي الجهاز",
+  "The new company name is not saved.": "اسم الشركة الجديد لسه ما اتحفظش.",
   "Date format": "شكل التاريخ",
   "Dates are written with the month's name, so day and month are never mixed up.": "التواريخ بتتكتب باسم الشهر، علشان اليوم والشهر ما يتلخبطوش.",
 };
