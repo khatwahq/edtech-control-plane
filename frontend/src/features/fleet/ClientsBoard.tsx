@@ -312,7 +312,7 @@ function VersionCell({ client }: { client: ClientSummary }) {
   const { running, versions } = client.version_running;
   const more = versions.length - 1;
   if (!running) return DASH;
-  return <span title={more > 0 ? versions.join(", ") : undefined} className="inline-flex items-baseline gap-1"><Mono className="text-[12px] text-t2">{running}</Mono>{more > 0 && <Mono className="text-[11px] text-t3">{`+${more}`}</Mono>}</span>;
+  return <span title={more > 0 ? versions.join(", ") : running} className="flex min-w-0 max-w-full items-baseline gap-1"><Mono className="min-w-0 truncate text-[12px] text-t2">{running}</Mono>{more > 0 && <Mono className="text-[11px] text-t3">{`+${more}`}</Mono>}</span>;
 }
 
 function SupportCell({ client }: { client: ClientSummary }) {
