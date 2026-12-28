@@ -55,6 +55,18 @@ describe("CRM codes in plain words", () => {
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(CRM_REFUSAL_TEXT, code))).toEqual([]);
   });
 
+  it("says when a contact request is accepted again, in the screen's language", () => {
+    const said = (seconds?: number) => crmErrorText({ status: 429, code: "throttled", message: "x", fields: {}, retry_after: seconds });
+    expect([said(3600), said(59), said()]).toEqual(["Too many contact requests. Try again in 60 min.", "Too many contact requests. Try again in 1 min.", "Too many contact requests. Try again later."]);
+    document.documentElement.lang = "ar";
+    try {
+      expect([59, 120, 600, 660].map((seconds) => said(seconds).split("جرّب تاني ")[1])).toEqual(["بعد دقيقة.", "بعد دقيقتين.", "بعد 10 دقايق.", "بعد 11 دقيقة."]);
+      expect(said()).toMatch(/جرّب تاني بعد شوية/);
+    } finally {
+      document.documentElement.lang = "en";
+    }
+  });
+
   it("covers every refusal of the conversion, fleet's included (PR C6)", () => {
     const helpers = ["_require_manage", "_check_version", "_require_convertible", "_lock"].map((name) => pythonFunction(SERVICES, name));
     const own = [...refusalCodes(pythonFunction(SERVICES, "convert")), ...helpers.flatMap(refusalCodes)];
