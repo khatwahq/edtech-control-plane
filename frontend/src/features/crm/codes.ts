@@ -21,7 +21,7 @@ export const CRM_REFUSAL_TEXT: Record<string, string> = {
   not_found: "This lead no longer exists, or it is no longer assigned to you. Reload the page.",
   stale_version: "Someone else changed this lead meanwhile, so nothing was saved. Reload to see their change, then try again.",
   version_required: "This page is out of date. Reload it and try again.",
-  throttled: "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.",
+  throttled: "Too many contact requests. Try again later.", // with the wait, when the API gives it: contactWaitText
 };
 
 /**
@@ -69,8 +69,24 @@ export function pipelineErrorText(error: unknown): string {
   return code && Object.hasOwn(PIPELINE_REFUSAL_TEXT, code) ? PIPELINE_REFUSAL_TEXT[code]! : describeApiError(error);
 }
 
+/** "minutes" after a number, as Arabic counts them. */
+function arabicMinutes(n: number): string {
+  if (n === 1) return "دقيقة";
+  if (n === 2) return "دقيقتين";
+  return `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "دقايق" : "دقيقة"}`;
+}
+
+/** What a spent contact budget says: when to try again, in the screen's language (PreferencesProvider sets it on <html>). */
+function contactWaitText(seconds: number | undefined): string {
+  const arabic = document.documentElement.lang === "ar";
+  if (!seconds) return arabic ? "طلبات كتير على بيانات التواصل. جرّب تاني بعد شوية." : CRM_REFUSAL_TEXT.throttled!;
+  const n = Math.ceil(seconds / 60);
+  return arabic ? `طلبات كتير على بيانات التواصل. جرّب تاني بعد ${arabicMinutes(n)}.` : `Too many contact requests. Try again in ${n} min.`;
+}
+
 /** The sentence for a refusal of a CRM request: the CRM's own words first, then the panel's usual ones. */
 export function crmErrorText(error: unknown): string {
+  if ((error as Partial<ApiError> | null)?.code === "throttled") return contactWaitText((error as Partial<ApiError>).retry_after);
   const code = (error as Partial<ApiError> | null)?.code;
   return code && Object.hasOwn(CRM_REFUSAL_TEXT, code) ? CRM_REFUSAL_TEXT[code]! : describeApiError(error);
 }
