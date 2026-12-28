@@ -1,7 +1,7 @@
 # The data layer: answer any question later without collecting again
 
-Status: **proposal**, 2026-12-25, extended on 2026-12-28 with §13, the numbers of the Learning report. Docs only, nothing is
-built. The owner's goal: keep every number of the first clients'
+Status: **proposal**, 2026-12-25, extended on 2026-12-28 with §13, the numbers of the Learning report; its direction is approved
+(Supervisor, 28 December) and §13.7 to §13.11 answer that review. Docs only, nothing is built. The owner's goal: keep every number of the first clients'
 first months, so that a question nobody asked yet can be answered from data that is already there.
 
 **Fact** = read in the platform's code (`main` at `7a7641a`). **Measured** = on synthetic rows on a laptop (§5).
@@ -52,7 +52,7 @@ Both need the same thing first: that the client's server **records** what it doe
 
 | S6 | **The device is only a browser text.** An iPad calls itself a Mac, so tablets count as computers. | the devices figure is wrong for tablets, and cannot be corrected later | one word per session (phone, tablet, computer), worked out in the browser: a small platform PR is open |
 | S7 | **Only the first and last opening of a lecture are kept.** | "active in March" is not known for a client without the tracker, except from exams and study days | one row per opening, like `WatchBeat` |
-| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: a migration, after 1 January |
+| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: the first platform migration after 1 January 2027 (§13.11) |
 
 Two more facts to know:
 
@@ -71,8 +71,8 @@ Two more facts to know:
 | `student` | user, profile | state | pseudonym, registration **day**, track, grade, age **band**, gender, governorate, approved, suspended | name, phones, email, school, parents, documents, notes, exact age |
 | `course`, `lecture`, `exam`, `question` | courses | state | ids, order, price, duration, limits, question type, topic, difficulty, a fingerprint of the content (so an edited question is a new one) | descriptions, question and answer texts, files. **Titles only if the client agrees** |
 | `enrollment` | `Enrollment` | state | course, source, start, end | |
-| `order`, `order_item` | `Order` | state | status, gateway, amount, currency, made, paid | reference, transfer number, proof, notes, reasons |
-| `sale_event` | `SaleEvent` | event | paid or reversed, amount, time | order reference |
+| `order`, `order_item` | `Order` | state | status, gateway, amount in **integer minor units** (`amount_minor`, with `currency` and its `exponent`), made, paid | reference, transfer number, proof, notes, reasons |
+| `sale_event` | `SaleEvent` | event | paid or reversed, `amount_minor` with `currency` and `exponent`, time | order reference |
 | `exam_attempt` | `AssessmentAttempt`, `AssessmentStart` | state | started, submitted, duration, marks, late, attempt number | teacher's feedback |
 | `answer` | the attempt's `answers`, `AnswerReview` | state | question, right or wrong, marks, option **ids** | written answers |
 | `checkpoint_answer` | `CheckpointAttempt` | event | checkpoint, attempt number, right or wrong | text answers |
@@ -88,6 +88,8 @@ Two more facts to know:
 - **Beats are joined:** following beats of one student and lecture become one row per stretch of play. An hour of video is
   about 240 beats and only a few stretches. The parts are what the player said; what the server believed (at most twice
   the real time) is `LectureProgress.covered` and goes with `lecture_progress`.
+- **Money is never a decimal or a float:** whole minor units (piastres, cents), as in `edtech-sales`, on the server, in the files and in the
+  store.
 - **Times are cut to the minute**, a registration to the day. Staff, parents and demo students are not exported.
 - An event is written once and never changes. A state is sent again on each night that it changed; the store keeps every
   version with its night, so "what did it look like in March" has an answer.
@@ -228,7 +230,7 @@ What follows is from law firms' public summaries, not from the law's text. It is
 | --- | --- | --- |
 | L1 | Is Khatwa a processor for the client, a controller of its own for market research, or both? Which licence, and what does it cost? | licences for controllers and for processors; fees by number of records, small databases exempt |
 | L2 | Whose consent, for a student who is a minor? Is the consent given at registration enough for this purpose? | written consent of the guardian under 15, says one; no age given by another |
-| L3 | May we keep it for ever? | a period tied to the purpose, and erasure after it. "For ever" probably needs a stated purpose and a review date |
+| L3 | May we keep it for ever? **The owner's rule (no usage data is ever deleted) and this answer can disagree: then the owner decides with the lawyer (O7), and nothing is deleted before.** | a period tied to the purpose, and erasure after it. "For ever" probably needs a stated purpose and a review date |
 | L4 | Is pseudonymised data still personal data? Does dropping the mapping count as erasure? | none of the summaries says anything about it |
 | L5 | May the store be outside Egypt? | a separate licence or permit for transfers, cloud included |
 | L6 | Do we need a data protection officer? | yes for legal entities, says one |
@@ -310,6 +312,7 @@ unless asked.
 | O4 | Gender and governorate? | yes, never shown for fewer than 10 students |
 | O5 | Who may write free SQL? | two named people at most |
 | O6 | Store the playback speed with each beat (S5)? | yes if question 5 or 13 matters to you; it is a small field |
+| O7 | "Never delete usage data" against a legal period for rows about people (L3)? It concerns Track B only: the counts of Track A name nobody | ask the lawyer first; if a period is needed, keep the numbers over groups for ever and set a review date for the rows |
 
 ## 13. Track A: the numbers of the Learning report (boards 78 and 75)
 
@@ -324,9 +327,10 @@ Not `edtech-report/5`, for three reasons. The report goes out every 60 seconds a
 day and are heavy to compute. And they grow with the number of courses and questions. The report stays small and stays `/4`.
 
 - **A day can be sent again.** So the days before the feature can be filled from the raw data, and a correction is possible.
-  The panel keeps every version; the newest `generated_at` of a day counts.
+  The panel keeps every version; the one with the highest `revision` counts (§13.8).
 - **A closed day still changes.** An essay is graded days later, and a browser that was offline sends its events late. So the
-  server counts the last 30 days again every night, and sends only the days whose content changed.
+  server counts the last 30 days again every night, and sends only the days whose content changed. Only the counts of the day are
+  counted again; a state is sent once, with the day it belongs to (§13.2).
 - **A day is complete or absent.** The server sends it after midnight, for the day that closed.
 - **Limit:** 512 KB as JSON, sent compressed, with the caps below. Counted from field sizes, not measured.
 - **Off by default**, one switch per client in the panel, like the sales events.
@@ -335,7 +339,8 @@ day and are heavy to compute. And they grow with the number of courses and quest
 
 - A **count of the day** can be added up over any period: attempts, passes, answers, sessions.
 - A **state at the end of the day** cannot: how many ever reached lecture 5, how a joining month is doing. The report shows the
-  newest one inside the period.
+  newest one inside the period. It is true for the night it was counted, so a day that is sent again carries no state, and a day
+  filled in from the past has `null` there.
 
 Distinct students of two days can never be added. Where the board asks for them over a period, the server has to count
 them itself, or the page shows a daily average. Both are said below.
@@ -352,6 +357,7 @@ them itself, or the page shows a daily average. Both are said below.
 | `questions[]`, only those answered that day | day | `id`, `exam_id`, `answered`, `marks_earned`, `marks_possible` | difficulty of an exam: marks earned of the possible ones, which also fits essays and speaking | the first attempt ever |
 | `cohorts[]`, by month of joining, 24 at most | state | `month`, `joined`, `active`: distinct students active in each calendar month since | still active after 1, 2, 3 months | joining: the first day; activity: as `activity` |
 | `speaking` | state, last 30 days | for students with a recording and for those without: `students`, `exam_attempts`, `score_sum_pct`; and for those with one, how many students by average score (`0_20`, `21_40`, `41_60`, `61_80`, `81_100`) and by number of recordings (`1`, `2_5`, `6_20`, `over_20`) | AI users against the others; board 79: the students' level, and whether they come back | the module on, else `null` |
+| `rest`, only with the last day of a month | month | the same fields as `exams[]` and `questions[]`: the sum of that month's withheld days (§13.9) | the same figures, over a month or longer | as `exams[]` |
 | `measured_by` | | `tracker`: on or off; `watch`: beats, events or none | the words «مش متقاس», per figure and not only per client | |
 
 **Caps:** 50 courses (the most students first), 100 lectures each, 200 exams, 500 questions. A `truncated` flag says when one was
@@ -378,11 +384,11 @@ or meeting logged. It needs no document.
 
 ### 13.5 In the panel
 
-- One append-only table keeps each document as it was signed: client, server, day, `generated_at`, the payload with its
+- One append-only table keeps each document as it was signed: client, server, day, `revision`, `generated_at`, the payload with its
   sha256 and signature. Changes and deletions are refused by the database, as for the sales totals. Nothing is ever purged.
-- The reports read views over it: the newest document of each day. New questions about old days need no new collection, as long as
+- The reports read views over it: the highest revision of each day, and the state from the newest day that has one. New questions about old days need no new collection, as long as
   the count is in the payload.
-- **Size:** at 40 KB a day on average (an assumption), about 15 MB a client and year.
+- **Size:** about 0.1 GB a client and year in a normal case, 1.3 GB at every cap (§13.7).
 - **Permission:** `clients.business_metrics`, as the business numbers today. Every figure carries "measured N of M clients", and
   `null` is «مش متقاس», never 0.
 - The panel that accepts the schema is deployed **before** any server sends it, the rule of `edtech-report`.
@@ -392,17 +398,98 @@ or meeting logged. It needs no document.
 | | Question | Options | Recommendation |
 | --- | --- | --- | --- |
 | P1 | May exam and course **titles** leave the client's server? The board lists exams by title | ids only ("Exam 12"); titles for clients that agree | titles, with a line in the contract. The schema has the field from the start, `null` until then |
-| P2 | **Small groups.** An exam that 3 students took says something about 3 people | always send; send the size and leave the rest `null` under 5 students | under 5: the size only. For counts of the day the **panel** applies it to the total of the period: 3 attempts a day are 90 in a month, and no single day may hide them. For the states (courses, joining months, speaking) the server applies it |
+| P2 | **Small groups.** An exam that 3 students took says something about 3 people | decided on 28 December (Supervisor) | under 10 students nothing is given, for a single day as for a total: §13.9 |
 | P3 | What is **"paying"**? | running access that was paid for (as `/4`); paid something this month | send both, and the page names which it shows |
 
-### 13.7 Order of work
+### 13.7 Size, with the days sent again
+
+Counted from the field sizes, not measured. A day may be sent once and then again on each of the next 30 nights: **31 revisions at most**.
+
+| A client and year | A normal day (assumed 40 KB: 32 state, 8 counts) | Every cap reached (about 510 KB: 405 state, 105 counts) |
+| --- | --- | --- |
+| each day sent once | 15 MB | 185 MB |
+| each day sent 31 times, whole | 450 MB | 5.8 GB |
+| **each day sent 31 times, the state only once** (this design) | **100 MB** | **1.3 GB** |
+
+- The state is four fifths of a document, mostly the lectures, and cannot be counted again for a past night anyway. Leaving it out of
+  the later revisions takes the worst case from 31 times the size to about 7.
+- 31 revisions of every day means that something changes every night for a month. Late grading touches a few days, so the real number
+  should be near the first row. **The first two weeks of a real client are measured** before a second one is switched on.
+- PostgreSQL compresses the stored text; that is not counted here.
+- The panel shows the revisions received per client and day. More than 31 for one day raises an alert and is still
+  stored, since it may be a real correction; from 100 on the day is refused, as a fault at the sender.
+
+### 13.8 Which version of a day counts
+
+**`revision`**: a whole number, 1 for the first document of a day, one more each time its content changes. The server keeps it per day in
+its own database. The panel never compares clocks: `generated_at` is only shown.
+
+| What arrives | What the panel does |
+| --- | --- |
+| a higher revision | stored; it counts from now on |
+| the same revision with the same content | "already here"; nothing is written |
+| the same revision with **other** content | refused, with an alert. The answer names the highest revision held |
+| a lower revision that is not held | stored; it does not count |
+
+A server whose database was restored from a backup may use a number twice. It is then refused, reads the highest number in the answer
+and sends its document again one above it. A gap in the numbers is shown and is no error.
+
+### 13.9 Small counts
+
+**Under 10 students, no number about them is given.** The server applies it, so a small number never leaves the client. It holds for every
+group in the document: an exam or a question on one day, a lecture, a joining month, an hour, a device, a band of the speaking scores.
+
+- **Three different things are written differently:** `0` is nobody, `null` is not measured, and `"<10"` is withheld. The page says
+  «أقل من 10», never 0.
+- The group is counted in **distinct students**, not in attempts: 12 attempts of 3 students are withheld.
+- **Days do not disappear from a month.** Exams and questions are the only blocks that a page adds up over days. Their withheld days are
+  added together and sent as `rest` with the last day of the month, when at least two days were withheld and 10 different students
+  stand behind them. Otherwise only the flag "something was withheld" is sent. The running month has no `rest`: a total that is
+  given every day would show each small day as the difference of two totals.
+- **Nothing can be worked out from the other parts.** Where parts add up to a number that is also sent (the bands of a score), a single
+  withheld part would be the difference. Then the next smallest part is withheld too.
+- **A later revision** can push a group over or under the limit. Older revisions are kept but no page, export or API shows them.
+- The panel applies the same limit once more to what it shows, so a mistake at a server is not passed on.
+
+**What it costs:** a small client will see «أقل من 10» often for single days, and full figures for months.
+
+### 13.10 Changing the schema
+
+| Change | Version |
+| --- | --- |
+| a new **optional** field or block; a higher cap that still fits 512 KB | stays `edtech-learning/1` |
+| a field removed or renamed, another type or unit, a **new meaning** for an old field (what "active" is, when a day ends, the limit of §13.9), a new required field, another way to sign | `edtech-learning/2` |
+
+- An unknown field is **refused** by name, not ignored: a misspelt field must not vanish in silence. So also an optional field reaches the
+  panel first and the servers after.
+- The panel accepts a version for as long as one server sends it, and keeps every stored document as it came. The views turn old
+  versions into today's figures; where an old one has no answer, it is `null`.
+- Both repositories hold the same signed test documents, one per version. A change without a new one fails the tests on both sides.
+
+### 13.11 A student who opts out or is deleted
+
+**Track A keeps nothing about a person:** no name, no number of a student, no pseudonym, and no group under 10. So there is no row to find
+or to remove in the panel.
+
+- **Opt-out** (§6) is about rows, which only Track B sends. Track A sends none.
+- **After a deletion**, documents that were sent stay as they are. Whether the student is in the *later* counts of an old day depends on S8:
+  today the usage goes with the account, so a day that is counted again gets smaller; the panel still holds the earlier
+  revision.
+- **S8 is planned right after 1 January 2027**, as one platform change with its own review: the usage rows stay when an account is deleted
+  (`SET_NULL` in place of `CASCADE` for sessions, events, progress, attempts, speaking attempts and enrolments), and everything that says who
+  it was goes. The rows of one deleted student keep one random number that is made at the deletion and stored nowhere else, so that
+  "distinct students" stays right. Uniqueness rules that hold the student need a second look in that change. Orders follow the rules
+  for accounts, not this one.
+- Until then no feature of ours may delete an account in bulk.
+
+### 13.12 Order of work
 
 | | Step | Where | Needs |
 | --- | --- | --- | --- |
 | 1 | S6 (device word, open), S7 (openings, next) | platform | nothing; **each week without them is lost** |
-| 2 | P1 to P3 | owner, Supervisor | |
-| 3 | the schema and a signed test vector, in both repositories | panel and platform | 2 |
-| 4 | the panel accepts and stores it, with the switch per client | panel | 3 |
+| 2 | P1 and P3 | owner, Supervisor | |
+| 3 | the schema and a signed test vector, in both repositories | panel and platform | not 2: a title is `null` and both meanings of "paying" are sent until they are answered |
+| 4 | the panel accepts and stores it, behind a switch that is **off by default**, for the whole panel and per client | panel | 3 |
 | 5 | the server computes and sends it; the days before are filled in | platform | 4 deployed |
 | 6 | the report's API and page 78 | panel | 4 |
-| 7 | S8 (keep usage when an account is deleted) | platform | after 1 January |
+| 7 | S8 (keep usage when an account is deleted, §13.11) | platform | first change after 1 January |
