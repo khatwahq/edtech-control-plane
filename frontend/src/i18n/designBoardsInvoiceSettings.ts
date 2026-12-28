@@ -34,6 +34,7 @@ export const INVOICE_SETTINGS_AR: Record<string, string> = {
   "Only someone who may change the finance settings can edit these.": "اللي معاه صلاحية تغيير إعدادات المالية بس هو اللي يقدر يعدّلها.",
   "Could not load the finance settings": "ما قدرناش نحمّل إعدادات المالية",
   "Your changes to these settings are not saved.": "تغييراتك في الإعدادات دي لسه ما اتحفظتش.",
+  "Someone else saved these too. Saving again puts yours in their place.": "حد تاني حفظ دول كمان. لو حفظت تاني، بتاعك هيبقى مكانهم.",
   "Finance settings saved.": "إعدادات المالية اتحفظت.",
   // exchange rates
   "Exchange rates": "أسعار الصرف",
