@@ -52,7 +52,7 @@ Both need the same thing first: that the client's server **records** what it doe
 
 | S6 | **The device is only a browser text.** An iPad calls itself a Mac, so tablets count as computers. | the devices figure is wrong for tablets, and cannot be corrected later | one word per session (phone, tablet, computer), worked out in the browser: a small platform PR is open |
 | S7 | **Only the first and last opening of a lecture are kept.** | "active in March" is not known for a client without the tracker, except from exams and study days | one row per opening, like `WatchBeat` |
-| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: proposed for right after 1 January 2027 (§13.11, O8) |
+| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: **approved** for right after 1 January 2027 (§13.11, O8) |
 
 Two more facts to know:
 
@@ -313,7 +313,7 @@ unless asked.
 | O5 | Who may write free SQL? | two named people at most |
 | O6 | Store the playback speed with each beat (S5)? | yes if question 5 or 13 matters to you; it is a small field |
 | O7 | "Never delete usage data" against a legal period for rows about people (L3)? It concerns Track B only: the counts of Track A name nobody | ask the lawyer first; if a period is needed, keep the numbers over groups for ever and set a review date for the rows |
-| O8 | When an account is deleted, do its usage rows stay without the person (S8)? | yes, after 1 January, in one change with the rules for deleting accounts |
+| O8 | When an account is deleted, do its usage rows stay without the person (S8)? | **Decided 28 Dec 2026: yes**, after 1 January, in one change with the rules for deleting accounts |
 
 ## 13. Track A: the numbers of the Learning report (boards 78 and 75)
 
@@ -483,7 +483,7 @@ or to remove in the panel.
 - **After a deletion**, documents that were sent stay as they are. Whether the student is in the *later* counts of an old day depends on S8:
   today the usage goes with the account, so a day that is counted again gets smaller; the panel still holds the earlier
   revision.
-- **S8 is proposed for right after 1 January 2027 and needs the owner's yes** (O8, with the platform's proposal for deleting accounts), as one platform change with its own review: the usage rows stay when an account is deleted
+- **S8 is approved (O8, 28 Dec 2026) for right after 1 January 2027**, as one platform change with its own review: the usage rows stay when an account is deleted
   (`SET_NULL` in place of `CASCADE` for sessions, events, progress, attempts, speaking attempts and enrolments; `WatchBeat` and the lecture openings already do), and everything that says who
   it was goes. The rows of one deleted student, watch beats and openings included, keep one random number that is made at the deletion and stored nowhere else, so that
   "distinct students" stays right. Uniqueness rules that hold the student need a second look in that change. Orders follow the rules
@@ -500,4 +500,4 @@ or to remove in the panel.
 | 4 | the panel accepts and stores it, behind a switch that is **off by default**, for the whole panel and per client | panel | 3 |
 | 5 | the server computes and sends it; the days before are filled in | platform | 4 deployed |
 | 6 | the report's API and page 78 | panel | 4 |
-| 7 | S8 (keep usage when an account is deleted, §13.11) | platform | the owner's yes (O8); after 1 January |
+| 7 | S8 (keep usage when an account is deleted, §13.11) | platform | approved (O8); after 1 January |
