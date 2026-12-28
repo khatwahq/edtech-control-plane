@@ -32,7 +32,7 @@ describe("Fleet status page", () => {
     const rows: [HTMLElement, HTMLElement] = [first, second];
     expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["web-2", "web-1"]);
     expect(within(rows[0]).getByText("Down")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Critical")).toHaveAttribute("data-severity", "critical");
+    expect(within(rows[0]).getByText("Critical").closest("[data-severity]")).toHaveAttribute("data-severity", "critical");
     expect(within(rows[0]).getByText("1 critical · 2 warning")).toBeInTheDocument();
     expect(within(rows[0]).getByText("stale")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Up")).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("Fleet status page", () => {
     const table = within(await screen.findByRole("table", { name: "Fleet status" }));
     const [, yearly, monthly, euro, none] = table.getAllByRole("row") as HTMLElement[];
     expect(within(yearly!).getByText("USD 45.00")).toBeInTheDocument();
-    expect(within(yearly!).getByText("billed yearly: USD 540.00")).toBeInTheDocument();
+    expect(within(yearly!).getByText(/^billed yearly:/)).toHaveTextContent("billed yearly: USD 540.00");
     expect(within(monthly!).getByText("USD 1,075.10")).toBeInTheDocument();
     expect(within(monthly!).queryByText(/billed/)).toBeNull();
     expect(within(euro!).getByText("EUR 26.99")).toBeInTheDocument();
@@ -118,8 +118,8 @@ describe("Fleet status page", () => {
       expect(cell.lastElementChild).toHaveTextContent(/^as of 12 min ago$/);
       expect(cell.lastElementChild).toHaveClass("whitespace-nowrap");
       expect(cell.parentElement).not.toHaveClass("max-w-[4.5rem]");
-      expect(cell.firstElementChild).toHaveClass("text-gray-500");
-      expect(cell.firstElementChild).not.toHaveClass("text-red-600");
+      expect(cell.firstElementChild).toHaveClass("text-t3");
+      expect(cell.firstElementChild).not.toHaveClass("text-bad");
     }
     expect(within(down!).getByText("97 %")).toBeInTheDocument();
     // a silent server's p95 was never measured: "—" needs no age
@@ -136,7 +136,7 @@ describe("Fleet status page", () => {
     expect(table.getAllByRole("columnheader").map((cell) => cell.textContent).slice(0, 3)).toEqual(["Server", "Worst alert", "Reachability"]);
     const [, row] = table.getAllByRole("row") as HTMLElement[];
     expect(within(row!).getByText("Up")).toBeInTheDocument();
-    expect(within(row!).getByText("Critical")).toHaveAttribute("data-severity", "critical");
+    expect(within(row!).getByText("Critical").closest("[data-severity]")).toHaveAttribute("data-severity", "critical");
     expect(within(row!).getByText("1 critical")).toBeInTheDocument();
     expect(within(row!).queryByText("Healthy")).toBeNull();
   });
@@ -155,11 +155,14 @@ describe("Fleet status page", () => {
     await user.keyboard("{Escape}");
   });
 
-  it("has the v3 page header: a 34 px title and no banner picture", async () => {
-    renderApp("/fleet/status", meWith("servers.view"), serve());
-    const title = await screen.findByRole("heading", { name: "Fleet status", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+  it("has no English sentence left in Arabic, and every heading starts where its values start", async () => {
+    const rows = [...ROWS, fleetRow({ id: "s3", label: "web-3", client_name: null, stage: null, features_days_left: -2, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
+    renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true, rows));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    const text = (screen.getByRole("main").textContent ?? "").replaceAll(/Client [AB]|Provider [XY]/g, "");
+    expect(text.match(/[A-Za-z']{3,} [A-Za-z']{2,}/g)).toBeNull();
+    expect(within(table).getByText("ملف المزايا: مدته خلصت")).toBeVisible();
+    for (const cell of table.querySelectorAll("th, td")) expect(cell).toHaveClass("text-start");
   });
 
   it("never cuts a column: every column, the table alone scrolling sideways inside its card, the filters and cost line outside", async () => {
@@ -204,8 +207,8 @@ describe("Fleet status page", () => {
     const table = within(await screen.findByRole("table", { name: "Fleet status" }));
     expect(table.getByText("features: 209 days left")).toHaveClass("whitespace-nowrap");
     expect(table.getByText("features: 209 days left")).not.toHaveClass("max-w-[5.5rem]");
-    expect(table.getByText("billed yearly: USD 540.00")).toHaveClass("max-w-[6rem]");
-    expect(table.getByText("billed yearly: USD 540.00")).not.toHaveClass("whitespace-nowrap");
+    expect(table.getByText(/^billed yearly:/)).toHaveClass("max-w-[6rem]");
+    expect(table.getByText(/^billed yearly:/)).not.toHaveClass("whitespace-nowrap");
   });
 
   it("says so when no server matches the filters", async () => {

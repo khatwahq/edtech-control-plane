@@ -618,19 +618,19 @@ table {
   width: 10px;
 }
 .scroll-x-visible::-webkit-scrollbar-track {
-  background: #f3f4f6;
+  background: var(--color-soft);
 }
 .scroll-x-visible::-webkit-scrollbar-thumb {
-  background: #9ca3af;
-  border: 2px solid #f3f4f6;
+  background: var(--color-neutral-dot);
+  border: 2px solid var(--color-soft);
   border-radius: 9999px;
 }
 .scroll-x-visible::-webkit-scrollbar-thumb:hover {
-  background: #6b7280;
+  background: var(--color-t3);
 }
 @supports not selector(::-webkit-scrollbar) {
   .scroll-x-visible {
-    scrollbar-color: #9ca3af #f3f4f6;
+    scrollbar-color: var(--color-neutral-dot) var(--color-soft);
   }
 }
 .scroll-x-frame {

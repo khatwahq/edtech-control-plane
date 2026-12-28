@@ -1,0 +1,21 @@
+/** Arabic for the server status pages. The English text is the key. */
+export const STATUS_AR: Record<string, string> = {
+  "Fleet status": "حالة السيرفرات", "Every server's last report and outside check, the worst first": "آخر تقرير وآخر فحص من برّه لكل سيرفر، والأسوأ في الأول",
+  "Servers watched": "سيرفرات بنراقبها", "{up} up · {maintenance} in maintenance": "شغالين: {up} · في الصيانة: {maintenance}",
+  "Down, silent or degraded": "واقف أو ساكت أو بمشاكل", "{count} critical alerts open": "تنبيهات حرجة مفتوحة: {count}",
+  "Warnings open": "تحذيرات مفتوحة", "Alerts at warning level, on all servers": "تنبيهات بمستوى تحذير، على كل السيرفرات",
+  "Renewing within 14 days": "تجديدها خلال 14 يوم", "Provider renewal dates": "مواعيد التجديد عند المزوّد",
+  "Reachability": "الوصول للسيرفر", "Every state": "كل الحالات", "Every client": "كل العملاء", "Every provider": "كل المزوّدين",
+  "Auto-refresh": "تحديث تلقائي", "Off": "مقفول", "30 s": "كل 30 ثانية", "1 min": "كل دقيقة", "5 min": "كل 5 دقايق",
+  "Could not load the fleet status": "مقدرناش نحمّل حالة السيرفرات", "Loading the fleet status": "بنحمّل حالة السيرفرات",
+  "No server matches these filters": "مفيش سيرفر مطابق للفلاتر دي", "Clear a filter to see more servers.": "شيل فلتر عشان تشوف سيرفرات أكتر.",
+  "No server is watched yet": "لسه مفيش سيرفر بنراقبه", "Servers appear here once they are recorded in the panel.": "السيرفرات بتظهر هنا أول ما تتسجّل في البانل.",
+  "Fleet status table, scrolls sideways": "جدول حالة السيرفرات، بيتحرك بالعرض",
+  "Worst alert": "أسوأ تنبيه", "None · state": "مفيش", "{count} critical": "حرج: {count}", "{count} warning": "تحذير: {count}",
+  "CPU": "المعالج", "Memory": "الميموري", "Uptime 30 d": "التشغيل في 30 يوم", "Reported": "آخر تقرير", "stale": "قديم",
+  "p95": "زمن الرد (p95)", "Monthly cost": "التكلفة الشهرية", "No client": "من غير عميل",
+  "features: {count} days left": "ملف المزايا: باقي {count} يوم", "features: expired": "ملف المزايا: مدته خلصت",
+  "billed monthly:": "بتتدفع كل شهر:", "billed yearly:": "بتتدفع كل سنة:", "Monthly cost by currency": "التكلفة الشهرية بكل عملة",
+  "Monthly cost of these servers, by currency (not converted):": "التكلفة الشهرية للسيرفرات دي بكل عملة (من غير تحويل):",
+  "as of · state": "آخر قياس", "an unknown time": "وقت مش معروف",
+};

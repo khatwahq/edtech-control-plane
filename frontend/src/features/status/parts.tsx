@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { SEVERITY_LOOK } from "@/components/ui/severity";
+import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { RelativeTime } from "@/components/ui/when";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
@@ -32,22 +33,21 @@ export function ValueBadge({ badge, className }: { badge: Badge; className?: str
   );
 }
 
-const STATE_BADGE: Record<HealthState, Badge> = {
-  ok: "healthy",
-  degraded: "warning",
-  down: "critical",
-  silent: "warning",
-  maintenance: "muted",
-  unknown: "stale",
+const STATE_TONES: Record<HealthState, BadgeTone> = {
+  ok: "ok", degraded: "warn", down: "bad", silent: "warn", maintenance: "blue", unknown: "neutral",
 };
 
 export function StateBadge({ state, className }: { state: HealthState; className?: string }) {
   const tx = useBoardText();
-  const look = BADGE_LOOK[STATE_BADGE[state] ?? "stale"];
+  return <StatusBadge dot tone={STATE_TONES[state] ?? "neutral"} className={className}>{tx(STATE_LABELS[state] ?? state)}</StatusBadge>;
+}
+
+/** The worst open alert as a badge: "Critical" or "Warning". */
+export function WorstBadge({ severity }: { severity: "critical" | "warning" }) {
+  const tx = useBoardText();
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", look.pill, className)}>
-      <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", look.dot)} />
-      {tx(STATE_LABELS[state] ?? state)}
+    <span data-severity={severity} className="inline-flex">
+      <StatusBadge dot tone={severity === "critical" ? "bad" : "warn"}>{tx(severity === "critical" ? "Critical" : "Warning")}</StatusBadge>
     </span>
   );
 }
@@ -76,11 +76,12 @@ export function MaybeStale({ stale, at, now, children, className, align = "start
   children: ReactNode;
   className?: string;
 }) {
+  const tx = useBoardText();
   if (!stale) return <span className={className}>{children}</span>;
   return (
-    <span data-stale="true" className={cn("inline-flex flex-col", align === "end" ? "items-end text-right" : "items-start")}>
-      <span className={cn(className, "font-normal text-gray-500")}>{children}</span>
-      <span className="whitespace-nowrap text-xs font-normal text-gray-500">as of <RelativeTime value={at} now={now} empty="an unknown time" /></span>
+    <span data-stale="true" className={cn("inline-flex flex-col", align === "end" ? "items-end text-end" : "items-start")}>
+      <span className={cn(className, "font-normal text-t3")}>{children}</span>
+      <span className="whitespace-nowrap text-[11.5px] font-normal text-t3">{tx("as of · state")} <RelativeTime value={at} now={now} empty={tx("an unknown time")} /></span>
     </span>
   );
 }
