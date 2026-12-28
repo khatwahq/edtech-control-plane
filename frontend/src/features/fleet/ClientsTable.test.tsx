@@ -121,7 +121,7 @@ describe("Clients table", () => {
     await user.click(screen.getByRole("button", { name: /^أرشف / }));
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "أرشف العملاء" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("متأرشفوش:");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/متأرشفوش:.*فاتساب زي ما هو/);
     expect((dialog.textContent ?? "").match(/[A-Za-z']{2,} [A-Za-z']{2,}/g)).toBeNull();
   });
 

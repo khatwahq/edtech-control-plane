@@ -11,6 +11,10 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { type Client, useArchiveClientMutation } from "./fleetApi";
 import { PartNote } from "./sheetParts";
 
+/** Nothing is typed here, so a client changed meanwhile has no edits to review: the usual sentence would be wrong. */
+const failureText = (error: unknown) => ((error as { code?: string }).code === "stale_version"
+  ? "Someone else changed it meanwhile, so it was left as it is. Look at it, then try again." : describeApiError(error));
+
 /**
  * Archive or restore the selected clients: the existing per-client endpoint, one request after another, each naming the
  * version shown in the list when the person confirmed. A client changed meanwhile is refused by the server (409) and
@@ -31,7 +35,7 @@ export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; r
     let done = 0;
     for (const client of clients) {
       const result = await archive({ id: client.id, version: client.version, restore });
-      if ("error" in result && result.error) failed.push({ name: client.name, reason: describeApiError(result.error) });
+      if ("error" in result && result.error) failed.push({ name: client.name, reason: failureText(result.error) });
       else done += 1;
     }
     setBusy(false);
