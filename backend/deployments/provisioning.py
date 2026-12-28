@@ -321,7 +321,9 @@ def blockers(server: Server, *, release_ready: bool | None = None) -> list[str]:
     usable = [] if release_ready is False else usable_releases()
     if not usable:
         codes.append("no_usable_release")
-    elif releases.listed_server_files(usable[0]) is not None:  # the newest, which the dialog offers first
+    # The steps after the setup: those of the newest release, which the dialog offers first. With no release yet, the
+    # next one brings them, so what they need is already listed and can be prepared early.
+    if not usable or releases.listed_server_files(usable[0]) is not None:
         codes += [problem.code for problem in _step_problems(server)]
     codes += [problem.code for problem in (*_key_problems(server), *_busy_problems(server))]
     return list(dict.fromkeys(codes))
