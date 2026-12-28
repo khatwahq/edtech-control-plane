@@ -190,33 +190,8 @@
   "text-gray-900": 3,
   "text-orange-600": 1
  },
- "features/auth/AuthCard.tsx": {
-  "text-muted-foreground": 1,
-  "text-white": 3
- },
- "features/auth/EnrolPage.tsx": {
-  "bg-gray-50": 1,
-  "text-gray-500": 2,
-  "text-gray-900": 1
- },
- "features/auth/ForgotPasswordPage.tsx": {
-  "text-gray-900": 1
- },
- "features/auth/LoginPage.tsx": {
-  "text-foreground": 1,
-  "text-gray-500": 1,
-  "text-muted-foreground": 2
- },
  "features/auth/QrCode.tsx": {
   "bg-white": 1
- },
- "features/auth/RecoveryCodes.tsx": {
-  "bg-gray-50": 1,
-  "text-gray-600": 1,
-  "text-gray-900": 1
- },
- "features/auth/ResetPasswordPage.tsx": {
-  "text-gray-900": 1
  },
  "features/business/BusinessPage.tsx": {
   "bg-white": 1,
