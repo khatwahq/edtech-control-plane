@@ -172,6 +172,80 @@ describe("Contracts", () => {
     expect(bodies[0]).not.toHaveProperty("commission_from_settings");
   });
 
+  const FEE: Contract = {
+    ...A, versions: [VERSION({ id: "v1", commission_terms: TERMS({ model: "per_order", per_order_minor: 2_000, cap_minor: 900_000, has_rate: true }) })],
+  };
+  const openNewVersion = async (contract: Contract) => {
+    const user = userEvent.setup();
+    const served = serve({ contracts: [contract] });
+    renderApp("/finance/contracts/c1", meWith("finance.manage"), served.handler);
+    await user.click(await screen.findByRole("button", { name: "New version" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New version of contract A-001" }));
+    await user.click(dialog.getByLabelText("Starts on"));
+    await chooseDay(user, "2027-01-01");
+    return { user, dialog, bodies: served.bodies };
+  };
+  const terms = (dialog: ReturnType<typeof within>) => dialog.getByRole("combobox", { name: "Commission terms" });
+
+  it("a fixed amount per order is shown, and a new version starts from it and its cap", async () => {
+    const { user, dialog, bodies } = await openNewVersion(FEE);
+    expect(screen.getAllByText(/XXX 20\.00/, { ignore: "[role=dialog] *" }).length).toBeGreaterThanOrEqual(2); // the versions table and the terms in force
+    await chooseOption(user, terms(dialog), "Give this version its own terms");
+    expect(dialog.getByLabelText("Amount per order")).toHaveValue("20.00");
+    expect(dialog.getByLabelText("Cap per month")).toHaveValue("9000.00");
+    expect(dialog.queryByText(/As chosen here/)).toBeNull();
+    await user.clear(dialog.getByLabelText("Amount per order"));
+    expect(dialog.getByText(/this version will not: Amount per order XXX 20\.00\./)).toBeVisible();
+    await user.type(dialog.getByLabelText("Amount per order"), "22,50"); // a decimal comma is refused, never 2250
+    await user.click(dialog.getByRole("button", { name: "Record version" }));
+    expect(bodies).toEqual([]);
+    await user.clear(dialog.getByLabelText("Amount per order"));
+    await user.type(dialog.getByLabelText("Amount per order"), "22.50");
+    await user.click(dialog.getByRole("button", { name: "Record version" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.commission_terms).toEqual({
+      model: "per_order", rate_bp: null, minimum_minor: null, bands: null, per_order_minor: 2_250, cap_minor: 900_000, base: "paid_orders", currency: "XXX",
+    });
+  });
+
+  it("warns before a new version drops the fixed amount per order, whatever is chosen in its place", async () => {
+    const { user, dialog } = await openNewVersion(FEE);
+    expect(dialog.queryByText(/As chosen here/)).toBeNull();
+    for (const choice of ["No commission terms", "Copy the default from the finance settings"]) {
+      await chooseOption(user, terms(dialog), choice);
+      expect(dialog.getByText(/this version will not: Amount per order XXX 20\.00 · Cap per month XXX 9,000\.00\./)).toBeVisible();
+    }
+    await chooseOption(user, terms(dialog), "Give this version its own terms");
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Commission model" }), "Percent of sales");
+    expect(dialog.getByText(/this version will not: Amount per order XXX 20\.00/)).toBeVisible();
+  });
+
+  it("never fills the monthly fee in from a minimum, says which limit alone is left out, and that 0 bills nothing", async () => {
+    const { user, dialog } = await openNewVersion({ ...FEE, versions: [VERSION({ id: "v1", commission_terms: TERMS({ model: "per_order", per_order_minor: 2_000, minimum_minor: 10_000, cap_minor: 900_000, has_rate: true }) })] });
+    await chooseOption(user, terms(dialog), "Give this version its own terms");
+    expect(dialog.getByLabelText("Minimum per month")).toHaveValue("100.00");
+    await user.clear(dialog.getByLabelText("Cap per month"));
+    expect(dialog.getByText(/this version will not: Cap per month XXX 9,000\.00\./)).toBeVisible();
+    await user.type(dialog.getByLabelText("Cap per month"), "0");
+    expect(dialog.getByText("A cap of 0 bills nothing. Leave it empty for no cap.")).toBeVisible();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Commission model" }), "Flat monthly fee");
+    expect(dialog.getByLabelText("Monthly fee")).toHaveValue("");
+    expect(dialog.getByText(/Minimum per month XXX 100\.00/)).toBeVisible();
+  });
+
+  it("warns without the amount when the role cannot see it", async () => {
+    const { user, dialog } = await openNewVersion({
+      ...FEE, commission: "hidden", versions: [VERSION({ id: "v1", commission_terms: { model: "per_order", base: "paid_orders", currency: "XXX", has_rate: true } })],
+    });
+    await chooseOption(user, terms(dialog), "No commission terms");
+    expect(dialog.getByText(/hidden for your role/)).toBeVisible();
+    // a new amount typed here still leaves out a minimum or a cap this person cannot see
+    await chooseOption(user, terms(dialog), "Give this version its own terms");
+    await user.type(dialog.getByLabelText("Amount per order"), "20");
+    expect(dialog.getByText(/None of them is copied/)).toBeVisible();
+  });
+
   it("without clients.business_metrics the default to copy shows the model and says the rest is hidden", async () => {
     const user = userEvent.setup();
     const { handler } = serve({ settings: { ...SETTINGS, commission: "hidden", commission_terms: { model: "hybrid", currency: null } } });

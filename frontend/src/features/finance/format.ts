@@ -138,10 +138,11 @@ export const MODEL_TEXT: Record<string, string> = {
 };
 
 /**
- * The models the terms form offers, in the owner's order; tiered is retired (commission_model_retired). per_order is set
- * through the API only until the form has its amount field, and it is never a default (per_order_not_default).
+ * The models the Settings' default can take, in the owner's order; tiered is retired (commission_model_retired). per_order
+ * is never a default (per_order_not_default): only a contract's own terms offer it.
  */
 export const NEW_MODELS = ["student_band", "flat", "hybrid", "percent"] as const;
+export const CONTRACT_MODELS = [...NEW_MODELS, "per_order"] as const;
 
 /** What each model takes, in words (a hint under the model). */
 export const MODEL_HINT: Record<string, string> = {
@@ -167,22 +168,25 @@ export function minimumLabel(model: string): string {
 }
 
 /** Which numbers a model uses (design/finance.md §11.1). */
-export function modelUses(model: string): { rate: boolean; minimum: boolean; bands: boolean } {
+export function modelUses(model: string): { rate: boolean; minimum: boolean; bands: boolean; perOrder: boolean } {
   return {
     rate: model === "percent" || model === "hybrid" || model === "student_band",
     minimum: model === "flat" || model === "hybrid",
     bands: model === "student_band",
+    // its minimum and cap are optional limits on the month, not numbers it needs
+    perOrder: model === "per_order",
   };
 }
 
 /** Commission terms in one line for a table cell: the model and the numbers it uses, in the words of `text` (./text.ts). */
-export function termsLine(terms: { model: string; rate_bp: number | null; minimum_minor: number | null; bands: unknown[] | null } | null, currency: string, { tx, money, rate } = PLAIN): string {
+export function termsLine(terms: { model: string; rate_bp: number | null; minimum_minor: number | null; bands: unknown[] | null; per_order_minor?: number | null } | null, currency: string, { tx, money, rate } = PLAIN): string {
   if (!terms) return tx("No commission terms");
   const uses = modelUses(terms.model);
   const parts = [tx(MODEL_TEXT[terms.model] ?? terms.model)];
   if (uses.bands) parts.push(!terms.bands?.length ? tx("no bands") : terms.bands.length === 1 ? tx("1 band") : tx("{n} bands", { n: terms.bands.length }));
   if (uses.rate && terms.model !== "student_band") parts.push(terms.rate_bp === null ? tx("rate not set") : rate(terms.rate_bp));
-  if (uses.minimum) {
+  if (uses.perOrder) parts.push(terms.per_order_minor == null ? tx("amount not set") : money(terms.per_order_minor, currency));
+  if (uses.minimum || (uses.perOrder && terms.minimum_minor !== null)) {
     const label = tx(minimumLabel(terms.model)).toLowerCase();
     parts.push(terms.minimum_minor === null ? tx("{label} not set", { label }) : `${label} ${money(terms.minimum_minor, currency)}`);
   }

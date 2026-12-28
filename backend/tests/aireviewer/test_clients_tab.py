@@ -108,6 +108,7 @@ def test_the_overview_is_three_calls_however_many_clients(fake, operator, clock)
         "used_bp": 1000,
         "cycle_start": "2026-03-01",
         "renews_on": "2026-04-01",
+        "cycle_day": 1,
         "pending_requests": 1,
     }
     idle = lines[str(rows[31][0].pk)]
@@ -190,6 +191,30 @@ def test_a_plan_is_recorded_and_its_minutes_are_set(fake, operator, clock, linke
     log = [event for event in events("aireviewer.plan_recorded") if event.outcome == "success"]
     assert [event.details["phase"] for event in log] == ["started", "done"] * 2
     assert "150000000" not in str(log[-1].details) and log[-1].details["minutes_set"] is True
+
+
+def test_the_renewal_day_changes_with_the_plan_in_one_call(fake, operator, clock, linked):
+    client, tenant = linked
+    assert set_plan(operator, clock, client, cycle_day=14).status_code == 201
+    sent = {"pool_minutes": 20_000, "cycle_day": 14, "changed_by": str(operator.user.pk)}
+    assert fake.writes() == [("PATCH", f"/admin/tenants/{tenant['id']}", sent)]
+    assert operator.get(f"{API}overview/").json()["clients"][0]["cycle_day"] == 14
+    assert events("aireviewer.plan_recorded")[-1].details["cycle_day"] == 14
+    fake.calls.clear()
+    assert set_plan(operator, clock, client, cycle_day=32).status_code == 400
+    assert fake.writes() == [] and plan_count() == 1
+
+
+def test_another_renewal_day_than_asked_is_not_taken_as_done(fake, operator, clock, linked, monkeypatch):
+    client, tenant = linked
+    original = fake.route
+
+    def ignores_the_day(method, p, query, body):
+        return original(method, p, query, {k: v for k, v in body.items() if k != "cycle_day"} if body else body)
+
+    monkeypatch.setattr(fake, "route", ignores_the_day)
+    assert tenant["cycle_day"] != 14
+    assert set_plan(operator, clock, client, cycle_day=14).json()["code"] == "outcome_unknown" and plan_count() == 0
 
 
 def test_a_correction_of_an_earlier_month_leaves_todays_minutes(fake, operator, clock, linked):

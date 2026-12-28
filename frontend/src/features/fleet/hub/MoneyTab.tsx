@@ -177,7 +177,7 @@ export function MoneyTab({ client }: { client: ClientDetail }) {
     <Stat key="share" label={shareShown ? `${tx("Support share")} · ${formatMonthNameIn(shareShown.period, language)}` : tx("Support share")}
       value={!readsHub ? "—" : loaded(Boolean(hub.currentData) || Boolean(hub.error), <Amount minor={shareShown?.due_minor} currency={shareShown?.currency} {...BIG} />)}
       sub={!readsHub || (hub.currentData && !shareShown) ? tx("Hidden for your role") : hub.error ? tx("Could not load") : !shareShown ? "…"
-        : shareShown.due_minor !== null ? tx("On paid sales") : tx(SHARE_REASON[shareShown.reasons[0] ?? ""] ?? "Not available yet")} />,
+        : shareShown.due_minor !== null ? (shareShown.order_count == null ? tx("On paid sales") : tx("Paid orders: {n}").replace("{n}", String(shareShown.order_count))) : tx(SHARE_REASON[shareShown.reasons[0] ?? ""] ?? "Not available yet")} />,
   ];
 
   const banner = overdueRows.length === 0 ? null : `${overdueRows.length === 1
@@ -329,17 +329,19 @@ function ContractRows({ contract, version, upfront }: { contract: Contract; vers
   const uses = terms ? modelUses(terms.model) : null;
   const model = terms ? tx(MODEL_TEXT[terms.model] ?? terms.model) : "";
   const figure = terms && !hidden && uses && uses.rate && terms.model !== "student_band" && terms.rate_bp != null ? `${rateText(terms.rate_bp)}%` : null;
+  const perOrder = uses?.perOrder && !hidden ? terms!.per_order_minor : null;
   return (
     <div className="flex flex-col">
       <Row first label={tx("Package")}><PackageBadge>{tx(version.plan)}</PackageBadge></Row>
       <Row label={tx("Upfront")}><Amount minor={upfront} currency={version.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[11px] font-medium text-t1" /></Row>
       <Row label={tx("Support share")}>
         {!terms ? <StatusBadge className="h-[22px]">{tx("No revenue share")}</StatusBadge> : (
-          <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
             {figure && <Mono className="text-[12.5px] font-medium text-t1 [direction:ltr] [unicode-bidi:isolate]">{figure}</Mono>}
+            {perOrder != null && <Amount minor={perOrder} currency={terms.currency} num="font-mono text-[12.5px] font-medium text-t1" unit="text-[11px] font-medium text-t1" />}
             <StatusBadge className="h-[22px]">{model}</StatusBadge>
             {hidden && <span className="text-[12px] text-t3">{tx("Hidden for your role")}</span>}
-            {!hidden && !terms.has_rate && <StatusBadge className="h-[22px]" tone="warn">{tx("Rate not set")}</StatusBadge>}
+            {!hidden && !terms.has_rate && <StatusBadge className="h-[22px]" tone="warn">{tx(uses?.perOrder ? "Amount not set" : "Rate not set")}</StatusBadge>}
           </span>
         )}
       </Row>
