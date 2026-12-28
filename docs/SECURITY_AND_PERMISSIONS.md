@@ -2106,7 +2106,9 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   release, package or prospect its own reader (a prospect at the reader's scope), and a deployment (named by its server)
   a deploy reader who may see the client. Otherwise, and for every other type, it is null, the same as for a row that
   does not exist. `search` looks in the action's key and label, the actor's label and the target's id, never in a
-  target's name, so a search cannot confirm a hidden name. `GET /api/audit/actions/` lists the fixed catalog.
+  target's name, so a search cannot confirm a hidden name. `search_action` names catalog actions whose words in the
+  reader's language match the search (the panel holds them) and only widens it; `area` keeps one part of the panel
+  (`audit/catalog.py`, `AREAS`). `GET /api/audit/actions/` lists the fixed catalog.
 - **Verification**: `manage.py verify_audit_chain [--from-seq N]` recomputes the chain with every key of the ring and
   exits non-zero at the first broken seq: a gap, a duplicate or out-of-order seq, a wrong `prev_hash`, a wrong hash, an
   unknown key id, or a head that does not name the last event.

@@ -41,26 +41,44 @@ export interface AuditRow {
   createdAt: string;
   actorId: string;
   actorLabel: string;
+  /** The person's name now, else what the log kept (an email, or who acted when nobody was signed in). */
+  actorName: string;
   action: string;
+  actionLabel: string;
   targetType: string;
   targetId: string;
+  targetName: string;
   outcome: string;
   requestId: string;
+  ip: string;
+  /** The details that are text or a number, by name: what a sentence may use. */
+  values: Record<string, string>;
+  /** The names of the fields an edit changed. */
+  fields: string[];
+  refusal: string;
   details: [string, string][];
 }
 
 export function toRow(event: Partial<AuditEvent> | null | undefined, index: number): AuditRow {
   const value = (event ?? {}) as Record<string, unknown>;
+  const details = (typeof value.details === "object" && value.details !== null && !Array.isArray(value.details) ? value.details : {}) as Record<string, unknown>;
   return {
     key: text(value.seq) || `row-${index}`,
     createdAt: text(value.created_at),
     actorId: text(value.actor_id),
     actorLabel: text(value.actor_label),
+    actorName: text(value.actor_name) || text(value.actor_label),
     action: text(value.action),
+    actionLabel: text(value.action_label),
     targetType: text(value.target_type),
     targetId: text(value.target_id),
+    targetName: text(value.target_name),
     outcome: text(value.outcome),
     requestId: text(value.request_id),
+    ip: text(value.ip),
+    values: Object.fromEntries(Object.entries(details).map(([key, one]) => [key, clip(text(one))]).filter(([, one]) => one)),
+    fields: Array.isArray(details.fields) ? details.fields.filter((name): name is string => typeof name === "string") : [],
+    refusal: text(details.refusal),
     details: detailEntries(value.details),
   };
 }

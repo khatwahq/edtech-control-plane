@@ -150,25 +150,6 @@
   "text-red-600": 4,
   "text-red-700": 3
  },
- "features/audit/AuditPage.tsx": {
-  "bg-blue-50": 1,
-  "bg-emerald-100": 1,
-  "bg-emerald-50": 1,
-  "bg-gray-50": 1,
-  "bg-orange-100": 1,
-  "bg-orange-50": 1,
-  "bg-white": 2,
-  "border-blue-200": 1,
-  "border-emerald-100": 1,
-  "border-orange-100": 1,
-  "text-blue-700": 1,
-  "text-emerald-600": 1,
-  "text-foreground": 1,
-  "text-gray-500": 5,
-  "text-gray-600": 4,
-  "text-gray-900": 3,
-  "text-orange-600": 1
- },
  "features/auth/AuthCard.tsx": {
   "text-muted-foreground": 1,
   "text-white": 3

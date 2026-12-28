@@ -152,7 +152,7 @@ export const routes: RouteObject[] = [
               // the CRM's pipeline: read by CRM readers, edited with pipeline.configure only
               { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
               { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
-              // The audit log is its own page, in the look of the CRM's Activity page
+              // the audit log: the last tab of Settings
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
               { path: "*", element: <NotFoundPage /> },
             ],

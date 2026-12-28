@@ -110,7 +110,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
             </div>
           )}
         </Card>
-        <Card title={tx("Recent activity")} action={readsAudit ? <TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}`}>{tx("See all")}</TextLink> : undefined}>
+        <Card title={tx("Recent activity")} action={readsAudit ? <TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}&period=all`}>{tx("See all")}</TextLink> : undefined}>
             {!readsAudit ? (
               <NotAvailable>{tx("Not available for your role")}</NotAvailable>
             ) : audit.isError ? (
