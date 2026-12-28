@@ -15,7 +15,7 @@ import { useAutoRetry } from "@/features/finance/expenses/useExpenseData";
 import { Head, ListRow, ListTable, NotAllowed, RowMenu } from "@/features/finance/page/parts";
 import { useT } from "@/i18n";
 import { formatInstantDayShortIn } from "@/lib/datetime";
-import { useFilterSet } from "@/lib/useFilterSet";
+import { useFilterSet, usePastTheEnd } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -46,7 +46,9 @@ export function ReleasesPage() {
   const opener = useRef<HTMLElement | null>(null);
   const list = useGetReleasesQuery({ search: "", prerelease: "", ...values, page, page_size: PAGE_SIZE });
   const unsafe = useGetReleasesQuery(ALERTS).currentData?.count ?? 0;
-  useAutoRetry(list.isError, list.refetch);
+  const past = usePastTheEnd(list.error, page, setPage);
+  const failed = list.isError && !past;
+  useAutoRetry(failed, list.refetch);
   const data = list.isError ? undefined : list.currentData;
   const shown = values.integrity_alert ? "alert" : values.withdrawn ? "withdrawn" : values.ready ? "ready" : "all";
   const open = (release: Release, from?: HTMLElement | null) => {
@@ -63,7 +65,7 @@ export function ReleasesPage() {
       <p className="m-0 flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-[13px] leading-[1.6] text-t2">
         <Info aria-hidden="true" strokeWidth={1.75} className="mt-0.5 size-3.5 flex-none text-t3" />{fill("New releases show up here by themselves when Khatwa publishes them. Only ready ones can be deployed.")}
       </p>
-      {list.isError ? <DeploymentsError onRetry={list.refetch} /> : !data ? <Loading /> : data.count === 0 ? (
+      {failed ? <DeploymentsError onRetry={list.refetch} /> : !data ? <Loading /> : data.count === 0 ? (
         <EmptyBlock icon={DeploymentsIcon} title={fill(shown === "all" ? "No release yet" : "No release here")} text={fill(shown === "all" ? "The first one shows here after the panel's next check." : "No release is in this state now.")} />
       ) : (
         <ListTable label={fill("Releases")} cols={COLS}
