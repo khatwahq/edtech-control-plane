@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useBlocker } from "react-router";
 
 import { SettingsFrame } from "@/components/crm/SettingsFrame";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
+import { beyondReach } from "./permissionRules";
 import { type Role, useGetPermissionsQuery, useGetRolesQuery } from "./rbacApi";
 import { RoleEditor } from "./RoleEditor";
 import { holdersText, permissionsText, useRoleNames } from "./staffWords";
@@ -42,6 +44,10 @@ export function RolesPage() {
   const adding = chosen === NEW && canManage;
   const role = adding ? undefined : list.find((one) => one.id === chosen) ?? (created?.id === chosen ? created : undefined) ?? list.find((one) => !one.is_system) ?? list[0];
   const own = Boolean(role && me.roles?.some((one) => one.id === role.id));
+
+  const beyond = Boolean(role && catalog.data && beyondReach(catalog.data, role.permissions, me.permissions));
+  // another page, by a link or the browser's Back: asked about first, as another role is
+  const leaving = useBlocker(({ currentLocation, nextLocation }) => dirty && nextLocation.pathname !== currentLocation.pathname);
 
   const go = useCallback((id: string) => {
     setDirty(false);
@@ -87,20 +93,21 @@ export function RolesPage() {
               </ul>
             </section>
             {(adding || role) && (
-              <RoleEditor key={role?.id ?? NEW} role={role} canEdit={canManage && !role?.is_system && !own} catalog={catalog.data} actorPermissions={me.permissions}
-                note={role?.is_system ? fill("The Owner role can do everything. It is given only on the panel's own server, not from here.") : canManage && own ? fill("You hold this role, so someone else has to change it.") : undefined}
+              <RoleEditor key={role?.id ?? NEW} role={role} canEdit={canManage && !role?.is_system && !own && !beyond} catalog={catalog.data} actorPermissions={me.permissions}
+                note={role?.is_system ? fill("The Owner role can do everything. It is given only on the panel's own server, not from here.") : canManage && own ? fill("You hold this role, so someone else has to change it.")
+                  : canManage && beyond ? fill("This role has permissions you do not hold, so someone who holds them has to change it.") : undefined}
                 onDirty={setDirty} onSaved={(saved) => { if (adding) setCreated(saved); setChosen(saved.id); }} onDeleted={() => go("")} />
             )}
           </div>
         )}
-      {next !== null && (
-        <AlertDialog open onOpenChange={(open) => { if (!open) setNext(null); }}>
+      {(next !== null || leaving.state === "blocked") && (
+        <AlertDialog open onOpenChange={(open) => { if (!open) { setNext(null); leaving.reset?.(); } }}>
           <AlertDialogContent>
             <AlertDialogTitle>{fill("Leave without saving?")}</AlertDialogTitle>
             <AlertDialogDescription>{fill("Your changes to this role are not saved.")}</AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel asChild><Button variant="ghost">{fill("Keep editing")}</Button></AlertDialogCancel>
-              <Button variant="dangerConfirm" onClick={() => go(next)}>{fill("Leave without saving")}</Button>
+              <Button variant="dangerConfirm" onClick={() => { if (leaving.state === "blocked") leaving.proceed(); else if (next !== null) go(next); }}>{fill("Leave without saving")}</Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

@@ -154,6 +154,7 @@ export const TEAM_AR: Record<string, string> = {
   "You can only give what you hold yourself.": "تقدر تدي بس اللي عندك إنت.",
   "Starts {when}": "يبدأ {when}",
   "Giving a permission that asks each time needs a new code from you. The people with this role get it 24 hours later, and every Owner is told.": "لما تدي صلاحية بتسأل كل مرة هتحتاج كود جديد منك. اللي عندهم الدور ده هتوصلهم بعد 24 ساعة، وكل المالكين هيعرفوا.",
+  "This role has permissions you do not hold, so someone who holds them has to change it.": "الدور ده فيه صلاحيات مش معاك، فلازم حد معاه الصلاحيات دي هو اللي يغيّره.",
   "You hold this role, so someone else has to change it.": "إنت واخد الدور ده، فلازم حد تاني هو اللي يغيّره.",
   "The Owner role can do everything. It is given only on the panel's own server, not from here.": "دور المالك بيقدر يعمل كل حاجة. وبيتّاخد من سيرفر اللوحة نفسه بس، مش من هنا.",
   "Role saved.": "الدور اتحفظ.",
