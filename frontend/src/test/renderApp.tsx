@@ -24,13 +24,13 @@ async function clientsList(request: Request, url: URL, handler: Handler): Promis
 }
 
 /**
- * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me`, `handler` answers the
+ * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me` (a write to it asks `handler` first), `handler` answers the
  * rest (a missing answer is a 404). Returns the router and the fetch mock.
  */
 export function renderApp(path: string, me: Me, handler: Handler = () => undefined) {
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
-    if (url.pathname === "/api/me/") return Response.json(me);
+    if (url.pathname === "/api/me/") return (request.method === "GET" ? undefined : await handler(request.clone(), url)) ?? Response.json(me);
     return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
