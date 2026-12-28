@@ -98,6 +98,7 @@ describe("Reports, CRM sales", () => {
     const [first, ...rest] = SALES_REPORT.sources.rows;
     open({ sources: { ...SALES_REPORT.sources, rows: [{ ...first!, collected_minor: 0, without_rate: left }, ...rest.map((one) => ({ ...one, without_rate: [] }))], total: { ...SALES_REPORT.sources.total, without_rate: left } } });
     const sources = await card("Which source is worth it?");
+    expect(sources.getByText("“Referral” brought the most in pounds so far: EGP 52,000.")).toBeVisible(); // the dollars may well be more
     expect(row(sources, "Facebook").at(-1)).toBe("USD 900");
     expect(row(sources, "Total").at(-1)).toBe("EGP 110,500 + USD 900");
     expect(sources.getByText("An amount without an exchange rate stands beside the pounds and is not added to them.")).toBeVisible();

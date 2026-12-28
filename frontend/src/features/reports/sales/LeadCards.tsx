@@ -125,7 +125,7 @@ export function SourcesTable({ report }: { report: SalesReport }) {
   const nameOf = (row: (typeof rows)[number]) => fill(row.source === null ? "Not written" : row.name ?? row.source);
   const paid = !collected.hidden;
   const best = [...rows].sort((a, b) => (b.collected_minor ?? 0) - (a.collected_minor ?? 0))[0]!;
-  const sub = paid && (best.collected_minor ?? 0) > 0 ? fill("“{source}” brought the most money so far: {amount}.", { source: nameOf(best), amount: moneyText(best.collected_minor!, language) }) : undefined;
+  const sub = paid && (best.collected_minor ?? 0) > 0 ? fill(rows.some((row) => row.without_rate?.length) ? "“{source}” brought the most in pounds so far: {amount}." : "“{source}” brought the most money so far: {amount}.", { source: nameOf(best), amount: moneyText(best.collected_minor!, language) }) : undefined;
   const cells = (row: typeof total) => [mono(countText(row.count)), mono(countText(row.demos)), mono(countText(row.won)), <span key="share" className="font-mono font-semibold text-t1">{percent(row.won_bp)}</span>, mono(row.days_to_win === null ? "—" : String(Math.round(row.days_to_win))),
     ...(paid ? [row.without_rate?.length ? <span key="paid" className="font-semibold text-t1">{amountText(row.collected_minor ?? 0, row.without_rate, language).split(" + ").map((one, index) => <span key={one}>{index > 0 && " + "}<span className="whitespace-nowrap">{one}</span></span>)}</span> : <RowMoney key="paid" minor={row.collected_minor ?? 0} className="font-semibold text-t1" />] : [])];
   return (

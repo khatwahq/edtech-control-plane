@@ -371,6 +371,7 @@ export const REPORTS_AR: Record<string, string> = {
   "Share won": "نسبة المكسب",
   "Which source is worth it?": "أنهي مصدر يستاهل؟",
   "“{source}” brought the most money so far: {amount}.": "«{source}» جاب أكتر فلوس لحد دلوقتي: {amount}.",
+  "“{source}” brought the most in pounds so far: {amount}.": "«{source}» جاب أكتر فلوس بالجنيه لحد دلوقتي: {amount}.",
   "What the clients paid needs the revenue permission.": "اللي العملاء دفعوه محتاج صلاحية الإيرادات.",
   "Lead · report": "العميل المحتمل",
   "Brand · report": "الجهة",
