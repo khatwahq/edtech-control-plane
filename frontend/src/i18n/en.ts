@@ -249,6 +249,8 @@ export const en = {
   "page.error.text": "Reload the page, or go back to Today. If it keeps happening, tell an Owner what you were doing.",
   "page.error.reload": "Reload",
   "page.backToToday": "Back to Today",
+  "page.noAccess.title": "You don't have access to this page",
+  "page.noAccess.text": "Ask an Owner if you need it. Access is checked by the server on every request.",
   "page.notFound.title": "Page not found",
   "page.notFound.text": "This address does not match any page. Check the link, or go back to Today.",
   "page.notFound.goBack": "Go back",
