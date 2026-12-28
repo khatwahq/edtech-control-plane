@@ -16,7 +16,7 @@ export interface Band {
   rate_bp: number | null;
 }
 
-export type CommissionModel = "student_band" | "flat" | "hybrid" | "percent" | "tiered";
+export type CommissionModel = "student_band" | "flat" | "hybrid" | "percent" | "tiered" | "per_order";
 
 /** A contract version's commission terms, as stored (tiered: retired, still readable). */
 export interface CommissionTerms {
@@ -26,6 +26,8 @@ export interface CommissionTerms {
   bands: Band[] | null;
   minimum_minor: number | null;
   cap_minor: number | null;
+  /** The fixed amount for each paid order; only the per_order model has one. */
+  per_order_minor?: number | null;
   base: string;
   currency: string;
   /** Every number the model needs is set; without it there is no commission line. */
@@ -33,7 +35,7 @@ export interface CommissionTerms {
 }
 
 /** A commission term's numbers: the API sends them only to a holder of clients.business_metrics too (15 Dec 21:55). */
-export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor";
+export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor" | "per_order_minor";
 
 /** Commission terms as a reader gets them: the numbers are absent without clients.business_metrics. */
 export type VisibleTerms = Omit<CommissionTerms, CommissionNumbers> & Partial<Pick<CommissionTerms, CommissionNumbers>>;
@@ -107,6 +109,9 @@ export interface TermsInput {
   rate_bp: number | null;
   minimum_minor: number | null;
   bands: Band[] | null;
+  /** Sent only with the per_order model. */
+  per_order_minor?: number | null;
+  cap_minor?: number | null;
   base: "paid_orders";
   currency: string;
 }
@@ -502,6 +507,8 @@ export interface HubMoney {
     unclassified_count?: number; unclassified_net_minor?: number }[] };
   revenue_share: { amounts: "hidden" } | {
     amounts: "shown"; period: string; reconciliation: string; received_at: string | null; model: string | null; rate_bp: number | null;
+    /** Only for a fixed amount per order: the amount, and the orders paid so far this month. */
+    per_order_minor?: number | null; order_count?: number | null;
     currency: string | null; exponent: number | null; due_minor: number | null; reasons: string[];
     sales: { currency: string; exponent: number; paid_minor: number; reversed_minor: number }[];
   };
