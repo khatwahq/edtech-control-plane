@@ -178,6 +178,7 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "servers.host_key_changed": ["Changed the address or the identity of the server[ {t}]", "غيّر عنوان أو بصمة السيرفر[ {t}]"],
   "server.host_key_set": ["Changed the address or the identity of the server[ {t}]", "غيّر عنوان أو بصمة السيرفر[ {t}]"],
   "server.host_key_mismatch": ["Stopped before connecting: the server[ {t}] is not the one we know", "وقف قبل ما يتصل: السيرفر[ {t}] مش هو اللي نعرفه"],
+  "server.ssh_keys_requested": ["Asked for the access keys of the server[ {t}]", "طلب مفاتيح الدخول للسيرفر[ {t}]"],
   "server.ssh_key_generated": ["Made an access key for the server[ {t}]", "عمل مفتاح دخول للسيرفر[ {t}]"],
   "server.ssh_key_rotated": ["Replaced the access key of the server[ {t}]", "بدّل مفتاح الدخول للسيرفر[ {t}]"],
   "server.ssh_key_destroyed": ["Destroyed the access key of the server[ {t}]", "دمّر مفتاح الدخول للسيرفر[ {t}]"],
