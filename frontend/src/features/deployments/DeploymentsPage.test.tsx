@@ -62,6 +62,37 @@ describe("Deployments", () => {
     expect(screen.queryByRole("button", { name: /export|download|csv|copy|print/i })).toBeNull();
   });
 
+  it("is closed to a person who may deploy but may not read clients, and asks for nothing", async () => {
+    const { fetch } = open({ permissions: ["deploy.uat", "releases.view"] });
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Deployments" })).toBeNull();
+    expect(requestsOf(fetch).some((line) => line.includes("/api/deployments/"))).toBe(false);
+  });
+
+  it("shows the first page when the one in the address is past the end", async () => {
+    const { router } = renderApp("/deployments?page=99", meWith("deploy.uat", "clients.view"), (_request, url) =>
+      url.pathname !== "/api/deployments/" ? undefined : url.searchParams.get("page") === "99" ? apiError(404, "not_found") : Response.json({ ...page([row("one", "verified")]), summary: { failed_30_days: 0 } }));
+    expect(await screen.findByRole("table", { name: "Deployment history" })).toBeVisible();
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("finds the latest release behind any number of trial ones", async () => {
+    const trials = [1, 2, 3, 4, 5].map((n) => release(`v2.0.0-rc.${n}`, { prerelease: true, ready: false }));
+    renderApp("/deployments", meWith(...ALL), (_request, url) => {
+      if (url.pathname === "/api/deployments/") return Response.json({ ...page([]), summary: { failed_30_days: 0 } });
+      if (url.pathname === "/api/releases/") return Response.json(page(url.searchParams.get("prerelease") === "false" ? [release("v1.3.2")] : trials));
+      if (url.pathname === "/api/servers/") return Response.json(page(SERVERS));
+      return undefined;
+    });
+    expect(await kpi("Latest release")).toHaveTextContent("v1.3.2");
+    expect(await kpi("Servers on latest")).toHaveTextContent("1 / 3");
+  });
+
+  it("says how many servers are behind when they are on several releases or have none recorded", async () => {
+    open({ servers: page([...SERVERS, server("server-four", "v1.2.0"), server("server-five", null)]) });
+    expect(await kpi("Servers on latest")).toHaveTextContent("1 / 53 on other versions · 1 not recorded");
+  });
+
   it("asks for the next page", async () => {
     const { fetch } = open({ count: 30, next: "/api/deployments/?page=2" });
     await userEvent.click(await screen.findByRole("button", { name: "Next" }));

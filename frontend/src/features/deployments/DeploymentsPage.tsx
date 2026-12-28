@@ -19,7 +19,7 @@ import { newestOf, releaseState } from "@/features/releases/releaseState";
 import { type Release, useGetReleasesQuery } from "@/features/releases/releasesApi";
 import { useT } from "@/i18n";
 import { formatInstantDayShortIn } from "@/lib/datetime";
-import { useFilterSet } from "@/lib/useFilterSet";
+import { useFilterSet, usePastTheEnd } from "@/lib/useFilterSet";
 import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
@@ -31,11 +31,13 @@ import { NewDeployment } from "./NewDeployment";
 import { dayText, whenText } from "./words";
 
 const RELEASES = { search: "", prerelease: "", withdrawn: "", integrity_alert: "", page: 1, page_size: 5 };
+/** The newest one that may count as "latest", however many trial or withdrawn ones came after it. */
+const LATEST = { ...RELEASES, prerelease: "false", withdrawn: "false", integrity_alert: "false", page_size: 1 };
 const SERVERS = { status: "", provider: "", assigned: "", client: "", search: "", archived: "", page: 1, page_size: 200 };
 const PAGE_SIZE = 20;
 const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
 const RELEASE_COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_30px]";
-const HISTORY_COLS = "min-[760px]:grid-cols-[130px_90px_minmax(0,1.2fr)_minmax(0,1fr)_210px_30px]";
+const HISTORY_COLS = "min-[760px]:grid-cols-[130px_90px_minmax(0,1.2fr)_minmax(0,1fr)_210px_30px] max-[760px]:grid-cols-[minmax(0,1fr)_24px]";
 const MID = "max-[760px]:hidden";
 const TONE: Record<StateTone, BadgeTone> = { good: "ok", warning: "warn", bad: "bad", waiting: "warn", running: "blue", neutral: "neutral" };
 
@@ -50,30 +52,35 @@ export function DeploymentsPage() {
   const readsServers = serverReaders.some((key) => hasPermission(me, key));
   const { page, setPage } = useFilterSet([]);
   const list = useGetDeploymentsQuery({ page, page_size: PAGE_SIZE });
+  const past = usePastTheEnd(list.error, page, setPage);
   const releases = useGetReleasesQuery(RELEASES, { skip: !readsReleases });
+  const latest = useGetReleasesQuery(LATEST, { skip: !readsReleases });
   const servers = useGetServersQuery(SERVERS, { skip: !readsServers });
-  const failed = list.isError || releases.isError || servers.isError;
+  const failed = (list.isError && !past) || releases.isError || latest.isError || servers.isError;
   const { refetch: again } = list;
   const { refetch: releasesAgain } = releases;
+  const { refetch: latestAgain } = latest;
   const { refetch: serversAgain } = servers;
   const retry = useCallback(() => {
     if (list.isError) void again();
     if (releases.isError) void releasesAgain();
+    if (latest.isError) void latestAgain();
     if (servers.isError) void serversAgain();
-  }, [list.isError, releases.isError, servers.isError, again, releasesAgain, serversAgain]);
+  }, [list.isError, releases.isError, latest.isError, servers.isError, again, releasesAgain, latestAgain, serversAgain]);
   useAutoRetry(failed, retry);
 
   const history = list.currentData;
-  const loading = !failed && (!history || (readsReleases && !releases.currentData) || (readsServers && !servers.currentData));
+  const loading = !failed && (!history || (readsReleases && !(releases.currentData && latest.currentData)) || (readsServers && !servers.currentData));
   // more servers than one answer holds: a count over a part of them would be wrong, so there is none
   const fleet = servers.currentData && !servers.currentData.next ? servers.currentData.results.filter((server) => IN_SERVICE.has(server.status) && !server.archived_at) : undefined;
+  const newest = latest.currentData && newestOf(latest.currentData.results);
   const action = <NewDeployment paused={failed || loading} />;
   return (
     <DeploymentsFrame current="deployments" action={action}>
       {failed ? <DeploymentsError onRetry={retry} /> : loading ? <Loading /> : history && (
         <>
-          <Figures history={history} releases={releases.currentData?.results} servers={fleet} first={page === 1} />
-          {releases.currentData && <ReleasesCard releases={releases.currentData.results} servers={fleet} />}
+          <Figures history={history} readsReleases={readsReleases} newest={newest} servers={fleet} first={page === 1} />
+          {releases.currentData && <ReleasesCard releases={releases.currentData.results} newest={newest} servers={fleet} />}
           {history.count === 0 ? (
             <EmptyBlock icon={Clock} title={fill("Nothing deployed yet")} text={fill("Every deployment, with its result, is listed here. Pick a ready release and a client to start the first one.")}>
               <NewDeployment paused={false} />
@@ -85,26 +92,27 @@ export function DeploymentsPage() {
   );
 }
 
-function Figures({ history, releases, servers, first }: { history: DeploymentList; releases?: Release[]; servers?: Server[]; first: boolean }) {
+function Figures({ history, readsReleases, newest, servers, first }: { history: DeploymentList; readsReleases: boolean; newest?: Release; servers?: Server[]; first: boolean }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const now = new Date();
-  const newest = releases && newestOf(releases);
   const last = first ? history.results.find((row) => row.started_at) : undefined;
   const failures = history.summary.failed_30_days;
   const on = newest && servers ? servers.filter((server) => server.installed_release === newest.id).length : 0;
   const others = new Map<string, number>();
   for (const { installed_release: id, installed_release_tag: tag } of servers ?? []) if (tag && id !== newest?.id) others.set(tag, (others.get(tag) ?? 0) + 1);
-  const most = [...others].sort((a, b) => b[1] - a[1])[0];
+  const behind = [...others.values()].reduce((sum, n) => sum + n, 0);
+  const unknown = servers ? servers.length - on - behind : 0;
+  const rest = [others.size === 1 ? fill("{n} on {tag}", { n: behind, tag: [...others.keys()][0]! }) : fill("{n} on other versions", { n: behind }), unknown > 0 && fill("{n} not recorded", { n: unknown })].filter(Boolean).join(" · ");
   const cards = [
-    releases && (
+    readsReleases && (
       <Kpi key="latest" label={fill("Latest release")} sub={!newest ? fill("No release is ready yet") : [fill(newest.ready ? "Ready · state" : "Not ready"), newest.published_at && formatInstantDayShortIn(newest.published_at, language)].filter(Boolean).join(" · ")}>
         {newest ? <bdi dir="ltr" className="font-sans">{newest.tag}</bdi> : "—"}
       </Kpi>
     ),
     newest && servers && (
-      <Kpi key="servers" label={fill("Servers on latest")} tone={most ? "warn" : on === servers.length && on > 0 ? "ok" : undefined}
-        sub={servers.length === 0 ? fill("No server in service yet") : most ? fill("{n} on {tag}", { n: most[1], tag: most[0] }) : on === servers.length ? fill("All of them") : fill("The rest have no version recorded")}>
+      <Kpi key="servers" label={fill("Servers on latest")} tone={behind ? "warn" : on === servers.length && on > 0 ? "ok" : undefined}
+        sub={servers.length === 0 ? fill("No server in service yet") : behind ? rest : on === servers.length ? fill("All of them") : fill("The rest have no version recorded")}>
         <bdi dir="ltr" className="font-sans">{on} / {servers.length}</bdi>
       </Kpi>
     ),
@@ -122,11 +130,10 @@ function Figures({ history, releases, servers, first }: { history: DeploymentLis
   return <KpiStrip>{cards}</KpiStrip>;
 }
 
-function ReleasesCard({ releases, servers }: { releases: Release[]; servers?: Server[] }) {
+function ReleasesCard({ releases, newest, servers }: { releases: Release[]; newest?: Release; servers?: Server[] }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const navigate = useNavigate();
-  const newest = newestOf(releases);
   if (releases.length === 0) return <EmptyBlock icon={DeploymentsIcon} title={fill("No release is ready yet")} text={fill("New releases show up here by themselves when Khatwa publishes them. Only ready ones can be deployed.")} />;
   const open = (release: Release) => void navigate(`/releases?release=${encodeURIComponent(release.id)}`);
   return (
@@ -168,7 +175,7 @@ function History({ data, page, setPage }: { data: DeploymentList; page: number; 
       <h2 className="m-0 text-[14.5px] font-semibold text-t1">{fill("Deployment history")}</h2>
       <ListTable label={fill("Deployment history")} cols={HISTORY_COLS}
         head={<><Head>{fill("When · section")}</Head><Head>{fill("Release")}</Head><Head>{fill("Server")}</Head><Head>{fill("By")}</Head><Head>{fill("Result")}</Head><Head /></>}
-        foot={(data.next || page > 1) && (
+        foot={data.next || page > 1 ? (
           <>
             <span>{fill("{from} to {to} of {total}", { from, to: from + rows.length - 1, total: data.count })}</span>
             <span className="ms-auto flex gap-2">
@@ -176,7 +183,7 @@ function History({ data, page, setPage }: { data: DeploymentList; page: number; 
               <Button size="compact" variant="secondary" disabled={!data.next} onClick={() => setPage(page + 1)}>{fill("Next")}</Button>
             </span>
           </>
-        )}>
+        ) : undefined}>
         {rows.map((row, index) => {
           const state = STATE_INFO[row.state];
           const props = keys.rowProps(index);
