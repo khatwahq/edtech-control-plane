@@ -332,7 +332,7 @@ const BASE_AR: Record<string, string> = {
  "Numbers, times and money stay Western digits in Geist Mono and keep their own left-to-right order.": "الأرقام والأوقات والفلوس أرقام إنجليزي بخط Geist Mono وبتفضل من الشمال لليمين.",
  "Time charts keep time running left to right in both languages. Only labels and legends translate.": "رسوم الوقت بتفضل من الشمال لليمين في اللغتين. بس الكلام بيتترجم.",
  "Arrows and chevrons flip. Check marks, play icons and the logo do not.": "الأسهم بتتقلب. علامة الصح والشعار لأ.",
- "Arabic copy is warm Egyptian, short, no formal MSA. Product words like UAT, Live, Prepare stay Latin.": "الكلام العربي بالمصري الدافي، قصير، من غير فصحى. كلمات زي UAT وLive وPrepare بتفضل لاتيني.",
+ "Arabic copy is warm Egyptian, short, no formal MSA. Product words like UAT, Live, Prepare stay Latin.": "الكلام العربي بالمصري الدافي، قصير، من غير فصحى. كلمات زي UAT، Live، Prepare بتفضل لاتيني.",
  "Same row, mirrored": "نفس الصف بعد العكس",
  "Call back about the offer": "اتصل بخصوص العرض",
  "Tokens in dark mode": "الـ tokens في الوضع الغامق",

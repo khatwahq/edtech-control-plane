@@ -191,7 +191,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Issued invoices, credit notes, voids, payments, refunds and reversals, newest first. No running balance: payments are not linked to invoices.": "الفواتير الصادرة وإشعارات الدائن والفواتير الملغية والمدفوعات والاستردادات والإلغاءات، الأحدث الأول. مفيش رصيد متحرك: المدفوعات مش مربوطة بالفواتير.",
   "Issued invoices, credit notes and voids, newest first. Payments need finance.view or finance.record_payment.": "الفواتير الصادرة وإشعارات الدائن والفواتير الملغية، الأحدث الأول. المدفوعات محتاجة صلاحية finance.view أو finance.record_payment.",
   "Payments, refunds and reversals, newest first. Invoices need finance.view or finance.manage.": "المدفوعات والاستردادات والإلغاءات، الأحدث الأول. الفواتير محتاجة صلاحية finance.view أو finance.manage.",
-  "The newest 200 invoices and 200 payments are included.": "ظاهر أحدث 200 فاتورة و200 دفعة.",
+  "The newest 200 invoices and 200 payments are included.": "ظاهر أحدث 200 فاتورة، وأحدث 200 دفعة.",
   // Invoices
   "Draft": "مسودة",
   "Issued": "صادرة",

@@ -208,7 +208,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'finance.settings_changed': 'إعدادات المالية اتغيّرت (أسماء الحقول بس)',
   'finance.invoice_drafted': 'مسودة فاتورة اتبنت أو اتبنت من جديد',
   'finance.adjustment_added': 'تسوية اتضافت لمسودة فاتورة',
-  'finance.invoice_issued': 'فاتورة اتصدرت (برقم؛ وhash اللقطة بتاعتها)',
+  'finance.invoice_issued': 'فاتورة اتصدرت (برقمها، ومعاها hash اللقطة)',
   'finance.invoice_voided': 'فاتورة اتلغت (ورقمها اتحفظ)',
   'finance.credit_note_issued': 'إشعار دائن اتصدر على فاتورة',
   'finance.invoice_correction_found': 'أرقام الشهر الجديدة اختلفت عن فاتورة صادرة، أو رجعت زيّها',

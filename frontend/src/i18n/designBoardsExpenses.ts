@@ -31,7 +31,7 @@ export const EXPENSES_AR: Record<string, string> = {
   "{a} to {b}": "من {a} لـ {b}",
   // the list
   "Total spent": "إجمالي المصروف",
-  "{n}, {r} reversed not counted": "{n}، و{r}",
+  "{n}, {r} reversed not counted": "{n}، {r}",
   "{n} expenses": "{n} مصروف",
   "{n} expenses · rule": "{n} مصروفات",
   "Recurring per month": "المتكرر كل شهر",
@@ -247,7 +247,7 @@ export const EXPENSES_AR: Record<string, string> = {
   "VStream": "VStream",
   "Shared costs": "مصاريف عامة",
   "So far": "لسه",
-  "In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.": "بالجنيه. أعمدة LMS وKhatwa AI وVStream بتوضّح ربح كل خدمة. المصاريف العامة هي المصروفات اللي من غير خدمة.",
+  "In pounds. The LMS, Khatwa AI and VStream columns show each service's profit. Shared costs are expenses with no service.": "بالجنيه. أعمدة LMS، Khatwa AI، VStream بتوضّح ربح كل خدمة. المصاريف العامة هي المصروفات اللي من غير خدمة.",
   "“No service” is money received with no service named on it: the columns add up to the profit only with it.": "«من غير خدمة» فلوس وصلت ومتحددش ليها خدمة: مجموع الأعمدة بيساوي الربح لما تتحسب معاهم.",
   "No costs are recorded for it in this period, so the profit looks higher than it is.": "مفيش مصاريف متسجّلة ليها في الفترة دي، فالربح باين أعلى من الحقيقي.",
   "No service": "من غير خدمة",
