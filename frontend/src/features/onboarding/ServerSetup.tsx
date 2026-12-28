@@ -171,7 +171,10 @@ const STAGES = [
 const LATER: Record<string, readonly [string, string]> = {
   app: ["App folder", "The app's folder on the server, with the release's files."],
   env: ["Settings files", "The app's settings; their secrets are made on the server and stay there."],
+  sites: ["Web addresses and certificate", "The client's addresses answer from this server, with their certificate."],
 };
+/** Nothing broke: something outside is not ready yet, and the same prepare is run again. */
+const LATER_AGAIN = ["sites_dns_not_ready", "sites_certificate_later"];
 
 /**
  * The run's own steps. A step after the setup is listed once the run has started it: an older release has none and goes
@@ -213,12 +216,12 @@ function resultRows({ baseline, result, release, app_dir, stages = [] }: Prepare
     "Base system": baseline ? [["Result", baseline.status], ["Exit code", baseline.exit_code], ["Packages installed", baseline.installed], ["Docker", baseline.docker], ["Docker Compose", baseline.compose], ["Swap", baseline.swap],
       ["Time zone", baseline.timezone], ["SSH Include line", baseline.ssh_include], ["Changes made", baseline.changed]] : [],
     "Server user and folders": result.status ? [["Result", result.status], ["Exit code", result.exit_code], ["Release", release.tag], ["App folder", app_dir], ["Release floor", result.floor], ["Release signing key", result.release_key], ["Changes made", result.changed]] : [],
-    ...Object.fromEntries(stages.map(({ name, summary }) => [LATER[name]?.[0] ?? name, summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Changes made", summary.changed]] : []])),
+    ...Object.fromEntries(stages.map(({ name, summary }) => [LATER[name]?.[0] ?? name, summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Certificate", summary.cert ?? null], ["Certificate ends", summary.cert_expiry ?? null], ["Changes made", summary.changed]] : []])),
   };
 }
 
 /** The scripts' own words, for a technical person: closed until asked for. */
-function Technical({ run, alone }: { run: PrepareRun; alone?: boolean }) {
+function Technical({ run, alone, open }: { run: PrepareRun; alone?: boolean; /** Start open: the sentence above points at what it lists. */ open?: boolean }) {
   const tx = useBoardText();
   const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")],
     ...(run.stages ?? []).map(({ name, summary, log }): [string, string] => [LATER[name]?.[0] ?? name, [summary?.reason, log].filter(Boolean).join("\n")])];
@@ -226,7 +229,7 @@ function Technical({ run, alone }: { run: PrepareRun; alone?: boolean }) {
   const shown = parts.filter(([name, text]) => text || rows[name]?.length);
   if (!shown.length) return null;
   return (
-    <details className="rounded-xl border border-line px-4 py-3 text-[13px] text-t2"><summary className="cursor-pointer font-medium text-t1">{tx("Technical details")}</summary>
+    <details open={open} className="rounded-xl border border-line px-4 py-3 text-[13px] text-t2"><summary className="cursor-pointer font-medium text-t1">{tx("Technical details")}</summary>
       {shown.map(([name, text]) => <div key={name} className="mt-3"><p className="m-0 mb-1 text-[12.5px] text-t3">{tx(name)}</p>
         {Boolean(rows[name]?.length) && (
           <dl aria-label={tx(name)} className="m-0 mb-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1 text-[12.5px]">
@@ -285,10 +288,11 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
   const early = !run || ["requested", "host_key_shown", "failed"].includes(run.state);
 
   if (run?.state === "failed") {
+    const calm = LATER_AGAIN.includes(run.failure_code);
     return (
       <div className="flex flex-col gap-4">
-        <Note tone="bad" role="alert" title={tx("Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
-        <Technical run={run} alone={alone} />
+        <Note tone={calm ? "warn" : "bad"} role="alert" title={tx(calm ? "Not ready yet: run it again later." : "Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
+        <Technical run={run} alone={alone} open={calm} />
         {!view.server.archived && (part === "prepare" || (alone && again !== run.id) ? <div><Button type="button" onClick={onOther ?? (() => setAgain(run.id))}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} alone={alone} />)}
       </div>
     );

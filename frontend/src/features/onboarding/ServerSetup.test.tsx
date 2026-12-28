@@ -98,12 +98,20 @@ describe("the wizard's server steps", () => {
   });
 
   it("lists a step after the setup once the run has started it, and none that never ran", async () => {
-    const step = (name: "app" | "env"): PrepareRun["stages"][number] => ({ name, started_at: "2026-12-27T10:00:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" });
+    const step = (name: PrepareRun["stages"][number]["name"]): PrepareRun["stages"][number] => ({ name, started_at: "2026-12-27T10:00:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" });
     open("prepare", { ...VIEW, prepare: run({ state: "env", stages: [step("app"), step("env")] }) });
     const rows = within(await screen.findByRole("list", { name: "Stages" })).getAllByRole("listitem").map((row) => row.textContent);
     expect(rows).toHaveLength(6);
     expect(rows[3]).toMatch(/^App folder.*done$/);
     expect(rows[4]).toMatch(/^Settings files.*running now$/);
+  });
+
+  it("a domain that is not pointed yet is a calm 'not yet', with what to fix in view", async () => {
+    const stages: PrepareRun["stages"] = [{ name: "sites", started_at: "2026-12-27T10:00:00Z", finished_at: "2026-12-27T10:01:00Z", exit_status: 3, lost: false, summary: { status: "failed", exit_code: 3, changed: 0, reason: "www has no A record" }, log: "" }];
+    open("prepare", { ...VIEW, prepare: run({ state: "failed", failure_code: "sites_dns_not_ready", stages }) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not ready yet: run it again later.");
+    expect(screen.getByText("www has no A record")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start again" })).toBeVisible();
   });
 
   it("an older release goes from the setup straight to the end", async () => {
