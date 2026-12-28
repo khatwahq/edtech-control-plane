@@ -13,6 +13,7 @@ import { takeLinkToken } from "@/lib/linkToken";
 import { safeNext } from "@/lib/safeNext";
 
 import { AuthCard } from "./AuthCard";
+import { passwordProblem } from "./passwordProblem";
 import { AuthProblem } from "./AuthProblem";
 import { useAuthError } from "./authErrors";
 import {
@@ -62,7 +63,7 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
     if (!result.error) return onSuccess();
     if (invited && "status" in result.error && result.error.status === 400 && result.error.code !== "invalid_link") {
       const messages = fieldErrors(result.error).new_password;
-      if (messages?.length) return setPasswordError(messages.join(" "));
+      if (messages?.length) return setPasswordError(passwordProblem(messages, t));
     }
     const { status, code } = result.error as { status?: number; code?: string };
     // Throttling, a network failure or an expired page say so; every other refusal is the one generic message,

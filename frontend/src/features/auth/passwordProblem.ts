@@ -1,0 +1,20 @@
+import type { MessageKey } from "@/i18n";
+
+/** The server's password rules (Django's four validators) by their English sentence: the API sends no code for them. */
+const RULES: [RegExp, MessageKey][] = [
+  [/too short.*?(\d+)/, "auth.password.tooShort"],
+  [/too common/, "auth.password.tooCommon"],
+  [/entirely numeric/, "auth.password.onlyNumbers"],
+  [/too similar/, "auth.password.tooSimilar"],
+];
+
+/** Why a new password was refused, in the panel's language; a rule this list does not know keeps the server's words. */
+export function passwordProblem(messages: string[], t: (key: MessageKey, params?: Record<string, string | number>) => string): string {
+  return messages.map((message) => {
+    for (const [rule, key] of RULES) {
+      const found = rule.exec(message);
+      if (found) return t(key, { count: found[1] ?? "" });
+    }
+    return message;
+  }).join(" ");
+}

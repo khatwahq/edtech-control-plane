@@ -106,7 +106,7 @@ export function LoginPage() {
             <Field label={t("auth.totp.recoveryLabel")}>
               <Input name="code" required autoFocus autoComplete="one-time-code" maxLength={16} dir="ltr" className="font-mono rtl:text-end" />
             </Field>
-          ) : <CodeInput name="code" aria-label={t("auth.totp.codeLabel")} required autoFocus ref={codeField} value={code} onChange={setCode} className="rtl:self-end" />}
+          ) : <CodeInput name="code" aria-label={t("auth.totp.codeLabel")} required autoFocus ref={codeField} value={code} onChange={setCode} />}
           {!useRecovery && (
             <div className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
               <Checkbox id={trustDeviceId} name="trust_device" aria-describedby={trustDeviceHelpId} className="mt-[3px]" />

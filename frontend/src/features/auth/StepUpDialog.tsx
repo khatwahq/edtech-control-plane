@@ -82,7 +82,7 @@ export function StepUpDialog() {
           </div>
         </DialogDescription>
         <form className="flex flex-col gap-[18px]" onSubmit={submit}>
-          <CodeInput name="code" aria-label={t("auth.totp.codeLabel")} required autoFocus ref={codeField} value={code} onChange={setCode} className="rtl:self-end" />
+          <CodeInput name="code" aria-label={t("auth.totp.codeLabel")} required autoFocus ref={codeField} value={code} onChange={setCode} />
           <AuthProblem message={error} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => close(false)}>
