@@ -8,7 +8,7 @@ export const WARNING_AR: Record<string, string> = {
 
 export const REFUSAL_AR: Record<string, string> = {
   client_archived: "العميل مؤرشف، فمفيش نشر ليه.",
-  client_suspended: "العميل متوقّف، فمفيش نشر ليه لحد ما يرجع يشتغل.",
+  client_suspended: "العميل موقوف، فمفيش نشر ليه لحد ما يرجع يشتغل.",
   support_ended_policy_stop: "الدعم بتاع العميل خلص، والعقد بيقول التحديثات تقف.",
   permission_denied: "معندكش صلاحية النشر للمرحلة اللي العميل فيها.",
   reader_required: "علشان تنشر لازم تقدر كمان تشوف العملاء والسيرفرات.",
