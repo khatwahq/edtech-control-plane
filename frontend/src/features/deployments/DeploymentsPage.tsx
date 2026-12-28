@@ -17,8 +17,8 @@ import { Head, Kpi, KpiStrip, ListRow, ListTable, NotAllowed, RowMenu } from "@/
 import { type Server, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { newestOf, releaseState } from "@/features/releases/releaseState";
 import { type Release, useGetReleasesQuery } from "@/features/releases/releasesApi";
+import { releasedText } from "@/features/releases/words";
 import { useT } from "@/i18n";
-import { formatInstantDayShortIn } from "@/lib/datetime";
 import { useFilterSet, usePastTheEnd } from "@/lib/useFilterSet";
 import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -106,7 +106,7 @@ function Figures({ history, readsReleases, newest, servers, first }: { history: 
   const rest = [others.size === 1 ? fill("{n} on {tag}", { n: behind, tag: [...others.keys()][0]! }) : fill("{n} on other versions", { n: behind }), unknown > 0 && fill("{n} not recorded", { n: unknown })].filter(Boolean).join(" · ");
   const cards = [
     readsReleases && (
-      <Kpi key="latest" label={fill("Latest release")} sub={!newest ? fill("No release is ready yet") : [fill(newest.ready ? "Ready · state" : "Not ready"), newest.published_at && formatInstantDayShortIn(newest.published_at, language)].filter(Boolean).join(" · ")}>
+      <Kpi key="latest" label={fill("Latest release")} sub={!newest ? fill("No release is ready yet") : [fill(newest.ready ? "Ready · state" : "Not ready"), newest.published_at && releasedText(newest.published_at, language)].filter(Boolean).join(" · ")}>
         {newest ? <bdi dir="ltr" className="font-sans">{newest.tag}</bdi> : "—"}
       </Kpi>
     ),
@@ -149,7 +149,7 @@ function ReleasesCard({ releases, newest, servers }: { releases: Release[]; newe
           return (
             <ListRow key={release.id} cols={RELEASE_COLS} onOpen={() => open(release)}>
               <span role="rowheader"><Mono className="text-[13px] font-semibold text-t1">{release.tag}</Mono></span>
-              <span role="cell" className={cn("text-[12.5px] text-t3", MID)}>{release.published_at ? <DateText>{formatInstantDayShortIn(release.published_at, language)}</DateText> : "—"}</span>
+              <span role="cell" className={cn("text-[12.5px] text-t3", MID)}>{release.published_at ? <DateText>{releasedText(release.published_at, language)}</DateText> : "—"}</span>
               <span role="cell" className={MID}>{servers ? <Mono className="text-[12.5px] text-t1">{servers.filter((server) => server.installed_release === release.id).length}</Mono> : <span className="text-t3">—</span>}</span>
               <span role="cell">{why ? <NotAllowed why={fill(why)}>{badge}</NotAllowed> : badge}</span>
               <RowMenu of={release.tag}><DropdownMenuItem onSelect={() => open(release)}>{fill("Release details")}</DropdownMenuItem></RowMenu>

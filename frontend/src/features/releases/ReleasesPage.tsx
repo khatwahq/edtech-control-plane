@@ -14,7 +14,6 @@ import { Bar, EmptyBlock, LoadingLine } from "@/features/finance/expenses/states
 import { useAutoRetry } from "@/features/finance/expenses/useExpenseData";
 import { Head, ListRow, ListTable, NotAllowed, RowMenu } from "@/features/finance/page/parts";
 import { useT } from "@/i18n";
-import { formatInstantDayShortIn } from "@/lib/datetime";
 import { useFilterSet, usePastTheEnd } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { cn } from "@/lib/utils";
@@ -24,7 +23,7 @@ import { ReleaseChecks } from "./ReleaseChecks";
 import { type Release, useGetReleasesQuery } from "./releasesApi";
 import { ReleaseSheet } from "./ReleaseSheet";
 import { releaseState } from "./releaseState";
-import { clientsText } from "./words";
+import { clientsText, releasedText } from "./words";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_100px_30px]";
 const MID = "max-[760px]:hidden";
@@ -82,18 +81,19 @@ export function ReleasesPage() {
           {data.results.map((release) => {
             const { tone, word, why } = releaseState(release, false);
             const badge = <StatusBadge tone={tone} dot>{fill(word)}</StatusBadge>;
-            const day = release.published_at ? <DateText>{formatInstantDayShortIn(release.published_at, language)}</DateText> : "—";
+            const day = release.published_at ? <DateText>{releasedText(release.published_at, language)}</DateText> : "—";
+            const outdated = release.clients_count && (release.withdrawn || release.integrity_alert) ? fill(release.clients_count === 1 ? "needs an update" : "need an update") : null;
+            const onIt = [clientsText(release.clients_count ?? 0, language), outdated].filter(Boolean).join(" · ");
             return (
               <ListRow key={release.id} cols={COLS} tall onOpen={() => open(release)}>
                 <span role="rowheader" className="flex min-w-0 flex-col items-start gap-1 font-normal">
                   <Button variant="bare" size="bare" onClick={(event) => { event.stopPropagation(); open(release, event.currentTarget); }} className="rounded-sm hover:underline"><Mono className="text-[13px] font-semibold text-t1">{release.tag}</Mono></Button>
-                  <span className="flex flex-wrap gap-x-1.5 text-[12px] text-t3 min-[760px]:hidden">{day}{release.clients_count ? <span>{clientsText(release.clients_count, language)}</span> : null}</span>
+                  <span className="flex flex-wrap gap-x-1.5 text-[12px] text-t3 min-[760px]:hidden">{day}{release.clients_count ? <span>{onIt}</span> : null}</span>
                 </span>
                 <span role="cell" className={cn("text-[12.5px] text-t3", MID)}>{day}</span>
                 <span role="cell">{why ? <NotAllowed why={fill(why)}>{badge}</NotAllowed> : badge}</span>
                 <span role="cell" className={cn("text-[13px] text-t2", MID)}>
-                  {release.clients_count === undefined ? "—" : release.clients_count === 0 ? <span className="text-t3">{fill("No client yet")}</span>
-                    : [clientsText(release.clients_count, language), (release.withdrawn || release.integrity_alert) && fill(release.clients_count === 1 ? "needs an update" : "need an update")].filter(Boolean).join(" · ")}
+                  {release.clients_count === undefined ? "—" : release.clients_count === 0 ? <span className="text-t3">{fill("No client yet")}</span> : onIt}
                 </span>
                 <span role="cell" className={MID} onClick={(event) => event.stopPropagation()}>{release.ready && <NewDeployment paused={false} release={release} />}</span>
                 <RowMenu of={release.tag}><DropdownMenuItem onSelect={() => open(release)}>{fill("Release details")}</DropdownMenuItem></RowMenu>
