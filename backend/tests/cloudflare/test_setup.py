@@ -380,6 +380,33 @@ def test_the_records_can_be_written_before_the_server_is_prepared(site):
     assert (refused.status_code, refused.json()["code"]) == (400, "server_unknown")
 
 
+def test_the_domain_never_moves_from_a_set_up_server_to_a_planned_one(site):
+    """QA on #420: the panel owns the records, so nothing else would ask before a live site went to an empty server."""
+    site.do("zone")
+    site.do("records")
+    before = records(site)
+    empty = make_server(
+        label="empty", client=site.client, address="203.0.113.20", status="planned",
+        ssh_host_key_fingerprint="SHA256:" + "A" * 43,
+    )  # fmt: skip
+    refused = site.post("records", {"server": str(empty.pk)})
+    assert (refused.status_code, refused.json()["code"]) == (400, "server_unknown")
+    assert records(site) == before
+
+
+def test_a_server_set_up_after_the_request_stops_the_move_too(site):
+    """The worker asks again: the step was queued while no server of the client was set up."""
+    site.do("zone")
+    Server.objects.filter(pk=site.server.pk).update(  # guard: unscoped-ok: test
+        status="planned", ssh_host_key_fingerprint="SHA256:" + "A" * 43
+    )
+    assert site.post("records", {"server": str(site.server.pk)}).status_code == 202
+    make_server(label="in-use", client=site.client, address="203.0.113.21", status=Server.Status.READY)
+    before = len(site.cf.writes)
+    services.run(site.sent[-1], site.cf)
+    assert site.state()["error"] == "server_unknown" and len(site.cf.writes) == before
+
+
 # --- access, settings ------------------------------------------------------------------------------------------------
 
 
