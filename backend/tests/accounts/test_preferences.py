@@ -1,4 +1,4 @@
-"""The signed-in user's own display preferences: language and theme (DS-1). Own row only, strict values, audited."""
+"""The signed-in user's own display preferences: language, theme and sidebar (DS-1). Own row, strict values, audited."""
 
 import pytest
 
@@ -17,7 +17,7 @@ def patch(client, body):
 def test_a_new_account_follows_the_browser_and_the_system(signed_in):
     client, *_ = signed_in
     me = client.get("/api/me/").json()
-    assert me["language"] is None and me["theme"] is None
+    assert me["language"] is None and me["theme"] is None and me["sidebar"] is None
 
 
 def test_the_user_sets_and_clears_their_own_preferences(signed_in):
@@ -47,6 +47,9 @@ def test_the_user_sets_and_clears_their_own_preferences(signed_in):
         {"theme": "system"},
         {"theme": "Dark"},
         {"theme": ["dark"]},
+        {"sidebar": "narrow"},
+        {"sidebar": True},
+        {"sidebar": ""},
         {},
         {"nonsense": "x"},
     ],
@@ -115,6 +118,20 @@ def test_a_change_is_audited_with_the_fields_and_never_a_secret(signed_in):
     assert event.details == {"language": "ar"}
 
 
+def test_the_sidebar_is_kept_for_this_user_only_and_audited(signed_in):
+    client, staff, _ = signed_in
+    other, _ = make_user("other@example.test")
+    patch(client, {"theme": "dark"})
+    assert patch(client, {"sidebar": "closed"}).json()["sidebar"] == "closed"
+    assert client.get("/api/me/").json()["sidebar"] == "closed"
+    staff.refresh_from_db()
+    other.refresh_from_db()
+    assert (staff.sidebar, staff.theme, other.sidebar) == ("closed", "dark", "")
+    event = AuditEvent.objects.filter(action="users.preferences_changed").order_by("-pk").first()
+    assert str(event.actor_id) == str(staff.pk) and event.details == {"sidebar": "closed"}
+    assert patch(client, {"sidebar": "open"}).json()["sidebar"] == "open"
+
+
 def test_a_refused_change_is_not_audited(signed_in):
     client, *_ = signed_in
     patch(client, {"language": "fr"})
@@ -123,3 +140,4 @@ def test_a_refused_change_is_not_audited(signed_in):
 
 def test_the_values_are_the_two_languages_and_two_themes():
     assert StaffUser.LANGUAGES == ("ar", "en") and StaffUser.THEMES == ("light", "dark")
+    assert StaffUser.SIDEBARS == ("open", "closed")
