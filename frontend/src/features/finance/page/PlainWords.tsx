@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 
+import { amountDigits } from "../expenses/expenseMath";
 import type { Invoice } from "../financeApi";
 import { useFinanceText } from "../text";
 
@@ -15,8 +16,10 @@ export function InvoiceOrPayment({ className }: { className?: string }) {
 
 /** "Paid X of Y · Z left" under an issued invoice's client; nothing for a draft, a void one, or an amount this role may not see. */
 export function PaidOf({ invoice }: { invoice: Invoice }) {
-  const { tx, money } = useFinanceText();
+  const { tx } = useFinanceText();
   const { total_minor: total, paid_minor: paid, open_minor: open, currency } = invoice;
   if (invoice.status === "draft" || invoice.status === "void" || total == null || paid == null || open == null) return null;
-  return <span className="text-[12px] leading-[1.5] text-t3">{tx("Paid {paid} of {total} · {left} left", { paid: money(paid, currency), total: money(total, currency), left: money(open, currency) })}</span>;
+  // the row names the currency beside its amount
+  const bare = (minor: number) => amountDigits(minor, currency, true);
+  return <span className="text-[12px] leading-[1.5] text-t3">{tx("Paid {paid} of {total} · {left} left", { paid: bare(paid), total: bare(total), left: bare(open) })}</span>;
 }

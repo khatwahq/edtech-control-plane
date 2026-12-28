@@ -190,8 +190,8 @@ describe("Finance, Invoices", () => {
     const { handler } = serve({ "/api/finance/invoices/": { results: [...INVOICES, hidden], more: false } });
     renderApp("/finance/invoices", meWith(...ALL), handler);
     const table = within(await screen.findByRole("table", { name: "Invoices" }));
-    const lines = (await table.findAllByText(/^Paid .* left$/)).map((line) => line.textContent!.replace(/[^\d,. ]/g, "").trim().split(/\s+/).filter((part) => /\d/.test(part)));
-    expect(lines).toEqual([["0.00", "4,000.00", "4,000.00"], ["1,000.00", "4,000.00", "3,000.00"], ["0.00", "4,000.00", "0.00"]]);
+    const lines = (await table.findAllByText(/^Paid .* left$/)).map((line) => line.textContent);
+    expect(lines).toEqual(["Paid 0 of 4,000 · 4,000 left", "Paid 1,000 of 4,000 · 3,000 left", "Paid 0 of 4,000 · 0 left"]);
   });
 
   it("Mark paid fills what is still open, and a bigger amount links only the open part", async () => {
