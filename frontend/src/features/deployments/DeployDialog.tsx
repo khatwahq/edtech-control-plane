@@ -172,6 +172,44 @@ function DeployForm({ client, releases, warnings, onDone }: {
   );
 }
 
+/** What a deployment goes through, before anything is chosen. */
+export function DeploySteps() {
+  return (
+    <DialogDescription>
+      The pre-checks run first, then a dry-run that changes nothing. You then confirm by typing the client&apos;s
+      slug and start the run yourself, within 30 minutes of the dry-run. Each step asks for a fresh code from your
+      authenticator app and is recorded in the audit log.
+    </DialogDescription>
+  );
+}
+
+/** The form for this client, or why there is none. `onDone` closes the dialog; one deployment then opens its page. */
+export function DeployChoice({ client, releases, warnings, onDone }: {
+  client: ClientDetail;
+  releases: EligibleRelease[] | undefined;
+  warnings?: Record<string, string[]>;
+  onDone: () => void;
+}) {
+  const navigate = useNavigate();
+  if (client.stage === "live") return <LiveGateNote />;
+  if (!client.update_eligibility.allowed) {
+    return (
+      <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
+        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <p>{ELIGIBILITY_TEXT[client.update_eligibility.reason] ?? "This client may not receive updates now."}</p>
+      </div>
+    );
+  }
+  if (!releases) return <Spinner />;
+  return (
+    <DeployForm client={client} releases={releases} warnings={warnings ?? {}}
+      onDone={(deploymentId) => {
+        onDone();
+        if (deploymentId) void navigate(`/deployments/${encodeURIComponent(deploymentId)}`);
+      }} />
+  );
+}
+
 /**
  * "Deploy" on a client (design/phase-3.md §5.1 step 1): pick one of the releases the client may receive, its servers
  * and a reason; the server runs the pre-checks and asks for a fresh code (step-up `deploy.request`). A server with a
@@ -185,9 +223,6 @@ export function DeployDialog({ client, releases, warnings }: {
   warnings?: Record<string, string[]>;
 }) {
   const [open, setOpen] = useState(false);
-  const navigate = useNavigate();
-  const live = client.stage === "live";
-  const blocked = !client.update_eligibility.allowed;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -196,31 +231,8 @@ export function DeployDialog({ client, releases, warnings }: {
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Deploy to {client.name}</DialogTitle></DialogHeader>
-          <DialogDescription>
-            The pre-checks run first, then a dry-run that changes nothing. You then confirm by typing the client&apos;s
-            slug and start the run yourself, within 30 minutes of the dry-run. Each step asks for a fresh code from your
-            authenticator app and is recorded in the audit log.
-          </DialogDescription>
-          {live ? (
-            <LiveGateNote />
-          ) : blocked ? (
-            <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-              <p>{ELIGIBILITY_TEXT[client.update_eligibility.reason] ?? "This client may not receive updates now."}</p>
-            </div>
-          ) : !releases ? (
-            <Spinner />
-          ) : (
-            <DeployForm
-              client={client}
-              releases={releases}
-              warnings={warnings ?? {}}
-              onDone={(deploymentId) => {
-                setOpen(false);
-                if (deploymentId) navigate(`/deployments/${encodeURIComponent(deploymentId)}`);
-              }}
-            />
-          )}
+          <DeploySteps />
+          <DeployChoice client={client} releases={releases} warnings={warnings} onDone={() => setOpen(false)} />
         </DialogContent>
       )}
     </Dialog>

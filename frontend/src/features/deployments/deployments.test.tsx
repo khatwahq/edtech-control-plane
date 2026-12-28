@@ -36,7 +36,7 @@ function deployment(fields: Partial<Deployment> = {}): Deployment {
   return {
     id: "d1", job: "j1", client: "c1", client_name: "Client A", client_slug: "client-a", server: "s1",
     server_label: "server-one", release: "r2", tag: "v1.2.0", kind: "update", reconciles: null, stage: "uat",
-    state: "awaiting_confirmation", requested_by: "op@example.test", reason: "monthly update", approval_rule: "",
+    state: "awaiting_confirmation", requested_by: "op@example.test", requested_by_name: "", reason: "monthly update", approval_rule: "",
     from_version: "v1.0.0", expected_version: "", dry_run_at: "2026-12-08T09:55:00Z", dry_run_result: "dry_run_ok",
     confirm_until: "2026-12-08T10:25:00Z", confirmed_at: null, exit_status: null, lost: false, result: "",
     running_version: "", refusal: "", started_at: null, finished_at: null, verify_until: null, settled_at: null,
@@ -666,27 +666,5 @@ describe("The deployment page", () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment()).handler);
     await user.type(await screen.findByRole("textbox", { name: "Type client-a to confirm" }), "client-a");
     expect(setItem).not.toHaveBeenCalled();
-  });
-});
-
-describe("The deployments list", () => {
-  it("shows client, release, server, state, requester, created and finished, with no export", async () => {
-    const rows = [
-      deployment({ state: "verified", finished_at: "2026-12-08T09:59:00Z" }),
-      deployment({ id: "d2", server: "s2", server_label: "server-two", state: "unknown" }),
-    ];
-    renderApp("/deployments", meWith(...DEPLOYER), (_request, url) => (url.pathname === "/api/deployments/" ? Response.json({ results: rows }) : undefined));
-    const table = await screen.findByRole("table", { name: "Deployments" });
-    const headers = within(table).getAllByRole("columnheader").map((header) => header.textContent);
-    expect(headers).toEqual(["Client", "Release and server", "State", "Requested by", "Created"]);
-    expect(within(table).getAllByRole("link", { name: "Client A" })[0]).toHaveAttribute("href", "/deployments/d1");
-    expect(within(table).getAllByRole("link", { name: "v1.2.0" })[1]).toHaveAttribute("href", "/deployments/d2");
-    expect(within(table).getByText("to server-two")).toBeInTheDocument();
-    expect(within(table).getAllByText("op@example.test")).toHaveLength(2);
-    expect(within(table).getAllByText(/^finished/)).toHaveLength(2);
-    expect(within(table).getAllByText("not yet")).toHaveLength(1);
-    expect(within(table).getByText("Unknown")).toBeInTheDocument();
-    expect(screen.getByText("Showing 1 to 2 of 2 deployments")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /export|download|csv|copy|print/i })).toBeNull();
   });
 });

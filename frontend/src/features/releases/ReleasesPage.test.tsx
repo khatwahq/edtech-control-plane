@@ -9,7 +9,7 @@ import type { PollState, Release, ReleaseRebuild } from "./releasesApi";
 const OK: Release = {
   id: "r1", tag: "v1.4.0", commit_sha: "a".repeat(40), published_at: "2026-11-01T10:00:00Z", prerelease: false,
   html_url: "https://example.test/releases/tag/v1.4.0", withdrawn: false, integrity_alert: false,
-  first_seen_at: "2026-11-01T10:05:00Z", version: 1,
+  first_seen_at: "2026-11-01T10:05:00Z", ready: true, not_ready_reason: null, version: 1,
 };
 const MOVED: Release = { ...OK, id: "r2", tag: "v1.5.0", commit_sha: "b".repeat(40), integrity_alert: true };
 const STATE: PollState = {

@@ -6,7 +6,7 @@ import { serverReaders } from "@/components/layout/navigation";
 
 import { DeployDialog } from "./DeployDialog";
 import { useGetClientDeploymentsQuery } from "./deploymentsApi";
-import { DeploymentsTable } from "./DeploymentsPage";
+import { DeploymentsTable } from "./DeploymentsTable";
 import { permissionFor } from "./logic";
 
 /**
@@ -29,7 +29,6 @@ export function ClientDeployments({ client }: { client: ClientDetail }) {
         )}
       </div>
       <DeploymentsTable
-        compact
         rows={rows}
         loading={!data.currentData && !data.isError}
         fetching={data.isFetching}

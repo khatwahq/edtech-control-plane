@@ -20,6 +20,11 @@ export interface Release {
   integrity_alert: boolean;
   first_seen_at: string;
   version: number;
+  /** Whether it may be deployed as far as the release itself says (the pre-checks' own rule), and the code of what is missing. */
+  ready: boolean;
+  not_ready_reason: string | null;
+  /** How many clients run it now; left out for a person who may not read servers. */
+  clients_count?: number;
 }
 
 /**
