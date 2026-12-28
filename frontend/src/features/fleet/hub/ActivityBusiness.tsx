@@ -157,7 +157,7 @@ export function BusinessView({ clientId, period }: {
         </span>
       </div>
       <div className="grid grid-cols-2 gap-4 min-[900px]:grid-cols-3">
-        <Tile label={tx("Orders")} value={count(orderCount(latest.orders))}
+        <Tile label={tx("Orders")} value={count(orderCount(latest.orders, latest.orders_known))}
           sub={mainOrder && <span className="flex flex-col gap-[3px]"><Earned order={mainOrder} tx={tx} main />{others.map((order) => <Earned key={order.currency} order={order} tx={tx} main={false} />)}</span>} />
         <Tile label={tx("New registrations")} value={count(latest.registrations)} />
         <Tile label={tx("Active students")} value={count(latest.active_7d)} sub={`${count(latest.active_30d)} ${tx("in the last 30 days")}`} />
@@ -200,7 +200,7 @@ export function BusinessView({ clientId, period }: {
         <p className="m-0 -mt-3 text-meta text-t3">{tx("Per month: the day counters and orders added up, the student totals as on the month's last day with numbers.")}</p>
       )}
       <div className="grid grid-cols-1 gap-4 min-[900px]:grid-cols-2">
-        {chart("Orders", (point) => orderCount(point.orders))}
+        {chart("Orders", (point) => orderCount(point.orders, point.orders_known))}
         {chart("New registrations", (point) => point.registrations)}
         {chart("Active students (30 days)", (point) => point.active_30d)}
         {chart("Watch hours", (point) => point.watch_hours)}

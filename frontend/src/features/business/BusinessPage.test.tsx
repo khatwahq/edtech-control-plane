@@ -93,6 +93,15 @@ describe("Business numbers", () => {
     expect(time).toHaveTextContent("30 Mar 2027");
   });
 
+  it("tells a day with no orders from a day whose orders were not measured", async () => {
+    const days = DAYS.map((day, index) => (index === 27 ? { ...day, orders: [], orders_known: true } : index === 28 ? { ...day, orders: [], orders_known: false } : day));
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...BUSINESS, days, latest: { ...BUSINESS.latest!, orders: [], orders_known: true } }));
+    const items = within(await screen.findByRole("figure", { name: "Orders" })).getAllByRole("listitem");
+    expect(items[27]).toHaveTextContent(/^28 Mar 0$/);
+    expect(items[28]).toHaveTextContent("29 Mar no data");
+    expect(screen.getByRole("group", { name: "Orders: 0" })).toBeVisible();
+  });
+
   it("names the client as the page's title, with the way back to the list", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve());
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
