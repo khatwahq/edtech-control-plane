@@ -42,7 +42,7 @@ ROLLING = {
     "monitoring.routestathour",
     "monitoring.reportsample",
     "monitoring.probesample",
-    "monitoring.backuprun",  # the failed night counts as failed for 30 hours: a run after that also draws its offsite copy
+    "monitoring.backuprun",  # a failed night counts as failed for 30 hours; after that its offsite copy is drawn too
 }
 DUPLICATES = {"monitoring.reportsample": ("server", "sampled_at"), "monitoring.probesample": ("server", "at")}
 FORBIDDEN = re.compile(
