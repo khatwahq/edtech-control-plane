@@ -1,6 +1,7 @@
 import { ArrowRight, Bell, Info, TriangleAlert } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 
 import { SearchBox } from "@/components/crm/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -17,15 +18,19 @@ import { EmptyBlock, ErrorBanner, LoadingLine } from "@/features/finance/expense
 import { Head, ListRow, ListTable } from "@/features/finance/page/parts";
 import { Row } from "@/features/fleet/hub/parts";
 import { InboxTop } from "@/features/inbox/InboxTop";
+import { staleCurrent } from "@/features/rbac/rbacApi";
 import { useT } from "@/i18n";
 import { ALERT_KIND_TITLES } from "@/i18n/alertKinds";
-import { formatDayTimeIn, formatExactIn } from "@/lib/datetime";
+import { describeApiError } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
+import { formatRowTimeIn, formatExactIn } from "@/lib/datetime";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { usePageThatExists } from "@/lib/usePageThatExists";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { type Alert, type AlertDetail, type DeliveryState, isPanelPath, type Severity, useAcknowledgeAlertMutation, useGetAlertQuery, useGetAlertsQuery } from "./alertsApi";
+import { type Alert, type AlertDetail, type DeliveryState, type Severity, useAcknowledgeAlertMutation, useGetAlertQuery, useGetAlertsQuery } from "./alertsApi";
+import { openableLink } from "./links";
 
 const FILTERS = ["search", "state", "severity"] as const;
 const PAGE_SIZE = 50; // the API's page
@@ -56,13 +61,32 @@ function When({ value }: { value: string }) {
   return <DateText className="text-[13px] text-t1">{formatExactIn(value, language)}</DateText>;
 }
 
+/** The state that a refused acknowledgement found the alert in, when it is no longer open; "" while there is still something to acknowledge. */
+function settledState(error: ApiError | undefined): "" | "acknowledged" | "resolved" {
+  if (error?.code === "already_acknowledged") return "acknowledged";
+  if (error?.code === "alert_resolved") return "resolved";
+  const state = staleCurrent<Alert>(error)?.state;
+  return state && state !== "open" ? state : "";
+}
+
 function Acknowledge({ alert, size }: { alert: Alert; size: "compact" | "default" }) {
   const tx = useBoardText();
+  const [open, setOpen] = useState(false);
   const [acknowledge] = useAcknowledgeAlertMutation();
+  const run = async (version: number) => {
+    const result = await acknowledge({ id: alert.id, version });
+    const now = settledState(result.error as ApiError | undefined);
+    if (now) { // nothing is left to decide: say so and go
+      setOpen(false);
+      toast.info(tx(now === "acknowledged" ? "Someone else acknowledged it already." : "This alert has closed already."));
+    }
+    return result;
+  };
   return (
-    <ConfirmAction trigger="Acknowledge" size={size} title="Acknowledge this alert?" confirmLabel="Acknowledge" success="Alert acknowledged."
+    <ConfirmAction trigger="Acknowledge" size={size} open={open} onOpenChange={setOpen} title="Acknowledge this alert?" confirmLabel="Acknowledge" success="Alert acknowledged."
       description={<p>{tx("This records that you have seen it. It silences nothing: the alert stays open until its condition clears, and a worse state is still sent.")}</p>}
-      version={alert.version} run={(version) => acknowledge({ id: alert.id, version })} />
+      version={alert.version} run={run}
+      describe={(error) => ((error as Partial<ApiError>).code === "stale_version" ? "This alert changed just now. Have another look at it." : describeApiError(error))} />
   );
 }
 
@@ -87,7 +111,9 @@ function AlertSheet({ id, canAck, close, returnFocus }: { id: string; canAck: bo
   const { language } = useT();
   const tx = useBoardText();
   const wordsOf = useAlertWords();
+  const me = useMe();
   const { currentData: alert, error, isFetching, refetch } = useGetAlertQuery(id);
+  const link = openableLink(me, alert?.link);
   const words = alert && wordsOf(alert);
   const rows: [string, ReactNode][] = !alert ? [] : [
     ["Severity", <StatusBadge key="s" tone={SEVERITY[alert.severity][1]} dot>{tx(SEVERITY[alert.severity][0])}</StatusBadge>],
@@ -109,7 +135,9 @@ function AlertSheet({ id, canAck, close, returnFocus }: { id: string; canAck: bo
             <DialogTitle className="text-[18px] leading-[1.45] [overflow-wrap:anywhere]">{words?.title ?? tx("Alert details")}</DialogTitle>
             <DialogDescription>{tx("The panel raised this alert. It closes by itself when its condition clears.")}</DialogDescription>
           </div>
-          {!alert && (error ? <ErrorBanner title={tx("We could not load this alert")} retrying={isFetching} onRetry={() => void refetch()} /> : <LoadingLine>{tx("Loading")}</LoadingLine>)}
+          {!alert && ((error as Partial<ApiError> | undefined)?.status === 404
+            ? <p className="m-0 rounded-lg bg-soft px-3.5 py-3 text-[13px] leading-[1.65] text-t2">{tx("This alert is not here any more, or it is not for your role.")}</p>
+            : error ? <ErrorBanner title={tx("We could not load this alert")} retrying={isFetching} onRetry={() => void refetch()} /> : <LoadingLine>{tx("Loading")}</LoadingLine>)}
           {alert && (
             <>
               <div>{rows.map(([label, value], index) => <Row key={label} label={tx(label)} first={index === 0}>{value}</Row>)}</div>
@@ -125,8 +153,8 @@ function AlertSheet({ id, canAck, close, returnFocus }: { id: string; canAck: bo
                 <Delivery alert={alert} />
               </section>
               <div className="flex flex-wrap gap-2">
-                {isPanelPath(alert.link) && (
-                  <Button asChild><Link to={alert.link}><ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3.5 rtl:rotate-180" />{tx(alert.kind === "finance.report_conflict" ? "Resolve conflict" : "Open where it is handled")}</Link></Button>
+                {link && (
+                  <Button asChild><Link to={link}><ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3.5 rtl:rotate-180" />{tx(alert.kind === "finance.report_conflict" ? "Resolve conflict" : "Open where it is handled")}</Link></Button>
                 )}
                 {canAck && alert.state === "open" && <Acknowledge alert={alert} size="default" />}
               </div>
@@ -142,9 +170,10 @@ function AlertRow({ alert, canAck, onOpen }: { alert: Alert; canAck: boolean; on
   const { language } = useT();
   const tx = useBoardText();
   const { title, name } = useAlertWords()(alert);
+  const link = openableLink(useMe(), alert.link);
   const opener = useRef<HTMLButtonElement>(null);
   const severity = <StatusBadge tone={SEVERITY[alert.severity][1]} dot>{tx(SEVERITY[alert.severity][0])}</StatusBadge>;
-  const time = <DateText className="text-[12.5px] text-t3">{formatDayTimeIn(alert.opened_at, new Date(), language)}</DateText>;
+  const time = <DateText className="text-[12.5px] text-t3">{formatRowTimeIn(alert.opened_at, new Date(), language)}</DateText>;
   return (
     <ListRow cols={`${COLS} min-h-[58px]`} onOpen={() => onOpen(opener.current)}>
       <div role="cell" className="max-[760px]:hidden">{severity}</div>
@@ -160,8 +189,8 @@ function AlertRow({ alert, canAck, onOpen }: { alert: Alert; canAck: boolean; on
       <div role="cell" className="max-[760px]:hidden"><StatusBadge tone={STATE[alert.state][1]} dot>{tx(STATE[alert.state][0])}</StatusBadge></div>
       <div role="cell" className="max-[760px]:hidden" title={formatExactIn(alert.opened_at, language)}>{time}</div>
       <div role="cell" className="flex justify-start max-[760px]:justify-end" onClick={(event) => event.stopPropagation()}>
-        {alert.state !== "resolved" && isPanelPath(alert.link)
-          ? <Button asChild variant="secondary" size="compact"><Link to={alert.link}>{tx("Fix")}</Link></Button>
+        {alert.state !== "resolved" && link
+          ? <Button asChild variant="secondary" size="compact"><Link to={link}>{tx("Fix")}</Link></Button>
           : canAck && alert.state === "open" && <Acknowledge alert={alert} size="compact" />}
       </div>
     </ListRow>

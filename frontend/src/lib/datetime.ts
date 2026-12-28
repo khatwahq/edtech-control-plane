@@ -243,7 +243,7 @@ export function formatFeedTimeIn(value: string, now: string | Date, language: "e
 }
 
 /** A list row's time: "Today 15:55", "Yesterday 22:10", then the day alone ("17 Dec"), on Cairo's calendar; Arabic: "النهارده 15:55". */
-export function formatDayTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
+export function formatRowTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
   const text = formatFeedTimeIn(value, now, language);
   if (/^\d\d:\d\d$/.test(text)) return `${language === "ar" ? "النهارده" : "Today"} ${text}`;
   return text === "Yesterday" || text === "امبارح" ? `${text} ${formatClock(value)}` : text;

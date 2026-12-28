@@ -45,5 +45,8 @@ export const ALERTS_AR: Record<string, string> = {
   "Acknowledge this alert?": "تستلم التنبيه ده؟",
   "This records that you have seen it. It silences nothing: the alert stays open until its condition clears, and a worse state is still sent.":
     "ده بيسجّل إنك شفته، ومش بيسكّت حاجة: التنبيه هيفضل مفتوح لحد ما سببه يخلص، ولو الحالة ساءت هيوصلك تاني.",
+  "Someone else acknowledged it already.": "حد تاني استلمه قبلك.",
+  "This alert has closed already.": "التنبيه ده اتقفل خلاص.",
+  "This alert is not here any more, or it is not for your role.": "التنبيه ده مبقاش موجود، أو مش متاح لدورك.",
   "Alert acknowledged.": "التنبيه اتسجّل إنك استلمته.",
 };

@@ -69,7 +69,7 @@ export const alertsApi = api.injectEndpoints({
     acknowledgeAlert: build.mutation<Alert, { id: string; version: number }>({
       query: ({ id, version }) => ({ url: `alerts/${encodeURIComponent(id)}/acknowledge/`, method: "POST", body: { version } }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error: ApiError | undefined) => (error && error.code === "stale_version" ? [] : ["Alerts"]),
+      invalidatesTags: (_result, error: ApiError | undefined) => (staleCurrent<Alert>(error)?.state === "open" ? [] : ["Alerts"]),
     }),
   }),
 });

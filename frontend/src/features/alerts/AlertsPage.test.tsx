@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -118,10 +119,40 @@ describe("Alerts page", () => {
     const confirm = within(await screen.findByRole("alertdialog", { name: "Acknowledge this alert?" }));
     expect(confirm.getByText(/It silences nothing/)).toBeVisible();
     await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
-    expect(await confirm.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(await confirm.findByRole("alert")).toHaveTextContent("This alert changed just now");
     expect(await panel.findByText("9")).toBeInTheDocument(); // the current state, from the 409, no second read
     await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1 }, { version: 2 }]));
+  });
+
+  it.each([
+    ["a colleague acknowledged it first", apiError(409, "stale_version", { version: 2, current: { ...DOWN, version: 2, state: "acknowledged" } }), "Someone else acknowledged it already."],
+    ["it closed by itself", apiError(409, "alert_resolved"), "This alert has closed already."],
+  ])("says so and closes the question when %s", async (_what, answer, words) => {
+    const user = userEvent.setup();
+    const said = vi.spyOn(toast, "info");
+    const { fetch } = renderApp("/alerts", meWith("alerts.ack"), serve((_request, url) => (url.pathname.endsWith("/acknowledge/") ? answer : undefined)));
+    const row = within(await screen.findByRole("row", { name: /example-1 is down/ }));
+    const before = requestsOf(fetch).filter((line) => line.startsWith("GET /api/alerts/")).length;
+    await user.click(row.getByRole("button", { name: "Acknowledge" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith(words));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(requestsOf(fetch).filter((line) => line.startsWith("GET /api/alerts/")).length).toBeGreaterThan(before));
+  });
+
+  it("an alert that is gone, or not this person's, is said so without a retry that cannot work", async () => {
+    renderApp("/alerts?alert=gone", meWith("alerts.view"), serve((_request, url) => (url.pathname === "/api/alerts/gone/" ? apiError(404, "not_found") : undefined)));
+    const panel = within(await screen.findByRole("dialog"));
+    expect(await panel.findByText(/not here any more, or it is not for your role/)).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it.each([[["alerts.ack"], false], [["alerts.ack", "servers.view"], true]] as const)("with %j, Fix to a server's page is offered: %s", async (keys, offered) => {
+    renderApp("/alerts", meWith(...keys), serve((_request, url) => (url.pathname === "/api/alerts/" ? Response.json(page([{ ...DOWN, link: "/fleet/servers/s1/status" }])) : undefined)));
+    await screen.findByRole("row", { name: /example-1 is down/ });
+    expect(screen.queryByRole("link", { name: "Fix" }) !== null).toBe(offered);
+    expect(screen.queryByRole("button", { name: "Acknowledge" }) !== null).toBe(!offered);
   });
 
   it("a conflict alert links to its Resolve conflict screen; a link that is not a panel path is not shown", async () => {
@@ -163,7 +194,7 @@ describe("Alerts page", () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
     const conflict = { ...TLS, kind: "finance.report_conflict", text: "Two reports claim one version", link: "/finance/conflicts/r1" };
-    renderApp("/alerts", meWith("alerts.ack"), serve(async (request, url) => {
+    renderApp("/alerts", meWith("alerts.ack", "finance.view"), serve(async (request, url) => {
       if (url.pathname === "/api/alerts/") return Response.json(page([DOWN, conflict, { ...DOWN, id: "a3", text: "Seen already", state: "acknowledged" }]));
       if (url.pathname === "/api/alerts/a1/acknowledge/") { sent.push(await request.json()); return Response.json({ ...DOWN, version: 2, state: "acknowledged" }); }
       return undefined;
