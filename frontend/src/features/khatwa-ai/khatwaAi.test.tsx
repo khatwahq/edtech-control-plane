@@ -22,6 +22,10 @@ const client = (over: Partial<AiClient> = {}): AiClient => ({
 const OTHER = client({ client: ref("c3", "Sample Client 03"), used_ms: 1_980 * MIN, pending_requests: 0 });
 const REQUEST = { id: "r1", client: ref("c1", "Bluebird Tutors"), duration_ms: 5_000 * MIN, price: { amount_micro: 30_000_000, currency: "USD", exponent: 6 }, created_at: "2026-12-20T10:00:00Z", used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN };
 const PACK = { id: "p1", duration_ms: 1_000 * MIN, price: usd(30) };
+const KEYS = [
+  { id: "k0", label: "", prefix: "aisr_old", revoked_at: "2026-12-10T10:00:00Z", last_used_at: null, created_at: "2026-12-01T10:00:00Z" },
+  { id: "k1", label: "live server", prefix: "aisr_new", revoked_at: null, last_used_at: "2026-12-20T10:00:00Z", created_at: "2026-12-09T10:00:00Z" },
+];
 const TOTALS = { active_clients: 2, used_ms: 9_400 * MIN, pool_ms: 40_000 * MIN, pending_requests: 1 };
 const row = (revenue: number, azure: number, llm: number, server: number, margin: number) => ({
   revenue_micro: revenue * 1e6, azure_micro: azure * 1e6, llm_micro: llm * 1e6, server_micro: server * 1e6, cost_micro: (azure + llm + server) * 1e6,
@@ -53,6 +57,7 @@ function serve(over: Record<string, () => Response> = {}, approved: AiRequest[] 
     }
     if (path === "overview/") return Response.json({ enabled: true, clients: [client(), OTHER], totals: TOTALS });
     if (path === "extra-requests/") return Response.json({ enabled: true, results: url.searchParams.get("status") === "pending" ? [REQUEST] : approved });
+    if (path.endsWith("/keys/")) return Response.json({ results: KEYS });
     if (path.endsWith("/packs/")) return Response.json({ version: 4, results: [PACK, { ...PACK, id: "p2", duration_ms: 5_000 * MIN, price: usd(150) }] });
     if (path === "money/") return Response.json(MONEY);
     if (path === "providers/") return Response.json(PROVIDERS);
@@ -244,6 +249,109 @@ describe("Khatwa AI: clients", () => {
     renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "overview/": () => apiError(502, "ai_reviewer_network") }).handler);
     expect(await screen.findByText("The AI service could not be reached.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+});
+
+describe("Khatwa AI: editing a client", () => {
+  const MONTHLY = client({ client: ref("c5", "Maple Academy"), plan: { kind: "custom", price: usd(250), pool_ms: 9_000 * MIN }, cycle_day: 31, renews_on: "2027-02-28", pending_requests: 0 });
+  async function open(row: AiClient, over: Record<string, () => Response> = {}) {
+    const user = userEvent.setup();
+    const { handler, writes } = serve({ "overview/": () => Response.json({ enabled: true, clients: [row], totals: TOTALS }), ...over });
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click(await screen.findByRole("button", { name: `Edit: ${row.client.name}` }));
+    return { user, writes, dialog: within(await screen.findByRole("dialog")) };
+  }
+  const retype = async (user: ReturnType<typeof userEvent.setup>, box: HTMLElement, text: string) => { await user.clear(box); await user.type(box, text); };
+
+  it("opens on what the client has, and sends the plan and the renewal day in one request", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    const [price, pool, day] = ["Price every month", "Minutes every month", "Renewal day"].map((name) => dialog.getByRole("textbox", { name }));
+    expect([price, pool, day].map((box) => (box as HTMLInputElement).value)).toEqual(["250", "9,000", "31"]);
+    expect(dialog.queryByRole("status")).toBeNull();
+    await retype(user, price!, "300.50");
+    await retype(user, day!, "14");
+    expect(dialog.getByRole("status")).toHaveTextContent("the used minutes go back to 0");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toEqual([
+      { method: "POST", path: "clients/c5/plan/", body: { kind: "custom", starts_on: cairoToday(), minutes: 9000, price_micro: 300_500_000, cycle_day: 14 } },
+    ]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps a day after the 28th that nobody touched, and does not send it", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    await retype(user, dialog.getByRole("textbox", { name: "Minutes every month" }), "12000");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.map((write) => write.body)).toEqual([{ kind: "custom", starts_on: cairoToday(), minutes: 12000, price_micro: 250_000_000 }]));
+  });
+
+  it("changes the renewal day alone without recording a new plan", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    await retype(user, dialog.getByRole("textbox", { name: "Renewal day" }), "3");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "PATCH", path: "clients/c5/", body: { cycle_day: 3 } }]));
+  });
+
+  it("sends nothing when nothing changed or a value is wrong", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("Nothing was changed.");
+    await retype(user, dialog.getByRole("textbox", { name: "Renewal day" }), "30");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("From 1 to 28.");
+    expect(writes).toEqual([]);
+  });
+
+  it("stays open with the reason when the change is refused", async () => {
+    const { user, dialog } = await open(MONTHLY, { "clients/c5/plan/": () => apiError(502, "ai_reviewer_network") });
+    await retype(user, dialog.getByRole("textbox", { name: "Minutes every month" }), "100");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("The AI service could not be reached.");
+  });
+});
+
+describe("Khatwa AI: the client platforms' keys", () => {
+  const KEEPER = [...MANAGER, "aireviewer.keys"];
+  const TABLE = "Client platform keys";
+
+  it("lists the first characters of each key, the working one first", async () => {
+    renderApp("/khatwa-ai", meWith(...KEEPER), serve().handler);
+    const rows = within(await screen.findByRole("table", { name: TABLE })).getAllByRole("row").slice(1);
+    expect(rows.map((item) => item.textContent)).toEqual(["aisr_new…live server9 Dec20 DecWorkingRevoke", "aisr_old…—1 DecNeverRevoked"]);
+  });
+
+  it("shows a new key once, holds the dialog open until it is confirmed, then forgets the key", async () => {
+    const user = userEvent.setup();
+    const whole = "sample value shown once"; // not the shape of a key
+    renderApp("/khatwa-ai", meWith(...KEEPER), async (request, url) => (request.method === "POST"
+      ? Response.json({ ...KEYS[1], id: "k2", key: whole }, { status: 201 }) : serve().handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "New key" }));
+    await user.click(await screen.findByRole("button", { name: "Make the key" }));
+    expect(await screen.findByText(whole)).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(whole)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "I have put it on the server" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "New key" }));
+    expect(await screen.findByRole("button", { name: "Make the key" })).toBeVisible();
+    expect(screen.queryByText(whole)).toBeNull();
+  });
+
+  it("warns about the only working key, and revokes it only after a confirmation", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...KEEPER), handler);
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("This is the only working key of Bluebird Tutors.");
+    expect(writes).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Revoke key" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "POST", path: "clients/c1/keys/k1/revoke/", body: {} }]));
+  });
+
+  it("lets nobody without aireviewer.keys make or revoke one", async () => {
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve().handler);
+    expect(await screen.findByRole("button", { name: "Revoke" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New key" })).toBeDisabled();
   });
 });
 
@@ -450,5 +558,213 @@ describe("Khatwa AI: prosody", () => {
     await user.click(await screen.findByRole("switch", { name: NAME }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("The AI server does not have prosody yet, so nothing was changed. Update it first."));
     expect(screen.getByRole("switch", { name: NAME })).not.toBeChecked();
+  });
+});
+
+// ---- the providers' balances (GET ai-reviewer/wallets/) ----
+const WALLET = {
+  id: "anthropic", prepaid: true, spend_today_micro: 1_350_000, spend_month_micro: 31_600_000, remaining_micro: 18_420_000, reason: null, average_day_micro: 1_400_000, days_left: 13, days_left_reason: null, level: "ok",
+  last_topup: { id: "t1", version: 2, recorded_at: "2026-12-18T10:00:00Z", recorded_by_name: "Moataz", credit_micro: 25_000_000, paid_on: "2026-12-18", expense: { id: "e1", number: 41 } }, last_reconcile: null,
+  vendor: "v1", provider_balance_micro: null, provider_balance_read_at: null, version: 3,
+};
+const walletsOf = (over: object = {}, top: object = {}) => ({ enabled: true, as_of: "2026-12-25T09:40:00Z", stale: false, stale_reason: null, providers: [{ id: "azure_speech", prepaid: false, spend_today_micro: 6_200_000, spend_month_micro: 210_000_000 }, { ...WALLET, ...over }], ...top });
+const VENDORS = [{ id: "v1", name: "Anthropic", paid_from: "Visa 4417", active: true }, { id: "v2", name: "Other", paid_from: "", active: true }];
+const CASH = { converted: { currency: "EGP", total: { rates_missing: false, services: { khatwa_ai: { revenue_minor: 2_000_000, expenses_minor: 612_500, profit_minor: 1_387_500 } } } } };
+const BUYER = [...MANAGER, "finance.expenses.manage"];
+
+function walletApp(keys: string[], answer: object, refuse?: (path: string, body: Record<string, unknown>) => Response | undefined) {
+  const base = serve({ "wallets/": () => Response.json(answer), "/api/finance/vendors/": () => Response.json({ results: VENDORS }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [], more: false }) });
+  const sent: { path: string; body: Record<string, unknown> }[] = [];
+  const app = renderApp("/khatwa-ai?tab=providers", meWith(...keys), async (request, url) => {
+    if (request.method === "POST" && url.pathname.includes("/wallets/")) {
+      const body = (await request.json()) as Record<string, unknown>;
+      sent.push({ path: url.pathname, body });
+      return refuse?.(url.pathname, body) ?? Response.json({ ...WALLET.last_topup, balance_micro: 12_400_000, expected_micro: 18_420_000, difference_micro: -6_020_000 }, { status: 201 });
+    }
+    return base.handler(request, url);
+  });
+  return { ...app, sent };
+}
+const azureTier = (over: object, setting = "auto") => { const answer = walletsOf(); Object.assign(answer.providers[0]!, { azure_tier: { tier: "F0", setting, free: { used_ms: 96 * MIN, guard_ms: 280 * MIN, cap_ms: 300 * MIN, used_percent: 34, near: false, waiting: false, throttled_24h: 0, ...over } } }); return answer; };
+const card = async (name: string) => within(await screen.findByRole("region", { name }));
+
+describe("Khatwa AI: the providers' balances", () => {
+  it("shows what is left, how long it lasts and the last top-up; a postpaid provider has spend only", async () => {
+    walletApp(BUYER, walletsOf());
+    const claude = await card("Claude (Anthropic)");
+    expect(await claude.findByText("$18.42")).toBeVisible();
+    expect(claude.getByText("Lasts about 13 days at this week's spend.")).toBeVisible();
+    for (const words of ["Enough for now", "$1.35", "$31.60", "$25", "18 Dec"]) expect(claude.getByText(words)).toBeVisible();
+    // the strip at the top says it too, before any card
+    expect(screen.getByText("Claude (Anthropic): left").nextElementSibling).toHaveTextContent("$18.42");
+    expect(screen.getByText("about 13 days")).toBeVisible();
+    const azure = await card("Azure Speech");
+    expect(azure.getByText("$6.20")).toBeVisible();
+    expect(azure.queryByRole("button", { name: "Record a top-up" })).not.toBeInTheDocument();
+  });
+
+  it("an unknown balance is a dash with its reason, never zero", async () => {
+    walletApp(BUYER, walletsOf({ remaining_micro: null, reason: "reconcile_first", days_left: null, level: null }));
+    const claude = await card("Claude (Anthropic)");
+    expect(await claude.findByText(/More was spent than the top-ups recorded here/)).toBeVisible();
+    expect(claude.queryByText("$0")).not.toBeInTheDocument();
+    expect(claude.queryByText(/Lasts about/)).not.toBeInTheDocument();
+  });
+
+  it("says when the figures are old, and when nothing is left", async () => {
+    walletApp(BUYER, walletsOf({ remaining_micro: -200_000, days_left: 0, level: "urgent" }, { stale: true }));
+    const claude = await card("Claude (Anthropic)");
+    expect(await claude.findByText("Top up now")).toBeVisible();
+    expect(claude.getByText("Nothing is left by our count.")).toBeVisible();
+    expect(claude.getByText("The AI service does not answer now. These figures are from 25 Dec, 11:40.")).toBeVisible();
+  });
+
+  it("records a top-up with its vendor, rate and version", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    await user.type(await box.findByLabelText("Amount paid"), "1,025.50");
+    await user.type(box.getByLabelText("Pounds for one dollar"), "48.5");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ path: "/api/ai-reviewer/wallets/anthropic/topups/", body: { version: 3, paid_on: cairoToday(), vendor: "v1", amount_minor: 102_550, currency: "USD", credit_micro: 1_025_500_000, fx_rate: "48.5", fx_currency: "EGP", paid_from: "Visa 4417" } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("a dollar payment can add less than was paid, when a tax or a fee was taken", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    await user.type(await box.findByLabelText("Amount paid"), "28.50");
+    const added = box.getByLabelText("Dollars the provider added");
+    expect(added).toHaveValue("28.50");
+    await user.clear(added);
+    await user.type(added, "25");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ amount_minor: 2_850, currency: "USD", credit_micro: 25_000_000 }));
+  });
+
+  it("shows Azure's free minutes against the limit the service stops at, and what comes after them", async () => {
+    walletApp(BUYER, azureTier({}));
+    const azure = await card("Azure Speech");
+    expect(await azure.findByText("96 of 280 min")).toBeVisible();
+    expect(azure.getByText(/After them, the paid tier is used\. Azure gives 300;/)).toBeVisible();
+    expect(azure.queryByText("Almost used up")).not.toBeInTheDocument();
+  });
+
+  it("says that recordings wait once the free minutes are used up", async () => {
+    walletApp(BUYER, azureTier({ used_ms: 281 * MIN, used_percent: 100, near: true, waiting: true, throttled_24h: 6 }, "F0"));
+    const azure = await card("Azure Speech");
+    expect(await azure.findByText("Recordings are waiting")).toBeVisible();
+    expect(azure.getByText(/recordings wait for the next month's free minutes/)).toBeVisible();
+    expect(azure.getByText(/too many requests.*Times: 6\./)).toBeVisible();
+  });
+
+  it("the strip's button opens the top-up of that very provider", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await screen.findByRole("button", { name: "Record a top-up · Claude (Anthropic)" }));
+    const box = within(await screen.findByRole("dialog", { name: "Record a top-up · Claude (Anthropic)" }));
+    await user.type(await box.findByLabelText("Amount paid"), "25");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent[0]?.path).toBe("/api/ai-reviewer/wallets/anthropic/topups/"));
+  });
+
+  it("shows the order of the text providers, which cannot be changed yet", async () => {
+    walletApp(BUYER, walletsOf());
+    const order = await card("Primary provider");
+    expect(order.getAllByRole("listitem").map((row) => row.textContent)).toEqual(["1Claude (Anthropic)Primary", "2DeepSeekFallback", "3Ready-made textWhen both fail"]);
+    expect(order.getByRole("button", { name: "Change" })).toBeDisabled();
+  });
+
+  it("says when Azure's free key does not work", async () => {
+    walletApp(BUYER, azureTier({ error_code: "unauthorized" }));
+    expect(await (await card("Azure Speech")).findByText("Azure's free key does not work, so everything goes to the paid tier.")).toBeVisible();
+  });
+
+  it("says how many recordings wait for Azure, also without a free tier", async () => {
+    const answer = walletsOf();
+    Object.assign(answer.providers[0]!, { azure_tier: { tier: "S0", setting: "S0", waiting_count: 4, waiting_since: "2026-12-25T08:10:00Z", free: null } });
+    walletApp(BUYER, answer);
+    expect(await (await card("Azure Speech")).findByText(/^Recordings waiting for Azure: 4\. The oldest has waited since /)).toBeVisible();
+    expect(screen.getByText("recordings waiting: 4")).toBeVisible();
+  });
+
+  it("shows a fourth provider once the service names it", async () => {
+    const answer = walletsOf();
+    const claude = answer.providers.find((row) => row.id === "anthropic")!;
+    walletApp(BUYER, { ...answer, providers: [...answer.providers, { ...claude, id: "openai" }] });
+    expect(await screen.findByRole("button", { name: "Record a top-up · OpenAI" })).toBeVisible();
+  });
+
+  it("a payment in pounds needs the dollars that were credited", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    await user.click(await box.findByRole("radio", { name: "EGP" }));
+    await user.type(box.getByLabelText("Amount paid"), "1200");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    expect(await box.findByRole("alert")).toHaveTextContent("Write how many dollars the provider added.");
+    expect(sent).toEqual([]);
+    await user.type(box.getByLabelText("Dollars the provider added"), "24");
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ amount_minor: 120_000, currency: "EGP", credit_micro: 24_000_000 }));
+    expect(sent[0]!.body).not.toHaveProperty("fx_rate");
+  });
+
+  it("asks whether a same-day balance already held the top-up only when the API asks", async () => {
+    const user = userEvent.setup();
+    const { sent } = walletApp(BUYER, walletsOf(), (_path, body) => ("in_balance" in body ? undefined : apiError(400, "in_balance_required")));
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    await user.type(await box.findByLabelText("Amount paid"), "25");
+    expect(box.queryByRole("radio", { name: "No, it came after" })).not.toBeInTheDocument();
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await user.click(await box.findByRole("radio", { name: "No, it came after" }));
+    await user.click(box.getByRole("button", { name: "Record a top-up" }));
+    await waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ in_balance: false }));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("matches the balance, and says how far off the count was", async () => {
+    const user = userEvent.setup();
+    const said = vi.spyOn(toast, "success");
+    const { sent } = walletApp(BUYER, walletsOf());
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Match the balance" }));
+    const box = within(await screen.findByRole("dialog"));
+    await user.type(box.getByLabelText("Balance at the provider"), "12.40");
+    await user.click(box.getByRole("button", { name: "Save the balance" }));
+    await waitFor(() => expect(sent[0]).toEqual({ path: "/api/ai-reviewer/wallets/anthropic/reconcile/", body: { balance_micro: 12_400_000, version: 3 } }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Balance saved. The provider has $6.02 less than we counted."));
+  });
+
+  it("a top-up needs the expenses permission; without the costs one, no balance is asked for", async () => {
+    walletApp(MANAGER, walletsOf());
+    const claude = await card("Claude (Anthropic)");
+    expect(await claude.findByRole("button", { name: "Record a top-up" })).toBeDisabled();
+    expect(claude.getByRole("button", { name: "Match the balance" })).toBeEnabled();
+    expect(screen.queryByText("Khatwa AI money")).not.toBeInTheDocument();
+  });
+
+  it("without aireviewer.costs nothing about the balances is asked for", async () => {
+    const { fetch } = walletApp(["aireviewer.view"], walletsOf());
+    await card("Azure Speech");
+    expect(requestsOf(fetch).some((line) => line.includes("/wallets/") || line.includes("profit-and-loss"))).toBe(false);
+  });
+
+  it("shows this month's cash to someone who may read profit and loss", async () => {
+    walletApp([...BUYER, "finance.revenue", "clients.business_metrics"], walletsOf());
+    const cash = await card("Khatwa AI money");
+    for (const words of ["EGP 20,000", "EGP 6,125", "EGP 13,875"]) expect(await cash.findByText(words)).toBeVisible();
+  });
+
+  it("the cards still work when the balances fail to load", async () => {
+    const base = serve({ "wallets/": () => apiError(500, "server_error") });
+    renderApp("/khatwa-ai?tab=providers", meWith(...BUYER), base.handler);
+    expect(await screen.findByText("The balances could not be loaded.")).toBeVisible();
+    expect((await card("Azure Speech")).getByText("Connected")).toBeVisible();
   });
 });

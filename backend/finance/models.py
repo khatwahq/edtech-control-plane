@@ -1461,6 +1461,115 @@ class CreditNote(BaseModel):
         raise InvoiceChangeError("a credit note is never deleted")
 
 
+class CorrectionQuerySet(FinanceQuerySet):
+    """What was found and decided about an issued invoice's corrections: written once, never changed or deleted."""
+
+    def update(self, **kwargs):
+        raise InvoiceChangeError("an invoice correction is never changed")
+
+    def delete(self):
+        raise InvoiceChangeError("an invoice correction is never deleted")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise InvoiceChangeError("an invoice correction is never changed")
+
+    def update_or_create(self, *args, **kwargs):
+        raise InvoiceChangeError("an invoice correction is never changed")
+
+    def _raw_delete(self, using):
+        raise InvoiceChangeError("an invoice correction is never deleted")
+
+
+class InvoiceCorrection(_ChargeRow):
+    """What the commission lines of an issued invoice would be from newer data of its month (design/finance.md §2.4,
+    ``finance.corrections``): one row each time that changes, ``number`` 1, 2, ... per invoice; the newest one counts.
+    A row with ``difference_minor`` zero says the difference is gone. **A state, never a document**: it changes no
+    invoice, draft or amount to pay. **Append-only** (the model, its queryset and triggers, migration 0032).
+
+    ``now_minor`` = what was invoiced + ``order_credits_minor`` (zero or less: given or to be given back by
+    itself for reversed orders, §3.6) + ``settled_minor`` (corrections already settled) + ``difference_minor``."""
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="corrections")
+    number = models.PositiveIntegerField()
+    sales_invoiced_minor = models.BigIntegerField(null=True, blank=True)  # null: no line is a share of the sales
+    sales_now_minor = models.BigIntegerField(null=True, blank=True)
+    orders_invoiced = models.PositiveIntegerField(null=True, blank=True)  # null: no line is an amount per order
+    orders_now = models.PositiveIntegerField(null=True, blank=True)
+    invoiced_minor = models.BigIntegerField()
+    now_minor = models.BigIntegerField()
+    order_credits_minor = models.BigIntegerField(default=0, db_default=0)
+    settled_minor = models.BigIntegerField(default=0, db_default=0)
+    difference_minor = models.BigIntegerField()  # above zero: too little was invoiced; below: too much
+    report = models.ForeignKey(MonthlyReport, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    sales_totals = models.ForeignKey(
+        "finance.SalesTotalsReport", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    since = models.DateTimeField()  # when the invoice last began to differ
+    found_at = models.DateTimeField()  # when this difference was first found: what settles it is made later
+
+    objects = ScopedManager.from_queryset(CorrectionQuerySet)()
+
+    class Meta:
+        ordering = ["invoice_id", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["invoice", "number"], name="finance_correction_number"),
+            models.CheckConstraint(condition=Q(number__gt=0), name="finance_correction_number_positive"),
+            models.CheckConstraint(
+                condition=Q(
+                    now_minor=models.F("invoiced_minor")
+                    + models.F("order_credits_minor")
+                    + models.F("settled_minor")
+                    + models.F("difference_minor"),
+                    order_credits_minor__lte=0,
+                ),
+                name="finance_correction_adds_up",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.invoice_id} #{self.number}"
+
+
+class CorrectionClosing(_ChargeRow):
+    """A person's decision on an invoice's correction (design/finance.md §2.4): **settled** by the credit note or the
+    adjustment they name, or **dismissed** with a reason (kept here, never audited). One per correction (two people at
+    once cannot both decide), and a document settles one correction. The triggers keep: the invoice's newest
+    correction, a difference that is not zero, a document of the same client and currency, in the right direction,
+    made after the difference was found. **Append-only**, as the correction."""
+
+    class Outcome(models.TextChoices):
+        SETTLED = "settled"
+        DISMISSED = "dismissed"
+
+    correction = models.OneToOneField(InvoiceCorrection, on_delete=models.PROTECT, related_name="closing")
+    outcome = models.CharField(max_length=9, choices=Outcome.choices)
+    credit_note = models.OneToOneField(
+        CreditNote, on_delete=models.PROTECT, null=True, blank=True, related_name="settles"
+    )
+    adjustment = models.OneToOneField(
+        Adjustment, on_delete=models.PROTECT, null=True, blank=True, related_name="settles"
+    )
+    reason = models.CharField(max_length=REASON_MAX, blank=True, default="", db_default="")
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    closed_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(CorrectionQuerySet)()
+
+    class Meta:
+        ordering = ["closed_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(outcome="settled", credit_note__isnull=False, adjustment__isnull=True, reason="")
+                | Q(outcome="settled", credit_note__isnull=True, adjustment__isnull=False, reason="")
+                | (Q(outcome="dismissed", credit_note__isnull=True, adjustment__isnull=True) & ~Q(reason="")),
+                name="finance_correction_closing_shape",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.correction_id} {self.outcome}"
+
+
 class AllocationQuerySet(PaymentQuerySet):
     """Append-only as payments are, and read by whoever reads payments or invoices."""
 

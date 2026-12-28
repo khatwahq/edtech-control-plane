@@ -12,11 +12,17 @@ import { MODEL_HINT, MODEL_TEXT, NEW_MODELS, minimumLabel, modelUses } from "./f
 import { MAX_BANDS, type TermsDraft } from "./termsDraft";
 import { useFinanceText } from "./text";
 
+const isZero = (text: string) => /^0+(\.0*)?$/.test(text.trim());
+
+function ZeroNote({ children }: { children: string }) {
+  return <p role="status" className="m-0 text-[12.5px] text-warn-text">{children}</p>;
+}
+
 /**
  * The commission terms fields (design/finance.md §11.1): the model, then only the numbers it uses. Every number starts
  * empty unless the terms being changed already carry it: the panel never offers a rate of its own.
  */
-export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel }: {
+export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel, models = NEW_MODELS }: {
   draft: TermsDraft;
   onChange: (next: TermsDraft) => void;
   errors: Record<string, string>;
@@ -24,6 +30,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
   withCurrency?: boolean;
   /** When given, "" is a choice of its own ("No default terms"); else the model must be chosen. */
   emptyLabel?: string;
+  /** The models offered: a contract's own terms also take a fixed amount per order. */
+  models?: readonly string[];
 }) {
   const { tx } = useFinanceText();
   const uses = modelUses(draft.model);
@@ -38,11 +46,13 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
         onValueChange={(model) => set({
           model,
           // a band table starts with its first band from 1 student, its rate empty (negotiated until one is typed)
+          // the flat model's minimum is its monthly fee: neither is ever filled in from the other
+          minimum: (model === "flat") === (draft.model === "flat") ? draft.minimum : "",
           bands: model === "student_band" && !draft.bands.length ? [{ from: "1", rate: "" }] : draft.bands,
         })}
         options={[
           emptyLabel ? { value: "", label: emptyLabel } : { value: "", label: tx("Choose a model"), disabled: true },
-          ...NEW_MODELS.map((model) => ({ value: model, label: tx(MODEL_TEXT[model]!) })),
+          ...models.map((model) => ({ value: model, label: tx(MODEL_TEXT[model]!) })),
         ]} />
       <FormError message={say(errors.model)} />
       {uses.bands && (
@@ -90,13 +100,31 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel 
           <FormError message={say(errors.rate)} />
         </>
       )}
-      {uses.minimum && (
+      {uses.perOrder && (
+        <>
+          <Field label={tx("Amount per order")} hint={tx("Taken for each paid order. Leave empty while it is not agreed: there is no commission line without it.")}>
+            <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.perOrder} onChange={(event) => set({ perOrder: event.target.value })} />
+          </Field>
+          <FormError message={say(errors.perOrder)} />
+          {isZero(draft.perOrder) && <ZeroNote>{tx("An amount of 0 per order bills nothing.")}</ZeroNote>}
+        </>
+      )}
+      {(uses.minimum || uses.perOrder) && (
         <>
           <Field label={tx(minimumLabel(draft.model))}
             hint={tx(draft.model === "flat" ? "Leave empty while it is not agreed: there is no commission line without it." : "Leave empty for no minimum.")}>
             <Input inputMode="decimal" value={draft.minimum} onChange={(event) => set({ minimum: event.target.value })} />
           </Field>
           <FormError message={say(errors.minimum)} />
+        </>
+      )}
+      {uses.perOrder && (
+        <>
+          <Field label={tx("Cap per month")} hint={tx("Leave empty for no cap.")}>
+            <Input inputMode="decimal" value={draft.cap} onChange={(event) => set({ cap: event.target.value })} />
+          </Field>
+          <FormError message={say(errors.cap)} />
+          {isZero(draft.cap) && <ZeroNote>{tx("A cap of 0 bills nothing. Leave it empty for no cap.")}</ZeroNote>}
         </>
       )}
       {withCurrency && draft.model && (
@@ -123,7 +151,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /** Commission terms in words: the model, then the numbers it uses, each "Not set" when the terms carry none. */
 export function TermsSummary({ terms, currency }: {
-  terms: Pick<CommissionTerms, "model" | "rate_bp" | "minimum_minor" | "bands"> & { cap_minor?: number | null; tiers?: CommissionTerms["tiers"] };
+  terms: Pick<CommissionTerms, "model" | "rate_bp" | "minimum_minor" | "bands"> & { cap_minor?: number | null; per_order_minor?: number | null; tiers?: CommissionTerms["tiers"] };
   /** The currency the amounts are in. */
   currency: string | null;
 }) {
@@ -155,7 +183,10 @@ export function TermsSummary({ terms, currency }: {
           {terms.rate_bp === null ? notSet : rate(terms.rate_bp)}
         </Row>
       )}
-      {uses.minimum && (
+      {uses.perOrder && (
+        <Row label={tx("Amount per order")}>{terms.per_order_minor == null ? notSet : money(terms.per_order_minor, currency)}</Row>
+      )}
+      {(uses.minimum || (uses.perOrder && terms.minimum_minor !== null)) && (
         <Row label={tx(minimumLabel(terms.model))}>
           {terms.minimum_minor === null ? notSet : money(terms.minimum_minor, currency)}
         </Row>

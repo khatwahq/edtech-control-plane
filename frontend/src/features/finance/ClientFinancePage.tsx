@@ -34,7 +34,7 @@ import { TransactionsTab } from "./Transactions";
 /** Terms with every number the API sent; a number it left out reads as not set (only shown when not hidden). */
 function fullTerms(terms: VisibleTerms | null) {
   if (!terms) return null;
-  return { ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null, tiers: terms.tiers ?? null };
+  return { ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null, tiers: terms.tiers ?? null, per_order_minor: terms.per_order_minor ?? null };
 }
 
 const STATE_BADGE: Record<ContractState, "success" | "secondary" | "orange"> = { in_force: "success", upcoming: "orange", ended: "secondary" };

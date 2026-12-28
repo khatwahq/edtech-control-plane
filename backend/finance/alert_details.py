@@ -16,12 +16,12 @@ import uuid
 
 from django.db.models import Prefetch
 
-from . import charges, invoices, monthly, overdue, sales, sales_reconciliation, sales_totals, settlement
+from . import charges, corrections, invoices, monthly, overdue, sales, sales_reconciliation, sales_totals, settlement
 from .models import READERS, SALES_LINES, Contract, Invoice, InvoiceLine
 from .server_costs import cairo_today, exponent
 
 BUSINESS = "clients.business_metrics"
-INVOICE_KINDS = (overdue.OVERDUE_KIND, overdue.PROPOSAL_KIND)
+INVOICE_KINDS = (overdue.OVERDUE_KIND, overdue.PROPOSAL_KIND, corrections.KIND)
 KINDS = (
     *INVOICE_KINDS,
     charges.WAITING_KIND,

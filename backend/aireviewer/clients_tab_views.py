@@ -72,6 +72,7 @@ def _line(line, prices: bool, offer) -> dict:
         "used_bp": line.use.used_bp if line.use else None,
         "cycle_start": line.cycle_start,
         "renews_on": line.renews_on,
+        "cycle_day": line.tenant.cycle_day if line.tenant else None,  # the day set: ``renews_on`` clamps it to a month
         "pending_requests": line.pending,
     }
 
