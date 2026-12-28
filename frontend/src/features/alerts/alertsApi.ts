@@ -18,6 +18,8 @@ export interface Alert {
   severity: Severity;
   subject_type: "panel" | "server" | "client";
   subject_id: string | null;
+  /** The name of its server or client; null for the panel, and for a reader who may not see that server or client. */
+  subject_name?: string | null;
   text: string;
   /** A path of this panel where the condition is handled (e.g. "/finance/conflicts/<id>"), or "". */
   link: string;

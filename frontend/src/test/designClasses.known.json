@@ -150,15 +150,6 @@
   "text-red-600": 4,
   "text-red-700": 3
  },
- "features/alerts/AlertsPage.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-blue-700": 1,
-  "text-foreground": 1,
-  "text-gray-500": 2,
-  "text-gray-900": 3,
-  "text-red-600": 2
- },
  "features/audit/AuditPage.tsx": {
   "bg-blue-50": 1,
   "bg-emerald-100": 1,

@@ -242,6 +242,13 @@ export function formatFeedTimeIn(value: string, now: string | Date, language: "e
   return formatInstantDayShortIn(value, language);
 }
 
+/** A list row's time: "Today 15:55", "Yesterday 22:10", then the day alone ("17 Dec"), on Cairo's calendar; Arabic: "النهارده 15:55". */
+export function formatDayTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
+  const text = formatFeedTimeIn(value, now, language);
+  if (/^\d\d:\d\d$/.test(text)) return `${language === "ar" ? "النهارده" : "Today"} ${text}`;
+  return text === "Yesterday" || text === "امبارح" ? `${text} ${formatClock(value)}` : text;
+}
+
 const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });
 
 const EN_MONTH_LONG = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", month: "long" });
