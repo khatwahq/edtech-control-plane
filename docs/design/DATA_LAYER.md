@@ -52,7 +52,7 @@ Both need the same thing first: that the client's server **records** what it doe
 
 | S6 | **The device is only a browser text.** An iPad calls itself a Mac, so tablets count as computers. | the devices figure is wrong for tablets, and cannot be corrected later | one word per session (phone, tablet, computer), worked out in the browser: a small platform PR is open |
 | S7 | **Only the first and last opening of a lecture are kept.** | "active in March" is not known for a client without the tracker, except from exams and study days | one row per opening, like `WatchBeat` |
-| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: the first platform migration after 1 January 2027 (§13.11) |
+| S8 | **Deleting a user deletes the usage with it** (below). | against the rule "never delete usage data" | keep the rows without the student, as `WatchBeat` does: proposed for right after 1 January 2027 (§13.11, O8) |
 
 Two more facts to know:
 
@@ -313,6 +313,7 @@ unless asked.
 | O5 | Who may write free SQL? | two named people at most |
 | O6 | Store the playback speed with each beat (S5)? | yes if question 5 or 13 matters to you; it is a small field |
 | O7 | "Never delete usage data" against a legal period for rows about people (L3)? It concerns Track B only: the counts of Track A name nobody | ask the lawyer first; if a period is needed, keep the numbers over groups for ever and set a review date for the rows |
+| O8 | When an account is deleted, do its usage rows stay without the person (S8)? | yes, after 1 January, in one change with the rules for deleting accounts |
 
 ## 13. Track A: the numbers of the Learning report (boards 78 and 75)
 
@@ -330,7 +331,7 @@ day and are heavy to compute. And they grow with the number of courses and quest
   The panel keeps every version; the one with the highest `revision` counts (§13.8).
 - **A closed day still changes.** An essay is graded days later, and a browser that was offline sends its events late. So the
   server counts the last 30 days again every night, and sends only the days whose content changed. Only the counts of the day are
-  counted again; a state is sent once, with the day it belongs to (§13.2).
+  counted again; a state is counted once, on its own night (§13.2).
 - **A day is complete or absent.** The server sends it after midnight, for the day that closed.
 - **Limit:** 512 KB as JSON, sent compressed, with the caps below. Counted from field sizes, not measured.
 - **Off by default**, one switch per client in the panel, like the sales events.
@@ -339,8 +340,9 @@ day and are heavy to compute. And they grow with the number of courses and quest
 
 - A **count of the day** can be added up over any period: attempts, passes, answers, sessions.
 - A **state at the end of the day** cannot: how many ever reached lecture 5, how a joining month is doing. The report shows the
-  newest one inside the period. It is true for the night it was counted, so a day that is sent again carries no state, and a day
-  filled in from the past has `null` there.
+  newest one inside the period. It is true for the night it was counted, so it is never counted again for that day, and a day
+  filled in from the past has `null` there. The server keeps that state and sends it **with every revision until the panel has confirmed
+  one that holds it**; after that, revisions carry the counts only. The panel keeps the first state it stored for a day.
 
 Distinct students of two days can never be added. Where the board asks for them over a period, the server has to count
 them itself, or the page shows a daily average. Both are said below.
@@ -445,7 +447,11 @@ group in the document: an exam or a question on one day, a lecture, a joining mo
 - **Days do not disappear from a month.** Exams and questions are the only blocks that a page adds up over days. Their withheld days are
   added together and sent as `rest` with the last day of the month, when at least two days were withheld and 10 different students
   stand behind them. Otherwise only the flag "something was withheld" is sent. The running month has no `rest`: a total that is
-  given every day would show each small day as the difference of two totals.
+  given every day would show each small day as the difference of two totals. The 10 students are counted by the server from its rows;
+  the panel cannot check that, because distinct students of several days cannot be added.
+- **Both sides of a count.** 12 students of whom 11 passed says that one failed. So when 1 to 9 students are on one side of pass / fail,
+  or of "earned something" / "lost something" in a question, neither side's number is sent, and the document says which side is small.
+  The page can still say «أقل من 10 ما نجحوش» of 120.
 - **Nothing can be worked out from the other parts.** Where parts add up to a number that is also sent (the bands of a score), a single
   withheld part would be the difference. Then the next smallest part is withheld too.
 - **A later revision** can push a group over or under the limit. Older revisions are kept but no page, export or API shows them.
@@ -464,6 +470,8 @@ group in the document: an exam or a question on one day, a lecture, a joining mo
   panel first and the servers after.
 - The panel accepts a version for as long as one server sends it, and keeps every stored document as it came. The views turn old
   versions into today's figures; where an old one has no answer, it is `null`.
+- **"The content changed"** means another sha256 of the document without `revision` and `generated_at`, written in one fixed form: UTF-8,
+  keys sorted, no spaces, whole numbers only (a percentage is sent in hundredths), text not escaped. The test documents fix the bytes.
 - Both repositories hold the same signed test documents, one per version. A change without a new one fails the tests on both sides.
 
 ### 13.11 A student who opts out or is deleted
@@ -475,9 +483,9 @@ or to remove in the panel.
 - **After a deletion**, documents that were sent stay as they are. Whether the student is in the *later* counts of an old day depends on S8:
   today the usage goes with the account, so a day that is counted again gets smaller; the panel still holds the earlier
   revision.
-- **S8 is planned right after 1 January 2027**, as one platform change with its own review: the usage rows stay when an account is deleted
-  (`SET_NULL` in place of `CASCADE` for sessions, events, progress, attempts, speaking attempts and enrolments), and everything that says who
-  it was goes. The rows of one deleted student keep one random number that is made at the deletion and stored nowhere else, so that
+- **S8 is proposed for right after 1 January 2027 and needs the owner's yes** (O8, with the platform's proposal for deleting accounts), as one platform change with its own review: the usage rows stay when an account is deleted
+  (`SET_NULL` in place of `CASCADE` for sessions, events, progress, attempts, speaking attempts and enrolments; `WatchBeat` and the lecture openings already do), and everything that says who
+  it was goes. The rows of one deleted student, watch beats and openings included, keep one random number that is made at the deletion and stored nowhere else, so that
   "distinct students" stays right. Uniqueness rules that hold the student need a second look in that change. Orders follow the rules
   for accounts, not this one.
 - Until then no feature of ours may delete an account in bulk.
@@ -492,4 +500,4 @@ or to remove in the panel.
 | 4 | the panel accepts and stores it, behind a switch that is **off by default**, for the whole panel and per client | panel | 3 |
 | 5 | the server computes and sends it; the days before are filled in | platform | 4 deployed |
 | 6 | the report's API and page 78 | panel | 4 |
-| 7 | S8 (keep usage when an account is deleted, §13.11) | platform | first change after 1 January |
+| 7 | S8 (keep usage when an account is deleted, §13.11) | platform | the owner's yes (O8); after 1 January |
