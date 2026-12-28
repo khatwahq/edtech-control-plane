@@ -113,6 +113,13 @@ describe("Client hub", () => {
     expect(router.state.location.pathname).toBe("/clients/c1");
   });
 
+  it.each([["contacts", "people"], ["package", "features"], ["features-file", "features"], ["releases", "releases"]])(
+    "an old ?tab=%s link to the sheet lands on the tab that holds it", async (old, now) => {
+      const { router } = renderApp(`/clients?client=c1&tab=${old}`, meWith("clients.view", "servers.view", "features.manage"), serve);
+      await screen.findByRole("heading", { name: "Client A", level: 1 });
+      expect(router.state.location.search).toBe(`?tab=${now}`);
+    });
+
   it("an archived client can be restored from the menu, and offers no Edit", async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
