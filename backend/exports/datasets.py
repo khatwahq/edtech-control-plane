@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from django.utils import timezone
@@ -14,11 +15,21 @@ from rest_framework import serializers
 
 from core.periods import PERIODS, parse_period
 from expenses.models import LABEL_MAX, Expense, ExpenseAllocation, Service, Vendor
+from expenses.models import READERS as EXPENSE_READERS
 from expenses.models import VIEW as EXPENSES_VIEW
-from expenses.services import filter_expenses
-from finance.models import PAYMENT_FX_CURRENCY, SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
-from finance.services import as_they_are_settled, as_they_count, exponent, in_egp
+from expenses.services import filter_expenses, profit_and_loss
+from finance.models import PAYMENT_FX_CURRENCY, REVENUE, SALES_LINES, CreditNote, Invoice, InvoiceLine, Payment
+from finance.services import (
+    as_they_are_settled,
+    as_they_count,
+    cairo_today,
+    contracts_as_listed,
+    exponent,
+    in_egp,
+    revenue_share_of,
+)
 from fleet.models import Client, ClientContact
+from monitoring.models import ACTIVITY_FIELDS, BusinessDay
 
 from .exceptions import TooManyRows
 
@@ -41,6 +52,37 @@ class _Filters(serializers.Serializer):
 class FinanceFilters(_Filters):
     client = serializers.UUIDField(required=False)
     period = serializers.RegexField(r"^(19|20)\d{2}-(0[1-9]|1[0-2])\Z", required=False)
+
+
+class ContractFilters(_Filters):
+    client = serializers.UUIDField(required=False)
+    status = serializers.ChoiceField(choices=("active", "awaiting_first_payment", "draft", "ended"), required=False)
+
+
+class MonthFilters(_Filters):
+    """``period``: the month, up to the current one (the default)."""
+
+    period = serializers.RegexField(r"^(19|20)\d{2}-(0[1-9]|1[0-2])\Z", required=False)
+
+    def validate_period(self, value: str) -> str:
+        if value > f"{cairo_today():%Y-%m}":
+            raise serializers.ValidationError("A month up to the current one.")
+        return value
+
+
+class PeriodFilters(_Filters):
+    """The period of the profit and loss page; its own default when none is given."""
+
+    period = serializers.ChoiceField(choices=PERIODS, required=False)
+    to = serializers.DateField(required=False)
+
+    def get_fields(self):
+        return {**super().get_fields(), "from": serializers.DateField(required=False)}  # a Python keyword
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        parse_period({name: str(value) for name, value in attrs.items()})
+        return attrs
 
 
 class ClientFilters(_Filters):
@@ -73,6 +115,24 @@ class ExpenseFilters(_Filters):
         return attrs
 
 
+class ActivityFilters(_Filters):
+    """The period of the activity pages; without one the last 30 days."""
+
+    client = serializers.UUIDField(required=False)
+    period = serializers.ChoiceField(choices=PERIODS, required=False)
+    to = serializers.DateField(required=False)
+
+    def get_fields(self):
+        return {**super().get_fields(), "from": serializers.DateField(required=False)}  # a Python keyword
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if "period" not in attrs and "from" not in attrs and "to" not in attrs:
+            attrs["period"] = "30d"  # said here, so that the audit event names it
+        parse_period({name: str(attrs[name]) for name in ("period", "from", "to") if name in attrs})
+        return attrs
+
+
 class NoFilters(_Filters):
     pass
 
@@ -85,6 +145,7 @@ class Dataset:
     filters: type[_Filters]
     columns: tuple[str, ...]
     rows: Callable[[object, dict, dict], list[dict]]  # (user, permissions held, filters)
+    also: tuple[str, ...] = ()  # every one of these is needed as well, as on the page
 
 
 def _capped(queryset, taken: int = 0) -> list:
@@ -135,11 +196,15 @@ def _client(client) -> dict:
     return {"client_id": str(client.pk), "client_slug": client.slug, "client_name": client.name}
 
 
-def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
-    """Invoices, then credit notes, then payments, refunds and reversals. ``period`` is an invoice's month, and the
-    month a credit note was issued or a payment received. One row per currency, never added up. An invoice with a
-    commission line, and its credit notes, show no amount (in no column) without ``clients.business_metrics``, as on
-    the invoice pages. A payment's ``purpose`` and ``service`` are the ones that count now, later corrections included.
+INVOICED, RECEIVED = "invoiced", "received"
+
+
+def _finance_rows(user, held: dict, filters: dict, parts=(INVOICED, RECEIVED)) -> list[dict]:
+    """Invoices, then credit notes (``INVOICED``), then payments, refunds and reversals (``RECEIVED``). ``period`` is
+    an invoice's month, and the month a credit note was issued or a payment received. One row per currency, never added
+    up. An invoice with a commission line, and its credit notes, show no amount (in no column) without
+    ``clients.business_metrics``, as on the invoice pages. A payment's ``purpose`` and ``service`` are the ones that
+    count now, later corrections included.
 
     ``amount`` is as stored: a credit note's, a refund's and a reversal's is positive too, and ``record_type`` gives the
     direction. The two net columns are signed, and each can be added up whole, per currency:
@@ -180,9 +245,9 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
         invoices = invoices.filter(period__year=year, period__month=month)
         notes = notes.filter(issued_on__year=year, issued_on__month=month)
         payments = payments.filter(received_on__year=year, received_on__month=month)
-    invoices = _capped(invoices)
-    notes = _capped(notes, len(invoices))
-    payments = _capped(payments, len(invoices) + len(notes))
+    invoices = _capped(invoices) if INVOICED in parts else []
+    notes = _capped(notes, len(invoices)) if INVOICED in parts else []
+    payments = _capped(payments, len(invoices) + len(notes)) if RECEIVED in parts else []
 
     hidden: set = set()  # the invoices whose totals reveal a client's sales
     if BUSINESS not in held:
@@ -258,6 +323,96 @@ def _finance_rows(user, held: dict, filters: dict) -> list[dict]:
         for item in payments
     ]
     return rows
+
+
+def _invoice_rows(user, held: dict, filters: dict) -> list[dict]:
+    return _finance_rows(user, held, filters, parts=(INVOICED,))
+
+
+def _payment_rows(user, held: dict, filters: dict) -> list[dict]:
+    return _finance_rows(user, held, filters, parts=(RECEIVED,))
+
+
+def _contract_rows(user, held: dict, filters: dict) -> list[dict]:
+    """One row per contract with the status, plan and value the Contracts tab shows (``finance.contract_list``)."""
+    found = contracts_as_listed(user, filters.get("status", ""), filters.get("client"), MAX_ROWS + 1)
+    if len(found) > MAX_ROWS:
+        raise TooManyRows(f"More than {MAX_ROWS} rows. Narrow the filters.", "too_many_rows")
+    rows = []
+    for contract, shown in found:
+        now = shown["current"] or {}
+        value = now.get("value_minor")
+        rows.append(
+            {
+                "id": str(contract.pk),
+                **_client(contract.client),
+                "number": contract.number,
+                "status": shown["status"],
+                "plan": now.get("plan"),
+                "value_kind": now.get("value_kind"),
+                "currency": now.get("value_currency") or now.get("currency"),
+                "amount": None if value is None else _money(value, now["value_currency"]),
+                "starts_on": now.get("starts_on"),
+                "signed_on": now.get("signed_on"),
+                "ends_on": now.get("ends_on"),
+            }
+        )
+    return rows
+
+
+def _share_rows(user, held: dict, filters: dict) -> list[dict]:
+    """The Revenue tab of a month: our share of each client's sales. ``source`` says whether the share is an issued
+    invoice's or our estimate; ``incomplete`` that something of it is not known. The sales are the ones in the share's
+    own currency, never added up over currencies."""
+    year, month = (int(part) for part in filters.get("period", f"{cairo_today():%Y-%m}").split("-"))
+    rows = []
+    for item in revenue_share_of(user, date(year, month, 1))["results"]:
+        share = item["share"]
+        currency = share["currency"] or (item["sales"][0]["currency"] if len(item["sales"]) == 1 else None)
+        sales = next((line for line in item["sales"] if line["currency"] == currency), None)
+        client = item["client"]
+        rows.append(
+            {
+                "client_id": str(client["id"]),
+                "client_slug": client["slug"],
+                "client_name": client["name"],
+                "period": f"{year}-{month:02d}",
+                "currency": currency,
+                "sales_paid": _money(sales["paid_minor"], currency) if sales else None,
+                "sales_reversed": _money(sales["reversed_minor"], currency) if sales else None,
+                "reconciliation": item["reconciliation"],
+                "rate_percent": None if share["rate_bp"] is None else Decimal(share["rate_bp"]) / 100,
+                "share_amount": None if share["amount_minor"] is None else _money(share["amount_minor"], currency),
+                "share_source": share["source"],
+                "incomplete": share["incomplete"],
+                "invoice_number": share["invoice"]["number"] if share["invoice"] else None,
+            }
+        )
+    return rows
+
+
+def _profit_rows(user, held: dict, filters: dict) -> list[dict]:
+    """The profit and loss page's table: one row per month, in EGP, with no total row, so that a column can be added
+    up. ``rates_missing``: money without an exchange rate is left out of that month."""
+    given = {name: str(value) for name, value in filters.items()}
+    found = profit_and_loss(user, given)["converted"]
+    currency = found["currency"]
+    return [
+        {
+            "period": row["month"],
+            "complete": row["complete"],
+            "currency": currency,
+            "revenue": _money(row["revenue_minor"], currency),
+            "expenses": _money(row["expenses_minor"], currency),
+            "profit": _money(row["profit_minor"], currency),
+            "margin_percent": None if row["margin_bps"] is None else Decimal(row["margin_bps"]) / 100,
+            **{f"profit_{name}": _money(row["services"][name]["profit_minor"], currency) for name in Service.values},
+            "untagged_revenue": _money(row["untagged_revenue_minor"], currency),
+            "shared_expenses": _money(row["shared_expenses_minor"], currency),
+            "rates_missing": row["rates_missing"],
+        }
+        for row in found["by_month"]
+    ]
 
 
 # --- clients ----------------------------------------------------------------------------------------------------------
@@ -427,6 +582,39 @@ def _vendor_rows(user, held: dict, filters: dict) -> list[dict]:
     ]
 
 
+# --- activity ---------------------------------------------------------------------------------------------------------
+
+
+def _activity_rows(user, held: dict, filters: dict) -> list[dict]:
+    """One row per client and day, as the client's activity page shows it: counts only, empty where nothing was
+    measured. Our own internal clients are in it, with their ``client_kind``. The orders of a day are one text
+    (``EGP 3 897.00; USD 1 20.00``: currency, count, amount; ``?`` for one not measured), because a day may have several
+    currencies; courses and gateways are not in it."""
+    period = parse_period({name: str(filters[name]) for name in ("period", "from", "to") if name in filters})
+    days = BusinessDay.objects.for_user(user, BUSINESS).filter(day__lte=period.last)
+    if period.first is not None:
+        days = days.filter(day__gte=period.first)
+    if "client" in filters:
+        days = days.filter(client=filters["client"])
+    found = _capped(days.select_related("client").order_by("day", "client__name", "client_id"))
+    return [
+        {
+            "day": row.day,
+            **_client(row.client),
+            "client_kind": row.client.kind,
+            **{name: getattr(row, name) for name in ACTIVITY_FIELDS},
+            "orders": "; ".join(
+                f"{o['currency']} {'?' if o['count'] is None else o['count']} "
+                f"{'?' if o['amount'] is None else format(o['amount'], '.2f')}"
+                for o in sorted(row.orders or [], key=lambda order: order["currency"])
+            )
+            if row.orders is not None
+            else "?",
+        }
+        for row in found
+    ]
+
+
 FINANCE = Dataset(
     key="finance",
     permission="finance.export",
@@ -545,4 +733,111 @@ VENDORS = Dataset(
     rows=_vendor_rows,
 )
 
-DATASETS = {dataset.key: dataset for dataset in (FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS)}
+CONTRACTS = Dataset(
+    key="contracts",
+    permission="finance.export",
+    readers=("finance.view",),
+    filters=ContractFilters,
+    columns=(
+        "id",
+        "client_id",
+        "client_slug",
+        "client_name",
+        "number",
+        "status",
+        "plan",
+        "value_kind",
+        "currency",
+        "amount",
+        "starts_on",
+        "signed_on",
+        "ends_on",
+    ),
+    rows=_contract_rows,
+)
+
+_ONLY_RECEIVED = {"method", "purpose", "service", "net_cash", "fx_rate", "amount_egp"}
+_ONLY_INVOICED = {
+    "number", "status", "period", "due_on", "net_invoiced", "amount_hidden", "settlement", "paid_amount", "open_amount",
+}  # fmt: skip
+
+INVOICES = Dataset(
+    key="invoices",
+    permission="finance.export",
+    readers=("finance.view",),
+    filters=FinanceFilters,
+    columns=tuple(name for name in FINANCE.columns if name not in _ONLY_RECEIVED),
+    rows=_invoice_rows,
+)
+
+PAYMENTS = Dataset(
+    key="payments",
+    permission="finance.export",
+    readers=("finance.view",),
+    filters=FinanceFilters,
+    columns=tuple(name for name in FINANCE.columns if name not in _ONLY_INVOICED),
+    rows=_payment_rows,
+)
+
+REVENUE_SHARE = Dataset(
+    key="revenue_share",
+    permission="finance.export",
+    readers=("finance.view",),
+    also=("sales.view", BUSINESS),
+    filters=MonthFilters,
+    columns=(
+        "client_id",
+        "client_slug",
+        "client_name",
+        "period",
+        "currency",
+        "sales_paid",
+        "sales_reversed",
+        "reconciliation",
+        "rate_percent",
+        "share_amount",
+        "share_source",
+        "incomplete",
+        "invoice_number",
+    ),
+    rows=_share_rows,
+)
+
+PROFIT_AND_LOSS = Dataset(
+    key="profit_and_loss",
+    permission="finance.export",
+    readers=EXPENSE_READERS,
+    also=(REVENUE, BUSINESS),
+    filters=PeriodFilters,
+    columns=(
+        "period",
+        "complete",
+        "currency",
+        "revenue",
+        "expenses",
+        "profit",
+        "margin_percent",
+        *(f"profit_{name}" for name in Service.values),
+        "untagged_revenue",
+        "shared_expenses",
+        "rates_missing",
+    ),
+    rows=_profit_rows,
+)
+
+ACTIVITY = Dataset(
+    key="activity",
+    permission="activity.export",
+    readers=(BUSINESS,),
+    filters=ActivityFilters,
+    columns=("day", "client_id", "client_slug", "client_name", "client_kind", *ACTIVITY_FIELDS, "orders"),
+    rows=_activity_rows,
+)
+
+DATASETS = {
+    dataset.key: dataset
+    for dataset in (
+        FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS, CONTRACTS, INVOICES, PAYMENTS, REVENUE_SHARE,
+        PROFIT_AND_LOSS, ACTIVITY,
+    )
+}  # fmt: skip

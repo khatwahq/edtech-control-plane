@@ -1169,7 +1169,7 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
 # an expense, the very file a person uploaded.
 
 FILE_ANSWERS = {"exports/views.py", "envbackup/views.py", "onboarding/views.py", "expenses/receipt_views.py"}
-TABLE_WRITERS = {"exports/csvfile.py", "exports/views.py"}
+TABLE_WRITERS = {"exports/csvfile.py", "exports/xlsxfile.py", "exports/views.py"}
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)
 _TABLE_FILE = re.compile(
     r"^\s*(?:import|from)\s+(?:csv|openpyxl|xlsxwriter|xlwt)\b|text/csv|application/vnd\.(?:ms-excel|openxmlformats)"
