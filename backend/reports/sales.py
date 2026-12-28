@@ -16,7 +16,7 @@ from crm.models import LOST, PROSPECT_READERS, WON
 from finance import services as finance
 from rbac import services as rbac
 
-from .money import CURRENCY, change_bp
+from .money import CURRENCY, Amount, change_bp
 
 SERIES, SERIES_MAX = 6, 24
 STUCK_DAYS, STUCK_NAMED = 14, 10
@@ -328,13 +328,17 @@ def _sources(user, key: str, book: _Book, came: list) -> dict:
 
     def figures(held: list) -> dict:
         won = [row for row in held if row.won]
+        money = (
+            None if paid is None else Amount(payment for row in won for payment in paid.get(row.client_id, ())).data()
+        )
         return {
             "count": len(held),
             "demos": sum(row.id in demos for row in held),
             "won": len(won),
             "won_bp": _bp(len(won), len(held)),
             "days_to_win": _mean([book.days_to_win(row) for row in won]),
-            "collected_minor": None if paid is None else sum(paid.get(row.client_id, 0) for row in won),
+            "collected_minor": money and money["amount_minor"],
+            "without_rate": money and money["without_rate"],
         }
 
     rows = [{"source": slug, "name": names.get(slug), **figures(held)} for slug, held in found.items()]
@@ -343,14 +347,14 @@ def _sources(user, key: str, book: _Book, came: list) -> dict:
 
 
 def _paid(user) -> dict | None:
-    """``{client id: EGP collected from it, ever}``."""
+    """``{client id: what was collected from it, ever}``; ``None`` when the caller may not see it."""
     held = rbac.effective_permissions(user)
     if any(held.get(name) != "all" for name in ("finance.revenue", "clients.business_metrics")):
         return None
-    found: Counter = Counter()
+    found: dict = defaultdict(list)
     if (first := finance.first_money_day(user)) is not None:
         for row in finance.money_in_egp(user, first, finance.cairo_today()):
-            found[row.client_id] += row.egp or 0
+            found[row.client_id].append(row)
     return dict(found)
 
 

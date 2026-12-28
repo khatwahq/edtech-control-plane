@@ -109,7 +109,9 @@ them the block is `{"hidden": true}`.
 | `response` | the platform's mean time to answer, by month, weighted by the reports |
 | `recovery` | the mean length of the outages that began in the month and have ended |
 
-The checks' and the metrics' days are UTC days, two or three hours off the Cairo day at its edges.
+The checks' and the metrics' days are UTC days, two or three hours off the Cairo day at its edges. So for the first hours after midnight in
+Cairo a period that begins today (one day, or a month on its 1st) has no check yet: `uptime.starts_at` then says when they begin (else `null`), and yesterday's are never shown as today's.
+A server with a failed check never reads 100%: its share is at most 99.99%.
 
 ## 6. Overview (Screen 75), `GET /api/reports/overview/`
 
@@ -152,7 +154,7 @@ period, whenever they came in.
 | `stuck` | now | more than 14 days in the same stage, whatever was logged meanwhile |
 | `lost` | lost | by reason, and from which stage |
 | `packages`, `subjects` | came in | by package (`null`: not decided) and by subject, the 8 most common |
-| `sources` | came in | leads, demos, won, days to win, and what those clients have paid so far (for a reader of the revenue) |
+| `sources` | came in | leads, demos, won, days to win, and what those clients have paid so far (for a reader of the revenue), with the payments that have no exchange rate beside it in `without_rate` |
 
 **The chance of a stage is measured, not set.** The board shows 5, 15, 35 and 60%, and the panel has no place where such a number is entered.
 So it is the share that was won among all leads that ever reached the stage and have ended. Under 10 of them there is no chance (`null`), and
