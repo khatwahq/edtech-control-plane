@@ -81,7 +81,7 @@ describe("RolesPage", () => {
     expect(editor.getByRole("button", { name: "Save role" })).toBeDisabled(); // no name yet
     await user.type(editor.getByLabelText("Role name"), " Helper ");
     await user.click(editor.getByRole("button", { name: "Save role" }));
-    expect(await form("Helper")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("form", { name: "Helper" })).toBeVisible());
     expect(sent).toEqual([{ method: "POST", path: "/api/roles/", body: { name: "Helper", description: "", permissions: { "roles.manage": "all" } } }]);
   });
 
