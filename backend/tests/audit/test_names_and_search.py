@@ -247,6 +247,34 @@ def test_search_stays_in_the_readers_scope_and_never_confirms_a_hidden_name(cloc
     assert _found(mine, str(client.pk)) == set()
 
 
+def test_search_finds_a_name_only_for_a_reader_who_is_shown_it(clock, owner, objects):
+    everyone = sign_in(clock, "all@example.test", {"audit.view": "all"})
+
+    def targets_of(actor, text: str) -> set[str]:
+        return {e["target_type"] for e in actor.client.get(URL, {"search": text}).json()["results"]}
+
+    for kind, (_, name) in objects.items():
+        assert kind in targets_of(owner, name[1:].upper()), kind  # a part of it, in any case
+        if kind != "staff_user":
+            assert targets_of(everyone, name) == set(), kind
+    clients = sign_in(clock, "clients@example.test", {"audit.view": "all", "clients.view": "all"})
+    assert targets_of(clients, "bluebird") == {"client"}  # not the server or the deployment of that name
+    own_leads = sign_in(clock, "sales@example.test", {"audit.view": "all", "crm.view": "own"})
+    assert targets_of(own_leads, "Orchid") == set()  # a lead of someone else
+
+
+def test_search_finds_the_persons_name_an_invoice_number_and_a_release_tag(clock, owner):
+    reader = sign_in(clock, "reader@example.test", {"audit.view": "all"})
+    owner.user.name = "Salma Nabil"
+    owner.user.save(update_fields=["name"])
+    audit.record("roles.deleted", actor=owner.user, target_type="role", target_id=uuid.uuid4())
+    audit.record("finance.invoice_voided", actor=audit.HOST, details={"number": "KH-2026-0042"})
+    assert "roles.deleted" in _found(reader, "salma")
+    assert _found(reader, "2026-0042") == {"finance.invoice_voided"}
+    mine = sign_in(clock, "mine@example.test", {"audit.view": "own"})
+    assert _found(mine, "salma") == set()
+
+
 # --- the action list -------------------------------------------------------------------------------------------------
 
 

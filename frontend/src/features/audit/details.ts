@@ -1,3 +1,5 @@
+import { cairoDayStart, dayPlus } from "@/lib/datetime";
+
 import type { AuditEvent } from "./auditApi";
 
 const MAX_TEXT = 200;
@@ -83,11 +85,9 @@ export function toRow(event: Partial<AuditEvent> | null | undefined, index: numb
   };
 }
 
-/** A day from a date input (yyyy-mm-dd) as the start or end of that day in the browser's time zone, in ISO 8601. */
+/** A day (yyyy-mm-dd) as the first or the last instant of that day in Cairo, as the log's own days are, in ISO 8601. */
 export function dayBoundary(day: string, end: boolean): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  if (!match) return "";
-  const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const moment = end ? new Date(year, month - 1, date, 23, 59, 59, 999) : new Date(year, month - 1, date);
-  return Number.isNaN(moment.getTime()) ? "" : moment.toISOString();
+  if (!end) return cairoDayStart(day);
+  const next = cairoDayStart(day) && cairoDayStart(dayPlus(day, 1));
+  return next && new Date(new Date(next).getTime() - 1).toISOString();
 }

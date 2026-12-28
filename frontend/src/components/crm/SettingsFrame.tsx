@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router";
 
 import { EXPENSE_CATEGORIES_PATH, FINANCE_SETTINGS_PATH, FX_RATES_PATH, SETTINGS_PATH, settingsPages } from "@/components/layout/navigation";
@@ -31,6 +31,8 @@ export function SettingsFrame({ title, sub, at, action, children }: { title: str
   const open = settingsPages(useMe());
   const pagesOf = (paths: readonly string[]) => paths.flatMap((path) => open.filter((page) => page.to === path));
   const tab = TABS.find(({ paths }) => (paths as readonly string[]).includes(at));
+  const current = useRef<HTMLAnchorElement>(null);
+  useEffect(() => current.current?.scrollIntoView?.({ block: "nearest", inline: "center" }), [tab?.id]); // on a phone the later tabs start out of sight
   const beside = pagesOf(tab?.paths ?? []);
   return (
     <div className="flex min-w-0 flex-col gap-6 [line-height:normal]">
@@ -44,7 +46,7 @@ export function SettingsFrame({ title, sub, at, action, children }: { title: str
           if (!paths.length) return <Soon key={id}><span aria-disabled="true" className={cn(TAB, "border-transparent font-medium text-t3 opacity-60")}>{tx(label)}</span></Soon>;
           const to = id === "security" ? paths[0] : pagesOf(paths)[0]?.to;
           return to && (
-            <Link key={id} to={to} aria-current={id === tab?.id ? "page" : undefined} className={cn(TAB, id === tab?.id ? "border-primary font-semibold text-t1" : "border-transparent font-medium text-t3 hover:text-t1")}>{tx(label)}</Link>
+            <Link key={id} ref={id === tab?.id ? current : undefined} to={to} aria-current={id === tab?.id ? "page" : undefined} className={cn(TAB, id === tab?.id ? "border-primary font-semibold text-t1" : "border-transparent font-medium text-t3 hover:text-t1")}>{tx(label)}</Link>
           );
         })}
       </nav>

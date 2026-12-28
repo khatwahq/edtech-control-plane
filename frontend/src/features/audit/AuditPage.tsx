@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronDown, Info, ScrollText, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 
 import { SearchBox } from "@/components/crm/SearchBox";
 import { SettingsFrame } from "@/components/crm/SettingsFrame";
@@ -21,7 +22,7 @@ import { useT } from "@/i18n";
 import { AUDIT_ACTION_AR } from "@/i18n/auditActions";
 import { actionsSaying, auditSentence } from "@/i18n/auditSentences";
 import { fieldErrors } from "@/lib/api/errorMessages";
-import { cairoDayOf, cairoToday, formatClock, formatDayIn, formatExactIn, formatMonthIn } from "@/lib/datetime";
+import { cairoDayOf, cairoToday, dayPlus, formatClock, formatDayIn, formatExactIn, formatMonthIn } from "@/lib/datetime";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -49,12 +50,6 @@ const REFUSALS: Record<string, string> = {
   throttled: "Too many tries in a short time.", owner_required: "Only an Owner may do it.", owner_only: "Only an Owner may do it.",
   self_approval: "Nobody approves their own request.", escalation: "It gives more than they have themselves.", assign_exceeds_actor: "It gives more than they have themselves.",
 };
-
-function daysAgo(days: number): string {
-  const day = new Date();
-  day.setDate(day.getDate() - days);
-  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-}
 
 function useFilters() {
   const filters: Record<FilterName, [string, (value: string) => void]> = {
@@ -228,7 +223,7 @@ export function AuditPage() {
   const events = useAuditEventsQuery({
     search: values.search, search_action: values.search ? words.join(",") : "", area: values.area,
     actor: values.actor, action: values.action, target_type: values.target_type, target_id: values.target_id, outcome: values.outcome,
-    since: back !== undefined ? dayBoundary(daysAgo(back), false) : custom ? dayBoundary(values.from, false) : "",
+    since: back !== undefined ? dayBoundary(dayPlus(cairoToday(), -back), false) : custom ? dayBoundary(values.from, false) : "",
     until: custom ? dayBoundary(values.to, true) : "",
     cursor,
   }, { skip: waitingWords || tooWide });
@@ -241,6 +236,8 @@ export function AuditPage() {
   const filtered = FILTERS.some((name) => values[name]) || Boolean(cursor);
   const clear = () => apply(Object.fromEntries(FILTERS.map((name) => [name, ""])));
 
+  const location = useLocation();
+  const navigate = useNavigate();
   const list = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
   useEffect(() => {
@@ -250,7 +247,16 @@ export function AuditPage() {
     if (event && list.current?.offsetParent === null) document.getElementById("audit-entry")?.focus();
     else if (!event) list.current?.focus();
   }, [event]);
-  const open = (key: string) => { opened.current = key !== event; setEvent(key); };
+  /** On a narrow screen an entry is a page of its own: the browser's Back leads from it to the list. */
+  function open(key: string) {
+    opened.current = key !== event;
+    if (key && !event && window.matchMedia?.("(max-width: 1279px)").matches) {
+      const query = new URLSearchParams(location.search);
+      query.set("event", key);
+      void navigate({ search: query.toString() }, { state: { fromList: true } });
+    } else if (!key && event && (location.state as { fromList?: boolean } | null)?.fromList) void navigate(-1);
+    else setEvent(key);
+  }
 
   // the team when this person may read it, else the people on the page; the chosen one always has a line
   const people = new Map<string, string>((users ?? []).map((user) => [user.id, user.name || user.email]));
@@ -258,7 +264,7 @@ export function AuditPage() {
   if (values.actor && !people.has(values.actor)) people.set(values.actor, tx("One person"));
 
   const today = cairoToday();
-  const yesterday = cairoDayOf(new Date(new Date(`${today}T10:00:00Z`).getTime() - 86_400_000).toISOString());
+  const yesterday = dayPlus(today, -1);
   const days: { day: string; rows: AuditRow[] }[] = [];
   for (const row of rows) {
     const day = cairoDayOf(row.createdAt);

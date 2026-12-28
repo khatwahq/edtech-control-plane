@@ -7,9 +7,10 @@
 
 Newest first, cursor-paginated. Filters: ``actor`` (staff user id), ``action`` (a catalog key), ``target_type`` and
 ``target_id``, ``outcome`` (``success``/``refused``), ``since`` and ``until`` (ISO 8601, inclusive), and ``search``: a
-part of the action's key or label, of the actor's label or of the target's id, in any case. The search reads only what
-the answer shows every reader; it never looks in the target's name, which some readers may not see. ``area`` is one
-part of the panel (``catalog.AREAS``, or ``other``). ``search_action`` (catalog keys, comma-separated) widens ``search``
+part of the action's key or label, of the actor's label or name, of the target's id, or of an invoice number or release
+tag in the details, in any case. A target's name is searched only among the names the answer shows this reader
+(``targets.named_like``), so a search never confirms a name they may not see. ``area`` is one part of the panel
+(``catalog.AREAS``, or ``other``). ``search_action`` (catalog keys, comma-separated) widens ``search``
 with the actions whose words in the reader's language match it: the panel holds those words. There is no write, export
 or delete endpoint: nobody, an Owner included, changes the log through the application.
 
@@ -86,7 +87,7 @@ def _filters(params) -> dict:
     return lookups
 
 
-def _search(params) -> Q:
+def _search(user, params) -> Q:
     text = params.get("search", "").strip()
     if not text:
         return Q()
@@ -101,7 +102,11 @@ def _search(params) -> Q:
         Q(action__in=labelled)
         | Q(action__icontains=text)
         | Q(actor_label__icontains=text)
+        | Q(actor__name__icontains=text)
         | Q(target_id__icontains=text)
+        | Q(details__number__icontains=text)
+        | Q(details__tag__icontains=text)
+        | targets.named_like(user, text)
     )
 
 
@@ -110,7 +115,7 @@ class AuditEventListView(APIView):
 
     def get(self, request):
         params = request.query_params
-        events = AuditEvent.objects.for_user(request.user, PERMISSION).filter(_search(params), **_filters(params))
+        events = AuditEvent.objects.for_user(request.user, PERMISSION).filter(_search(request.user, params), **_filters(params))
         paginator = NewestFirst()
         page = paginator.paginate_queryset(events.annotate(actor_name=F("actor__name")), request, view=self)
         context = {"target_names": targets.names(request.user, page)}

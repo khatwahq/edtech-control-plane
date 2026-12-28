@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
+import { cairoDayStart, cairoToday, dayPlus } from "@/lib/datetime";
 import { chooseDay, chooseOption } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -92,10 +93,7 @@ describe("Audit page", () => {
   it("shows the last 7 days at first", async () => {
     const first = renderApp("/audit", reader, auditServer());
     await screen.findByRole("article");
-    const week = new Date();
-    week.setDate(week.getDate() - 6);
-    week.setHours(0, 0, 0, 0);
-    expect(auditRequests(first.fetch).at(-1)!.searchParams.get("since")).toBe(week.toISOString());
+    expect(auditRequests(first.fetch).at(-1)!.searchParams.get("since")).toBe(cairoDayStart(dayPlus(cairoToday(), -6)));
   });
 
   it("keeps the filters in the URL and sends them to the server", async () => {
@@ -127,6 +125,22 @@ describe("Audit page", () => {
     expect(auditRequests(fetch).at(-1)!.searchParams.get("search_action")).toBe("finance.expense_recorded");
     // never asked with the word alone first
     expect(auditRequests(fetch).filter((url) => url.searchParams.get("search") && !url.searchParams.get("search_action"))).toEqual([]);
+  });
+
+  it("on a phone the browser's Back leads from an entry to the list", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 1279px)", media: query, addEventListener() {}, removeEventListener() {} }));
+    const user = userEvent.setup();
+    const { router } = renderApp("/audit?period=all", reader, auditServer({ next: null, previous: null, results: [named, event] }));
+    const day = await screen.findByRole("list", { name: "3 Dec 2026" });
+    await user.click(within(day).getAllByRole("button")[1]!);
+    await waitFor(() => expect(router.state.location.search).toContain("event="));
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname + router.state.location.search).toBe("/audit?period=all");
+    // the page's own way back does the same, and adds nothing to the history
+    await user.click(within(await screen.findByRole("list", { name: "3 Dec 2026" })).getAllByRole("button")[1]!);
+    await waitFor(() => expect(router.state.location.search).toContain("event="));
+    await user.click(screen.getByRole("button", { name: "Back to the list" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?period=all"));
   });
 
   it("goes from an entry to everything about it, or to the person's own", async () => {
@@ -228,8 +242,14 @@ describe("audit details", () => {
   });
 
   it("turns a day into the start or end of that local day, and ignores anything else", () => {
-    expect(new Date(dayBoundary("2026-12-01", false)).getHours()).toBe(0);
-    expect(new Date(dayBoundary("2026-12-01", true)).getMinutes()).toBe(59);
+    // Cairo's day, whatever the browser's zone: two hours ahead in winter, three in summer
+    expect(dayBoundary("2026-12-01", false)).toBe("2026-11-30T22:00:00.000Z");
+    expect(dayBoundary("2026-12-01", true)).toBe("2026-12-01T21:59:59.999Z");
+    expect(dayBoundary("2026-07-01", false)).toBe("2026-06-30T21:00:00.000Z");
+    // the days the clock changes: 23 hours long in April, 25 in October
+    const hours = (day: string) => Math.round((new Date(dayBoundary(day, true)).getTime() - new Date(dayBoundary(day, false)).getTime()) / 3_600_000);
+    expect([hours("2026-04-24"), hours("2026-10-29"), hours("2026-10-30")]).toEqual([23, 25, 24]);
+    expect(dayBoundary("2026-02-31", false)).toBe("");
     expect(dayBoundary("2026-12-01T00:00", false)).toBe("");
     expect(dayBoundary("", true)).toBe("");
   });
