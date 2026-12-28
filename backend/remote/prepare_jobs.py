@@ -9,6 +9,7 @@ step (re-validating it) and records what happened; this module only calls ``remo
   of ``STAGES`` that the release brings (``server-app.sh``, ``server-env.sh``, ``server-sites.sh``,
   ``server-harden.sh``), each only when the one before ended ``ok``; when the last one did, the same job removes the
   panel's root key line at once (``close``'s work);
+- ``make_keys``: the server's missing SSH keys, generated and encrypted here (no connection);
 - ``close``: that removal again, when the Owner asks (``key_left``).
 """
 
@@ -19,8 +20,9 @@ import logging
 from celery import shared_task
 
 from deployments import services as deployments
+from vault import services as vault
 
-from . import services
+from . import keys, services
 from .actions import RemoteAction
 
 logger = logging.getLogger(__name__)
@@ -119,3 +121,16 @@ def run(prepare_id: str) -> None:
 @shared_task(ignore_result=True, soft_time_limit=CLOSE_SOFT_LIMIT, time_limit=CLOSE_SOFT_LIMIT + 60)
 def close(prepare_id: str) -> None:
     _close(prepare_id)
+
+
+@shared_task(ignore_result=True, soft_time_limit=60, time_limit=90)
+def make_keys(request_id: str) -> None:
+    """Its argument is the key request's id. Nothing of a key is logged or returned."""
+    if not vault.ssh_kek_configured():
+        deployments.server_keys.fail(request_id, "not_ssh_worker")
+        return
+    try:
+        deployments.server_keys.make(request_id, keys.generate)
+    except Exception as exc:  # rolled back: no key was kept
+        logger.error("SSH keys of request %s failed in the worker (%s)", request_id, type(exc).__name__)
+        deployments.server_keys.fail(request_id, "worker_error")

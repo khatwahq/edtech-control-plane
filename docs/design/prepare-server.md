@@ -13,13 +13,16 @@ hardening, the env files, nginx sites or the certificate.
 ## 1. Which key and which user
 
 - **A separate key pair, the existing per-server `ssh_bootstrap` credential** (fleet.ServerCredential: Ed25519,
-  generated in the ssh-worker by the Owner's host command `ssh_key generate --server <label> --kind bootstrap`,
-  encrypted with SSH_KEK at once, **destroyed 24 h after issue whatever happens**). Keys are still made only by the
-  host command (phase-3 §0: never an API). The panel **shows its public half only**, with its fingerprint and expiry,
+  generated in the ssh-worker, encrypted with SSH_KEK at once, **destroyed 24 h after issue whatever happens**).
+  - **Made from the panel** (owner, 17 Dec 2026; this replaces "never an API" of phase-3 §0 for these two keys): an Owner asks
+    with a step-up (`POST /api/servers/<id>/prepare/keys/`) and the ssh-worker makes what is missing. A private half never leaves it.
+  - Refused while the server is being prepared or deployed. The host command `ssh_key` still works, and is the only way to
+    rotate or destroy a key.
+  - The panel **shows its public half only**, with its fingerprint and expiry,
   for the Owner to give Contabo as the order's "SSH key" (or to add to root's `authorized_keys`).
 - **User `root`**, key login only (`PermitRootLogin prohibit-password`, what Contabo sets with an SSH key). The
   forced-command `ssh_edtech_ops` key keeps its narrow rights: it is only *written* to the server (`--pubkey`), never
-  used to log in during prepare. Both keys must exist before a prepare starts; the dialog names the two host commands.
+  used to log in during prepare. Both keys must exist before a prepare starts; the panel makes them.
 - **Root access ends as the last step, by the panel.** `edtech-ops-setup.sh` does not touch root's `authorized_keys`
   (read at platform `main` d3c3666), so after `status:"ok"` the panel runs one fixed root command that removes every
   line holding its own bootstrap key's base64 blob from `/root/.ssh/authorized_keys`, then checks that root now
@@ -81,7 +84,7 @@ host-key alert. Every later connection pins it before authentication; a pin chan
 `host_key_changed`.
 
 On `ok`: the server moves `planned` → `provisioned` (it is fresh: no release, never deployed), audited.
-Events: `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
+Events: `server.ssh_keys_requested`, `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
 `remote.prepare_run` per SSH session (every root session told to all Owners); `server.prepare_finished` (outcome,
 code, result fields; alert `server.prepare_failed`, warning, resolved by a later `ok`); `server.prepare_key_left`
 (critical alert `server.prepare_root_key_left`). Never a key, stdin, the log or an address in the audit log.
@@ -89,7 +92,7 @@ code, result fields; alert `server.prepare_failed`, warning, resolved by a later
 ## 4. What the Owner sees (Servers sheet, Owner only: "Prepare server")
 
 1. The provisioning public key to add (copy-free: it is shown, selectable) with its fingerprint and expiry, or the
-   two host commands when a key is missing; the release (verified, with `server_scripts`); type the label; code.
+   a button that makes the missing keys; the release (verified, with `server_scripts`); type the label; code.
 2. The presented fingerprint, "compare it with the provider's console", Confirm (code); the hold's end.
 3. Run setup (label, code) → live progress (fetching, running, closing).
 4. `ok`: "Prepared. Next: First deploy with features file" → the client's deploy screen (#111's flow).

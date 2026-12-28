@@ -1293,7 +1293,8 @@ def maintenance_hours(server_id, now=None, days: int = 7) -> float:
 # --- per-server SSH keys (ServerCredential, decision 25) --------------------------------------------------------------
 #
 # Written only by the Owner's host command ``ssh_key`` (run in the ssh-worker, the one process with SSH_KEK), by remote
-# after a bootstrap or a first dry-run with a rotated key, and by the expiry sweep. Never by an API. The private key is
+# after a bootstrap or a first dry-run with a rotated key, by the expiry sweep, and by the ssh-worker when an Owner asks
+# for a server's keys (deployments.ssh_keys): never in the web process. The private key is
 # encrypted here at once and decrypted only for remote; no function returns it to anything else, and no audit event,
 # log line or alert carries it (fingerprints only).
 
@@ -1327,15 +1328,23 @@ def ssh_private_key(row: ServerCredential) -> bytes:
 
 
 def add_ssh_key(
-    server_id, kind: str, *, public_key: str, fingerprint: str, private_key: bytes, replace: bool = False
+    server_id,
+    kind: str,
+    *,
+    public_key: str,
+    fingerprint: str,
+    private_key: bytes,
+    replace: bool = False,
+    actor: str = audit.HOST,
 ) -> ServerCredential:
-    """Stores a newly generated key of ``kind`` for the server, encrypted with SSH_KEK (host command ``ssh_key``).
+    """Stores a newly generated key of ``kind`` for the server, encrypted with SSH_KEK: for the host command
+    ``ssh_key`` and, when an Owner asks from the panel, the ssh-worker's ``make_keys`` (``actor`` = system).
 
     - ``ssh_edtech_ops``: refused while one is active unless ``replace`` (a rotation): the old row is then marked
       ``rotated_at`` and keeps its ciphertext until the new key passes a dry-run (``destroy_rotated_keys``) or the
       Owner destroys it.
     - ``ssh_bootstrap``: expires 24 h after issue. ``replace`` destroys an active one first (a retry needs a new key).
-    Audited as the host: ``server.ssh_key_generated`` or ``server.ssh_key_rotated``, fingerprints only."""
+    Audited as ``actor``: ``server.ssh_key_generated`` or ``server.ssh_key_rotated``, fingerprints only."""
     if kind not in ServerCredential.Kind.values:
         raise ValueError(f"unknown key kind {kind!r}")
     with transaction.atomic():
@@ -1347,7 +1356,7 @@ def add_ssh_key(
         if old is not None and not replace:
             raise Conflict("This server already has an active key of this kind: rotate it instead.", "key_exists")
         if old is not None and kind in (ServerCredential.Kind.SSH_BOOTSTRAP,):
-            _destroy(old, now, reason="replaced", actor=audit.HOST)
+            _destroy(old, now, reason="replaced", actor=actor)
         elif old is not None:
             old.rotated_at = now
             old.save(update_fields=["rotated_at", "updated_at"])
@@ -1376,14 +1385,14 @@ def add_ssh_key(
         if old is not None and kind in (ServerCredential.Kind.SSH_EDTECH_OPS,):
             ssh_event(
                 "server.ssh_key_rotated",
-                actor=audit.HOST,
+                actor=actor,
                 server_id=row.server_id,
                 details={**_key_details(row), "previous_fingerprint": old.fingerprint},
             )
         else:
             ssh_event(
                 "server.ssh_key_generated",
-                actor=audit.HOST,
+                actor=actor,
                 server_id=row.server_id,
                 details={**_key_details(row), "expires_at": row.expires_at},
             )
