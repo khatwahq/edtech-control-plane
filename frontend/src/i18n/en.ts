@@ -78,6 +78,7 @@ export const en = {
   "nav.group.admin": "Admin",
   "nav.roles": "Roles",
   "nav.staff": "Staff",
+  "nav.serverAccess": "Server access (SSH)",
   "nav.pipeline": "Pipeline",
   "nav.audit": "Audit log",
   "nav.settings": "Settings",

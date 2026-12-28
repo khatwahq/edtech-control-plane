@@ -4,7 +4,7 @@ import {
   aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, paymentReaders, packageManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
-  roleReaders, serverReaders, staffReaders,
+  roleReaders, serverAccessKeepers, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { SettingsLayout } from "@/components/crm/SettingsLayout";
@@ -12,6 +12,7 @@ import { AccountPage } from "@/features/account/AccountPage";
 import { AlertsPage } from "@/features/alerts/AlertsPage";
 import { InboxPage } from "@/features/inbox/InboxPage";
 import { AuditPage } from "@/features/audit/AuditPage";
+import { ServerAccessPage } from "@/features/server-access/ServerAccessPage";
 import { BusinessPage, ClientBusinessPage } from "@/features/business/BusinessPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
@@ -155,6 +156,7 @@ export const routes: RouteObject[] = [
                   { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },
+              { path: "server-access", element: <RequirePermission anyOf={serverAccessKeepers}><ServerAccessPage /></RequirePermission> },
               // The audit log is its own page, in the look of the CRM's Activity page
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
               { path: "*", element: <NotFoundPage /> },

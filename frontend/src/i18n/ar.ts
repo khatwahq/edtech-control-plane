@@ -79,6 +79,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "nav.group.admin": "الإدارة",
   "nav.roles": "الأدوار",
   "nav.staff": "الفريق",
+  "nav.serverAccess": "دخول السيرفرات (SSH)",
   "nav.pipeline": "مراحل البيع",
   "nav.audit": "سجل المراجعة",
   "nav.settings": "الإعدادات",
