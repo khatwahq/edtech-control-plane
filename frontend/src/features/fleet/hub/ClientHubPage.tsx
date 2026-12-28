@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { DetailHeader } from "@/components/layout/PageHeader";
-import { brandEditors, onboardReaders, clientFinanceReaders, financeReaders, serverReaders } from "@/components/layout/navigation";
+import { brandEditors, deployReaders, onboardReaders, clientFinanceReaders, financeReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
@@ -13,6 +13,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useGetInvoicesQuery } from "@/features/finance/financeApi";
 import { openInvoiceCount } from "@/features/finance/moneyTotals";
+import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
@@ -21,7 +22,9 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { useGetClientQuery } from "../fleetApi";
 import { CLIENT_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import type { ClientDetail } from "../fleetApi";
+import { NoBusinessSource } from "../NoBusinessSource";
 import { SuspendActions, SuspensionNote } from "../Suspension";
+import { ArchiveMenu } from "./ArchiveMenu";
 import { BrandTab } from "./BrandTab";
 import { HealthChip, NextStepButton } from "./HeaderExtras";
 import { ActivityTab } from "./ActivityTab";
@@ -62,6 +65,8 @@ export function ClientHubPage() {
   const { currentData: client, error, refetch } = useGetClientQuery(clientId);
   const readsServers = serverReaders.some((key) => hasPermission(me, key));
   const readsFeatureFiles = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // signing requests and signed files
+  const canManage = hasPermission(me, "clients.manage"); // edit, archive and the pinned release
+  const editsBrand = hasPermission(me, "clients.brand.edit");
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
   const readsBrand = [...onboardReaders, ...brandEditors].some((key) => hasPermission(me, key)); // the data needs clients.onboard, the edit link clients.brand.edit
   const readsActivity = useActivityAccess().any;
@@ -71,7 +76,8 @@ export function ClientHubPage() {
   const owed = openInvoiceCount(useGetInvoicesQuery({ client: clientId }, { skip: !financeReaders.some((key) => hasPermission(me, key)) }).currentData?.results); // invoices need finance.view or finance.manage
 
   const wanted = params.get("tab");
-  const readsPlatform = readsServers; // the servers, domain and data of the client; deploys and the pinned release are on their own pages
+  // the servers, domain and data (a server reader), the client's deployments (a deploy reader) and its pinned release
+  const readsPlatform = readsServers || canManage || deployReaders.some((key) => hasPermission(me, key));
   // The old `?tab=deployments` and `?tab=releases` addresses now open Platform.
   const tab = (["platform", "deployments", "releases"].includes(wanted ?? "") && readsPlatform) ? "platform"
     : (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
@@ -112,6 +118,7 @@ export function ClientHubPage() {
                 <NextStepButton clientId={client.id} />
               </>
             )}
+            {canManage && <ArchiveMenu client={client} />}
           </>
         )}
         tabs={
@@ -130,8 +137,10 @@ export function ClientHubPage() {
       />
       <div className="mt-6 leading-[normal]">
         {client.status !== "archived" && <div className="mb-5"><SuspensionNote clientId={client.id} /></div>}
+        {client.business_source_missing && <div className="mb-5"><NoBusinessSource /></div>}
+        {tab === "brand" && editsBrand && client.kind === "customer" && <div className="mb-5 empty:hidden"><BrandEditNote clientId={client.id} /></div>}
         {tab === "platform" ? (
-          <div className={BOARD_LEADING}><PlatformTab client={client} /></div>
+          <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} /></div>
         ) : tab === "features" ? <div className={BOARD_LEADING}><FeaturesTab client={client} /></div>
           : tab === "brand" ? <div className={BOARD_LEADING}><BrandTab client={client} /></div>
           : tab === "money" ? <MoneyTab client={client} />
