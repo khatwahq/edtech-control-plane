@@ -122,6 +122,15 @@ def test_the_same_revision_with_other_content_is_refused_and_told_the_highest(cl
     assert "240" not in alert.text + json.dumps(event.details)  # no figure of the document
 
 
+def test_the_state_of_a_day_is_taken_once(client, platform):
+    send(client, platform)
+    again = send(client, platform, doc(platform, revision=2))
+    assert (again.status_code, again.json()["code"]) == (422, "state_twice")
+    assert send(client, platform, doc(platform, revision=2, state=None)).status_code == 204
+    assert send(client, platform).status_code == 204  # the first one again is still "already here"
+    assert [(row.revision, row.has_state) for row in rows(platform)] == [(1, True), (2, False)]
+
+
 def many(platform, count: int) -> None:
     key = ReportSigningKey.objects.get(server=platform.server)  # guard: unscoped-ok: test
     LearningDocument.objects.bulk_create(  # guard: unscoped-ok: test

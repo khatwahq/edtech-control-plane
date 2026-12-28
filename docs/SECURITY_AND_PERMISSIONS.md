@@ -2075,7 +2075,8 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
 - **Counts only**: no name, no student id, no free text. No number about fewer than 10 students, and none that lets one be
   worked out: such a document is refused whole. The server withholds first, so the small number never leaves it.
 - A document is append-only (database triggers) and never purged. A correction is a higher revision of the day. The same
-  revision with other content is `409 conflict` with the highest revision held, an alert and an audit event.
+  revision with other content is `409 conflict` with the highest revision held, an alert and an audit event. A day's
+  state is taken once (`state_twice`), and no day before 2024 is taken, since a document cannot be removed.
 - More than 31 revisions of a day open an alert; from 100 on the day is refused. No figure stands in an alert, an audit
   event or a log line.
 

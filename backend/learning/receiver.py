@@ -139,6 +139,10 @@ def _store(server: Server, client: Client, signer, envelope: dict, data: dict) -
         highest = held.order_by("-revision").values_list("revision", flat=True).first()
         _conflict(server, client, same, data["content_sha256"])
         return Answer(409, "conflict", highest)
+    # guard: unscoped-ok: the same rows
+    if data["state"] is not None and held.filter(has_state=True).exists():
+        # A past night cannot be counted again (§13.2): a second state of a day would be the state of another day.
+        return Answer(422, "state_twice")
     count = held.count()
     if count >= MANY_REVISIONS:
         _many(server, client, day)
