@@ -7,7 +7,7 @@ pass as this one. :func:`parse` runs only on a payload whose signature was check
 one fixed code, never an echo.
 
 **A number is one of five things** (§13.9): a count of 0, a count of 10 or more, ``null`` (not measured), ``"<10"``
-(withheld: fewer than 10 students) or ``"hidden"`` (big enough, but it would give a withheld one away). A count of 1
+(withheld: fewer than 10 students) or ``"hidden"`` (withheld too, as it would give one away: of any size). A count of 1
 to 9 is refused (``small_count``), whatever it counts: fewer than 10 attempts are fewer than 10 students too. What the
 panel cannot see is a count of 10 attempts made by 3 students: the server withholds that.
 
@@ -39,7 +39,9 @@ MAX_SUM = 10**15
 MAX_COURSES, MAX_LECTURES, MAX_EXAMS, MAX_QUESTIONS, MAX_COHORTS = 50, 100, 200, 500, 24
 FULL = 10_000  # 100%, in hundredths of a percent
 MINIMUM = 10  # students: below this no number about them is given
+TINY = 2 * (MINIMUM - 1)  # up to here two groups under 10 can make up the whole
 SMALL, HIDDEN = "<10", "hidden"
+FIRST_DAY = date(2024, 1, 1)  # no platform is older, and a document that was kept is never deleted
 
 KEYS = (
     "schema", "server", "client", "day", "revision", "generated_at", "tz", "measured_by", "truncated", "state",
@@ -100,19 +102,24 @@ def _known(*values) -> bool:
 
 
 def _parts(total, parts: list) -> None:
-    """Parts that add up to ``total``. One withheld number alone, a part or the total, could be worked out from the
-    others."""
-    known = [part for part in parts if _known(part)]
+    """Parts that add up to ``total``. What is withheld must stay unknown: two numbers at least, 10 students at least
+    together, and the word for them may not tell more than the size of what is left (18 as two parts under 10 is 9 and
+    9), so up to 9 for each withheld part all of them are ``hidden``."""
     if total is None and any(part is not None for part in parts):
         raise Invalid("not_measured")
     _group(total, parts)
+    known = [part for part in parts if _known(part)]
+    withheld = [part for part in parts if part is not None and not _known(part)]
     if total in (HIDDEN,) and len(known) == len(parts):
         raise Invalid("can_be_worked_out")
     if not _known(total):
         return
-    if sum(known) > total or (len(known) == len(parts) and sum(known) != total):
+    left = total - sum(known)
+    if left < 0 or (left and len(known) == len(parts)):
         raise Invalid("does_not_add_up")
-    if len(parts) - len(known) == 1 and None not in parts:
+    if None in parts or not withheld:
+        return
+    if len(withheld) == 1 or left < MINIMUM or (SMALL in withheld and left <= (MINIMUM - 1) * len(withheld)):
         raise Invalid("can_be_worked_out")
 
 
@@ -122,9 +129,13 @@ def _at_most(part, whole) -> None:
 
 
 def _part(part, whole) -> None:
-    """A part beside its whole: 138 of 140 says that 2 did not, so such a part is withheld (``hidden``)."""
+    """A part beside its whole: 138 of 140 says that 2 did not, so such a part is withheld (``hidden``). In a whole of
+    up to 18 every part is under 10 or that near, and there only ``hidden`` is said: ``"<10"`` for some of them would
+    give the others away (10 of 11)."""
     _at_most(part, whole)
     if _known(part, whole) and 0 < whole - part < MINIMUM:
+        raise Invalid("can_be_worked_out")
+    if part in (SMALL,) and _known(whole) and whole <= TINY:
         raise Invalid("can_be_worked_out")
 
 
@@ -169,8 +180,11 @@ def _exam(raw: Any) -> dict:
     for key in ("retakes", "ungraded", "with_pass_mark"):
         _part(row[key], attempts)
     _parts(row["with_pass_mark"], [row["passed"], row["failed"]])
-    for key in ("passed", "failed"):  # a withheld ``with_pass_mark`` says nothing against it, but the attempts do
-        _part(row[key], attempts)
+    if _known(attempts) and row["with_pass_mark"] in (HIDDEN,):
+        # Passed, failed and "had no pass mark" add up to the attempts, and the third is what is withheld.
+        _parts(attempts, [row["passed"], row["failed"], HIDDEN])
+        if attempts <= TINY and _known(row["passed"]) | _known(row["failed"]):  # it may itself be fewer than 10
+            raise Invalid("small_group")
     if _known(attempts, row["score_sum"]):
         ungraded = row["ungraded"]
         if ungraded in (HIDDEN,):  # so near all of them that 1 to 9 are graded
@@ -343,6 +357,8 @@ def parse(payload: bytes) -> dict:
     generated_at, day = base.stamp(data["generated_at"]), _day(data["day"])
     if generated_at.astimezone(ZoneInfo(TZ)).date() <= day:
         raise Invalid("day_not_closed")
+    if day < FIRST_DAY:
+        raise Invalid("day_too_old")
     measured = base._object(data["measured_by"], ("tracker", "watch"))
     if measured["tracker"] not in ("on", "off") or measured["watch"] not in ("beats", "events", "none"):
         raise Invalid("unknown_value")
