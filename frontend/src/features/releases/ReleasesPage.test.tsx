@@ -58,6 +58,7 @@ describe("Releases page", () => {
     const old = screen.getByRole("row", { name: /v1\.3\.0/ });
     expect(old).toHaveTextContent("Withdrawn");
     expect(old).toHaveTextContent("1 client · needs an update");
+    expect(within(old).getAllByText(/needs an update/)).toHaveLength(2); // the wide column, and the phone line under the version
     const waiting = screen.getByRole("row", { name: /v1\.4\.1/ });
     expect(waiting).toHaveTextContent("Not ready");
     expect(waiting).toHaveTextContent("No client yet");
