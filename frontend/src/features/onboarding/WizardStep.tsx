@@ -5,7 +5,6 @@ import { Link } from "react-router";
 import { clientFinanceReaders, clientReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { clientPagePath } from "@/features/fleet/clientPath";
@@ -135,9 +134,12 @@ function Prepare({ detail, part, onStep }: { detail: OnboardingDetail; part: "co
   );
 }
 
-function Later() {
+/** The list is one for every client, in Settings; only its keepers may open it (backend fleet/access_keys.py). */
+function TeamAccess() {
   const tx = useBoardText();
-  return <p className="m-0"><StatusBadge>{tx("Soon")}</StatusBadge></p>;
+  return hasPermission(useMe(), "servers.access.manage")
+    ? <Actions><Go primary to="/server-access">{tx("Open Server access")}</Go></Actions>
+    : <p className="m-0 text-[12.5px] text-t3">{tx("Only someone who may change that list opens it. Ask an Owner.")}</p>;
 }
 
 function Deploy({ detail }: { detail: OnboardingDetail }) {
@@ -165,7 +167,7 @@ export function StepBody({ step, detail, draft, onStep }: { step: string; detail
     case "server_setup": return <ServersOf detail={detail} />;
     case "server_confirm": case "prepare": return <Prepare key={step} detail={detail} part={step === "prepare" ? "prepare" : "confirm"} onStep={onStep} />;
     case "domain": return <DomainSetup clientId={detail.client.id} />;
-    case "team_access": case "recovery_key": return <Later />;
+    case "team_access": return <TeamAccess />;
     case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
     case "deploy": return <Deploy detail={detail} />;
     default: return null;

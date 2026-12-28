@@ -158,7 +158,7 @@ function OnCloudflare({ clientId, state, server, seesServers, manage }: { client
         <p className="m-0 text-[13px] leading-[1.6] text-t2">{tx("The panel makes the records of the domain, www, dashboard and api, and points them at the server. It never touches any other record.")}</p>
         <Records state={state} />
         {differences("records")}
-        {!server && <p className="m-0 text-[13px] text-t3">{tx(seesServers ? "The records are written once the server is set up." : "Writing the records needs the permission to see servers.")}</p>}
+        {!server && <p className="m-0 text-[13px] text-t3">{tx(seesServers ? "Confirm the server first: the records need its address and its fingerprint." : "Writing the records needs the permission to see servers.")}</p>}
         {refused("records")}
         {manage && server && <div><Button type="button" variant={state.records.length && !asked ? "secondary" : "default"} disabled={busy} onClick={() => run("records")}>{tx(state.records.length ? "Write the records again" : "Write the records")}</Button></div>}
       </Part>
@@ -168,7 +168,7 @@ function OnCloudflare({ clientId, state, server, seesServers, manage }: { client
           <p className="m-0 text-[13px] leading-[1.6] text-t2">{tx("Visitors reach the site through Cloudflare, encrypted all the way to the server. The API and signed-in pages are never kept there. The api name stays straight to the server, because large videos are uploaded to it.")}</p>
           {proxied && state.ssl_strict && state.cache_rule && <Note tone="ok" title={tx("The site goes through Cloudflare.")}>{tx("SSL is Full (strict), and the API and signed-in pages are not cached.")}</Note>}
           {!proxied && blockers.length > 0 && <Note tone="warn" title={tx("Not possible yet. The domain works without it.")}><ul className="m-0 list-disc ps-5">{blockers.map(({ code }) => <li key={code}>{tx(domainWords(code))}</li>)}</ul></Note>}
-          {!proxied && owner && server && blockers.some(({ code }) => code === "real_ip_unconfirmed") && <RealIp clientId={clientId} server={server} />}
+          {!proxied && owner && server && server.status !== "planned" && blockers.some(({ code }) => code === "real_ip_unconfirmed") && <RealIp clientId={clientId} server={server} />}
           {differences("proxy")}
           {asked && state.step === "proxy" && state.error === "needs_zone_confirmation" && <div className="flex items-start gap-2.5 text-[13px] text-t1"><Checkbox id={settings} className="mt-0.5" checked={zoneToo} onCheckedChange={(value) => setZoneToo(value === true)} /><label htmlFor={settings}>{tx("Change the SSL mode of the whole domain, other sites on it included.")}</label></div>}
           {refused("proxy", "unproxy")}
@@ -193,7 +193,11 @@ export function DomainSetup({ clientId }: { clientId: string }) {
   const reads = manage || hasPermission(me, "clients.view", "all");
   const seesServers = serverReaders.some((key) => hasPermission(me, key));
   const servers = useGetServersQuery({ search: "", status: "", provider: "", assigned: "", client: clientId, archived: "", page: 1 }, { skip: !seesServers });
-  const usable = (servers.currentData?.results ?? []).filter((server) => ["provisioned", "ready", "maintenance"].includes(server.status) && !server.archived_at);
+  const mine = (servers.currentData?.results ?? []).filter((server) => !server.archived_at);
+  const inUse = mine.filter((server) => ["provisioned", "ready", "maintenance"].includes(server.status));
+  // the backend's rule (cloudflare/gate.py): the records come before Prepare, on a planned server whose address and
+  // fingerprint are confirmed, and never move to it from a server in use
+  const usable = inUse.length ? inUse : mine.filter((server) => server.status === "planned" && server.address && server.ssh_host_key_fingerprint);
   const [chosen, setChosen] = useState("");
   const server = usable.find((one) => one.id === chosen) ?? usable[0];
   const [poll, setPoll] = useState(0);

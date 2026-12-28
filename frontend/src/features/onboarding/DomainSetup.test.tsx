@@ -16,13 +16,13 @@ const PENDING = { ...state().zone, status: "pending" };
 const MANAGER = meWith("clients.onboard", "clients.view", "clients.manage", "clients.domain.manage", "servers.view");
 const OWNER = { ...MANAGER, roles: [{ id: "r0", name: "Owner", is_system: true }] };
 
-function open(first: DomainState, me = MANAGER, answer: () => Response | undefined = () => undefined, serverStatus = "ready") {
+function open(first: DomainState, me = MANAGER, answer: () => Response | undefined = () => undefined, serverStatus = "ready", more: object[] = []) {
   const at = { state: first, sent: [] as [string, unknown][], reads: [] as string[] };
   renderApp("/onboarding/o1", me, async (request, url) => {
     if (request.method === "GET") {
       if (url.pathname === "/api/onboarding/o1/") return Response.json(setup);
       if (url.pathname === "/api/onboarding/o1/checks/") return Response.json({ results: [] });
-      if (url.pathname === "/api/servers/") return Response.json(page([{ id: "s1", label: "box-1", address: "198.51.100.7", status: serverStatus, archived_at: null, client: "c1" }]));
+      if (url.pathname === "/api/servers/") return Response.json(page([{ id: "s1", label: "box-1", address: "198.51.100.7", status: serverStatus, ssh_host_key_fingerprint: "", archived_at: null, client: "c1" }, ...more]));
       if (url.pathname === "/api/clients/c1/") return Response.json({ id: "c1", version: 5, domain: at.state.domain, contacts: [] });
       if (url.pathname === "/api/clients/c1/cloudflare/") { at.reads.push(url.search); return Response.json(at.state); }
       return undefined;
@@ -33,7 +33,26 @@ function open(first: DomainState, me = MANAGER, answer: () => Response | undefin
   return at;
 }
 
+const CONFIRM_FIRST = "Confirm the server first: the records need its address and its fingerprint.";
+const CONFIRMED = { id: "s2", label: "box-2", address: "198.51.100.8", status: "planned", ssh_host_key_fingerprint: "SHA256:example", archived_at: null, client: "c1" };
+
 describe("the wizard's domain step", () => {
+  it("writes the records before Prepare, on a planned server whose fingerprint is confirmed", async () => {
+    const user = userEvent.setup();
+    const at = open(state({ proxy_blockers: [{ code: "real_ip_unconfirmed" }] }), OWNER, undefined, "planned", [CONFIRMED]);
+    await user.click(await screen.findByRole("button", { name: "Write the records" }));
+    await waitFor(() => expect(at.sent).toEqual([["cloudflare/records/", { server: "s2", confirm: [] }]]));
+    expect(screen.queryByText("For a technical person: the visitor's address")).toBeNull(); // nothing is installed on it yet
+  });
+
+  it("never offers a planned server while another one is in use", async () => {
+    const user = userEvent.setup();
+    const at = open(state(), MANAGER, undefined, "ready", [CONFIRMED]);
+    await user.click(await screen.findByRole("button", { name: "Write the records" }));
+    await waitFor(() => expect(at.sent).toEqual([["cloudflare/records/", { server: "s1", confirm: [] }]]));
+    expect(screen.queryByText("Server the names point at")).toBeNull();
+  });
+
   it("takes the bare name only, and saves it on the client", async () => {
     const user = userEvent.setup();
     const at = open(state({ domain: "" }), MANAGER, () => { at.state = state({ zone: { ...PENDING, added: false } }); return undefined; });
@@ -124,12 +143,12 @@ describe("the wizard's domain step", () => {
   it("does not call a server missing that the person just may not see", async () => {
     open(state(), meWith("clients.onboard", "clients.view"));
     expect(await screen.findByText("Writing the records needs the permission to see servers.")).toBeVisible();
-    expect(screen.queryByText("The records are written once the server is set up.")).toBeNull();
+    expect(screen.queryByText(CONFIRM_FIRST)).toBeNull();
   });
 
-  it("offers records only for a server that is set up, and no change to someone who only reads", async () => {
+  it("offers records only for a confirmed server, and no change to someone who only reads", async () => {
     open(state(), meWith("clients.onboard", "clients.view", "servers.view"), undefined, "planned");
-    expect(await screen.findByText("The records are written once the server is set up.")).toBeVisible();
+    expect(await screen.findByText(CONFIRM_FIRST)).toBeVisible();
     expect(screen.getByText("Changing the domain needs the permission to manage clients' domains.")).toBeVisible();
     for (const name of ["Write the records", "Check now", "Send visitors through Cloudflare"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
