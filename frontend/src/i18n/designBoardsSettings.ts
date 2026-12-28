@@ -87,7 +87,7 @@ export const SETTINGS_AR: Record<string, string> = {
   "Not offered here:": "مش متاحة هنا:",
   "follows the client's status": "بتمشي مع حالة العميل",
   "not released yet": "لسه ما نزلتش",
-  "Custom set": "مجموعة مخصصة",
+  "Custom set": "مجموعة مخصّصة",
   "Not taken from a package.": "مش من باقة.",
   "{name} version {version}": "{name} نسخة {version}",
   "Based on {name} version {version}": "على أساس {name} نسخة {version}",

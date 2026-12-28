@@ -86,7 +86,7 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
           ]}
         />
       </Field>
-      {choice === CUSTOM && <FeaturePicker catalog={catalog} value={features} onChange={setFeatures} legend={fill("Custom set")} />}
+      {choice === CUSTOM && <FeaturePicker catalog={catalog} value={features} onChange={setFeatures} legend={fill("Modules")} />}
       {choice && choice !== CUSTOM && (
         <FeatureBadges catalog={catalog} features={packages.find((item) => item.id === choice)?.features ?? []} />
       )}

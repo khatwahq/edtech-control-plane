@@ -216,9 +216,9 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
           <div>{holdChange(row, catalog, tx)}</div>
           <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
             <dt className="text-t3">{tx("Asked by")}</dt>
-            <dd className="min-w-0 break-words"><bdi>{row.requested_by ?? tx("the system")}</bdi></dd>
+            <dd className="min-w-0 break-words"><bdi className="font-sans">{row.requested_by ?? tx("the system")}</bdi></dd>
             <dt className="text-t3">{tx("Reason")}</dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words"><bdi>{row.reason || "—"}</bdi></dd>
+            <dd className="min-w-0 whitespace-pre-wrap break-words"><bdi className="font-sans">{row.reason || "—"}</bdi></dd>
           </dl>
           <p>
             {row.kind !== "suspend"

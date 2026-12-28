@@ -331,7 +331,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <div className="flex gap-2">
                 {toDeliver && (phase === "failed" || phase === "ready") ? (
                   <DeliverDialog file={toDeliver.file} clientName={client.name} servers={toDeliver.servers} variant="secondary" size="compact"
-                    label={phase === "failed" ? tx("Try again · rule") : tx("Deliver")} />
+                    label={phase === "failed" ? tx("Try again · rule") : undefined} />
                 ) : (
                   <Button variant="secondary" size="compact" disabled>{tx("Try again · rule")}</Button>
                 )}
