@@ -46,7 +46,8 @@ function BarCard({ title, points, value, label }: { title: string; points: Point
         {points.map((point, index) => <li key={index}>{label(point)} {values[index] === null ? tx("no data") : count(values[index])}</li>)}
       </ul>
       <div aria-hidden="true" className="flex gap-2.5">
-        <div className="relative h-[150px] w-[38px] shrink-0">
+        {/* the board's 38 px holds "14,000"; a longer number widens the column (6.6 px a digit) */}
+        <div style={{ width: Math.max(38, Math.ceil(count(top).length * 6.6)) }} className="relative h-[150px] shrink-0">
           {axis.map((tick, index) => <span key={index} style={{ bottom: `${index * 50}%` }} className="absolute inset-x-0 flex h-0 items-center justify-end"><Mono className="text-[11px] text-t3">{count(tick)}</Mono></span>)}
         </div>
         <div className="@container flex min-w-0 flex-1 flex-col gap-2">
@@ -70,7 +71,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
   return (
     <div role="group" aria-label={`${label}: ${value}`} className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line px-[18px] py-4">
       <span className="text-meta font-medium text-t3">{label}</span>
-      <Mono className="self-start font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</Mono>
+      <Mono className={`self-start font-sans font-semibold ${value.length > 7 ? "text-[28px] max-sm:text-[20px]" : "text-[28px]"} leading-[1.1] tracking-[-0.03em] text-t1`}>{value}</Mono>
       {sub && <span className="text-[12px] text-t3 ar:text-[12.5px]">{sub}</span>}
     </div>
   );
@@ -189,7 +190,7 @@ export function BusinessView({ clientId, period }: {
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="m-0 text-[17px] font-semibold text-t1 ar:text-[18px]">{tx("History")}</h2>
+        <h2 className="m-0 text-[17px] font-semibold text-t1 ar:text-[18px]">{tx("History · section")}</h2>
         {period && <span className="flex min-w-0 max-w-full">{period.filter}</span>}
         {!picked && <span className="ms-auto"><SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx(period ? "Days or months" : "Period")} value={range} onValueChange={setRange} options={[{ value: "days", label: tx("30 days") }, { value: "months", label: tx("12 months") }]} /></span>}
       </div>

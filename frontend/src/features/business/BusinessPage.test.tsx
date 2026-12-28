@@ -111,7 +111,7 @@ describe("Business numbers", () => {
   it.each(["/business", "/clients/c1/business"])("%s has no English sentence left in Arabic", async (path) => {
     renderApp(path, { ...meWith("clients.business_metrics"), language: "ar" }, serve());
     await screen.findAllByText("Client A");
-    await screen.findByText(path === "/business" ? "آخر يوم فيه أرقام" : "التاريخ");
+    await screen.findByText(path === "/business" ? "آخر يوم فيه أرقام" : "السجل");
     const text = screen.getByRole("main").textContent ?? "";
     expect(text.replaceAll("Client A", "").match(/[A-Za-z']{3,} [A-Za-z']{2,}/g)).toBeNull();
   });
