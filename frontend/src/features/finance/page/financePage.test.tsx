@@ -38,7 +38,7 @@ const invoice = (id: string, n: number, patch: object = {}) => ({
 });
 const INVOICES = [
   invoice("i1", 1, { number: null, status: "draft", due_on: null, settlement: null }), invoice("i2", 2, { status: "overdue", days_overdue: 13 }), invoice("i3", 3, { settlement: "partly_paid", paid_minor: 100_000, open_minor: 300_000 }),
-  invoice("i4", 4, { status: "overdue", settlement: "paid", open_minor: 0 }), // paid late: the stored status stays overdue
+  invoice("i4", 4, { status: "overdue", settlement: "paid", paid_minor: 400_000, open_minor: 0 }), // paid late: the stored status stays overdue
 ];
 const shareRow = (n: number, reconciliation: string, patch: object = {}) => ({
   client: client(n), sales: [{ ...EGP, paid_minor: 1_000_000, reversed_minor: 0 }], totals_received_at: null, totals_final: null, reconciliation, gap: reconciliation === "mismatch" ? [{ ...EGP, amount_minor: -120_000 }] : null,
@@ -186,12 +186,16 @@ describe("Finance, Invoices", () => {
   });
 
   it("each issued invoice says what was paid of it and what is left; a draft and a hidden amount say nothing", async () => {
+    // the backend's rule: open - overpaid = total - credit notes - paid
+    const credited = invoice("i6", 6, { settlement: "partly_paid", total_minor: 450_000, paid_minor: 0, open_minor: 405_000, overpaid_minor: 0 });
+    const overpaid = invoice("i7", 7, { settlement: "paid", total_minor: 450_000, paid_minor: 420_000, open_minor: 0, overpaid_minor: 15_000 });
     const hidden = invoice("i5", 5, { commission: "hidden", total_minor: null, paid_minor: null, open_minor: null });
-    const { handler } = serve({ "/api/finance/invoices/": { results: [...INVOICES, hidden], more: false } });
+    const { handler } = serve({ "/api/finance/invoices/": { results: [...INVOICES, hidden, credited, overpaid], more: false } });
     renderApp("/finance/invoices", meWith(...ALL), handler);
     const table = within(await screen.findByRole("table", { name: "Invoices" }));
     const lines = (await table.findAllByText(/^Paid .* left$/)).map((line) => line.textContent);
-    expect(lines).toEqual(["Paid 0 of 4,000 · 4,000 left", "Paid 1,000 of 4,000 · 3,000 left", "Paid 0 of 4,000 · 0 left"]);
+    expect(lines).toEqual(["Paid 0 of 4,000 · 4,000 left", "Paid 1,000 of 4,000 · 3,000 left", "Paid 4,000 of 4,000 · 0 left",
+      "Paid 0 of 4,500 · 450 taken off · 4,050 left", "Paid 4,200 of 4,500 · 450 taken off · 0 left"]);
   });
 
   it("Mark paid fills what is still open, and a bigger amount links only the open part", async () => {
