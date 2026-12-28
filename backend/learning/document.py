@@ -25,9 +25,10 @@ from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from finance import monthly_schema as base
-from finance.monthly_schema import Invalid
+from finance.services import signed_channel
 
+base = signed_channel.schema
+Invalid = signed_channel.Invalid
 SCHEMA = "edtech-learning/1"
 TZ = "Africa/Cairo"
 MAX_BYTES = 512 * 1024  # the payload
