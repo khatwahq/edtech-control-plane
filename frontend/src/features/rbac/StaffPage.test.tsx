@@ -81,7 +81,7 @@ describe("Staff", () => {
       expect(fetch.mock.calls.filter(([call]) => call.method === "GET")).toHaveLength(readsBefore);
       expect(panel.getByRole("checkbox", { name: "Tutor" })).not.toBeChecked();
       expect(panel.getByRole("checkbox", { name: "Support" })).toBeChecked();
-      await waitFor(() => expect(panel.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Tutor", "Support"]));
+      await waitFor(() => expect(panel.getByText("Roles", { selector: "dt" }).nextElementSibling).toHaveTextContent("Tutor, Support"));
       await user.click(save);
       await waitFor(() => expect(puts()).toHaveLength(2));
       expect(await puts()[1]!.json()).toEqual({ roles: ["support"], version: 2 });
@@ -93,7 +93,7 @@ describe("Staff", () => {
   it("keeps the Owner role out of invitation and assignment and explains a rejected role change", async () => {
     const { fetch } = renderStaff();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Invite" }));
+    await user.click(await screen.findByRole("button", { name: "Invite person" }));
     const invite = within(await screen.findByRole("dialog"));
     expect(await invite.findByRole("checkbox", { name: "Tutor" })).not.toBeChecked();
     expect(invite.queryByRole("checkbox", { name: /owner/i })).not.toBeInTheDocument();
@@ -114,7 +114,7 @@ describe("Staff", () => {
   it("confirms re-invitation with an Owner-free selection and refreshes the panel", async () => {
     const { fetch } = renderStaff("/staff?user=ann", { ...ann, status: "inactive", roles: [] });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Re-invite" }));
+    await user.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Re-invite" }));
     const confirm = within(screen.getByRole("alertdialog"));
     expect(confirm.queryByRole("checkbox", { name: /owner/i })).not.toBeInTheDocument();
     await user.click(confirm.getByRole("checkbox", { name: "Tutor" }));
@@ -128,7 +128,7 @@ describe("Staff", () => {
   it("explains a cancelled authenticator confirmation inside the deactivation dialog", async () => {
     const { fetch } = renderStaff("/staff?user=ann", { ...ann, status: "active" });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Deactivate" }));
+    await user.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Deactivate" }));
     const confirm = within(screen.getByRole("alertdialog"));
     expect(confirm.getByText(/They are signed out everywhere/)).toBeInTheDocument();
     await user.click(confirm.getByRole("button", { name: "Deactivate" }));
@@ -141,9 +141,9 @@ describe("Staff", () => {
   it("keeps an Owner's account read only", async () => {
     renderStaff("/staff?user=ann", { ...ann, roles: [{ ...roles[0]!, assigned_at: "2025-01-02", effective_at: "2025-01-02" }] });
     const panel = within(await screen.findByRole("dialog"));
-    expect(await panel.findByText("Owners are managed with the host commands.")).toBeInTheDocument();
+    expect(await panel.findByText("Owners are added and removed only on the panel's own server, not from here.")).toBeInTheDocument();
     // an instant shown as its Cairo day, never "1/2/25"
-    expect(panel.getByText("Invited", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^2 Jan 2025$/);
+    expect(panel.getByText("Invited on", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^2 Jan 2025$/);
     expect(panel.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(panel.queryByRole("button", { name: /invitation|deactivate|save roles/i })).not.toBeInTheDocument();
   });
@@ -154,12 +154,36 @@ describe("Staff", () => {
     expect(await screen.findByRole("button", { name: "Ann" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lee" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Search")).toHaveValue("ann");
-    const status = within(screen.getByRole("group", { name: "Status" }));
-    expect(status.getByRole("button", { name: /^Invited/ })).toHaveAttribute("aria-pressed", "true");
+    const status = within(screen.getByRole("radiogroup", { name: "Status" }));
+    expect(status.getByRole("radio", { name: "Invited 1" })).toBeChecked();
     await chooseOption(user, screen.getByRole("combobox", { name: "Role" }), "Tutor");
     await user.clear(screen.getByLabelText("Search"));
-    await user.click(status.getByRole("button", { name: /^All/ }));
+    await user.click(status.getByRole("radio", { name: /^Everyone/ }));
     await waitFor(() => expect(router.state.location.search).toBe("?role=tutor"));
     expect(await screen.findByRole("button", { name: "Lee" })).toBeInTheDocument(); // the list re-renders after the URL
+  });
+
+  it("offers from a row's menu only what the server allows for that person", async () => {
+    renderStaff();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Actions Ann" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Details and roles", "Resend invitation", "Cancel invitation"]);
+    await user.click(screen.getByRole("menuitem", { name: "Cancel invitation" }));
+    expect(await screen.findByRole("alertdialog", { name: "Cancel invitation for Ann?" })).toBeVisible();
+  });
+
+  it("draws the board's server access as not built yet, and claims nothing works", async () => {
+    renderStaff();
+    expect(await screen.findByRole("switch", { name: "Ann can work on servers" })).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Server access per person" })).toHaveTextContent("SoonNot built yet.");
+  });
+
+  it("closing a person's sheet puts the focus back on what opened it", async () => {
+    renderStaff();
+    const user = userEvent.setup();
+    const name = await screen.findByRole("button", { name: "Ann" });
+    await user.click(name);
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(name).toHaveFocus());
   });
 });
