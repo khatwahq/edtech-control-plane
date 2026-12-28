@@ -17,6 +17,13 @@ export const PREPARE_AR: Record<string, string> = {
   "The app's folder on the server, with the release's files.": "فولدر المنصة على السيرفر، ومعاه ملفات الإصدار.", "Settings files": "ملفات الإعدادات", "The app's settings; their secrets are made on the server and stay there.": "إعدادات المنصة. الأسرار بتتعمل على السيرفر نفسه وبتفضل عليه.",
   "Web addresses and certificate": "عناوين الموقع والشهادة", "The client's addresses answer from this server, with their certificate.": "عناوين العميل بترد من السيرفر ده، ومعاها الشهادة.",
   "Not ready yet: run it again later.": "لسه مش جاهز: شغّله تاني كمان شوية.", "Certificate ends": "الشهادة بتنتهي",
+  "The client's short name must have 3 to 40 characters: it names the app folder.": "الرابط المختصر للعميل لازم يبقى من 3 لـ 40 حرف: فولدر المنصة بيتسمّى بيه.",
+  "Record the client's domain first: the app's addresses are made from it.": "سجّل دومين العميل الأول: عناوين المنصة بتتعمل منه.",
+  "The client's domain must be the main one, without www., api. or dashboard.": "دومين العميل لازم يبقى الرئيسي، من غير www. أو api. أو dashboard.",
+  "The panel's own registry host and hooks address are not set.": "عنوان مخزن النسخ وعنوان استقبال التقارير مش متحددين على سيرفر البانل نفسه.",
+  "The panel has no signing key: the app could not check its features file.": "البانل ملوش مفتاح توقيع: المنصة مش هتعرف تتأكد من ملف المزايا.",
+  "The sites step needs the server's IPv4 address.": "خطوة عناوين الموقع محتاجة عنوان IPv4 للسيرفر.",
+  "The contact address for certificates (ACME_CONTACT_EMAIL) is not set.": "إيميل التواصل بتاع الشهادات (ACME_CONTACT_EMAIL) مش متحدد على سيرفر البانل نفسه.",
   // prepareCodes.ts, by its own English
   "The step that sets up the web addresses and the certificate reported a failure. Its reason and log are below.": "خطوة عناوين الموقع والشهادة بلّغت إنها فشلت. السبب والسجل تحت.",
   "The web addresses step's last line was not a valid result line, so the panel cannot tell whether it worked.": "خطوة عناوين الموقع مرجّعتش نتيجة واضحة، فمش معروف نجحت ولا لأ.",
