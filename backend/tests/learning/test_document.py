@@ -312,6 +312,8 @@ WITHHELD = {"with_pass_mark": HIDDEN, "passed": HIDDEN, "failed": HIDDEN, "ungra
         ({"attempts": 18, "retakes": SMALL}, "can_be_worked_out"),
         # 122 passed and 18 are left: "<10" failed and up to 9 without a pass mark is 9 and 9
         ({"passed": 122, "failed": SMALL}, "can_be_worked_out"),
+        # 19 attempts are not two groups under 10 (QA on #435)
+        ({"with_pass_mark": 19, "passed": SMALL, "failed": SMALL}, "does_not_add_up"),
         # nobody passed, said of what may be fewer than 10
         ({"attempts": 15, "passed": 0}, "small_group"),
         ({"ungraded": 140, "score_sum": 15000}, "does_not_add_up"),

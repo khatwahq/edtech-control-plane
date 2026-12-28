@@ -121,6 +121,8 @@ def _parts(total, parts: list) -> None:
         return
     if len(withheld) == 1 or left < MINIMUM or (SMALL in withheld and left <= (MINIMUM - 1) * len(withheld)):
         raise Invalid("can_be_worked_out")
+    if HIDDEN not in withheld and left > (MINIMUM - 1) * len(withheld):  # that many are not all under 10
+        raise Invalid("does_not_add_up")
 
 
 def _at_most(part, whole) -> None:
