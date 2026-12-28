@@ -43,7 +43,7 @@ export const FORMS_AR: Record<string, string> = {
   "That client does not exist or you can't see it.": "العميل ده مش موجود، أو مالكش صلاحية تشوفه.",
   "This client is live: suspend or archive the client before taking its server away, decommissioning or archiving it.": "العميل ده شغّال فعلًا. وقّفه أو أرشفه الأول، وبعدها شيل السيرفر أو أخرجه من الخدمة أو أرشفه.",
   "A decommissioned server cannot be assigned.": "السيرفر ده خرج من الخدمة، فمش بيتربط بعميل.",
-  "A server's address and host key change only through “Set address and host key”, which needs servers.set_host_key.": "عنوان السيرفر ومفتاحه بيتغيّروا من «Set address and host key» بس، ومحتاجين صلاحية servers.set_host_key.",
+  "A server's address and host key change only through “Set address and host key”, which needs servers.set_host_key.": "عنوان السيرفر ومفتاحه بيتغيّروا من «حدّد العنوان ومفتاح السيرفر» بس، ومحتاجين صلاحية servers.set_host_key.",
   "It is already archived.": "ده في الأرشيف بالفعل.",
   "It is not archived.": "ده مش في الأرشيف.",
 };
