@@ -2,15 +2,17 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError } from "@/components/ui/field";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type Server, useSetHostKeyMutation } from "./fleetApi";
 import { holdActive } from "./hostRules";
-import { HostWarning } from "./HostWarning";
+import { HostWarning, SheetNote } from "./HostWarning";
 import { type Draft, useVersionedDraft } from "./versionedDraft";
 
 const hostDraft = (server?: Server): Draft => ({
@@ -19,6 +21,7 @@ const hostDraft = (server?: Server): Draft => ({
 });
 
 function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void }) {
+  const fill = useFilledBoardText();
   const form = useVersionedDraft(server, hostDraft);
   const { base, draft, changes, set } = form;
   const [setHostKey, saving] = useSetHostKeyMutation();
@@ -39,61 +42,41 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
       if (current) form.rebase(current);
       return;
     }
-    toast.success("Saved. The 1-hour hold has started.");
+    toast.success(fill("Saved. The 1-hour hold has started."));
     onDone();
   }
 
+  const wrong = (name: string) => fields[name]?.map((message) => fill(message)).join(" ");
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <SheetForm onSubmit={submit} busy={saving.isLoading} disabled={!Object.keys(changes).length || !draft.address?.trim()} submit={fill("Confirm and start the hold")}
+      note={fill("Each change asks for a fresh code from your authenticator app, and is recorded in the audit log.")}
+      error={error && !Object.keys(fields).length ? fill(describeApiError(error)) : null}>
       <HostWarning />
-      <HoldNotice server={server} />
-      <Field label="Address"><Input required maxLength={253} dir="ltr" value={draft.address} onChange={set("address")} /></Field>
-      <FormError message={fields.address?.join(" ")} />
-      <Field label="SSH host-key fingerprint (public)" hint="As the server reports it, for example SHA256:…">
-        <Input maxLength={50} dir="ltr" value={draft.ssh_host_key_fingerprint} onChange={set("ssh_host_key_fingerprint")} />
-      </Field>
-      <FormError message={fields.ssh_host_key_fingerprint?.join(" ")} />
-      <FormError message={error && !Object.keys(fields).length ? describeApiError(error) : null} />
-      <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !Object.keys(changes).length}>Confirm and start the hold</Button>
-      </DialogFooter>
-    </form>
-  );
-}
-
-/** What saving starts (fleet.services.set_host_key): said before the person confirms, not after. */
-function HoldNotice({ server }: { server: Server }) {
-  return (
-    <div role="note" className="space-y-1 rounded-md border border-border bg-gray-50 p-3 text-sm text-gray-900">
-      <p className="font-medium">Saving starts a 1-hour hold.</p>
-      <p>
-        For one hour no deployment or other SSH job reaches this server, every Owner is told at once, and any Owner can
-        revert to the values from before the hold.{" "}
-        {holdActive(server)
+      <SheetNote title={fill("Saving starts a 1-hour hold.")}>
+        {fill("For one hour no deployment or other SSH job reaches this server, every Owner is told at once, and any Owner can revert to the values from before the hold.")}{" "}
+        {fill(holdActive(server)
           ? "A hold is already running: this change starts a new hour, and a revert still restores the values from before the first change."
-          : "After the hour the new values are in force."}
-      </p>
-    </div>
+          : "After the hour the new values are in force.")}
+      </SheetNote>
+      <Field required label={fill("Address")} error={wrong("address")}><Input required maxLength={253} dir="ltr" className="font-mono" value={draft.address} onChange={set("address")} /></Field>
+      <Field label={fill("SSH host-key fingerprint (public)")} hint={fill("As the server reports it, for example SHA256:… No key is ever entered or shown here.")} error={wrong("ssh_host_key_fingerprint")}>
+        <Input maxLength={50} dir="ltr" className="font-mono" value={draft.ssh_host_key_fingerprint} onChange={set("ssh_host_key_fingerprint")} />
+      </Field>
+    </SheetForm>
   );
 }
 
 /** servers.set_host_key only, for a server that is not archived or decommissioned (see hostRules). */
 export function HostKeyDialog({ server }: { server: Server }) {
+  const fill = useFilledBoardText();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button type="button" variant="outline" size="sm">Set address and host key</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" variant="secondary" size="sm">{fill("Set address and host key")}</Button></DialogTrigger>
       {open && (
-        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Set the address and host key of {server.label}</DialogTitle>
-          </DialogHeader>
-          <DialogDescription>
-            Each change asks for a fresh code from your authenticator app, and is recorded in the audit log.
-            The fingerprint is public; no key is ever entered or shown here.
-          </DialogDescription>
+        <SheetFrame title={fill("Set the address and host key of {name}", { name: server.label })} description={fill("Each change asks for a fresh code from your authenticator app, and is recorded in the audit log.")}>
           <HostKeyForm server={server} onDone={() => setOpen(false)} />
-        </DialogContent>
+        </SheetFrame>
       )}
     </Dialog>
   );

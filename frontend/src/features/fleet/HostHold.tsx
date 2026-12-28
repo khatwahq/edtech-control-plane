@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { useMe } from "@/features/auth/useMe";
-import { formatExact } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatExactIn } from "@/lib/datetime";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { SelectableValue } from "./SelectableValue";
 import { type Server, useRevertHostKeyMutation } from "./fleetApi";
@@ -30,54 +32,50 @@ function useHoldActive(server: Server): boolean {
  */
 export function HostHold({ server }: { server: Server }) {
   const me = useMe();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const [revert] = useRevertHostKeyMutation();
   const active = useHoldActive(server);
   if (!active) return null;
   const owner = isOwner(me);
   const rows = [
-    { name: "Address", label: "Address", now: server.address, prior: server.host_prior_address ?? "" },
-    { name: "Host-key fingerprint", label: "Fingerprint", now: server.ssh_host_key_fingerprint, prior: server.host_prior_fingerprint ?? "" },
+    { name: fill("Address"), now: server.address, prior: server.host_prior_address ?? "" },
+    { name: fill("Host-key fingerprint"), now: server.ssh_host_key_fingerprint, prior: server.host_prior_fingerprint ?? "" },
   ];
   return (
-    <section aria-labelledby="hold-heading" className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">
-      <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-        <div className="space-y-1">
-          <h3 id="hold-heading" className="font-semibold">Address or host key change on hold</h3>
-          <p>
-            Until <time dateTime={server.host_hold_until ?? undefined}>{formatExact(server.host_hold_until)}</time> (Cairo
-            time) no deployment or other SSH job reaches this server.{" "}
-            {owner
-              ? "As an Owner you can revert to the values from before the hold."
-              : "An Owner can revert to the values from before the hold until then."}
+    <section aria-labelledby="hold-heading" className="flex flex-col gap-3 rounded-xl bg-warn-tint px-4 py-3.5 text-[12.5px] leading-[1.65] text-warn-text">
+      <div className="flex items-start gap-2.5">
+        <Hourglass aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 flex-none" />
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 id="hold-heading" className="m-0 text-[13.5px] font-semibold">{fill("Address or host key change on hold")}</h3>
+          <p className="m-0">
+            {fill("Until {time} (Cairo time) no deployment or other SSH job reaches this server.", { time: formatExactIn(server.host_hold_until, language) })}{" "}
+            {fill(owner ? "As an Owner you can revert to the values from before the hold." : "An Owner can revert to the values from before the hold until then.")}
           </p>
         </div>
       </div>
       {rows.map((row) => (
-        <div key={row.name} role="group" aria-label={row.name} className="space-y-1 rounded-md border border-amber-200 bg-white p-2">
-          <p className="font-medium">{row.name}</p>
-          <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
-            <dt className="text-gray-600">New (on hold)</dt>
-            <dd className="min-w-0"><SelectableValue value={row.now} label={`New ${row.label.toLowerCase()}`} /></dd>
-            <dt className="text-gray-600">Before the hold (a revert restores)</dt>
-            <dd className="min-w-0"><SelectableValue value={row.prior} label={`Prior ${row.label.toLowerCase()}`} /></dd>
+        <div key={row.name} role="group" aria-label={row.name} className="flex flex-col gap-1.5 rounded-lg bg-surface px-3 py-2.5 text-t1">
+          <p className="m-0 font-semibold">{row.name}</p>
+          <dl className="m-0 grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-3 gap-y-1">
+            <dt className="text-t3">{fill("New (on hold)")}</dt>
+            <dd className="m-0 min-w-0"><SelectableValue value={row.now} label={row.name} /></dd>
+            <dt className="text-t3">{fill("Before the hold (a revert restores)")}</dt>
+            <dd className="m-0 min-w-0"><SelectableValue value={row.prior} label={row.name} /></dd>
           </dl>
         </div>
       ))}
       {owner && (
-        <ConfirmAction
+        <div><ConfirmAction
           trigger="Revert"
           danger
-          title={`Revert the address and host key of ${server.label}?`}
+          title={fill("Revert the address and host key of {name}?", { name: server.label })}
           confirmLabel="Revert now"
           success="Reverted. The hold has ended."
           description={
             <>
-              <p>
-                The address and fingerprint go back at once to the values from before the hold, and the hold ends.
-                Every Owner is told, and the revert is recorded in the audit log.
-              </p>
-              <p>You will be asked for a fresh code from your authenticator app.</p>
+              <p>{fill("The address and fingerprint go back at once to the values from before the hold, and the hold ends. Every Owner is told, and the revert is recorded in the audit log.")}</p>
+              <p>{fill("You will be asked for a fresh code from your authenticator app.")}</p>
             </>
           }
           version={server.version}
@@ -89,7 +87,7 @@ export function HostHold({ server }: { server: Server }) {
             }
             return result;
           }}
-        />
+        /></div>
       )}
     </section>
   );
