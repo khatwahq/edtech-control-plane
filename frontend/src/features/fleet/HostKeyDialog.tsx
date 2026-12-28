@@ -54,7 +54,7 @@ function HostKeyForm({ server, onDone }: { server: Server; onDone: () => void })
       error={error && !Object.keys(fields).length ? tx(describeApiError(error)) : null}>
       <HostWarning />
       <Field label={tx("Address")} required error={said("address")}><Input required maxLength={253} dir="ltr" className="font-mono" value={draft.address} onChange={set("address")} /></Field>
-      <Field label={tx("SSH host-key fingerprint (public)")} hint={tx("As the server reports it. It starts with SHA256:")} error={said("ssh_host_key_fingerprint")}>
+      <Field label={tx("SSH host-key fingerprint (public)")} hint={tx("As the server reports it. It starts with SHA256.")} error={said("ssh_host_key_fingerprint")}>
         <Input maxLength={50} dir="ltr" className="font-mono" value={draft.ssh_host_key_fingerprint} onChange={set("ssh_host_key_fingerprint")} />
       </Field>
       <HoldNotice server={server} held={held} />
