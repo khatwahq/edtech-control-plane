@@ -42,14 +42,14 @@ export function ReleaseSheet({ id, close }: { id: string; close: () => void }) {
               <div className="flex flex-wrap items-center gap-2 text-[13px] text-t2">
                 <StatusBadge tone={state.tone} dot>{fill(state.word)}</StatusBadge>{state.why && !release.integrity_alert && <span>{fill(state.why)}</span>}
               </div>
-              <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-3.5">
+              <dl className="m-0 grid grid-cols-1 gap-x-6 min-[400px]:grid-cols-2 gap-y-3.5">
                 <Fact label={fill("Published · section")}>{when(release.published_at)}</Fact>
                 <Fact label={fill("First seen by the panel")}>{when(release.first_seen_at)}</Fact>
                 <Fact label={fill("Kind · section")}>{fill(release.prerelease ? "Trial release" : "Full release")}</Fact>
                 {release.clients_count !== undefined && <Fact label={fill("Clients on it")}>{release.clients_count ? clientsText(release.clients_count, language) : fill("No client yet")}</Fact>}
-                <div className="col-span-2"><Fact label={fill("First commit seen")}><bdi dir="ltr" className="break-all font-mono text-[12.5px]">{release.commit_sha}</bdi></Fact></div>
+                <div className="min-[400px]:col-span-2"><Fact label={fill("First commit seen")}><bdi dir="ltr" className="break-all font-mono text-[12.5px]">{release.commit_sha}</bdi></Fact></div>
                 {/* text, not a link: the panel offers no way to another site */}
-                {release.html_url && <div className="col-span-2"><Fact label={fill("On GitHub")}><bdi dir="ltr" className="break-all font-mono text-[12.5px]">{release.html_url}</bdi></Fact></div>}
+                {release.html_url && <div className="min-[400px]:col-span-2"><Fact label={fill("On GitHub")}><bdi dir="ltr" className="break-all font-mono text-[12.5px]">{release.html_url}</bdi></Fact></div>}
               </dl>
               <ReleaseRebuilds releaseId={release.id} releaseTag={release.tag} />
             </>
