@@ -226,7 +226,7 @@ function Review({ edit }: { edit: BrandEditDetail }) {
       <section aria-labelledby="diff-title" className={CARD}>
         <h2 id="diff-title" className="m-0 text-[16px] font-semibold text-t1">{tx("What changes")}</h2>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] border-collapse text-[13px]">
+          <table className="border-collapse text-[13px]" style={{ width: "100%", minWidth: 520 }}>
             <thead>
               <tr className="border-b border-line">{["Field", "Now", "After"].map((name) => <th key={name} scope="col" className="pb-2.5 pe-4 text-start text-[12.5px] font-medium text-t3">{tx(name)}</th>)}</tr>
             </thead>
