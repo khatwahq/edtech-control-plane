@@ -9,6 +9,7 @@ export const CONFLICT_AR: Record<string, string> = {
   "Two different reports claim this version: a broken agent or a forged report.": "فيه تقريرين مختلفين لنفس النسخة: يا إما برنامج السيرفر فيه مشكلة، يا إما تقرير مزوّر.",
   "{n} different reports claim this version: a broken agent or a forged report.": "فيه كذا تقرير مختلف لنفس النسخة (عددهم {n}): يا إما برنامج السيرفر فيه مشكلة، يا إما تقرير مزوّر.",
   "The kept report counts until a finance manager chooses. Nothing closes this conflict by itself.": "التقرير المحفوظ هو المحسوب لحد ما مسؤول المالية يختار. التعارض مش بيتقفل لوحده.",
+  "Nothing closes this conflict by itself: a finance manager does.": "التعارض مش بيتقفل لوحده: لازم مسؤول المالية يقفله.", "The conflict is closed. Version {n} still counts for this month.": "التعارض هيتقفل. النسخة {n} هي اللي لسه محسوبة للشهر ده.", "Conflict resolved.": "التعارض اتحل.",
   "A finance manager has chosen the report that counts.": "مسؤول المالية اختار التقرير المحسوب.", "A candidate was chosen: it now counts for this version.": "التقرير المختلف هو اللي اتاختار، وبقى هو المحسوب للنسخة دي.",
   "This month is already invoiced. A choice here never changes the invoice.": "الشهر ده طلعت له فاتورة. الاختيار هنا مش بيغيّر الفاتورة.",
   "Version {newer} of this month has already settled the numbers. Another report of version {n} can no longer be used: keep the first report to close the conflict.": "النسخة {newer} من الشهر ده حسمت الأرقام خلاص. ماينفعش نستخدم تقرير تاني من النسخة {n}: سيب التقرير الأول عشان التعارض يتقفل.",

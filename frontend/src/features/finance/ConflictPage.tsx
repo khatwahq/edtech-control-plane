@@ -100,7 +100,7 @@ function UseVersion({ conflict, column, close }: { conflict: Conflict; column: C
     if (state.isLoading || error) return;
     const result = await resolve({ id: conflict.id, choice: column.choice, version: conflict.version });
     if (result.error) { setError(result.error); return; }
-    toast.success(tx(column.kept ? "Conflict resolved: the kept report still counts." : "Conflict resolved: the chosen report now counts."));
+    toast.success(tx(column.kept && conflict.newer_version !== null ? "Conflict resolved." : column.kept ? "Conflict resolved: the kept report still counts." : "Conflict resolved: the chosen report now counts."));
     close();
   }
 
@@ -116,7 +116,8 @@ function UseVersion({ conflict, column, close }: { conflict: Conflict; column: C
           <section aria-labelledby="what-happens" className="flex flex-col gap-2.5 rounded-xl bg-soft p-4">
             <h3 id="what-happens" className="m-0 text-[13.5px] font-semibold text-t1">{tx("What happens")}</h3>
             <ul className="m-0 flex list-disc flex-col gap-1.5 ps-5 text-[13px] leading-[1.6] text-t2">
-              <li>{column.kept ? tx("The kept report stays the one that counts for this month.")
+              <li>{column.kept && conflict.newer_version !== null ? tx("The conflict is closed. Version {n} still counts for this month.", { n: conflict.newer_version })
+                : column.kept ? tx("The kept report stays the one that counts for this month.")
                 : tx("This report ({sha}) becomes the one that counts for this version. The kept report is marked as not used and stays stored.", { sha: short(column.side.payload_sha256) })}</li>
               {othersLeft && <li>{tx("The other reports are marked as not used and stay stored.")}</li>}
               <li>{tx("Every alert of this conflict is closed. Your choice is recorded in the audit log.")}</li>
@@ -229,7 +230,7 @@ export function ConflictPage() {
       <div className="flex flex-col gap-3">
         <p className="m-0 max-w-[820px] text-[13.5px] leading-[1.65] text-t2">
           {columns.length === 2 ? tx("Two different reports claim this version: a broken agent or a forged report.") : tx("{n} different reports claim this version: a broken agent or a forged report.", { n: columns.length })}{" "}
-          {tx(open ? "The kept report counts until a finance manager chooses. Nothing closes this conflict by itself." : "A finance manager has chosen the report that counts.")}
+          {tx(!open ? "A finance manager has chosen the report that counts." : data.newer_version !== null ? "Nothing closes this conflict by itself: a finance manager does." : "The kept report counts until a finance manager chooses. Nothing closes this conflict by itself.")}
           {!open && data.replaced_by && ` ${tx("A candidate was chosen: it now counts for this version.")}`}
         </p>
         {data.invoiced && <Warn>{tx("This month is already invoiced. A choice here never changes the invoice.")}</Warn>}

@@ -215,7 +215,11 @@ describe("Resolve conflict: Use this version", () => {
     renderApp("/finance/conflicts/r1", MANAGER, serve({ ...CONFLICT, newer_version: 2 }));
     expect(await screen.findByText(/Version 2 of this month has already settled the numbers/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Use this version: Candidate 1" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Use this version: Kept report" })).toBeEnabled();
+    expect(screen.queryByText(/The kept report counts until/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Use this version: Kept report" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Use this version\?/ }));
+    expect(dialog.getByText("The conflict is closed. Version 2 still counts for this month.")).toBeVisible();
+    expect(dialog.queryByText(/stays the one that counts/)).toBeNull();
   });
 
   it("an invoiced month is said before the person confirms", async () => {
