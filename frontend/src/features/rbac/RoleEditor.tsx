@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { rbacErrorText } from "./errors";
@@ -24,8 +25,11 @@ const grantMap = (role?: Role): Record<string, Scope> => Object.fromEntries((rol
 function DeleteRole({ role, onClose, onDeleted }: { role: Role; onClose: () => void; onDeleted: () => void }) {
   const fill = useFilledBoardText();
   const [remove, state] = useDeleteRoleMutation();
+  // someone was given the role while this window was open: the server says so, the list here does not yet
+  const taken = (state.error as Partial<ApiError> | undefined)?.code === "role_in_use";
+  const held = role.holders > 0 || taken;
   async function confirm() {
-    if (role.holders || state.isLoading) return;
+    if (held || state.isLoading) return;
     const result = await remove(role.id);
     if ("error" in result) return;
     toast.success(fill("Role deleted."));
@@ -35,11 +39,11 @@ function DeleteRole({ role, onClose, onDeleted }: { role: Role; onClose: () => v
     <AlertDialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <AlertDialogContent>
         <AlertDialogTitle>{fill("Delete role {name}?", { name: role.name })}</AlertDialogTitle>
-        <AlertDialogDescription>{fill(role.holders ? "Some people still hold this role. Take it from them in Team first." : "No one holds this role.")}</AlertDialogDescription>
-        <FormError message={state.error ? rbacErrorText(state.error, fill) : null} />
+        <AlertDialogDescription>{fill(held ? "Some people still hold this role. Take it from them in Team first." : "No one holds this role.")}</AlertDialogDescription>
+        <FormError message={state.error && !taken ? rbacErrorText(state.error, fill) : null} />
         <AlertDialogFooter>
           <AlertDialogCancel asChild><Button variant="ghost">{fill("Go back")}</Button></AlertDialogCancel>
-          <Button variant="dangerConfirm" loading={state.isLoading} disabled={role.holders > 0} onClick={() => void confirm()}>{fill("Delete role")}</Button>
+          <Button variant="dangerConfirm" loading={state.isLoading} disabled={held} onClick={() => void confirm()}>{fill("Delete role")}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -89,7 +93,7 @@ export function RoleEditor({ role: currentRole, canEdit, note, catalog, actorPer
     ...(newDescription !== (role?.description ?? "") && { description: newDescription }),
     ...(permissionsChanged && { permissions }),
   };
-  const dirty = Object.keys(changes).length > 0;
+  const dirty = canEdit && Object.keys(changes).length > 0;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const addsSensitive = catalog.some((one) => one.dangerous && Object.hasOwn(permissions, one.key) && !Object.hasOwn(initialPermissions, one.key));
 
@@ -147,7 +151,7 @@ export function RoleEditor({ role: currentRole, canEdit, note, catalog, actorPer
         )}
       </div>
       {note && <p className="m-0 text-[13px] leading-[1.65] text-t2">{note}</p>}
-      <FormError message={error && !Object.keys(fields).length ? rbacErrorText(error, fill) : null} />
+      <FormError message={canEdit && error && !Object.keys(fields).length ? rbacErrorText(error, fill) : null} />
       <FormError message={say(fields.permissions)} />
       {canEdit && addsSensitive && <p role="status" className="m-0 rounded-lg bg-warn-tint px-3.5 py-3 text-[13px] leading-[1.65] text-warn-text">{fill("Giving a permission that asks each time needs a new code from you. The people with this role get it 24 hours later, and every Owner is told.")}</p>}
       {canEdit && (naming || fields.name || fields.description) && (
@@ -158,7 +162,7 @@ export function RoleEditor({ role: currentRole, canEdit, note, catalog, actorPer
           <FormError message={say(fields.description)} />
         </fieldset>
       )}
-      <PermissionPicker catalog={catalog} value={permissions} onChange={canEdit && !saving ? setPermissions : undefined} actorPermissions={actorPermissions} grants={role?.permissions} />
+      <PermissionPicker catalog={catalog} value={canEdit ? permissions : initialPermissions} onChange={canEdit && !saving ? setPermissions : undefined} actorPermissions={actorPermissions} grants={role?.permissions} />
       {deleting && role && <DeleteRole role={role} onClose={() => setDeleting(false)} onDeleted={() => { setDeleting(false); onDeleted(); }} />}
     </form>
   );

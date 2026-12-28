@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith } from "@/test/api";
@@ -53,7 +53,7 @@ describe("RolesPage", () => {
       first = false;
       return Response.json({ status: 409, code: "stale_version", message: "Changed.", fields: {}, version: 2, current }, { status: 409 });
     });
-    renderApp("/roles?role=reader", MANAGER, handler);
+    renderApp("/roles?role=reader", meWith("roles.manage", "users.view", "sessions.revoke_any"), handler);
     const editor = within(await form("Reader"));
     expect(editor.getByText(/^Starts/)).toHaveTextContent("Starts 1 Jan 2099, 02:00");
     const save = editor.getByRole("button", { name: "Save role" });
@@ -67,6 +67,19 @@ describe("RolesPage", () => {
     await user.click(save);
     await waitFor(() => expect(editor.getByRole("alert")).toHaveTextContent("You can't grant a permission you don't hold at that scope."));
     expect(sent[1]!.body).toEqual({ version: 2, permissions: { "roles.manage": "all", "users.view": "all", "sessions.revoke_any": "all" } });
+  });
+
+  it("becomes read only, as it is now, when a colleague's save gave the role more than this person holds", async () => {
+    const user = userEvent.setup();
+    const current = { ...READER, version: 2, permissions: [...READER.permissions, grant("sessions.revoke_any")] };
+    renderApp("/roles?role=reader", MANAGER, serve(() => Response.json({ status: 409, code: "stale_version", message: "Changed.", fields: {}, version: 2, current }, { status: 409 })).handler);
+    const editor = within(await form("Reader"));
+    await user.click(editor.getByRole("switch", { name: "See the team and their roles" }));
+    await user.click(editor.getByRole("button", { name: "Save role" }));
+    expect(await editor.findByText(/^This role has permissions you do not hold/)).toBeVisible();
+    expect(editor.getByRole("switch", { name: "Sign someone else out" })).toBeChecked();
+    expect(editor.getByRole("switch", { name: "See the team and their roles" })).not.toBeChecked(); // never saved
+    expect(editor.queryByRole("alert")).toBeNull();
   });
 
   it("creates a role from its name and permissions, says what a sensitive one means, and stays on it", async () => {
@@ -96,6 +109,42 @@ describe("RolesPage", () => {
     await user.click(pick(/^Empty/));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
     expect(within(await form("Empty")).getByRole("switch", { name: "See the team and their roles" })).not.toBeChecked();
+  });
+
+  it("asks too when a link or the browser's Back leaves the page", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/account", MANAGER, serve().handler);
+    await screen.findByRole("navigation", { name: "Main" });
+    await act(() => router.navigate("/roles?role=reader"));
+    const seen = () => screen.getByRole("switch", { name: "See the team and their roles" });
+    await user.click(within(await form("Reader")).getByRole("switch", { name: "See the team and their roles" }));
+    await act(() => router.navigate(-1));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).getByRole("button", { name: "Keep editing" }));
+    expect(router.state.location.pathname).toBe("/roles");
+    expect(seen()).toBeChecked();
+    await user.click(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("link", { name: "Security" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
+  });
+
+  it("is read only, and says why, when the role holds more than this person does", async () => {
+    renderApp("/roles?role=reader", { ...MANAGER, permissions: { "roles.manage": "own", "users.view": "all" } } as typeof MANAGER, serve().handler);
+    const editor = within(await form("Reader"));
+    expect(editor.getByText("This role has permissions you do not hold, so someone who holds them has to change it.")).toBeVisible();
+    expect(editor.queryByRole("button")).toBeNull();
+    for (const one of editor.getAllByRole("switch")) expect(one).toBeDisabled();
+  });
+
+  it("says in our words that someone was given the role while its delete window was open", async () => {
+    const user = userEvent.setup();
+    renderApp("/roles?role=empty", MANAGER, serve(() => Response.json({ code: "role_in_use", message: "1 user(s) hold this role: take it from them first.", fields: {} }, { status: 409 })).handler);
+    await user.click(within(await form("Empty")).getByRole("button", { name: "Actions Empty" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete role" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Delete role" }));
+    expect(await dialog.findByText("Some people still hold this role. Take it from them in Team first.")).toBeVisible();
+    expect(dialog.queryByText(/user\(s\)|No one holds/)).toBeNull();
+    expect(dialog.getByRole("button", { name: "Delete role" })).toBeDisabled();
   });
 
   it("deletes a role no one holds, and says why another cannot be deleted", async () => {

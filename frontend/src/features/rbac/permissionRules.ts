@@ -11,6 +11,15 @@ export function permissionRule(permission: Permission, value: Record<string, Sco
   return { selected, allowed, initialScope, disabled, restricted: disabled || allowed.length < permission.scopes.length };
 }
 
+/** Whether a role holds more than this person does: the server then refuses every change to it, its name included. */
+export function beyondReach(catalog: Permission[], grants: { key: string; scope: Scope }[], actorPermissions: Record<string, Scope>): boolean {
+  const known = new Set(catalog.map((permission) => permission.key));
+  return grants.some(({ key, scope }) => {
+    const held = Object.hasOwn(actorPermissions, key) ? actorPermissions[key] : undefined;
+    return known.has(key) && held !== "all" && held !== scope;
+  });
+}
+
 /** Every permission on or off, touching only what this person may change, as each switch would. */
 export function setAll(catalog: Permission[], value: Record<string, Scope>, actorPermissions: Record<string, Scope>, on: boolean): Record<string, Scope> {
   const next = { ...value };
