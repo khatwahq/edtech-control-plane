@@ -22,6 +22,7 @@ DATASETS = {
     "payments": ("Payments", "المدفوعات"),
     "revenue_share": ("Revenue share", "نسبة الإيراد"),
     "profit_and_loss": ("Profit and loss", "الأرباح والخسائر"),
+    "activity": ("Client activity", "نشاط العملاء"),
 }
 
 COLUMNS = {
@@ -95,14 +96,42 @@ COLUMNS = {
     "untagged_revenue": ("Revenue without a service", "إيراد من غير خدمة"),
     "shared_expenses": ("Shared costs", "مصروفات مشتركة"),
     "rates_missing": ("Exchange rate missing", "سعر صرف ناقص"),
+    "day": ("Day", "اليوم"),
+    "client_kind": ("Client kind", "نوع العميل"),
+    "students_total": ("Students", "الطلاب"),
+    "active_1d": ("Active that day", "نشطين في اليوم"),
+    "active_7d": ("Active in 7 days", "نشطين في 7 أيام"),
+    "active_30d": ("Active in 30 days", "نشطين في 30 يوم"),
+    "paying_students": ("Paying students", "طلاب دفعوا"),
+    "courses_published": ("Courses published", "الكورسات المنشورة"),
+    "enrollments_total": ("All enrolments", "كل الاشتراكات"),
+    "enrollments": ("New enrolments", "اشتراكات جديدة"),
+    "registrations": ("New students", "طلاب جداد"),
+    "watch_hours": ("Watch hours", "ساعات المشاهدة"),
+    "lectures_watched": ("Lectures watched", "محاضرات اتشافت"),
+    "lecture_completions": ("Lectures completed", "محاضرات خلصت"),
+    "exam_attempts": ("Exam attempts", "محاولات الامتحانات"),
+    "exam_submissions": ("Exams handed in", "امتحانات اتسلّمت"),
+    "interactive_answers": ("Interactive answers", "إجابات تفاعلية"),
+    "daily_actions": ("Daily actions", "حركات اليوم"),
+    "speaking_students": ("Speaking students that day", "طلاب Speaking في اليوم"),
+    "speaking_students_month": ("Speaking students this month", "طلاب Speaking في الشهر"),
+    "speaking_students_30d": ("Speaking students in 30 days", "طلاب Speaking في 30 يوم"),
+    "speaking_students_total": ("All Speaking students", "كل طلاب Speaking"),
+    "speaking_attempts": ("Speaking attempts", "محاولات Speaking"),
+    "speaking_minutes": ("Speaking minutes", "دقايق Speaking"),
+    "speaking_score_avg": ("Average Speaking score", "متوسط درجة Speaking"),
+    "speaking_refused_no_minutes": ("Speaking refused: no minutes", "Speaking مرفوض: مفيش دقايق"),
+    "speaking_refused_service": ("Speaking refused: service", "Speaking مرفوض: الخدمة"),
+    "orders": ("Paid orders", "الأوردرات المدفوعة"),
 }
 
 YES_NO = {True: ("yes", "أيوه"), False: ("no", "لأ")}
 
 # the codes in the columns of ``CODED``; one that is not here is written as it is
 CODED = frozenset(
-    ("record_type", "status", "method", "purpose", "service", "settlement", "kind", "expense_kind", "stage",
-     "support_policy", "cycle", "value_kind", "reconciliation", "share_source")
+    ("record_type", "status", "method", "purpose", "service", "settlement", "kind", "client_kind", "expense_kind",
+     "stage", "support_policy", "cycle", "value_kind", "reconciliation", "share_source")
 )  # fmt: skip
 WORDS = {
     "invoice": ("Invoice", "فاتورة"),

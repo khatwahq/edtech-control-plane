@@ -80,7 +80,7 @@ def money(owner, clock):
 
 
 def test_the_export_permissions_are_dangerous_and_only_owners_hold_them_at_install(owner):
-    for key in ("finance.export", "clients.export"):
+    for key in ("finance.export", "clients.export", "activity.export"):
         assert catalog.get(key).dangerous
     listed = owner.get("/api/exports/datasets/").json()["results"]
     assert [row["dataset"] for row in listed] == list(datasets.DATASETS)
@@ -96,6 +96,8 @@ def test_the_export_permissions_are_dangerous_and_only_owners_hold_them_at_insta
         ("clients", {"clients.view": "all"}),
         ("clients", {"clients.export": "all"}),
         ("clients", {"finance.export": "all", "clients.view": "all"}),
+        ("activity", {"activity.export": "all", "clients.view": "all"}),
+        ("activity", {"clients.export": "all", "clients.business_metrics": "all"}),
     ],
 )
 def test_a_missing_permission_is_refused_and_audited(clock, dataset, held):
