@@ -1,4 +1,5 @@
 import { CRM_AR } from "./designBoardsCrm";
+import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
@@ -877,7 +878,6 @@ const BASE_AR: Record<string, string> = {
  "Nothing matches · rule": "مفيش حاجة مطابقة لـ",
  "Open leads": "افتح العملاء المحتملين",
  "Page": "صفحة",
- "Quick details": "تفاصيل سريعة",
  "Reset": "رجّع الافتراضي",
  "Restore": "رجّع",
  "Rows per page": "عدد الصفوف في الصفحة",
@@ -913,4 +913,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...CRM_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...CRM_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };

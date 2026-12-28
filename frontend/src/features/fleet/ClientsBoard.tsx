@@ -3,9 +3,9 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AlertTriangle, Lock, RefreshCw, Search, Users } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Num } from "@/components/ds/Num";
 import { Button } from "@/components/ui/button";
@@ -314,7 +314,7 @@ function VersionCell({ client }: { client: ClientSummary }) {
   const { running, versions } = client.version_running;
   const more = versions.length - 1;
   if (!running) return DASH;
-  return <span title={more > 0 ? versions.join(", ") : undefined} className="inline-flex items-baseline gap-1"><Mono className="text-[12px] text-t2">{running}</Mono>{more > 0 && <Mono className="text-[11px] text-t3">{`+${more}`}</Mono>}</span>;
+  return <span title={more > 0 ? versions.join(", ") : running} className="flex min-w-0 max-w-full items-baseline gap-1"><Mono className="min-w-0 truncate text-[12px] text-t2">{running}</Mono>{more > 0 && <Mono className="text-[11px] text-t3">{`+${more}`}</Mono>}</span>;
 }
 
 function SupportCell({ client }: { client: ClientSummary }) {
@@ -415,12 +415,12 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, s
   );
 }
 
-export function ClientRow({ client, order, shown, selectable, selected, onSelect, onQuickView }: {
+export function ClientRow({ client, order, shown, selectable, selected, onSelect }: {
   client: ClientSummary; order: ColumnId[]; shown: ColumnId[]; selectable: boolean; selected: boolean; onSelect: (on: boolean) => void;
-  onQuickView: (client: Client) => void;
 }) {
   const tx = useBoardText();
   const { language } = useT();
+  const navigate = useNavigate();
   const cells: Record<ColumnId, ReactNode> = {
     client: (
       <div className="flex min-w-0 items-center gap-2.5">
@@ -449,8 +449,15 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
     domain: client.domain ? <Mono className="min-w-0 truncate text-[12px] text-t2">{client.domain}</Mono> : DASH,
     created: <span className="text-[12.5px] text-t2">{formatInstantDayIn(client.created_at, language)}</span>,
   };
+  /** Anywhere on the row opens the client, as its name does; its own controls, and text being selected, do not. */
+  const open = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    if (!event.currentTarget.contains(target) || target.closest("a, button, label, [role=checkbox]")) return; // a menu's click arrives here too
+    if (event.metaKey || event.ctrlKey || event.shiftKey || window.getSelection()?.toString()) return;
+    void navigate(clientPagePath(client.id));
+  };
   return (
-    <div role="row" aria-selected={selectable ? selected : undefined} className={cn(GRID, "min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
+    <div role="row" onClick={open} aria-selected={selectable ? selected : undefined} className={cn(GRID, "cursor-pointer hover:bg-soft min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
       style={gridOf(order, shown, selectable)}>
       {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={`Select ${client.name}`} /></div>}
       {order.filter((id) => shown.includes(id)).map((id) => <div key={id} role="cell" className={cn("flex min-w-0 items-center [&>*]:min-w-0", dropped(id))}>{cells[id]}</div>)}
@@ -461,7 +468,6 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem asChild><Link to={clientPagePath(client.id)}>{tx("Open client")}</Link></DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onQuickView(client)}>{tx("Quick details")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

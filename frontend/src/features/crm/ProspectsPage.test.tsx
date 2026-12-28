@@ -256,9 +256,9 @@ describe("Leads list: search and the contact lookup", () => {
 
   it("an email address is looked up too, and the lookup's 429 is said in words", async () => {
     const user = userEvent.setup();
-    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled") : undefined)));
+    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled", { retry_after: 661 }) : undefined)));
     await user.type(await screen.findByRole("searchbox", { name: "Search leads" }), "sample@example.test{Enter}");
-    expect(await screen.findByText(/Too many contact requests for now/)).toBeVisible();
+    expect(await screen.findByText("Too many contact requests. Try again in 12 min.")).toBeVisible();
   });
 });
 
