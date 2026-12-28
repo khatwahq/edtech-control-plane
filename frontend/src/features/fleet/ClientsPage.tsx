@@ -25,6 +25,7 @@ import { clientBrandPath } from "@/features/onboarding/brandEditApi";
 import { ClientPackageSection } from "@/features/packages/ClientPackage";
 import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
 import { useT } from "@/i18n";
+import { formatDayIn } from "@/lib/datetime";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { usePageThatExists } from "@/lib/usePageThatExists";
@@ -99,6 +100,7 @@ function ClientSheet({
   returnFocus: () => void;
 }) {
   const fill = useFilledBoardText();
+  const { language } = useT();
   const { currentData: client, error, refetch } = useGetClientQuery(id);
   const [archive] = useArchiveClientMutation();
   const me = useMe();
@@ -183,7 +185,9 @@ function ClientSheet({
                     <Fact label={fill("Support policy")}>{fill(labelOf(POLICY_LABELS, client.support_policy))}</Fact>
                     <Fact label={fill("Support until")}><Day value={client.support_until} /></Fact>
                     <Fact label={fill("Contract")}>
-                      {client.contract_start || client.contract_end ? <><Day value={client.contract_start} /> – <Day value={client.contract_end} /></> : (
+                      {client.contract_start && client.contract_end ? <><Day value={client.contract_start} /> – <Day value={client.contract_end} /></>
+                        : client.contract_start ? fill("From {day}, with no end date", { day: formatDayIn(client.contract_start, language) })
+                        : client.contract_end ? fill("Until {day}, with no start date", { day: formatDayIn(client.contract_end, language) }) : (
                         <><span>—</span>{readsFinance && <Link to={clientContractsPath(client.id)} className="ms-3 text-primary-text underline-offset-4 hover:underline">{fill("Record the contract")}</Link>}</>
                       )}
                     </Fact>

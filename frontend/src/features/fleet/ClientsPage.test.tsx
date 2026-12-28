@@ -109,6 +109,20 @@ describe("Clients page: the client's finance link", () => {
 });
 
 describe("Clients page: the contract line", () => {
+  it.each([
+    ["en", "2026-01-01", null, "ContractFrom 1 Jan 2026, with no end date"],
+    ["en", null, "2026-12-31", "ContractUntil 31 Dec 2026, with no start date"],
+    ["ar", "2026-01-01", null, "العقدمن 1 يناير 2026، من غير تاريخ نهاية"],
+  ])("says in words which end of the contract is missing (%s, %s, %s)", async (language, contract_start, contract_end, line) => {
+    const user = userEvent.setup();
+    renderApp("/clients", { ...meWith("clients.view"), language: language as "en" | "ar" },
+      serve((request, url) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json({ ...CLIENT, contract_start, contract_end }) : undefined)));
+    await user.click(await screen.findByRole("button", { name: /: Client A$/ }));
+    await user.click(await screen.findByRole("menuitem", { name: language === "ar" ? "تفاصيل سريعة" : "Quick details" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
+    expect((await panel.findByText(language === "ar" ? "العقد" : "Contract")).parentElement!.textContent!.replace(/[\u2068\u2069]/g, "")).toBe(line);
+  });
+
   const NO_CONTRACT = { ...CLIENT, contract_start: null, contract_end: null };
   const noContract = serve((request, url) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(NO_CONTRACT) : undefined));
 

@@ -16,4 +16,6 @@ export const CLIENT_SHEET_AR: Record<string, string> = {
   "Enforced by the deploy engine: a client that may not receive updates gets no deployment.": "ده بيتطبّق وقت النشر: العميل اللي مالوش تحديثات مبيتنشرش عليه.",
   "This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.": "العميل ده شغّال: سيرفراته مينفعش تتشال منه ولا تخرج من الخدمة ولا تتأرشف غير لما العميل يتوقف أو يتأرشف.",
   "Could not load this client's deployments": "معرفناش نحمّل تركيبات العميل ده",
+  "From {day}, with no end date": "من {day}، من غير تاريخ نهاية",
+  "Until {day}, with no start date": "لحد {day}، من غير تاريخ بداية",
 };
