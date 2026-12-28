@@ -53,7 +53,7 @@ describe("Sales Today", () => {
     await user.click(screen.getByRole("button", { name: "Whole team" }));
     await waitFor(() => expect(asked(fetch).at(-1)).toBe("GET /api/crm/today/?assignee=anyone"));
     expect(router.state.location.search).toBe("?assignee=anyone");
-    expect(screen.getByRole("link", { name: "Show 6 more" })).toHaveAttribute("href", "/crm/follow-ups?tab=upcoming&assignee=anyone");
+    expect(await screen.findByRole("link", { name: "Show 6 more" })).toHaveAttribute("href", "/crm/follow-ups?tab=upcoming&assignee=anyone");
   });
 
   it("a salesperson with their own leads only has no such choice, whatever the address says", async () => {
