@@ -106,7 +106,7 @@ function useSettingsEdit(settings: FinanceSettings) {
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState<Part | null>(null);
   // the fields someone else changed meanwhile that this person changed too, as they are saved now
-  const [theirs, setTheirs] = useState<{ part: Part; settings: FinanceSettings; fields: (keyof Draft)[] } | null>(null);
+  const [theirs, setTheirs] = useState<{ settings: FinanceSettings; fields: (keyof Draft)[] } | null>(null);
   const [failed, setFailed] = useState<{ part: Part; error?: unknown; shown: Record<string, string> } | null>(null);
   const [save] = useUpdateFinanceSettingsMutation();
   const [reload] = useLazyGetFinanceSettingsQuery();
@@ -122,13 +122,13 @@ function useSettingsEdit(settings: FinanceSettings) {
     const { errors } = readDraft(part, draft, hidden);
     const changes = changedFields(part, opened, draft, hidden);
     if (saving) return;
-    setTheirs(null);
     setFailed(Object.keys(errors).length ? { part, shown: errors } : null);
     if (Object.keys(errors).length || !Object.keys(changes).length) return;
     setSaving(part);
     const result = await save({ version, ...changes });
     if (result.data) {
       take(result.data, part);
+      setTheirs((seen) => seen && { settings: result.data, fields: seen.fields.filter((key) => !FIELDS[part].includes(key)) });
       toast.success(tx("Finance settings saved."));
     } else {
       setFailed({ part, error: result.error, shown: {} });
@@ -136,7 +136,10 @@ function useSettingsEdit(settings: FinanceSettings) {
         const fresh = await reload(undefined, false);
         if (fresh.data) {
           const now = toDraft(fresh.data);
-          setTheirs({ part, settings: fresh.data, fields: FIELDS[part].filter((key) => ![opened[key], draft[key]].some((one) => same(one, now[key])) && !same(draft[key], opened[key])) });
+          // in both cards: the new version is the one either of them saves on next. One said before stays until it is saved.
+          const clashes = [...FIELDS.invoices, ...FIELDS.share].filter((key) => !same(draft[key], opened[key]) && !same(draft[key], now[key])
+            && (!same(opened[key], now[key]) || theirs?.fields.includes(key)));
+          setTheirs({ settings: fresh.data, fields: clashes });
           take(fresh.data);
         }
       }
@@ -156,7 +159,8 @@ type Edit = ReturnType<typeof useSettingsEdit>;
 function Theirs({ part, edit: { theirs } }: { part: Part; edit: Edit }) {
   const text = useFinanceText();
   const { tx } = text;
-  if (theirs?.part !== part || !theirs.fields.length) return null;
+  const fields = theirs?.fields.filter((key) => FIELDS[part].includes(key)) ?? [];
+  if (!theirs || !fields.length) return null;
   const { settings } = theirs;
   const terms = settings.commission_terms;
   const NOW: Record<keyof Draft, [string, string]> = {
@@ -169,7 +173,7 @@ function Theirs({ part, edit: { theirs } }: { part: Part; edit: Edit }) {
   return (
     <div role="status" className="rounded-lg bg-warn-tint px-3.5 py-3 text-[13px] leading-[1.65] text-warn-text">
       <p className="m-0">{tx("Someone else saved these too. Saving again puts yours in their place.")}</p>
-      <ul className="m-0 list-none p-0">{theirs.fields.map((key) => <li key={key}>{NOW[key][0]}: <span dir="auto" className="font-medium">{NOW[key][1]}</span></li>)}</ul>
+      <ul className="m-0 list-none p-0">{fields.map((key) => <li key={key}>{NOW[key][0]}: <span dir="auto" className="font-medium">{NOW[key][1]}</span></li>)}</ul>
     </div>
   );
 }

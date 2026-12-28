@@ -272,6 +272,33 @@ describe("Finance settings", () => {
     expect(bodies).toEqual([{ version: 1, overdue_proposal_days: 33 }, { version: 2, overdue_proposal_days: 33 }]);
   });
 
+  it("says it in the other card too: that one saves on the new version next", async () => {
+    const user = userEvent.setup();
+    let current = BANDED;
+    const { handler } = serve(BANDED, async (request) => {
+      const { version, ...changes } = await request.json() as { version: number };
+      if (version === current.version) return Response.json(current = { ...current, ...changes, version: version + 1 });
+      return apiError(409, "stale_version", { version: current.version });
+    });
+    renderApp("/finance/settings", meWith("finance.manage", "clients.business_metrics"), (request, url) => request.method === "GET" && url.pathname === "/api/finance/settings/" ? Response.json(current) : handler(request, url));
+    const invoices = await cardOf("Invoices");
+    const share = await cardOf("Revenue share");
+    await chooseOption(user, share.getByRole("combobox", { name: "Students counted by" }), "Not chosen");
+    await user.clear(invoices.getByLabelText("Due after"));
+    await user.type(invoices.getByLabelText("Due after"), "20");
+    current = { ...BANDED, version: 2, commission_terms: { ...BANDED.commission_terms!, bands: [{ from_students: 1, rate_bp: 888 }] }, student_count_source: "students_total" };
+    await user.click(invoices.getByRole("button", { name: "Save" }));
+    await confirmStepUp(user);
+    expect(await share.findByRole("status")).toHaveTextContent("Students counted by");
+    expect(invoices.queryByRole("status")).toBeNull();
+    // saving the first card leaves the word in the second
+    await user.click(invoices.getByRole("button", { name: "Save" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(current.payment_terms_days).toBe(20));
+    await waitFor(() => expect(invoices.getByRole("button", { name: "Save" })).toBeDisabled());
+    expect(share.getByRole("status")).toHaveTextContent("Students counted by");
+  });
+
   it.each([
     ["commission_model_retired", "The tiered model is retired."],
     ["invalid_bands", "Check the bands: at most 10, the first from 1 student"],
