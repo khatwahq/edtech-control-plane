@@ -253,6 +253,8 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "page.error.text": "حمّل الصفحة تاني، أو ارجع لصفحة اليوم. لو المشكلة فضلت تتكرر، قول للـ Owner كنت بتعمل إيه.",
   "page.error.reload": "حمّل تاني",
   "page.backToToday": "ارجع لصفحة اليوم",
+  "page.noAccess.title": "مالكش صلاحية تفتح الصفحة دي",
+  "page.noAccess.text": "لو محتاجها، اطلبها من الـ Owner. السيرفر بيراجع الصلاحية مع كل طلب.",
   "page.notFound.title": "الصفحة دي مش موجودة",
   "page.notFound.text": "العنوان ده مالوش صفحة. راجع اللينك، أو ارجع لصفحة اليوم.",
   "page.notFound.goBack": "ارجع للي قبلها",
