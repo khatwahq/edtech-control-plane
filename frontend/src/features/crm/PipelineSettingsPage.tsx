@@ -213,7 +213,7 @@ function RowCard({ tab, row, place, canConfigure, sortable = false }: {
       </>}
       actions={canConfigure && <>
         <RowDialog tab={tab} row={row} />
-        {system ? <span className="w-8" /> : <OfferSwitch name={name} active={row.is_active} offText={tab.offText} version={row.version} describe={pipelineErrorText} run={(version) => edit({ list: tab.list, id: row.id, version, is_active: !row.is_active })} />}
+        {system ? <span className="w-8" /> : <OfferSwitch name={name} active={row.is_active} offText={tab.offText} version={row.version} describe={pipelineErrorText} run={(version, offered) => edit({ list: tab.list, id: row.id, version, is_active: offered })} />}
       </>} />
   );
 }
@@ -272,7 +272,7 @@ function RowDialog({ tab, row: opened }: { tab: Tab; row?: Row }) {
       return;
     }
     setOpen(false);
-    toast.success(fill(row ? "{name} saved." : "{name} added.", { name: name.trim() }));
+    toast.success(fill(row ? "{name} saved." : "{name} added.", { name: fill(name.trim()) }));
   }
 
   const max = stage ? 60 : 80;
