@@ -382,7 +382,19 @@ the table above:
 
 ### 13.4 Definitions the page has to show
 
-- **Active**: as `active_30d` today: opened the platform or a lecture, or handed in an exam.
+- **Active**: as `active_30d` today: opened the platform or a lecture, or handed in an exam. In a joining month's row: did so at least
+  once in that calendar month.
+- **Reached**: of the students who ever opened the course's first lecture in today's order, how many ever opened this one.
+- **Completed**: the platform's own completion mark of the lecture, whenever it was set.
+- **Percentage of an attempt**: the teacher's final one when there is one, else the computed one. Each attempt is rounded to hundredths,
+  half up, and then added.
+- **Ungraded**: the attempt still waits for a teacher. Its percentage is not in `score_sum`. A question that waits for a mark is not in
+  `answered`.
+- **Pass mark**: the exam's mark on the day of counting, as it is not stored with the attempt. If a teacher changes it, the last 30 days are
+  counted by the new one and sent again.
+- **Score bands** of the speaking block: the student's average over the recordings of the last 30 days that have a score. A student
+  with recordings and no score is in `not_scored`, so the bands add up to the students.
+- **A question** may be in several exams, so its row is one per exam and question.
 - **Stopped at lecture n**: opened it and never the next one, among students who opened lecture 1. Over several courses the counts are
   added, not the percentages.
 - **Pass rate**: only of attempts at exams that have a pass mark, with the number of attempts it covers.
@@ -463,6 +475,10 @@ group in the document: an exam or a question on one day, a lecture, a joining mo
   The page can still say «أقل من 10 ما نجحوش» of 120.
 - **Nothing can be worked out from the other parts.** Where parts add up to a number that is also sent (the bands of a score), a single
   withheld part would be the difference. Then the next smallest part is withheld too.
+- **A part beside its whole** (Supervisor, 28 December 2026). 138 of 140 says that 2 did not. So when the difference is 1 to 9, the part
+  is withheld and the whole is given: reached and completed of opened, active of joined, the paying pairs, retakes, ungraded and
+  attempts with a pass mark. The panel refuses a document that sends such a pair.
+- **A late grade on a withheld day** also changes the month's `rest`, so the last day of that month gets a new revision too.
 - **A later revision** can push a group over or under the limit. Older revisions are kept but no page, export or API shows them.
 - The panel applies the same limit once more to what it shows, so a mistake at a server is not passed on.
 
