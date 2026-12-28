@@ -1442,9 +1442,11 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   `crm_prospect|<row id>|<field>|<key version>`) with a keyed digest each (`crm.phone` for phone and WhatsApp,
   `crm.email`), computed on the normalised value (E.164 with `+20` by default; lower-cased email). A search tries every
   key of the ring, so a DATA_KEK rotation does not hide older rows.
-- **One contact budget per user** (`crm_contact`, 30 an hour): every reveal, every lookup, and every create or edit that
-  sets a contact (the duplicate check) spends one. Beyond it: 429 `throttled`; a refused reveal or duplicate check is
-  recorded as refused (`refusal: "throttled"`), so copying contacts or testing a list of numbers shows in the audit log.
+- **Two contact budgets per user**: `crm_contact_reveal` (120 an hour, `CRM_CONTACT_REVEAL_RATE`), one per reveal or
+  lookup, the guard against copying contacts; and `crm_contact_dupcheck` (600 an hour, `CRM_CONTACT_DUPCHECK_RATE`), one
+  per create or edit that sets contacts, however many (the duplicate check). Beyond one: 429 `throttled` with
+  `retry_after` in seconds; a refused reveal or duplicate check is recorded as refused (`refusal: "throttled"`), so
+  copying contacts or testing a list of numbers shows in the audit log.
 - **The duplicate check** looks across all prospects (it must, or duplicates slip in under `own`) and answers only 409
   `duplicate_contact`: never which prospect, its name or its assignee.
 - **The lookup** is a `POST` (the value in the body, never in a URL) and answers only the prospects the caller may see,
