@@ -163,7 +163,7 @@ describe("The features file tab", () => {
     const dialog = await openSignDialog(user);
     await user.type(await dialog.findByLabelText("Reason"), "Asked");
     await user.click(dialog.getByRole("button", { name: "Ask the signer to sign" }));
-    expect(await dialog.findByText(/Someone else changed this meanwhile/)).toBeVisible();
+    expect(await dialog.findByText(/The client's choice changed meanwhile/)).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Ask the signer to sign" }));
     await waitFor(() => expect(bodies.map((body) => body.version)).toEqual([3, 4]));
   });

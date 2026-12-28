@@ -15,7 +15,7 @@ import { RelativeTime } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
-import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useT } from "@/i18n";
 import { formatExact, formatExactIn } from "@/lib/datetime";
@@ -44,6 +44,7 @@ import {
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
 } from "./signerApi";
+import { signErrorText } from "./words";
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
@@ -73,11 +74,11 @@ function StateBadge({ state }: { state: RequestState }) {
 /** The request's state in words: pending, signed, held until (Cairo time), refused (in plain words) or cancelled. */
 
 function ChosenSetLabel({ chosen }: { chosen: ChosenPackage }) {
-  const label = chosenSetLabel(chosen);
+  const label = chosenSetLabel(chosen, useFilledBoardText());
   return (
     <>
       <span className="font-medium">{label.title}</span>
-      {label.note ? <span className="block text-muted-foreground">{label.note}</span> : null}
+      {label.note ? <span className="block text-[12.5px] text-t3">{label.note}</span> : null}
     </>
   );
 }
@@ -115,9 +116,10 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
   // the version this person saw: a refusal for a newer one shows the error, and the next send is a new decision
   const [version, setVersion] = useState<number | null>(null);
   const [sign, sending] = useSignFeaturesMutation();
+  const fill = useFilledBoardText();
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
-  if (loadError) return <QueryError title="Could not load the chosen package" error={loadError} retry={refetch} />;
+  if (loadError) return <QueryError title={fill("Could not load the chosen package")} error={loadError} retry={refetch} />;
   if (!data) return <Spinner />;
   const chosen = data.chosen_package;
   const seen = version ?? data.version;
@@ -133,32 +135,30 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
       if (latest !== undefined) setVersion(latest);
       return;
     }
-    toast.success("Sent to the signer.");
+    toast.success(fill("Sent to the signer."));
     onDone();
   }
 
-  if (!chosen) return <p className="text-sm text-muted-foreground">Choose a package for this client first: the signer signs the chosen set.</p>;
+  if (!chosen) return <p className="m-0 text-[13px] text-t2">{fill("Choose a package for this client first: the signer signs the chosen set.")}</p>;
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
-      <dl className="divide-y divide-border text-sm">
-        <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Package</dt>
-          <dd className="col-span-2">
-            <ChosenSetLabel chosen={chosen} />
-          </dd>
+      <dl className="m-0 divide-y divide-line text-[13.5px] text-t1">
+        <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-3 py-2.5">
+          <dt className="text-[13px] text-t3">{fill("Package")}</dt>
+          <dd className="m-0 min-w-0"><ChosenSetLabel chosen={chosen} /></dd>
         </div>
-        <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Features to sign</dt>
-          <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
+        <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-3 py-2.5">
+          <dt className="text-[13px] text-t3">{fill("Modules to sign")}</dt>
+          <dd className="m-0 min-w-0"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
         </div>
       </dl>
-      <Field label="Reason" hint="Why this client's file is signed now. Every Owner sees it if the file is held.">
+      <Field label={fill("Reason")} hint={fill("Why this client's file is signed now. Every Owner sees it if the file is held.")}>
         <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
-      <FormError message={error && !fields.reason ? describeApiError(error) : null} />
+      <FormError message={error && !fields.reason ? fill(signErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={sending.isLoading || !reason.trim()}>Ask the signer to sign</Button>
+        <Button type="submit" loading={sending.isLoading} disabled={!reason.trim()}>{fill("Ask the signer to sign")}</Button>
       </DialogFooter>
     </form>
   );
@@ -166,16 +166,15 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
 
 function SignDialog({ clientId, clientName, catalog }: { clientId: string; clientName: string; catalog: CatalogFeature[] | undefined }) {
   const [open, setOpen] = useState(false);
+  const fill = useFilledBoardText();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button type="button" size="sm">Sign features file</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size="sm">{fill("Sign features file")}</Button></DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Sign the features file for {clientName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{fill("Sign the features file for {client}", { client: clientName })}</DialogTitle></DialogHeader>
           <DialogDescription>
-            The panel&apos;s signer signs the chosen set into a features file. A file that removes a feature or changes
-            suspension waits in a hold first, every Owner is told, and any Owner may cancel it. You will be asked for a
-            fresh code from your authenticator app. Delivering the signed file to the client&apos;s servers is a separate step.
+            {fill("The panel's signer signs the chosen set into a features file. A file that removes a feature or changes suspension waits in a hold first, every Owner is told, and any Owner may cancel it. You will be asked for a fresh code from your authenticator app. Delivering the signed file to the client's servers is a separate step.")}
           </DialogDescription>
           <SignForm clientId={clientId} catalog={catalog} onDone={() => setOpen(false)} />
         </DialogContent>
@@ -248,8 +247,8 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
             const result = await cancel(row.id);
             const code = (result.error as { code?: string } | undefined)?.code;
             // owner_required is shared with maintenance: say what it means here
-            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: "Only an Owner can cancel a held features file." } };
-            if (code === "not_cancellable") return { error: { ...result.error, code: undefined, message: "The signer has already decided this request. The list has been reloaded." } };
+            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
+            if (code === "not_cancellable") return { error: { ...result.error, code: undefined, message: tx("The signer has already decided this request. The list has been reloaded.") } };
             return result;
           }}
         />
@@ -435,13 +434,14 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
  * SSH, as ``features install``. The server checks the file itself; the panel only reads its one result line.
  * features.sign, with a fresh code (step-up purpose features.deliver).
  */
-export function DeliverDialog({ file, clientName, servers, label = "Deliver", variant = "outline", size = "sm" }: {
+export function DeliverDialog({ file, clientName, servers, label, variant = "outline", size = "sm" }: {
   file: FeatureFile; clientName: string; servers: DeliveryServer[];
   /** The trigger's words, look and size: the Features tab shows "Try again" in the board's own style. */
   label?: string; variant?: "outline" | "secondary"; size?: "sm" | "compact";
 }) {
   const [open, setOpen] = useState(false);
   const [deliver, { isLoading }] = useDeliverFileMutation();
+  const fill = useFilledBoardText();
   const [error, setError] = useState<unknown>(null);
   async function confirm() {
     setError(null);
@@ -451,30 +451,28 @@ export function DeliverDialog({ file, clientName, servers, label = "Deliver", va
       return;
     }
     setOpen(false);
-    toast.success(`Version ${file.version} is on its way to ${clientName}'s servers.`);
+    toast.success(fill("Version {version} is on its way to {client}'s servers.", { version: file.version, client: clientName }));
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
-      <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label}</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label ?? fill("Deliver · control")}</Button></DialogTrigger>
       {open && (
         <DialogContent size="form">
-          <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{fill("Deliver version {version} to the servers of {client}", { version: file.version, client: clientName })}</DialogTitle></DialogHeader>
           <DialogDescription>
-            The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
-            the signature and the version itself, installs the file and answers with one result line. You will be asked
-            for a fresh code from your authenticator app.
-            {file.mac_rotation && " This file goes with the move to the panel's key: the Mac-signed rotation is sent with it."}
+            {fill("The panel sends the signed file to each server below that has not confirmed it. Each server checks the file itself, installs it and answers. You will be asked for a fresh code from your authenticator app.")}
+            {file.mac_rotation && ` ${fill("This file goes with the move to the panel's key: the Mac-signed rotation is sent with it.")}`}
           </DialogDescription>
-          <ul className="space-y-1 text-sm" aria-label="Servers">
-            {servers.map((server) => <li key={server.id}><span className="font-medium">{server.label}</span></li>)}
+          <ul className="m-0 grid list-none gap-1 rounded-lg border border-line px-3.5 py-2.5 text-[13px]" aria-label={fill("Servers")}>
+            {servers.map((server) => <li key={server.id}><span dir="ltr" className="block w-fit max-w-full truncate font-mono font-medium text-t1">{server.label}</span></li>)}
           </ul>
-          <p className="text-xs text-muted-foreground">
-            A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.
+          <p className="m-0 text-[12.5px] leading-[1.6] text-t3">
+            {fill("A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.")}
           </p>
-          <FormError message={error ? describeApiError(error) : null} />
+          <FormError message={error ? fill(signErrorText(error)) : null} />
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="button" disabled={isLoading} onClick={() => void confirm()}>Deliver</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>{fill("Cancel")}</Button>
+            <Button type="button" loading={isLoading} onClick={() => void confirm()}>{fill("Deliver · control")}</Button>
           </DialogFooter>
         </DialogContent>
       )}
