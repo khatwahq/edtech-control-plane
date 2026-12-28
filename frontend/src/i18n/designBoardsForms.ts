@@ -10,7 +10,7 @@ export const FORMS_AR: Record<string, string> = {
   "Lower-case letters, digits and dashes. Set once; it cannot change later.": "حروف إنجليزي صغيرة وأرقام وشرطات. بيتكتب مرة واحدة ومش بيتغيّر بعد كده.",
   "Write the slug.": "اكتب الرابط المختصر.",
   "Use only lower-case letters, digits and single dashes.": "استخدم حروف إنجليزي صغيرة وأرقام وشرطة واحدة بين الكلام بس.",
-  "The client's own domain, lower case, without https:// (for example example.org). The outside probe checks it, api. and dashboard. under it.": "دومين العميل نفسه بحروف صغيرة ومن غير https (مثلاً example.org). الفحص الخارجي بيراجعه، ومعاه عناوين api وdashboard اللي تحته.",
+  "The client's own domain, lower case, without https:// (for example example.org). The outside probe checks it, api. and dashboard. under it.": "دومين العميل نفسه بحروف صغيرة ومن غير https (مثلاً example.org). الفحص الخارجي بيراجعه، ومعاه عناوين api، dashboard اللي تحته.",
   "Support WhatsApp group link": "لينك جروب الدعم على واتساب",
   "A chat.whatsapp.com/… group invite link (https) only: the support group's invite link. Leave empty for none.": "لينك دعوة جروب الدعم بس، بيبدأ بـ chat.whatsapp.com. سيبه فاضي لو مفيش.",
   "Only a WhatsApp group invite link: https, chat.whatsapp.com/ and the invite code, nothing else.": "لينك دعوة جروب واتساب بس: https وبعدها chat.whatsapp.com/ وكود الدعوة، من غير أي زيادة.",
