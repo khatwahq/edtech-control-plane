@@ -11,7 +11,7 @@ import { formatDayIn, formatDayTimeIn } from "@/lib/datetime";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
-import { crmErrorText } from "./codes";
+import { followUpErrorText } from "./codes";
 import { type FollowUp, useRescheduleFollowUpMutation } from "./crmApi";
 import { shortTime } from "./format";
 
@@ -48,7 +48,7 @@ export function RescheduleDialog({ followUp, quiet }: { followUp: Pick<FollowUp,
             <FormError message={fields.due_on?.map(tx).join(" ")} />
             <Field label={tx("Due time")} hint={tx("Optional, Cairo time.")}><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
             <FormError message={fields.due_time?.map(tx).join(" ")} />
-            <FormError message={error && !Object.keys(fields).length ? tx(crmErrorText(error)) : null} />
+            <FormError message={error && !Object.keys(fields).length ? tx(followUpErrorText(error)) : null} />
             <DialogFooter><Button type="submit" disabled={state.isLoading || !day}>{tx("Snooze")}</Button></DialogFooter>
           </form>
         </DialogContent>

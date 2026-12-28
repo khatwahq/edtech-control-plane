@@ -11,7 +11,7 @@ import { cairoDayOf, formatDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { crmErrorText, FOLLOWUP_KIND_TEXT, isStale, textOf } from "./codes";
+import { closedMeanwhile, FOLLOWUP_KIND_TEXT, followUpErrorText, textOf } from "./codes";
 import { type FollowUp, useCancelFollowUpMutation, useCompleteFollowUpMutation } from "./crmApi";
 import { RescheduleDialog } from "./FollowUpActions";
 import { leadPath, nextLook } from "./leads/leadLook";
@@ -43,10 +43,15 @@ export function FollowUpItem({ followUp, canWork, showLead, showAssignee, onLog 
   const due = tone !== "text-t1";
   const kind = textOf(FOLLOWUP_KIND_TEXT, followUp.kind);
 
+  // the reload takes a closed row off the list, so the reason is said where it outlives the row
+  function sayIfClosed(failure: unknown) {
+    if (closedMeanwhile(failure)) toast.error(tx("This follow-up is already done or cancelled."));
+  }
+
   async function done() {
     setError(null);
     const result = await complete({ id: followUp.id, version: followUp.version });
-    if ((result.error as { code?: string } | undefined)?.code === "followup_closed") toast.error(tx(crmErrorText(result.error))); // the row leaves the list
+    sayIfClosed(result.error);
     if (result.error) setError(result.error);
     else toast.success(tx("Follow-up done."));
   }
@@ -70,13 +75,14 @@ export function FollowUpItem({ followUp, canWork, showLead, showAssignee, onLog 
         <div className="flex flex-wrap gap-1.5 [&_button]:h-7 [&_button]:px-3 [&_button]:text-[12.5px]">
           <ConfirmAction trigger="Cancel" title={fill("Cancel “{title}”?", { title: followUp.title })} confirmLabel="Cancel follow-up"
             success="Follow-up cancelled." description={<p>{tx("It stays in the list as cancelled.")}</p>} version={followUp.version}
-            describe={crmErrorText} run={(version) => cancel({ id: followUp.id, version })} />
+            describe={followUpErrorText}
+            run={async (version) => { const result = await cancel({ id: followUp.id, version }); sayIfClosed(result.error); return result; }} />
           <RescheduleDialog followUp={followUp} />
           {onLog && <Button type="button" variant="secondary" onClick={onLog}>{tx("Done and log…")}</Button>}
           <Button type="button" disabled={completing.isLoading} onClick={() => void done()}>{tx("Done · control")}</Button>
         </div>
       )}
-      {error ? <div className="basis-full"><FormError message={tx(isStale(error) ? "Someone else changed this follow-up meanwhile. It has been reloaded: try again." : crmErrorText(error))} /></div> : null}
+      {error ? <div className="basis-full"><FormError message={tx(followUpErrorText(error))} /></div> : null}
     </li>
   );
 }

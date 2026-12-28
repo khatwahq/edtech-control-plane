@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, chooseOption, requestsOf } from "@/test/api";
 import { FOLLOW_UPS, LEAD, READER, SALES, crmServer } from "@/test/crm";
@@ -180,6 +181,15 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
       : undefined));
     expect((await item()).getByRole("button", { name: "Done" })).toBeVisible();
     expect((await item("A colleague's step")).queryByRole("button")).toBeNull();
+  });
+
+  it("says so when a colleague had already closed it, though the server answers that as stale", async () => {
+    const user = userEvent.setup();
+    const said = vi.spyOn(toast, "error");
+    open(SALES, (_request, url) => (url.pathname === "/api/crm/follow-ups/f1/complete/"
+      ? apiError(409, "stale_version", { version: 3, current: { ...FOLLOW_UPS[0], version: 3, done_at: "2026-12-08T10:00:00Z" } }) : undefined));
+    await user.click((await item()).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("This follow-up is already done or cancelled."));
   });
 
   it.each([
