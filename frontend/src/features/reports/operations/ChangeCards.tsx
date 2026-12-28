@@ -59,9 +59,10 @@ export function VersionsCard({ report }: { report: OperationsReport }) {
   const { newest, unknown, rows, pinned } = report.versions;
   const all = report.servers;
   const value = (n: number) => <span className="font-semibold text-t1">{fill("{a} of {b}", { a: n, b: all })}</span>;
+  const more = rows.length - SHOWN;
   const held = pinned.length === 0 ? undefined : pinned.length === 1 ? fill("{client} is held at {tag}, so it gets no updates.", { client: pinned[0]!.client.name, tag: pinned[0]!.tag }) : fill("{clients} are held at their version, so they get no updates.", { clients: counted(pinned.length, language, CLIENTS) });
   return (
-    <ReportCard title={title} sub={counted(all, language, SERVERS)} foot={held}
+    <ReportCard title={title} sub={counted(all, language, SERVERS)} foot={[more > 0 ? fill("The {n} newest versions are drawn. The table has them all.", { n: SHOWN }) : "", held].filter(Boolean).join(" ") || undefined}
       chart={<Meters rows={[...rows.slice(0, SHOWN).map((row) => ({ key: row.tag, label: row.tag, share: row.servers / all, fill: row.tag === newest ? "blue" as const : "grey" as const, value: value(row.servers) })),
         ...(unknown > 0 ? [{ key: "unknown", label: fill("Not known · report"), share: unknown / all, fill: "pale" as const, value: value(unknown) }] : [])]} />}
       table={<ReportTable label={title} columns={[{ key: "tag", head: fill("Version · report") }, { key: "day", head: fill("Released") }, { key: "servers", head: fill("Servers · report") }]}

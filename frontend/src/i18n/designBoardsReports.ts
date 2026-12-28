@@ -518,6 +518,9 @@ export const REPORTS_AR: Record<string, string> = {
   "Happened": "حصل",
   // Screen 81, Operations
   "{n} of {servers} are checked.": "{n} من {servers} عليهم مراقبة.",
+  "The server is checked.": "السيرفر عليه مراقبة.",
+  "The server is not checked.": "السيرفر مش عليه مراقبة.",
+  "The {n} newest versions are drawn. The table has them all.": "الرسمة فيها أحدث {n} نسخ. الجدول فيه الكل.",
   "{name} has no server in service": "{name} مالوش سيرفر شغّال",
   "No server in service yet": "لسه مفيش سيرفر شغّال",
   "A server shows here once it is in service.": "السيرفر بيظهر هنا أول ما يبقى في الخدمة.",

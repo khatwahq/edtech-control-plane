@@ -21,7 +21,7 @@ export function UptimeTable({ report }: { report: OperationsReport }) {
   const { rows } = report.uptime;
   const { from, to } = report.period;
   const daily = rows.some((row) => row.days.length > 0);
-  const oneMonth = from.slice(0, 7) === to.slice(0, 7);
+  const oneMonth = from.slice(0, 7) === to.slice(0, 7) && from.endsWith("-01") && from !== to; // not for "Today" or 7 days
   const unchecked = rows.filter((row) => row.bp === null);
   const sub = unchecked.length === 0 ? undefined : unchecked.length === 1 ? fill("{server} is not checked, so it does not count.", { server: unchecked[0]!.server.label })
     : fill("{servers} are not checked, so they do not count.", { servers: counted(unchecked.length, language, SERVERS) });

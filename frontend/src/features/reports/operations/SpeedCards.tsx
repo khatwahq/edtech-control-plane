@@ -16,6 +16,7 @@ import { counted, countText, DAYS, percentOf, SERVERS } from "../words";
 const mono = (text: string) => <span className="font-mono">{text}</span>;
 type Disk = OperationsReport["disks"][number];
 const SHOWN = 8;
+const SOON_DAYS = 90; // a disk that passes the limit later than this is no warning yet
 
 /** The fullest disk of each server now, and when it passes the panel's limit. */
 export function DisksCard({ disks }: { disks: Disk[] }) {
@@ -35,7 +36,7 @@ export function DisksCard({ disks }: { disks: Disk[] }) {
   const when = ({ status, days }: Disk["forecast"]) => status === "passed" ? <span className="text-bad">{fill("Already past it")}</span> : status === "growing" && days !== null ? <span className="text-warn-text">{fill("In about {days}", { days: counted(days, language, DAYS) })}</span> : status === "not_growing" ? fill("Not growing") : fill("Too few days to say");
   return (
     <ReportCard title={title} sub={[over, then].filter(Boolean).join(" ") || fill("No disk is on its way to {limit}.", { limit })} foot={foot || undefined}
-      chart={<Meters names="client" rows={known.slice(0, SHOWN).map((row) => ({ key: row.server.id, label: row.server.label, share: row.used_bp / 10_000, fill: row.forecast.status === "passed" ? "bad" as const : row.forecast.status === "growing" ? "warn" as const : "blue" as const, value: <bdi dir="ltr" className="font-mono font-semibold text-t1">{percentOf(row.used_bp)}</bdi> }))} />}
+      chart={<Meters names="client" rows={known.slice(0, SHOWN).map((row) => ({ key: row.server.id, label: row.server.label, share: row.used_bp / 10_000, fill: row.forecast.status === "passed" ? "bad" as const : row.forecast.days !== null && row.forecast.days <= SOON_DAYS ? "warn" as const : "blue" as const, value: <bdi dir="ltr" className="font-mono font-semibold text-t1">{percentOf(row.used_bp)}</bdi> }))} />}
       table={<ReportTable label={title} columns={[{ key: "server", head: fill("Server · report") }, { key: "used", head: fill("Space used") }, { key: "when", head: fill("Passes {limit}", { limit }) }]}
         rows={disks.map((row) => ({ key: row.server.id, cells: [<span key="name" dir="ltr" title={row.server.label} className="block w-fit max-w-full truncate">{row.server.label}</span>, row.used_bp === null ? <NotMeasured key="none" /> : mono(percentOf(row.used_bp)), <span key="when" className={cn(row.used_bp === null && "text-t3")}>{row.used_bp === null ? "—" : when(row.forecast)}</span>] }))} />} />
   );

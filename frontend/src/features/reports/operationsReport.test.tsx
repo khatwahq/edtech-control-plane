@@ -68,6 +68,19 @@ describe("Reports, Operations", () => {
     expect(row(versions, "Not known")).toEqual(["Not known", "—", "2"]);
   });
 
+  it("says that there are more versions than it draws", async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ({ tag: `v1.${8 - i}.0`, published_at: null, servers: 1 }));
+    open({ versions: { ...OPERATIONS_REPORT.versions, newest: "v1.8.0", rows, pinned: [] } });
+    expect((await card("Which version are the clients on?")).getByText("The 6 newest versions are drawn. The table has them all.")).toBeVisible();
+  });
+
+  it("says it plainly for one server, and names no month for one day", async () => {
+    const day = { ...OPERATIONS_REPORT.period, from: "2026-12-27", to: "2026-12-27" };
+    open({ servers: 1, measured: 1, period: day, uptime: { ...OPERATIONS_REPORT.uptime, rows: [{ ...OPERATIONS_REPORT.uptime.rows[0]!, days: [10_000] }] } });
+    expect(await screen.findByText("The server is checked.")).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Every day of the period" })).toBeVisible();
+  });
+
   it("names the server past the limit and the next one to reach it", async () => {
     open();
     const disks = await card("Which server runs out of space first?");
