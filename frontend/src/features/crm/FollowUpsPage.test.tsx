@@ -176,7 +176,7 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
 
   it("at own scope, a colleague's follow-up offers no action: the server would refuse it", async () => {
     open({ ...SALES, permissions: { "crm.view": "all", "crm.manage": "own" } }, (_request, url) => (url.pathname === "/api/crm/follow-ups/"
-      ? Response.json({ count: 2, next: null, previous: null, results: [{ ...FOLLOW_UPS[0], assignee: SALES.id }, { ...FOLLOW_UPS[0], id: "other", title: "A colleague's step", assignee: "someone-else" }] })
+      ? Response.json({ count: 2, next: null, previous: null, results: [{ ...FOLLOW_UPS[0], prospect_assignee: SALES.id }, { ...FOLLOW_UPS[0], id: "other", title: "A colleague's step", assignee: SALES.id, prospect_assignee: "someone-else" }] })
       : undefined));
     expect((await item()).getByRole("button", { name: "Done" })).toBeVisible();
     expect((await item("A colleague's step")).queryByRole("button")).toBeNull();

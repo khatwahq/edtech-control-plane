@@ -81,7 +81,7 @@ export function FollowUpsPage() {
                 <section aria-labelledby="follow-ups-shown" className="flex flex-col gap-3.5 rounded-xl border border-line p-[18px] max-sm:p-4">
                   <h2 id="follow-ups-shown" className="m-0 text-[14px] font-semibold text-t1">{title}</h2>
                   <ul aria-labelledby="follow-ups-shown" className="m-0 flex list-none flex-col gap-3 p-0">
-                    {data.results.map((row) => <FollowUpItem key={row.id} followUp={row} canWork={managesLead(me, row.assignee)} showLead showAssignee={notMine} onLog={() => setLogging(row)} />)}
+                    {data.results.map((row) => <FollowUpItem key={row.id} followUp={row} canWork={managesLead(me, row.prospect_assignee)} showLead showAssignee={notMine} onLog={() => setLogging(row)} />)}
                   </ul>
                   {(data.previous || data.next) && (
                     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">

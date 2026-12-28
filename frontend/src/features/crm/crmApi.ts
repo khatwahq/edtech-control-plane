@@ -166,6 +166,8 @@ export interface FollowUp {
   status: FollowUpStatus;
   assignee: string;
   assignee_name: string;
+  /** Whose lead it is: who may work the follow-up at scope "own". */
+  prospect_assignee: string | null;
   done_at: string | null;
   cancelled_at: string | null;
   version: number;

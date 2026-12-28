@@ -70,12 +70,12 @@ export const NOTE: Activity = { ...ACTIVITIES[0]!, id: "n1", kind: "note", outco
 export const FOLLOW_UPS: FollowUp[] = [
   {
     id: "f1", prospect: "p1", prospect_name: "Sample Prospect 1", kind: "call", title: "Call back about the demo",
-    due_on: "2026-12-07", due_time: "14:00:00", status: "overdue", assignee: "u1", assignee_name: "Op Erator",
+    due_on: "2026-12-07", due_time: "14:00:00", status: "overdue", assignee: "u1", assignee_name: "Op Erator", prospect_assignee: "u1",
     done_at: null, cancelled_at: null, version: 2,
   },
   {
     id: "f0", prospect: "p1", prospect_name: "Sample Prospect 1", kind: "whatsapp", title: "Send the price list",
-    due_on: "2026-12-01", due_time: null, status: "done", assignee: "u1", assignee_name: "Op Erator",
+    due_on: "2026-12-01", due_time: null, status: "done", assignee: "u1", assignee_name: "Op Erator", prospect_assignee: "u1",
     done_at: "2026-12-01T09:00:00Z", cancelled_at: null, version: 3,
   },
 ];
@@ -123,7 +123,7 @@ export const SALES_TODAY: SalesToday = {
     today: { count: 1, results: [{ ...PROSPECT, id: "p3", name: "Sample Prospect 3", has_whatsapp: true, next_follow_up: { ...PROSPECT.next_follow_up!, id: "f3", title: "Demo with his partner", due_on: "2026-12-08", due_time: "17:30:00", status: "due" } }] },
     never_contacted: { count: 1, results: [{ ...PROSPECT, id: "p4", name: "Sample Prospect 4", next_follow_up: null, last_action: null, never_contacted: true }] },
   },
-  tomorrow: { count: 7, results: [{ id: "f9", prospect: "p9", prospect_name: "Sample Prospect 9", kind: "call", title: "First call", due_on: "2026-12-09", due_time: "10:00:00", status: "upcoming", assignee: "u1", assignee_name: "Op Erator", done_at: null, cancelled_at: null, version: 1 }] },
+  tomorrow: { count: 7, results: [{ id: "f9", prospect: "p9", prospect_name: "Sample Prospect 9", kind: "call", title: "First call", due_on: "2026-12-09", due_time: "10:00:00", status: "upcoming", assignee: "u1", assignee_name: "Op Erator", prospect_assignee: "u1", done_at: null, cancelled_at: null, version: 1 }] },
 };
 
 /** Every response the CRM screens ask for, for one prospect; `override` answers first. */
