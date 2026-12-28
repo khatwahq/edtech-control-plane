@@ -277,3 +277,64 @@ def test_every_cap_reached_still_fits():
     payload = document.canonical(data)
     assert len(payload) < document.MAX_BYTES
     assert document.parse(payload)["revision"] == 1
+
+
+def exam(**changes) -> bytes:
+    """The vector's first exam with several values replaced."""
+    data = json.loads(PAYLOAD)
+    data["counts"]["exams"][0].update(changes)
+    return document.canonical(data)
+
+
+WITHHELD = {"with_pass_mark": HIDDEN, "passed": HIDDEN, "failed": HIDDEN, "ungraded": 0, "retakes": 0}
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        # a withheld total whose parts add up to it (QA on #432)
+        ({"passed": 100, "failed": 38}, "can_be_worked_out"),
+        ({"passed": 138, "failed": 0}, "can_be_worked_out"),
+        # 135 of 140 passed: 5 did not, whatever the total is
+        ({"passed": 135}, "can_be_worked_out"),
+        ({"failed": 131}, "can_be_worked_out"),
+        # a total too small to say anything beside parts that do
+        ({"with_pass_mark": SMALL, "passed": 20, "failed": SMALL}, "small_group"),
+        ({"with_pass_mark": SMALL, "passed": SMALL, "failed": 0}, "small_group"),
+        ({"with_pass_mark": None, "passed": 20, "failed": None}, "not_measured"),
+        # the scores of the one to nine that are graded
+        ({"ungraded": HIDDEN, "score_sum": 15000}, "small_group"),
+        ({"attempts": 10, "ungraded": SMALL, "score_sum": 15000}, "small_group"),
+        ({"ungraded": 140, "score_sum": 15000}, "does_not_add_up"),
+    ],
+)
+def test_a_withheld_total_is_not_given_away(changes, code):
+    assert refused(exam(**{"attempts": 140, "score_sum": 900000, **WITHHELD, **changes})) == code
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"passed": 100},  # 40 did not pass or had no pass mark: neither number follows
+        {"ungraded": HIDDEN, "score_sum": HIDDEN},
+        {"ungraded": SMALL},
+        {"with_pass_mark": SMALL, "passed": SMALL, "failed": SMALL},
+        {"with_pass_mark": None, "passed": None, "failed": None},
+    ],
+)
+def test_what_a_server_sends_instead(changes):
+    document.parse(exam(**{"attempts": 140, "score_sum": 900000, **WITHHELD, **changes}))
+
+
+@pytest.mark.parametrize("bands", ["by_score", "by_recordings"])
+def test_a_withheld_number_of_students_and_its_bands(bands):
+    data = json.loads(PAYLOAD)
+    speaking = data["state"]["speaking"]
+    speaking["with_recording"]["students"] = HIDDEN
+    other = "by_recordings" if bands == "by_score" else "by_score"
+    speaking[other] = dict.fromkeys(speaking[other], HIDDEN)
+    speaking[bands] = dict.fromkeys(speaking[bands], 20)
+    assert refused(document.canonical(data)) == "can_be_worked_out"
+    speaking[bands][next(iter(speaking[bands]))] = HIDDEN
+    document.parse(document.canonical(data))

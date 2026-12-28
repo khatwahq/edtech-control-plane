@@ -99,10 +99,16 @@ def _known(*values) -> bool:
 
 
 def _parts(total, parts: list) -> None:
-    """Parts that add up to ``total``. One withheld part alone could be worked out from the others."""
+    """Parts that add up to ``total``. One withheld number alone, a part or the total, could be worked out from the
+    others."""
+    known = [part for part in parts if _known(part)]
+    if total is None and any(part is not None for part in parts):
+        raise Invalid("not_measured")
+    _group(total, parts)
+    if total in (HIDDEN,) and len(known) == len(parts):
+        raise Invalid("can_be_worked_out")
     if not _known(total):
         return
-    known = [part for part in parts if _known(part)]
     if sum(known) > total or (len(known) == len(parts) and sum(known) != total):
         raise Invalid("does_not_add_up")
     if len(parts) - len(known) == 1 and None not in parts:
@@ -162,8 +168,18 @@ def _exam(raw: Any) -> dict:
     for key in ("retakes", "ungraded", "with_pass_mark"):
         _part(row[key], attempts)
     _parts(row["with_pass_mark"], [row["passed"], row["failed"]])
+    for key in ("passed", "failed"):  # a withheld ``with_pass_mark`` says nothing against it, but the attempts do
+        _part(row[key], attempts)
     if _known(attempts, row["score_sum"]):
-        graded = attempts - row["ungraded"] if _known(row["ungraded"]) else attempts
+        ungraded = row["ungraded"]
+        if ungraded in (HIDDEN,):  # so near all of them that 1 to 9 are graded
+            graded = MINIMUM - 1
+        elif ungraded in (SMALL,):
+            graded = attempts - 1
+        else:
+            graded = attempts - (ungraded or 0)
+        if 0 < graded < MINIMUM:
+            raise Invalid("small_group")
         _at_most(row["score_sum"], graded * FULL)
     return row
 
@@ -249,7 +265,6 @@ def _speaking(value: Any) -> None:
     for name, bands in (("by_score", SCORE_BANDS), ("by_recordings", RECORDING_BANDS)):
         row = base._object(data[name], bands)
         parts = [_count(row[band]) for band in bands]
-        _group(total, parts)
         _parts(total, parts)
 
 
