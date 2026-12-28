@@ -142,6 +142,8 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "finance.payment_apply_undone": ["Took a payment back off its invoices", "رجّع دفعة من الفواتير اللي اتوزّعت عليها"],
   "finance.expense_recorded": ["Recorded an expense", "سجّل مصروف"],
   "finance.expense_reversed": ["Reversed an expense", "لغى مصروف متسجّل"],
+  "finance.payment_receipt_added": ["Added a receipt to a payment", "ضاف إيصال لدفعة"],
+  "finance.payment_receipt_withdrawn": ["Withdrew a receipt of a payment", "سحب إيصال من دفعة"],
   "finance.expense_receipt_added": ["Added a receipt to an expense", "ضاف إيصال لمصروف"],
   "finance.expense_receipt_withdrawn": ["Withdrew a receipt of an expense", "سحب إيصال من مصروف"],
   "finance.vendor_saved": ["Saved a vendor", "حفظ بيانات مورّد"],
