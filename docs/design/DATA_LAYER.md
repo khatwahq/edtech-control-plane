@@ -483,6 +483,11 @@ group in the document: an exam or a question on one day, a lecture, a joining mo
 - **A withheld total** is not given away by its parts: when it is `"hidden"`, at least one part is withheld too; when it is `"<10"`, all
   of them are; when it is `null`, all of them are `null`. Passed and failed are also checked beside all the attempts, whatever the
   number with a pass mark is.
+- **`reached` has two wholes**: those who opened that lecture, and those who opened lecture 1, since it is a part of the second. It is
+  withheld when it is 1 to 9 below either.
+- **The month's `rest` at its largest.** Two withheld days have at most 9 students each, so a rest of 18 first attempts over two days says
+  9 and 9. The server leaves such a rest out (first attempts = 9 for each withheld day) and sets the flag. Only it can: the panel does
+  not know which attempts were first ones of whom.
 - **The word may not tell the number.** 18 attempts as `"<10"` passed and `"<10"` failed can only be 9 and 9, and 11 as `"<10"` and
   "at least 10" only 1 and 10. So the word depends on the size of what is left after the given parts, never on the split:
   - what is left is 10 or more, and at least two parts are withheld; otherwise the next smallest part is withheld too;
