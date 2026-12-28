@@ -68,7 +68,7 @@ function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
   const saving = creating.isLoading || updating.isLoading;
   const fields = fieldErrors(error);
   // The address and the fingerprint are read only here, for everyone: they change only through "Set address and host
-  // key" (servers.set_host_key, a fresh step-up and a 1-hour hold).
+  // key" (servers.set_host_key, a fresh step-up, and a 1-hour hold on a server in use).
   const setsHostKey = hasPermission(me, "servers.set_host_key");
   const editable = withoutKeys(changes, ["client", ...HOST_FIELDS]);
   const nextStatuses = base ? [base.status, ...NEXT_STATUS[base.status]] : [];
@@ -164,8 +164,8 @@ function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
         <p className="m-0 text-[12.5px] leading-[1.6] text-t3">
           {setsHostKey
             ? base
-              ? tx("Read only in this form. Change them with “Set address and host key” on the server's page: it asks for a fresh authenticator code and starts a 1-hour hold.")
-              : tx("Not set here. Once the server is created, set them with “Set address and host key” on its page: it asks for a fresh authenticator code and starts a 1-hour hold.")
+              ? tx("Read only in this form. Change them with “Set address and host key” on the server's page: it asks for a fresh authenticator code, and a server already in use then waits one hour.")
+              : tx("Not set here. Once the server is created, set them with “Set address and host key” on its page: it asks for a fresh authenticator code.")
             : base
               ? tx("Read only. Only someone with servers.set_host_key can change them, with a fresh authenticator code.")
               : tx("Not set here: someone with servers.set_host_key sets them once the server is created.")}
