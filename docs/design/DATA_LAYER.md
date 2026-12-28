@@ -371,6 +371,15 @@ minutes. The weekly lines of the board come from those.
 **Not from a platform at all:** the CRM's first response time is the panel's own, from a lead's creation to the first call, message
 or meeting logged. It needs no document.
 
+**The exact names** are in `learning.document` and its signed test vector `learning/schema/learning-v1.json`. Where they say more than
+the table above:
+
+- The document has three parts: `state` (or `null`), `counts` and `rest`.
+- An exam has `failed` beside `passed`, so that a small side can be named. A question has `small_side`: `earned`, `lost` or `null`.
+- A second word for a withheld number, `"hidden"`: big enough, but it would give a withheld one away.
+- `score_sum` is in hundredths of a percent. Marks are in hundredths too.
+- "Paying" is sent in both meanings (P3): `with_paid_access` and `paid_30d`, each also among the active.
+
 ### 13.4 Definitions the page has to show
 
 - **Active**: as `active_30d` today: opened the platform or a lecture, or handed in an exam.
