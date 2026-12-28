@@ -247,6 +247,31 @@ describe("Finance settings", () => {
     expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/settings/").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("shows what someone else saved in the very field this person is changing, before it is replaced", async () => {
+    const user = userEvent.setup();
+    let current = EMPTY;
+    const { handler, bodies } = serve(EMPTY, () => {
+      if (current !== EMPTY) return Response.json({ ...current, overdue_proposal_days: 33, version: 3 });
+      current = { ...EMPTY, version: 2, overdue_proposal_days: 60, payment_terms_days: 21 };
+      return apiError(409, "stale_version", { version: 2 });
+    });
+    renderApp("/finance/settings", meWith("finance.manage"), (request, url) => request.method === "GET" && url.pathname === "/api/finance/settings/" ? Response.json(current) : handler(request, url));
+    const invoices = await cardOf("Invoices");
+    const field = invoices.getByLabelText("Suggest stopping the service after");
+    await user.clear(field);
+    await user.type(field, "33");
+    await user.click(invoices.getByRole("button", { name: "Save" }));
+    await confirmStepUp(user);
+    const theirs = await invoices.findByRole("status");
+    expect(within(theirs).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Suggest stopping the service after: 60 days"]);
+    expect(field).toHaveValue("33");
+    expect(invoices.getByLabelText("Due after")).toHaveValue("21");
+    await user.click(invoices.getByRole("button", { name: "Save" }));
+    await confirmStepUp(user);
+    await waitFor(() => expect(invoices.queryByRole("status")).toBeNull());
+    expect(bodies).toEqual([{ version: 1, overdue_proposal_days: 33 }, { version: 2, overdue_proposal_days: 33 }]);
+  });
+
   it.each([
     ["commission_model_retired", "The tiered model is retired."],
     ["invalid_bands", "Check the bands: at most 10, the first from 1 student"],

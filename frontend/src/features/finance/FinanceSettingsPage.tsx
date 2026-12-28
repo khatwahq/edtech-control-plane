@@ -25,7 +25,7 @@ import { financeErrorText, isStale } from "./codes";
 import { DateText, Soon } from "./expenses/bits";
 import { LoadingLine } from "./expenses/states";
 import { type FinanceSettings, type SettingsChange, useGetFinanceSettingsQuery, useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation } from "./financeApi";
-import { COUNT_SOURCE_TEXT, CURRENCY_RE, MODEL_TEXT, parseWhole } from "./format";
+import { COUNT_SOURCE_TEXT, CURRENCY_RE, MODEL_TEXT, parseWhole, termsLine } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 import { useFinanceText } from "./text";
@@ -105,6 +105,8 @@ function useSettingsEdit(settings: FinanceSettings) {
   const [opened, setOpened] = useState(() => toDraft(settings));
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState<Part | null>(null);
+  // the fields someone else changed meanwhile that this person changed too, as they are saved now
+  const [theirs, setTheirs] = useState<{ part: Part; settings: FinanceSettings; fields: (keyof Draft)[] } | null>(null);
   const [failed, setFailed] = useState<{ part: Part; error?: unknown; shown: Record<string, string> } | null>(null);
   const [save] = useUpdateFinanceSettingsMutation();
   const [reload] = useLazyGetFinanceSettingsQuery();
@@ -120,6 +122,7 @@ function useSettingsEdit(settings: FinanceSettings) {
     const { errors } = readDraft(part, draft, hidden);
     const changes = changedFields(part, opened, draft, hidden);
     if (saving) return;
+    setTheirs(null);
     setFailed(Object.keys(errors).length ? { part, shown: errors } : null);
     if (Object.keys(errors).length || !Object.keys(changes).length) return;
     setSaving(part);
@@ -131,19 +134,45 @@ function useSettingsEdit(settings: FinanceSettings) {
       setFailed({ part, error: result.error, shown: {} });
       if (isStale(result.error)) {
         const fresh = await reload(undefined, false);
-        if (fresh.data) take(fresh.data);
+        if (fresh.data) {
+          const now = toDraft(fresh.data);
+          setTheirs({ part, settings: fresh.data, fields: FIELDS[part].filter((key) => ![opened[key], draft[key]].some((one) => same(one, now[key])) && !same(draft[key], opened[key])) });
+          take(fresh.data);
+        }
       }
     }
     setSaving(null);
   }
   return {
-    draft, hidden, saving, submit,
+    draft, hidden, saving, submit, theirs,
     set: (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch })),
     dirty: (part: Part) => Object.keys(changedFields(part, opened, draft, hidden)).length > 0,
     problems: (part: Part) => (failed?.part === part ? { shown: failed.shown, error: failed.error, fields: fieldErrors(failed.error) } : { shown: {} as Record<string, string>, error: undefined, fields: {} as Record<string, string[]> }),
   };
 }
 type Edit = ReturnType<typeof useSettingsEdit>;
+
+/** What someone else saved in the fields this person is changing: seen before it is replaced. */
+function Theirs({ part, edit: { theirs } }: { part: Part; edit: Edit }) {
+  const text = useFinanceText();
+  const { tx } = text;
+  if (theirs?.part !== part || !theirs.fields.length) return null;
+  const { settings } = theirs;
+  const terms = settings.commission_terms;
+  const NOW: Record<keyof Draft, [string, string]> = {
+    paymentDays: [tx("Due after"), tx("{n} days", { n: settings.payment_terms_days })],
+    overdueDays: [tx("Suggest stopping the service after"), tx("{n} days", { n: settings.overdue_proposal_days })],
+    footer: [tx("Invoice footer"), settings.invoice_footer || tx("Empty")],
+    terms: [tx("Revenue share · section"), terms ? termsLine({ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }, terms.currency ?? "", text) : tx("No default share")],
+    count: [tx("Students counted by"), settings.student_count_source ? tx(COUNT_SOURCE_TEXT[settings.student_count_source] ?? settings.student_count_source) : tx("Not chosen")],
+  };
+  return (
+    <div role="status" className="rounded-lg bg-warn-tint px-3.5 py-3 text-[13px] leading-[1.65] text-warn-text">
+      <p className="m-0">{tx("Someone else saved these too. Saving again puts yours in their place.")}</p>
+      <ul className="m-0 list-none p-0">{theirs.fields.map((key) => <li key={key}>{NOW[key][0]}: <span dir="auto" className="font-medium">{NOW[key][1]}</span></li>)}</ul>
+    </div>
+  );
+}
 
 /** One card of the page that is a form of its own, with Save in its head. */
 function FormCard({ part, title, edit, canManage, children }: { part: Part; title: string; edit: Edit; canManage: boolean; children: React.ReactNode }) {
@@ -155,6 +184,7 @@ function FormCard({ part, title, edit, canManage, children }: { part: Part; titl
       <form id={id} onSubmit={(event: FormEvent) => { event.preventDefault(); void edit.submit(part); }}>
         <fieldset disabled={!canManage || edit.saving !== null} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
           <FormError message={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null} />
+          <Theirs part={part} edit={edit} />
           {children}
         </fieldset>
       </form>
