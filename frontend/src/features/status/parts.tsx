@@ -88,7 +88,7 @@ export function ValueRows({ rows, now, label, state }: { rows: ValueRow[]; now: 
         const name = statusName(row.name, language);
         return (
           <li key={row.key} aria-label={name} className="flex items-start justify-between gap-x-6 gap-y-2 px-5 py-3.5 max-sm:flex-col">
-            <div className="min-w-0">
+            <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
               <p className="m-0 text-[13.5px] font-medium text-t1">{name}</p>
               {row.detail && <p className="m-0 mt-0.5 break-words text-[13px] text-t2">{statusText(row.detail, language)}</p>}
               <SourceLine row={row} now={now} />

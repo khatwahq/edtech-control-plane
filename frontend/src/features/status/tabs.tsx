@@ -14,7 +14,7 @@ import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText"
 
 import { AlertLimits } from "./AlertLimits";
 import type { Series } from "./LineChartCard";
-import { bytes, isStale, money, percent, PERIOD_LABELS, trim, worstBadge } from "./format";
+import { bytes, fileVersion, isStale, money, percent, PERIOD_LABELS, trim, worstBadge } from "./format";
 import { CELL, Figure, HEAD, MaybeStale, Nothing, RangeSwitch, Section, StatusTable, Tile, ValueBadge, ValueRows } from "./parts";
 import { RoutesTable } from "./RoutesTable";
 import {
@@ -65,14 +65,26 @@ function RowsCard({ data, tab, title, subtitle }: {
   );
 }
 
+/** When the agent's last figures were measured, once they are old: the server is down, its agent silent or its report late. */
+function agentOld(data: ServerStatus): { at: string | null } | null {
+  const row = data.tabs.infrastructure.find((one) => one.source === "agent" && isStale(one, data.state));
+  return row ? { at: row.checked_at } : null;
+}
+
+/** A table's sub-line; for old figures it opens with when they were measured, so they never read as current. */
+function MeasuredLine({ old, now, children }: { old: { at: string | null } | null; now: string; children: ReactNode }) {
+  const tx = useBoardText();
+  return <>{old && <><span className="font-medium text-warn-text">{tx("as of · state")} <RelativeTime value={old.at} now={now} empty={tx("an unknown time")} /></span> · </>}{children}</>;
+}
+
 /** A plain table of the page (containers, disks, backups …), with its empty state. Headings are English board text. */
-function DataTable({ label, headings, rows, empty }: { label: string; headings: string[]; rows: ReactNode[][]; empty: string }) {
+function DataTable({ label, headings, rows, empty, old = false }: { label: string; headings: string[]; rows: ReactNode[][]; empty: string; old?: boolean }) {
   const tx = useBoardText();
   if (!rows.length) return <Nothing>{tx(empty)}</Nothing>;
   return (
     <StatusTable label={tx(`${label} · section`)} head={headings.map((heading) => <th key={heading} scope="col" className={HEAD}>{tx(heading)}</th>)}>
       {rows.map((cells, index) => (
-        <tr key={index}>{cells.map((cell, column) => <td key={column} className={CELL}>{cell}</td>)}</tr>
+        <tr key={index} data-stale={old || undefined} className={old ? "[&_*]:text-t3!" : undefined}>{cells.map((cell, column) => <td key={column} className={CELL}>{cell}</td>)}</tr>
       ))}
     </StatusTable>
   );
@@ -230,6 +242,7 @@ const CONTAINER_STATES: Record<string, string> = { running: "running", exited: "
 function InfrastructureTab({ data, poll }: { data: ServerStatus; poll: number }) {
   const { language } = useT();
   const tx = useBoardText();
+  const old = agentOld(data);
   const containerState = (state: string, health: string) => {
     const word = state === "running" && health === "unhealthy" ? "unhealthy" : CONTAINER_STATES[state];
     return word ? tx(`${word} · state`) : state;
@@ -237,11 +250,11 @@ function InfrastructureTab({ data, poll }: { data: ServerStatus; poll: number })
   return (
     <div className="flex flex-col gap-4">
       <RowsCard data={data} tab="infrastructure" title="Infrastructure: server and containers" />
-      <Section id="containers" title={tx("Containers")} subtitle={tx("State and resources of the platform's containers")}>
-        <DataTable label="Containers" headings={["Container", "State · state", "CPU", "Memory", "Restarts (24 h)", "Up since", "Image"]}
+      <Section id="containers" title={tx("Containers")} subtitle={<MeasuredLine old={old} now={data.now}>{tx("State and resources of the platform's containers")}</MeasuredLine>}>
+        <DataTable old={Boolean(old)} label="Containers" headings={["Container", "State · state", "CPU", "Memory", "Restarts (24 h)", "Up since", "Image"]}
           empty="No container reported."
           rows={data.containers.map((c) => {
-            const badge: Badge = c.state !== "running" ? "critical" : c.health === "unhealthy" ? "warning" : "healthy";
+            const badge: Badge = old ? "stale" : c.state !== "running" ? "critical" : c.health === "unhealthy" ? "warning" : "healthy";
             return [
               <Figure className="font-medium">{c.name}</Figure>,
               <ValueBadge badge={badge}>{containerState(c.state, c.health)}</ValueBadge>,
@@ -254,8 +267,8 @@ function InfrastructureTab({ data, poll }: { data: ServerStatus; poll: number })
           })} />
       </Section>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-        <Section id="disks" title={tx("Disks")} subtitle={tx("Every mount the agent reports")}>
-          <DataTable label="Disks" headings={["Mount", "Used", "Size", "Inodes"]} empty="No disk reported."
+        <Section id="disks" title={tx("Disks")} subtitle={<MeasuredLine old={old} now={data.now}>{tx("Every mount the agent reports")}</MeasuredLine>}>
+          <DataTable old={Boolean(old)} label="Disks" headings={["Mount", "Used", "Size", "Inodes"]} empty="No disk reported."
             rows={data.mounts.map((m) => [
               <Figure>{m.path}</Figure>,
               <Figure>{m.used !== null && m.total ? `${bytes(m.used)} (${trim((100 * m.used) / m.total, 1)} %)` : "—"}</Figure>,
@@ -263,8 +276,8 @@ function InfrastructureTab({ data, poll }: { data: ServerStatus; poll: number })
               <Figure>{m.inodes_used !== null && m.inodes_total ? `${trim((100 * m.inodes_used) / m.inodes_total, 1)} %` : "—"}</Figure>,
             ])} />
         </Section>
-        <Section id="network" title={tx("Network interfaces")} subtitle={tx("Active interfaces together, since the last report")}>
-          <DataTable label="Network interfaces" headings={["Interfaces", "In · state", "Out · state", "Errors · section", "Drops"]} empty="No network figures reported."
+        <Section id="network" title={tx("Network interfaces")} subtitle={<MeasuredLine old={old} now={data.now}>{tx("Active interfaces together, since the last report")}</MeasuredLine>}>
+          <DataTable old={Boolean(old)} label="Network interfaces" headings={["Interfaces", "In · state", "Out · state", "Errors · section", "Drops"]} empty="No network figures reported."
             rows={data.network.map((n) => [
               <span dir="auto">{tx(n.name)}</span>, <Figure>{bytes(n.rx_bps)}/s</Figure>, <Figure>{bytes(n.tx_bps)}/s</Figure>, <Figure>{n.errors ?? "—"}</Figure>, <Figure>{n.drops ?? "—"}</Figure>,
             ])} />
@@ -328,14 +341,15 @@ function AppTab({ data, poll }: { data: ServerStatus; poll: number }) {
 
 function ErrorsTab({ data, poll }: { data: ServerStatus; poll: number }) {
   const tx = useBoardText();
+  const old = agentOld(data);
   return (
     <div className="flex flex-col gap-4">
       <RowsCard data={data} tab="errors" title="Errors" />
       <History serverId={data.server.id} group="errors" poll={poll} charts={[
         { title: "Errors and stopped requests", format: plain, lines: [["app_5xx", "5xx", "chart-1"], ["app_4xx", "4xx", "chart-5"], ["timeouts_cancelled", "Timeout / cancelled", "neutral-dot"]] },
       ]} />
-      <Section id="server-errors" title={tx("Latest server errors")} subtitle={tx("Route, status and exception class only: no message, data or user")}>
-        <DataTable label="Latest server errors" headings={["Route", "Status · state", "Exception", "Count (last hour)"]} empty="No server errors in this period"
+      <Section id="server-errors" title={tx("Latest server errors")} subtitle={<MeasuredLine old={old} now={data.now}>{tx("Route, status and exception class only: no message, data or user")}</MeasuredLine>}>
+        <DataTable old={Boolean(old)} label="Latest server errors" headings={["Route", "Status · state", "Exception", "Count (last hour)"]} empty="No server errors in this period"
           rows={data.errors.map((error) => [
             <Figure className="font-mono text-[12px]">{error.route}</Figure>,
             <Figure className="font-semibold text-bad">{error.status}</Figure>,
@@ -386,7 +400,7 @@ function DeployTab({ data, seesDeployments }: { data: ServerStatus; seesDeployme
             ])} />
         </Section>
         <Section id="features" title={tx("Features file")}
-          subtitle={features ? `${fill("Version {version}", { version: features.version ?? "—" })} · ${days !== null && days < 0 ? tx("expired · state") : statusText(`${days ?? "—"} days left`, language)}` : tx("Not reported")}>
+          subtitle={features ? `${fill("Version {version}", { version: features.version ? fileVersion(features.version, language) : "—" })} · ${days !== null && days < 0 ? tx("expired · state") : statusText(`${days ?? "—"} days left`, language)}` : tx("Not reported")}>
           {features?.keys.length ? (
             <ul aria-label={tx("Enabled features")} className="m-0 flex list-none flex-wrap gap-2 px-5 py-4">
               {features.keys.map((key) => <li key={key} className="inline-flex"><StatusBadge mono>{key}</StatusBadge></li>)}

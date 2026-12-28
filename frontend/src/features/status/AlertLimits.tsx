@@ -30,16 +30,26 @@ function limitText(value: number | null, unit: string): string {
   return ["%", "ms", "s", "days"].includes(unit) ? `${value} ${unit}` : String(value);
 }
 
+/** Arabic digits and the Arabic decimal mark (٧٥٫٥) are kept as 75.5, the only form the server takes. */
+const latinNumber = (typed: string) => typed.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf)).replace("٫", ".");
+
 /** Text inputs for the three numbers; empty stays null only where the rule has no such level. */
 function toNumber(text: string): number | null {
   return text.trim() === "" ? null : Number(text);
 }
 
-function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: LimitRule; onClose: () => void }) {
+/**
+ * Changes one rule. It saves on the versions the person opened, so a colleague's change is never overwritten unseen:
+ * when the server says the limit changed meanwhile, `reload` reads it again, the form says what is saved now and keeps
+ * what was typed, and the next save goes on the new version.
+ */
+function LimitDialog({ serverId, rule: opened, reload, onClose }: { serverId: string; rule: LimitRule; reload: () => Promise<LimitRule | undefined>; onClose: () => void }) {
   const { language } = useT();
   const tx = useBoardText();
   const fill = useFilledBoardText();
-  const start: LimitValues = rule.effective;
+  const [rule, setRule] = useState(opened);
+  const [reloading, setReloading] = useState(false);
+  const start: LimitValues = opened.effective;
   const [warning, setWarning] = useState(start.warning === null ? "" : String(start.warning));
   const [critical, setCritical] = useState(start.critical === null ? "" : String(start.critical));
   const [sustained, setSustained] = useState(String(start.sustained));
@@ -47,8 +57,17 @@ function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: Limi
   const [setServer, savingServer] = useSetServerLimitMutation();
   const [setFleet, savingFleet] = useSetFleetLimitMutation();
   const [clear, clearing] = useClearServerLimitMutation();
-  const busy = savingServer.isLoading || savingFleet.isLoading || clearing.isLoading;
+  const busy = savingServer.isLoading || savingFleet.isLoading || clearing.isLoading || reloading;
   const values = { warning: toNumber(warning), critical: toNumber(critical), sustained: Number(sustained) };
+
+  async function refused(problem: { code?: string }) {
+    setError(problem);
+    if (problem.code !== "stale_version") return;
+    setReloading(true);
+    const fresh = await reload();
+    if (fresh) setRule(fresh);
+    setReloading(false);
+  }
 
   async function save(event: FormEvent, scope: "server" | "fleet") {
     event.preventDefault();
@@ -57,7 +76,7 @@ function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: Limi
       ? await setServer({ serverId, key: rule.key, ...values, version: rule.override_version ?? 0 })
       : await setFleet({ key: rule.key, ...values, version: rule.fleet?.version ?? 0 });
     if (result.error) {
-      setError(result.error);
+      await refused(result.error);
       return;
     }
     toast.success(tx(scope === "server" ? "Limit saved for this server." : "Limit saved for every server without its own."));
@@ -69,7 +88,7 @@ function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: Limi
     setError(null);
     const result = await clear({ serverId, key: rule.key, version: rule.override.version });
     if (result.error) {
-      setError(result.error);
+      await refused(result.error);
       return;
     }
     toast.success(tx("This server uses the fleet value again."));
@@ -78,7 +97,7 @@ function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: Limi
 
   const field = (label: string, bounds: [number, number] | null, value: string, change: (value: string) => void, mode: "decimal" | "numeric") => (
     <Field label={label} hint={bounds ? fill("Allowed: {from} to {to}", { from: bounds[0], to: bounds[1] }) : tx("Allowed: fixed")}>
-      <Input inputMode={mode} disabled={!bounds} value={value} onChange={(event) => change(event.target.value)} />
+      <Input inputMode={mode} disabled={!bounds} value={value} onChange={(event) => change(latinNumber(event.target.value))} />
     </Field>
   );
   const unit = statusUnit(rule.unit, language);
@@ -94,6 +113,14 @@ function LimitDialog({ serverId, rule, onClose }: { serverId: string; rule: Limi
             {field(fill("Warning ({unit})", { unit }), rule.bounds.warning, warning, setWarning, "decimal")}
             {field(fill("Critical ({unit})", { unit }), rule.bounds.critical, critical, setCritical, "decimal")}
           </FieldPair>
+          {rule !== opened && (
+            <p role="status" className="m-0 rounded-lg bg-warn-tint px-3.5 py-3 text-[13px] leading-[1.6] text-warn-text">
+              {fill("Saved now: warning {warning}, critical {critical}, for {sustained}.", {
+                warning: statusText(limitText(rule.effective.warning, rule.unit), language), critical: statusText(limitText(rule.effective.critical, rule.unit), language),
+                sustained: statusText(limitText(rule.effective.sustained, "s"), language),
+              })}
+            </p>
+          )}
           {field(tx("Sustained for (seconds)"), rule.bounds.sustained, sustained, setSustained, "numeric")}
         </SheetBody>
         <SheetFooter>
@@ -173,7 +200,7 @@ export function AlertLimits({ serverId, canEdit }: { serverId: string; canEdit: 
         </div>
       )}
       <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        {editing && <LimitDialog serverId={serverId} rule={editing} onClose={() => setEditing(null)} />}
+        {editing && <LimitDialog serverId={serverId} rule={editing} reload={async () => (await refetch()).data?.results.find((one) => one.key === editing.key)} onClose={() => setEditing(null)} />}
       </Dialog>
     </Section>
   );

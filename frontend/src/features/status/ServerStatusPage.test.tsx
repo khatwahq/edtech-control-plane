@@ -201,6 +201,15 @@ describe("Server status page", () => {
     expect(stale).toHaveTextContent("42 %as of 2 min ago");
     expect(stale!.firstElementChild).toHaveClass("text-t3");
     expect(stale!.firstElementChild).not.toHaveClass("text-gray-900");
+    // the tables under them come from the same old report: each says when, and no container reads as running fine
+    for (const [section, table] of [["Containers", "Containers"], ["Disks", "Disks"], ["Network interfaces", "Network interfaces"]] as const) {
+      const card = panel.getByRole("region", { name: section });
+      expect(card).toHaveTextContent(/as of 2 min ago/);
+      for (const row of within(within(card).getByRole("table", { name: table })).getAllByRole("row").slice(1)) expect(row).toHaveAttribute("data-stale", "true");
+    }
+    expect(within(panel.getByRole("table", { name: "Containers" })).getByText("running").closest("span[class*=bg-]")?.className ?? "").not.toMatch(/ok-/);
+    const errors = await openTab(user, "Errors");
+    expect(errors.getByRole("region", { name: "Latest server errors" })).toHaveTextContent(/as of 2 min ago/);
   });
 
   it("dims a value whose source is stale even while the server is up, and leaves fresh values as they are", async () => {

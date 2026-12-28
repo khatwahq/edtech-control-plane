@@ -1,6 +1,6 @@
 import type { Language } from "@/i18n/core";
 import { statusText } from "@/i18n/statusRows";
-import { formatExact, formatRelative } from "@/lib/datetime";
+import { formatExact, formatExactIn, formatRelative } from "@/lib/datetime";
 
 import type { AlertCounts, Badge, ChartRange, HealthState, Limits, Source, StatusTab, ValueRow } from "./statusApi";
 
@@ -144,3 +144,8 @@ export function totalsByCurrency(items: { amount: string; currency: string }[]):
 }
 
 export const PERIOD_LABELS: Record<string, string> = { month: "monthly", year: "yearly" };
+
+/** A features file's version: the signer numbers a file with the second it was signed, so it is shown as that Cairo time. */
+export function fileVersion(version: number, language: Language): string {
+  return version > 1_000_000_000 ? formatExactIn(new Date(version * 1000).toISOString(), language) : String(version);
+}
