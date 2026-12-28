@@ -19,6 +19,7 @@ import { LeadHeader, LeadStages } from "./leads/LeadHeader";
 import { LeadTimeline } from "./leads/LeadTimeline";
 import { LogCard } from "./leads/LogSheet";
 import { useLeadContacts } from "./leads/useLeadContacts";
+import { managesLead } from "./leads/leadLook";
 
 /** Why a closed lead is closed: what it became (named and linked for a reader who may see clients), or why it was lost. */
 function ClosedNote({ prospect, options }: { prospect: ProspectDetail; options: CrmOptions | undefined }) {
@@ -51,7 +52,7 @@ function Lead({ prospect }: { prospect: ProspectDetail }) {
   const contacts = useLeadContacts(prospect.id);
   const [logged, setLogged] = useState(0);
   const lost = prospect.stage === "lost";
-  const canManage = hasPermission(me, "crm.manage");
+  const canManage = managesLead(me, prospect.assignee); // a colleague's lead, at "own", is only read
   const canWork = canManage && !lost; // a lost lead only reopens; the server refuses the rest
   const canAssign = hasPermission(me, "crm.assign", "all") && !lost;
   return (

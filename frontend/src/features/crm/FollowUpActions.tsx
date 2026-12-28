@@ -1,9 +1,7 @@
-import { SquareCheckBig } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { ConfirmAction } from "@/components/ui/confirm-action";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
@@ -13,12 +11,9 @@ import { formatDayIn, formatDayTimeIn } from "@/lib/datetime";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
-import { crmErrorText, isStale } from "./codes";
-import {
-  type FollowUp, useCancelFollowUpMutation, useCompleteFollowUpMutation, useGetProspectQuery, useRescheduleFollowUpMutation,
-} from "./crmApi";
+import { crmErrorText } from "./codes";
+import { type FollowUp, useRescheduleFollowUpMutation } from "./crmApi";
 import { shortTime } from "./format";
-import { LogSheet } from "./leads/LogSheet";
 
 /** Reschedule a follow-up: a new day and an optional time (Cairo), on the version shown. */
 export function RescheduleDialog({ followUp, quiet }: { followUp: Pick<FollowUp, "id" | "version" | "title" | "due_on" | "due_time">; /** Without a frame, beside buttons that have one. */ quiet?: boolean }) {
@@ -59,56 +54,5 @@ export function RescheduleDialog({ followUp, quiet }: { followUp: Pick<FollowUp,
         </DialogContent>
       )}
     </Dialog>
-  );
-}
-
-/**
- * Done and log: the Log action sheet, opened on the follow-up's prospect and set to close this
- * one, so what was done is logged and the follow-up closed in one request. The prospect is loaded only when asked.
- */
-function DoneAndLog({ followUp }: { followUp: FollowUp }) {
-  const [open, setOpen] = useState(false);
-  const prospect = useGetProspectQuery(followUp.prospect, { skip: !open });
-  return (
-    <>
-      <Button variant="outline" size="sm" className="space-x-1" disabled={open && !prospect.currentData && !prospect.isError} onClick={() => setOpen(true)}>
-        <SquareCheckBig className="h-3.5 w-3.5" aria-hidden="true" /><span>Done and log…</span>
-      </Button>
-      {open && prospect.currentData && (
-        <LogSheet prospect={prospect.currentData} completes={followUp.id} onClose={() => setOpen(false)} />
-      )}
-      {open && prospect.isError && <FormError message={crmErrorText(prospect.error)} />}
-    </>
-  );
-}
-
-/**
- * A follow-up's actions, for a holder of crm.manage on an open one: Done, Done and log, Reschedule and Cancel, each on
- * the version shown. A refusal is said in words (a lost prospect's 409, a stale version, a closed follow-up).
- */
-export function FollowUpActions({ followUp }: { followUp: FollowUp }) {
-  const [complete, completing] = useCompleteFollowUpMutation();
-  const [cancel] = useCancelFollowUpMutation();
-  const [error, setError] = useState<unknown>(null);
-
-  async function done() {
-    setError(null);
-    const result = await complete({ id: followUp.id, version: followUp.version });
-    if (result.error) setError(result.error);
-    else toast.success("Follow-up done.");
-  }
-
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={completing.isLoading} onClick={() => void done()}>Done</Button>
-        <DoneAndLog followUp={followUp} />
-        <RescheduleDialog followUp={followUp} />
-        <ConfirmAction trigger="Cancel" title={`Cancel “${followUp.title}”?`} confirmLabel="Cancel follow-up"
-          success="Follow-up cancelled." description={<p>It stays on the lead as cancelled.</p>} version={followUp.version}
-          describe={crmErrorText} run={(version) => cancel({ id: followUp.id, version })} />
-      </div>
-      <FormError message={error ? (isStale(error) ? "Someone else changed this follow-up meanwhile. It has been reloaded: try again." : crmErrorText(error)) : null} />
-    </div>
   );
 }

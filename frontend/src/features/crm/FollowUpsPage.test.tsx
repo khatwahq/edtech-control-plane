@@ -31,7 +31,7 @@ async function item(title = "Call back about the demo") {
 describe("My follow-ups: the label", () => {
   it("reads \"My follow-ups\" in sentence case in the title, like C3's Follow-ups tab", async () => {
     open();
-    const title = await screen.findByRole("heading", { name: "My follow-ups", level: 2 });
+    const title = await screen.findByRole("heading", { name: "My follow-ups", level: 1 });
     expect(title).toHaveTextContent(/^My follow-ups$/);
     expect(title).not.toHaveClass("capitalize"); // no CSS turns it into "My Follow-Ups"
     expect(screen.getByRole("link", { name: /^Leads/ })).not.toHaveClass("capitalize"); // v3: every entry is in sentence case
@@ -52,12 +52,12 @@ describe("My follow-ups: pills, counts and the list", () => {
   it("an item names the prospect (a link to the sheet), the kind, the title, the due day and time and the status", async () => {
     open();
     const row = await item();
-    expect(row.getByRole("heading", { name: "Call back about the demo" })).toBeVisible();
+    expect(row.getByText("Call back about the demo")).toBeVisible();
     expect(row.getByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
-    expect(row.getByText("Call")).toBeVisible();
-    expect(row.getByText("7 Dec 2026, 14:00")).toBeVisible();
-    expect(row.getByText("Overdue")).toBeVisible();
-    expect(screen.getByRole("listitem", { name: "Call back about the demo" })).toHaveClass("border-red-200");
+    expect(row.getByText(/Call$/)).toBeVisible();
+    const when = row.getByText(/^Overdue · 7 Dec, /);
+    expect(when).toHaveClass("text-bad");
+    expect(when.textContent).toMatch(/2:00|14:00/);
   });
 
   it("choosing a pill lists it and keeps it in the URL", async () => {
@@ -65,7 +65,7 @@ describe("My follow-ups: pills, counts and the list", () => {
     const { fetch, router } = open();
     await user.click(await screen.findByRole("button", { name: /^Done/ }));
     const row = await item("Send the price list");
-    expect(row.getByText("Done")).toBeVisible();
+    expect(row.getByText("Done on time · 1 Dec")).toBeVisible();
     expect(row.queryByRole("button", { name: "Done" })).toBeNull(); // a closed one has no actions
     expect(lists(fetch)).toContain("GET /api/crm/follow-ups/?tab=done");
     expect(router.state.location.search).toBe("?tab=done");
@@ -90,15 +90,15 @@ describe("My follow-ups: the next 7 days", () => {
     const days = within(await screen.findByRole("list", { name: "Next 7 days" }));
     const buttons = await days.findAllByRole("button");
     expect(buttons).toHaveLength(7);
-    expect(buttons[0]).toHaveAccessibleName("Wednesday 9 Dec (today): 2 open follow-ups");
-    expect(buttons[1]).toHaveAccessibleName("Thursday 10 Dec: 1 open follow-up");
-    expect(buttons[4]).toHaveTextContent("3 follow-ups");
+    expect(buttons[0]).toHaveAccessibleName("Today 9 Dec, open follow-ups: 2");
+    expect(buttons[1]).toHaveAccessibleName("Thursday 10 Dec, open follow-ups: 1");
+    expect(buttons[4]).toHaveTextContent("Sunday13 Dec3");
     expect(within(buttons[0]!).getByText("Today")).toBeVisible();
     await user.click(buttons[4]!);
     await waitFor(() => expect(lists(fetch)).toContain("GET /api/crm/follow-ups/?day=2026-12-13"));
     expect(buttons[4]).toHaveAttribute("aria-pressed", "true");
     expect(router.state.location.search).toBe("?day=2026-12-13");
-    expect(screen.getByRole("button", { name: /^Today/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /^Today\s*2$/ })).toHaveAttribute("aria-pressed", "false");
     await user.click(screen.getByRole("button", { name: /^Overdue/ })); // a pill leaves the day
     await waitFor(() => expect(router.state.location.search).toBe("?tab=overdue"));
   });
@@ -119,16 +119,30 @@ describe("My follow-ups: whose", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/crm/assignees/"))).toEqual([]);
   });
 
-  it("at scope all, Everyone or a person narrows the pills, the strip and the list, and names whose each is", async () => {
+  it("at scope all, the whole team or a person narrows the pills, the strip and the list, and names whose each is", async () => {
     const user = userEvent.setup();
     const { fetch } = open(LEAD);
     await item();
-    await chooseOption(user, screen.getByRole("combobox", { name: "Whose follow-ups" }), "Everyone");
+    await chooseOption(user, screen.getByRole("combobox", { name: "Whose follow-ups" }), "Whole team");
     await waitFor(() => expect(lists(fetch)).toContain("GET /api/crm/follow-ups/?tab=today&assignee=anyone"));
     expect(counts(fetch)).toContain("GET /api/crm/follow-ups/counts/?assignee=anyone");
     expect((await item()).getByText("Op Erator")).toBeVisible();
     await chooseOption(user, screen.getByRole("combobox", { name: "Whose follow-ups" }), "Sample Seller");
     await waitFor(() => expect(counts(fetch)).toContain("GET /api/crm/follow-ups/counts/?assignee=u2"));
+  });
+});
+
+describe("My follow-ups: in Arabic", () => {
+  it("the page, the days, a follow-up and its actions, with no English word left", async () => {
+    open({ ...LEAD, language: "ar" }, undefined, "/crm/follow-ups?assignee=anyone");
+    expect(await screen.findByRole("heading", { name: "المتابعات", level: 1 })).toBeVisible();
+    const row = await item();
+    expect(row.getByText(/مكالمة/)).toBeVisible();
+    expect(row.getByText(/^متأخر.? · 7 ديسمبر، /)).toBeVisible();
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["إلغاء", "أجّل", "خلصت، سجّل اللي حصل…", "خلصت"]);
+    const days = within(screen.getByRole("list", { name: "الـ 7 أيام الجايين" }));
+    expect(await days.findByText("الخميس")).toBeVisible();
+    expect(days.getByText("النهارده")).toBeVisible();
   });
 });
 
@@ -139,6 +153,33 @@ describe("My follow-ups: Done, Reschedule and Cancel", () => {
     open(SALES, handler);
     await user.click((await item()).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(bodies).toEqual([{ version: 2 }]));
+  });
+
+  it("after a stale refusal the list is read again, and the next Done carries the new version", async () => {
+    const user = userEvent.setup();
+    let version = 2;
+    const sent: unknown[] = [];
+    open(SALES, async (request, url) => {
+      if (url.pathname === "/api/crm/follow-ups/") return Response.json({ count: 1, next: null, previous: null, results: [{ ...FOLLOW_UPS[0], version, due_time: version === 3 ? "18:45:00" : "14:00:00" }] });
+      if (url.pathname !== "/api/crm/follow-ups/f1/complete/") return undefined;
+      sent.push(await request.json());
+      version = 3;
+      return sent.length === 1 ? apiError(409, "stale_version", { version: 3 }) : Response.json({ ...FOLLOW_UPS[0], status: "done" });
+    });
+    const row = await item();
+    await user.click(row.getByRole("button", { name: "Done" }));
+    expect(await row.findByText(/It has been reloaded/)).toBeVisible();
+    await row.findByText(/18:45|6:45/); // the row as it is now
+    await user.click(row.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 2 }, { version: 3 }]));
+  });
+
+  it("at own scope, a colleague's follow-up offers no action: the server would refuse it", async () => {
+    open({ ...SALES, permissions: { "crm.view": "all", "crm.manage": "own" } }, (_request, url) => (url.pathname === "/api/crm/follow-ups/"
+      ? Response.json({ count: 2, next: null, previous: null, results: [{ ...FOLLOW_UPS[0], prospect_assignee: SALES.id }, { ...FOLLOW_UPS[0], id: "other", title: "A colleague's step", assignee: SALES.id, prospect_assignee: "someone-else" }] })
+      : undefined));
+    expect((await item()).getByRole("button", { name: "Done" })).toBeVisible();
+    expect((await item("A colleague's step")).queryByRole("button")).toBeNull();
   });
 
   it.each([

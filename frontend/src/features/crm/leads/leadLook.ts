@@ -1,3 +1,5 @@
+import { hasPermission } from "@/features/auth/permissions";
+import type { Me } from "@/lib/api/api";
 import type { BadgeTone } from "@/components/ui/status-badge";
 import { cairoToday, formatDayShortIn, formatDayTimeIn } from "@/lib/datetime";
 
@@ -41,4 +43,9 @@ export function nextLook(next: NonNullable<Prospect["next_follow_up"]>, language
   const when = isToday ? time || tx("Any time") : time ? `${day}${language === "ar" ? "،" : ","} ${time}` : day;
   const where = late ? tx("Overdue") : isToday ? tx("Today · section") : "";
   return { when, where, title: next.title, tone: late ? "text-bad" : isToday ? "text-warn-text" : "text-t1", late };
+}
+
+/** Whether crm.manage reaches a lead: at "all" every one, at "own" only the person's own (the server checks again). */
+export function managesLead(me: Me, assignee: string | null): boolean {
+  return hasPermission(me, "crm.manage", "all") || (assignee === me.id && hasPermission(me, "crm.manage"));
 }
