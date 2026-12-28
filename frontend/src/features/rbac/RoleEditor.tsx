@@ -82,6 +82,8 @@ export function RoleEditor({ role: currentRole, canEdit, note, catalog, actorPer
   const [naming, setNaming] = useState(!role);
   const [deleting, setDeleting] = useState(false);
   const initialPermissions = useMemo(() => grantMap(role), [role]);
+  // read only, it shows the role as the list has it now, never an edit that can no longer be saved
+  const kept = canEdit ? role : currentRole;
   const [permissions, setPermissions] = useState(initialPermissions);
 
   const newName = name.trim();
@@ -162,7 +164,7 @@ export function RoleEditor({ role: currentRole, canEdit, note, catalog, actorPer
           <FormError message={say(fields.description)} />
         </fieldset>
       )}
-      <PermissionPicker catalog={catalog} value={canEdit ? permissions : initialPermissions} onChange={canEdit && !saving ? setPermissions : undefined} actorPermissions={actorPermissions} grants={role?.permissions} />
+      <PermissionPicker catalog={catalog} value={canEdit ? permissions : grantMap(kept)} onChange={canEdit && !saving ? setPermissions : undefined} actorPermissions={actorPermissions} grants={kept?.permissions} />
       {deleting && role && <DeleteRole role={role} onClose={() => setDeleting(false)} onDeleted={() => { setDeleting(false); onDeleted(); }} />}
     </form>
   );
