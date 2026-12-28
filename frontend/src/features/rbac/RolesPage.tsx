@@ -80,9 +80,8 @@ export function RolesPage() {
                         <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span dir="auto" className={cn("block w-fit max-w-full truncate text-[13.5px]", current ? "font-semibold text-primary-text" : "font-medium text-t1")}>{names([one])}</span>
                           {one.is_system && <span className="text-[12px] text-t3">{fill("System role · read only")}</span>}
-                          <span className="sr-only">{`${holders} · ${count}`}</span>
                         </span>
-                        <span aria-hidden="true" className="flex flex-none items-center gap-2.5 text-[13px]"><span title={holders}><Mono className="text-t1">{one.holders}</Mono></span><span title={count}><Mono className="text-t3">{one.permissions.length}</Mono></span></span>
+                        <span className="flex flex-none flex-col items-end gap-1 text-[12px]"><span className="text-t2">{holders}</span><span className="text-t3">{count}</span></span>
                       </Button>
                     </li>
                   );
