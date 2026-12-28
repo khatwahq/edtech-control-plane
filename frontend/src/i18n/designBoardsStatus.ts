@@ -66,7 +66,7 @@ export const STATUS_AR: Record<string, string> = {
   "What runs on the server against the panel's record": "الشغال على السيرفر قصاد المتسجّل في البانل", "Image digests": "بصمات الـ images", "Image digests · section": "بصمات الـ images", "As the server reports them": "زي ما السيرفر بيبلّغ بيها", "Digest": "البصمة", "No image reported.": "السيرفر مبلّغش بأي image.",
   "Features file": "ملف المزايا", "Version {version}": "نسخة {version}", "expired · state": "مدته خلصت", "Not reported": "السيرفر مبلّغش بيه", "Enabled features": "المزايا الشغالة", "No feature enabled.": "مفيش مزايا شغالة.",
   "Every deployment, with its steps and result, is on the Deployments page.": "كل عمليات النشر بخطواتها ونتيجتها في صفحة النشر.", "Open deployments": "افتح صفحة النشر",
-  "Task queues, the scheduler, Redis, nginx and certificate renewal": "قوايم المهام والمجدول وRedis وnginx وتجديد الشهادة",
+  "Task queues, the scheduler, Redis, nginx and certificate renewal": "قوايم المهام، المجدول، Redis، nginx، وتجديد الشهادة",
   "The agent, the clock and maintenance": "الإيجنت والساعة والصيانة", "Maintenance windows": "فترات الصيانة", "Maintenance windows · section": "فترات الصيانة",
   "Alerts are muted inside a window (never a failed backup or the features file)": "التنبيهات بتتكتم جوه الفترة (إلا فشل النسخ الاحتياطي وملف المزايا)", "Planned end": "النهاية المتوقعة", "(at its planned end)": "(في ميعادها)", "open now": "شغالة دلوقتي", "No maintenance window recorded.": "مفيش فترة صيانة متسجّلة.",
   // the Alert limits tab
