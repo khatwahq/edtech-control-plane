@@ -192,8 +192,10 @@ export function formatRelativeIn(value: string | null | undefined, now: string |
   const seconds = Math.abs(reference - at) / 1000;
   const future = at > reference;
   if (seconds < 60) return "دلوقتي";
-  const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
-  return `${future ? "بعد" : "من"} ${count} ${unit}`;
+  const ago = seconds < 5400 ? countedAr(Math.round(seconds / 60), ["دقيقة", "دقيقتين", "دقايق"])
+    : seconds < 172_800 ? countedAr(Math.round(seconds / 3600), ["ساعة", "ساعتين", "ساعات"])
+    : countedAr(Math.round(seconds / 86400), ["يوم", "يومين", "أيام"]);
+  return `${future ? "بعد" : "من"} ${ago}`;
 }
 
 const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", day: "numeric", month: "long" });

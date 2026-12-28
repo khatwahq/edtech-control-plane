@@ -49,7 +49,7 @@ export function RescheduleDialog({ followUp, quiet }: { followUp: Pick<FollowUp,
           <DialogHeader><DialogTitle>{fill("Snooze “{title}”", { title: followUp.title })}</DialogTitle></DialogHeader>
           <DialogDescription>{fill("Now due {day}.", { day: `${formatDayIn(followUp.due_on, language)}${followUp.due_time ? `${language === "ar" ? "،" : ","} ${formatDayTimeIn(followUp.due_time, language)}` : ""}` })}</DialogDescription>
           <form className="grid gap-4" onSubmit={submit}>
-            <Field label={tx("Due day")}><DatePicker value={day} onChange={setDay} /></Field>
+            <Field label={tx("Due day · control")}><DatePicker value={day} onChange={setDay} /></Field>
             <FormError message={fields.due_on?.map(tx).join(" ")} />
             <Field label={tx("Due time")} hint={tx("Optional, Cairo time.")}><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
             <FormError message={fields.due_time?.map(tx).join(" ")} />
