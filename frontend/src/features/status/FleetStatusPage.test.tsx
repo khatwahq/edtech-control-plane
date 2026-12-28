@@ -114,9 +114,9 @@ describe("Fleet status page", () => {
     expect(old).toHaveLength(4);
     for (const cell of old) {
       expect(cell).toHaveTextContent(/as of 12 min ago$/);
-      // one line, now that the table scrolls sideways: the row stays two lines tall
+      // the line may wrap, so every column fits a 1440 px screen; the age itself never breaks
       expect(cell.lastElementChild).toHaveTextContent(/^as of 12 min ago$/);
-      expect(cell.lastElementChild).toHaveClass("whitespace-nowrap");
+      expect(cell.lastElementChild).not.toHaveClass("whitespace-nowrap");
       expect(cell.parentElement).not.toHaveClass("max-w-[4.5rem]");
       expect(cell.firstElementChild).toHaveClass("text-t3");
       expect(cell.firstElementChild).not.toHaveClass("text-bad");
@@ -202,11 +202,11 @@ describe("Fleet status page", () => {
     expect(frame).not.toHaveAttribute("data-more-right");
   });
 
-  it("keeps the features line on one line, and lets the billed line wrap", async () => {
+  it("lets the features line and the billed line wrap, so the last columns stay on the screen", async () => {
     const rows = [fleetRow({ features_days_left: 209, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
     renderApp("/fleet/status", meWith("servers.view", "servers.costs"), serve(true, rows));
     const table = within(await screen.findByRole("table", { name: "Fleet status" }));
-    expect(table.getByText("features: 209 days left")).toHaveClass("whitespace-nowrap");
+    expect(table.getByText("features: 209 days left")).not.toHaveClass("whitespace-nowrap");
     expect(table.getByText("features: 209 days left")).not.toHaveClass("max-w-[5.5rem]");
     expect(table.getByText(/^billed yearly:/)).toHaveClass("max-w-[6rem]");
     expect(table.getByText(/^billed yearly:/)).not.toHaveClass("whitespace-nowrap");

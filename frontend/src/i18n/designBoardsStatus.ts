@@ -2,7 +2,7 @@
 export const STATUS_AR: Record<string, string> = {
   "Fleet status": "حالة السيرفرات", "Every server's last report and outside check, the worst first": "آخر تقرير وآخر فحص من برّه لكل سيرفر، والأسوأ في الأول",
   "Servers watched": "سيرفرات بنراقبها", "{up} up · {maintenance} in maintenance": "شغالين: {up} · في الصيانة: {maintenance}",
-  "Down, silent or degraded": "واقف أو ساكت أو بمشاكل", "{count} critical alerts open": "تنبيهات حرجة مفتوحة: {count}",
+  "Down, silent or degraded": "واقفة أو مش بتبعت تقارير", "{count} critical alerts open": "تنبيهات حرجة مفتوحة: {count}",
   "Warnings open": "تحذيرات مفتوحة", "Alerts at warning level, on all servers": "تنبيهات بمستوى تحذير، على كل السيرفرات",
   "Renewing within 14 days": "تجديدها خلال 14 يوم", "Provider renewal dates": "مواعيد التجديد عند المزوّد",
   "Reachability": "الوصول للسيرفر", "Every state": "كل الحالات", "Every client": "كل العملاء", "Every provider": "كل المزوّدين",
