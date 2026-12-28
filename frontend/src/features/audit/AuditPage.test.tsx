@@ -31,6 +31,16 @@ const named = {
   target_id: "33333333-3333-4333-8333-333333333333", target_name: "Bluebird Tutors", outcome: "success", details: { fields: ["name", "domain", "something_new"] },
 };
 
+it("goes to another Settings tab and back without breaking the page", async () => {
+  const router = renderApp("/audit", { ...reader, permissions: { "audit.view": "all", "roles.manage": "all" } }, auditServer()).router;
+  expect(await screen.findByRole("link", { name: "Audit log", current: "page" })).toBeVisible();
+  await act(() => router.navigate("/roles"));
+  expect(await screen.findByRole("link", { name: "Team and roles", current: "page" })).toBeVisible();
+  await act(() => router.navigate("/audit"));
+  expect(await screen.findByRole("link", { name: "Audit log", current: "page" })).toBeVisible();
+  expect(screen.queryByText("Something went wrong on this page")).toBeNull();
+});
+
 function auditServer(page: unknown = { next: null, previous: null, results: [event] }) {
   return (_request: Request, url: URL) => (url.pathname === "/api/audit/" ? Response.json(page) : undefined);
 }

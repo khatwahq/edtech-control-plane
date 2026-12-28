@@ -32,7 +32,8 @@ export function SettingsFrame({ title, sub, at, action, children }: { title: str
   const pagesOf = (paths: readonly string[]) => paths.flatMap((path) => open.filter((page) => page.to === path));
   const tab = TABS.find(({ paths }) => (paths as readonly string[]).includes(at));
   const current = useRef<HTMLAnchorElement>(null);
-  useEffect(() => current.current?.scrollIntoView?.({ block: "nearest", inline: "center" }), [tab?.id]); // on a phone the later tabs start out of sight
+  // on a phone the later tabs start out of sight; in braces, because Chrome's scrollIntoView returns a promise
+  useEffect(() => { current.current?.scrollIntoView?.({ block: "nearest", inline: "center" }); }, [tab?.id]);
   const beside = pagesOf(tab?.paths ?? []);
   return (
     <div className="flex min-w-0 flex-col gap-6 [line-height:normal]">
