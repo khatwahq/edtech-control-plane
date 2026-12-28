@@ -174,7 +174,7 @@ describe("Finance, Payments", () => {
 
   describe("the receipt", () => {
     const RECEIPT = { id: "f1", type: "pdf", size: 2048, added_at: "2026-12-03T10:00:00Z", withdrawn: false, withdrawn_reason: "" };
-    const PDF = () => new File(["%PDF-1.7"], "transfer.pdf", { type: "application/pdf" });
+    const PDF = () => new File(["%PDF-1.7 made up"], "transfer.pdf");
 
     async function fill(user: ReturnType<typeof userEvent.setup>) {
       await user.click(await screen.findByRole("button", { name: "Record payment" }));
