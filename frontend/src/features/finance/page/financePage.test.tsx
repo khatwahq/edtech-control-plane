@@ -188,8 +188,9 @@ describe("Finance, Payments", () => {
       return form;
     }
 
-    it("goes up after the payment is recorded", async () => {
+    it("goes up after the payment is recorded, which is said before the second code", async () => {
       const user = userEvent.setup();
+      const said = vi.spyOn(toast, "success");
       const { handler, sent } = serve();
       renderApp("/finance/payments", meWith(...ALL), handler);
       const form = await fill(user);
@@ -198,6 +199,8 @@ describe("Finance, Payments", () => {
       expect(form.getByText(/You will confirm twice/)).toBeVisible();
       await user.click(form.getByRole("button", { name: "Record payment" }));
       await waitFor(() => expect(sent.map(([path]) => path)).toEqual(["/api/finance/clients/c3/payments/", "/api/finance/payments/new/receipts/"]));
+      expect(said).toHaveBeenNthCalledWith(1, "Payment recorded.", { description: "One more code, for the receipt." });
+      await waitFor(() => expect(said).toHaveBeenLastCalledWith("Receipt attached"));
     });
 
     it("a refused file never records the payment twice: the form closes and says so", async () => {

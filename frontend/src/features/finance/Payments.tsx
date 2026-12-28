@@ -360,13 +360,16 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
       return;
     }
     // the money is recorded now whatever happens to the file: saving again would record it twice
+    const saved = tx(draft.kind === "refund" ? "Refund recorded." : "Payment recorded.");
+    // said before the second code is asked for, so it does not look as if the first one failed
+    if (receipt) toast.success(saved, { description: tx("One more code, for the receipt.") });
     const attached = receipt ? await attach({ id: result.data.id, file: receipt }) : null;
     if (attached?.error) {
       toast.warning(tx(draft.kind === "refund" ? "The refund is saved, but the receipt is not attached" : "The payment is saved, but the receipt is not attached"), {
         duration: 15_000,
         description: `${tx(paymentErrorText(attached.error))} ${tx("Open it from Finance, Payments, and attach it there. Do not record it again.")}`,
       });
-    } else toast.success(tx(draft.kind === "refund" ? "Refund recorded." : "Payment recorded."));
+    } else toast.success(receipt ? tx("Receipt attached") : saved);
     done();
   }
 
