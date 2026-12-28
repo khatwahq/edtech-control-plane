@@ -304,7 +304,16 @@ WITHHELD = {"with_pass_mark": HIDDEN, "passed": HIDDEN, "failed": HIDDEN, "ungra
         ({"with_pass_mark": None, "passed": 20, "failed": None}, "not_measured"),
         # the scores of the one to nine that are graded
         ({"ungraded": HIDDEN, "score_sum": 15000}, "small_group"),
-        ({"attempts": 10, "ungraded": SMALL, "score_sum": 15000}, "small_group"),
+        ({"attempts": 11, "ungraded": HIDDEN, "score_sum": 15000}, "small_group"),
+        # the word tells the number (QA on #432): 11 as "<10" and "at least 10" is 1 and 10, 18 as two "<10" is 9 and 9
+        ({"with_pass_mark": 11, "passed": SMALL, "failed": HIDDEN}, "can_be_worked_out"),
+        ({"with_pass_mark": 18, "passed": SMALL, "failed": SMALL}, "can_be_worked_out"),
+        ({"attempts": 11, "with_pass_mark": SMALL, "passed": SMALL, "failed": SMALL}, "can_be_worked_out"),
+        ({"attempts": 18, "retakes": SMALL}, "can_be_worked_out"),
+        # 122 passed and 18 are left: "<10" failed and up to 9 without a pass mark is 9 and 9
+        ({"passed": 122, "failed": SMALL}, "can_be_worked_out"),
+        # nobody passed, said of what may be fewer than 10
+        ({"attempts": 15, "passed": 0}, "small_group"),
         ({"ungraded": 140, "score_sum": 15000}, "does_not_add_up"),
     ],
 )
@@ -319,6 +328,10 @@ def test_a_withheld_total_is_not_given_away(changes, why):
         {"passed": 100},  # 40 did not pass or had no pass mark: neither number follows
         {"ungraded": HIDDEN, "score_sum": HIDDEN},
         {"ungraded": SMALL},
+        {"passed": 122},
+        {"with_pass_mark": 18},
+        {"with_pass_mark": 19, "passed": SMALL},
+        {"attempts": 11, "ungraded": HIDDEN, "score_sum": HIDDEN, "retakes": HIDDEN},
         {"with_pass_mark": SMALL, "passed": SMALL, "failed": SMALL},
         {"with_pass_mark": None, "passed": None, "failed": None},
     ],
@@ -338,3 +351,31 @@ def test_a_withheld_number_of_students_and_its_bands(bands):
     assert refused(document.canonical(data)) == "can_be_worked_out"
     speaking[bands][next(iter(speaking[bands]))] = HIDDEN
     document.parse(document.canonical(data))
+
+
+def said(total: int, passed: int) -> tuple:
+    """What a server says of ``total`` attempts with a pass mark, by the rules of §13.9."""
+    failed = total - passed
+    if 0 in (passed, failed) or min(passed, failed) >= document.MINIMUM:
+        return passed, failed
+    if total <= document.TINY:
+        return HIDDEN, HIDDEN
+    return tuple(SMALL if side < document.MINIMUM else HIDDEN for side in (passed, failed))
+
+
+@pytest.mark.parametrize("total", range(10, 41))
+def test_nobody_can_work_out_a_small_side(total):
+    """Every split of a total: the panel takes what the server says, and at least two splits stand behind each answer
+    that withholds something."""
+    answers: dict[tuple, int] = {}
+    for passed in range(total + 1):
+        answer = said(total, passed)
+        answers[answer] = answers.get(answer, 0) + 1
+        sides = {"with_pass_mark": total, "passed": answer[0], "failed": answer[1]}
+        document.parse(exam(**{**WITHHELD, "attempts": 140, "score_sum": 900000, **sides}))
+    assert all(count > 1 for answer, count in answers.items() if HIDDEN in answer)
+
+
+@pytest.mark.parametrize("day", ["0001-01-31", "1999-01-31", "2023-12-31"])
+def test_a_day_before_any_platform(day):
+    assert refused(changed("day", day)) == "day_too_old"
