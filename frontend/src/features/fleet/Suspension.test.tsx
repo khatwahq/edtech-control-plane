@@ -316,7 +316,7 @@ describe("Suspending a client", () => {
     await user.click(await panel.findByRole("button", { name: "Edit" }));
     const form = within(await screen.findByRole("dialog", { name: "Edit client Client A" }));
     expect(form.queryByRole("combobox", { name: "Status" })).toBeNull();
-    expect(form.getByRole("combobox", { name: "Kind" })).toBeVisible();
+    expect(form.getByRole("radiogroup", { name: "Kind" })).toBeVisible();
   });
 
   it("a state that cannot be read says so on the client's page, instead of no note", async () => {

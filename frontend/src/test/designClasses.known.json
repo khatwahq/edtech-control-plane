@@ -516,9 +516,6 @@
   "text-gray-900": 1,
   "text-white": 1
  },
- "features/fleet/ClientForm.tsx": {
-  "mr-2": 1
- },
  "features/fleet/ClientsPage.tsx": {
   "bg-blue-50": 1,
   "bg-gray-200": 1,
