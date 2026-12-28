@@ -184,6 +184,8 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "remote.command_run": ["Ran a fixed command on the server[ {t}]", "شغّل أمر ثابت على السيرفر[ {t}]"],
   "remote.bootstrap_run": ["Ran a first-setup step on the server[ {t}]", "شغّل خطوة من أول تجهيز على السيرفر[ {t}]"],
   "remote.prepare_run": ["Ran a setup step on the server[ {t}]", "شغّل خطوة تجهيز على السيرفر[ {t}]"],
+  "server_access.added": ["Let a person log in to the servers in an emergency", "ضاف شخص يقدر يدخل السيرفرات في الطوارئ"],
+  "server_access.removed": ["Took a person off the emergency logins of the servers", "شال شخص من اللي بيدخلوا السيرفرات في الطوارئ"],
   "server.prepare_requested": ["Asked to set up the server[ {t}]", "طلب تجهيز السيرفر[ {t}]"],
   "server.prepare_host_key_confirmed": ["Confirmed that this is the right server[: {t}]", "أكّد إن ده السيرفر الصح[: {t}]"],
   "server.prepare_started": ["Started the setup of the server[ {t}]", "بدأ تجهيز السيرفر[ {t}]"],
