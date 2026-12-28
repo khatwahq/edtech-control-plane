@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { openClientHub } from "@/test/clientHub";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "./fleetApi";
@@ -43,11 +44,7 @@ function serve(client: ClientDetail, state: Suspension, overrides: (request: Req
   };
 }
 
-async function openClient(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
-  return within(await screen.findByRole("dialog", { name: "Client A" }));
-}
+const openClient = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user);
 
 const SUSPENDER = meWith("clients.view", "clients.suspend");
 const OWNER = { ...meWith("clients.view", "clients.suspend", "features.sign"), roles: [{ id: "r0", name: "Owner", is_system: true }] };
@@ -304,7 +301,7 @@ describe("Suspending a client", () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/clients", SUSPENDER, serve({ ...CLIENT, status: "archived" }, NONE));
     const panel = await openClient(user);
-    expect((await panel.findAllByText("Archived", { selector: "span" })).length).toBeGreaterThan(0);
+    expect((await panel.findAllByText("Archived")).length).toBeGreaterThan(0);
     expect(panel.queryByRole("button", { name: /suspend/i })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/suspension/"))).toEqual([]);
   });

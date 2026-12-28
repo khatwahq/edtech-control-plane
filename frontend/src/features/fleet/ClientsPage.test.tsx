@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, page, requestsOf, signOutFromMenu } from "@/test/api";
+import { openClientHub } from "@/test/clientHub";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientDetail, fleetApi } from "./fleetApi";
@@ -37,18 +38,10 @@ function serve(overrides: (request: Request, url: URL) => Response | undefined |
 const VIEW = meWith("clients.view");
 const MANAGE = meWith("clients.manage");
 
-async function openClient(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
-  return within(await screen.findByRole("dialog", { name: "Client A" }));
-}
+const openClient = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user);
 
-/** Opens the client's sheet on its Contacts tab. */
-async function openContacts(user: ReturnType<typeof userEvent.setup>) {
-  const panel = await openClient(user);
-  await user.click(panel.getByRole("tab", { name: /^Contacts/ }));
-  return panel;
-}
+/** Opens the client's page on its People tab. */
+const openContacts = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user, /^People/);
 
 describe("Clients page: gating", () => {
   it("without a clients permission: no link and no data, even on a direct URL", async () => {
@@ -89,22 +82,20 @@ describe("Clients page: gating", () => {
   });
 });
 
-describe("Clients page: the client's finance link", () => {
-  it.each([
-    [["clients.view"], false],
-    [["clients.view", "clients.business_metrics"], false],
-    [["clients.view", "finance.view"], true],
-    [["clients.view", "finance.manage"], true],
-    [["clients.view", "finance.record_payment"], true],
-  ])("links the client's finance page only for a finance reader (%j)", async (keys, shown) => {
+describe("Clients page: a row opens the client's page", () => {
+  it("anywhere on the row, but not on its checkbox or its menu", async () => {
     const user = userEvent.setup();
-    const { fetch } = renderApp("/clients", meWith(...keys), serve());
-    const panel = await openClient(user);
-    await panel.findByRole("tab", { name: "Details" });
-    const link = panel.queryByRole("link", { name: "Finance" });
-    expect(Boolean(link)).toBe(shown);
-    if (link) expect(link).toHaveAttribute("href", "/finance/contracts/c1");
-    expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
+    const { router } = renderApp("/clients", MANAGE, serve());
+    const row = (await screen.findByRole("link", { name: "Client A" })).closest<HTMLElement>("[role=row]")!;
+    await user.click(within(row).getByRole("checkbox"));
+    await user.click(within(row).getByRole("button", { name: "More: Client A" }));
+    expect(await screen.findByRole("menuitem", { name: "Open client" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Quick details" })).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(router.state.location.pathname).toBe("/clients");
+    await user.click(within(row).getAllByRole("cell").at(-2)!);
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/clients/c1");
   });
 });
 
@@ -114,13 +105,10 @@ describe("Clients page: the contract line", () => {
     ["en", null, "2026-12-31", "ContractUntil 31 Dec 2026, with no start date"],
     ["ar", "2026-01-01", null, "العقدمن 1 يناير 2026، من غير تاريخ نهاية"],
   ])("says in words which end of the contract is missing (%s, %s, %s)", async (language, contract_start, contract_end, line) => {
-    const user = userEvent.setup();
-    renderApp("/clients", { ...meWith("clients.view"), language: language as "en" | "ar" },
+    renderApp(`/clients/${CLIENT.id}`, { ...meWith("clients.view"), language: language as "en" | "ar" },
       serve((request, url) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json({ ...CLIENT, contract_start, contract_end }) : undefined)));
-    await user.click(await screen.findByRole("button", { name: /: Client A$/ }));
-    await user.click(await screen.findByRole("menuitem", { name: language === "ar" ? "تفاصيل سريعة" : "Quick details" }));
-    const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
-    expect((await panel.findByText(language === "ar" ? "العقد" : "Contract")).parentElement!.textContent!.replace(/[\u2068\u2069]/g, "")).toBe(line);
+    const label = await screen.findByText(language === "ar" ? "العقد" : "Contract", { selector: "dt, span" });
+    expect(label.parentElement!.textContent!.replace(/[\u2068\u2069]/g, "")).toBe(line);
   });
 
   const NO_CONTRACT = { ...CLIENT, contract_start: null, contract_end: null };
@@ -160,7 +148,7 @@ describe("Clients page: the business source warning", () => {
       url.pathname === "/api/clients/c1/" && request.method === "GET"
         ? Response.json({ ...CLIENT, business_source_missing: false }) : undefined));
     const panel = await openClient(user);
-    await panel.findByRole("tab", { name: "Details" });
+    await panel.findByText("Support policy");
     expect(panel.queryByText("No business source.")).toBeNull();
   });
 });
@@ -338,12 +326,16 @@ describe("Clients page: versioned writes", () => {
       return undefined;
     }));
     const panel = await openClient(user);
-    await user.click(panel.getByRole("button", { name: "Archive" }));
+    const archiveAction = async () => {
+      await user.click(panel.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Archive client" }));
+    };
+    await archiveAction();
     const confirm = within(await screen.findByRole("alertdialog", { name: "Archive Client A?" }));
     expect(requestsOf(fetch).some((line) => line.includes("/archive/"))).toBe(false);
     await user.click(confirm.getByRole("button", { name: "Cancel" }));
     expect(archived).toEqual([]);
-    await user.click(panel.getByRole("button", { name: "Archive" }));
+    await archiveAction();
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive client" }));
     await waitFor(() => expect(archived).toEqual([{ version: 1 }]));
   });
@@ -363,8 +355,8 @@ describe("Clients page: contacts are personal data", () => {
       return undefined;
     }));
     const panel = await openContacts(user);
-    expect(panel.getByText(PERSON.email)).toBeVisible();
-    await user.click(panel.getByRole("button", { name: "Add contact" }));
+    expect(panel.getByTitle(PERSON.email)).toBeVisible();
+    await user.click(panel.getByRole("button", { name: "Add person" }));
     const form = within(screen.getByRole("dialog", { name: "Add a contact to Client A" }));
     await user.type(form.getByLabelText("Contact name"), "Sam Second");
     await user.type(form.getByLabelText("Email"), "sam.second@example.test");
@@ -375,14 +367,12 @@ describe("Clients page: contacts are personal data", () => {
     const secrets = [PERSON.name, PERSON.email, PERSON.phone, "Sam Second", "sam.second@example.test", "+15550100300"];
     const leaks = (text: string) => secrets.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
     expect(leaks(router.state.location.pathname + router.state.location.search + router.state.location.hash)).toEqual([]);
-    expect(router.state.location.search).toBe("?client=c1"); // only the client's id
+    expect(router.state.location.pathname).toBe("/clients/c1"); // only the client's id
     expect(leaks(requestsOf(fetch).join("\n"))).toEqual([]);
     expect(leaks(JSON.stringify(logged.flatMap((spy) => spy.mock.calls)))).toEqual([]);
     // the write's answer (the client with its contacts) does not stay in the mutation state once it settled
     expect(JSON.stringify(store.getState().api.mutations)).not.toContain("sam.second@example.test");
 
-    await user.keyboard("{Escape}");
-    // the panel closes asynchronously; until then the page behind it is hidden from assistive technology
     await signOutFromMenu(user);
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     // The login page empties the cache once the protected pages are gone; nothing of the clients pages comes back.
@@ -391,7 +381,7 @@ describe("Clients page: contacts are personal data", () => {
     await new Promise((resolve) => setTimeout(resolve, 50)); // a late answer would land now
     expect(clientQueries()).toEqual([]);
     expect(leaks(JSON.stringify(store.getState()))).toEqual([]);
-    expect(screen.queryByText(PERSON.email)).toBeNull();
+    expect(screen.queryByTitle(PERSON.email)).toBeNull();
   });
 
   it("a stale contact edit keeps what was typed and saves on the client's new version", async () => {
@@ -406,7 +396,8 @@ describe("Clients page: contacts are personal data", () => {
       return undefined;
     }));
     const panel = await openContacts(user);
-    await user.click(panel.getByRole("button", { name: `Edit contact ${PERSON.name}` }));
+    await user.click(panel.getByRole("button", { name: `Actions: ${PERSON.name}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
     const form = within(screen.getByRole("dialog", { name: "Edit contact" }));
     await user.clear(form.getByLabelText("Phone"));
     await user.type(form.getByLabelText("Phone"), "+15550100999");
@@ -429,7 +420,8 @@ describe("Clients page: contacts are personal data", () => {
       return undefined;
     }));
     const panel = await openContacts(user);
-    await user.click(panel.getByRole("button", { name: "Remove" }));
+    await user.click(panel.getByRole("button", { name: `Actions: ${PERSON.name}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
     const confirm = within(await screen.findByRole("alertdialog", { name: "Remove this contact?" }));
     // someone else edited the contact; a refresh brings version 2 while the dialog is open
     act(() => {
@@ -445,30 +437,26 @@ describe("Clients page: the support WhatsApp group link", () => {
   const LINK = "https://chat.whatsapp.com/DemoInviteCode0000000";
   const withLink = { ...CLIENT, support_whatsapp_url: LINK };
 
-  it("a client reader sees it as selectable monospace text, never as a link", async () => {
+  it("a client reader sees it as selectable text, never as a link", async () => {
     const user = userEvent.setup();
     renderApp("/clients", VIEW, serve((request, url) =>
       url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(withLink) : undefined));
     const panel = await openClient(user);
-    const value = await panel.findByText(LINK);
-    expect(value.tagName).toBe("CODE");
-    expect(value).toHaveClass("select-all", "font-mono");
+    const value = await panel.findByTitle(LINK);
+    expect(value.querySelector(".select-all") ?? value.firstElementChild).toHaveClass("select-all");
     expect(value.closest("a")).toBeNull();
-    expect(panel.getByText("Support WhatsApp group link").tagName).toBe("DT");
     // the row's edit counter is no business of the reader (it is sent on save, never shown)
     expect(panel.queryByText("Version")).toBeNull();
     expect(document.querySelector('a[href*="whatsapp"]')).toBeNull();
-    expect(panel.queryByText("Not set")).toBeNull();
   });
 
-  it("says Not set when the client has none", async () => {
+  it("shows a dash when the client has none", async () => {
     const user = userEvent.setup();
     renderApp("/clients", VIEW, serve((request, url) =>
       url.pathname === "/api/clients/c1/" && request.method === "GET"
         ? Response.json({ ...CLIENT, support_whatsapp_url: null }) : undefined));
     const panel = await openClient(user);
-    const row = (await panel.findByText("Support WhatsApp group link")).closest("div")!;
-    expect(within(row as HTMLElement).getByText("Not set")).toBeVisible();
+    expect((await panel.findByText("WhatsApp")).parentElement!.textContent).toBe("WhatsApp—");
   });
 
   it("the form refuses another host before sending, then sends the trimmed link", async () => {

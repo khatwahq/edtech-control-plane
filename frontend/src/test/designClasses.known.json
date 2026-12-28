@@ -563,12 +563,6 @@
   "text-green-700": 1,
   "text-red-700": 2
  },
- "features/fleet/ReleaseLinks.tsx": {
-  "bg-red-50": 1,
-  "border-red-200": 1,
-  "text-gray-500": 5,
-  "text-gray-900": 5
- },
  "features/fleet/ReportKeys.tsx": {
   "text-gray-500": 4,
   "text-gray-900": 1
@@ -631,13 +625,6 @@
   "text-green-600": 1,
   "text-left": 1,
   "text-muted-foreground": 3
- },
- "features/packages/ClientPackage.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-blue-700": 1,
-  "text-foreground": 1,
-  "text-muted-foreground": 7
  },
  "features/packages/FeaturePicker.tsx": {
   "text-foreground": 1,

@@ -1,36 +1,18 @@
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useSearchParams } from "react-router";
 
 import { ListHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Day } from "@/components/ui/day";
-import { ConfirmAction } from "@/components/ui/confirm-action";
-import { Dialog } from "@/components/ui/dialog";
-import { SheetBody, SheetFrame } from "@/components/ui/form-sheet";
-import { QueryError } from "@/components/ui/query-error";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { businessPath } from "@/features/business/businessApi";
-import { ClientDeployments } from "@/features/deployments/ClientDeployments";
-import { clientFinanceReaders, crmReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
-import { SalesHistoryLink } from "@/features/crm/SalesHistoryLink";
-import { clientContractsPath } from "@/features/finance/financeApi";
-import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
-import { clientBrandPath } from "@/features/onboarding/brandEditApi";
-import { ClientPackageSection } from "@/features/packages/ClientPackage";
-import { FeaturesFileSection } from "@/features/packages/FeaturesFile";
+import { crmReaders, serverReaders } from "@/components/layout/navigation";
 import { useT } from "@/i18n";
-import { formatDayIn } from "@/lib/datetime";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { usePageThatExists } from "@/lib/usePageThatExists";
-import { useUrlFilter } from "@/lib/useUrlFilters";
-import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { BulkArchive } from "./BulkArchive";
 import {
@@ -39,15 +21,9 @@ import {
 } from "./ClientsBoard";
 import { COLUMNS, DEFAULT_COLUMNS, PAGE_SIZES, type ColumnId } from "./clientsBoardData";
 import { ClientEditor } from "./ClientForm";
-import { Contacts } from "./Contacts";
-import { NoBusinessSource } from "./NoBusinessSource";
-import { EligibilityBadge, PinSection } from "./ReleaseLinks";
-import { SelectableValue } from "./SelectableValue";
-import { ClientStatusBadge, SuspendActions, SuspensionNote } from "./Suspension";
+import { clientPagePath } from "./clientPath";
 import {
   type ClientSummary,
-  useArchiveClientMutation,
-  useGetClientQuery,
   useGetClientCountsQuery,
   useGetClientSummaryQuery,
 } from "./fleetApi";
@@ -57,7 +33,6 @@ import {
   STAGE_LABELS,
   labelOf,
 } from "./labels";
-import { Code, Fact, Facts, PartNote } from "./sheetParts";
 
 const FILTERS = [
   "search",
@@ -88,159 +63,27 @@ function tabOf({ stage, status }: Values): string {
   );
 }
 
-function ClientSheet({
-  id,
-  canManage,
-  close,
-  returnFocus,
-}: {
-  id: string;
-  canManage: boolean;
-  close: () => void;
-  returnFocus: () => void;
-}) {
-  const fill = useFilledBoardText();
-  const { language } = useT();
-  const { currentData: client, error, refetch } = useGetClientQuery(id);
-  const [archive] = useArchiveClientMutation();
-  const me = useMe();
-  const readsBusiness = hasPermission(me, "clients.business_metrics");
-  const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key)); // the client's finance page (F7a)
-  const editsBrand = hasPermission(me, "clients.brand.edit"); // W-2: the client's brand page (the server checks again)
-  const canSuspend = hasPermission(me, "clients.suspend"); // PR 3i: suspend and un-suspend (the server checks again)
-  const managesPackages = hasPermission(me, "features.manage"); // the Package tab: record only, nothing delivered
-  // the Features file tab: signing requests and signed files (features.manage or features.sign; decision 36)
-  const readsFeatureFiles = managesPackages || hasPermission(me, "features.sign");
-  const readsDeployments = deployReaders.some((key) => hasPermission(me, key)); // the Deployments tab (PR 3g)
-  // Every section stays mounted (the inactive ones hidden), so a choice or a form in progress survives a tab switch.
-  const [section, setSection] = useState("details");
-  const LINK = "text-[13px] font-medium text-primary-text hover:underline";
-  return (
-    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
-      <SheetFrame title={client?.name ?? fill("Client details")} description={client ? `${fill(labelOf(KIND_LABELS, client.kind))} · ${client.slug}` : fill("Client details")}
-        onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus(); }}>
-        <SheetBody>
-          {error ? <QueryError title={fill("Could not load this client")} error={error} retry={refetch} /> : !client ? <Spinner /> : (
-            <>
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-t3">
-                  <StatusBadge>{fill(labelOf(STAGE_LABELS, client.stage))}</StatusBadge>
-                  <ClientStatusBadge client={client} />
-                  <span>{fill(labelOf(KIND_LABELS, client.kind))}</span>
-                  <span className="inline-flex items-center gap-1.5">{fill("Slug · section")} <Code>{client.slug}</Code></span>
-                </div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
-                  {readsBusiness && <Link to={businessPath(client.id)} className={LINK}>{fill("Business numbers")}</Link>}
-                  {readsFinance && <Link to={clientContractsPath(client.id)} className={LINK}>{fill("Finance")}</Link>}
-                  {editsBrand && client.kind === "customer" && client.status !== "archived" && <Link to={clientBrandPath(client.id)} className={LINK}>{fill("Brand")}</Link>}
-                  <SalesHistoryLink clientId={client.id} />
-                </div>
-                {(canManage || canSuspend) && (
-                  <div className="flex flex-wrap gap-2">
-                    {canSuspend && <SuspendActions client={client} />}
-                    {canManage && client.status !== "archived" && <ClientEditor client={client} />}
-                    {!canManage ? null : client.status === "archived" ? (
-                      <ConfirmAction
-                        trigger="Restore"
-                        title={fill("Restore {name}?", { name: client.name })}
-                        confirmLabel="Restore client"
-                        success="Client restored."
-                        description={<p>{fill("The client comes back as active, with its servers and contacts as they were.")}</p>}
-                        version={client.version}
-                        run={(version) => archive({ id: client.id, version, restore: true })}
-                      />
-                    ) : (
-                      <ConfirmAction
-                        trigger="Archive"
-                        danger
-                        title={fill("Archive {name}?", { name: client.name })}
-                        confirmLabel="Archive client"
-                        success="Client archived."
-                        description={
-                          <>
-                            <p>{fill("An archived client is kept for history and hidden from the default list. Nothing is deleted, and it can be restored.")}</p>
-                            <p>{fill("Its servers stay assigned; no server can be newly assigned to it while it is archived.")}</p>
-                          </>
-                        }
-                        version={client.version}
-                        run={(version) => archive({ id: client.id, version })}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-              {client.business_source_missing && <NoBusinessSource />}
-              <Tabs value={section} onValueChange={setSection}>
-                {/* wraps rather than widening the sheet when a reader has every tab */}
-                <TabsList aria-label={fill("Client sections")}>
-                  <TabsTrigger value="details">{fill("Details")}</TabsTrigger>
-                  <TabsTrigger value="contacts">{fill("Contacts")}<span className="text-t3">{client.contacts.length}</span></TabsTrigger>
-                  <TabsTrigger value="releases">{fill("Releases")}</TabsTrigger>
-                  {managesPackages && <TabsTrigger value="package">{fill("Package")}</TabsTrigger>}
-                  {readsFeatureFiles && <TabsTrigger value="features-file">{fill("Features file")}</TabsTrigger>}
-                  {readsDeployments && <TabsTrigger value="deployments">{fill("Deployments")}</TabsTrigger>}
-                </TabsList>
-                <TabsContent value="details" forceMount hidden={section !== "details"} className="flex flex-col gap-3.5 [&[hidden]]:hidden">
-                  <Facts>
-                    <Fact label={fill("Support policy")}>{fill(labelOf(POLICY_LABELS, client.support_policy))}</Fact>
-                    <Fact label={fill("Support until")}><Day value={client.support_until} /></Fact>
-                    <Fact label={fill("Contract")}>
-                      {client.contract_start && client.contract_end ? <><Day value={client.contract_start} /> – <Day value={client.contract_end} /></>
-                        : client.contract_start ? fill("From {day}, with no end date", { day: formatDayIn(client.contract_start, language) })
-                        : client.contract_end ? fill("Until {day}, with no start date", { day: formatDayIn(client.contract_end, language) }) : (
-                        <><span>—</span>{readsFinance && <Link to={clientContractsPath(client.id)} className="ms-3 text-primary-text underline-offset-4 hover:underline">{fill("Record the contract")}</Link>}</>
-                      )}
-                    </Fact>
-                    <Fact label={fill("Support WhatsApp group link")}>
-                      {client.support_whatsapp_url ? <SelectableValue value={client.support_whatsapp_url} label={fill("Support WhatsApp group link")} /> : <span className="text-t3">{fill("Not set")}</span>}
-                    </Fact>
-                    <Fact label={fill("Notes")}><span dir="auto" className="whitespace-pre-wrap">{client.notes || "—"}</span></Fact>
-                    <Fact label={fill("Updates")}><EligibilityBadge eligibility={client.update_eligibility} /></Fact>
-                  </Facts>
-                  {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
-                  {editsBrand && client.kind === "customer" && <BrandEditNote clientId={client.id} />}
-                  <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{fill("Enforced by the deploy engine: a client that may not receive updates gets no deployment.")}</p>
-                  {client.stage === "live" && client.status === "active" && (
-                    <PartNote tone="info"><p className="m-0">{fill("This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.")}</p></PartNote>
-                  )}
-                </TabsContent>
-                <TabsContent value="contacts" forceMount hidden={section !== "contacts"}><Contacts client={client} canManage={canManage} /></TabsContent>
-                <TabsContent value="releases" forceMount hidden={section !== "releases"}><PinSection client={client} canManage={canManage} /></TabsContent>
-                {managesPackages && (
-                  <TabsContent value="package" forceMount hidden={section !== "package"}>
-                    <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
-                  </TabsContent>
-                )}
-                {readsFeatureFiles && (
-                  <TabsContent value="features-file" forceMount hidden={section !== "features-file"}>
-                    <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
-                  </TabsContent>
-                )}
-                {readsDeployments && (
-                  <TabsContent value="deployments" forceMount hidden={section !== "deployments"}><ClientDeployments client={client} /></TabsContent>
-                )}
-              </Tabs>
-            </>
-          )}
-        </SheetBody>
-      </SheetFrame>
-    </Dialog>
-  );
-}
-
 /**
  * Clients (panel v2 board "Clients list"): a 28 px title with the count, the status tabs with the server's counts, the
- * Filter and Columns menus and instant search (filters and search live in the URL), a selection bar, the list, and
- * a side sheet (Quick details) with the client's details, contacts and releases. A name opens the client's own page.
+ * Filter and Columns menus and instant search (filters and search live in the URL), a selection bar and the list. A row
+ * opens the client's own page, the hub.
  */
 export function ClientsPage() {
+  const [params] = useSearchParams();
+  const client = params.get("client");
+  if (!client) return <ClientsList />;
+  // an old link to the sheet that stood here: the client's own page, on the tab it named
+  const tab = params.get("tab");
+  return <Navigate replace to={`${clientPagePath(client)}${tab ? `?tab=${encodeURIComponent(tab)}` : ""}`} />;
+}
+
+function ClientsList() {
   const me = useMe();
   const tx = useBoardText();
   const { language } = useT();
   const canManage = hasPermission(me, "clients.manage");
   const readsLeads = crmReaders.some((key) => hasPermission(me, key));
   const { values, page, apply, setPage } = useFilterSet(FILTERS);
-  const [selected, setSelected] = useUrlFilter("client", "");
   const size = PAGE_SIZES.includes(values.page_size) ? Number(values.page_size) : undefined; // none: the server's own
   const readsHealth = serverReaders.some((key) => hasPermission(me, key));
   // a health filter in a shared link is refused without a server reader, so it is not sent for one
@@ -249,8 +92,6 @@ export function ClientsPage() {
   const { search: sought, kind: ofKind, support_policy: ofPolicy, updates_blocked } = values;
   const counts = useGetClientCountsQuery({ search: sought, kind: ofKind, support_policy: ofPolicy, health, updates_blocked }).currentData;
   const everyone = useGetClientCountsQuery({ search: "", kind: "", support_policy: "", health: "", updates_blocked: "" }).currentData?.all;
-  const opener = useRef<HTMLElement | null>(null);
-  const heading = useRef<HTMLDivElement>(null);
   const set = (next: Partial<Values>) => apply(next);
   const rows: ClientSummary[] = useMemo(
     () => (Array.isArray(clients.currentData?.results) ? clients.currentData.results : []),
@@ -307,8 +148,7 @@ export function ClientsPage() {
             {shownRows.map((client) => (
               <ClientRow key={client.id} client={client} order={order} shown={shown} selectable={selectable}
                 selected={Boolean(selection[client.id])}
-                onSelect={(on) => setSelection((current) => ({ ...current, [client.id]: on }))}
-                onQuickView={() => { opener.current = null; setSelected(client.id); }} />
+                onSelect={(on) => setSelection((current) => ({ ...current, [client.id]: on }))} />
             ))}
           </div>
         )}
@@ -324,18 +164,16 @@ export function ClientsPage() {
   return (
     <TooltipProvider delayDuration={150}>
       <section className="container flex min-w-0 flex-col gap-6 [line-height:normal]">
-        <div ref={heading} tabIndex={-1} className="outline-none">
-          <ListHeader
-            title={tx("Clients")}
-            count={everyone ?? counts?.all}
-            actions={(
-              <>
-                <SoonButton><DownloadIcon />{tx("Export")}</SoonButton>
-                {canManage && <ClientEditor newLabel={tx("New client")} />}
-              </>
-            )}
-          />
-        </div>
+        <ListHeader
+          title={tx("Clients")}
+          count={everyone ?? counts?.all}
+          actions={(
+            <>
+              <SoonButton><DownloadIcon />{tx("Export")}</SoonButton>
+              {canManage && <ClientEditor newLabel={tx("New client")} />}
+            </>
+          )}
+        />
         {loading && (
           <div role="status" className="-mb-3 flex items-center gap-2 text-[12.5px] text-t3">
             <Loader2 aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />{tx("Loading clients…")}
@@ -375,16 +213,6 @@ export function ClientsPage() {
                 )} />
             )
           ) : framed(failed ? <div className="opacity-55">{table}</div> : table)}
-
-        {selected && (
-          <ClientSheet
-            key={selected}
-            id={selected}
-            canManage={canManage}
-            close={() => setSelected("")}
-            returnFocus={() => (opener.current?.isConnected ? opener.current : heading.current)?.focus()}
-          />
-        )}
       </section>
     </TooltipProvider>
   );

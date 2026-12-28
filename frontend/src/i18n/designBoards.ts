@@ -877,7 +877,6 @@ const BASE_AR: Record<string, string> = {
  "Nothing matches · rule": "مفيش حاجة مطابقة لـ",
  "Open leads": "افتح العملاء المحتملين",
  "Page": "صفحة",
- "Quick details": "تفاصيل سريعة",
  "Reset": "رجّع الافتراضي",
  "Restore": "رجّع",
  "Rows per page": "عدد الصفوف في الصفحة",
