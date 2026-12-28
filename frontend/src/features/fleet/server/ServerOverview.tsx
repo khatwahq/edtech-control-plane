@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { StatusBadge } from "@/components/ui/status-badge";
+import { currencyWord } from "@/features/finance/expenses/expenseMath";
 import { useT } from "@/i18n";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
@@ -15,7 +16,7 @@ import { Card } from "../hub/parts";
 import { amountOf, certificateOf, specsOf } from "../serversBoardData";
 import { CheckLine, Line, Lines, type Mark, Missing, Value, Words } from "./pieces";
 import type { ServerPageData } from "./serverPageApi";
-import { isRecent, lasted, sizeOf } from "./serverWords";
+import { isRecent, lasted, regionText, sizeOf } from "./serverWords";
 import { useWhen } from "./useWhen";
 
 const ROLES: Record<string, string> = { live: "Production", uat: "Staging" };
@@ -39,10 +40,10 @@ export function Identity({ data, action }: { data: ServerPageData; action?: Reac
         <Line label={tx("IP address")}>{server.address ? <Value>{server.address}</Value> : <Missing />}</Line>
         <Line label={tx("Contabo instance ID")}>{instance ? <Value>{instance}</Value> : <Missing />}</Line>
         <Line label={tx("Plan")}>{plan || specs ? <>{plan && <Words><span dir="auto">{plan}</span></Words>}{specs && <Mono className="whitespace-normal text-[12px] text-t3">{specs}</Mono>}</> : <Missing />}</Line>
-        <Line label={tx("Region")}>{region ? <Words><span dir="auto">{region}</span></Words> : <Missing />}</Line>
+        <Line label={tx("Region")}>{region ? <Words><span dir="auto">{regionText(region, language)}</span></Words> : <Missing />}</Line>
         <Line label={tx("Operating system")}>{server.reported_os ?? server.os ? <Words><span dir="auto">{server.reported_os ?? server.os}</span></Words> : <Missing />}</Line>
         <Line label={tx(provider?.created_date ? "Created on" : "Added to the panel")}><span className="text-[13px] text-t1">{formatInstantDayIn(provider?.created_date ?? server.added_at, language)}</span></Line>
-        {cost !== undefined && <Line label={tx("Monthly cost")}>{cost ? <><Value>{`${cost.currency} ${cost.monthly}`}</Value><span className="text-[12.5px] text-t2">{tx("/ mo")}</span></> : <Missing />}</Line>}
+        {cost !== undefined && <Line label={tx("Monthly cost")}>{cost ? <>{language === "ar" ? <Words>{`${cost.monthly} ${currencyWord(cost.currency, language)}`}</Words> : <Value>{`${cost.currency} ${cost.monthly}`}</Value>}<span className="text-[12.5px] text-t2">{tx("/ mo")}</span></> : <Missing />}</Line>}
         <Line label={tx("Client")}>{server.client_id ? <Link to={clientPagePath(server.client_id)} className="inline-flex items-center gap-1 text-[13px] font-medium text-primary-text hover:underline"><span dir="auto">{server.client_name}</span><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3" /></Link> : <Missing>No client</Missing>}</Line>
         <Line label={tx("Role · section")}>{server.client_stage && ROLES[server.client_stage] ? <StatusBadge>{tx(ROLES[server.client_stage]!)}</StatusBadge> : <span className="text-t3">—</span>}</Line>
         <Line label={tx("Domains on it")}>{server.domains.length ? server.domains.map((domain) => <Mono key={domain} className="whitespace-normal break-all text-[12.5px] text-t2">{domain}</Mono>) : <Missing />}</Line>

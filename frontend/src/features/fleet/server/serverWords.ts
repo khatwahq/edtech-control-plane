@@ -13,12 +13,25 @@ export function sizeOf(bytes: number): string {
   return `${Math.round(bytes)} B`;
 }
 
-/** A length of time in its two largest units: "41 days 6 h", "3 ساعات و12 دقيقة". */
+/** A length of time in its two largest units: "41 days 6 h", "3 ساعات، 12 دقيقة". */
 export function lasted(seconds: number, language: Lang): string {
   const minutes = Math.max(1, Math.floor(seconds / 60));
   const parts: [number, "day" | "hour" | "minute"][] = [[Math.floor(minutes / 1440), "day"], [Math.floor(minutes / 60) % 24, "hour"], [minutes % 60, "minute"]];
   const first = parts.findIndex(([n]) => n > 0);
-  return parts.slice(first, first + 2).filter(([n]) => n > 0).map(([n, unit]) => amountOf(n, unit, language)).join(language === "ar" ? " و" : " ");
+  return parts.slice(first, first + 2).filter(([n]) => n > 0).map(([n, unit]) => amountOf(n, unit, language)).join(language === "ar" ? "، " : " ");
+}
+
+/** The places a provider names ("EU · Nuremberg", "European Union"), longest first; a name that is not here stays as it came. */
+const PLACES_AR: [RegExp, string][] = ([
+  ["European Union", "أوروبا"], ["United Kingdom", "بريطانيا"], ["United States", "أمريكا"], ["Nuremberg", "نورمبرج"], ["Germany", "ألمانيا"], ["Frankfurt", "فرانكفورت"], ["Dusseldorf", "دوسلدورف"], ["Düsseldorf", "دوسلدورف"],
+  ["Munich", "ميونخ"], ["Falkenstein", "فالكنشتاين"], ["Helsinki", "هلسنكي"], ["Lauterbourg", "لوتربورج"], ["Singapore", "سنغافورة"], ["Australia", "أستراليا"], ["Portsmouth", "بورتسموث"], ["St. Louis", "سانت لويس"], ["New York", "نيويورك"],
+  ["Seattle", "سياتل"], ["Sydney", "سيدني"], ["London", "لندن"], ["Mumbai", "مومباي"], ["Tokyo", "طوكيو"], ["Japan", "اليابان"], ["India", "الهند"], ["Europe", "أوروبا"], ["Central", "الوسط"], ["East", "الشرق"], ["West", "الغرب"], ["Asia", "آسيا"],
+  ["EU", "أوروبا"], ["UK", "بريطانيا"], ["US", "أمريكا"],
+] as const).map(([en, ar]) => [new RegExp(`(?<![A-Za-z-])${en.replace(".", "\\.")}(?![A-Za-z-])`, "g"), ar]);
+
+/** Where the server stands, in the reader's language. */
+export function regionText(region: string, language: Lang): string {
+  return language === "ar" ? PLACES_AR.reduce((text, [place, ar]) => text.replace(place, ar), region) : region;
 }
 
 /** Whether an outside check (one a minute) is still worth believing: three of its intervals, as the backend counts it. */

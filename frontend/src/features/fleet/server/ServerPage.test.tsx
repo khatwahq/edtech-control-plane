@@ -5,7 +5,7 @@ import { apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ServerPageData } from "./serverPageApi";
-import { activityLine, clockOf, lasted, resultOf, sizeOf } from "./serverWords";
+import { activityLine, clockOf, lasted, regionText, resultOf, sizeOf } from "./serverWords";
 
 const GB = 2 ** 30;
 const NOW = "2026-12-27T18:00:00Z";
@@ -154,8 +154,15 @@ describe("Server page: tabs", () => {
 });
 
 describe("the page's words", () => {
+  it("names the server's place and its cost in Arabic", async () => {
+    expect(["EU · Nuremberg", "European Union 1 (Nuremberg)", "US-east-9", "Somewhere"].map((place) => regionText(place, "ar"))).toEqual(["أوروبا · نورمبرج", "أوروبا 1 (نورمبرج)", "US-east-9", "Somewhere"]);
+    expect(regionText("EU · Nuremberg", "en")).toBe("EU · Nuremberg");
+    renderApp("/servers/s1", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve({ ...DATA, cost: { monthly: "8.99", currency: "EUR", period: "month", amount: "8.99" } }));
+    expect(await screen.findByText("8.99 يورو")).toBeVisible();
+  });
+
   it("times, sizes and results", () => {
-    expect([lasted(3 * 3600 + 12 * 60, "ar"), lasted(41 * 86400, "en"), lasted(20, "en")]).toEqual(["3 ساعات و12 دقيقة", "41 days", "1 min"]);
+    expect([lasted(3 * 3600 + 12 * 60, "ar"), lasted(41 * 86400, "en"), lasted(20, "en")]).toEqual(["3 ساعات، 12 دقيقة", "41 days", "1 min"]);
     expect([sizeOf(3.8 * GB), sizeOf(900), clockOf("2026-12-12T14:40:00Z", "2026-12-12T14:44:02Z"), clockOf("2026-12-12T14:40:00Z", null)]).toEqual(["3.8 GB", "900 B", "4:02", null]);
     expect([resultOf({ state: "verified_rolled_back" }), resultOf({ state: "running" })]).toEqual([["warn", "Rolled back"], ["blue", "In progress"]]);
   });
