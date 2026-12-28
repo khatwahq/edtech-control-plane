@@ -96,10 +96,11 @@ function SortableHeader<T>({ header, dragging }: { header: Header<T, unknown>; d
     <TableHead ref={setNodeRef} scope="col" aria-sort={ariaSort(header as Header<unknown, unknown>)}
       // Only the drag position is a style, set through the CSSOM as the CSP allows; the rest are the CRM's values as classes.
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`group cursor-grab touch-none ${dragging ? "bg-gray-300/50 z-10 ring-2 ring-primary shadow-lg" : "bg-transparent z-[1]"}`}>
+      className={`group relative cursor-grab touch-none ${dragging ? "bg-gray-300/50 z-10 ring-2 ring-primary shadow-lg" : "bg-transparent z-[1]"}`}>
       <div className="flex items-center gap-2">
         <div {...attributes} {...listeners} aria-label={`Move the ${name} column`}
-          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-1 rounded hover:bg-gray-100">
+          // in the cell's own start padding, so it pushes the heading nowhere
+          className="absolute start-0 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-0.5 rounded hover:bg-gray-100">
           <GripVertical className="h-4 w-4 text-gray-400" aria-hidden="true" />
         </div>
         <HeaderContent header={header} />
