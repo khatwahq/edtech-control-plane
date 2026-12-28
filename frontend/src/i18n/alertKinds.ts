@@ -40,6 +40,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "notifications.channel_failing": { en: "Alert messages are not going out", ar: "رسائل التنبيهات مش بتوصل" },
   // money
   "finance.invoice_overdue": { en: "Invoice is overdue", ar: "فاتورة متأخرة" },
+  "finance.invoice_corrected": { en: "An invoiced month has newer numbers", ar: "شهر متفوتر أرقامه اتغيّرت" },
   "finance.suspension_proposal": { en: "Consider suspending this client", ar: "فكّر في إيقاف العميل ده" },
   "finance.report_missing": { en: "Monthly report is missing", ar: "التقرير الشهري ناقص" },
   "finance.report_conflict": { en: "Two monthly reports disagree", ar: "تقريرين شهريين مختلفين" },
@@ -54,6 +55,18 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "finance.charge_waiting": { en: "Service charge is waiting for a contract", ar: "رسوم خدمة مستنية عقد" },
   "finance.vendor_due": { en: "Vendor payment is due", ar: "دفعة لمورّد مستحقة" },
   "aireviewer.budget_exceeded": { en: "Monthly AI budget passed", ar: "ميزانية الـ AI الشهرية اتعدّت" },
+  "aireviewer.budget_near": { en: "Monthly AI budget is nearly used", ar: "ميزانية الـ AI الشهرية قربت تخلص" },
+  "aireviewer.wallet_low": { en: "AI provider balance is low", ar: "رصيد مزوّد الـ AI قرب يخلص" },
+  "aireviewer.wallet_reconcile": { en: "AI provider balance must be matched", ar: "رصيد مزوّد الـ AI محتاج يتطابق" },
+  "aireviewer.free_minutes_low": { en: "Azure's free minutes are nearly used", ar: "دقايق Azure المجانية قربت تخلص" },
+  "aireviewer.azure_free_key": { en: "Azure refuses the free key", ar: "Azure رافض المفتاح المجاني" },
+  "aireviewer.recordings_waiting": { en: "Students' recordings are waiting", ar: "تسجيلات الطلاب مستنية" },
+  "aireviewer.azure_throttled": { en: "Azure says there are too many requests", ar: "Azure بيقول إن الطلبات كتير" },
+  "features.screens_off": { en: "AI speaking is on but a screen it needs is off", ar: "الـ AI speaking شغّال وشاشة محتاجها مقفولة" },
+  // work that ended well: messages, not problems
+  "server.prepared": { en: "Server is ready", ar: "السيرفر جاهز" },
+  "deploy.succeeded": { en: "Deployment finished", ar: "النشر خلص بنجاح" },
+  "clients.domain_connected": { en: "Client's domain is connected", ar: "دومين العميل اتوصّل" },
   "renewal.due": { en: "Server renewal is due", ar: "تجديد السيرفر مستحق" },
   // the monitoring agent and its reports
   "agent.silent": { en: "Server stopped sending reports", ar: "السيرفر بطّل يبعت تقارير" },

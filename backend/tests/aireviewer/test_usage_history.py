@@ -97,3 +97,38 @@ def test_recorded_usage_is_never_changed_or_deleted(linked):
         with pytest.raises(DatabaseError, match="append-only"), transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(statement)
     assert [r.cost_micro_usd for r in rows()] == [10]
+
+
+def new_day(operator, clock, linked, path: str, day: int):
+    operator.step_up(clock, "aireviewer.tenant")
+    if path == "plan":
+        body = {"kind": "standard", "starts_on": timezone.localdate().isoformat(), "cycle_day": day}
+        return operator.send("post", client_path(linked.client, "plan/"), body)
+    return operator.send("patch", client_path(linked.client), {"cycle_day": day})
+
+
+@pytest.mark.parametrize("path", ["plan", "patch"])
+def test_a_new_renewal_day_keeps_what_the_ending_cycle_used(fake, linked, operator, clock, path):
+    """The service answers for the current cycle only, and a new renewal day starts another one at once."""
+    assert rows() == []
+    response = new_day(operator, clock, linked, path, 14)
+    assert response.status_code in (200, 201), response.content
+    [row] = rows()
+    assert (row.period_start, row.billed_ms, row.cost_micro_usd) == (date(2026, 3, 1), 90_000, 4321)
+    done = [(method, p.rsplit("/", 1)[-1]) for method, p, _ in fake.calls]
+    assert done.index(("GET", "usage")) < next(i for i, call in enumerate(done) if call[0] == "PATCH")
+
+
+@pytest.mark.parametrize("path", ["plan", "patch"])
+def test_a_new_renewal_day_is_refused_when_that_usage_cannot_be_read(fake, linked, operator, clock, path):
+    fake.calls.clear()
+    fake.fail[("GET", f"/admin/tenants/{linked.remote_id}/usage")] = TimeoutError("lost")
+    response = new_day(operator, clock, linked, path, 14)
+    assert (response.status_code, response.json()["code"]) == (502, "ai_reviewer_network")
+    assert fake.writes() == [] and rows() == []
+
+
+def test_the_same_renewal_day_reads_nothing_more(fake, linked, operator, clock):
+    fake.calls.clear()
+    assert new_day(operator, clock, linked, "patch", 1).status_code == 200
+    assert not [p for _, p, _ in fake.calls if p.endswith("/usage")]

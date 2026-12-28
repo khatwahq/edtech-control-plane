@@ -5,7 +5,7 @@ import {
   METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
   isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
-import { COUNT_SOURCE_TEXT, MODEL_TEXT, NEW_MODELS } from "./format";
+import { COUNT_SOURCE_TEXT, MODEL_TEXT, CONTRACT_MODELS, NEW_MODELS } from "./format";
 
 /** finance's codes, read from the backend (CI checks out the whole repository; npm test runs in frontend/). */
 const SERVICES = readFrontendFile("../backend/finance/services.py");
@@ -37,11 +37,12 @@ describe("finance codes in plain words", () => {
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(FINANCE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
-  it("names every commission model and student count, and offers no retired or API-only model for new terms", () => {
+  it("names every commission model and student count, and offers no retired model for new terms, a fixed amount per order only on a contract", () => {
     const models = choices(MODELS, /class Model\(models\.TextChoices\):\n\s+PERCENT/);
     expect(models).toEqual(expect.arrayContaining(["percent", "flat", "tiered", "hybrid", "student_band", "per_order"]));
     expect(models.filter((model) => !Object.hasOwn(MODEL_TEXT, model))).toEqual([]);
     expect([...NEW_MODELS].sort()).toEqual(models.filter((model) => !["tiered", "per_order"].includes(model)).sort());
+    expect([...CONTRACT_MODELS].sort()).toEqual(models.filter((model) => model !== "tiered").sort());
     const sources = choices(MODELS, /class CountSource\(/);
     expect(sources).toEqual(["active_30d", "students_total"]);
     expect(sources.filter((source) => !Object.hasOwn(COUNT_SOURCE_TEXT, source))).toEqual([]);

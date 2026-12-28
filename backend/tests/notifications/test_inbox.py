@@ -187,11 +187,13 @@ def test_the_list_is_exactly_the_alerts_page_for_every_kind_of_reader(clock):
     _open(), _open("finance.report_missing", audience="finance.view")
     _open("finance.vendor_due", audience="finance.expenses.view")
     _open("finance.suspension_proposal", audience=OWNERS)
-    held = (None, "alerts.view", "alerts.ack", "finance.view", "finance.expenses.view", "finance.expenses.manage")
+    _open("finance.invoice_corrected", audience="finance.manage")
+    held = (None, "alerts.view", "alerts.ack", "finance.view", "finance.manage", "finance.expenses.view")
+    held += ("finance.expenses.manage",)
     for n, key in enumerate(held):
         cache.clear()  # the sign-in throttle: several people from one address
         actor = sign_in(clock, f"p{n}@example.test", {key: "all"} if key else None, owner=key is None)
-        seen = 1 if key else 4
+        seen = 1 if key else 5
         shown = {row["id"] for row in actor.get("/api/alerts/?state=active").json()["results"]}
         assert set(ids(actor)) == shown and len(shown) == seen
         assert actor.get(COUNT).json()["tabs"]["all"]["total"] == seen
