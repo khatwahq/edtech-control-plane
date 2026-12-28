@@ -64,7 +64,7 @@ function CategoryRow({ row, place, canManage }: { row: ExpenseCategory; place: n
       badges={!row.active && <StatusBadge>{fill("Off")}</StatusBadge>}
       actions={canManage && <>
         <CategoryDialog row={row} />
-        <OfferSwitch name={name} active={row.active} version={row.version} describe={expenseErrorKey} run={(version) => update({ id: row.id, active: !row.active, version })}
+        <OfferSwitch name={name} active={row.active} version={row.version} describe={expenseErrorKey} run={(version, offered) => update({ id: row.id, active: offered, version })}
           offText="It is no longer offered for a new expense or vendor. Expenses that already have it keep it. Nothing is deleted." />
       </>} />
   );

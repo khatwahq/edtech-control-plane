@@ -153,6 +153,22 @@ describe("Pipeline settings: add, rename and recolour", () => {
     expect(sent[0]).toEqual({ method: "POST", path: "/api/crm/pipeline/lost-reasons/", body: { name: "Moved away", requires_description: true } });
   });
 
+  it("the question asked is the one that is saved, even when someone else switched it off first", async () => {
+    const user = userEvent.setup();
+    const { server, sent, state } = pipelineServer();
+    renderApp("/pipeline", CONFIGURER, server);
+    await screen.findByRole("heading", { level: 3, name: "Qualified" });
+    await user.click(within(rowOf("Qualified")).getByRole("switch", { name: "Offer Qualified" }));
+    Object.assign(state.stages[2]!, { is_active: false, version: 4 });
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Switch off Qualified?" }));
+    await user.click(dialog.getByRole("button", { name: "Switch off" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(PIPELINE_REFUSAL_TEXT.stale_version!);
+    expect(screen.getByRole("alertdialog", { name: "Switch off Qualified?" })).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Switch off" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]!.body).toEqual({ version: 4, is_active: false });
+  });
+
   it("a 409 keeps what was typed, takes the current version and saves on it the second time", async () => {
     const user = userEvent.setup();
     const { server, sent, state } = pipelineServer();

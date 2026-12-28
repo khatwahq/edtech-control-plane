@@ -48,17 +48,19 @@ export function ItemRow({ place, handle, name, second, off, badges, actions, cla
 
 /**
  * Whether a row is offered: a switch that asks first, then saves on the version on screen (ConfirmAction). It never
- * moves by itself: it follows the row once the server has agreed.
+ * moves by itself: it follows the row once the server has agreed. The question stays the one that was asked while the
+ * window closes, or while a colleague's change arrives, and what is saved is what it says.
  */
-export function OfferSwitch({ name, active, offText, version, describe, run }: { name: string; active: boolean; offText: string; version: number; describe: (error: unknown) => string; run: (version: number) => Promise<{ error?: unknown }> }) {
+export function OfferSwitch({ name, active, offText, version, describe, run }: { name: string; active: boolean; offText: string; version: number; describe: (error: unknown) => string; run: (version: number, offered: boolean) => Promise<{ error?: unknown }> }) {
   const fill = useFilledBoardText();
   const [asking, setAsking] = useState(false);
+  const [off, setOff] = useState(active); // what the open question does: it switches the row off
   return (
     <>
-      <Switch checked={active} onCheckedChange={() => setAsking(true)} aria-label={fill("Offer {name}", { name })} />
-      <ConfirmAction open={asking} onOpenChange={setAsking} version={version} describe={describe} run={run} danger={active}
-        title={fill(active ? "Switch off {name}?" : "Switch on {name}?", { name })} description={<p>{fill(active ? offText : "It is offered again.")}</p>}
-        confirmLabel={active ? "Switch off" : "Switch on"} success={fill(active ? "{name} is off." : "{name} is on again.", { name })} />
+      <Switch checked={active} onCheckedChange={() => { setOff(active); setAsking(true); }} aria-label={fill("Offer {name}", { name })} />
+      <ConfirmAction open={asking} onOpenChange={setAsking} version={version} describe={describe} run={(seen) => run(seen, !off)} danger={off}
+        title={fill(off ? "Switch off {name}?" : "Switch on {name}?", { name })} description={<p>{fill(off ? offText : "It is offered again.")}</p>}
+        confirmLabel={off ? "Switch off" : "Switch on"} success={fill(off ? "{name} is off." : "{name} is on again.", { name })} />
     </>
   );
 }

@@ -20,7 +20,7 @@ export const LISTS_AR: Record<string, string> = {
   "Where a lead came from.": "العميل المحتمل جه منين.",
   "Grey": "رمادي",
   "Blue": "أزرق",
-  "Khatwa blue": "لون خطوة",
+  "Khatwa blue": "أزرق خطوة",
   "Amber": "أصفر",
   "Green": "أخضر",
   "Red": "أحمر",
