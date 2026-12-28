@@ -169,8 +169,7 @@ describe("Leads board: the toggle, the search and the drawer", () => {
     await user.click(await screen.findByRole("button", { name: "Show as a board" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=sample&view=board"));
     expect(await screen.findByRole("region", { name: "Contacted" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Table" }));
+    await user.click(screen.getByRole("button", { name: "Show as a list" }));
     await waitFor(() => expect(router.state.location.search).toBe("?search=sample"));
     expect(await screen.findByRole("group", { name: "Lead views" })).toBeVisible();
   });
@@ -207,16 +206,14 @@ describe("Leads board: the toggle, the search and the drawer", () => {
     expect(JSON.stringify(store.getState())).not.toContain(PHONE);
   });
 
-  it("the drawer on the board has no stage filter: the columns are the stages", async () => {
+  it("the board's filter menu offers no stage, priority or lost-and-converted choice: the columns are the stages", async () => {
     const user = userEvent.setup();
     renderApp("/crm/leads?view=board", LEAD, boardServer(ROWS));
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     await user.click(screen.getByRole("button", { name: "Filter" }));
-    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
-    await user.click(drawer.getByRole("button", { name: "Pipeline" }));
-    expect(drawer.getByRole("combobox", { name: "Lost reason" })).toBeVisible();
-    expect(drawer.queryByRole("combobox", { name: "Stage" })).toBeNull();
-    expect(drawer.queryByRole("combobox", { name: "Lost and converted" })).toBeNull();
+    const menu = within(await screen.findByRole("dialog", { name: "Filter leads" }));
+    expect(menu.getByRole("combobox", { name: "Lost reason" })).toBeVisible();
+    for (const name of ["Stage", "Priority", "Lost and converted"]) expect(menu.queryByRole("combobox", { name })).toBeNull();
   });
 });
 

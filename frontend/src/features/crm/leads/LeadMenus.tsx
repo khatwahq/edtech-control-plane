@@ -32,7 +32,11 @@ function Range({ label, from, to, onFrom, onTo }: { label: string; from: string;
 }
 
 /** The rest of the filters, applied together; the ones already in the address are its draft. */
-export function LeadFilterMenu({ values, options, onApply }: { values: MenuValues; options: CrmOptions | undefined; onApply: (next: MenuValues) => void }) {
+export function LeadFilterMenu({ values, options, onApply, board }: {
+  values: MenuValues; options: CrmOptions | undefined; onApply: (next: MenuValues) => void;
+  /** On the board the stages are the columns, lost and converted among them, and it does not narrow by priority. */
+  board?: boolean;
+}) {
   const tx = useBoardText();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(values);
@@ -54,10 +58,10 @@ export function LeadFilterMenu({ values, options, onApply }: { values: MenuValue
       <PopoverContent align="end" sideOffset={6} className={PANEL} aria-label={tx("Filter leads")}>
         <Head title={tx("Filter leads")} note={`${activeMenu(draft)} ${tx("active · rule")}`} />
         {select("next", "Next follow-up", "Any", steps)}
-        {select("priority", "Priority", "Any", [["high", "High"], ["medium", "Med"], ["low", "Low"]])}
+        {!board && select("priority", "Priority", "Any", [["high", "High"], ["medium", "Med"], ["low", "Low"]])}
         {select("source", "Source", "Any", offered(options?.sources, draft.source))}
         <Field label={tx("Subject")}><Input value={draft.subject} maxLength={100} onChange={(event) => set("subject")(event.target.value)} /></Field>
-        {select("include_closed", "Lost and converted", "Not included", [["true", "Included"]])}
+        {!board && select("include_closed", "Lost and converted", "Not included", [["true", "Included"]])}
         {select("lost_reason", "Lost reason", "Any", offered(options?.lost_reasons, draft.lost_reason))}
         <Range label={tx("Came in")} from={draft.created_from} to={draft.created_to} onFrom={set("created_from")} onTo={set("created_to")} />
         <Range label={tx("Last action")} from={draft.activity_from} to={draft.activity_to} onFrom={set("activity_from")} onTo={set("activity_to")} />

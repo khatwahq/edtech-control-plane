@@ -3,55 +3,28 @@ import {
   type DragStartEvent, KeyboardSensor, type KeyboardCoordinateGetter, type Over, PointerSensor, pointerWithin,
   rectIntersection, useDraggable, useDroppable, useSensor, useSensors,
 } from "@dnd-kit/core";
-import { ChevronDown, ChevronRight, GripVertical, LayoutGrid, Table2, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { useT } from "@/i18n";
 import { api } from "@/lib/api/api";
 import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
+import { type FilledText, useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { crmErrorText, isStale } from "./codes";
 import {
-  type Counts, type Prospect, type ProspectFilters, type Stage, type StageColor, useChangeStageMutation,
+  type Counts, type Prospect, type ProspectFilters, type Stage, useChangeStageMutation,
   useGetProspectsQuery,
 } from "./crmApi";
-import { FollowUpStatusPill, TonePill } from "./look";
+import { nextLook, stageLook } from "./leads/leadLook";
 import { LostDialog } from "./PipelineDialogs";
-
-/**
- * The table/board toggle of the Deal CRM's `pages/deals/Deals.tsx` (its `kanban-actions.tsx`), kept in the URL
- * (`view=board`), never in browser storage.
- */
-export function ViewToggle({ board, onChange }: { board: boolean; onChange: (board: boolean) => void }) {
-  return (
-    <div role="group" aria-label="View" className="flex items-center gap-1 border rounded-lg p-1 bg-white">
-      <Button variant={board ? "ghost" : "default"} size="icon" className="h-8 w-8" aria-label="Table" aria-pressed={!board}
-        onClick={() => onChange(false)}>
-        <Table2 className="h-4 w-4" aria-hidden="true" />
-      </Button>
-      <Button variant={board ? "default" : "ghost"} size="icon" className="h-8 w-8" aria-label="Board" aria-pressed={board}
-        onClick={() => onChange(true)}>
-        <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-      </Button>
-    </div>
-  );
-}
-
-/** The Deal CRM's card edge (deal-card.tsx STATUS_COLORS), in the stage's tone. */
-const TONE_EDGE: Record<StageColor, string> = {
-  neutral: "border-l-gray-400",
-  info: "border-l-blue-500",
-  primary: "border-l-primary",
-  warning: "border-l-amber-500",
-  success: "border-l-green-500",
-  danger: "border-l-red-500",
-};
 
 /** A card moved on screen ahead of the server: shown in `to`, hidden from `from`, until the server agrees or refuses. */
 interface Move {
@@ -89,34 +62,39 @@ const columnKeys: KeyboardCoordinateGetter = (event, { context: { collisionRect,
   return { x: target.left + Math.max(0, (target.width - collisionRect.width) / 2), y: target.top + 8 };
 };
 
-const announcements: Announcements = {
-  onDragStart: ({ active }) => `Picked up ${prospectOf(active)?.name ?? "the lead"}. Left and Right choose a stage, Space drops it there, Escape cancels.`,
-  onDragOver: ({ active, over }) => {
-    const prospect = prospectOf(active);
-    const name = prospect?.name ?? "The lead";
-    const stage = stageOf(over);
-    if (!stage) return `${name} is not over a stage.`;
-    // the first "over" comes with the pick-up and would replace its words: say both
-    if (stage.slug === prospect?.stage) return `Picked up ${name}, in ${stage.name}. Left and Right choose a stage, Space drops it there, Escape cancels.`;
-    return `${name} is over ${stage.name}.`;
-  },
-  onDragEnd: ({ active, over }) => {
-    const prospect = prospectOf(active);
-    const stage = stageOf(over);
-    const name = prospect?.name ?? "The lead";
-    if (!stage || stage.slug === prospect?.stage) return `${name} was not moved.`;
-    if (stage.kind === "lost") return `${name} was dropped on ${stage.name}: choose the lost reason.`;
-    return `${name} was dropped on ${stage.name}.`;
-  },
-  onDragCancel: ({ active }) => `Moving ${prospectOf(active)?.name ?? "the lead"} was cancelled. It stays where it was.`,
-};
-
-const screenReaderInstructions = {
-  draggable: "To move this lead to another stage, press Space, then Left or Right to choose the stage, and Space again to drop it there. Escape cancels.",
-};
+/** What a screen reader hears while a card is moved by the keyboard. */
+function spoken(fill: FilledText): { announcements: Announcements; screenReaderInstructions: { draggable: string } } {
+  const nameOf = (active: Active) => prospectOf(active)?.name ?? fill("The lead");
+  return {
+    announcements: {
+      onDragStart: ({ active }) => fill("Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.", { name: nameOf(active) }),
+      onDragOver: ({ active, over }) => {
+        const prospect = prospectOf(active);
+        const name = nameOf(active);
+        const stage = stageOf(over);
+        if (!stage) return fill("{name} is not over a stage.", { name });
+        // the first "over" comes with the pick-up and would replace its words: say both
+        if (stage.slug === prospect?.stage) return fill("Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.", { name, stage: fill(stage.name) });
+        return fill("{name} is over {stage}.", { name, stage: fill(stage.name) });
+      },
+      onDragEnd: ({ active, over }) => {
+        const prospect = prospectOf(active);
+        const stage = stageOf(over);
+        const name = nameOf(active);
+        if (!stage || stage.slug === prospect?.stage) return fill("{name} was not moved.", { name });
+        if (stage.kind === "lost") return fill("{name} was dropped on {stage}: choose the lost reason.", { name, stage: fill(stage.name) });
+        return fill("{name} was dropped on {stage}.", { name, stage: fill(stage.name) });
+      },
+      onDragCancel: ({ active }) => fill("Moving {name} was cancelled. It stays where it was.", { name: nameOf(active) }),
+    },
+    screenReaderInstructions: {
+      draggable: fill("To move this lead to another stage, press Space, then Left or Right to choose the stage, and Space again to drop it there. Escape cancels."),
+    },
+  };
+}
 
 /**
- * Prospects as a board (`/crm?view=board`; docs/design/crm.md §6), the Deal CRM's `components/deals/kanban/`: one
+ * Prospects as a board (`/crm/leads?view=board`; docs/design/crm.md §6), in the look of the leads list: one
  * column per active open stage (a deactivated one only while it still holds prospects), then Lost and Converted,
  * collapsed and read-only. Each column loads its own stage, 50 cards at a time ("Show more"); its header counts come
  * from the scoped counts API. A card shows the name, brand, assignee and next follow-up status: no phone or email.
@@ -138,6 +116,7 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
   empty?: React.ReactNode;
 }) {
   const dispatch = useAppDispatch();
+  const fill = useFilledBoardText();
   const [moves, setMoves] = useState<Record<string, Move>>({});
   const [dragged, setDragged] = useState<Prospect | null>(null);
   const [losing, setLosing] = useState<Prospect | null>(null);
@@ -171,12 +150,12 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
     if (result.error) {
       forget(prospect.id);
       const fields = (result.error as { fields?: Record<string, string[]> }).fields;
-      toast.error(fields?.stage?.join(" ") ?? crmErrorText(result.error));
+      toast.error(fields?.stage?.join(" ") ?? fill(crmErrorText(result.error)));
       // someone changed it meanwhile: show it as it is now, so the next move names the current version
       if (isStale(result.error)) dispatch(api.util.invalidateTags(["Prospects"]));
       return;
     }
-    toast.success(`${prospect.name} moved to ${target.name}.`);
+    toast.success(fill("{name} moved to {stage}.", { name: prospect.name, stage: fill(target.name) }));
     await settle(prospect.id);
   }
 
@@ -203,10 +182,10 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
   return (
     <>
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd}
-        onDragCancel={() => setDragged(null)} accessibility={{ announcements, screenReaderInstructions }}>
+        onDragCancel={() => setDragged(null)} accessibility={spoken(fill)}>
         {/* nine columns are wider than the window: the strip scrolls, with the list's drawn scrollbar and edge fades */}
         <div className="scroll-x-frame" {...edgeAttributes(edges)}>
-        <div ref={followEdges} className="scroll-x-visible flex gap-4 overflow-x-auto pb-4">
+        <div ref={followEdges} className="scroll-x-visible flex gap-3 overflow-x-auto pb-4">
           {open.map((stage) => (
             <Column key={stage.slug} stage={stage} filters={filters} counts={counts} found={found} moves={moves}
               canDrag={canDrag} dropTarget={stage.is_active} />
@@ -218,7 +197,7 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
         </div>
         </div>
         <DragOverlay>
-          {dragged ? <CardBody prospect={dragged} edge={TONE_EDGE[stages.find((stage) => stage.slug === dragged.stage)?.color ?? "neutral"]} lifted /> : null}
+          {dragged ? <CardBody prospect={dragged} lifted /> : null}
         </DragOverlay>
       </DndContext>
       {losing && (
@@ -247,6 +226,7 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
   collapsible?: boolean;
   dragging?: boolean;
 }) {
+  const fill = useFilledBoardText();
   const { setNodeRef, isOver } = useDroppable({ id: stage.slug, data: { stage }, disabled: !dropTarget });
   const [shown, setShown] = useState(!collapsible);
   const [pages, setPages] = useState(1);
@@ -257,50 +237,52 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
   const base = found !== null ? rows?.length : counts?.stages[stage.slug];
   const count = base === undefined ? undefined : base + arrivals.length - departures;
   const draggable = (prospect: Prospect) => stage.kind === "open" && canDrag(prospect);
-  const edge = TONE_EDGE[stage.color] ?? TONE_EDGE.neutral;
+  const look = stageLook(stage);
+  const name = fill(stage.name);
   const listId = `board-column-${stage.slug}`;
 
   return (
-    <section ref={setNodeRef} aria-label={stage.name} data-board-column={stage.slug}
+    <section ref={setNodeRef} aria-label={name} data-board-column={stage.slug}
       className={cn(
-        "rounded-xl shadow-sm border border-gray-200 bg-gray-50 self-start shrink-0 transition-colors",
-        collapsible && !shown ? "w-56" : "w-72",
-        isOver && "ring-2 ring-primary/40 bg-primary/5",
+        "shrink-0 self-start rounded-xl border border-line bg-soft transition-colors",
+        collapsible && !shown ? "w-56" : "w-[272px]",
+        isOver && "ring-2 ring-primary/40",
         dragging && !dropTarget && "opacity-60",
       )}>
-      <header className="flex items-center justify-between gap-2 px-3 py-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <TonePill tone={stage.color}>{stage.name}</TonePill>
-          {count === undefined ? <Skeleton className="h-4 w-5" /> : <span className="text-sm font-medium text-gray-600" aria-label={`${count} ${count === 1 ? "lead" : "leads"}`}>{count}</span>}
+      <header className="flex items-center justify-between gap-2 px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <StatusBadge tone={look.tone} dot={look.dot}>{name}</StatusBadge>
+          {count === undefined ? <Skeleton className="h-4 w-5" />
+            : <span className="font-mono text-[11px] text-t3" aria-label={fill(count === 1 ? "1 lead" : "{count} leads", { count })}>{count}</span>}
         </div>
         {collapsible && (
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-gray-600" aria-expanded={shown} aria-controls={listId}
-            aria-label={`${shown ? "Hide" : "Show"} ${stage.name}`} onClick={() => setShown(!shown)}>
-            {shown ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
-            {shown ? "Hide" : "Show"}
+          <Button type="button" variant="ghost" size="compact" aria-expanded={shown} aria-controls={listId}
+            aria-label={fill(shown ? "Hide {stage}" : "Show {stage}", { stage: name })} onClick={() => setShown(!shown)}>
+            {shown ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />}
+            {fill(shown ? "Hide · control" : "Show · control")}
           </Button>
         )}
       </header>
       {collapsible && (
-        <p className="px-3 -mt-1 pb-2 text-xs text-gray-500">
-          {stage.kind === "lost" ? "Read-only. Drop a card here to mark it lost." : "Read-only. Only a conversion moves a lead here."}
+        <p className="m-0 -mt-1 px-3 pb-2 text-[11.5px] text-t3">
+          {fill(stage.kind === "lost" ? "Read-only. Drop a card here to mark it lost." : "Read-only. Only a conversion moves a lead here.")}
         </p>
       )}
       {shown && (
-        <div id={listId} role="list" aria-label={`${stage.name} leads`} className="space-y-2.5 px-3 pb-3 min-h-[80px]">
+        <div id={listId} role="list" aria-label={fill("{stage} leads", { stage: name })} className="flex min-h-[80px] flex-col gap-2 px-2 pb-2">
           {arrivals.map((item) => (
-            <ProspectCard key={item.prospect.id} prospect={item.prospect} edge={edge} draggable={draggable(item.prospect)} />
+            <ProspectCard key={item.prospect.id} prospect={item.prospect} draggable={draggable(item.prospect)} />
           ))}
           {found !== null
-            ? rows?.map((prospect) => <ProspectCard key={prospect.id} prospect={prospect} edge={edge} draggable={draggable(prospect)} />)
+            ? rows?.map((prospect) => <ProspectCard key={prospect.id} prospect={prospect} draggable={draggable(prospect)} />)
             : Array.from({ length: pages }, (_, index) => (
-              <ColumnPage key={index + 1} stage={stage.slug} page={index + 1} filters={filters} moves={moves} edge={edge} draggable={draggable} />
+              <ColumnPage key={index + 1} stage={stage.slug} page={index + 1} filters={filters} moves={moves} draggable={draggable} />
             ))}
-          {count === 0 && <p className="py-4 text-center text-xs text-gray-500">No leads</p>}
+          {count === 0 && <p className="m-0 py-4 text-center text-[12px] text-t3">{fill("No leads")}</p>}
           {found === null && last.currentData?.next && (
-            <Button variant="ghost" className="w-full h-9 text-sm text-gray-600 hover:bg-gray-100 font-normal" disabled={last.isFetching}
-              aria-label={`Show more in ${stage.name}`} onClick={() => setPages(pages + 1)}>
-              Show more
+            <Button type="button" variant="ghost" size="compact" className="w-full" disabled={last.isFetching}
+              aria-label={fill("Show more in {stage}", { stage: name })} onClick={() => setPages(pages + 1)}>
+              {fill("Show more")}
             </Button>
           )}
         </div>
@@ -310,76 +292,76 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
 }
 
 /** One page (50 cards) of a column; a card moved on screen is drawn by its target column instead. */
-function ColumnPage({ stage, page, filters, moves, edge, draggable }: {
+function ColumnPage({ stage, page, filters, moves, draggable }: {
   stage: string;
   page: number;
   filters: ProspectFilters;
   moves: Record<string, Move>;
-  edge: string;
   draggable: (prospect: Prospect) => boolean;
 }) {
+  const tx = useBoardText();
   const { currentData, isError, error } = useGetProspectsQuery({ ...filters, stage, page });
-  if (isError) return <p role="alert" className="py-2 text-xs text-red-600">{crmErrorText(error)}</p>;
+  if (isError) return <p role="alert" className="m-0 py-2 text-[12px] text-bad">{tx(crmErrorText(error))}</p>;
   if (!currentData) return <><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /></>;
   return (
     <>
       {currentData.results.filter((prospect) => !moves[prospect.id]).map((prospect) => (
-        <ProspectCard key={prospect.id} prospect={prospect} edge={edge} draggable={draggable(prospect)} />
+        <ProspectCard key={prospect.id} prospect={prospect} draggable={draggable(prospect)} />
       ))}
     </>
   );
 }
 
-/** The Deal CRM's `deal-card.tsx`: dragged from anywhere on it; the grip is the keyboard's handle. */
-function ProspectCard({ prospect, edge, draggable }: { prospect: Prospect; edge: string; draggable: boolean }) {
+/** Dragged from anywhere on it; the grip is the keyboard's handle. */
+function ProspectCard({ prospect, draggable }: { prospect: Prospect; draggable: boolean }) {
+  const fill = useFilledBoardText();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: prospect.id, data: { prospect }, disabled: !draggable,
   });
   return (
     <div ref={setNodeRef} role="listitem" data-board-card={prospect.id} {...(draggable ? listeners : {})} className={cn(isDragging && "opacity-50")}>
-      <CardBody prospect={prospect} edge={edge} draggable={draggable}
+      <CardBody prospect={prospect} draggable={draggable}
         handle={draggable && (
-          <Button variant="ghost" size="icon" ref={setActivatorNodeRef} {...attributes} aria-roledescription="draggable lead"
-            aria-label={`Move ${prospect.name}`} className="-m-1 h-6 w-6 shrink-0 text-gray-400 hover:text-gray-700 cursor-grab">
-            <GripVertical className="h-4 w-4" aria-hidden="true" />
+          <Button variant="ghost" size="icon" ref={setActivatorNodeRef} {...attributes} aria-roledescription={fill("draggable lead")}
+            aria-label={fill("Move {name}", { name: prospect.name })} className="-m-1 size-6 shrink-0 cursor-grab text-t3">
+            <GripVertical className="size-4" aria-hidden="true" />
           </Button>
         )} />
     </div>
   );
 }
 
-function CardBody({ prospect, edge, draggable = false, lifted = false, handle }: {
+function CardBody({ prospect, draggable = false, lifted = false, handle }: {
   prospect: Prospect;
-  edge: string;
   draggable?: boolean;
   lifted?: boolean;
   handle?: React.ReactNode;
 }) {
+  const tx = useBoardText();
+  const { language } = useT();
   const next = prospect.next_follow_up;
+  const look = next ? nextLook(next, language, tx) : null;
   return (
-    <Card data-board-overlay={lifted ? prospect.id : undefined} className={cn(
-      "border-l-4 shadow-sm transition-all duration-200", edge,
-      draggable && "cursor-move hover:shadow-md hover:-translate-y-0.5",
-      lifted && "shadow-lg rotate-1 cursor-grabbing",
+    <div data-board-overlay={lifted ? prospect.id : undefined} className={cn(
+      "flex flex-col gap-1.5 rounded-[10px] border border-line bg-surface p-3",
+      draggable && "cursor-move hover:border-line-panel",
+      lifted && "cursor-grabbing shadow-float",
     )}>
-      <CardContent className="p-3">
-        <div className="space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <Link to={`/crm/leads/${prospect.id}`} className="font-semibold text-sm text-gray-900 hover:text-primary-text break-words min-w-0">
-              {prospect.name}
-            </Link>
-            {handle}
-          </div>
-          {prospect.brand_name && <p className="text-xs text-gray-600 break-words">{prospect.brand_name}</p>}
-          <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-gray-100">
-            <span className="inline-flex items-center gap-1 text-xs text-gray-600 min-w-0">
-              <UserRound className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
-              <span className="truncate">{prospect.assignee_name ?? "Unassigned"}</span>
-            </span>
-            {next ? <FollowUpStatusPill status={next.status} /> : <span className="text-xs text-gray-500 whitespace-nowrap">No next step</span>}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+      <div className="flex items-start justify-between gap-2">
+        <Link to={`/crm/leads/${prospect.id}`} dir="auto" className="min-w-0 break-words text-[13.5px] font-semibold text-t1 hover:underline">
+          {prospect.name}
+        </Link>
+        {handle}
+      </div>
+      {prospect.brand_name && <p dir="auto" className="m-0 break-words text-start text-[12px] text-t3">{prospect.brand_name}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line pt-2 text-[12px]">
+        <span dir="auto" className="min-w-0 truncate text-t2">{prospect.assignee_name ?? tx("Unassigned")}</span>
+        {look ? (
+          <span className={cn("flex gap-1 whitespace-nowrap", look.tone === "text-t1" ? "text-t3" : look.tone)}>
+            {look.where && <><span>{look.where}</span><span aria-hidden="true">·</span></>}<span>{look.when}</span>
+          </span>
+        ) : <span className="whitespace-nowrap text-t3">{tx("No next step")}</span>}
+      </div>
+    </div>
   );
 }
