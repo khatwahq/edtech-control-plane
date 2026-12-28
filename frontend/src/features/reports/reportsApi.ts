@@ -148,7 +148,7 @@ interface Worth { amount_minor: number; without_rate: Left[]; without_estimate: 
 interface SalesCount { count: number; previous: number | null; change_bp: number | null }
 interface LeadGroup { name: string | null; count: number; share_bp: number | null; won: number; won_bp: number | null }
 interface SourceFigures { count: number; demos: number; won: number; won_bp: number | null; days_to_win: number | null; collected_minor: number | null;
-  /** Payments without an exchange rate, not in `collected_minor`; null when the money is hidden. A server before #386 sends none. */
+  /** Payments without an exchange rate, not in `collected_minor`; null when the money is hidden. An older server sends none. */
   without_rate?: Left[] | null }
 export interface SalesReport {
   period: Span; compared_with: Span | null; scope: string;
