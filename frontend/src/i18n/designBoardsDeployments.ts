@@ -131,6 +131,7 @@ export const DEPLOYMENTS_AR: Record<string, string> = {
   "A mirror run of this release is under way. Try again once it ends.": "الإصدار ده بيتنسخ دلوقتي. جرّب تاني لما يخلص.",
   "A deployment of this release to this client is under way. Try again once it ends.": "فيه نشر للإصدار ده عند العميل ده شغّال دلوقتي. جرّب تاني لما يخلص.",
   "This release is withdrawn or has an integrity alert.": "الإصدار ده مسحوب أو مش آمن.",
+  "{tag} · {day}": "{tag} · {day}",
   "Choose a release": "اختار إصدار",
   "Could not load this client's servers": "ما قدرناش نحمّل سيرفرات العميل ده",
   "Deploy to {name}": "انشر لـ {name}",

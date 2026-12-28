@@ -103,7 +103,7 @@ function DeployForm({ client, release: first, releases, warnings, onDone }: {
             { value: "", label: fill("Choose a release"), disabled: true },
             ...releases.map((item) => ({
               value: item.id,
-              label: item.published_at ? `${item.tag} · ${formatInstantDayIn(item.published_at, language)}` : item.tag,
+              label: item.published_at ? fill("{tag} · {day}", { tag: item.tag, day: formatInstantDayIn(item.published_at, language) }) : item.tag,
             })),
           ]}
         />
