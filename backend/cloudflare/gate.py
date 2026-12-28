@@ -31,7 +31,7 @@ FRESH = timedelta(minutes=15)
 _VERSION = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
 MESSAGES = {
-    "server_unknown": "Choose one of this client's servers in service.",
+    "server_unknown": "Choose one of this client's servers, with its address and host key confirmed.",
     "server_address": "The server has no public IP address on record.",
     "panel_host": "This server is the panel's own host, which must never take real_ip directives.",
     "min_release_unset": "The first platform release with the Cloudflare real-IP file is not set "
@@ -56,11 +56,17 @@ def address_of(server: Server):
     return address if address.is_global else None
 
 
+# A server the panel may point a client's DNS records to: one that was set up, or a planned one whose address and host
+# key are confirmed. "Prepare server" asks Let's Encrypt for the certificate, which needs the records first.
+def records_ready(server: Server) -> bool:
+    confirmed = bool(server.address and server.ssh_host_key_fingerprint)
+    return server.status in DELIVERY_STATUSES or (server.status == Server.Status.PLANNED and confirmed)
+
+
 def server_of(client, server_id) -> Server | None:
     # guard: unscoped-ok: the caller has checked the permission; one named server of this client
-    return Server.objects.filter(
-        pk=server_id, client_id=client.pk, status__in=DELIVERY_STATUSES, archived_at__isnull=True
-    ).first()
+    server = Server.objects.filter(pk=server_id, client_id=client.pk, archived_at__isnull=True).first()
+    return server if server is not None and records_ready(server) else None
 
 
 def panel_networks() -> list:
