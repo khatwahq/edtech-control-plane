@@ -244,7 +244,10 @@ describe("the server panel in Arabic", () => {
       "/api/servers/s1/report-tokens/": { results: [{ key_id: "AbCdEf123456", created_at: "2026-01-02T00:00:00Z", last_used_at: null, revoked_at: null, ended: "", replaces: null }] },
       "/api/finance/report-keys/": { results: [{ id: "k1", fingerprint: "SHA256:" + "K".repeat(43), state: "pending", trusted_via: "", first_seen_at: "2026-01-02T00:00:00Z", trusted_at: null, revoked_at: null }] },
     };
+    let asked = 0;
     renderApp("/servers?server=s1", { ...meWith("servers.view", "servers.manage", "servers.secrets", "clients.view"), roles: OWNER.roles, language: "ar" }, async (request, url) => {
+      if (url.pathname.endsWith("/endpoints/show/") && request.method === "POST" && ++asked > 1)
+        return apiError(409, "no_server_to_update", { message: "No server can be updated. Refused by the pre-checks: host hold." });
       if (url.pathname.endsWith("/endpoints/show/") && request.method === "POST")
         return apiError(409, "registry_missing_images", { message: "The panel's registry does not hold every image of v1.4.0, which this server runs." });
       return url.pathname in answers ? Response.json(answers[url.pathname]) : undefined;
@@ -253,6 +256,8 @@ describe("the server panel in Arabic", () => {
     const sheet = within(element);
     await user.click(await sheet.findByRole("button", { name: "افحص دلوقتي" }));
     expect(await sheet.findByText("مخزن البانل ناقصه نسخ من الإصدار اللي السيرفر شغّال عليه.")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "افحص دلوقتي" }));
+    expect((await sheet.findByText(/^مفيش سيرفر ينفع يتحدّث\. ./)).textContent).not.toMatch(/[A-Za-z]{3,}/);
     await sheet.findByText("AbCdEf123456");
     await sheet.findByText("مستني حد يقارن البصمة");
     // two or more English words in a row: a sentence, not a name, a tag or an address

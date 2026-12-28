@@ -29,7 +29,7 @@ export function EligibilityBadge({ eligibility }: { eligibility: Client["update_
   const tx = useBoardText();
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <StatusBadge tone={eligibility.allowed ? "ok" : "warn"}>{tx(eligibility.allowed ? "Updates allowed" : "No updates")}</StatusBadge>
+      <StatusBadge tone={eligibility.allowed ? "ok" : "warn"}>{tx(eligibility.allowed ? "Updates allowed · state" : "No updates")}</StatusBadge>
       <span>{tx(ELIGIBILITY_TEXT[eligibility.reason] ?? "Unknown reason.")}</span>
     </span>
   );

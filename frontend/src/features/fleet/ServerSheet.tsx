@@ -120,7 +120,7 @@ function Assignment({
               options={[{ value: "", label: fill("Choose a client") }, ...choices.map((client) => ({ value: client.id, label: client.name }))]}
             />
           </div>
-          <Button disabled={!chosen.client} onClick={() => void assign()}>{fill("Assign")}</Button>
+          <Button disabled={!chosen.client} onClick={() => void assign()}>{fill("Assign · control")}</Button>
         </div>
       ) : (
         <p className="m-0 text-[12.5px] text-t3">{fill("You need clients.view to choose a client.")}</p>

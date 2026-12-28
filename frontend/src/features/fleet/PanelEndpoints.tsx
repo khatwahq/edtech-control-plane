@@ -65,7 +65,14 @@ const SCOPE_LABEL: Record<EndpointsScope, string> = {
  */
 function refusalIn(fill: FilledText, arabic: boolean, code: string | undefined, message: string): string {
   if (code === "owner_required") return fill("Only an Owner may see or change a server's panel endpoints.");
-  if (code === "no_server_to_update") return `${fill("No server can be updated.")} ${fill(message.replace("No server can be updated. ", ""))}`;
+  if (code === "no_server_to_update") {
+    // the server's sentence, then why its first server was refused; a check without its own words sends its code ("host hold")
+    const why = message.replace("No server can be updated. ", "");
+    const reason = /^Refused by the pre-checks: (.+)\.$/.exec(why)?.[1]?.replaceAll(" ", "_") ?? "";
+    const text = Object.hasOwn(ENDPOINTS_FAILURE_TEXT, reason) ? ENDPOINTS_FAILURE_TEXT[reason]! : why;
+    const said = fill(text);
+    return arabic && said === text ? fill("No server can be updated.") : `${fill("No server can be updated.")} ${said}`;
+  }
   const said = fill(message);
   return arabic && said === message && code && Object.hasOwn(ENDPOINTS_FAILURE_TEXT, code) ? fill(ENDPOINTS_FAILURE_TEXT[code]!) : said;
 }
