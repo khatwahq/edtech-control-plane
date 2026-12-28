@@ -301,6 +301,34 @@ describe("editing a client's brand", () => {
   });
 });
 
+describe("a client's brand edit in Arabic", () => {
+  const ARABIC = { ...BRAND_EDITOR, language: "ar" as const };
+
+  it("names the page, the changes and the buttons in Arabic", async () => {
+    const latest = edit({
+      previewed: true, replaced: ["logo"], diff: [{ field: "phone", label: "Phone", before: OLD_PHONE, after: "" }],
+      files: [{ path: "clients/example-co/brand.json", change: "changed" }],
+    });
+    renderApp(BRAND_PAGE, ARABIC, (request, url) => readEdit(request, url, latest));
+
+    expect(await screen.findByRole("button", { name: "أكّد وابعت" })).toBeEnabled();
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["الخانة", "دلوقتي", "بعد التعديل"]);
+    const [, phone, logo] = screen.getAllByRole("row");
+    expect(within(phone!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([OLD_PHONE, "(فاضية)"]);
+    expect(within(logo!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["الصورة الحالية", "صورة جديدة"]);
+  });
+
+  it.each([
+    ["needs_person", "One of the platform's checks failed. A person must look at the pull request.", "واحد من فحوصات المنصة فشل. لازم حد يراجع طلب الدمج."],
+    ["refused", "The platform's folder for this client has no file public/student/logo.png. Ask the owner.", "ملفات العميل ده على المنصة ناقصها الملف \u2068public/student/logo.png\u2069. اسأل المالك."],
+  ] as const)("says why a %s edit stopped", async (state, reason, words) => {
+    renderApp(BRAND_PAGE, ARABIC, (request, url) => (isEditList(request, url) ? list([edit({ state, reason })]) : undefined));
+
+    expect(await screen.findByText(words)).toBeVisible();
+    expect(screen.getByRole("button", { name: "ابدأ تعديل جديد" })).toBeEnabled();
+  });
+});
+
 it("moves focus to the email field from the onboarding Brand step's problem count", async () => {
   const user = userEvent.setup();
   const draft = edit();

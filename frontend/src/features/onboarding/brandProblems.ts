@@ -8,6 +8,7 @@ const WITH_VALUES: [RegExp, string][] = [
   [/^Use a colour like (?<colour>#\w+) \(a # and 3 or 6 letters or digits\)\.$/, "Use a colour like {colour} (a # and 3 or 6 letters or digits)."],
   [/^This file cannot be used \(.*\)\. Upload another\.$/, "This file cannot be used. Upload another."],
   [/^(?<what>.+) is too faint to read: (?<ratio>[\d.]+) to 1, it needs (?<need>[\d.]+) to 1\. Pick a different colour\.$/, "{what} is too faint to read: {ratio} to 1, it needs {need} to 1. Pick a different colour."],
+  [/^The platform's folder for this client has no file (?<file>\S+)\. Ask the owner\.$/, "The platform's folder for this client has no file {file}. Ask the owner."],
 ];
 
 /** What the server found wrong with a field, in the panel's language. A sentence it does not know stays as the server wrote it. */
