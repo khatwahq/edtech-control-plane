@@ -54,8 +54,8 @@ describe("the client and server forms", () => {
     expect(words).toEqual([]);
     const form = within(dialog);
     await user.type(form.getByLabelText(/^الاسم(?! المختصر)/), "Demo Client");
-    await user.type(form.getByLabelText(/^الاسم المختصر/), "demo-client");
+    await user.type(form.getByLabelText(/^الرابط المختصر/), "demo-client");
     await user.click(form.getByRole("button", { name: "إنشاء عميل" }));
-    expect(await form.findByText("فيه عميل تاني بالاسم المختصر ده.")).toBeVisible();
+    expect(await form.findByText("فيه عميل تاني بالرابط المختصر ده.")).toBeVisible();
   });
 });
