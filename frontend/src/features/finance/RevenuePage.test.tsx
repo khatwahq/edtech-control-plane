@@ -129,8 +129,22 @@ describe("the revenue dashboard", () => {
     renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
     const table = await screen.findByRole("table", { name: "Revenue per client and month" });
     const fixed = [within(table).getByRole("columnheader", { name: "Client" }), within(table).getByRole("rowheader", { name: /Client A/ })];
-    for (const cell of fixed) expect(cell).toHaveClass("sticky", "start-0", "z-10", "bg-surface", "max-[480px]:static");
+    for (const cell of fixed) expect(cell).toHaveClass("sticky", "start-0", "z-10", "bg-surface");
     expect(within(table).getByTitle("Client A")).toHaveClass("truncate"); // a long name is cut, its full text in title
+  });
+
+  it("over a long period names some months, each under its own bar, and leaves out an amount too near zero to be read", async () => {
+    const months = Array.from({ length: 38 }, (_, index) => `${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`);
+    const amounts = (index: number) => [{ currency: "XXX", amount_minor: index === 20 ? -20_000 : 1_540_000, exponent: 2 }];
+    renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "finance.view"),
+      serve({ ...REVENUE_ONLY, months, fleet: { revenue: months.map((month, index) => ({ month, amounts: amounts(index) })) } }));
+    const chart = await screen.findByRole("figure", { name: /Revenue per month/ });
+    const named = within(chart).getAllByText(/^\d{2}\/\d{2}$/);
+    expect(named).toHaveLength(10);
+    expect(named[0]!.parentElement!.parentElement!.children).toHaveLength(38); // one place per month, as the bars have
+    expect(named.filter((name) => !name.classList.contains("hidden"))).toHaveLength(4); // on a narrow chart
+    expect(within(chart).queryByText("-200")).toBeNull();
+    expect(within(chart).getByText("0")).toBeInTheDocument();
   });
 
   it("reads in Arabic, with a month below zero drawn and said", async () => {

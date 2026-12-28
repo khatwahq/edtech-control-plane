@@ -20,7 +20,7 @@ import { useFinanceText } from "./text";
 
 const CARD = "flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]";
 /** The table's first column stays while the months scroll; on a phone the names would hold most of the width, so it scrolls too. */
-const NAME = "sticky start-0 z-10 bg-surface pe-4 text-start align-top max-[480px]:static";
+const NAME = "sticky start-0 z-10 bg-surface pe-4 text-start align-top";
 
 /** The amounts of one cell, one line per currency (two currencies are never added); "—" when there are none. */
 function Amounts({ amounts }: { amounts: Amount[] | null | undefined }) {

@@ -43,7 +43,10 @@ export default function MoneyChart({ title, currency, months, series }: { title:
   const range = max - min || 1;
   const at = (value: number) => ((value - min) / range) * 100;
   const lines = [...new Set([min, 0, max / 2, max])];
+  // zero is always written; an amount whose line is too near another's to be read under it is not
+  const named = lines.filter((value) => value === 0 || (Math.abs(at(value) - at(0)) >= 8 && (value === max || value === min || at(max) - at(value) >= 8)));
   const stacked = series.length > 1;
+  const gap = months.length > 36 ? "gap-px" : "gap-[3px]";
   const every = Math.ceil(months.length / 12); // a long period names some of its months, not one over the other
   const describe = (index: number) => `${formatMonthIn(months[index]!, language)}: ${series.map(({ label, values }) =>
     `${stacked ? `${label} ` : ""}${values[index] === null || values[index] === undefined ? tx("nothing") : money(values[index], currency)}`).join("; ")}`;
@@ -52,14 +55,14 @@ export default function MoneyChart({ title, currency, months, series }: { title:
       <h3 className="m-0 text-[14px] font-semibold text-t1 ar:text-[14.5px]">{title}</h3>
       <div className="@container flex gap-2.5">
         <div aria-hidden="true" className="relative h-[170px] w-[58px] flex-none">
-          {lines.map((value) => (
+          {named.map((value) => (
             <span key={value} style={{ bottom: `${at(value)}%` }} className="absolute inset-x-0 flex h-0 items-center justify-end font-mono text-[11px] text-t3"><bdi dir="ltr">{formatAxis(value, currency).replace(/^[A-Z]{3} /, "")}</bdi></span>
           ))}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="relative h-[170px]">
             {lines.map((value) => <span key={value} aria-hidden="true" style={{ bottom: `${at(value)}%` }} className={cn("absolute inset-x-0 h-px", value === 0 ? "bg-line-panel" : "bg-line")} />)}
-            <ul className={cn("absolute inset-0 m-0 flex list-none p-0", months.length > 36 ? "gap-px" : "gap-[3px]")}>
+            <ul className={cn("absolute inset-0 m-0 flex list-none p-0", gap)}>
               {months.map((month, index) => (
                 <li key={month} title={describe(index)} className="relative h-full min-w-0 flex-1">
                   <span className="sr-only">{describe(index)}</span>
@@ -71,10 +74,10 @@ export default function MoneyChart({ title, currency, months, series }: { title:
               ))}
             </ul>
           </div>
-          <div aria-hidden="true" className="flex gap-[3px]">
-            {months.map((month, index) => index % every ? null : (
-              <span key={month} className="min-w-0 flex-1 whitespace-nowrap text-center text-[11px] text-t3">
-                {months.length > 12 ? <bdi dir="ltr">{`${month.slice(5, 7)}/${month.slice(2, 4)}`}</bdi> : <>
+          <div aria-hidden="true" className={cn("flex h-4", gap)}>
+            {months.map((month, index) => (
+              <span key={month} className="flex min-w-0 flex-1 justify-center whitespace-nowrap text-[11px] text-t3">
+                {months.length > 12 ? index % every === 0 && <bdi dir="ltr" className={cn("flex-none", index % (every * 3) && "hidden @min-[480px]:inline")}>{`${month.slice(5, 7)}/${month.slice(2, 4)}`}</bdi> : <>
                   {/* Arabic's joined letters need more room than "Jan": on a narrow chart its months are numbers */}
                   <span className={language === "ar" ? "hidden @min-[620px]:inline" : undefined}>{language === "ar" ? formatMonthNameIn(month, language) : formatMonthNameIn(month, language).slice(0, 3)}</span>
                   {language === "ar" && <span className="@min-[620px]:hidden">{Number(month.slice(5, 7))}</span>}
