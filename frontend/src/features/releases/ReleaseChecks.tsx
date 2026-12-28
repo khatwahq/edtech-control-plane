@@ -62,7 +62,7 @@ export function ReleaseChecks() {
           {poll.isError ? <FormError message={fill(describeApiError(poll.error))} /> : state && (
             <>
               {failing && <p className="m-0 text-[13px] leading-[1.65] text-warn-text">{fill(pollErrorSentence(state.last_error_code) ?? "The last check failed.")}</p>}
-              <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-3.5 min-[1000px]:grid-cols-4">
+              <dl className="m-0 grid grid-cols-1 gap-x-6 min-[400px]:grid-cols-2 gap-y-3.5 min-[1000px]:grid-cols-4">
                 <Fact label={fill("Last check that worked")}>{when(state.last_success_at)}</Fact>
                 <Fact label={fill("Last check")}>{when(state.last_attempt_at)}</Fact>
                 <Fact label={fill("Failures in a row")}>{state.consecutive_failures}</Fact>
