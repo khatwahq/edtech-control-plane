@@ -22,6 +22,7 @@ export const FORMS_AR: Record<string, string> = {
   "Contract end": "نهاية العقد",
   "Lower-case letters, digits and dashes.": "حروف إنجليزي صغيرة وأرقام وشرطات.",
   "Write a whole number above zero.": "اكتب رقم صحيح أكبر من صفر.",
+  "No more than 1024 processors.": "مش أكتر من 1024 معالج.",
   "Write the email in full, like name@example.org.": "اكتب الإيميل كامل، زي name@example.org.",
   "Contact details are personal data.": "بيانات جهة الاتصال بيانات شخصية.",
   "Lower-case letters, digits and single hyphens only.": "حروف إنجليزي صغيرة وأرقام وشرطة واحدة بين الكلام بس.",

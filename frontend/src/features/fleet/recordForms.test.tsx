@@ -31,12 +31,16 @@ describe("the client and server forms", () => {
   it("a server: a size that is not a whole number is said under its field and nothing is sent", async () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/servers", meWith("servers.view", "servers.manage"), handler());
-    await user.click((await screen.findAllByRole("button", { name: "Create server" }))[0]!);
+    await user.click((await screen.findAllByRole("button", { name: /^(Create|New) server$/ }))[0]!);
     const form = within(await screen.findByRole("dialog", { name: "Create server" }));
     await user.type(form.getByLabelText(/^Label/), "demo-1");
     await user.type(form.getByLabelText("RAM (MB)"), "8.5");
+    await user.type(form.getByLabelText("vCPU"), "2000");
+    await user.type(form.getByLabelText("Disk (GB)"), "٢٠٠");
+    expect(form.getByLabelText("Disk (GB)")).toHaveValue("200"); // Arabic digits are taken
     await user.click(form.getByRole("button", { name: "Create server" }));
     expect(await form.findByText("Write a whole number above zero.")).toBeVisible();
+    expect(form.getByText("No more than 1024 processors.")).toBeVisible();
     expect(posts(fetch)).toEqual([]);
   });
 

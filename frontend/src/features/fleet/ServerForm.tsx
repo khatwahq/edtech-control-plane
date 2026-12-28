@@ -40,7 +40,12 @@ function toDraft(server?: Server): Draft {
 function problems(draft: Draft): Record<string, string> {
   const found: Record<string, string> = {};
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(draft.label?.trim() ?? "")) found.label = "Use only lower-case letters, digits and single dashes.";
-  for (const name of NUMBERS) if (draft[name]?.trim() && !/^[1-9]\d*$/.test(draft[name].trim())) found[name] = "Write a whole number above zero.";
+  for (const name of NUMBERS) {
+    const typed = draft[name]?.trim();
+    if (!typed) continue;
+    if (!/^[1-9]\d*$/.test(typed)) found[name] = "Write a whole number above zero.";
+    else if (name === "vcpu" && Number(typed) > 1024) found[name] = "No more than 1024 processors."; // the other two are capped by their nine digits
+  }
   return found;
 }
 
@@ -97,6 +102,9 @@ function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
   const text = (name: string, label: string, { required, hint, ...props }: Partial<React.ComponentProps<typeof Input>> & { hint?: string } = {}) => (
     <Field label={label} required={required} hint={hint} error={errorOf(name)}><Input required={required} value={draft[name]} onChange={set(name)} {...props} /></Field>
   );
+  /** Arabic digits (٨١٩٢) are kept as 0 to 9, the only ones the server takes. */
+  const digits = (name: string) => ({ target }: { target: { value: string } }) =>
+    set(name)({ target: { value: target.value.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf)) } });
   const number = { inputMode: "numeric", dir: "ltr", className: "font-mono tabular-nums", maxLength: 9 } as const;
   return (
     <SheetForm onSubmit={submit} busy={saving} disabled={!draft.label?.trim() || (base && !Object.keys(editable).length)} submit={tx(base ? "Save changes" : "Create server")}
@@ -109,9 +117,9 @@ function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
         {text("region", tx("Region"), { maxLength: 100 })}
       </FieldPair>
       <div className="grid items-start gap-x-3.5 gap-y-[18px] sm:grid-cols-3">
-        {text("vcpu", tx("vCPU"), number)}
-        {text("ram_mb", tx("RAM (MB)"), number)}
-        {text("disk_gb", tx("Disk (GB)"), number)}
+        {text("vcpu", tx("vCPU"), { ...number, onChange: digits("vcpu") })}
+        {text("ram_mb", tx("RAM (MB)"), { ...number, onChange: digits("ram_mb") })}
+        {text("disk_gb", tx("Disk (GB)"), { ...number, onChange: digits("disk_gb") })}
       </div>
       <FieldPair>
         {text("os", tx("Operating system"), { maxLength: 100, dir: "ltr" })}
