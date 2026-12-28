@@ -170,6 +170,35 @@ describe("Feature packages page", () => {
     expect(edits).toEqual([{ version: 2, features: ["interactive_questions", "reports"] }, { version: 3, features: ["interactive_questions", "reports"] }]);
   });
 
+  it("keeps a module someone else turned on when this person changed another one", async () => {
+    const user = userEvent.setup();
+    const edits: { features?: string[] }[] = [];
+    renderApp("/packages/p1", MANAGER, serve(async (request, url) => {
+      if (url.pathname === "/api/features/packages/p1/" && request.method === "PATCH") {
+        edits.push((await request.json()) as { features?: string[] });
+        // opened on [interactive_questions]; the other person added reports
+        return edits.length === 1 ? apiError(409, "stale_version", { version: 3, current: { ...DETAIL, version: 3, features: ["interactive_questions", "reports"] } })
+          : Response.json({ ...DETAIL, version: 4, features: edits[1]!.features });
+      }
+      return undefined;
+    }));
+    await user.click(await screen.findByRole("switch", { name: "Exams and quizzes" }));
+    await user.click(screen.getByRole("switch", { name: "Interactive questions" }));
+    const side = screen.getByRole("region", { name: "Who gets this" });
+    expect(side).toHaveTextContent("Added: Exams and quizzes");
+    expect(side).toHaveTextContent("Removed: Interactive questions");
+    await user.click(screen.getByRole("button", { name: "Save and choose clients" }));
+    await screen.findByText(/Someone else changed this meanwhile/);
+    expect(side).not.toHaveTextContent("Added: Reports");
+    await user.click(screen.getByRole("button", { name: "Save and choose clients" }));
+    await waitFor(() => expect(edits.map((edit) => edit.features)).toEqual([["exams"], ["exams", "reports"]]));
+  });
+
+  it("says why a package with no module cannot be created", async () => {
+    renderApp("/packages/new", MANAGER, serve());
+    expect(await screen.findByText("Choose at least one module.")).toBeVisible();
+  });
+
   it("for new clients only, saving asks about no client", async () => {
     const user = userEvent.setup();
     renderApp("/packages/p1", MANAGER, serve((request, url) => (url.pathname === "/api/features/packages/p1/" && request.method === "PATCH" ? Response.json({ ...DETAIL, version: 3, description: "Small" }) : undefined)));
