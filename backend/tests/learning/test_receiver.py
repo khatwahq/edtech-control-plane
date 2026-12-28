@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import random
 from datetime import timedelta
 
 import pytest
@@ -74,8 +75,8 @@ def rows(platform):
     return list(LearningDocument.objects.filter(client=platform.client).order_by("revision"))  # guard: unscoped-ok
 
 
-def refused(response, status: int, code: str) -> None:
-    assert (response.status_code, response.json()["code"]) == (status, code)
+def refused(response, status: int, why: str) -> None:
+    assert (response.status_code, response.json()["code"]) == (status, why)
     assert LearningDocument.objects.count() == 0  # guard: unscoped-ok: test
 
 
@@ -274,6 +275,53 @@ def test_a_document_against_the_rules_and_one_from_the_future(client, platform):
     refused(send(client, platform, small), 422, "small_count")
     ahead = (timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     refused(send(client, platform, doc(platform, generated_at=ahead)), 422, "future_time")
+
+
+def test_a_document_at_every_cap_fits_when_it_is_compressed(client, platform):
+    """The caps of §13.7 with numbers as varied as real ones: a real document is much smaller."""
+    chance = random.Random(1)
+    n = chance.randint
+    data = doc(platform)
+    data["state"]["courses"] = [
+        {
+            "id": course,
+            "title": None,
+            "lectures": [
+                {"id": course * 1000 + i, "opened": n(5000, 9999), "completed": n(10, 2000), "reached": n(2000, 4900)}
+                for i in range(document.MAX_LECTURES)
+            ],
+        }
+        for course in range(1, document.MAX_COURSES + 1)
+    ]
+    data["counts"]["exams"] = [
+        {
+            "id": exam,
+            "title": None,
+            "attempts": n(5000, 9999),
+            "retakes": n(10, 999),
+            "ungraded": 0,
+            "with_pass_mark": 4000,
+            "passed": (passed := n(100, 3900)),
+            "failed": 4000 - passed,
+            "score_sum": n(10**6, 10**7),
+        }
+        for exam in range(1, document.MAX_EXAMS + 1)
+    ]
+    data["counts"]["questions"] = [
+        {
+            "id": 90000 + i,
+            "exam_id": 1 + i // 3,
+            "answered": n(1000, 9999),
+            "marks_earned": n(10**4, 10**5),
+            "marks_possible": n(10**5, 10**6),
+            "small_side": None,
+        }
+        for i in range(document.MAX_QUESTIONS)
+    ]
+    payload = document.canonical(data)
+    body = gzip.compress(json.dumps(platform.signer.envelope(payload, prefix=PREFIX)).encode())
+    assert len(payload) > 370_000 and len(body) < 128_000  # half of the edge's 256KB
+    assert send(client, platform, data).status_code == 204
 
 
 # --- nothing changes a document ---------------------------------------------------------------------------------------
