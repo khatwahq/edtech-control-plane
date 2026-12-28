@@ -17,6 +17,7 @@ import { useGetPaymentListQuery } from "./financePageApi";
 import { counted, standing, useDayText, useFinanceAccess } from "./hooks";
 import { CellAmount, ClientCell, ClientSearch, FinanceError, FinanceFrame, Head, ListRow, ListTable, Pager, RowMenu } from "./parts";
 import { PaymentAction, PaymentFlags, PaymentSheet } from "./PaymentSheet";
+import { InvoiceOrPayment } from "./PlainWords";
 import { RecordPaymentButton } from "./RecordPayment";
 
 const COLS = "min-[760px]:grid-cols-[84px_minmax(0,1fr)_124px_150px_30px] min-[1180px]:grid-cols-[92px_minmax(0,1.3fr)_124px_120px_minmax(0,1.3fr)_150px_30px]";
@@ -60,6 +61,7 @@ export function PaymentsPage() {
 
   return (
     <FinanceFrame current="payments" paused={list.isError}>
+      <InvoiceOrPayment />
       {list.isError && <FinanceError onRetry={() => void list.refetch()} />}
       {!data && !list.isError && <LoadingLine>{tx("Loading finance…")}</LoadingLine>}
       {data && data.total === 0 && !values.search && !offset ? (

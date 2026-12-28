@@ -22,6 +22,7 @@ import { InvoiceStateBadge } from "./InvoiceStateBadge";
 import { NewInvoiceButton } from "./NewInvoice";
 import { useCount, useFinanceAccess, useDayText } from "./hooks";
 import { CellAmount, ClientCell, ClientSearch, FinanceError, FinanceFrame, Head, ListRow, ListTable, RowMenu } from "./parts";
+import { PaidOf } from "./PlainWords";
 import { MarkPaidSheet } from "./RecordPayment";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_120px_100px_96px_30px] min-[1180px]:grid-cols-[120px_minmax(0,1.5fr)_120px_112px_92px_150px_30px]";
@@ -99,6 +100,7 @@ export function InvoicesPage() {
                   <span role="cell" className={cn("min-w-0 truncate", WIDE)}>{number}</span>
                   <ClientCell name={row.client.name} sub={(
                     <>
+                      <PaidOf invoice={row} />
                       <span className="flex min-w-0 flex-wrap gap-x-1.5 text-[12px] text-t3 min-[1180px]:hidden">{number}{row.due_on && <span>{tx("due {day}", { day: dayText(row.due_on) })}</span>}</span>
                       <span className="flex items-center gap-2 min-[760px]:hidden" onClick={(event) => event.stopPropagation()}><InvoiceStateBadge invoice={row} />{step(row)}</span>
                     </>

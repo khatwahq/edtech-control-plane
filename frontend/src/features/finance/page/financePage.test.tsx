@@ -185,6 +185,15 @@ describe("Finance, Invoices", () => {
     expect(paid!.queryByRole("button", { name: "Mark paid" })).toBeNull();
   });
 
+  it("each issued invoice says what was paid of it and what is left; a draft and a hidden amount say nothing", async () => {
+    const hidden = invoice("i5", 5, { commission: "hidden", total_minor: null, paid_minor: null, open_minor: null });
+    const { handler } = serve({ "/api/finance/invoices/": { results: [...INVOICES, hidden], more: false } });
+    renderApp("/finance/invoices", meWith(...ALL), handler);
+    const table = within(await screen.findByRole("table", { name: "Invoices" }));
+    const lines = (await table.findAllByText(/^Paid .* left$/)).map((line) => line.textContent!.replace(/[^\d,. ]/g, "").trim().split(/\s+/).filter((part) => /\d/.test(part)));
+    expect(lines).toEqual([["0.00", "4,000.00", "4,000.00"], ["1,000.00", "4,000.00", "3,000.00"], ["0.00", "4,000.00", "0.00"]]);
+  });
+
   it("Mark paid fills what is still open, and a bigger amount links only the open part", async () => {
     const user = userEvent.setup();
     const { handler, sent } = serve();
