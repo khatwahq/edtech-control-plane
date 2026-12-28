@@ -231,3 +231,32 @@ describe("panel endpoints failure codes in plain words", () => {
     expect(endpointsFailureText("nope", "v1.3.0")).toBe("It failed.");
   });
 });
+
+describe("the server panel in Arabic", () => {
+  it("has no English sentence left of its own, and says a refusal that names a release by its code", async () => {
+    const user = userEvent.setup();
+    const view = {
+      ...VIEW, mismatch: ["registry_host", "hooks_base_url"], current: { registry_host: OLD_REGISTRY, hooks_base_url: null, report_url: null, monthly_url: null, seen_at: "2026-12-01T08:00:00Z" },
+      latest: job({ state: "failed", failure_code: "scripts_too_old", finished_at: "2026-12-01T08:00:00Z" }),
+    };
+    const answers: Record<string, unknown> = {
+      "/api/servers/": page([SERVER]), "/api/servers/s1/": SERVER, "/api/clients/choices/": { results: [], truncated: false }, "/api/servers/s1/endpoints/": view,
+      "/api/servers/s1/report-tokens/": { results: [{ key_id: "AbCdEf123456", created_at: "2026-01-02T00:00:00Z", last_used_at: null, revoked_at: null, ended: "", replaces: null }] },
+      "/api/finance/report-keys/": { results: [{ id: "k1", fingerprint: "SHA256:" + "K".repeat(43), state: "pending", trusted_via: "", first_seen_at: "2026-01-02T00:00:00Z", trusted_at: null, revoked_at: null }] },
+    };
+    renderApp("/servers?server=s1", { ...meWith("servers.view", "servers.manage", "servers.secrets", "clients.view"), roles: OWNER.roles, language: "ar" }, async (request, url) => {
+      if (url.pathname.endsWith("/endpoints/show/") && request.method === "POST")
+        return apiError(409, "registry_missing_images", { message: "The panel's registry does not hold every image of v1.4.0, which this server runs." });
+      return url.pathname in answers ? Response.json(answers[url.pathname]) : undefined;
+    });
+    const element = await screen.findByRole("dialog", { name: "box-one" });
+    const sheet = within(element);
+    await user.click(await sheet.findByRole("button", { name: "افحص دلوقتي" }));
+    expect(await sheet.findByText("مخزن البانل ناقصه نسخ من الإصدار اللي السيرفر شغّال عليه.")).toBeVisible();
+    await sheet.findByText("AbCdEf123456");
+    await sheet.findByText("مستني حد يقارن البصمة");
+    // two or more English words in a row: a sentence, not a name, a tag or an address
+    const english = [...element.querySelectorAll("p, h3, dt, dd, li, button, a, label")].map((part) => part.textContent ?? "").filter((text) => /[A-Za-z']{2,} [A-Za-z']{2,} [A-Za-z']{2,}/.test(text));
+    expect(english).toEqual([]);
+  });
+});

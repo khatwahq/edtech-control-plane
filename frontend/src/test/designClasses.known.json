@@ -552,22 +552,6 @@
   "border-amber-200": 1,
   "text-amber-800": 1
  },
- "features/fleet/PanelEndpoints.tsx": {
-  "bg-amber-50": 1,
-  "bg-gray-50": 1,
-  "bg-green-50": 1,
-  "bg-red-50": 1,
-  "border-amber-200": 1,
-  "border-green-200": 1,
-  "border-red-200": 1,
-  "text-amber-700": 3,
-  "text-amber-800": 1,
-  "text-gray-500": 11,
-  "text-gray-700": 1,
-  "text-gray-900": 2,
-  "text-green-700": 2,
-  "text-red-700": 1
- },
  "features/fleet/PrepareServer.tsx": {
   "bg-amber-50": 1,
   "bg-gray-50": 1,
@@ -587,27 +571,6 @@
   "text-gray-900": 12,
   "text-green-700": 1,
   "text-red-700": 2
- },
- "features/fleet/ReleaseLinks.tsx": {
-  "bg-red-50": 1,
-  "border-red-200": 1,
-  "text-gray-500": 5,
-  "text-gray-900": 5
- },
- "features/fleet/ReportKeys.tsx": {
-  "text-gray-500": 4,
-  "text-gray-900": 1
- },
- "features/fleet/ReportTokens.tsx": {
-  "bg-gray-50": 1,
-  "text-gray-500": 4,
-  "text-gray-900": 1
- },
- "features/fleet/ServerSheet.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-gray-500": 7,
-  "text-gray-900": 7
  },
  "features/onboarding/BrandEditPage.tsx": {
   "bg-amber-50": 2,
