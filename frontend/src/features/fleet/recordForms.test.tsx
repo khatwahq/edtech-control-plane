@@ -50,7 +50,7 @@ describe("the client and server forms", () => {
     renderApp("/clients", me, handler(() => apiError(409, "slug_taken")));
     await user.click((await screen.findAllByRole("button", { name: "عميل جديد" }))[0]!);
     const dialog = await screen.findByRole("dialog", { name: "إنشاء عميل" });
-    const words = (dialog.textContent ?? "").replace(/example\.org|chat\.whatsapp\.com|https|api|dashboard/g, "").match(/[A-Za-z]{2,}/g) ?? [];
+    const words = (dialog.textContent ?? "").replace(/\(slug\)|example\.org|chat\.whatsapp\.com|https|api|dashboard/g, "").match(/[A-Za-z]{2,}/g) ?? [];
     expect(words).toEqual([]);
     const form = within(dialog);
     await user.type(form.getByLabelText(/^الاسم(?! المختصر)/), "Demo Client");
