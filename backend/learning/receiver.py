@@ -167,7 +167,7 @@ def _store(server: Server, client: Client, signer, envelope: dict, data: dict) -
 
 def _conflict(server: Server, client: Client, kept: LearningDocument, digest: str) -> None:
     audit.record(
-        CONFLICT,
+        "learning.conflict",
         actor=audit.SYSTEM,
         target_type="client",
         target_id=client.pk,
