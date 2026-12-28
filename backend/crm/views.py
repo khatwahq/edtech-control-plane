@@ -34,14 +34,15 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 Activities and follow-ups follow their prospect: found through ``for_user`` under the same reader permission, so one
 of a prospect the caller may not see answers 404. No answer about them carries a contact.
 
-No answer but the reveal's carries a contact: lists none, the detail masked. The reveal, the lookup and a create or
-edit that sets a contact (the duplicate check) share one per-user budget (``ContactThrottle``); a refused reveal or
-duplicate check is recorded as refused. There is no DELETE: a prospect is lost, converted or erased.
+No answer but the reveal's carries a contact: lists none, the detail masked. The reveal and the lookup share one
+per-user budget; a create or edit that sets a contact (the duplicate check) has its own (``throttles``). A refused
+reveal or duplicate check is recorded as refused. There is no DELETE: a prospect is lost, converted or erased.
 """
 
 from __future__ import annotations
 
 from datetime import date
+from math import ceil
 
 from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, When
 from django.utils import timezone
@@ -90,7 +91,7 @@ from .models import (
     week_of,
 )
 from .services import reader_key, visible_followups
-from .throttles import ContactThrottle
+from .throttles import DuplicateCheckThrottle, RevealThrottle
 
 SEARCH_MAX = 100
 _PRIORITY = Case(
@@ -166,11 +167,16 @@ class HoldsAll(BasePermission):
         return all(key in held for key in self.keys)
 
 
-def _throttle(request, view) -> None:
-    """One request against the contact budget: raises ``Throttled`` (429) when it is spent."""
-    throttle = ContactThrottle()
+def _throttle(request, view, budget) -> None:
+    """One request against a contact budget: raises ``Throttled`` (429) when it is spent. The body says in how many
+    seconds the next one is accepted (``retry_after``), as the header does."""
+    throttle = budget()
     if not throttle.allow_request(request, view):
-        raise Throttled(wait=throttle.wait())
+        wait = throttle.wait()
+        refused = Throttled(wait=wait)
+        if wait is not None:
+            refused.extra = {"retry_after": max(1, ceil(wait))}
+        raise refused
 
 
 def _no_store(response: Response) -> Response:
@@ -361,7 +367,7 @@ class ProspectListView(_ProspectView):
         kwargs = {"assignee_id": data.pop("assignee")} if "assignee" in data else {}
         if _sets_contact(data):
             try:
-                _throttle(request, self)
+                _throttle(request, self, DuplicateCheckThrottle)
             except Throttled:
                 services.record_throttled("crm.prospect_created", request._request, request.user)
                 raise
@@ -442,7 +448,7 @@ class ProspectDetailView(_ProspectView):
         if _sets_contact(data):
             prospect = self._prospect(request, pk)
             try:
-                _throttle(request, self)
+                _throttle(request, self, DuplicateCheckThrottle)
             except Throttled:
                 services.record_throttled("crm.prospect_updated", request._request, request.user, prospect.pk)
                 raise
@@ -553,7 +559,7 @@ class ProspectLookupView(_ProspectView):
 
     def post(self, request):
         data = _valid(s.LookupSerializer, request)
-        _throttle(request, self)
+        _throttle(request, self, RevealThrottle)
         field, value = ("email", data["email"]) if data.get("email") else ("phone", data["phone"])
         found = services.find_by_contact(field, value).values_list("pk", flat=True)
         rows = with_next_followup(visible(request.user).filter(pk__in=list(found)))
@@ -570,7 +576,7 @@ class ProspectRevealView(_ProspectView):
         data = _valid(s.RevealSerializer, request)
         prospect = self._prospect(request, pk)
         try:
-            _throttle(request, self)
+            _throttle(request, self, RevealThrottle)
         except Throttled:
             services.record_throttled(
                 "crm.contact_revealed", request._request, request.user, prospect.pk, {"field": data["field"]}
