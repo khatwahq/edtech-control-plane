@@ -1,6 +1,7 @@
 import { Check, CircleAlert, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
+import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -8,10 +9,10 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  PREPARE_POLL_MS, type PrepareRun, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation, useGetPrepareQuery,
+  firstDeployPath, PREPARE_POLL_MS, type PrepareRun, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation, useGetPrepareQuery,
   useRemovePrepareKeyMutation, useRequestPrepareMutation, useRunPrepareMutation,
 } from "@/features/fleet/prepareApi";
-import { prepareFailureText } from "@/features/fleet/prepareCodes";
+import { PREPARE_FAILURE_TEXT, prepareFailureText } from "@/features/fleet/prepareCodes";
 import { useT } from "@/i18n";
 import { api } from "@/lib/api/api";
 import { describeApiError } from "@/lib/api/errorMessages";
@@ -42,7 +43,8 @@ function Problem({ error }: { error: unknown }) {
   const tx = useBoardText();
   const { language } = useT();
   if (!error) return null;
-  const known = refusalWords((error as Partial<ApiError>).code);
+  const { code } = error as Partial<ApiError>;
+  const known = refusalWords(code) ?? (code && Object.hasOwn(PREPARE_FAILURE_TEXT, code) ? prepareFailureText(code) : undefined);
   return <p role="alert" className="m-0 text-[13px] text-bad">{known ? tx(known) : language === "ar" ? tx("That did not work. Try again.") : describeApiError(error)}</p>;
 }
 
@@ -64,7 +66,8 @@ function useSend(): [(send: () => Promise<{ error?: unknown }>) => Promise<void>
   return [async (send) => { setError(null); const result = await send(); if (result.error) setError(result.error); }, error];
 }
 
-function Request({ view }: { view: PrepareView }) {
+/** `alone`: in the Prepare dialog of a server, outside the wizard, where nothing before it said what the server must be. */
+function Request({ view, alone }: { view: PrepareView; alone?: boolean }) {
   const tx = useBoardText();
   const { language } = useT();
   const { server, provisioning_key: key } = view;
@@ -80,9 +83,14 @@ function Request({ view }: { view: PrepareView }) {
   const submit = (event: FormEvent) => { event.preventDefault(); if (ready && !requesting.isLoading && typed.trim() === server.label) void send(() => request({ serverId: server.id, release, confirm: typed.trim() })); };
   return (
     <form onSubmit={submit} aria-label={tx("Read the fingerprint")} className="flex flex-col gap-4">
+      {alone && (
+        <Note tone="warn" title={tx("Before you start: a fresh Ubuntu 24.04 server, with root key login on.")}>
+          {tx("The panel installs Docker and the packages the setup needs, sets the time zone, and adds a 4 GB swap file if there is none. Keep root key login on until it has finished.")}
+        </Note>
+      )}
       {key ? (
         <div className="flex flex-col gap-1.5">
-          <p className="m-0 text-[13px] text-t2">{tx("First add this one line to root's authorized keys on the new server, from Contabo's console. It is the public half only, and the panel removes it when it is done.")}</p>
+          <p className="m-0 text-[13px] text-t2">{tx(alone ? "First add this one line to /root/.ssh/authorized_keys on the new server, from the provider's console. It is the public half only, and the panel removes it when it is done." : "First add this one line to root's authorized keys on the new server, from Contabo's console. It is the public half only, and the panel removes it when it is done.")}</p>
           <Whole>{key.public_key}</Whole>
           {key.expires_at && <p className="m-0 text-[12px] text-t3">{tx("Works until")} {formatExactIn(key.expires_at, language)}</p>}
         </div>
@@ -94,6 +102,12 @@ function Request({ view }: { view: PrepareView }) {
       {view.releases.length > 1 && (
         <div className="flex max-w-[360px] flex-col gap-1.5"><span className="text-[12.5px] font-medium text-t2">{tx("Release that sets the server up")}</span>
           <SelectField aria-label={tx("Release that sets the server up")} value={release} onValueChange={setRelease} options={view.releases.map((item) => ({ value: item.id, label: item.tag }))} /></div>
+      )}
+      {alone && view.refused_releases.length > 0 && (
+        <div className="flex flex-col gap-1 text-[12.5px] leading-[1.6] text-t2">
+          <span className="font-medium">{tx("Releases not offered")}</span>
+          <ul aria-label={tx("Releases not offered")} className="m-0 list-disc ps-5">{view.refused_releases.map((item) => <li key={item.tag}><bdi>{item.tag}</bdi>: {tx(prepareFailureText(item.code))}</li>)}</ul>
+        </div>
       )}
       <Typed label={server.label} value={typed} onChange={setTyped} />
       <Problem error={error} />
@@ -109,7 +123,7 @@ function Stop({ view, run }: { view: PrepareView; run: PrepareRun }) {
   return <><Button type="button" variant="ghost" disabled={cancelling.isLoading} onClick={() => void send(() => cancel({ serverId: view.server.id, prepareId: run.id }))}>{tx("Stop this")}</Button><Problem error={error} /></>;
 }
 
-function Fingerprint({ view, run }: { view: PrepareView; run: PrepareRun }) {
+function Fingerprint({ view, run, alone }: { view: PrepareView; run: PrepareRun; alone?: boolean }) {
   const tx = useBoardText();
   const id = useId();
   const [compared, setCompared] = useState(false);
@@ -118,7 +132,7 @@ function Fingerprint({ view, run }: { view: PrepareView; run: PrepareRun }) {
   const submit = (event: FormEvent) => { event.preventDefault(); if (compared && !confirming.isLoading) void send(() => confirm({ serverId: view.server.id, prepareId: run.id, fingerprint: run.presented_fingerprint })); };
   return (
     <form onSubmit={submit} aria-label={tx("Confirm the fingerprint")} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5"><p className="m-0 text-[13px] text-t2">{tx("The server showed this fingerprint. Compare it, letter by letter, with what Contabo's console prints for this command:")}</p>
+      <div className="flex flex-col gap-1.5"><p className="m-0 text-[13px] text-t2">{tx(alone ? "The server showed this fingerprint. Compare it, letter by letter, with what the provider's console prints for this command:" : "The server showed this fingerprint. Compare it, letter by letter, with what Contabo's console prints for this command:")}</p>
         <Mono className="block select-all whitespace-normal break-all text-[12px] text-t3">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Mono><Whole>{run.presented_fingerprint}</Whole></div>
       <div className="flex items-start gap-2.5 text-[13px] text-t1"><Checkbox id={id} className="mt-0.5" checked={compared} onCheckedChange={(value) => setCompared(value === true)} /><label htmlFor={id}>{tx("I compared it with the server's own console and it is the same.")}</label></div>
       <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{tx("Confirming asks for your code and tells every Owner. Then the panel waits one hour, so a mistake can be undone.")}</p>
@@ -177,15 +191,31 @@ function Stages({ run }: { run: PrepareRun }) {
   );
 }
 
+/** What the two scripts reported, field by field: a field they did not send is left out. */
+function resultRows({ baseline, result, release, app_dir }: PrepareRun): Record<string, [string, string | number | null][]> {
+  return {
+    "Base system": baseline ? [["Result", baseline.status], ["Exit code", baseline.exit_code], ["Packages installed", baseline.installed], ["Docker", baseline.docker], ["Docker Compose", baseline.compose], ["Swap", baseline.swap],
+      ["Time zone", baseline.timezone], ["SSH Include line", baseline.ssh_include], ["Changes made", baseline.changed]] : [],
+    "Server user and folders": result.status ? [["Result", result.status], ["Exit code", result.exit_code], ["Release", release.tag], ["App folder", app_dir], ["Release floor", result.floor], ["Release signing key", result.release_key], ["Changes made", result.changed]] : [],
+  };
+}
+
 /** The scripts' own words, for a technical person: closed until asked for. */
-function Technical({ run }: { run: PrepareRun }) {
+function Technical({ run, alone }: { run: PrepareRun; alone?: boolean }) {
   const tx = useBoardText();
   const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")]];
-  const shown = parts.filter(([, text]) => text);
+  const rows = alone ? resultRows(run) : {};
+  const shown = parts.filter(([name, text]) => text || rows[name]?.length);
   if (!shown.length) return null;
   return (
     <details className="rounded-xl border border-line px-4 py-3 text-[13px] text-t2"><summary className="cursor-pointer font-medium text-t1">{tx("Technical details")}</summary>
-      {shown.map(([name, text]) => <div key={name} className="mt-3"><p className="m-0 mb-1 text-[12.5px] text-t3">{tx(name)}</p><pre dir="ltr" className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-soft p-3 font-mono text-[12px] text-t1">{text}</pre></div>)}
+      {shown.map(([name, text]) => <div key={name} className="mt-3"><p className="m-0 mb-1 text-[12.5px] text-t3">{tx(name)}</p>
+        {Boolean(rows[name]?.length) && (
+          <dl aria-label={tx(name)} className="m-0 mb-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1 text-[12.5px]">
+            {rows[name]!.filter(([, value]) => value !== null && value !== "").map(([term, value]) => <Fragment key={term}><dt className="text-t3">{tx(term)}</dt><dd className="m-0"><Mono className="whitespace-normal break-all text-t1">{value}</Mono></dd></Fragment>)}
+          </dl>
+        )}
+        {text && <pre dir="ltr" className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-soft p-3 font-mono text-[12px] text-t1">{text}</pre>}</div>)}
     </details>
   );
 }
@@ -209,10 +239,14 @@ function KeyLeft({ view, run }: { view: PrepareView; run: PrepareRun }) {
 /**
  * The wizard's two server steps for one server, on the Prepare API (Owners only): `confirm` reads the fingerprint and has
  * it confirmed, `prepare` runs the setup and follows it. Each state of the prepare has one place, so both steps can be
- * opened at any time; what a step cannot do yet it says.
+ * opened at any time; what a step cannot do yet it says. `whole` is the Prepare dialog of a server: the same states one
+ * after the other in one place, with what the wizard says around it and the way to the first deploy.
  */
-export function ServerSetup({ serverId, part, onOther }: { serverId: string; part: "confirm" | "prepare"; onOther: () => void }) {
+export function ServerSetup({ serverId, part, onOther }: { serverId: string; part: "confirm" | "prepare"; onOther: () => void } | { serverId: string; part: "whole"; onOther?: undefined }) {
+  const alone = part === "whole";
+  const [again, setAgain] = useState<string | null>(null);
   const tx = useBoardText();
+  const fill = useFilledBoardText();
   const [poll, setPoll] = useState(0);
   const query = useGetPrepareQuery(serverId, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
   const view = query.currentData;
@@ -236,23 +270,26 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
     return (
       <div className="flex flex-col gap-4">
         <Note tone="bad" role="alert" title={tx("Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
-        <Technical run={run} />
-        {!view.server.archived && (part === "prepare" ? <div><Button type="button" onClick={onOther}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} />)}
+        <Technical run={run} alone={alone} />
+        {!view.server.archived && (part === "prepare" || (alone && again !== run.id) ? <div><Button type="button" onClick={onOther ?? (() => setAgain(run.id))}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} alone={alone} />)}
       </div>
     );
   }
   if (part === "prepare" && early) return <div className="flex flex-col items-start gap-3"><p className="m-0 text-[13px] text-t2">{tx("The fingerprint comes first.")}</p><Button type="button" variant="secondary" onClick={onOther}>{tx("Confirm the server")}</Button></div>;
-  if (!run) return <Request view={view} />;
+  if (!run) return <Request view={view} alone={alone} />;
   if (run.state === "requested") return <p role="status" className="m-0 flex items-center gap-2 text-[13px] text-t2"><Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />{tx("Reading the server's fingerprint, without logging in…")}</p>;
-  if (run.state === "host_key_shown") return <Fingerprint view={view} run={run} />;
+  if (run.state === "host_key_shown") return <Fingerprint view={view} run={run} alone={alone} />;
   if (part === "confirm") return <div className="flex flex-col items-start gap-3"><p className="m-0 text-[13px] text-t2">{tx("Confirmed fingerprint")}</p><Whole>{run.confirmed_fingerprint || view.server.ssh_host_key_fingerprint}</Whole><Button type="button" variant="secondary" onClick={onOther}>{tx("Go to Prepare")}</Button></div>;
   if (run.state === "confirmed") return <Run view={view} run={run} />;
-  if (run.state === "key_left") return <><KeyLeft view={view} run={run} /><Technical run={run} /></>;
+  if (run.state === "key_left") return <><KeyLeft view={view} run={run} /><Technical run={run} alone={alone} /></>;
   return (
     <div className="flex flex-col gap-4">
       {run.state === "ok" && <Note tone="ok" title={tx("The server is prepared.")}>{tx(run.root_line_removed ? "It no longer accepts the panel's setup key, and the key is destroyed." : "The setup key expired and is destroyed. The server did not confirm that its line is gone, so check it by hand.")}</Note>}
       <Stages run={run} />
-      <Technical run={run} />
+      {alone && run.state === "ok" && view.server.client && (
+        <p className="m-0 text-[13px] leading-[1.6] text-t2">{tx("Next: the first deploy, with the client's features file.")} <Link to={firstDeployPath(view.server.client.id)} className="font-medium text-primary-text hover:underline">{fill("Open the deployments of {name}", { name: view.server.client.name })}</Link></p>
+      )}
+      <Technical run={run} alone={alone} />
     </div>
   );
 }
