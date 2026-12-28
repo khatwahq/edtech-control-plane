@@ -171,7 +171,7 @@ function Fingerprint({ view, run, alone }: { view: PrepareView; run: PrepareRun;
       <div className="flex flex-col gap-1.5"><p className="m-0 text-[13px] text-t2">{tx(alone ? "The server showed this fingerprint. Compare it, letter by letter, with what the provider's console prints for this command:" : "The server showed this fingerprint. Compare it, letter by letter, with what Contabo's console prints for this command:")}</p>
         <Mono className="block select-all whitespace-normal break-all text-[12px] text-t3">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Mono><Whole>{run.presented_fingerprint}</Whole></div>
       <div className="flex items-start gap-2.5 text-[13px] text-t1"><Checkbox id={id} className="mt-0.5" checked={compared} onCheckedChange={(value) => setCompared(value === true)} /><label htmlFor={id}>{tx("I compared it with the server's own console and it is the same.")}</label></div>
-      <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{tx("Confirming asks for your code and tells every Owner. Then the panel waits one hour, so a mistake can be undone.")}</p>
+      <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{tx("Confirming asks for your code and tells every Owner.")}</p>
       <Problem error={error} />
       <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={!compared || confirming.isLoading}>{tx("Confirm the fingerprint")}</Button><Stop view={view} run={run} /></div>
     </form>
