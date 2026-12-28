@@ -6,6 +6,9 @@ export const WARNING_AR: Record<string, string> = {
   backup_unverified_no_agent: "السيرفر ده لسه مفيش عليه برنامج مراقبة، فاللوحة مش شايفة النسخ الاحتياطية اليومية بتاعته. النشر نفسه بياخد نسخة قبل ما يغيّر أي حاجة.",
 };
 
+/** The same warning on a server's first deploy, which takes no safety copy. */
+export const FIRST_NO_AGENT_AR = "السيرفر ده لسه مفيش عليه برنامج مراقبة، فاللوحة مش شايفة النسخ الاحتياطية اليومية بتاعته. ده أول نشر عليه، فمفيش نسخة بتتاخد قبله.";
+
 export const REFUSAL_AR: Record<string, string> = {
   client_archived: "العميل مؤرشف، فمفيش نشر ليه.",
   client_suspended: "العميل موقوف، فمفيش نشر ليه لحد ما يرجع يشتغل.",

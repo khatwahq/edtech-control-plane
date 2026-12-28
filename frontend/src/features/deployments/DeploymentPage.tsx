@@ -110,7 +110,7 @@ function CancelButton({ row }: { row: Deployment }) {
   );
 }
 
-/** The two steps a person takes, each with a fresh code: confirm with the client's short name, then start the run. */
+/** The two steps a person takes: confirm with the client's short name and a fresh code, then start the run. */
 function Act({ row, now, cancel }: { row: Deployment; now: Date; cancel: ReactNode }) {
   const fill = useFilledBoardText();
   const errorText = useDeployErrorText();
@@ -138,7 +138,7 @@ function Act({ row, now, cancel }: { row: Deployment; now: Date; cancel: ReactNo
           <Input dir="ltr" className="font-mono rtl:text-end" value={typed} autoComplete="off" spellCheck={false} disabled={expired} onChange={(event) => setTyped(event.target.value)} />
         </Field>
       )}
-      {confirmed && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Confirmed. Nothing runs until you start it, and it asks for a new code.")}</p>}
+      {confirmed && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Confirmed. Nothing runs until you start it.")}</p>}
       <Countdown until={row.confirm_until} now={now} />
       <FormError message={error ? errorText(error) : null} />
       <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}<Button type="submit" variant="dangerConfirm" disabled={!ready}>{fill(confirmed ? "Start the run" : "Confirm deployment")}</Button></div>
@@ -161,7 +161,7 @@ function Asking({ row, mayAct }: { row: Deployment; mayAct: boolean }) {
     <>
       <h2 className="m-0 text-[20px] font-semibold leading-[1.5] text-t1 en:tracking-[-0.02em]">{fill("Deploy {tag} to {client}?", { tag: row.tag, client: row.client_name })}</h2>
       <Summary row={row} />
-      {row.backup_unverified_no_agent && <Note icon={TriangleAlert}>{warningIn("backup_unverified_no_agent", language)}</Note>}
+      {row.backup_unverified_no_agent && <Note icon={TriangleAlert}>{warningIn("backup_unverified_no_agent", language, row.kind === "first")}</Note>}
       {live && <LiveGateNote />}
       {row.state === "dry_running" && <Note icon={Info} tone="plain">{fill("A trial run is on the server now. It changes nothing. When it passes, you confirm here.")}</Note>}
       {!live && SESSION_MATTERS.has(row.state) && <SessionNote />}
@@ -218,6 +218,9 @@ const PANEL = {
   neutral: { box: "bg-soft", icon: "text-t3", title: "text-t1", Icon: Info },
 };
 
+/** Results that say "unknown until reconciled": no longer true once the deployment is settled. */
+const UNCLEAR = new Set(["interrupted_after_switch", "lost", "no_result", "result_disagrees", "unexpected_exit", "worker_error"]);
+
 /** How it ended (Screen 25): in one sentence, what it means for the client, and the next thing to do. */
 function Ended({ row, mayAct }: { row: Deployment; mayAct: boolean }) {
   const fill = useFilledBoardText();
@@ -243,7 +246,7 @@ function Ended({ row, mayAct }: { row: Deployment; mayAct: boolean }) {
             {good ? [fill("Checked and working"), took && fill("took {time}", { time: took })].filter(Boolean).join(" · ")
               : back ? [took && fill("It took {time}.", { time: took }), fill("Only the app went back. The database was not restored.")].filter(Boolean).join(" ") : stateIn(row.state, language)}
           </p>
-          {why && !(good && why === "deployed") && !(back && why === "rolled_back") && <p className="m-0 text-[13px] leading-[1.65] text-t2">{describeCodeIn(why, language)}</p>}
+          {why && !(good && why === "deployed") && !(back && why === "rolled_back") && <p className="m-0 text-[13px] leading-[1.65] text-t2">{row.state === "reconciled" && UNCLEAR.has(why) ? fill("At first it was not clear how the run ended.") : describeCodeIn(why, language)}</p>}
           {alert && <p className="m-0 flex items-center gap-2 text-[12.5px] text-t2">{fill("An alert was raised:")} <SeverityBadge severity={alert}>{fill(alert === "critical" ? "Critical" : "Warning")}</SeverityBadge></p>}
         </div>
         {good ? <Button asChild size="compact" variant="secondary"><Link to={`/clients/${encodeURIComponent(row.client)}`}>{fill("Open client")}<ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3 rtl:-scale-x-100" /></Link></Button>

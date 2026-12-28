@@ -92,7 +92,7 @@ function Checklist({ row }: { row: Deployment }) {
           const skipped = check.skip?.(row);
           const warned = check.warn?.(row);
           if (refused(check)) return <CheckLine key={check.name} status="failed" name={check.name} detail={describeCodeIn(row.refusal, language)} />;
-          if (warned) return <CheckLine key={check.name} status="warning" name={check.name} detail={warningIn(warned, language)} />;
+          if (warned) return <CheckLine key={check.name} status="warning" name={check.name} detail={warningIn(warned, language, row.kind === "first")} />;
           if (skipped) return <CheckLine key={check.name} status="skipped" name={check.name} detail={fill(skipped)} />;
           return <CheckLine key={check.name} status="passed" name={check.name} />;
         })}

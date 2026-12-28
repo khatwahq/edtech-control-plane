@@ -452,6 +452,18 @@ describe("The deployment page", () => {
     expect(checks.getAllByText(": Check with a warning").length).toBe(1);
   });
 
+  it("a settled deployment no longer says that what runs is unknown", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "reconciled", result: "lost", confirm_until: null })).handler);
+    expect(await screen.findByText("At first it was not clear how the run ended.")).toBeVisible();
+    expect(screen.queryByText(/unknown until reconciled/)).toBeNull();
+  });
+
+  it("a first deploy without the monitoring agent promises no safety copy", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ kind: "first", state: "awaiting_confirmation", backup_unverified_no_agent: true })).handler);
+    expect(await screen.findByText(/This is its first deploy, so no backup is taken before it/)).toBeVisible();
+    expect(screen.queryByText(/takes its own backup/)).toBeNull();
+  });
+
   it("says how many warnings the passed checks carry", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
     await openDetails();

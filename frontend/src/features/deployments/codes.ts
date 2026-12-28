@@ -1,6 +1,6 @@
 import type { Severity } from "@/components/ui/severity";
 import { translate, type Language, type MessageKey } from "@/i18n/core";
-import { deployCodeAr, STATE_AR, STEP_AR, STEP_STATUS_AR, WARNING_AR } from "@/i18n/deployCodes";
+import { deployCodeAr, FIRST_NO_AGENT_AR, STATE_AR, STEP_AR, STEP_STATUS_AR, WARNING_AR } from "@/i18n/deployCodes";
 import { en } from "@/i18n/en";
 
 /**
@@ -266,8 +266,12 @@ export const stateIn = (state: string, language: Language): string => (language 
 export const stepIn = (step: string, language: Language): string => (language === "ar" && STEP_AR[step]) || STEP_LABELS[step] || step;
 export const stepStatusIn = (status: string, language: Language): string => (language === "ar" && STEP_STATUS_AR[status]) || STEP_STATUS_TEXT[status] || status;
 
-/** A pre-check warning in the reader's language. */
-export function warningIn(code: string, language: Language): string {
+/** The no-agent warning on a first deploy (the server has no recorded version): no safety copy is taken, so none is promised. */
+const FIRST_NO_AGENT = "This server has no monitoring agent yet, so the panel cannot see its nightly backups. This is its first deploy, so no backup is taken before it.";
+
+/** A pre-check warning in the reader's language; `first` on a server's first deploy. */
+export function warningIn(code: string, language: Language, first = false): string {
+  if (first && code === "backup_unverified_no_agent") return language === "ar" ? FIRST_NO_AGENT_AR : FIRST_NO_AGENT;
   return (language === "ar" && WARNING_AR[code]) || WARNING_TEXT[code] || `Pre-check warning: ${code.replaceAll("_", " ")}.`;
 }
 
