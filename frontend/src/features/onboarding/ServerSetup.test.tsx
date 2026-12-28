@@ -20,7 +20,7 @@ const VIEW: PrepareView = {
 };
 const run = (over: Partial<PrepareRun>): PrepareRun => ({
   id: "p1", state: "requested", failure_code: "", release: { id: "r1", tag: "v1.4.0" }, presented_fingerprint: PIN, confirmed_fingerprint: "", created_at: "2026-12-27T09:00:00Z", confirmed_at: null, started_at: null, finished_at: null, deadline: null, exit_status: null, lost: false,
-  result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" }, log: "", baseline: null, baseline_exit_status: null, baseline_log: "", root_line_removed: false, app_dir: "/opt/edtech/example-co", version: 1, ...over,
+  result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" }, log: "", baseline: null, baseline_exit_status: null, baseline_log: "", stages: [], root_line_removed: false, app_dir: "/opt/edtech/example-co", version: 1, ...over,
 });
 
 function open(at: "server_confirm" | "prepare", first: PrepareView, me = OWNER, refuse?: Response) {
@@ -95,6 +95,21 @@ describe("the wizard's server steps", () => {
     open("prepare", { ...VIEW, prepare: run({ state: "baseline" }) });
     const stages = within(await screen.findByRole("list", { name: "Stages" }));
     expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "running now", "not started", "not started"]);
+  });
+
+  it("lists a step after the setup once the run has started it, and none that never ran", async () => {
+    const step = (name: "app" | "env"): PrepareRun["stages"][number] => ({ name, started_at: "2026-12-27T10:00:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" });
+    open("prepare", { ...VIEW, prepare: run({ state: "env", stages: [step("app"), step("env")] }) });
+    const rows = within(await screen.findByRole("list", { name: "Stages" })).getAllByRole("listitem").map((row) => row.textContent);
+    expect(rows).toHaveLength(6);
+    expect(rows[3]).toMatch(/^App folder.*done$/);
+    expect(rows[4]).toMatch(/^Settings files.*running now$/);
+  });
+
+  it("an older release goes from the setup straight to the end", async () => {
+    open("prepare", { ...VIEW, prepare: run({ state: "closing" }) });
+    const stages = within(await screen.findByRole("list", { name: "Stages" }));
+    expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "done", "done", "running now"]);
   });
 
   it("asks for the step's line again as soon as the prepare moves on", async () => {

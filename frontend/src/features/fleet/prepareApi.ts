@@ -6,7 +6,7 @@ import { api } from "@/lib/api/api";
  * fingerprints, the setup's result fields and its scrubbed log. Never a private key.
  */
 export type PrepareState =
-  | "requested" | "host_key_shown" | "confirmed" | "fetching" | "baseline" | "running" | "closing" | "ok" | "key_left" | "failed";
+  | "requested" | "host_key_shown" | "confirmed" | "fetching" | "baseline" | "running" | "app" | "env" | "closing" | "ok" | "key_left" | "failed";
 
 /**
  * GAP 4b: the summary of the platform's server-baseline.sh result line, run before the setup (null until it ran). Only
@@ -48,9 +48,22 @@ export interface PrepareRun {
   baseline_exit_status: number | null;
   /** The baseline's own output, scrubbed (secrets removed), the end only. */
   baseline_log: string;
+  /** The steps after the setup that have started, in order (backend `STAGES`); `summary` is null until one answered. */
+  stages: PrepareStage[];
   root_line_removed: boolean;
   app_dir: string;
   version: number;
+}
+
+/** One root step after the setup: its script's result line (status and exit code decide; the rest is shown) and log. */
+export interface PrepareStage {
+  name: "app" | "env";
+  started_at: string;
+  finished_at: string | null;
+  exit_status: number | null;
+  lost: boolean;
+  summary: ({ status: string; exit_code: number; changed: number | null; reason: string } & Record<string, string | number | null>) | null;
+  log: string;
 }
 
 export interface PrepareView {
@@ -69,7 +82,7 @@ export interface PrepareView {
 }
 
 /** The states in which a worker is busy: the dialog asks again every few seconds while one lasts. */
-export const WORKING: readonly PrepareState[] = ["requested", "fetching", "baseline", "running", "closing"];
+export const WORKING: readonly PrepareState[] = ["requested", "fetching", "baseline", "running", "app", "env", "closing"];
 export const PREPARE_POLL_MS = 3_000;
 
 /** Where the next step lives: the client's Deployments tab offers "First deploy with features file" (GAP 11b). */

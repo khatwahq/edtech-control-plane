@@ -163,47 +163,65 @@ function Run({ view, run }: { view: PrepareView; run: PrepareRun }) {
   );
 }
 
-/** What the panel does today, in its order. The board's other stages join when the panel runs them. */
+/** What every prepare does, in its order; the steps after the setup join before the last one, from the run itself. */
 const STAGES = [
   ["fetching", "The files", "Fetched from the signed release, each one checked."], ["baseline", "Base system", "Updates, Docker and the basics."],
   ["running", "Server user and folders", "The deploy user, its key and the platform's folders."], ["closing", "The setup key goes", "The panel removes its own way in as root."],
 ] as const;
+const LATER: Record<string, readonly [string, string]> = {
+  app: ["App folder", "The app's folder on the server, with the release's files."],
+  env: ["Settings files", "The app's settings; their secrets are made on the server and stay there."],
+};
+
+/**
+ * The run's own steps. A step after the setup is listed once the run has started it: an older release has none and goes
+ * from the setup straight to the end, so nothing is drawn as done that never ran. One this page has no words for keeps its name.
+ */
+function stagesOf(run: PrepareRun): (readonly [state: string, name: string, text: string])[] {
+  const later = (run.stages ?? []).map(({ name }): readonly [string, string, string] => [name, ...(LATER[name] ?? [name, ""] as const)]);
+  const state: string = run.state;
+  if (LATER[state] && !later.some(([name]) => name === state)) later.push([state, ...LATER[state]]);
+  return [...STAGES.slice(0, -1), ...later, ...STAGES.slice(-1)];
+}
 
 function Stages({ run }: { run: PrepareRun }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { language } = useT();
-  const at = run.state === "ok" ? STAGES.length : STAGES.findIndex(([state]) => state === run.state);
+  const stages = stagesOf(run);
+  const at = run.state === "ok" ? stages.length : stages.findIndex(([state]) => state === run.state);
   return (
     <div aria-live="polite" className="flex flex-col gap-2.5">
       <ol aria-label={tx("Stages")} className="m-0 flex list-none flex-col rounded-xl border border-line p-0">
-        {STAGES.map(([state, name, text], index) => (
+        {stages.map(([state, name, text], index) => (
           <li key={state} aria-current={index === at ? "step" : undefined} className="flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 first:border-t-0">
             {index < at ? <span aria-hidden="true" className="flex size-5 flex-none items-center justify-center rounded-full bg-success text-surface"><Check strokeWidth={2.6} className="size-3" /></span>
               : index === at ? <Loader2 aria-hidden="true" className="size-5 flex-none animate-spin text-primary-text motion-reduce:animate-none" /> : <span aria-hidden="true" className="size-5 flex-none rounded-full border-[1.5px] border-line-panel" />}
-            <span className="flex min-w-0 flex-col"><span className={cn("text-[13.5px] font-medium", index <= at ? "text-t1" : "text-t3")}>{tx(name)}</span><span className="text-[12px] text-t3">{tx(text)}</span></span>
+            <span className="flex min-w-0 flex-col"><span className={cn("text-[13.5px] font-medium", index <= at ? "text-t1" : "text-t3")}>{tx(name)}</span>{text && <span className="text-[12px] text-t3">{tx(text)}</span>}</span>
             <span className="sr-only">{tx(index < at ? "done" : index === at ? "running now" : "not started")}</span>
           </li>
         ))}
       </ol>
-      {run.deadline && at < STAGES.length && <p className="m-0 text-[12px] text-t3">{fill("This stage stops by itself at {time} at the latest.", { time: formatExactIn(run.deadline, language) })}</p>}
+      {run.deadline && at < stages.length && <p className="m-0 text-[12px] text-t3">{fill("This stage stops by itself at {time} at the latest.", { time: formatExactIn(run.deadline, language) })}</p>}
     </div>
   );
 }
 
 /** What the two scripts reported, field by field: a field they did not send is left out. */
-function resultRows({ baseline, result, release, app_dir }: PrepareRun): Record<string, [string, string | number | null][]> {
+function resultRows({ baseline, result, release, app_dir, stages = [] }: PrepareRun): Record<string, [string, string | number | null][]> {
   return {
     "Base system": baseline ? [["Result", baseline.status], ["Exit code", baseline.exit_code], ["Packages installed", baseline.installed], ["Docker", baseline.docker], ["Docker Compose", baseline.compose], ["Swap", baseline.swap],
       ["Time zone", baseline.timezone], ["SSH Include line", baseline.ssh_include], ["Changes made", baseline.changed]] : [],
     "Server user and folders": result.status ? [["Result", result.status], ["Exit code", result.exit_code], ["Release", release.tag], ["App folder", app_dir], ["Release floor", result.floor], ["Release signing key", result.release_key], ["Changes made", result.changed]] : [],
+    ...Object.fromEntries(stages.map(({ name, summary }) => [LATER[name]?.[0] ?? name, summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Changes made", summary.changed]] : []])),
   };
 }
 
 /** The scripts' own words, for a technical person: closed until asked for. */
 function Technical({ run, alone }: { run: PrepareRun; alone?: boolean }) {
   const tx = useBoardText();
-  const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")]];
+  const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")],
+    ...(run.stages ?? []).map(({ name, summary, log }): [string, string] => [LATER[name]?.[0] ?? name, [summary?.reason, log].filter(Boolean).join("\n")])];
   const rows = alone ? resultRows(run) : {};
   const shown = parts.filter(([name, text]) => text || rows[name]?.length);
   if (!shown.length) return null;

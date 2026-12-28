@@ -44,7 +44,7 @@ function run(overrides: Partial<PrepareRun>): PrepareRun {
     confirmed_fingerprint: "", created_at: "2026-12-16T09:00:00Z", confirmed_at: null, started_at: null, finished_at: null,
     deadline: null, exit_status: null, lost: false,
     result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" },
-    log: "", baseline: null, baseline_exit_status: null, baseline_log: "", root_line_removed: false, app_dir: "/opt/edtech/client-a", version: 1, ...overrides,
+    log: "", baseline: null, baseline_exit_status: null, baseline_log: "", stages: [], root_line_removed: false, app_dir: "/opt/edtech/client-a", version: 1, ...overrides,
   };
 }
 
