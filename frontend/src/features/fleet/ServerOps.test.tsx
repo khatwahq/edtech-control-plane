@@ -141,6 +141,16 @@ describe("Cost", () => {
     expect(fetch.mock.calls.some(([request]) => (request as Request).url.includes("/cost/"))).toBe(false);
   });
 
+  it("takes an amount typed in Arabic digits as the plain number", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve({ ...READY, cost_amount: null, cost_currency: "", cost_period: "" }));
+    const panel = await openServer(user);
+    await user.click(panel.getByRole("button", { name: "عدّل التكلفة" }));
+    const amount = within(await screen.findByRole("dialog", { name: /^تكلفة/ })).getByRole("textbox", { name: /المبلغ/ });
+    await user.type(amount, "٢٤٫٥٠");
+    expect(amount).toHaveValue("24.50");
+  });
+
   it("is not offered to a server manager without servers.costs", async () => {
     const user = userEvent.setup();
     renderApp("/servers", meWith("servers.manage"), serve(READY));

@@ -57,7 +57,7 @@ export function HostHold({ server }: { server: Server }) {
       {rows.map((row) => (
         <div key={row.name} role="group" aria-label={row.name} className="flex flex-col gap-1.5 rounded-lg bg-surface px-3 py-2.5 text-t1">
           <p className="m-0 font-semibold">{row.name}</p>
-          <dl className="m-0 grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-3 gap-y-1">
+          <dl className="m-0 grid gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
             <dt className="text-t3">{fill("New (on hold)")}</dt>
             <dd className="m-0 min-w-0"><SelectableValue value={row.now} label={row.name} /></dd>
             <dt className="text-t3">{fill("Before the hold (a revert restores)")}</dt>

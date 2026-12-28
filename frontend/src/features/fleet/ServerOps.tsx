@@ -95,6 +95,9 @@ export function EndMaintenance({ server }: { server: Server }) {
   );
 }
 
+/** Arabic digits and the Arabic decimal mark (٢٤٫٥) are kept as 24.5, the only form the server takes. */
+const latinAmount = (typed: string) => typed.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf)).replace("٫", ".");
+
 const PERIODS: { value: CostPeriod; label: string }[] = [{ value: "month", label: "Per month" }, { value: "year", label: "Per year" }];
 
 /** What the server costs (servers.costs only): amount, currency and period together, or all cleared. */
@@ -158,7 +161,7 @@ export function CostEditor({ server }: { server: Server }) {
             note={fill("Only people who may see server costs see and change this.")} error={error && !Object.keys(fields).length ? fill(describeApiError(error)) : null}>
             <FieldPair>
               <Field required label={fill("Amount")} error={wrong("cost_amount")}>
-                <Input required inputMode="decimal" maxLength={11} dir="ltr" className="font-mono tabular-nums" value={amount} onChange={(event) => setAmount(event.target.value)} />
+                <Input required inputMode="decimal" maxLength={11} dir="ltr" className="font-mono tabular-nums" value={amount} onChange={(event) => setAmount(latinAmount(event.target.value))} />
               </Field>
               <Field required label={fill("Currency")} hint={fill("Three letters, for example EUR or USD.")} error={wrong("cost_currency")}>
                 <Input required maxLength={3} dir="ltr" className="font-mono uppercase" value={currency} onChange={(event) => setCurrency(event.target.value)} />
