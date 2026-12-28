@@ -52,10 +52,10 @@ export function ReleaseChecks() {
   const when = (value: string | null) => (value ? <DateText>{formatExactIn(value, language)}</DateText> : fill("Never"));
   return (
     <section aria-label={fill("Release checks")} className="rounded-xl border border-line">
-      <Button variant="bare" size="bare" aria-expanded={open} onClick={() => setChosen(!open)} className="flex w-full items-center justify-start gap-2.5 rounded-xl px-4 py-3 text-start">
+      <Button variant="bare" size="bare" aria-expanded={open} onClick={() => setChosen(!open)} className="flex w-full items-center justify-start gap-2.5 whitespace-normal rounded-xl px-4 py-3 text-start">
         <ChevronRight aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 flex-none text-t3", open ? "rotate-90" : "rtl:-scale-x-100")} />
-        <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{fill("Technical details")}</span>
-        <span className={cn("ms-auto text-[12.5px] font-normal", failing ? "text-warn-text" : "text-t3")}>{fill(failing ? "The last check for new releases failed" : "The check for new releases")}</span>
+        <span className="flex-none text-[13.5px] font-medium text-t1 ar:text-[14px]">{fill("Technical details")}</span>
+        <span className={cn("ms-auto text-end text-[12.5px] font-normal", failing ? "text-warn-text" : "text-t3")}>{fill(failing ? "The last check for new releases failed" : "The check for new releases")}</span>
       </Button>
       {open && (
         <div className="flex flex-col gap-3.5 border-t border-line p-4">
