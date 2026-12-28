@@ -80,7 +80,7 @@ describe("app shell (Design System v3)", () => {
     const hrefs = nav.getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(new Set(hrefs).size).toBe(hrefs.length); // nothing is listed twice
     const searchOnly = NAV_ITEMS.filter((item) => !hrefs.includes(item.to) && !SETTINGS_PATHS.includes(item.to)).map((item) => item.to);
-    expect(searchOnly).toEqual(expect.arrayContaining(["/overview", "/onboarding", "/fleet/status", "/releases", "/packages", "/crm/follow-ups", "/business", "/finance/revenue"]));
+    expect(searchOnly).toEqual(expect.arrayContaining(["/overview", "/onboarding", "/fleet/status", "/releases", "/crm/follow-ups", "/business", "/finance/revenue"]));
     expect(nav.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/inbox");
     expect(nav.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/finance/contracts");
     // the command search lists each of them

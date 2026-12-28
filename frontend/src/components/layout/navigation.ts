@@ -208,9 +208,9 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
 
 /**
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
- * CRM's Activity page), the CRM's pipeline and the finance Settings.
+ * CRM's Activity page), the feature packages, the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/packages", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
