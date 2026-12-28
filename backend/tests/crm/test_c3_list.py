@@ -38,12 +38,12 @@ def _ids(actor, query: str = "") -> list[str]:
 # --- the next follow-up column, its filter and its sort ---------------------------------------------------------------
 
 
-def test_each_row_carries_its_earliest_open_follow_up_with_its_status_and_no_title(clock):
+def test_each_row_carries_its_earliest_open_follow_up_with_its_status_and_words(clock):
     lead = sign_in(clock, "lead@example.test", LEAD)
     late = make_prospect(lead.user, name="Prospect Late")
     soon = make_prospect(lead.user, name="Prospect Soon")
     none = make_prospect(lead.user, name="Prospect None")
-    make_followup(late, due_on=_today() - timedelta(days=2), title="Private title")
+    first = make_followup(late, due_on=_today() - timedelta(days=2), title="The offer")
     make_followup(late, due_on=_today() + timedelta(days=5))
     make_followup(soon, due_on=_today() + timedelta(days=3))
     make_followup(none, due_on=_today() - timedelta(days=9), done_at=timezone.now(), done_by=lead.user)
@@ -52,10 +52,13 @@ def test_each_row_carries_its_earliest_open_follow_up_with_its_status_and_no_tit
         "due_on": (_today() - timedelta(days=2)).isoformat(),
         "due_time": None,
         "status": "overdue",
+        "id": str(first.pk),
+        "kind": "call",
+        "title": "The offer",
+        "version": 1,
     }
     assert rows["Prospect Soon"]["next_follow_up"]["status"] == "upcoming"
     assert rows["Prospect None"]["next_follow_up"] is None  # a done follow-up is not a next step
-    assert "Private title" not in str(rows)
     for row in rows.values():
         assert not {"phone", "whatsapp", "email", "contacts"} & set(row)
 
