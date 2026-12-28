@@ -376,7 +376,7 @@ the table above:
 
 - The document has three parts: `state` (or `null`), `counts` and `rest`.
 - An exam has `failed` beside `passed`, so that a small side can be named. A question has `small_side`: `earned`, `lost` or `null`.
-- A second word for a withheld number, `"hidden"`: big enough, but it would give a withheld one away.
+- A second word for a withheld number, `"hidden"`: it would give a withheld one away. It says nothing about the size (§13.9).
 - `score_sum` is in hundredths of a percent. Marks are in hundredths too.
 - "Paying" is sent in both meanings (P3): `with_paid_access` and `paid_30d`, each also among the active.
 
@@ -453,6 +453,8 @@ its own database. The panel never compares clocks: `generated_at` is only shown.
 | the same revision with the same content | "already here"; nothing is written |
 | the same revision with **other** content | refused, with an alert. The answer names the highest revision held |
 | a lower revision that is not held | stored; it does not count |
+| a state, when one is held for that day | refused (`state_twice`): the server sends the document again without it |
+| a day before 1 January 2024 | refused (`day_too_old`), since nothing that was kept can be deleted |
 
 A server whose database was restored from a backup may use a number twice. It is then refused, reads the highest number in the answer
 and sends its document again one above it. A gap in the numbers is shown and is no error.
@@ -481,6 +483,12 @@ group in the document: an exam or a question on one day, a lecture, a joining mo
 - **A withheld total** is not given away by its parts: when it is `"hidden"`, at least one part is withheld too; when it is `"<10"`, all
   of them are; when it is `null`, all of them are `null`. Passed and failed are also checked beside all the attempts, whatever the
   number with a pass mark is.
+- **The word may not tell the number.** 18 attempts as `"<10"` passed and `"<10"` failed can only be 9 and 9, and 11 as `"<10"` and
+  "at least 10" only 1 and 10. So the word depends on the size of what is left after the given parts, never on the split:
+  - what is left is 10 or more, and at least two parts are withheld; otherwise the next smallest part is withheld too;
+  - up to 9 for each withheld part (18 for two), all of them are `"hidden"`. Above that, `"<10"` is said for the small ones.
+  - The same holds for a part beside its whole: in a whole of up to 18 a withheld part is always `"hidden"`.
+  - `"hidden"` therefore says nothing about the size. The page shows it as withheld, not as "10 or more".
 - **The score sum** belongs to the graded attempts. When 1 to 9 students are graded it is withheld, also when `ungraded` is `"hidden"`
   or `"<10"`. The panel refuses what it can see (at most 9 graded attempts); the server counts the students.
 - **A late grade on a withheld day** also changes the month's `rest`, so the last day of that month gets a new revision too.
