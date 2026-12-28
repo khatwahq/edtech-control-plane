@@ -199,7 +199,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const status: Record<Phase, { tone: BadgeTone; text: string }> = {
     none: { tone: "neutral", text: tx("Not applied yet") },
     waiting: { tone: "warn", text: tx("Waiting for the signer") },
-    held: { tone: "warn", text: tx("Held") },
+    held: { tone: "warn", text: tx("Held · state") },
     ready: { tone: "warn", text: tx("Signed, not sent yet") },
     applying: { tone: "blue", text: tx("Applying…") },
     live: { tone: "ok", text: tx("Live on the server") },

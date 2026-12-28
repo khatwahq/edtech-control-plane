@@ -23,7 +23,7 @@ import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardTe
 
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
-import { deliveryText, refusalText } from "./refusals";
+import { deliveryText, INSTALLER_TEXT, refusalText } from "./refusals";
 import { deliverable, deliveriesOf } from "./deliveryRules";
 import { fileStateLabel } from "./fileStateLabel";
 import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
@@ -48,7 +48,7 @@ import { daysLeftText, deliverErrorText, modulesText, signErrorText } from "./wo
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
-  held: "Held",
+  held: "Held · state",
   signed: "Signed",
   refused: "Refused",
   cancelled: "Cancelled",
@@ -342,7 +342,7 @@ export function DeliveryState({ row, now, version }: { row: Delivery | undefined
     case "refused":
       label = fill(row.result === "server_cannot_receive_features" ? "Server cannot receive yet" : "Refused");
       detail = row.result === "server_cannot_receive_features" ? fill(deliveryText(row.result)) : (
-        <>{fill(deliveryText(row.result))}{row.installer_reason ? <> {fill("Reason given:")} <code dir="ltr">{row.installer_reason}</code>.</> : null}</>
+        <>{fill(deliveryText(row.result))}{row.installer_reason ? <> {fill("Reason given:")} {Object.hasOwn(INSTALLER_TEXT, row.installer_reason) ? fill(INSTALLER_TEXT[row.installer_reason]!) : <><code dir="ltr">{row.installer_reason}</code>.</>}</> : null}</>
       );
       break;
     case "unknown":
@@ -407,7 +407,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined, fill: Filled
               {file.package_name ? fill("{name}, version {version}", { name: file.package_name, version: file.package_version ?? "" }) : fill("A custom set")}
               {" · "}{modulesText(file.enabled.length, language)}
             </p>
-            <p className="m-0 text-xs">{fill("Issued")} <RelativeTime value={file.issued_at} now={now} /></p>
+            <p className="m-0 text-xs">{fill("Issued · state")} <RelativeTime value={file.issued_at} now={now} /></p>
             <p className="m-0 text-xs">{fill("Expires")} <RelativeTime value={file.expires_at} now={now} /></p>
             <p className="m-0 text-xs">{fill("Key")} <code dir="ltr" className="break-all" title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
             <p className="m-0 text-xs">{fill(file.support_link_included ? "Support link: included" : "Support link: not included")}</p>

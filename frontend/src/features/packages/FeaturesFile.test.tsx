@@ -379,6 +379,7 @@ describe("Delivering the features file", () => {
     ["delivering", delivery({ state: "running", started_at: "2026-12-08T10:05:01Z" }), "Delivering", null],
     ["confirmed", delivery({ state: "confirmed", result: "installed", reported_version: 1765190000, confirmed_via: "installer" }), "Confirmed v1765190000", null],
     ["refused by the installer", delivery({ state: "refused", result: "installer_refused", installer_reason: "below_floor" }), "Refused", deliveryText("installer_refused")],
+    ["refused for a known reason, in words", delivery({ state: "refused", result: "installer_refused", installer_reason: "older_version" }), "Refused", "The server already accepted a newer version."],
     ["unknown", delivery({ state: "unknown", result: "lost", lost: true }), "Unknown", deliveryText("lost")],
     ["a server that cannot receive yet", delivery({ state: "refused", result: "server_cannot_receive_features", exit_status: 126 }), "Server cannot receive yet",
       "This server cannot receive features files yet: the platform's installer is not on it."],
@@ -389,7 +390,8 @@ describe("Delivering the features file", () => {
     const cell = within(await files.findByLabelText("Delivery to server-a"));
     expect(cell.getByText(label)).toBeVisible();
     if (detail) expect(cell.getByText(new RegExp(detail.slice(0, 30)))).toBeVisible();
-    if (row?.installer_reason) expect(cell.getByText("below_floor").tagName).toBe("CODE");
+    if (row?.installer_reason === "older_version") expect(cell.queryByText("older_version")).toBeNull();
+    else if (row?.installer_reason) expect(cell.getByText("below_floor").tagName).toBe("CODE");
   });
 
   it("shows the confirmed file's days left and what each server reports, and that there is none when none is confirmed", async () => {
