@@ -184,7 +184,7 @@ setup".
 
 The platform's signed release brings four more scripts since v1.3.1: `server-app.sh`, `server-env.sh`, `server-sites.sh`
 and `server-harden.sh`. Until now an Owner ran them by hand, and without them a first deploy cannot work. The panel runs
-them after the setup, one pull request each. **This section covers the frame they share and the first two.**
+them after the setup, one pull request each. **This section covers the frame they share and the first three.**
 
 - **The frame** (`provisioning.STAGES`): a step has a state, a limit, the script's name in its result line, and the fields
   kept for the Owner. After the setup ended `ok`, the same ssh-worker job runs each step as a root session of its own with
@@ -211,6 +211,19 @@ them after the setup, one pull request each. **This section covers the frame the
   - **Asked for before anything runs**, for a release that brings the step: `no_domain`, `domain_not_apex` (`www.`, `api.` and
     `dashboard.` are added by the script), `endpoints_not_configured`, `no_features_key`.
   - A second run keeps both files. A changed domain or signing key is therefore **not** written into files that exist.
+- **`sites`** runs `server-sites.sh --app-dir … --domain <domain> --email <contact> --public-ip <the server's IPv4>`: the nginx
+  sites, then one Let's Encrypt certificate for the domain, `www.`, `dashboard.` and `api.`, and a rehearsal of its renewal.
+  Never `--adopt` or `--staging`. The step shows the certificate's expiry date.
+  - The contact address is the company's: `ACME_CONTACT_EMAIL` in `deploy/.env`. Asked for before anything runs: `no_contact_email`,
+    `address_not_ipv4`.
+  - **`sites_dns_not_ready`** (exit 3): a name does not point to the server yet; the step changed nothing. All four names need an
+    A record with the server's address, no other address, and no proxy in front (Cloudflare: "DNS only").
+  - **`sites_certificate_later`** (exit 4): Let's Encrypt did not answer or its limit was reached.
+  - After both, **"Run again"** repeats the whole prepare: the earlier steps change nothing the second time. The one-time key
+    lives 24 h; if DNS takes longer, a new key is needed. So: set the DNS records first, then prepare.
+- **One domain for each client.** The env files and the sites use the client's one recorded domain, so a client's second server
+  gets the same addresses. While that domain points to the other server, `sites` stops at `sites_dns_not_ready` and changes nothing.
+  A test server with a domain of its own needs a domain on the server's record: not built.
 - **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
 - **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
   take no other, and a failure after the setup would come too late.

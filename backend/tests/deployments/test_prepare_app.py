@@ -1,6 +1,6 @@
 """Prepare's steps after the setup (docs/design/prepare-server.md §9): ``server-app.sh`` with the files the signed
-release pins in ``server_files``, then ``server-env.sh``. SSH and GitHub are faked, as in test_prepare; neutral names
-and addresses only."""
+release pins in ``server_files``, then ``server-env.sh`` and ``server-sites.sh``. SSH and GitHub are faked, as in
+test_prepare; neutral names and addresses only."""
 
 from __future__ import annotations
 
@@ -61,10 +61,14 @@ PATHS = {
     "nginx_default_deny": "deploy/nginx/00-default-deny.conf",
 }
 FILES = {role: f"# {path}: a stand-in\n".encode() for role, path in PATHS.items()}
-STEPS = {name: f"#!/bin/sh\n# {name}: a stand-in, never run\n".encode() for name in ("server-app.sh", "server-env.sh")}
+STEPS = {
+    name: f"#!/bin/sh\n# {name}: a stand-in, never run\n".encode()
+    for name in ("server-app.sh", "server-env.sh", "server-sites.sh")
+}
 WITH_APP = {**SCRIPTS, **STEPS}
 REGISTRY, HOOKS = "registry.example.com/edtech", "https://hooks.example.com"
 FEATURES_PUBLIC = "Ab_-" * 10 + "abc"
+CONTACT = "certs@company.example"
 RECOVERY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
 
 
@@ -104,6 +108,16 @@ def env_line(status="ok", exit_code=0, **extra) -> str:
     )  # fmt: skip
 
 
+def sites_line(status="ok", exit_code=0, **extra) -> str:
+    """The platform's result line (EDTECH_OPS.md "server-sites.sh (Prepare stage S5)"), with made-up values."""
+    names = ["client-p.example.com", "dashboard.client-p.example.com", "api.client-p.example.com"]
+    return json.dumps(
+        {"step": "result", "tool": "server-sites", "status": status, "exit_code": exit_code, "changed": 9,
+         "reason": None, "dns": "ok", "sites": names, "kept": [], "added": names, "cert": "issued",
+         "cert_expiry": "2027-03-28", "renew_dry_run": "ok", "reload": "done", "sha256": "a" * 64, **extra}
+    )  # fmt: skip
+
+
 def outcome(lines, exit_status=0, lost=False) -> transport.Outcome:
     return transport.Outcome(None if lost else exit_status, lines, lost, 5)
 
@@ -113,7 +127,7 @@ def apps(world, fetched, settings):  # noqa: F811
     """The world with a release that brings the app files, all served by the faked GitHub, and what the env
     files need."""
     settings.PANEL_REGISTRY_HOST, settings.PANEL_HOOKS_BASE_URL = REGISTRY, HOOKS
-    settings.ENV_BACKUP_RECIPIENT = ""
+    settings.ENV_BACKUP_RECIPIENT, settings.ACME_CONTACT_EMAIL = "", CONTACT
     SigningKey.objects.create(  # guard: unscoped-ok: test
         state="active", public_key=FEATURES_PUBLIC, fingerprint="sha256:" + "a" * 64, private_nonce=b"n" * 12,
         private_ciphertext=b"c" * 48,
@@ -124,11 +138,12 @@ def apps(world, fetched, settings):  # noqa: F811
     return world
 
 
-def run(fake, world, app=None, env=None):  # noqa: F811
-    """The ssh-worker's whole job: baseline, setup, app and env (ok by default), then the key."""
+def run(fake, world, app=None, env=None, sites=None):  # noqa: F811
+    """The ssh-worker's whole job: baseline, setup, app, env and sites (ok by default), then the key."""
     app = app or outcome(["server-app: ok; changed: 21", app_line()])
     env = env or outcome([".env: DB_NAME DB_PASSWORD", env_line()])
-    fake.outcomes = [outcome(BASELINE_OK), outcome(SETUP_OK), app, env]
+    sites = sites or outcome(["server-sites: ok; changed: 9", sites_line()])
+    fake.outcomes = [outcome(BASELINE_OK), outcome(SETUP_OK), app, env, sites]
     fake.outcome = outcome(["removed"])
     prepare_jobs.run(str(current(world).pk))
     return current(world)
@@ -145,7 +160,7 @@ def test_the_app_step_runs_after_the_setup_with_the_signed_files(boss, clock, ap
     to_running(boss, clock, apps, scan, fetched)
     row = run(fake, apps)
     assert row.state == P.OK and row.root_line_removed
-    baseline, setup, app, _env, close = fake.calls
+    baseline, setup, app, _env, _sites, close = fake.calls
     assert app["username"] == "root" and app["pinned"] == setup["pinned"]
     assert app["command"] == actions.prepare_app_command(SLUG) and actions.PREPARE_CLOSE_FORM.fullmatch(
         close["command"]
@@ -172,7 +187,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
     to_running(boss, clock, apps, scan, fetched)
     assert boss.get(url(apps)).json()["prepare"]["stages"] == []
     run(fake, apps)
-    (shown, _env) = boss.get(url(apps)).json()["prepare"]["stages"]
+    (shown, _env, _sites) = boss.get(url(apps)).json()["prepare"]["stages"]
     assert shown["name"] == "app" and shown["exit_status"] == 0 and not shown["lost"]
     assert shown["started_at"] and shown["finished_at"] and "server-app: ok" in shown["log"]
     assert shown["summary"] == {
@@ -183,7 +198,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
     finished = events("server.prepare_finished")[-1].details
     assert (finished["app_status"], finished["app_exit"], finished["app_changed"]) == ("ok", 0, 21)
     assert [e.details["step"] for e in events("remote.prepare_run")] == [
-        "prepare_scan", "prepare_baseline", "prepare", "prepare_app", "prepare_env", "prepare_close",
+        "prepare_scan", "prepare_baseline", "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_close",
     ]  # fmt: skip
 
 
@@ -294,7 +309,7 @@ def test_a_malformed_list_is_refused_and_the_release_is_not_offered(boss, clock,
     assert "v1.3.2" not in [row["tag"] for row in shown["releases"]]
 
 
-@pytest.mark.parametrize("missing", ["server-app.sh", "server-env.sh"])
+@pytest.mark.parametrize("missing", ["server-app.sh", "server-env.sh", "server-sites.sh"])
 def test_files_without_a_steps_script_are_refused(boss, clock, world, missing):  # noqa: F811
     scripts = {name: content for name, content in WITH_APP.items() if name != missing}
     release = app_release("v1.3.2", scripts=scripts)
@@ -440,12 +455,18 @@ def test_env_files_that_did_not_end_ok_stop_the_prepare(boss, clock, apps, scan,
         ("www", "domain_not_apex"),
         ("no_registry", "endpoints_not_configured"),
         ("no_key", "no_features_key"),
+        ("ipv6", "address_not_ipv4"),
+        ("no_contact", "no_contact_email"),
     ],
 )
 def test_what_the_env_files_need_is_asked_for_before_anything_runs(boss, clock, apps, settings, change, code):  # noqa: F811
     if change in ("no_domain", "www"):
         domain = "" if change == "no_domain" else "www.client-p.example.com"
         Client.objects.filter(pk=apps.client.pk).update(domain=domain)
+    elif change == "ipv6":
+        Server.objects.filter(pk=apps.server.pk).update(address="2001:db8::9")  # guard: unscoped-ok: test
+    elif change == "no_contact":
+        settings.ACME_CONTACT_EMAIL = "not an address"
     elif change == "no_registry":
         settings.PANEL_REGISTRY_HOST = ""
     else:
@@ -469,6 +490,55 @@ def test_a_signing_key_gone_meanwhile_stops_the_step_before_its_connection(boss,
     SigningKey.objects.all().delete()  # guard: unscoped-ok: test
     row = run(fake, apps)
     assert row.state == P.FAILED and row.failure_code in ("invalid_features_key",) and len(fake.calls) == 3
+
+
+# --- the sites and the certificate ------------------------------------------------------------------------------------
+
+
+def test_the_sites_step(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps)
+    assert row.state == P.OK
+    call = fake.calls[4]
+    assert call["command"] == actions.prepare_sites_command(SLUG, "client-p.example.com", CONTACT, apps.server.address)
+    assert not [name for name in members(call) if name.startswith("files/") or name == "recovery.pub"]
+    shown = boss.get(url(apps)).json()["prepare"]["stages"][2]
+    assert shown["name"] == "sites" and shown["summary"] == {
+        "status": "ok", "exit_code": 0, "changed": 9, "dns": "ok", "cert": "issued", "cert_expiry": "2027-03-28",
+        "renew_dry_run": "ok", "reload": "done", "sites": 3, "kept": 0, "added": 3, "reason": "",
+    }  # fmt: skip
+    fleet.chain_ssh_events()
+    finished = events("server.prepare_finished")[-1].details
+    assert (finished["sites_status"], finished["sites_exit"], finished["sites_changed"]) == ("ok", 0, 9)
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (
+            outcome([sites_line("failed", 3, reason="dns_not_ready: api.client-p.example.com")], 3),
+            "sites_dns_not_ready",
+        ),
+        (outcome([sites_line("failed", 4, reason="acme_retry: rate_limited")], 4), "sites_certificate_later"),
+        (outcome([sites_line("failed", 1, reason="nginx -t failed")], 1), "sites_failed"),
+        (outcome([sites_line("failed", 3)], 1), "sites_failed"),  # the line and the session disagree
+        (outcome([sites_line("ok", 3)], 3), "sites_failed"),
+        (outcome([], lost=True), "sites_lost"),
+        (outcome([env_line()]), "sites_no_result"),
+    ],
+)
+def test_sites_that_did_not_end_ok_can_be_run_again(boss, clock, apps, scan, fetched, fake, answer, code):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps, sites=answer)
+    assert row.state == P.FAILED and row.failure_code in (code,)
+    assert len(fake.calls) == 5 and fake.logins == []  # root's key stays for "Run again"
+    assert ask(boss, clock, apps).status_code == 202
+
+
+def test_the_panel_and_the_ssh_worker_share_the_contact_address_rule():
+    assert provisioning.CONTACT_EMAIL.pattern.endswith(actions.EMAIL.pattern)
+    for value in (CONTACT, "a+b@c.example", "", "a@b", "a b@c.example", "x" * 250 + "@c.example"):
+        assert bool(provisioning.CONTACT_EMAIL.fullmatch(value)) == actions.contact_email_ok(value)
 
 
 # --- a first deploy after an unfinished prepare (QA on #417) ---------------------------------------------------------

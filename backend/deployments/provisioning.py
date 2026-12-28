@@ -14,7 +14,8 @@ first the platform's ``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :fun
 result line's ``status`` and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``,
 ``edtech-ops-setup.sh`` (``running``), and then the steps of ``STAGES`` the release brings files for
 (``app``: ``server-app.sh``,
-``env``: ``server-env.sh``; :func:`record_stage`). ``record_run`` decides on the setup's result line the same way
+``env``: ``server-env.sh``, ``sites``: ``server-sites.sh``; :func:`record_stage`). ``record_run`` decides on the
+setup's result line the same way
 (:func:`parse_result`; GAP 4c: it also keeps the report-signing key's fingerprint the line names, which the prepare
 pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``ok`` the server becomes
 ``provisioned``; after the last step the same job removes the panel's root key line (``record_close``): ``ok``, or
@@ -34,7 +35,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.conf import settings
@@ -68,6 +69,7 @@ BASELINE_LIMIT = timedelta(minutes=25)  # the transport's 20 minutes (apt on a f
 RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
 APP_LIMIT = timedelta(minutes=8)  # the transport's 5 minutes, and a margin
 ENV_LIMIT = timedelta(minutes=13)  # the transport's 10 minutes, and a margin
+SITES_LIMIT = timedelta(minutes=13)  # the same
 CLOSE_LIMIT = timedelta(minutes=10)
 # The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
 # a row). Until the ssh-worker claims it, a step's deadline is this wait; the step's own limit (SCAN_LIMIT, RUN_LIMIT,
@@ -78,6 +80,8 @@ FETCH_TASK = "deployments.tasks.prepare_fetch"
 LOG_LINES, LOG_LINE = 400, 500
 SLUG_MIN, SLUG_MAX = 3, 40  # the platform's server-app.sh, server-env.sh and dispatcher accept no other length
 APEX_ONLY = ("www.", "api.", "dashboard.")  # server-env.sh adds these to the domain itself
+# server-sites.sh's own rule (and remote.actions.EMAIL, which a test compares)
+CONTACT_EMAIL = re.compile(r"(?=.{1,254}\Z)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 FROM_SETTING = "REMOTE_PREPARE_FROM"
 
 # Every ``failure_code`` a prepare can end with (the frontend has a sentence for each: a test reads this tuple).
@@ -87,8 +91,10 @@ FAILURE_CODES = (
     "requester_not_owner", "server_state", "worker_error",
     # the baseline before the setup (GAP 4b): its result line decides, as the setup's does
     "baseline_missing", "baseline_failed", "baseline_no_result", "baseline_lost",
-    # the steps after the setup (server-app.sh, server-env.sh): the same three ways to fail
+    # the steps after the setup (server-app.sh, server-env.sh, server-sites.sh): the same three ways to fail
     "app_failed", "app_no_result", "app_lost", "env_failed", "env_no_result", "env_lost",
+    # the sites step tells two failures apart by its exit code: DNS not ready (nothing changed), and "try later"
+    "sites_failed", "sites_no_result", "sites_lost", "sites_dns_not_ready", "sites_certificate_later",
     # the release and its scripts (releases.server_scripts, the GitHub fetch)
     "release_not_deployable", "invalid_version", "release_not_verified", "no_server_scripts", "bad_server_scripts",
     "bad_server_files",
@@ -100,7 +106,7 @@ FAILURE_CODES = (
     "bootstrap_key_expired", "key_unreadable", "host_key_unknown", "auth_refused", "unreachable", "bad_key",
     "not_configured", "invalid_slug", "invalid_from", "invalid_command", "invalid_scripts", "invalid_key",
     "invalid_domain", "invalid_registry_host", "invalid_hooks_base_url", "invalid_features_key",
-    "invalid_recipient",
+    "invalid_recipient", "invalid_contact_email", "invalid_address",
 )  # fmt: skip
 
 
@@ -192,6 +198,19 @@ def _env_problems(server: Server) -> Iterator[Conflict]:
         yield Conflict("The panel has no signing key: the app could not check its features file.", "no_features_key")
 
 
+def _sites_problems(server: Server) -> Iterator[Conflict]:
+    """What the sites and the certificate need (``server-sites.sh``). The domain is asked for by the env files."""
+    if server.address and ":" in server.address:
+        yield Conflict("The sites step needs the server's IPv4 address.", "address_not_ipv4")
+    if not CONTACT_EMAIL.fullmatch(str(getattr(settings, "ACME_CONTACT_EMAIL", "") or "").strip()):
+        yield Conflict("The contact address for certificates (ACME_CONTACT_EMAIL) is not set.", "no_contact_email")
+
+
+def _step_problems(server: Server) -> Iterator[Conflict]:
+    yield from _env_problems(server)
+    yield from _sites_problems(server)
+
+
 def _address_problems() -> Iterator[Conflict]:
     if not configured_from():
         yield Conflict("The panel's address for the server key (REMOTE_PREPARE_FROM) is not set.", "not_configured")
@@ -230,7 +249,7 @@ def _check_release(release: Release) -> None:
 
 def _check_env(server: Server, release: Release) -> None:
     if releases.listed_server_files(release) is not None:  # an older release brings no step after the setup
-        _raise_first(_env_problems(server))
+        _raise_first(_step_problems(server))
 
 
 def _busy_problems(server: Server, *, exclude=None) -> Iterator[Conflict]:
@@ -277,7 +296,7 @@ def blockers(server: Server, *, release_ready: bool | None = None) -> list[str]:
     if not usable:
         codes.append("no_usable_release")
     elif releases.listed_server_files(usable[0]) is not None:  # the newest, which the dialog offers first
-        codes += [problem.code for problem in _env_problems(server)]
+        codes += [problem.code for problem in _step_problems(server)]
     codes += [problem.code for problem in (*_key_problems(server), *_busy_problems(server))]
     return list(dict.fromkeys(codes))
 
@@ -847,6 +866,7 @@ class Stage:
     words: tuple[str, ...]  # short text fields
     counts: tuple[str, ...]  # whole numbers, and lists as their length
     digests: tuple[str, ...] = ()  # a sha256 in hex: public, kept whole
+    exits: dict[int, str] = field(default_factory=dict)  # exit codes that mean something of their own: a failure code
 
 
 # In the order they run (docs/design/prepare-server.md §9). A step runs only for a release that brings its files.
@@ -858,6 +878,11 @@ STAGES: dict[str, Stage] = {
     ServerPrepareStage.Name.ENV.value: Stage(
         P.ENV, ENV_LIMIT, "server-env",
         words=("env", "env_prod", "compose_config"), counts=("kept", "nproc"), digests=("sealed_sha256",),
+    ),
+    ServerPrepareStage.Name.SITES.value: Stage(
+        P.SITES, SITES_LIMIT, "server-sites",
+        words=("dns", "cert", "cert_expiry", "renew_dry_run", "reload"), counts=("sites", "kept", "added"),
+        exits={3: "sites_dns_not_ready", 4: "sites_certificate_later"},
     ),
 }  # fmt: skip
 STAGE_AUDIT = (("status", "status"), ("exit", "exit_code"), ("changed", "changed"))
@@ -999,8 +1024,11 @@ def record_stage(prepare_id, name: str, outcome, *, refusal: str = "") -> bool:
                 code = f"{name}_lost"
             elif parsed is None:
                 code = f"{name}_no_result"
-            else:
-                code = "" if parsed.ok and outcome.exit_status == 0 else f"{name}_failed"
+            elif parsed.ok and outcome.exit_status == 0:
+                code = ""
+            else:  # an exit code of its own counts only when the result line and the session agree on it
+                agreed = parsed.summary["exit_code"] == outcome.exit_status and parsed.summary["status"] == "failed"
+                code = (stage.exits.get(outcome.exit_status) if agreed else None) or f"{name}_failed"
         kept.save()
         if code:
             _end(row, code)

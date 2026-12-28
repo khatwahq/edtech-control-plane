@@ -40,8 +40,8 @@ deployment of the release on an internal client first. Testing on an internal cl
 warning and the run's ``deployment.started`` event records it (``backup_unverified_no_agent``); deploy.sh takes its own
 backup before it changes anything. An update to a server with the agent and no fresh backup is still refused, and an
 update to a down server too. ``prepare_unfinished``: the newest prepare of a provisioned server failed in a step after
-the setup, so the app folder or its env files may be missing; a warning only, as an Owner may have finished it by hand.
-A reconcile never checks the backup (below) and carries no warning.
+the setup, so the app folder, its env files or its sites may be missing; a warning only, as an Owner may have finished
+it by hand. A reconcile never checks the backup (below) and carries no warning.
 
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks, and for a
 live client refuses one whose original deployment had no live approval.
@@ -139,8 +139,8 @@ _MESSAGES = {
 WARNINGS = {
     "backup_unverified_no_agent": "This server has no monitoring agent yet, so the panel cannot see its nightly "
     "backups. deploy.sh takes its own backup before it changes anything.",
-    "prepare_unfinished": "Preparing this server stopped after the setup, so the app folder or its env files may be "
-    "missing. Run Prepare again first, unless someone finished it by hand.",
+    "prepare_unfinished": "Preparing this server stopped after the setup, so the app folder, its env files or its "
+    "sites may be missing. Run Prepare again first, unless someone finished it by hand.",
 }
 BACKUP_UNVERIFIED, PREPARE_UNFINISHED = "backup_unverified_no_agent", "prepare_unfinished"
 
