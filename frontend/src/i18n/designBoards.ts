@@ -706,7 +706,7 @@ const BASE_AR: Record<string, string> = {
  "Person": "الشخص",
  "Role": "الدور",
  "Email": "الإيميل",
- "Edit": "تعديل",
+ "Edit": "عدّل",
  "Remove": "شيل",
  "When support ends": "لما الدعم يخلص",
  "Restore the client to change its contacts.": "رجّع العميل الأول عشان تعدّل جهات الاتصال.",

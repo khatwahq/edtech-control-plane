@@ -127,7 +127,7 @@ function ClientSheet({
                   <StatusBadge>{fill(labelOf(STAGE_LABELS, client.stage))}</StatusBadge>
                   <ClientStatusBadge client={client} />
                   <span>{fill(labelOf(KIND_LABELS, client.kind))}</span>
-                  <Code>{client.slug}</Code>
+                  <span className="inline-flex items-center gap-1.5">{fill("Slug · section")} <Code>{client.slug}</Code></span>
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
                   {readsBusiness && <Link to={businessPath(client.id)} className={LINK}>{fill("Business numbers")}</Link>}
