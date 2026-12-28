@@ -1,59 +1,47 @@
-import { Pencil } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { Info } from "lucide-react";
+import { type FormEvent, useId, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 
+import { SettingsFrame } from "@/components/crm/SettingsFrame";
+import { FINANCE_SETTINGS_PATH, SETTINGS_PATH } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { QueryError } from "@/components/ui/query-error";
 import { LabeledSelect } from "@/components/ui/select-field";
-import { Spinner } from "@/components/ui/spinner";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { Card, Columns, HINT } from "@/features/settings/parts";
+import { useT } from "@/i18n";
 import { fieldErrors } from "@/lib/api/errorMessages";
-import { formatExact } from "@/lib/datetime";
+import { formatExactIn } from "@/lib/datetime";
 
 import { financeErrorText, isStale } from "./codes";
-import {
-  type FinanceSettings, type SettingsChange, useGetFinanceSettingsQuery, useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation,
-} from "./financeApi";
+import { DateText, Soon } from "./expenses/bits";
+import { LoadingLine } from "./expenses/states";
+import { type FinanceSettings, type SettingsChange, useGetFinanceSettingsQuery, useLazyGetFinanceSettingsQuery, useUpdateFinanceSettingsMutation } from "./financeApi";
 import { COUNT_SOURCE_TEXT, CURRENCY_RE, MODEL_TEXT, parseWhole } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
+import { useFinanceText } from "./text";
 
 const MAX_DAYS = 365; // backend finance/models.py MAX_DAYS_SETTING: a bound
-const COMPANY_NAME_MAX = 200; // backend finance/models.py COMPANY_NAME_MAX
-/** The name goes into an email's subject: one line, no control character (as the server checks). */
-const hasControl = (text: string) => [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
-
-/** A section of the page, as the CRM's settings pages draw one (components/settings/LeadsSettings.tsx). */
-function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="bg-white rounded-2xl shadow-sm p-6 border border-gray-100">
-      <h2 className="text-xl font-medium text-gray-800 mb-2">{title}</h2>
-      <p className="text-sm text-gray-600 mb-4">{description}</p>
-      {children}
-    </section>
-  );
-}
-
-function Value({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-3 gap-2 py-2 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
-    </div>
-  );
-}
+const FOOTER_MAX = 300; // backend finance/models.py INVOICE_FOOTER_MAX
 
 interface Draft {
   terms: TermsDraft;
   count: string;
   paymentDays: string;
   overdueDays: string;
-  company: string;
+  footer: string;
 }
+/** The page's two forms: each saves only its own fields. */
+type Part = "invoices" | "share";
+const FIELDS: Record<Part, (keyof Draft)[]> = { invoices: ["paymentDays", "overdueDays", "footer"], share: ["terms", "count"] };
 
 function toDraft(settings: FinanceSettings): Draft {
   return {
@@ -61,240 +49,245 @@ function toDraft(settings: FinanceSettings): Draft {
     count: settings.student_count_source ?? "",
     paymentDays: String(settings.payment_terms_days),
     overdueDays: String(settings.overdue_proposal_days),
-    company: settings.company_name ?? "",
+    footer: settings.invoice_footer ?? "",
   };
 }
 
-type Read = { change: SettingsChange; errors: Record<string, string> };
-
-/** The draft as the API takes it, or the errors to show. An empty model is "no default terms" (null). */
-function readDraft(draft: Draft, hidden: boolean): Read {
+/** A form's draft as the API takes it, or the errors to show. */
+function readDraft(part: Part, draft: Draft, hidden: boolean): { change: SettingsChange; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
-  let terms: SettingsChange["commission_terms"] = null;
-  // hidden numbers are never sent: the form cannot see them, so it could only blank or overwrite them
-  if (!hidden && draft.terms.model) {
-    const currency = draft.terms.currency.trim();
-    if (currency && !CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
-    const read = readTerms(draft.terms, currency);
-    Object.assign(errors, read.errors);
-    if (read.terms) terms = { ...read.terms, currency: currency || null };
-  }
-  const days = (text: string, name: string) => {
-    const value = parseWhole(text);
-    if (value === null || Number.isNaN(value) || value < 1 || value > MAX_DAYS) {
-      errors[name] = `Give a whole number of days from 1 to ${MAX_DAYS}.`;
+  if (part === "invoices") {
+    const days = (name: "paymentDays" | "overdueDays") => {
+      const value = parseWhole(draft[name]);
+      if (value !== null && !Number.isNaN(value) && value >= 1 && value <= MAX_DAYS) return value;
+      errors[name] = "Give a whole number of days from 1 to 365.";
       return 0;
-    }
-    return value;
-  };
-  const company = draft.company.trim();
-  if (company.length > COMPANY_NAME_MAX || hasControl(company)) {
-    errors.company = `Give the company's name on one line, at most ${COMPANY_NAME_MAX} characters.`;
+    };
+    return { change: { payment_terms_days: days("paymentDays"), overdue_proposal_days: days("overdueDays"), invoice_footer: draft.footer.trim() }, errors };
   }
-  return {
-    change: {
-      ...(hidden ? {} : { commission_terms: terms }),
-      student_count_source: (draft.count || null) as FinanceSettings["student_count_source"],
-      payment_terms_days: days(draft.paymentDays, "paymentDays"),
-      overdue_proposal_days: days(draft.overdueDays, "overdueDays"),
-      company_name: company,
-    },
-    errors,
-  };
+  const count = { student_count_source: (draft.count || null) as FinanceSettings["student_count_source"] };
+  // hidden numbers are never sent: the form cannot see them, so it could only blank or overwrite them
+  if (hidden) return { change: count, errors };
+  if (!draft.terms.model) return { change: { commission_terms: null, ...count }, errors }; // no default terms
+  const currency = draft.terms.currency.trim();
+  if (currency && !CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
+  const read = readTerms(draft.terms, currency);
+  Object.assign(errors, read.errors);
+  return { change: { commission_terms: read.terms ? { ...read.terms, currency: currency || null } : null, ...count }, errors };
 }
 
-/** Only what this person changed: each field compared as the API would store it. */
-function changedFields(opened: Draft, draft: Draft, hidden: boolean): SettingsChange {
-  const before = readDraft(opened, hidden).change;
-  const after = readDraft(draft, hidden).change;
-  return Object.fromEntries(
-    (Object.keys(after) as (keyof SettingsChange)[])
-      .filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]))
-      .map((key) => [key, after[key]]),
-  );
+const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+
+/** Only what this person changed in a form: each field compared as the API would store it. */
+function changedFields(part: Part, opened: Draft, draft: Draft, hidden: boolean): SettingsChange {
+  const before = readDraft(part, opened, hidden).change;
+  const now = readDraft(part, draft, hidden);
+  const changes = Object.entries(now.change).filter(([key, value]) => !same(value, before[key as keyof SettingsChange]));
+  // a field that cannot be read yet is a change all the same: Save then says what is wrong with it
+  return Object.fromEntries(changes.length || !Object.keys(now.errors).length ? changes : Object.entries(now.change));
 }
 
-/** This person's edits kept on top of the settings as they are now (after someone else's change). */
-function rebase(fresh: Draft, opened: Draft, draft: Draft): Draft {
-  const pick = <K extends keyof Draft>(key: K) => (JSON.stringify(draft[key]) !== JSON.stringify(opened[key]) ? draft[key] : fresh[key]);
-  return {
-    terms: pick("terms"), count: pick("count"), paymentDays: pick("paymentDays"), overdueDays: pick("overdueDays"), company: pick("company"),
-  };
+/** This person's edits kept on top of the settings as they are now. `saved`: the form whose edits are in them already. */
+function rebase(fresh: Draft, opened: Draft, draft: Draft, saved?: Part): Draft {
+  const kept = (Object.keys(fresh) as (keyof Draft)[]).filter((key) => !(saved && FIELDS[saved].includes(key)) && !same(draft[key], opened[key]));
+  return { ...fresh, ...Object.fromEntries(kept.map((key) => [key, draft[key]])) };
 }
 
 /**
- * Change the finance Settings (finance.manage, step-up finance.settings): saved on the version opened, with only the
- * fields this person changed. When someone else saved meanwhile (409 stale_version), the settings are reloaded with
- * this person's edits kept on top, to review and save again.
+ * The edits of the finance settings (finance.manage, step-up finance.settings), saved on the version opened with only
+ * the fields changed. When someone else saved meanwhile (409 stale_version), the settings are read again with this
+ * person's edits kept on top, to review and save again.
  */
-function SettingsForm({ settings, onDone }: { settings: FinanceSettings; onDone: () => void }) {
-  const [base, setBase] = useState(settings);
+function useSettingsEdit(settings: FinanceSettings) {
+  const { tx } = useFinanceText();
+  const [version, setVersion] = useState(settings.version);
   const [opened, setOpened] = useState(() => toDraft(settings));
   const [draft, setDraft] = useState(opened);
-  const [error, setError] = useState<unknown>(null);
-  const [shown, setShown] = useState<Record<string, string>>({});
-  const [save, saving] = useUpdateFinanceSettingsMutation();
+  const [saving, setSaving] = useState<Part | null>(null);
+  const [failed, setFailed] = useState<{ part: Part; error?: unknown; shown: Record<string, string> } | null>(null);
+  const [save] = useUpdateFinanceSettingsMutation();
   const [reload] = useLazyGetFinanceSettingsQuery();
   const hidden = settings.commission === "hidden";
-  const changes = changedFields(opened, draft, hidden);
-  const fields = fieldErrors(error);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (saving.isLoading) return;
-    setError(null);
-    const { errors } = readDraft(draft, hidden);
-    setShown(errors);
+  const take = (fresh: FinanceSettings, saved?: Part) => {
+    const next = toDraft(fresh);
+    setDraft((current) => rebase(next, opened, current, saved));
+    setOpened(next);
+    setVersion(fresh.version);
+  };
+  async function submit(part: Part) {
+    const { errors } = readDraft(part, draft, hidden);
+    const changes = changedFields(part, opened, draft, hidden);
+    if (saving) return;
+    setFailed(Object.keys(errors).length ? { part, shown: errors } : null);
     if (Object.keys(errors).length || !Object.keys(changes).length) return;
-    const result = await save({ version: base.version, ...changes });
-    if (result.error) {
-      setError(result.error);
+    setSaving(part);
+    const result = await save({ version, ...changes });
+    if (result.data) {
+      take(result.data, part);
+      toast.success(tx("Finance settings saved."));
+    } else {
+      setFailed({ part, error: result.error, shown: {} });
       if (isStale(result.error)) {
         const fresh = await reload(undefined, false);
-        if (fresh.data) {
-          const freshDraft = toDraft(fresh.data);
-          setDraft(rebase(freshDraft, opened, draft));
-          setOpened(freshDraft);
-          setBase(fresh.data);
-        }
+        if (fresh.data) take(fresh.data);
       }
-      return;
     }
-    toast.success("Finance settings saved.");
-    onDone();
+    setSaving(null);
   }
+  return {
+    draft, hidden, saving, submit,
+    set: (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch })),
+    dirty: (part: Part) => Object.keys(changedFields(part, opened, draft, hidden)).length > 0,
+    problems: (part: Part) => (failed?.part === part ? { shown: failed.shown, error: failed.error, fields: fieldErrors(failed.error) } : { shown: {} as Record<string, string>, error: undefined, fields: {} as Record<string, string[]> }),
+  };
+}
+type Edit = ReturnType<typeof useSettingsEdit>;
 
-  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+/** One card of the page that is a form of its own, with Save in its head. */
+function FormCard({ part, title, edit, canManage, children }: { part: Part; title: string; edit: Edit; canManage: boolean; children: React.ReactNode }) {
+  const { tx } = useFinanceText();
+  const id = useId();
+  const { error, fields } = edit.problems(part);
   return (
-    <form onSubmit={submit} className="grid gap-6">
-      <fieldset className="grid gap-4">
-        <legend className="mb-2 text-base font-medium">Default commission terms</legend>
-        {hidden ? (
-          <p className="text-sm text-muted-foreground">
-            The default terms are hidden: changing them needs clients.business_metrics too. Saving here leaves them as they are.
-          </p>
-        ) : (
-          <>
-            <TermsFields draft={draft.terms} onChange={(terms) => set({ terms })} errors={shown} withCurrency emptyLabel="No default terms" />
-            <FormError message={fields.commission_terms?.join(" ")} />
-          </>
-        )}
-      </fieldset>
-      <LabeledSelect label="Student count for bands" value={draft.count}
-        hint="Which count picks a client's student band. Until it is chosen, a student-band contract gives no commission line."
-        onValueChange={(count) => set({ count })}
-        options={[{ value: "", label: "Not chosen" }, ...Object.entries(COUNT_SOURCE_TEXT).map(([value, label]) => ({ value, label }))]} />
-      <Field label="Payment terms (days)" hint="Days from an invoice's issue to its due date.">
-        <Input inputMode="numeric" value={draft.paymentDays} onChange={(event) => set({ paymentDays: event.target.value })} />
-      </Field>
-      <FormError message={shown.paymentDays ?? fields.payment_terms_days?.join(" ")} />
-      <Field label="Overdue days before a suspension proposal" hint="Days an invoice may stay unpaid before the panel proposes suspending the client.">
-        <Input inputMode="numeric" value={draft.overdueDays} onChange={(event) => set({ overdueDays: event.target.value })} />
-      </Field>
-      <FormError message={shown.overdueDays ?? fields.overdue_proposal_days?.join(" ")} />
-      <Field label="Company name" hint="Who an emailed invoice is from: its subject reads “Invoice <number> from <this name>”. Until it is set, no invoice is emailed.">
-        <Input maxLength={COMPANY_NAME_MAX} value={draft.company} onChange={(event) => set({ company: event.target.value })} />
-      </Field>
-      <FormError message={shown.company ?? fields.company_name?.join(" ")} />
-      <FormError message={error && !Object.keys(fields).length ? financeErrorText(error) : null} />
-      <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !Object.keys(changes).length}>Save changes</Button>
-      </DialogFooter>
-    </form>
+    <Card title={title} action={canManage && <Button type="submit" form={id} size="compact" loading={edit.saving === part} disabled={!edit.dirty(part) || edit.saving !== null}>{tx("Save")}</Button>}>
+      <form id={id} onSubmit={(event: FormEvent) => { event.preventDefault(); void edit.submit(part); }}>
+        <fieldset disabled={!canManage || edit.saving !== null} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          <FormError message={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null} />
+          {children}
+        </fieldset>
+      </form>
+    </Card>
   );
 }
 
-function EditSettings({ settings }: { settings: FinanceSettings }) {
-  const [open, setOpen] = useState(false);
+function DaysField({ label, hint, value, error, onChange }: { label: string; hint: string; value: string; error?: string; onChange: (value: string) => void }) {
+  const { tx } = useFinanceText();
+  const id = useId();
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button type="button" className="gap-2"><Pencil className="h-4 w-4" aria-hidden="true" />Edit</Button>
-      </DialogTrigger>
-      {open && (
-        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Edit finance settings</DialogTitle>
-          </DialogHeader>
-          <DialogDescription>
-            Saving asks for a code from your authenticator. A signed contract version keeps the terms it was given: a new
-            default reaches only versions made after it.
-          </DialogDescription>
-          <SettingsForm settings={settings} onDone={() => setOpen(false)} />
-        </DialogContent>
-      )}
-    </Dialog>
+    <Field label={label} hint={hint} error={error} htmlFor={id}>
+      <span className="relative block w-full">
+        <Input id={id} inputMode="numeric" maxLength={3} className="w-full pe-12" value={value} onChange={(event) => onChange(event.target.value)} />
+        <span aria-hidden="true" className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-[12.5px] text-t3">{tx("days · section")}</span>
+      </span>
+    </Field>
+  );
+}
+
+function InvoicesCard({ edit, canManage, company }: { edit: Edit; canManage: boolean; company: string | null }) {
+  const { tx } = useFinanceText();
+  const { shown, fields } = edit.problems("invoices");
+  const said = (texts?: string[]) => texts?.map((text) => tx(text)).join(" ");
+  return (
+    <FormCard part="invoices" title={tx("Invoices · section")} edit={edit} canManage={canManage}>
+      <div className="grid gap-4 min-[560px]:grid-cols-2">
+        <DaysField label={tx("Due after")} hint={tx("Counted from the day the invoice is issued.")} value={edit.draft.paymentDays}
+          error={shown.paymentDays ? tx(shown.paymentDays) : said(fields.payment_terms_days)} onChange={(paymentDays) => edit.set({ paymentDays })} />
+        <Soon block><LabeledSelect label={tx("Remind after")} value="" disabled onValueChange={() => undefined} options={[{ value: "", label: tx("No reminders yet") }]} hint={tx("A message to the client when an invoice is late.")} /></Soon>
+        <DaysField label={tx("Suggest stopping the service after")} hint={tx("Days late. The panel only suggests it, and a person decides.")} value={edit.draft.overdueDays}
+          error={shown.overdueDays ? tx(shown.overdueDays) : said(fields.overdue_proposal_days)} onChange={(overdueDays) => edit.set({ overdueDays })} />
+      </div>
+      <Field label={tx("Invoice footer")} error={said(fields.invoice_footer)} hint={tx("One line at the foot of every new invoice. Invoices already issued keep theirs.")}>
+        <Textarea rows={2} maxLength={FOOTER_MAX} dir="auto" className="min-h-14 resize-none" value={edit.draft.footer} onChange={(event) => edit.set({ footer: event.target.value.replace(/\s*[\r\n]+\s*/g, " ") })} />
+      </Field>
+      <p className={HINT}>{tx("Invoice numbers are given automatically.")}</p>
+      {!company && <p className="m-0 text-[13px] leading-[1.65] text-warn-text">{tx("The company name is empty, so no invoice is emailed.")} <Link to={SETTINGS_PATH} className="font-medium underline">{tx("Write it in General")}</Link></p>}
+    </FormCard>
+  );
+}
+
+/** The default revenue share a new contract version may copy. It starts empty: the panel never offers a rate of its own. */
+function ShareCard({ edit, canManage, settings }: { edit: Edit; canManage: boolean; settings: FinanceSettings }) {
+  const { tx } = useFinanceText();
+  const { shown, fields } = edit.problems("share");
+  const terms = settings.commission_terms;
+  const hint = tx("Which count picks a client's student band. Until it is chosen, a student-band contract gives no revenue share line.");
+  return (
+    <FormCard part="share" title={tx("Revenue share")} edit={edit} canManage={canManage}>
+      <p className={HINT}>{tx("The default a new contract starts from. A signed contract keeps the share it was signed with.")}</p>
+      {edit.hidden ? (
+        <p className="m-0 text-[13px] leading-[1.65] text-t2">{terms && <><span className="font-medium text-t1">{tx(MODEL_TEXT[terms.model] ?? terms.model)}</span>. </>}{tx("Your role does not see its numbers, so it cannot change them.")}</p>
+      ) : canManage ? (
+        <>
+          <TermsFields draft={edit.draft.terms} onChange={(next) => edit.set({ terms: next })} errors={shown} withCurrency emptyLabel={tx("No default share")} />
+          <FormError message={fields.commission_terms?.map((text) => tx(text)).join(" ")} />
+        </>
+      ) : terms ? <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} />
+        : <p className="m-0 text-[13px] text-t2">{tx("No default share yet. Each contract is given its own.")}</p>}
+      <LabeledSelect label={tx("Students counted by")} value={edit.draft.count} hint={hint} disabled={!canManage || edit.saving !== null} onValueChange={(count) => edit.set({ count })}
+        options={[{ value: "", label: tx("Not chosen") }, ...Object.entries(COUNT_SOURCE_TEXT).map(([value, label]) => ({ value, label: tx(label) }))]} />
+      <FormError message={fields.student_count_source?.map((text) => tx(text)).join(" ")} />
+    </FormCard>
+  );
+}
+
+const WAYS = [
+  { title: "Bank transfer", text: "Recorded by hand." },
+  { title: "InstaPay", text: "Recorded by hand." },
+  { title: "Mobile wallet", text: "Recorded by hand." },
+  { title: "Cash", text: "Recorded by hand." },
+];
+
+/** Every way to pay is open today; the server keeps no choice of them yet, so the switches are on and wait for one. */
+function WaysToPay() {
+  const { tx } = useFinanceText();
+  return (
+    <Card title={tx("Ways to pay")} action={<StatusBadge>{tx("Soon")}</StatusBadge>}>
+      <ul className="m-0 list-none p-0">
+        {WAYS.map(({ title, text }) => (
+          <li key={title} className="flex min-h-[58px] items-center gap-3 border-b border-line py-2.5 last:border-0">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="text-[13.5px] font-medium text-t1">{tx(title)}</span><span className="text-[12.5px] text-t3">{tx(text)}</span></span>
+            <Soon><Switch checked disabled aria-label={tx(title)} /></Soon>
+          </li>
+        ))}
+      </ul>
+      <p className={HINT}>{tx("All of them can be recorded today. Turning one off comes later.")}</p>
+    </Card>
+  );
+}
+
+function WhereClientsPay() {
+  const { tx } = useFinanceText();
+  return (
+    <Card title={tx("Where clients pay")} action={<StatusBadge>{tx("Soon")}</StatusBadge>}>
+      <dl className="m-0">
+        {["Bank", "Account", "Name on the account"].map((label) => (
+          <div key={label} className="grid min-h-[39px] grid-cols-[minmax(0,132px)_minmax(0,1fr)] items-center gap-3 border-b border-line text-[13px] last:border-0"><dt className="text-t3">{tx(label)}</dt><dd className="m-0 text-t3">{tx("Not set · state")}</dd></div>
+        ))}
+      </dl>
+      <p className="m-0 flex items-start gap-3 rounded-lg bg-soft p-3.5 text-[13px] leading-[1.65] text-t2"><Info aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3.5 flex-none" />{tx("These will be printed on invoices. Which details to print is still to be decided.")}</p>
+    </Card>
+  );
+}
+
+function Settings({ settings }: { settings: FinanceSettings }) {
+  const { tx } = useFinanceText();
+  const { language } = useT();
+  const canManage = hasPermission(useMe(), "finance.manage");
+  const edit = useSettingsEdit(settings);
+  return (
+    <Columns>
+      <div className="flex min-w-0 flex-col gap-5">
+        <InvoicesCard edit={edit} canManage={canManage} company={settings.company_name} />
+        <ShareCard edit={edit} canManage={canManage} settings={settings} />
+        <p className={HINT}>{tx("Last changed")} <DateText>{formatExactIn(settings.updated_at, language)}</DateText>{!canManage && <>. {tx("Only someone who may change the finance settings can edit these.")}</>}</p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-5"><WaysToPay /><WhereClientsPay /></div>
+    </Columns>
   );
 }
 
 /**
- * The finance Settings (design/finance.md §11.2), in the Settings area as the CRM's settings pages are: the default
- * commission terms a new contract version may copy, the student count that picks a band, and the two day counts.
- * Read with finance.view or finance.manage; changed with finance.manage only. The default terms start empty and are
- * shown as such: no rate is offered by the panel.
+ * Invoices (Screen 29), in Settings: when an invoice is due and what its foot says, and the default revenue share. Read
+ * with finance.view or finance.manage, changed with finance.manage only.
  */
 export function FinanceSettingsPage() {
-  const me = useMe();
-  const canManage = hasPermission(me, "finance.manage");
+  const { tx } = useFinanceText();
   const { currentData: settings, error, refetch } = useGetFinanceSettingsQuery();
-  const terms = settings?.commission_terms;
-  const hidden = settings?.commission === "hidden";
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">Finance settings</h1>
-        {canManage && settings && <EditSettings settings={settings} />}
-      </div>
-      {error ? (
-        <QueryError title="Could not load the finance settings" error={error} retry={refetch} />
-      ) : !settings ? (
-        <Spinner />
-      ) : (
-        <>
-          <Section title="Default commission terms"
-            description="What a new contract version can copy when it is recorded. A version keeps its own copy: changing this never changes a signed version.">
-            {terms && hidden ? (
-              <dl className="divide-y divide-border text-sm">
-                <Value label="Model">{MODEL_TEXT[terms.model] ?? terms.model}</Value>
-                <Value label="Rates and amounts"><span className="text-muted-foreground">the default terms (hidden: needs clients.business_metrics)</span></Value>
-              </dl>
-            ) : terms ? <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} /> : (
-              <p className="text-sm text-muted-foreground">
-                No default yet. A new contract version can still be given its own terms.
-              </p>
-            )}
-            {terms && (
-              <dl className="border-t border-border text-sm">
-                <Value label="Currency">{terms.currency ?? <span className="text-muted-foreground">Each version's own</span>}</Value>
-              </dl>
-            )}
-          </Section>
-          <Section title="Student count for bands" description="Which of a client's student counts picks its band.">
-            <dl>
-              <Value label="Count">
-                {settings.student_count_source ? COUNT_SOURCE_TEXT[settings.student_count_source] ?? settings.student_count_source
-                  : <span className="text-muted-foreground">Not chosen: a student-band contract gives no commission line yet</span>}
-              </Value>
-            </dl>
-          </Section>
-          <Section title="Invoices" description="When an issued invoice is due, and when an unpaid one leads to a suspension proposal.">
-            <dl className="divide-y divide-border">
-              <Value label="Payment terms">{`${settings.payment_terms_days} days`}</Value>
-              <Value label="Suspension proposal">{`${settings.overdue_proposal_days} days overdue`}</Value>
-            </dl>
-          </Section>
-          <Section title="Invoice email" description="Who an emailed invoice is from. The email's body is the invoice as issued, sent to a client contact.">
-            <dl>
-              <Value label="Company name">
-                {settings.company_name ?? <span className="text-muted-foreground">Not set: no invoice is emailed until it is</span>}
-              </Value>
-            </dl>
-          </Section>
-          <p className="text-xs text-muted-foreground">
-            Last changed {formatExact(settings.updated_at)}.{canManage ? "" : " Only someone with finance.manage can change these."}
-          </p>
-        </>
-      )}
-    </section>
+    <SettingsFrame at={FINANCE_SETTINGS_PATH} title={tx("Settings")}>
+      {error && !settings ? <QueryError title={tx("Could not load the finance settings")} error={error} retry={refetch} />
+        : !settings ? <LoadingLine>{tx("Loading")}</LoadingLine> : <Settings settings={settings} />}
+    </SettingsFrame>
   );
 }
