@@ -166,7 +166,7 @@ class MeView(APIView):
         return Response(s.MeSerializer(request.user).data)
 
     def patch(self, request):
-        """The user's own display preferences (language, theme); no one else's row, whatever the body names."""
+        """The user's own display preferences (language, theme, sidebar); no one else's row, whatever the body names."""
         data = _valid(s.PreferencesSerializer, request)
         services.set_preferences(request.user, data, request._request)
         return Response(s.MeSerializer(request.user).data)

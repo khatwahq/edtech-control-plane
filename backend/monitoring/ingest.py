@@ -169,12 +169,13 @@ def _same_ip(ip: str, address: str) -> bool:
         return False
 
 
-def body_problem(request, max_bytes: int) -> Answer | None:
-    """Step 4 of every path of the channel: JSON, no content encoding, a length given and at most ``max_bytes``."""
+def body_problem(request, max_bytes: int, encodings: tuple[str, ...] = ("identity",)) -> Answer | None:
+    """Step 4 of every path of the channel: JSON, no content encoding (or one of ``encodings``), a length given and at
+    most ``max_bytes``."""
     content_type = request.META.get("CONTENT_TYPE", "").split(";")[0].strip().lower()
     if content_type != "application/json":
         return Answer(415, "content_type")
-    if request.META.get("HTTP_CONTENT_ENCODING", "identity").strip().lower() != "identity":
+    if request.META.get("HTTP_CONTENT_ENCODING", "identity").strip().lower() not in encodings:
         return Answer(415, "content_encoding")
     length = request.META.get("CONTENT_LENGTH", "")
     if not length.isdigit():

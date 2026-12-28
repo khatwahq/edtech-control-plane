@@ -73,7 +73,7 @@ export const WORKING: readonly PrepareState[] = ["requested", "fetching", "basel
 export const PREPARE_POLL_MS = 3_000;
 
 /** Where the next step lives: the client's Deployments tab offers "First deploy with features file" (GAP 11b). */
-export const firstDeployPath = (clientId: string) => `/clients?client=${encodeURIComponent(clientId)}&tab=deployments`;
+export const firstDeployPath = (clientId: string) => `/clients/${encodeURIComponent(clientId)}?tab=platform`;
 
 const base = (serverId: string) => `servers/${encodeURIComponent(serverId)}/prepare/`;
 const step = (serverId: string, prepareId: string, name: string) => `${base(serverId)}${encodeURIComponent(prepareId)}/${name}/`;

@@ -28,6 +28,7 @@ urlpatterns = [
     path("crm/prospects/counts/", views.ProspectCountsView.as_view(), name="crm-prospects-counts"),
     path("crm/assignees/", views.AssigneesView.as_view(), name="crm-assignees"),
     path("crm/prospects/assign/", views.ProspectBulkAssignView.as_view(), name="crm-prospects-assign"),
+    path("crm/prospects/move/", views.ProspectBulkStageView.as_view(), name="crm-prospects-move"),
     path("crm/prospects/lookup/", views.ProspectLookupView.as_view(), name="crm-prospects-lookup"),
     # PR C6: "Sales history" on a client's page (the prospect it was converted from), and the conversion
     path(

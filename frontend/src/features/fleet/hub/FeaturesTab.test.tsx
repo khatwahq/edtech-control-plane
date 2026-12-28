@@ -288,6 +288,24 @@ describe("Client hub Features tab", () => {
     expect(await now.findByText("Held")).toBeVisible();
   });
 
+  it("a client on an older version of its package: Apply records the package's current version", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const chosen = CHOSEN.chosen_package!;
+    const older: ClientPackage = { ...CHOSEN, chosen_package: { ...chosen, package: { ...chosen.package!, version: chosen.package_version! + 1 }, outdated: true } };
+    renderApp(URL_FEATURES, meWith("clients.view", "features.manage"), serve({ chosen: older }, async (request, url) => {
+      if (url.pathname !== "/api/clients/c1/package/reapply/") return undefined;
+      bodies.push(await request.json());
+      return Response.json(CHOSEN);
+    }));
+    await planSelect();
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    await user.type(dialog.getByLabelText("Reason"), "Moved to the new version");
+    await user.click(dialog.getByRole("button", { name: "Confirm and record" }));
+    await waitFor(() => expect(bodies).toEqual([{ version: CHOSEN.version, reason: "Moved to the new version" }]));
+  });
+
   it("Technical details is for an Owner: it opens the signing details", async () => {
     const user = userEvent.setup();
     renderApp(URL_FEATURES, { ...MANAGER, ...OWNER }, serve());
