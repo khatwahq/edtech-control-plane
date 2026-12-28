@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
-import { renderApp } from "@/test/renderApp";
+import { renderApp, renderPart } from "@/test/renderApp";
 
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { STEP_UP_LABELS } from "@/features/auth/authApi";
+import { FeaturesFileSection } from "./FeaturesFile";
 import type { ClientPackage } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
 import type { Deliveries, Delivery, FeatureFile, MacRotation, MacRotationCheck, SigningRequest } from "./signerApi";
@@ -65,46 +66,40 @@ function serve(requests: SigningRequest[], files: FeatureFile[] = [], overrides:
   };
 }
 
-async function openTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
-  const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
-  await user.click(panel.getByRole("tab", { name: "Features file" }));
-  await panel.findByRole("heading", { name: "Features file" });
-  return panel;
+/** The section alone: the client page shows it to an Owner, under "Technical details" on its Features tab. */
+const section = (archived = false) => <FeaturesFileSection clientId="c1" clientName="Client A" archived={archived} />;
+
+async function openTab() {
+  await screen.findByRole("heading", { name: "Features file" });
+  return screen;
 }
 
 async function openSignDialog(user: ReturnType<typeof userEvent.setup>) {
-  const panel = await openTab(user);
+  const panel = await openTab();
   await user.click(await panel.findByRole("button", { name: "Sign features file" }));
   return within(await screen.findByRole("dialog", { name: "Sign the features file for Client A" }));
 }
 
 describe("The features file tab", () => {
   it("is not offered without features.manage or features.sign, and asks nothing about signing", async () => {
-    const user = userEvent.setup();
-    const { fetch } = renderApp("/clients", meWith("clients.view"), serve([]));
-    await user.click(await screen.findByRole("button", { name: "More: Client A" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
-    const panel = within(await screen.findByRole("dialog", { name: "Client A" }));
-    expect(panel.queryByRole("tab", { name: "Features file" })).toBeNull();
+    const { fetch } = renderApp("/clients/c1?tab=features", meWith("clients.view"), serve([]));
+    await screen.findByRole("heading", { name: "Client A", level: 1 });
+    expect(screen.queryByRole("tab", { name: "Features" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/features/"))).toEqual([]);
   });
 
   it("hides the sign button without features.sign (no disabled tease) but lists requests and files", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([BASE], [FILE]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([BASE], [FILE]));
+    const panel = await openTab();
     expect(await panel.findByRole("table", { name: "Signing requests" })).toBeVisible();
     expect(panel.queryByRole("button", { name: /Sign features file/ })).toBeNull();
   });
 
   it("hides the sign button for an archived client", async () => {
-    const user = userEvent.setup();
     const archived = { ...CLIENT, status: "archived" };
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (_request, url) =>
+    renderPart(section(true), meWith("clients.view", "features.sign"), serve([], [], (_request, url) =>
       url.pathname === "/api/clients/c1/" ? Response.json(archived) : url.pathname === "/api/clients/" ? Response.json(page([archived])) : undefined));
-    const panel = await openTab(user);
+    const panel = await openTab();
     expect(await panel.findByText("No features file has been asked for this client yet.")).toBeVisible();
     expect(panel.queryByRole("button", { name: /Sign features file/ })).toBeNull();
   });
@@ -115,7 +110,7 @@ describe("The features file tab", () => {
     const purposes: string[] = [];
     let proven = false;
     let requests: SigningRequest[] = [];
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], async (request, url) => {
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [], async (request, url) => {
       if (url.pathname === "/api/clients/c1/features/requests/") return Response.json({ results: requests });
       if (url.pathname === "/api/auth/step-up/") {
         purposes.push(((await request.json()) as { purpose: string }).purpose);
@@ -153,7 +148,7 @@ describe("The features file tab", () => {
   it("answers a 409 with the panel's conflict message and sends the next try on the current version", async () => {
     const user = userEvent.setup();
     const bodies: { version: number }[] = [];
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], async (request, url) => {
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [], async (request, url) => {
       if (url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST") {
         bodies.push((await request.json()) as { version: number });
         if (bodies.length === 1) return apiError(409, "stale_version", { version: 4, current: { ...CHOSEN, version: 4 } });
@@ -171,7 +166,7 @@ describe("The features file tab", () => {
 
   it("answers a 428 with the panel's out-of-date message", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
       url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST" ? apiError(428, "version_required") : undefined));
     const dialog = await openSignDialog(user);
     await user.type(await dialog.findByLabelText("Reason"), "Asked");
@@ -181,7 +176,7 @@ describe("The features file tab", () => {
 
   it("shows a reason refused by the server next to the field", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
       url.pathname === "/api/clients/c1/features/sign/" && request.method === "POST"
         ? apiError(400, "invalid", { fields: { reason: ["Give a reason."] } }) : undefined));
     const dialog = await openSignDialog(user);
@@ -192,7 +187,7 @@ describe("The features file tab", () => {
 
   it("asks to choose a package first when none is chosen", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [], (request, url) =>
       url.pathname === "/api/clients/c1/features/sign/" && request.method === "GET"
         ? Response.json({ ...CHOSEN, version: 0, chosen_package: null }) : undefined));
     const dialog = await openSignDialog(user);
@@ -208,9 +203,8 @@ describe("The features file tab", () => {
     ["cancelled", { ...BASE, state: "cancelled", decided_at: "2026-12-08T10:01:00Z" }, /Cancelled .+\.$/],
     ["held", HELD, "Held until 8 Dec 2026, 14:30 (Cairo time)."],
   ] as [string, SigningRequest, string | RegExp][])("shows a %s request's state", async (_name, row, text) => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([row]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([row]));
+    const panel = await openTab();
     expect(await panel.findByLabelText("Latest request")).toHaveTextContent(text);
   });
 
@@ -219,7 +213,7 @@ describe("The features file tab", () => {
     const purposes: string[] = [];
     let proven = false;
     let cancelled = 0;
-    renderApp("/clients", { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], async (request, url) => {
+    renderPart(section(), { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], async (request, url) => {
       if (url.pathname === "/api/auth/step-up/") {
         purposes.push(((await request.json()) as { purpose: string }).purpose);
         proven = true;
@@ -232,7 +226,7 @@ describe("The features file tab", () => {
       }
       return undefined;
     }));
-    const panel = await openTab(user);
+    const panel = await openTab();
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     expect(banner.getByRole("heading", { name: "Features file held until 8 Dec 2026, 14:30 (Cairo time)" })).toBeVisible();
     expect(banner.getByText("exams")).toBeVisible(); // what it removes
@@ -252,9 +246,8 @@ describe("The features file tab", () => {
   });
 
   it("names a suspension in the held banner", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([{ ...HELD, kind: "suspend", removed: [] }]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([{ ...HELD, kind: "suspend", removed: [] }]));
+    const panel = await openTab();
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     expect(banner.getByText(/Suspends the client/)).toBeVisible();
     expect(banner.getByText(/another Owner \(not the one who asked\) may approve it now, on the client's details/)).toBeVisible();
@@ -262,18 +255,16 @@ describe("The features file tab", () => {
   });
 
   it("says who approved a held suspension", async () => {
-    const user = userEvent.setup();
     const approved = { ...HELD, kind: "suspend" as const, removed: [], approved_by: "second.owner@example.test", approved_at: "2026-12-08T11:35:00Z" };
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([approved]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([approved]));
+    const panel = await openTab();
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     expect(banner.getByText("Approved by second.owner@example.test: the signer checks everything again and signs it now.")).toBeVisible();
   });
 
   it("shows the held banner without Cancel to someone who is not an Owner", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign", "features.manage"), serve([HELD]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.sign", "features.manage"), serve([HELD]));
+    const panel = await openTab();
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     expect(banner.getByText(/Any Owner may cancel it/)).toBeVisible();
     expect(banner.queryByRole("button", { name: "Cancel" })).toBeNull();
@@ -281,9 +272,9 @@ describe("The features file tab", () => {
 
   it("says plainly when an Owner's cancel comes too late", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], (_request, url) =>
+    renderPart(section(), { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], (_request, url) =>
       url.pathname === "/api/features/requests/r2/cancel/" ? apiError(409, "not_cancellable") : undefined));
-    const panel = await openTab(user);
+    const panel = await openTab();
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     await user.click(banner.getByRole("button", { name: "Cancel" }));
     const confirm = within(await screen.findByRole("alertdialog"));
@@ -295,11 +286,11 @@ describe("The features file tab", () => {
     const user = userEvent.setup();
     let decided = false;
     const said = vi.spyOn(toast, "error");
-    renderApp("/clients", { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], (_request, url) => {
+    renderPart(section(), { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], (_request, url) => {
       if (url.pathname === "/api/features/requests/r2/cancel/") { decided = true; return apiError(409, "not_cancellable"); }
       return decided && url.pathname === "/api/clients/c1/features/requests/" ? Response.json({ results: [] }) : undefined;
     }));
-    const panel = await openTab(user);
+    const panel = await openTab();
     const banner = within(await panel.findByRole("region", { name: "Held features file" }));
     await user.click(banner.getByRole("button", { name: "Cancel" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel the request" }));
@@ -308,10 +299,9 @@ describe("The features file tab", () => {
   });
 
   it("lists requests and files in two condensed columns each, a short key fingerprint, the package and the feature count, and no export", async () => {
-    const user = userEvent.setup();
     const refused = { ...BASE, id: "r3", state: "refused" as const, refusal: "client_on_hold", decided_at: "2026-12-08T10:01:00Z" };
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([refused, HELD], [FILE]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([refused, HELD], [FILE]));
+    const panel = await openTab();
     const requests = within(await panel.findByRole("table", { name: "Signing requests" }));
     expect(requests.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["Request", "Requested"]);
     const [, refusedRow, heldRow] = requests.getAllByRole("row");
@@ -337,10 +327,9 @@ describe("The features file tab", () => {
   });
 
   it("says whether each file carries the support link, and never shows a link", async () => {
-    const user = userEvent.setup();
     const withLink: FeatureFile = { ...FILE, id: "f2", version: FILE.version + 1, support_link_included: true };
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([BASE], [withLink, FILE]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([BASE], [withLink, FILE]));
+    const panel = await openTab();
     const files = within(await panel.findByRole("table", { name: "Signed files" }));
     const [, newer, older] = files.getAllByRole("row");
     expect(within(newer!).getByText("Support link: included")).toBeVisible();
@@ -349,9 +338,8 @@ describe("The features file tab", () => {
   });
 
   it("shows each list whole, with no page controls, and says when one is empty", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([HELD], []));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([HELD], []));
+    const panel = await openTab();
     expect(within(await panel.findByRole("table", { name: "Signing requests" })).getAllByRole("row")).toHaveLength(2);
     expect(within(await panel.findByRole("table", { name: "Signed files" })).getByText("No results.")).toBeVisible();
     expect(panel.queryByRole("button", { name: /page/i })).toBeNull();
@@ -369,8 +357,8 @@ function delivery(fields: Partial<Delivery>): Delivery {
 }
 
 describe("Delivering the features file", () => {
-  async function filesTable(user: ReturnType<typeof userEvent.setup>) {
-    const panel = await openTab(user);
+  async function filesTable() {
+    const panel = await openTab();
     return { panel, files: within(await panel.findByRole("table", { name: "Signed files" })) };
   }
 
@@ -384,9 +372,8 @@ describe("Delivering the features file", () => {
     ["a server that cannot receive yet", delivery({ state: "refused", result: "server_cannot_receive_features", exit_status: 126 }), "Server cannot receive yet",
       "This server cannot receive features files yet: the platform's installer is not on it."],
   ] as [string, Delivery | undefined, string, string | null][])("shows %s per server", async (_name, row, label, detail) => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [FILE], undefined, { ...NO_DELIVERIES, servers: [SERVER_A], results: row ? [row] : [] }));
-    const { files } = await filesTable(user);
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([], [FILE], undefined, { ...NO_DELIVERIES, servers: [SERVER_A], results: row ? [row] : [] }));
+    const { files } = await filesTable();
     const cell = within(await files.findByLabelText("Delivery to server-a"));
     expect(cell.getByText(label)).toBeVisible();
     if (detail) expect(cell.getByText(new RegExp(detail.slice(0, 30)))).toBeVisible();
@@ -395,13 +382,12 @@ describe("Delivering the features file", () => {
   });
 
   it("shows the confirmed file's days left and what each server reports, and that there is none when none is confirmed", async () => {
-    const user = userEvent.setup();
     const reporting = { ...SERVER_A, reported: { version: 1765190000, valid: true, expires_at: "2027-01-07T10:00:00Z", days_left: 30, suspended: null } };
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [FILE], undefined, {
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([], [FILE], undefined, {
       servers: [reporting, SERVER_B], results: [],
       confirmed: { file: "f0", version: 1765000000, expires_at: "2026-12-16T10:00:00Z", days_left: 8 },
     }));
-    const { panel, files } = await filesTable(user);
+    const { panel, files } = await filesTable();
     const summary = await panel.findByLabelText("Confirmed file");
     expect(summary).toHaveTextContent("version 6 Dec 2025, 07:46, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
     const reports = within(panel.getByRole("list", { name: "What the servers report" }));
@@ -410,9 +396,8 @@ describe("Delivering the features file", () => {
   });
 
   it("says when no file is confirmed yet", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [FILE]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([], [FILE]));
+    const panel = await openTab();
     expect(await panel.findByText("No features file is confirmed on this client's servers yet.")).toBeVisible();
   });
 
@@ -424,7 +409,7 @@ describe("Delivering the features file", () => {
       ...NO_DELIVERIES, servers: [SERVER_A, SERVER_B],
       results: [delivery({ id: "d0", server: "s2", server_label: "server-b", state: "confirmed", result: "installed", reported_version: FILE.version })],
     };
-    const { fetch } = renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], async (request, url) => {
+    const { fetch } = renderPart(section(), meWith("clients.view", "features.sign"), serve([], [FILE], async (request, url) => {
       if (url.pathname === "/api/clients/c1/features/deliveries/") return Response.json(deliveries);
     if (url.pathname === "/api/clients/c1/features/mac-rotation/" && request.method === "GET") return Response.json({ results: [] });
       if (url.pathname === "/api/auth/step-up/") {
@@ -440,7 +425,7 @@ describe("Delivering the features file", () => {
       }
       return undefined;
     }));
-    const { panel } = await filesTable(user);
+    const { panel } = await filesTable();
     await user.click(await panel.findByRole("button", { name: "Deliver" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 8 Dec 2025, 12:33 to the servers of Client A" }));
     expect(dialog.getByRole("list", { name: "Servers" })).toHaveTextContent("server-a");
@@ -460,10 +445,10 @@ describe("Delivering the features file", () => {
 
   it("shows a pre-check refusal in the dialog", async () => {
     const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], (_request, url) =>
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [FILE], (_request, url) =>
       url.pathname === "/api/features/files/f1/deliver/" ? apiError(409, "host_hold", { detail: "The server is in its 1-hour hold." }) : undefined,
     { ...NO_DELIVERIES, servers: [SERVER_A] }));
-    const { panel } = await filesTable(user);
+    const { panel } = await filesTable();
     await user.click(await panel.findByRole("button", { name: "Deliver" }));
     const dialog = within(await screen.findByRole("dialog", { name: /Deliver version/ }));
     await user.click(dialog.getByRole("button", { name: "Deliver" }));
@@ -477,28 +462,25 @@ describe("Delivering the features file", () => {
     ["for a superseded file", meWith("clients.view", "features.sign"), { ...FILE, state: "superseded" as const }, false],
     ["for a confirmed file", meWith("clients.view", "features.sign"), { ...FILE, state: "confirmed" as const }, false],
   ])("offers no Deliver button %s", async (_name, me, file) => {
-    const user = userEvent.setup();
-    renderApp("/clients", me, serve([], [file], undefined, { ...NO_DELIVERIES, servers: [SERVER_A] }));
-    const { panel } = await filesTable(user);
+    renderPart(section(), me, serve([], [file], undefined, { ...NO_DELIVERIES, servers: [SERVER_A] }));
+    const { panel } = await filesTable();
     await panel.findByLabelText(file.rotation ? "Confirmed file" : "Delivery to server-a");
     expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull();
   });
 
   it("offers no Deliver button for an archived client", async () => {
-    const user = userEvent.setup();
     const archived = { ...CLIENT, status: "archived" };
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE], (_request, url) =>
+    renderPart(section(true), meWith("clients.view", "features.sign"), serve([], [FILE], (_request, url) =>
       url.pathname === "/api/clients/c1/" ? Response.json(archived) : url.pathname === "/api/clients/" ? Response.json(page([archived])) : undefined,
     { ...NO_DELIVERIES, servers: [SERVER_A] }));
-    const { files, panel } = await filesTable(user);
+    const { files, panel } = await filesTable();
     expect(await files.findByText("Not delivered")).toBeVisible();
     expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull();
   });
 
   it("offers no Deliver button with no server in service", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([], [FILE]));
-    const { files, panel } = await filesTable(user);
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([], [FILE]));
+    const { files, panel } = await filesTable();
     expect(await files.findByText("No server in service.")).toBeVisible();
     expect(panel.queryByRole("button", { name: "Deliver" })).toBeNull();
   });
@@ -528,24 +510,22 @@ const ROTATION: MacRotation = {
 const OWNER_SIGNER = { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE };
 
 async function openMoveDialog(user: ReturnType<typeof userEvent.setup>) {
-  const panel = await openTab(user);
+  const panel = await openTab();
   await user.click(await panel.findByRole("button", { name: "Move to the panel's key" }));
   return within(await screen.findByRole("dialog", { name: "Move Client A to the panel's key" }));
 }
 
 describe("Moving a client to the panel's key (GAP 7)", () => {
   it("is offered only to an Owner with features.sign", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", meWith("clients.view", "features.sign"), serve([]));
-    const panel = await openTab(user);
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([]));
+    const panel = await openTab();
     expect(await panel.findByRole("button", { name: "Sign features file" })).toBeVisible();
     expect(panel.queryByRole("button", { name: "Move to the panel's key" })).toBeNull();
   });
 
   it("is not offered once a panel-signed file was confirmed", async () => {
-    const user = userEvent.setup();
-    renderApp("/clients", OWNER_SIGNER, serve([], [{ ...FILE, state: "confirmed" }]));
-    const panel = await openTab(user);
+    renderPart(section(), OWNER_SIGNER, serve([], [{ ...FILE, state: "confirmed" }]));
+    const panel = await openTab();
     expect(await panel.findByRole("button", { name: "Sign features file" })).toBeVisible();
     expect(panel.queryByRole("button", { name: "Move to the panel's key" })).toBeNull();
   });
@@ -555,7 +535,7 @@ describe("Moving a client to the panel's key (GAP 7)", () => {
     const bodies: unknown[] = [];
     const purposes: string[] = [];
     let proven = false;
-    renderApp("/clients", OWNER_SIGNER, serve([], [], async (request, url) => {
+    renderPart(section(), OWNER_SIGNER, serve([], [], async (request, url) => {
       if (url.pathname === "/api/clients/c1/features/mac-rotation/check/") {
         bodies.push(await request.json());
         return Response.json(CHECKED);
@@ -599,7 +579,7 @@ describe("Moving a client to the panel's key (GAP 7)", () => {
 
   it.each(["bad_signature", "not_panel_key", "wrong_client", "expired", "already_uploaded"])("says why %s is refused, in words", async (code) => {
     const user = userEvent.setup();
-    renderApp("/clients", OWNER_SIGNER, serve([], [], (_request, url) =>
+    renderPart(section(), OWNER_SIGNER, serve([], [], (_request, url) =>
       url.pathname === "/api/clients/c1/features/mac-rotation/check/" ? apiError(400, code) : undefined));
     const dialog = await openMoveDialog(user);
     await user.type(dialog.getByLabelText("Or paste it"), "x");
@@ -609,15 +589,14 @@ describe("Moving a client to the panel's key (GAP 7)", () => {
   });
 
   it("shows the move's state and how many servers confirmed it, to every reader", async () => {
-    const user = userEvent.setup();
     const deliveries: Deliveries = {
       servers: [{ id: "s1", label: "app-1", status: "ready", reported: null }, { id: "s2", label: "app-2", status: "ready", reported: null }],
       confirmed: null,
       results: [delivery({ id: "d1", file: "f1", server: "s1", server_label: "app-1", state: "confirmed", result: "rotated" })],
     };
-    renderApp("/clients", meWith("clients.view", "features.manage"), serve([], [{ ...FILE, mac_rotation: "m1", state: "delivered" }], (_request, url) =>
+    renderPart(section(), meWith("clients.view", "features.manage"), serve([], [{ ...FILE, mac_rotation: "m1", state: "delivered" }], (_request, url) =>
       url.pathname === "/api/clients/c1/features/mac-rotation/" ? Response.json({ results: [ROTATION] }) : undefined, deliveries));
-    const panel = await openTab(user);
+    const panel = await openTab();
     const status = within(await panel.findByRole("region", { name: "Move to the panel's key" }));
     expect(status.getByText("Being delivered")).toBeVisible();
     expect(status.getByText(/of/).textContent).toMatch(/1 of 2 servers confirmed/);
@@ -638,9 +617,9 @@ describe("A partly done move (GAP 7)", () => {
       confirmed: null,
       results: [],
     };
-    renderApp("/clients", OWNER_SIGNER, serve([], [{ ...FILE, version: 1765200000 }], (_request, url) =>
+    renderPart(section(), OWNER_SIGNER, serve([], [{ ...FILE, version: 1765200000 }], (_request, url) =>
       url.pathname === "/api/clients/c1/features/mac-rotation/" ? Response.json({ results: [{ ...ROTATION, state: "partial" }] }) : undefined, deliveries));
-    const panel = await openTab(user);
+    const panel = await openTab();
     const status = within(await panel.findByRole("region", { name: "Move to the panel's key" }));
     expect(status.getByText("Partly done: some servers still on the Mac key")).toBeVisible();
     expect(panel.getByRole("button", { name: "Move to the panel's key" })).toBeVisible(); // a new rotation for app-2

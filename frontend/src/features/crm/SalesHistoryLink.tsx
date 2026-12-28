@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { crmReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { useGetProspectByClientQuery } from "./crmApi";
 
@@ -13,12 +14,13 @@ import { useGetProspectByClientQuery } from "./crmApi";
  */
 export function SalesHistoryLink({ clientId }: { clientId: string }) {
   const me = useMe();
+  const tx = useBoardText();
   const reads = crmReaders.some((key) => hasPermission(me, key));
   const lead = useGetProspectByClientQuery(clientId, { skip: !reads }).currentData;
   if (!reads || !lead) return null;
   return (
-    <Link to={`/crm/leads/${encodeURIComponent(lead.id)}`} className="text-sm font-medium text-primary-text hover:underline">
-      Sales history
+    <Link to={`/crm/leads/${encodeURIComponent(lead.id)}`} className="text-[13px] font-medium text-primary-text hover:underline">
+      {tx("Sales history")}
     </Link>
   );
 }
