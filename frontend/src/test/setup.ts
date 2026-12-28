@@ -1,9 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
 import { resetQueryWriter } from "@/lib/useUrlFilters";
+
+// The first findBy of a file also waits for the page's own code to load: more than the default second on a busy machine.
+// Under the 15 s of a test (vite.config.ts), so a thing that never comes still fails with its own message.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom lacks the pointer-capture and scrolling methods Radix Select calls; no-ops are enough for keyboard and click tests.
 Element.prototype.hasPointerCapture ??= () => false;
