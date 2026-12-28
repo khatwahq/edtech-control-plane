@@ -3,18 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { ListHeader } from "@/components/layout/PageHeader";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Day } from "@/components/ui/day";
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { Dialog } from "@/components/ui/dialog";
+import { SheetBody, SheetFrame } from "@/components/ui/form-sheet";
 import { QueryError } from "@/components/ui/query-error";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,7 +29,7 @@ import { describeApiError } from "@/lib/api/errorMessages";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { usePageThatExists } from "@/lib/usePageThatExists";
 import { useUrlFilter } from "@/lib/useUrlFilters";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { BulkArchive } from "./BulkArchive";
 import {
@@ -61,6 +56,7 @@ import {
   STAGE_LABELS,
   labelOf,
 } from "./labels";
+import { Code, Fact, Facts, PartNote } from "./sheetParts";
 
 const FILTERS = [
   "search",
@@ -91,21 +87,6 @@ function tabOf({ stage, status }: Values): string {
   );
 }
 
-function Detail({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="grid grid-cols-3 gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
-    </div>
-  );
-}
-
 function ClientSheet({
   id,
   canManage,
@@ -117,6 +98,7 @@ function ClientSheet({
   close: () => void;
   returnFocus: () => void;
 }) {
+  const fill = useFilledBoardText();
   const { currentData: client, error, refetch } = useGetClientQuery(id);
   const [archive] = useArchiveClientMutation();
   const me = useMe();
@@ -130,247 +112,115 @@ function ClientSheet({
   const readsDeployments = deployReaders.some((key) => hasPermission(me, key)); // the Deployments tab (PR 3g)
   // Every section stays mounted (the inactive ones hidden), so a choice or a form in progress survives a tab switch.
   const [section, setSection] = useState("details");
+  const LINK = "text-[13px] font-medium text-primary-text hover:underline";
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <SheetContent
-        className="w-full sm:max-w-lg overflow-y-auto"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocus();
-        }}
-      >
-        <SheetHeader className="border-b pb-4 mb-4">
-          <SheetTitle className="break-words pe-8">
-            {client?.name ?? "Client details"}
-          </SheetTitle>
-          <SheetDescription>
-            {client
-              ? `${labelOf(KIND_LABELS, client.kind)} · ${client.slug}`
-              : "Client details"}
-          </SheetDescription>
-          {client && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Badge variant="silver">
-                {labelOf(STAGE_LABELS, client.stage)}
-              </Badge>
-              <ClientStatusBadge client={client} />
-              {readsBusiness && (
-                <Link
-                  to={businessPath(client.id)}
-                  className="text-sm font-medium text-primary-text hover:underline"
-                >
-                  Business numbers
-                </Link>
-              )}
-              {readsFinance && (
-                <Link
-                  to={clientContractsPath(client.id)}
-                  className="text-sm font-medium text-primary-text hover:underline"
-                >
-                  Finance
-                </Link>
-              )}
-              {editsBrand && client.kind === "customer" && client.status !== "archived" && (
-                <Link
-                  to={clientBrandPath(client.id)}
-                  className="text-sm font-medium text-primary-text hover:underline"
-                >
-                  Brand
-                </Link>
-              )}
-              <SalesHistoryLink clientId={client.id} />
-              {(canManage || canSuspend) && (
-                <div className="ms-auto flex flex-wrap gap-2">
-                  {canSuspend && <SuspendActions client={client} />}
-                  {canManage && client.status !== "archived" && (
-                    <ClientEditor client={client} />
-                  )}
-                  {!canManage ? null : client.status === "archived" ? (
-                    <ConfirmAction
-                      trigger="Restore"
-                      title={`Restore ${client.name}?`}
-                      confirmLabel="Restore client"
-                      success="Client restored."
-                      description={
-                        <p>
-                          The client comes back as active, with its servers and
-                          contacts as they were.
-                        </p>
-                      }
-                      version={client.version}
-                      run={(version) =>
-                        archive({ id: client.id, version, restore: true })
-                      }
-                    />
-                  ) : (
-                    <ConfirmAction
-                      trigger="Archive"
-                      danger
-                      title={`Archive ${client.name}?`}
-                      confirmLabel="Archive client"
-                      success="Client archived."
-                      description={
-                        <>
-                          <p>
-                            An archived client is kept for history and hidden
-                            from the default list. Nothing is deleted, and it
-                            can be restored.
-                          </p>
-                          <p>
-                            Its servers stay assigned; no server can be newly
-                            assigned to it while it is archived.
-                          </p>
-                        </>
-                      }
-                      version={client.version}
-                      run={(version) => archive({ id: client.id, version })}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </SheetHeader>
-        <div>
-          {error ? (
-            <div className="pt-6">
-              <QueryError
-                title="Could not load this client"
-                error={error}
-                retry={refetch}
-              />
-            </div>
-          ) : !client ? (
-            <div className="pt-6">
-              <Spinner />
-            </div>
-          ) : (
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+      <SheetFrame title={client?.name ?? fill("Client details")} description={client ? `${fill(labelOf(KIND_LABELS, client.kind))} · ${client.slug}` : fill("Client details")}
+        onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus(); }}>
+        <SheetBody>
+          {error ? <QueryError title={fill("Could not load this client")} error={error} retry={refetch} /> : !client ? <Spinner /> : (
             <>
-            {client.business_source_missing && <NoBusinessSource />}
-            <Tabs value={section} onValueChange={setSection} className="pt-2">
-              {/* wraps rather than widening the sheet when a reader has every tab */}
-              <TabsList aria-label="Client sections" className="h-auto flex-wrap justify-start">
-                <TabsTrigger value="details">Details</TabsTrigger>
-                <TabsTrigger value="contacts">
-                  Contacts
-                  <span className="ml-1 rounded-full bg-gray-200 px-1.5 text-xs text-gray-700">
-                    {client.contacts.length}
-                  </span>
-                </TabsTrigger>
-                <TabsTrigger value="releases">Releases</TabsTrigger>
-                {managesPackages && <TabsTrigger value="package">Package</TabsTrigger>}
-                {readsFeatureFiles && <TabsTrigger value="features-file" className="whitespace-nowrap">Features file</TabsTrigger>}
-                {readsDeployments && <TabsTrigger value="deployments">Deployments</TabsTrigger>}
-              </TabsList>
-              <TabsContent
-                value="details"
-                forceMount
-                hidden={section !== "details"}
-                className="space-y-4"
-              >
-                <dl className="divide-y divide-border text-sm">
-                  <Detail label="Stage">
-                    {labelOf(STAGE_LABELS, client.stage)}
-                  </Detail>
-                  <Detail label="Status">
-                    <ClientStatusBadge client={client} />
-                  </Detail>
-                  <Detail label="Support policy">
-                    {labelOf(POLICY_LABELS, client.support_policy)}
-                  </Detail>
-                  <Detail label="Support until">
-                    <Day value={client.support_until} />
-                  </Detail>
-                  <Detail label="Contract">
-                    {client.contract_start || client.contract_end ? (
-                      <>
-                        <Day value={client.contract_start} /> –{" "}
-                        <Day value={client.contract_end} />
-                      </>
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-t3">
+                  <StatusBadge>{fill(labelOf(STAGE_LABELS, client.stage))}</StatusBadge>
+                  <ClientStatusBadge client={client} />
+                  <span>{fill(labelOf(KIND_LABELS, client.kind))}</span>
+                  <Code>{client.slug}</Code>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
+                  {readsBusiness && <Link to={businessPath(client.id)} className={LINK}>{fill("Business numbers")}</Link>}
+                  {readsFinance && <Link to={clientContractsPath(client.id)} className={LINK}>{fill("Finance")}</Link>}
+                  {editsBrand && client.kind === "customer" && client.status !== "archived" && <Link to={clientBrandPath(client.id)} className={LINK}>{fill("Brand")}</Link>}
+                  <SalesHistoryLink clientId={client.id} />
+                </div>
+                {(canManage || canSuspend) && (
+                  <div className="flex flex-wrap gap-2">
+                    {canSuspend && <SuspendActions client={client} />}
+                    {canManage && client.status !== "archived" && <ClientEditor client={client} />}
+                    {!canManage ? null : client.status === "archived" ? (
+                      <ConfirmAction
+                        trigger="Restore"
+                        title={fill("Restore {name}?", { name: client.name })}
+                        confirmLabel="Restore client"
+                        success="Client restored."
+                        description={<p>{fill("The client comes back as active, with its servers and contacts as they were.")}</p>}
+                        version={client.version}
+                        run={(version) => archive({ id: client.id, version, restore: true })}
+                      />
                     ) : (
-                      <>
-                        <span>—</span>
-                        {readsFinance && (
-                          <Link to={clientContractsPath(client.id)} className="ms-3 text-primary-text underline-offset-4 hover:underline">
-                            Record the contract
-                          </Link>
-                        )}
-                      </>
+                      <ConfirmAction
+                        trigger="Archive"
+                        danger
+                        title={fill("Archive {name}?", { name: client.name })}
+                        confirmLabel="Archive client"
+                        success="Client archived."
+                        description={
+                          <>
+                            <p>{fill("An archived client is kept for history and hidden from the default list. Nothing is deleted, and it can be restored.")}</p>
+                            <p>{fill("Its servers stay assigned; no server can be newly assigned to it while it is archived.")}</p>
+                          </>
+                        }
+                        version={client.version}
+                        run={(version) => archive({ id: client.id, version })}
+                      />
                     )}
-                  </Detail>
-                  <Detail label="Support WhatsApp group link">
-                    {client.support_whatsapp_url ? (
-                      <SelectableValue value={client.support_whatsapp_url} label="Support WhatsApp group link" />
-                    ) : (
-                      <span className="text-muted-foreground">Not set</span>
-                    )}
-                  </Detail>
-                  <Detail label="Notes">
-                    <span className="whitespace-pre-wrap">
-                      {client.notes || "—"}
-                    </span>
-                  </Detail>
-                  <Detail label="Updates">
-                    <EligibilityBadge eligibility={client.update_eligibility} />
-                  </Detail>
-                </dl>
-                {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
-                {editsBrand && client.kind === "customer" && <BrandEditNote clientId={client.id} />}
-                <p className="text-xs text-muted-foreground">
-                  Enforced by the deploy engine: a client that may not receive
-                  updates gets no deployment.
-                </p>
-                {client.stage === "live" && client.status === "active" && (
-                  <p
-                    role="note"
-                    className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-foreground"
-                  >
-                    This client is live: its servers cannot be unassigned,
-                    decommissioned or archived until the client is suspended or
-                    archived.
-                  </p>
+                  </div>
                 )}
-              </TabsContent>
-              <TabsContent
-                value="contacts"
-                forceMount
-                hidden={section !== "contacts"}
-              >
-                <Contacts client={client} canManage={canManage} />
-              </TabsContent>
-              <TabsContent
-                value="releases"
-                forceMount
-                hidden={section !== "releases"}
-              >
-                <PinSection client={client} canManage={canManage} />
-              </TabsContent>
-              {managesPackages && (
-                <TabsContent value="package" forceMount hidden={section !== "package"}>
-                  <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+              </div>
+              {client.business_source_missing && <NoBusinessSource />}
+              <Tabs value={section} onValueChange={setSection}>
+                {/* wraps rather than widening the sheet when a reader has every tab */}
+                <TabsList aria-label={fill("Client sections")}>
+                  <TabsTrigger value="details">{fill("Details")}</TabsTrigger>
+                  <TabsTrigger value="contacts">{fill("Contacts")}<span className="text-t3">{client.contacts.length}</span></TabsTrigger>
+                  <TabsTrigger value="releases">{fill("Releases")}</TabsTrigger>
+                  {managesPackages && <TabsTrigger value="package">{fill("Package")}</TabsTrigger>}
+                  {readsFeatureFiles && <TabsTrigger value="features-file">{fill("Features file")}</TabsTrigger>}
+                  {readsDeployments && <TabsTrigger value="deployments">{fill("Deployments")}</TabsTrigger>}
+                </TabsList>
+                <TabsContent value="details" forceMount hidden={section !== "details"} className="flex flex-col gap-3.5 [&[hidden]]:hidden">
+                  <Facts>
+                    <Fact label={fill("Support policy")}>{fill(labelOf(POLICY_LABELS, client.support_policy))}</Fact>
+                    <Fact label={fill("Support until")}><Day value={client.support_until} /></Fact>
+                    <Fact label={fill("Contract")}>
+                      {client.contract_start || client.contract_end ? <><Day value={client.contract_start} /> – <Day value={client.contract_end} /></> : (
+                        <><span>—</span>{readsFinance && <Link to={clientContractsPath(client.id)} className="ms-3 text-primary-text underline-offset-4 hover:underline">{fill("Record the contract")}</Link>}</>
+                      )}
+                    </Fact>
+                    <Fact label={fill("Support WhatsApp group link")}>
+                      {client.support_whatsapp_url ? <SelectableValue value={client.support_whatsapp_url} label={fill("Support WhatsApp group link")} /> : <span className="text-t3">{fill("Not set")}</span>}
+                    </Fact>
+                    <Fact label={fill("Notes")}><span dir="auto" className="whitespace-pre-wrap">{client.notes || "—"}</span></Fact>
+                    <Fact label={fill("Updates")}><EligibilityBadge eligibility={client.update_eligibility} /></Fact>
+                  </Facts>
+                  {client.status !== "archived" && <SuspensionNote clientId={client.id} />}
+                  {editsBrand && client.kind === "customer" && <BrandEditNote clientId={client.id} />}
+                  <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{fill("Enforced by the deploy engine: a client that may not receive updates gets no deployment.")}</p>
+                  {client.stage === "live" && client.status === "active" && (
+                    <PartNote tone="info"><p className="m-0">{fill("This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.")}</p></PartNote>
+                  )}
                 </TabsContent>
-              )}
-              {readsFeatureFiles && (
-                <TabsContent value="features-file" forceMount hidden={section !== "features-file"}>
-                  <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
-                </TabsContent>
-              )}
-              {readsDeployments && (
-                <TabsContent value="deployments" forceMount hidden={section !== "deployments"}>
-                  <ClientDeployments client={client} />
-                </TabsContent>
-              )}
-            </Tabs>
+                <TabsContent value="contacts" forceMount hidden={section !== "contacts"}><Contacts client={client} canManage={canManage} /></TabsContent>
+                <TabsContent value="releases" forceMount hidden={section !== "releases"}><PinSection client={client} canManage={canManage} /></TabsContent>
+                {managesPackages && (
+                  <TabsContent value="package" forceMount hidden={section !== "package"}>
+                    <ClientPackageSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+                  </TabsContent>
+                )}
+                {readsFeatureFiles && (
+                  <TabsContent value="features-file" forceMount hidden={section !== "features-file"}>
+                    <FeaturesFileSection clientId={client.id} clientName={client.name} archived={client.status === "archived"} />
+                  </TabsContent>
+                )}
+                {readsDeployments && (
+                  <TabsContent value="deployments" forceMount hidden={section !== "deployments"}><ClientDeployments client={client} /></TabsContent>
+                )}
+              </Tabs>
             </>
           )}
-        </div>
-      </SheetContent>
-    </Sheet>
+        </SheetBody>
+      </SheetFrame>
+    </Dialog>
   );
 }
 
@@ -497,7 +347,7 @@ export function ClientsPage() {
           <SearchBox className="ms-auto max-sm:w-full" label="Search clients" placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
         </div>
         <BoardSelectionBar count={chosen.length} onClear={() => setSelection({})}>
-          <BulkArchive label={tx(archivedTab ? "Restore" : "Archive")} restore={archivedTab} onDone={() => setSelection({})}
+          <BulkArchive restore={archivedTab} onDone={() => setSelection({})}
             clients={chosen.filter((client) => (client.status === "archived") === archivedTab)} />
         </BoardSelectionBar>
 

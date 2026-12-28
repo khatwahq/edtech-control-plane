@@ -1,4 +1,3 @@
-import { Archive, ArchiveRestore } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -7,20 +6,22 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api/errorMessages";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type Client, useArchiveClientMutation } from "./fleetApi";
+import { PartNote } from "./sheetParts";
 
 /**
  * Archive or restore the selected clients: the existing per-client endpoint, one request after another, each naming the
  * version shown in the list when the person confirmed. A client changed meanwhile is refused by the server (409) and
  * left as it is: never retried on a newer version the person did not see. Nothing is exported or downloaded.
  */
-export function BulkArchive({ clients, restore, onDone, label }: { clients: Client[]; restore: boolean; onDone: () => void; /** The Clients list's selection bar: a 24 px board button with this word (the dialog is unchanged). */ label?: string }) {
+export function BulkArchive({ clients, restore, onDone }: { clients: Client[]; restore: boolean; onDone: () => void }) {
+  const fill = useFilledBoardText();
   const [archive] = useArchiveClientMutation();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<{ name: string; reason: string }[]>([]);
-  const verb = restore ? "Restore" : "Archive";
   const count = clients.length;
   if (!count) return null;
 
@@ -35,50 +36,45 @@ export function BulkArchive({ clients, restore, onDone, label }: { clients: Clie
     }
     setBusy(false);
     setFailures(failed);
-    if (done) toast.success(`${done} ${done === 1 ? "client" : "clients"} ${restore ? "restored" : "archived"}.`);
+    if (done) toast.success(fill(done === 1 ? (restore ? "Client restored." : "Client archived.") : restore ? "{count} clients restored." : "{count} clients archived.", { count: done }));
     if (!failed.length) {
       setOpen(false);
       onDone();
     }
   }
 
+  const one = count === 1;
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!busy) { setFailures([]); setOpen(next); } }}>
       <AlertDialogTrigger asChild>
-        {label ? (
-          <Button variant="secondary" size="compact" aria-label={`${verb} ${count}`}>{label}</Button>
-        ) : (
-          <Button variant="ghost" size="lg" className="hover:bg-gray-50/15 hover:text-white space-x-2">
-            {restore ? <ArchiveRestore className="w-4 h-4" aria-hidden="true" /> : <Archive className="w-4 h-4" aria-hidden="true" />}
-            <span>{verb} {count}</span>
-          </Button>
-        )}
+        <Button variant="secondary" size="compact" aria-label={fill(restore ? "Restore {count}" : "Archive {count}", { count })}>{fill(restore ? "Restore" : "Archive")}</Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogTitle>{verb} {count} {count === 1 ? "client" : "clients"}?</AlertDialogTitle>
+        <AlertDialogTitle>
+          {fill(one ? (restore ? "Restore 1 client?" : "Archive 1 client?") : restore ? "Restore {count} clients?" : "Archive {count} clients?", { count })}
+        </AlertDialogTitle>
         <AlertDialogDescription asChild>
-          <div className="space-y-2">
-            <p>
-              {restore
+          <div className="flex flex-col gap-2">
+            <p className="m-0">
+              {fill(restore
                 ? "Each client comes back as active, with its servers and contacts as they were."
-                : "Archived clients are kept for history and hidden from the default list. Nothing is deleted, and each can be restored."}
+                : "Archived clients are kept for history and hidden from the default list. Nothing is deleted, and each can be restored.")}
             </p>
-            <p>Each one is sent on its own, on the version shown in the list. A client someone changed meanwhile is left unchanged.</p>
+            <p className="m-0">{fill("Each one is sent on its own, on the version shown in the list. A client someone changed meanwhile is left unchanged.")}</p>
           </div>
         </AlertDialogDescription>
         {failures.length > 0 && (
-          <div role="alert" className="mt-3 space-y-1 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-gray-900">
-            <p className="font-medium">Not {restore ? "restored" : "archived"}:</p>
-            <ul className="list-disc ps-5">
-              {failures.map((failure) => <li key={failure.name}>{failure.name}: {failure.reason}</li>)}
+          <PartNote tone="bad" role="alert" title={fill(restore ? "Not restored:" : "Not archived:")}>
+            <ul className="m-0 list-disc ps-5">
+              {failures.map((failure) => <li key={failure.name}><span dir="auto">{failure.name}</span>: {fill(failure.reason)}</li>)}
             </ul>
-          </div>
+          </PartNote>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel asChild><Button variant="ghost" disabled={busy}>{failures.length ? "Close" : "Cancel"}</Button></AlertDialogCancel>
+          <AlertDialogCancel asChild><Button variant="ghost" disabled={busy}>{fill(failures.length ? "Close" : "Cancel")}</Button></AlertDialogCancel>
           {!failures.length && (
-            <Button variant={restore ? "default" : "destructive"} disabled={busy} onClick={() => void run()}>
-              {verb} {count === 1 ? "client" : "clients"}
+            <Button variant={restore ? "default" : "dangerConfirm"} disabled={busy} onClick={() => void run()}>
+              {fill(one ? (restore ? "Restore client" : "Archive client") : restore ? "Restore clients" : "Archive clients")}
             </Button>
           )}
         </AlertDialogFooter>

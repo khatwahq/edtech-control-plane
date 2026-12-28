@@ -1,9 +1,14 @@
 import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 
+import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-const Tabs = TabsPrimitive.Root;
+/** Radix lays tabs out left to right unless told: they and what they hold follow the page's own direction. */
+function Tabs(props: React.ComponentPropsWithoutRef<typeof TabsPrimitive.Root>) {
+  const { dir } = useT();
+  return <TabsPrimitive.Root dir={dir} {...props} />;
+}
 
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
@@ -12,7 +17,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center rounded-md bg-tabs-surface border border-border",
+      "inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-soft p-0.5",
       className
     )}
     {...props}
@@ -27,7 +32,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex items-center justify-center rounded-md px-5 py-1 h-10 text-md text-gray-600 font-normal ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-primary-strong data-[state=active]:font-medium data-[state=active]:text-white",
+      "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[12.5px] text-t2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 data-[state=active]:bg-raised data-[state=active]:font-medium data-[state=active]:text-t1 data-[state=active]:shadow-seg",
       className
     )}
     {...props}
@@ -42,7 +47,7 @@ const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      "mt-2 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+      "mt-4 rounded-md ring-offset-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
       className
     )}
     {...props}
