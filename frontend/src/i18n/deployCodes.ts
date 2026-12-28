@@ -197,7 +197,7 @@ export const STEP_AR: Record<string, string> = {
   unchanged: "شغّال أصلًا",
   backup: "نسخة احتياطية قبل النشر",
   verify_images: "التأكد من الملفات",
-  dependencies: "قاعدة البيانات وRedis",
+  dependencies: "قاعدة البيانات، Redis",
   check_deploy: "فحص البرنامج",
   migration_gate: "فحص تغييرات قاعدة البيانات",
   features_gate: "فحص المزايا",
