@@ -14,6 +14,8 @@ export const DEPLOYMENTS_AR: Record<string, string> = {
   "Latest release": "آخر إصدار",
   "Servers on latest": "سيرفرات على الأحدث",
   "{n} on {tag}": "{n} على {tag}",
+  "{n} on other versions": "{n} على إصدارات تانية",
+  "{n} not recorded": "{n} مش متسجّل",
   "All of them": "كلهم",
   "The rest have no version recorded": "الباقي نسختهم مش متسجّلة",
   "No server in service yet": "لسه مفيش سيرفر شغّال",

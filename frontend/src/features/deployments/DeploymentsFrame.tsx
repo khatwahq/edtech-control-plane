@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { deployReaders, releaseReaders } from "@/components/layout/navigation";
+import { clientReaders, deployReaders, releaseReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 const TABS = [
-  { id: "deployments", label: "Deployments", to: "/deployments", readers: deployReaders },
-  { id: "releases", label: "Releases", to: "/releases", readers: releaseReaders },
+  { id: "deployments", label: "Deployments", to: "/deployments", readers: [deployReaders, clientReaders] },
+  { id: "releases", label: "Releases", to: "/releases", readers: [releaseReaders] },
 ] as const;
 
 /** The frame of the two pages (Screens 23 and 35): the title with its button, then the tabs this person may open. */
@@ -23,7 +23,7 @@ export function DeploymentsFrame({ current, action, children }: { current: (type
         {action && <span className="ms-auto">{action}</span>}
       </div>
       <nav aria-label={tx("Deployments and releases")} className="flex border-b border-line">
-        {TABS.filter((tab) => tab.readers.some((key) => hasPermission(me, key))).map((tab) => (
+        {TABS.filter((tab) => tab.readers.every((keys) => keys.some((key) => hasPermission(me, key)))).map((tab) => (
           <Link key={tab.id} to={tab.to} aria-current={tab.id === current ? "page" : undefined}
             className={cn("-mb-px me-[22px] inline-flex h-10 items-center border-b-2 text-[13.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ar:text-[14px]", tab.id === current ? "border-primary font-semibold text-t1" : "border-transparent font-medium text-t3 hover:text-t1")}>
             {tx(tab.label)}
