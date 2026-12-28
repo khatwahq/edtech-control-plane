@@ -899,6 +899,7 @@ const BASE_AR: Record<string, string> = {
  "selected · rule": "اتحددوا",
  "shown": "ظاهرة",
  "Custom features": "مميزات مخصصة",
+ "Several versions": "أكتر من إصدار",
  "Older version of the package": "نسخة أقدم من الباقة",
  "Has a balance due": "عليهم متبقي",
  "Updates blocked": "التحديثات ممنوعة",
