@@ -71,6 +71,11 @@ def test_the_content_is_the_same_in_another_revision_and_not_with_another_number
     assert {same, later} == {VECTOR["content_sha256"]} and other != VECTOR["content_sha256"]
 
 
+def test_one_question_may_be_in_two_exams():
+    rows = [(row["exam_id"], row["id"]) for row in document.parse(PAYLOAD)["counts"]["questions"]]
+    assert (7, 70) in rows and (8, 70) in rows
+
+
 # --- small numbers ---------------------------------------------------------------------------------------------------
 
 COUNT_PATHS = [
@@ -101,10 +106,19 @@ def test_a_number_is_a_whole_number_or_one_of_the_words(path, value):
         ("state.speaking.by_score.41_60", 12, "can_be_worked_out"),
         ("state.speaking.by_recordings.1", SMALL, "can_be_worked_out"),
         ("counts.questions.1.marks_earned", 23_900, "can_be_worked_out"),
+        # a part so near its whole that the rest is under ten
+        ("state.activity.active_30d", 151, "can_be_worked_out"),
+        ("state.activity.active_and_paid_30d", 55, "can_be_worked_out"),
+        ("state.courses.0.lectures.0.completed", 191, "can_be_worked_out"),
+        ("state.courses.0.lectures.1.reached", 138, "can_be_worked_out"),
+        ("state.cohorts.0.active.0", 79, "can_be_worked_out"),
+        ("counts.exams.0.retakes", 111, "can_be_worked_out"),
+        ("counts.exams.0.ungraded", 119, "can_be_worked_out"),
+        ("rest.exams.0.with_pass_mark", 30, "can_be_worked_out"),
         # the group is withheld, so nothing about it is given
         ("counts.exams.2.score_sum", 50_000, "small_group"),
         ("counts.exams.2.retakes", HIDDEN, "small_group"),
-        ("counts.questions.2.marks_possible", 100, "small_group"),
+        ("counts.questions.3.marks_possible", 100, "small_group"),
         ("state.cohorts.1.active.0", 12, "small_group"),
         ("state.speaking.without_recording.students", SMALL, "small_group"),
         # the month's rest is only what became big enough
@@ -169,6 +183,7 @@ def test_numbers_that_do_not_add_up(path, value):
         ("counts.exams.0.title", "Unit 1", "title_not_allowed"),
         ("state.courses.0.title", "Course", "title_not_allowed"),
         ("counts.exams.0.id", 8, "bad_list"),
+        ("counts.questions.2.exam_id", 7, "bad_list"),  # the same question twice in one exam
         ("counts.exams.0.id", 0, "out_of_range"),
         ("counts.exams.0.attempts", 0, "bad_list"),
         ("counts.questions.0.answered", None, "bad_list"),

@@ -52,10 +52,11 @@ DEVICE_KEYS = ("phone", "tablet", "computer", "unknown")
 EXAM_KEYS = ("id", "title", "attempts", "retakes", "ungraded", "with_pass_mark", "passed", "failed", "score_sum")
 EXAM_COUNTS = ("attempts", "retakes", "ungraded", "with_pass_mark", "passed", "failed")
 QUESTION_KEYS = ("id", "exam_id", "answered", "marks_earned", "marks_possible", "small_side")
+BY_EXAM = ("exam_id", "id")  # one question of the library may be in several exams
 REST_KEYS = ("exams", "questions", "withheld")
 GROUP_KEYS = ("students", "exam_attempts", "score_sum")
 SPEAKING_KEYS = ("with_recording", "without_recording", "by_score", "by_recordings")
-SCORE_BANDS = ("0_20", "21_40", "41_60", "61_80", "81_100")
+SCORE_BANDS = ("0_20", "21_40", "41_60", "61_80", "81_100", "not_scored")
 RECORDING_BANDS = ("1", "2_5", "6_20", "over_20")
 _MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
@@ -113,6 +114,13 @@ def _at_most(part, whole) -> None:
         raise Invalid("does_not_add_up")
 
 
+def _part(part, whole) -> None:
+    """A part beside its whole: 138 of 140 says that 2 did not, so such a part is withheld (``hidden``)."""
+    _at_most(part, whole)
+    if _known(part, whole) and 0 < whole - part < MINIMUM:
+        raise Invalid("can_be_worked_out")
+
+
 def _group(count, others: list) -> None:
     """When the group itself is withheld, nothing else about it is given."""
     if count in (SMALL,) and any(_known(value) or value in (HIDDEN,) for value in others):
@@ -132,10 +140,10 @@ def _title(value: Any) -> None:
         raise Invalid("title_not_allowed")
 
 
-def _rows(value: Any, cap: int, read) -> list[dict]:
+def _rows(value: Any, cap: int, read, by: tuple[str, ...] = ("id",)) -> list[dict]:
     rows = [read(row) for row in base._list(value, cap)]
-    ids = [row["id"] for row in rows]
-    if ids != sorted(set(ids)):  # by id, each once: one order, so one content has one canonical form
+    ids = [tuple(row[key] for key in by) for row in rows]
+    if ids != sorted(set(ids)):  # in order, each once: one content has one canonical form
         raise Invalid("bad_list")
     return rows
 
@@ -152,7 +160,7 @@ def _exam(raw: Any) -> dict:
         raise Invalid("bad_list")
     _group(attempts, [row[key] for key in EXAM_KEYS if key not in ("id", "title", "attempts")])
     for key in ("retakes", "ungraded", "with_pass_mark"):
-        _at_most(row[key], attempts)
+        _part(row[key], attempts)
     _parts(row["with_pass_mark"], [row["passed"], row["failed"]])
     if _known(attempts, row["score_sum"]):
         graded = attempts - row["ungraded"] if _known(row["ungraded"]) else attempts
@@ -182,8 +190,8 @@ def _lecture(raw: Any) -> dict:
     _id(row["id"])
     for key in ("opened", "completed", "reached"):
         _count(row[key])
-    _at_most(row["completed"], row["opened"])
-    _at_most(row["reached"], row["opened"])
+    _part(row["completed"], row["opened"])
+    _part(row["reached"], row["opened"])
     return row
 
 
@@ -220,7 +228,7 @@ def _cohorts(value: Any, day: date) -> None:
             raise Invalid("bad_list")
         _group(joined, active)
         for number in active:
-            _at_most(number, joined)
+            _part(number, joined)
         months.append(month)
     if months != sorted(set(months)):
         raise Invalid("bad_list")
@@ -257,7 +265,7 @@ def _state(value: Any, day: date) -> None:
         ("active_and_paid_30d", ("active_30d", "paid_30d")),
     ):
         for whole in wholes:
-            _at_most(activity[part], activity[whole])
+            _part(activity[part], activity[whole])
     _rows(data["courses"], MAX_COURSES, _course)
     _cohorts(data["cohorts"], day)
     _speaking(data["speaking"])
@@ -279,7 +287,7 @@ def _counts(value: Any, tracker: str) -> None:
         for number in base._object(devices, DEVICE_KEYS).values():
             _count(number)
     _rows(data["exams"], MAX_EXAMS, _exam)
-    _rows(data["questions"], MAX_QUESTIONS, _question)
+    _rows(data["questions"], MAX_QUESTIONS, _question, BY_EXAM)
 
 
 def _rest(value: Any, day: date) -> None:
@@ -294,7 +302,7 @@ def _rest(value: Any, day: date) -> None:
     if type(data["withheld"]) is not bool:
         raise Invalid("bad_shape")
     exams = _rows(data["exams"], MAX_EXAMS, _exam)
-    questions = _rows(data["questions"], MAX_QUESTIONS, _question)
+    questions = _rows(data["questions"], MAX_QUESTIONS, _question, BY_EXAM)
     if any(row["attempts"] in (SMALL,) for row in exams) or any(row["answered"] in (SMALL,) for row in questions):
         raise Invalid("bad_rest")  # still under 10 students: left out, and ``withheld`` says so
 
