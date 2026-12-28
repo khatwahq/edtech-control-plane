@@ -17,7 +17,7 @@ export function NotFoundPage() {
     <PageMessage icon={SearchX} title={t("page.notFound.title")} text={t("page.notFound.text")}>
       <div className="flex flex-wrap justify-center gap-2 pt-2">
         <Button asChild><Link to="/">{t("page.backToToday")}</Link></Button>
-        <Button variant="secondary" onClick={() => window.history.back()}>{t("page.notFound.goBack")}</Button>
+        {window.history.length > 1 && <Button variant="secondary" onClick={() => window.history.back()}>{t("page.notFound.goBack")}</Button>}
       </div>
       {pages.length > 0 && (
         <nav aria-label={t("page.notFound.pages")} className="mt-5 grid w-full grid-cols-2 gap-2.5">
