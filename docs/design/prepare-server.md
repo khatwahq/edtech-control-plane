@@ -179,3 +179,30 @@ setup".
 - **The dialog** shows the progress as "Fetch and check the scripts", "Server baseline", "Platform setup" and "Remove the
   panel's root key". After the baseline it shows its summary (packages installed, Docker, Compose, swap). On a failure
   it shows the reason and the baseline's log.
+
+## 9. The steps after the setup: the app folder (2026-12-28)
+
+The platform's signed release brings four more scripts since v1.3.1: `server-app.sh`, `server-env.sh`, `server-sites.sh`
+and `server-harden.sh`. Until now an Owner ran them by hand, and without them a first deploy cannot work. The panel runs
+them after the setup, one pull request each. **This section covers the frame they share and the first one.**
+
+- **The frame** (`provisioning.STAGES`): a step has a state, a limit, the script's name in its result line, and the fields
+  kept for the Owner. After the setup ended `ok`, the same ssh-worker job runs each step as a root session of its own with
+  the one-time key, and only when the step before ended `ok`. The key is removed after the **last** step. Each step is a
+  row (`ServerPrepareStage`): start, end, exit status, the summary and the scrubbed log.
+- **A step is claimed and decided as the setup** (§3, §8): the requester is still an Owner, the pin is still the confirmed one;
+  `ok` only when the last line says `status:"ok"`, `exit_code:0` **and** the session exited 0. Otherwise `<step>_failed`,
+  `<step>_no_result`, `<step>_lost` or `timeout`. Nothing else runs then, and the key stays for "Run again" until its 24 h.
+  Every script may be run again: a second run changes nothing.
+- **`app`** runs `server-app.sh --app-dir /opt/edtech/<slug> --slug <slug> --files <folder>`: the deploy user (uid 1000,
+  password locked), the app folder and the release's files. The slug is the only value in the command. Never `--adopt`.
+  No key of a person is installed yet (`--owner-keys`): that comes with the list of people's keys, before `harden`.
+- **The files** come from the release's `server_files`: a path, a sha256, a mode and a fixed role for each. They are fetched
+  and checked as the scripts are (§2), again in the ssh-worker, and twice on the server (`sha256sum -c`, and the script's own
+  check). The panel names no file itself: it accepts the list as signed, in its strict form, and the release's own script knows
+  the roles. A list out of form, or files without `server-app.sh`, is refused `bad_server_files`.
+- **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
+- **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
+  take no other, and a failure after the setup would come too late.
+- **What an app step can overwrite:** it installs the release's own compose file, scripts and templates over different ones. A
+  prepare is only possible on a planned or provisioned server, which has never been deployed to.

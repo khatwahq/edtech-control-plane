@@ -85,8 +85,8 @@ HOSTILE_DOMAINS = [
 
 SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
-    "prepare", "prepare_close", "endpoints_show", "endpoints_update", "purge_demo_dry_run", "purge_demo_apply",
-    "set_stage_live",
+    "prepare", "prepare_app", "prepare_close", "endpoints_show", "endpoints_update", "purge_demo_dry_run",
+    "purge_demo_apply", "set_stage_live",
 }  # fmt: skip
 
 
@@ -117,6 +117,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.prepare_scan, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.prepare_baseline, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_app, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
@@ -451,6 +452,38 @@ def test_the_baseline_command_is_one_literal_with_no_value_from_anyone():
         assert flag not in command
     for changed in (command + " --accept-dropins", command.replace("--swap 4", "--swap 8"), command + "\n"):
         assert not actions.PREPARE_BASELINE_FORM.fullmatch(changed)
+
+
+# --- the app step's root command (docs/design/prepare-server.md §9) ---------------------------------------------------
+
+APP_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/client-a --slug client-a --files "$d/files" </dev/null '
+    '|| rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def test_the_app_command_has_one_value_the_clients_slug():
+    assert actions.prepare_app_command("client-a") == APP_COMMAND and actions.PREPARE_APP_FORM.fullmatch(APP_COMMAND)
+    assert "--adopt" not in APP_COMMAND
+    for changed in (
+        APP_COMMAND + "\n", APP_COMMAND.replace("--files", "--adopt --files"),
+        APP_COMMAND.replace("--slug client-a", "--slug client-b"),
+    ):  # fmt: skip
+        assert not actions.PREPARE_APP_FORM.fullmatch(changed)
+    # the platform's script takes 3 to 40 characters
+    assert actions.prepare_app_command("abc") and actions.prepare_app_command("a" * 40)
+    for slug in ("ab", "a" * 41, "client a", "client-a;id", "-client", "../x", "", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.prepare_app_command(slug)
+
+
+def test_a_role_is_a_plain_name_in_the_files_folder():
+    assert actions.app_member("nginx_site_api") == "files/nginx_site_api"
+    for role in ("", "../x", "a/b", "SHA256SUMS", "nginx-site", "_x", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.app_member(role)
 
 
 # --- the demo purge inside go-live -----------------------------------------------------------------------------------

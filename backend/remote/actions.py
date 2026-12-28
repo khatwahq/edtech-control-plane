@@ -18,6 +18,8 @@ the result is checked again against the form the server accepts, so a bug in one
   unpack and check, then ``edtech-ops-setup.sh`` with fixed flags) and :func:`prepare_close_command` (remove the panel's
   own key line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its
   form.
+- the root command of the app step, after the setup (§9 there): :func:`prepare_app_command`, the same unpack and check,
+  then ``server-app.sh`` for the client's folder.
 - ``panel-endpoints show`` and ``panel-endpoints set`` (GAP 15, deployments.endpoints; platform
   EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
   (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
@@ -84,6 +86,7 @@ class RemoteAction(models.TextChoices):
     PREPARE_SCAN = "prepare_scan"  # GAP 4: read the host key the server presents; no login, nothing runs
     PREPARE_BASELINE = "prepare_baseline"  # GAP 4b: the server scripts on stdin, server-baseline.sh as root
     PREPARE = "prepare"  # GAP 4: the server scripts on stdin, edtech-ops-setup.sh as root
+    PREPARE_APP = "prepare_app"  # after the setup: the deploy user, the app folder, the release's files
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
     ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
     ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
@@ -233,6 +236,24 @@ PREPARE_FORM = re.compile(
     + r"( --stage (uat|live))?"
     + re.escape(_PREPARE.split("{stage}")[1])
 )
+# After the setup (docs/design/prepare-server.md §9): the release's own server-app.sh, from the same checked folder. Its
+# files are in ``files/``, one per role, with their own SHA256SUMS (server-app.sh reads both). Never ``--adopt``.
+APP_FILES = "files/"
+APP_ROLE = re.compile(r"[a-z][a-z_]{0,39}")
+_APP = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/{slug} --slug {slug} --files "$d/files" </dev/null || rc=$?; '
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+APP_SLUG_MIN, APP_SLUG_MAX = 3, 40  # server-app.sh's own limits
+PREPARE_APP_FORM = re.compile(
+    re.escape(_APP.split("{slug}")[0])
+    + r"(?P<slug>[a-z0-9]+(-[a-z0-9]+)*)"
+    + re.escape(" --slug ")
+    + r"(?P=slug)"
+    + re.escape(_APP.split("{slug}")[2])
+)
 KEY_BLOB = re.compile(r"AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")  # an ssh-ed25519 public key's base64 (68 chars)
 _CLOSE = (
     'set -eu; umask 077; f=/root/.ssh/authorized_keys; test -f "$f" || {{ echo absent; exit 0; }}; '
@@ -268,6 +289,24 @@ def check_script_name(value) -> str:
     if not _ascii(value) or not SCRIPT_NAME.fullmatch(value) or value in RESERVED_NAMES or ".." in value:
         raise InvalidArgument("script name")
     return value
+
+
+def app_member(role: str) -> str:
+    """The name of a role's file in the tar: ``files/<role>``, a role of server-app.sh's own form."""
+    if not _ascii(role) or not APP_ROLE.fullmatch(role):
+        raise InvalidArgument("script name")
+    return APP_FILES + role
+
+
+def prepare_app_command(slug: str) -> str:
+    """The app step's one root command: unpack and check as the baseline's, then ``server-app.sh`` for the client's own
+    folder, with no stdin. The slug is the only value."""
+    if not APP_SLUG_MIN <= len(check_slug(slug)) <= APP_SLUG_MAX:
+        raise InvalidArgument("slug")
+    command = _APP.format(slug=slug)
+    if not PREPARE_APP_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
 
 
 def prepare_baseline_command() -> str:
