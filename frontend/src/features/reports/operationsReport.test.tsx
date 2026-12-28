@@ -106,6 +106,14 @@ describe("Reports, Operations", () => {
     expect(row(recovery, "Jul")).toEqual(["Jul", "0", "—"]);
   });
 
+  it("says when the checks of today begin, just after midnight in Cairo", async () => {
+    const rows = OPERATIONS_REPORT.uptime.rows.map((one) => ({ ...one, bp: null, down_minutes: null, days: [null] }));
+    open({ measured: 0, uptime: { ...OPERATIONS_REPORT.uptime, bp: null, down_minutes: 0, starts_at: "2026-12-28T02:00:00+02:00", rows } });
+    expect(await kpi("Servers up")).toHaveTextContent("The checks begin at 02:00");
+    expect((await card("Servers: up and down")).getByText("The checks of today begin at 02:00. Until then there is nothing to show.")).toBeVisible();
+    expect(screen.queryByText(/are not checked|No server is checked/)).toBeNull();
+  });
+
   it("sends the client that was chosen", async () => {
     const { fetch } = open({ client: { id: "c1", name: "Sample Client 01" } }, ["servers.view"], "/reports/operations?client=c1");
     await kpi("Servers up");
