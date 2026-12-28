@@ -82,6 +82,20 @@ describe("RolesPage", () => {
     expect(editor.queryByRole("alert")).toBeNull();
   });
 
+  it("reads the roles again when the server says the role is beyond this person, and turns read only", async () => {
+    const user = userEvent.setup();
+    let widened = false;
+    const { handler } = serve(() => { widened = true; return Response.json({ code: "escalation", message: "x", fields: {} }, { status: 403 }); });
+    renderApp("/roles?role=reader", MANAGER, (request, url) => widened && request.method === "GET" && url.pathname === "/api/roles/"
+      ? Response.json([OWNER, { ...READER, version: 2, permissions: [...READER.permissions, grant("sessions.revoke_any")] }, EMPTY]) : handler(request, url));
+    const editor = within(await form("Reader"));
+    await user.click(editor.getByRole("switch", { name: "See the team and their roles" }));
+    await user.click(editor.getByRole("button", { name: "Save role" }));
+    expect(await editor.findByText(/^This role has permissions you do not hold/)).toBeVisible();
+    expect(editor.getByRole("switch", { name: "Sign someone else out" })).toBeChecked();
+    expect(editor.getByRole("switch", { name: "See the team and their roles" })).not.toBeChecked();
+  });
+
   it("creates a role from its name and permissions, says what a sensitive one means, and stays on it", async () => {
     const user = userEvent.setup();
     const { sent, handler } = serve((_request, body) => Response.json({ ...EMPTY, ...(body as object), id: "made", permissions: [grant("roles.manage")] }, { status: 201 }));
