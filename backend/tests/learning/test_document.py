@@ -290,7 +290,7 @@ WITHHELD = {"with_pass_mark": HIDDEN, "passed": HIDDEN, "failed": HIDDEN, "ungra
 
 
 @pytest.mark.parametrize(
-    ("changes", "code"),
+    ("changes", "why"),
     [
         # a withheld total whose parts add up to it (QA on #432)
         ({"passed": 100, "failed": 38}, "can_be_worked_out"),
@@ -308,8 +308,8 @@ WITHHELD = {"with_pass_mark": HIDDEN, "passed": HIDDEN, "failed": HIDDEN, "ungra
         ({"ungraded": 140, "score_sum": 15000}, "does_not_add_up"),
     ],
 )
-def test_a_withheld_total_is_not_given_away(changes, code):
-    assert refused(exam(**{"attempts": 140, "score_sum": 900000, **WITHHELD, **changes})) == code
+def test_a_withheld_total_is_not_given_away(changes, why):
+    assert refused(exam(**{"attempts": 140, "score_sum": 900000, **WITHHELD, **changes})) == why
 
 
 @pytest.mark.parametrize(
