@@ -44,7 +44,7 @@ import {
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
 } from "./signerApi";
-import { signErrorText } from "./words";
+import { deliverErrorText, signErrorText } from "./words";
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
@@ -248,7 +248,12 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
             const code = (result.error as { code?: string } | undefined)?.code;
             // owner_required is shared with maintenance: say what it means here
             if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
-            if (code === "not_cancellable") return { error: { ...result.error, code: undefined, message: tx("The signer has already decided this request. The list has been reloaded.") } };
+            if (code === "not_cancellable") {
+              // the reloaded list takes this banner away, with its dialog: a toast stays
+              const message = tx("The signer has already decided this request. The list has been reloaded.");
+              toast.error(message);
+              return { error: { ...result.error, code: undefined, message } };
+            }
             return result;
           }}
         />
@@ -469,7 +474,7 @@ export function DeliverDialog({ file, clientName, servers, label, variant = "out
           <p className="m-0 text-[12.5px] leading-[1.6] text-t3">
             {fill("A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.")}
           </p>
-          <FormError message={error ? fill(signErrorText(error)) : null} />
+          <FormError message={error ? fill(deliverErrorText(error)) : null} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>{fill("Cancel")}</Button>
             <Button type="button" loading={isLoading} onClick={() => void confirm()}>{fill("Deliver · control")}</Button>

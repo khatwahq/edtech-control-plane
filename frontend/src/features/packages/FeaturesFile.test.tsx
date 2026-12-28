@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -290,6 +291,22 @@ describe("The features file tab", () => {
     expect(await confirm.findByText("The signer has already decided this request. The list has been reloaded.")).toBeVisible();
   });
 
+  it("still says so when the reloaded list takes the banner away", async () => {
+    const user = userEvent.setup();
+    let decided = false;
+    const said = vi.spyOn(toast, "error");
+    renderApp("/clients", { ...meWith("clients.view", "features.sign"), ...OWNER_ROLE }, serve([HELD], [], (_request, url) => {
+      if (url.pathname === "/api/features/requests/r2/cancel/") { decided = true; return apiError(409, "not_cancellable"); }
+      return decided && url.pathname === "/api/clients/c1/features/requests/" ? Response.json({ results: [] }) : undefined;
+    }));
+    const panel = await openTab(user);
+    const banner = within(await panel.findByRole("region", { name: "Held features file" }));
+    await user.click(banner.getByRole("button", { name: "Cancel" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel the request" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(said).toHaveBeenCalledWith("The signer has already decided this request. The list has been reloaded.");
+  });
+
   it("lists requests and files in two condensed columns each, a short key fingerprint, the package and the feature count, and no export", async () => {
     const user = userEvent.setup();
     const refused = { ...BASE, id: "r3", state: "refused" as const, refusal: "client_on_hold", decided_at: "2026-12-08T10:01:00Z" };
@@ -450,7 +467,7 @@ describe("Delivering the features file", () => {
     await user.click(await panel.findByRole("button", { name: "Deliver" }));
     const dialog = within(await screen.findByRole("dialog", { name: /Deliver version/ }));
     await user.click(dialog.getByRole("button", { name: "Deliver" }));
-    expect(await dialog.findByRole("alert")).toBeVisible();
+    expect(await dialog.findByRole("alert")).toHaveTextContent("The server is in its 1-hour hold after a change of address or host key.");
     expect(screen.getByRole("dialog", { name: /Deliver version/ })).toBeVisible();
   });
 

@@ -46,7 +46,7 @@ import { PoweredByCard } from "./PoweredByCard";
 const POLL_MS = 10_000;
 
 /** Where the newest file stands: what the card "What you see after Apply" and the Status row say. */
-type Phase = "none" | "waiting" | "held" | "ready" | "applying" | "live" | "failed";
+type Phase = "none" | "waiting" | "held" | "ready" | "applying" | "live" | "failed" | "unknown";
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((key) => b.includes(key));
 
@@ -61,8 +61,10 @@ function phaseOf(requests: SigningRequest[], file: FeatureFile | undefined, deli
   if (!file || !deliveries || deliveries.servers.length === 0) return { phase: "none", reason: "" };
   const newest = deliveries.servers.map((server) => deliveriesOf(deliveries, file.id, server.id)[0]);
   if (newest.some((row) => row && (row.state === "queued" || row.state === "running"))) return { phase: "applying", reason: "" };
-  const bad = newest.find((row) => row && ["refused", "failed", "unknown"].includes(row.state));
+  const bad = newest.find((row) => row && ["refused", "failed"].includes(row.state));
   if (bad) return { phase: "failed", reason: deliveryText(bad.result) };
+  // the connection ended before the server answered: the file may be on it, so this is never called a failure
+  if (newest.some((row) => row?.state === "unknown")) return { phase: "unknown", reason: "" };
   if (newest.every((row) => row?.state === "confirmed")) return { phase: "live", reason: "" };
   return { phase: "ready", reason: "" };
 }
@@ -202,6 +204,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     applying: { tone: "blue", text: tx("Applying…") },
     live: { tone: "ok", text: tx("Live on the server") },
     failed: { tone: "bad", text: tx("Could not apply") },
+    unknown: { tone: "warn", text: tx("Not known if it was applied") },
   };
   const here = status[phase];
   // what "Right now" is read from: one that failed or is on its way is not "not applied yet"
@@ -218,6 +221,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     waiting: tx("The signer will sign this in a moment."),
     held: tx("On hold. Any Owner can cancel it before it is signed."),
     ready: tx("Signed. Send it to the server to finish."),
+    unknown: tx("No clear answer came from the server. It may have been applied."),
   };
 
   const planName = live ? (live.package_name ?? tx("A custom set")) : "—";
@@ -329,9 +333,9 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               {after("live", <StatusBadge tone="ok" dot><Check aria-hidden="true" strokeWidth={2} className="size-3" />{tx("Live on the server")}</StatusBadge>, tx("Students already see the change."))}
               {after("failed", <StatusBadge tone="bad" dot>{tx("Could not apply")}</StatusBadge>, phase === "failed" && reason ? tx(reason) : tx("Plain reason and a Try again button."), true)}
               <div className="flex gap-2">
-                {toDeliver && (phase === "failed" || phase === "ready") ? (
+                {toDeliver && (phase === "failed" || phase === "unknown" || phase === "ready") ? (
                   <DeliverDialog file={toDeliver.file} clientName={client.name} servers={toDeliver.servers} variant="secondary" size="compact"
-                    label={phase === "failed" ? tx("Try again · rule") : undefined} />
+                    label={phase !== "ready" ? tx("Try again · rule") : undefined} />
                 ) : (
                   <Button variant="secondary" size="compact" disabled>{tx("Try again · rule")}</Button>
                 )}
