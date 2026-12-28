@@ -218,18 +218,6 @@
  "features/auth/ResetPasswordPage.tsx": {
   "text-gray-900": 1
  },
- "features/business/BusinessPage.tsx": {
-  "bg-white": 1,
-  "text-gray-700": 1,
-  "text-gray-800": 1,
-  "text-muted-foreground": 3,
-  "text-white": 1
- },
- "features/business/TrendChart.tsx": {
-  "bg-white": 1,
-  "text-gray-800": 1,
-  "text-muted-foreground": 1
- },
  "features/crm/ConvertDialog.tsx": {
   "bg-gray-50": 1,
   "bg-green-50": 1,

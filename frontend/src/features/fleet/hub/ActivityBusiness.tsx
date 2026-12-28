@@ -8,11 +8,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { type BusinessDay, type BusinessMonth, type Orders, useGetClientBusinessQuery } from "@/features/business/businessApi";
 import { useT } from "@/i18n";
-import { cairoDayOf, formatClock, formatDayShortIn, formatMonthIn, formatRelativeDay } from "@/lib/datetime";
+import { cairoDayOf, formatClock, formatDayRange, formatDayShortIn, formatMonthIn, formatRelativeDay } from "@/lib/datetime";
+import type { PeriodParams } from "@/lib/period";
 import { Mono, Money } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import type { ClientDetail } from "../fleetApi";
 import { niceMax, orderCount } from "./activityMath";
 import { Card } from "./parts";
 
@@ -28,7 +28,10 @@ function labelIndexes(length: number): number[] {
   return [...new Set([0, 1, 2, 3, 4].map((step) => Math.round((step * (length - 1)) / 4)))];
 }
 
-/** One bar chart of the history: a tick column, hairline guides and a bar per day (or month). A value not measured is no bar. */
+/**
+ * One bar chart of the history: a tick column, hairline guides and a bar per day (or month). A value not measured is no
+ * bar. The bars are drawn for the eye only: a hidden list says the same numbers to a screen reader.
+ */
 function BarCard({ title, points, value, label }: { title: string; points: Point[]; value: (point: Point) => number | null; label: (point: Point) => string }) {
   const tx = useBoardText();
   const values = points.map(value);
@@ -36,11 +39,17 @@ function BarCard({ title, points, value, label }: { title: string; points: Point
   const axis = [0, top / 2, top];
   return (
     <Card title={tx(title)}>
-      <div className="flex gap-2.5">
+      {values.every((entry) => entry === null) ? (
+        <p className="m-0 flex h-[150px] items-center justify-center text-[13px] text-t3">{tx("No numbers in this period.")}</p>
+      ) : <figure aria-label={tx(title)} className="m-0">
+      <ul className="sr-only">
+        {points.map((point, index) => <li key={index}>{label(point)} {values[index] === null ? tx("no data") : count(values[index])}</li>)}
+      </ul>
+      <div aria-hidden="true" className="flex gap-2.5">
         <div className="relative h-[150px] w-[38px] shrink-0">
           {axis.map((tick, index) => <span key={index} style={{ bottom: `${index * 50}%` }} className="absolute inset-x-0 flex h-0 items-center justify-end"><Mono className="text-[11px] text-t3">{count(tick)}</Mono></span>)}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="@container flex min-w-0 flex-1 flex-col gap-2">
           <div className="relative h-[150px]">
             {[0, 50, 100].map((at) => <span key={at} style={{ bottom: `${at}%` }} className="absolute inset-x-0 h-px bg-line" />)}
             <div className="absolute inset-0 flex items-end gap-[3px]">
@@ -49,18 +58,19 @@ function BarCard({ title, points, value, label }: { title: string; points: Point
               ))}
             </div>
           </div>
-          <div className="flex justify-between">{labelIndexes(points.length).map((at) => <span key={at} className="text-[11px] text-t3">{label(points[at]!)}</span>)}</div>
+          <div className="flex justify-between">{labelIndexes(points.length).map((at, index) => <span key={at} className={`whitespace-nowrap text-[11px] text-t3 ${index % 2 ? "@max-xs:hidden" : ""}`}>{label(points[at]!)}</span>)}</div>
         </div>
       </div>
+      </figure>}
     </Card>
   );
 }
 
-function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+function Tile({ label, value, sub }: { label: string; value: string; sub?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line px-[18px] py-4">
+    <div role="group" aria-label={`${label}: ${value}`} className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line px-[18px] py-4">
       <span className="text-meta font-medium text-t3">{label}</span>
-      <Mono className="font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</Mono>
+      <Mono className="self-start font-sans text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</Mono>
       {sub && <span className="text-[12px] text-t3 ar:text-[12.5px]">{sub}</span>}
     </div>
   );
@@ -77,16 +87,22 @@ function Earned({ order, tx, main }: { order: Orders; tx: Tx; main: boolean }) {
 
 /**
  * The Business view (board "Activity, business numbers"): the latest reported day's counts and totals, then the 30-day
- * and 12-month history. Counts and sums only, never a student name. Source: GET clients/<id>/business/.
+ * and 12-month history. Counts and sums only, never a student name. Source: GET clients/<id>/business/. The client's own
+ * numbers page passes `period`: its filter stands beside "History", and it adds the two charts the board leaves out.
  */
-export function BusinessView({ client }: { client: ClientDetail }) {
+export function BusinessView({ clientId, period }: {
+  clientId: string; period?: { params: PeriodParams; picked: boolean; filter: ReactNode; truncatedText: string };
+}) {
   const tx = useBoardText();
   const { language } = useT();
-  const { currentData: data, error, refetch } = useGetClientBusinessQuery({ clientId: client.id });
-  const [range, setRange] = useState("days");
+  const { currentData: data, error, refetch } = useGetClientBusinessQuery({ clientId, period: period?.params });
+  const [chosen, setRange] = useState("days");
   const [more, setMore] = useState(false);
 
   if (error) return <QueryError title={tx("This client's business numbers could not be loaded")} error={error} retry={refetch} />;
+  // a period answers the days it covers (up to 92 of them), else its months: nothing to switch between
+  const picked = Boolean(period?.picked);
+  const range = picked ? (data?.days.length ? "days" : "months") : chosen;
   if (!data) return <div className="flex justify-center py-10"><Spinner /></div>;
   const latest = data.latest;
   const warning = data.source_missing && (
@@ -102,7 +118,9 @@ export function BusinessView({ client }: { client: ClientDetail }) {
         <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
           <div className="text-[14px] font-semibold text-t1 ar:text-[15px]">{tx("No business numbers yet")}</div>
           <div className="mt-1 text-[13px] text-t3 ar:text-[13.5px]">
-            {data.source_set ? tx("The client's server has not reported numbers yet. They appear after its first report.") : tx("No server counts for this client yet. When it has one server in service, that server is chosen.")}
+            {data.source_set ? tx("The client's server has not reported numbers yet. They appear after its first report.") : data.source_missing
+              ? tx("No server counts for this client: it has more than one server in service and none is chosen yet.")
+              : tx("No server counts for this client yet. When it has one server in service, that server is chosen.")}
           </div>
         </div>
       </div>
@@ -127,10 +145,10 @@ export function BusinessView({ client }: { client: ClientDetail }) {
     <div className="flex flex-col gap-6">
       {warning}
       <div className="flex flex-col gap-[5px]">
-        <span className="text-[19px] font-semibold text-t1 ar:text-[20px]">
+        <h2 className="m-0 text-[19px] font-semibold text-t1 ar:text-[20px]">
           {when === "today" ? tx("Today") : when === "yesterday" ? tx("Yesterday") : null}{fresh && " · "}
           <span className={fresh ? "font-mono text-[15px] font-normal text-t2 ar:font-sans ar:text-[12.5px]" : ""}>{formatDayShortIn(latest.day, language)}</span>
-        </span>
+        </h2>
         <span className="flex items-center gap-2 text-meta text-t3">
           {fresh
             ? <StatusBadge tone="ok" dot className="h-[22px]"><Check aria-hidden="true" strokeWidth={2} className="size-3" />{tx("Reporting normally")}</StatusBadge>
@@ -170,15 +188,24 @@ export function BusinessView({ client }: { client: ClientDetail }) {
           </div>
         )}
       </div>
-      <div className="flex items-center gap-3">
-        <span className="text-[17px] font-semibold text-t1 ar:text-[18px]">{tx("History")}</span>
-        <span className="ms-auto"><SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx("Period")} value={range} onValueChange={setRange} options={[{ value: "days", label: tx("30 days") }, { value: "months", label: tx("12 months") }]} /></span>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="m-0 text-[17px] font-semibold text-t1 ar:text-[18px]">{tx("History")}</h2>
+        {period && <span className="flex min-w-0 max-w-full">{period.filter}</span>}
+        {!picked && <span className="ms-auto"><SegmentedControl size="sm" className="[&>button]:h-[22px]" label={tx(period ? "Days or months" : "Period")} value={range} onValueChange={setRange} options={[{ value: "days", label: tx("30 days") }, { value: "months", label: tx("12 months") }]} /></span>}
       </div>
+      {picked && data.period && (
+        <p className="m-0 -mt-3 text-meta text-t3">{formatDayRange(data.period.from, data.period.to, language)}{data.series_truncated && ` · ${period?.truncatedText}`}</p>
+      )}
+      {period && range === "months" && (
+        <p className="m-0 -mt-3 text-meta text-t3">{tx("Per month: the day counters and orders added up, the student totals as on the month's last day with numbers.")}</p>
+      )}
       <div className="grid grid-cols-1 gap-4 min-[900px]:grid-cols-2">
         {chart("Orders", (point) => orderCount(point.orders))}
         {chart("New registrations", (point) => point.registrations)}
         {chart("Active students (30 days)", (point) => point.active_30d)}
         {chart("Watch hours", (point) => point.watch_hours)}
+        {period && chart("Exam attempts", (point) => point.exam_attempts)}
+        {period && chart("Total students", (point) => point.students_total)}
       </div>
     </div>
   );
