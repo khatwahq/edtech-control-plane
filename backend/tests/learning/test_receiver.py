@@ -279,7 +279,7 @@ def test_a_document_against_the_rules_and_one_from_the_future(client, platform):
 
 def test_a_document_at_every_cap_fits_when_it_is_compressed(client, platform):
     """The caps of §13.7 with numbers as varied as real ones: a real document is much smaller."""
-    chance = random.Random(1)
+    chance = random.Random(1)  # noqa: S311  (made-up numbers for a size, the same every time)
     n = chance.randint
     data = doc(platform)
     data["state"]["courses"] = [
