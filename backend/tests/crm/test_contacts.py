@@ -10,6 +10,7 @@ import logging
 import secrets
 
 import pytest
+from django.core.cache import cache
 
 from audit.models import AuditEvent
 from crm import contacts
@@ -163,7 +164,7 @@ def test_the_duplicate_check_is_throttled_like_a_reveal_and_the_refusal_is_recor
         )
     response = sales.send("post", "/api/crm/prospects/", {"name": "Prospect", "phone": phone(30)})
     assert (response.status_code, error_of(response)) == (429, "throttled")
-    assert response["Retry-After"]
+    assert 0 < response.json()["retry_after"] <= 3600 and response["Retry-After"]
     (refused,) = _events("crm.prospect_created", "refused")
     assert refused.details == {"refusal": "throttled"}
     assert sales.send("post", "/api/crm/prospects/", {"name": "Prospect, no contact"}).status_code == 201
@@ -174,13 +175,36 @@ def test_the_duplicate_check_is_throttled_like_a_reveal_and_the_refusal_is_recor
     assert sales.send("patch", f"/api/crm/prospects/{mine.pk}/", {"version": 1, "notes": "x"}).status_code == 200
 
 
-def test_the_contact_budget_is_shared_by_reveal_lookup_and_duplicate_check(clock, low_contact_budget):
+def test_reveal_and_lookup_share_one_budget_and_saving_a_lead_has_its_own(clock, low_contact_budget):
     sales = sign_in(clock, "sales@example.test", SALES)
     mine = make_prospect(sales.user, phone=phone(40))
     assert sales.send("post", f"/api/crm/prospects/{mine.pk}/reveal/", {"field": "phone"}).status_code == 200
     assert sales.send("post", "/api/crm/prospects/lookup/", {"phone": phone(40)}).status_code == 200
-    created = sales.send("post", "/api/crm/prospects/", {"name": "Prospect", "phone": phone(41)})
-    assert created.status_code == 429
+    assert sales.send("post", "/api/crm/prospects/lookup/", {"phone": phone(40)}).status_code == 429
+    for n in range(2):
+        body = {"name": "Prospect", "phone": phone(41 + n)}
+        assert sales.send("post", "/api/crm/prospects/", body).status_code == 201
+
+
+def test_ten_leads_with_three_contacts_each_are_saved_and_each_save_counts_once(clock):
+    sales = sign_in(clock, "sales@example.test", SALES)
+    for n in range(10):
+        body = {"name": f"Prospect {n}", "phone": phone(100 + n), "whatsapp": phone(200 + n)}
+        body["email"] = f"lead{n}@example.test"
+        response = sales.send("post", "/api/crm/prospects/", body)
+        assert response.status_code == 201, response.content
+    spent = cache.get(f"throttle_crm_contact_dupcheck_{sales.user.pk}")
+    assert len(spent) == 10 and cache.get(f"throttle_crm_contact_reveal_{sales.user.pk}") is None
+
+
+def test_a_burst_of_reveals_is_still_refused_and_recorded(clock):
+    """The rate as it ships: copying contacts one by one stops at 120 in an hour."""
+    sales = sign_in(clock, "sales@example.test", SALES)
+    mine = make_prospect(sales.user, phone=phone(43))
+    path = f"/api/crm/prospects/{mine.pk}/reveal/"
+    answers = [sales.send("post", path, {"field": "phone"}).status_code for _ in range(122)]
+    assert answers == [200] * 120 + [429] * 2
+    assert len(_events("crm.contact_revealed", "refused")) == 2
 
 
 def test_the_budget_is_per_user(clock, low_contact_budget):
