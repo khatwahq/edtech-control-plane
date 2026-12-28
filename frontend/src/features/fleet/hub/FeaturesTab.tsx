@@ -348,9 +348,10 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <Button variant="ghost" aria-expanded={details} onClick={() => setDetails(!details)}
                 className="h-auto w-full justify-start gap-3 rounded-xl px-[18px] py-3.5 font-normal hover:bg-transparent">
                 <ChevronRight aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 text-t3 rtl:rotate-180", details && "rotate-90 rtl:rotate-90")} />
-                <span className="w-[72px] whitespace-normal text-start text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx("Technical details")}</span>
-                <StatusBadge>{tx("Owners")}</StatusBadge>
-                <span className="ms-auto max-w-[110px] whitespace-normal text-start text-[12px] leading-[1.35] text-t3 ar:text-[12.5px]">{tx("Signing, file version, hashes")}</span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1 text-start">
+                  <span className="flex items-center gap-2 text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx("Technical details")}<StatusBadge>{tx("Owners")}</StatusBadge></span>
+                  <span className="whitespace-normal text-[12px] leading-[1.4] text-t3 ar:text-[12.5px]">{tx("Signing, file version, hashes")}</span>
+                </span>
               </Button>
             </section>
           )}

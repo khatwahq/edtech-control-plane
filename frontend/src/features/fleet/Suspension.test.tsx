@@ -92,7 +92,7 @@ describe("Suspending a client", () => {
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, { ...SENT, servers: 2, servers_disagreeing: ["server-b"] }));
     const panel = await openClient(user);
     const note = await panel.findByRole("status", { name: "Suspension pending" });
-    expect(note).toHaveTextContent("Version 1796000000 is installed on 0 of 2 server(s) in service. The panel sends it again every hour");
+    expect(note).toHaveTextContent("Version 30 Nov 2026, 02:53 is installed on 0 of 2 server(s) in service. The panel sends it again every hour");
     expect(note).toHaveTextContent("server-b reports not suspended.");
   });
 

@@ -377,7 +377,7 @@ describe("Delivering the features file", () => {
   it.each([
     ["not delivered", undefined, "Not delivered", null],
     ["delivering", delivery({ state: "running", started_at: "2026-12-08T10:05:01Z" }), "Delivering", null],
-    ["confirmed", delivery({ state: "confirmed", result: "installed", reported_version: 1765190000, confirmed_via: "installer" }), "Confirmed v1765190000", null],
+    ["confirmed", delivery({ state: "confirmed", result: "installed", reported_version: 1765190000, confirmed_via: "installer" }), "Confirmed version 8 Dec 2025, 12:33", null],
     ["refused by the installer", delivery({ state: "refused", result: "installer_refused", installer_reason: "below_floor" }), "Refused", deliveryText("installer_refused")],
     ["refused for a known reason, in words", delivery({ state: "refused", result: "installer_refused", installer_reason: "older_version" }), "Refused", "The server already accepted a newer version."],
     ["unknown", delivery({ state: "unknown", result: "lost", lost: true }), "Unknown", deliveryText("lost")],
@@ -403,9 +403,9 @@ describe("Delivering the features file", () => {
     }));
     const { panel, files } = await filesTable(user);
     const summary = await panel.findByLabelText("Confirmed file");
-    expect(summary).toHaveTextContent("version 1765000000, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
+    expect(summary).toHaveTextContent("version 6 Dec 2025, 07:46, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
     const reports = within(panel.getByRole("list", { name: "What the servers report" }));
-    expect(reports.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["server-a reports version 1765190000, 30 days left."]);
+    expect(reports.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["server-a reports version 8 Dec 2025, 12:33, 30 days left."]);
     expect(files.getByLabelText("Delivery to server-b")).toHaveTextContent("Not delivered");
   });
 
@@ -442,7 +442,7 @@ describe("Delivering the features file", () => {
     }));
     const { panel } = await filesTable(user);
     await user.click(await panel.findByRole("button", { name: "Deliver" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 1765190000 to the servers of Client A" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 8 Dec 2025, 12:33 to the servers of Client A" }));
     expect(dialog.getByRole("list", { name: "Servers" })).toHaveTextContent("server-a");
     expect(dialog.getByRole("list", { name: "Servers" })).not.toHaveTextContent("server-b"); // confirmed already
     await user.click(dialog.getByRole("button", { name: "Deliver" }));
@@ -645,7 +645,7 @@ describe("A partly done move (GAP 7)", () => {
     expect(status.getByText("Partly done: some servers still on the Mac key")).toBeVisible();
     expect(panel.getByRole("button", { name: "Move to the panel's key" })).toBeVisible(); // a new rotation for app-2
     await user.click(panel.getByRole("button", { name: "Deliver" }));
-    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version 1765200000/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version 8 Dec 2025, 15:20/ }));
     expect(dialog.getByText("app-1")).toBeVisible();
     expect(dialog.queryByText("app-2")).toBeNull();
   });

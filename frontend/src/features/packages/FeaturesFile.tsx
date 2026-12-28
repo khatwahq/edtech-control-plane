@@ -44,7 +44,7 @@ import {
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
 } from "./signerApi";
-import { daysLeftText, deliverErrorText, modulesText, signErrorText } from "./words";
+import { daysLeftText, deliverErrorText, fileVersionText, modulesText, signErrorText } from "./words";
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
@@ -327,6 +327,7 @@ const DELIVERY_TONES: Record<Delivery["state"], BadgeTone> = {
 /** One server's delivery of one file, in words: the newest attempt decides, and it says why when it did not confirm. */
 export function DeliveryState({ row, now, version }: { row: Delivery | undefined; now: Date; version: number }) {
   const fill = useFilledBoardText();
+  const { language } = useT();
   if (!row) return <span className="text-t3">{fill("Not delivered")}</span>;
   let label: string;
   let detail: ReactNode = null;
@@ -336,13 +337,13 @@ export function DeliveryState({ row, now, version }: { row: Delivery | undefined
       label = fill("Delivering");
       break;
     case "confirmed":
-      label = fill("Confirmed v{version}", { version: row.reported_version ?? version });
+      label = fill("Confirmed version {version}", { version: fileVersionText(row.reported_version ?? version, language) });
       detail = row.confirmed_via === "report" ? fill("Confirmed by the server's report.") : null;
       break;
     case "refused":
       label = fill(row.result === "server_cannot_receive_features" ? "Server cannot receive yet" : "Refused");
       detail = row.result === "server_cannot_receive_features" ? fill(deliveryText(row.result)) : (
-        <>{fill(deliveryText(row.result))}{row.installer_reason ? <> {fill("Reason given:")} {Object.hasOwn(INSTALLER_TEXT, row.installer_reason) ? fill(INSTALLER_TEXT[row.installer_reason]!) : <><code dir="ltr">{row.installer_reason}</code>.</>}</> : null}</>
+        <>{fill(deliveryText(row.result))}{row.installer_reason ? <> {fill("Reason given:")} {Object.hasOwn(INSTALLER_TEXT, row.installer_reason) ? fill(INSTALLER_TEXT[row.installer_reason]!) : <>{fill("the panel has no words for it yet, code")} <code dir="ltr">{row.installer_reason}</code>.</>}</> : null}</>
       );
       break;
     case "unknown":
@@ -380,7 +381,7 @@ function Reported({ server }: { server: DeliveryServer }) {
   const reported = server.reported;
   if (!reported) return null;
   const parts = [
-    fill("{server} reports version {version}", { server: server.label, version: reported.version }),
+    fill("{server} reports version {version}", { server: server.label, version: fileVersionText(reported.version, language) }),
     ...(reported.valid ? [] : [fill("not valid")]),
     ...(reported.suspended ? [fill("suspended")] : []),
     ...(reported.days_left === null ? [] : [daysLeftText(reported.days_left, language)]),
@@ -401,7 +402,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined, fill: Filled
       cell: (file) => {
         return (
           <div className="space-y-1">
-            <p className="m-0 font-medium tabular-nums">{fill("Version {version}", { version: file.version })}</p>
+            <p className="m-0 font-medium tabular-nums" title={String(file.version)}>{fill("Version {version}", { version: fileVersionText(file.version, language) })}</p>
             <p className="m-0 text-xs">{fileStateLabel(file, deliveries, fill)}</p>
             <p className="m-0 text-xs text-t3">
               {file.package_name ? fill("{name}, version {version}", { name: file.package_name, version: file.package_version ?? "" }) : fill("A custom set")}
@@ -454,6 +455,7 @@ export function DeliverDialog({ file, clientName, servers, label, variant = "out
   const [open, setOpen] = useState(false);
   const [deliver, { isLoading }] = useDeliverFileMutation();
   const fill = useFilledBoardText();
+  const { language } = useT();
   const [error, setError] = useState<unknown>(null);
   async function confirm() {
     setError(null);
@@ -463,14 +465,14 @@ export function DeliverDialog({ file, clientName, servers, label, variant = "out
       return;
     }
     setOpen(false);
-    toast.success(fill("Version {version} is on its way to {client}'s servers.", { version: file.version, client: clientName }));
+    toast.success(fill("Version {version} is on its way to {client}'s servers.", { version: fileVersionText(file.version, language), client: clientName }));
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
       <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label ?? fill("Deliver · control")}</Button></DialogTrigger>
       {open && (
         <DialogContent size="form">
-          <DialogHeader><DialogTitle>{fill("Deliver version {version} to the servers of {client}", { version: file.version, client: clientName })}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{fill("Deliver version {version} to the servers of {client}", { version: fileVersionText(file.version, language), client: clientName })}</DialogTitle></DialogHeader>
           <DialogDescription>
             {fill("The panel sends the signed file to each server below that has not confirmed it. Each server checks the file itself, installs it and answers. You will be asked for a fresh code from your authenticator app.")}
             {file.mac_rotation && ` ${fill("This file goes with the move to the panel's key: the Mac-signed rotation is sent with it.")}`}
@@ -500,7 +502,7 @@ function ConfirmedSummary({ deliveries }: { deliveries: Deliveries }) {
   if (!confirmed) return <p className="m-0 text-t2">{fill("No features file is confirmed on this client's servers yet.")}</p>;
   return (
     <p className="m-0">
-      <span className="font-medium">{fill("Confirmed file:")}</span> {fill("version {version}", { version: confirmed.version })}{language === "ar" ? "،" : ","}{" "}
+      <span className="font-medium">{fill("Confirmed file:")}</span> {fill("version {version}", { version: fileVersionText(confirmed.version, language) })}{language === "ar" ? "،" : ","}{" "}
       <span className={confirmed.days_left <= 10 ? "font-medium text-warn-text" : undefined}>{daysLeftText(confirmed.days_left, language)}</span>{" "}
       {fill("(expires {time}, Cairo time). It is renewed automatically when 10 days are left.", { time: formatExactIn(confirmed.expires_at, language) })}
     </p>
