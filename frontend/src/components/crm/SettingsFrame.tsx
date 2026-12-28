@@ -27,13 +27,18 @@ const TAB = "-mb-px inline-flex h-10 flex-none items-center border-b-2 text-[13.
  */
 export function SettingsFrame({ title, sub, at, action, children }: { title: string; sub?: ReactNode; at: string; action?: ReactNode; children: ReactNode }) {
   const tx = useBoardText();
-  const { t } = useT();
+  const { t, dir } = useT();
   const open = settingsPages(useMe());
   const pagesOf = (paths: readonly string[]) => paths.flatMap((path) => open.filter((page) => page.to === path));
   const tab = TABS.find(({ paths }) => (paths as readonly string[]).includes(at));
   const current = useRef<HTMLAnchorElement>(null);
-  // on a phone the later tabs start out of sight; in braces, because Chrome's scrollIntoView returns a promise
-  useEffect(() => { current.current?.scrollIntoView?.({ block: "nearest", inline: "center" }); }, [tab?.id]);
+  // on a phone the later tabs start out of sight. Braces, because Chrome's scrollIntoView returns a promise; once more
+  // when the fonts are in, because they change the width of the tabs
+  useEffect(() => {
+    const show = () => { current.current?.scrollIntoView?.({ block: "nearest", inline: "center" }); };
+    show();
+    void document.fonts?.ready.then(show);
+  }, [tab?.id, dir]);
   const beside = pagesOf(tab?.paths ?? []);
   return (
     <div className="flex min-w-0 flex-col gap-6 [line-height:normal]">
