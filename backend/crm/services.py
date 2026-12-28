@@ -90,6 +90,7 @@ from .models import (
     WON,
     FollowUp,
     LostReason,
+    Priority,
     Prospect,
     ProspectActivity,
     Source,
@@ -348,6 +349,7 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
             id=pk,
             **{name: data.get(name) or "" for name in TEXT_FIELDS},
             source_id=source,
+            priority=data.get("priority") or Priority.MEDIUM,
             package_id=package_id,
             **estimate,
             stage=stage,
@@ -358,6 +360,7 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
         _system(prospect, "created", actor, to_stage=stage.slug, assignee_id=prospect.assignee_id)
         given = [name for name in ESTIMATE_FIELDS if estimate[name] not in (None, "")]
         given += ["package"] if package_id else []
+        given += ["priority"] if prospect.priority != Priority.MEDIUM else []
         _record(
             "crm.prospect_created",
             request,
@@ -394,6 +397,9 @@ def update_prospect(actor, prospect: Prospect, *, changes: dict, version: int | 
             if value != getattr(prospect, name):
                 setattr(prospect, name, value)
                 fields.append(name)
+        if changes.get("priority") and changes["priority"] != prospect.priority:
+            prospect.priority = changes["priority"]
+            fields.append("priority")
         if "package" in changes and changes["package"] != prospect.package_id:
             prospect.package_id = _package(changes["package"], prospect.package_id)
             fields.append("package")
@@ -449,6 +455,39 @@ def change_stage(actor, prospect: Prospect, *, stage: str, version: int | None, 
         rbac.require_session(actor, request)
         _move(actor, prospect, target, request)
     return prospect
+
+
+def _bulk(items: list[tuple]) -> dict:
+    """``{prospect id: version}`` of a bulk request: 1 to ``BULK_MAX`` prospects, none twice."""
+    if not items or len(items) > BULK_MAX:
+        raise ValidationError({"items": [f"Between 1 and {BULK_MAX} prospects."]})
+    versions = dict(items)
+    if len(versions) != len(items):
+        raise ValidationError({"items": ["A prospect is listed twice."]})
+    return versions
+
+
+@audit.refusals("crm.stage_changed", target_type="prospect")
+def change_stages(actor, items: list[tuple], *, stage: str, request=None) -> list[Prospect]:
+    """``change_stage`` for up to ``BULK_MAX`` prospects (``(id, version)`` pairs), all or nothing: one that fails a
+    check refuses them all. The caller found each through ``for_user``; the actor must still reach each under the
+    lock. Returns the ones that moved."""
+    versions = _bulk(items)
+    with transaction.atomic(), audit.batch():
+        actor, permissions = rbac.lock_actor(actor)
+        rows = _lock(versions)
+        for prospect in rows.values():
+            _require_manage(permissions, actor, prospect)
+        for pk, prospect in rows.items():
+            _check_version(versions[pk], prospect.version)
+        for prospect in rows.values():
+            _require_open(prospect)
+        target = _open_stage(stage)
+        rbac.require_session(actor, request)
+        moving = [prospect for prospect in rows.values() if prospect.stage_id != target.slug]
+        for prospect in moving:
+            _move(actor, prospect, target, request)
+    return moving
 
 
 def _move(actor, prospect: Prospect, target: Stage, request) -> None:
@@ -521,11 +560,7 @@ def assign(actor, items: list[tuple], *, assignee_id, bulk: bool = False, reques
     """Sets the assignee of every prospect in ``items`` (``(prospect id, version)`` pairs, at most ``BULK_MAX``) to
     ``assignee_id`` (None: unassigned). All or nothing: one prospect that fails a check refuses them all. The caller
     found each prospect through ``for_user``; the actor must still see each under the lock."""
-    if not items or len(items) > BULK_MAX:
-        raise ValidationError({"items": [f"Between 1 and {BULK_MAX} prospects."]})
-    versions = dict(items)
-    if len(versions) != len(items):
-        raise ValidationError({"items": ["A prospect is listed twice."]})
+    versions = _bulk(items)
     target = _assignee(assignee_id) if assignee_id is not None else None
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])

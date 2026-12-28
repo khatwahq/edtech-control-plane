@@ -26,7 +26,7 @@ const AUTO = "auto";
  * The avatar and name at the bottom of the sidebar, and the menu they open: the account page, the language, the theme and
  * sign out. The language and the theme are the user's own settings, kept on the server and applied at once.
  */
-export function UserMenu({ me }: { me: Me }) {
+export function UserMenu({ me, rail }: { me: Me; /** The closed sidebar: the avatar alone. */ rail?: boolean }) {
   const { t } = useT();
   const { preferences, setLanguage, setTheme } = usePreferences();
   const [logout, state] = useLogoutMutation();
@@ -45,11 +45,11 @@ export function UserMenu({ me }: { me: Me }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" aria-label={t("userMenu.open", { name })}
-          className="h-auto w-full justify-start gap-2.5 border-0 px-2.5 py-2 text-start font-normal hover:bg-soft">
-          <Avatar className="size-6 rounded-full">
+          className={rail ? "size-9 justify-center rounded-full border-0 p-0 hover:bg-soft" : "h-auto w-full justify-start gap-2.5 border-0 px-2.5 py-2 text-start font-normal hover:bg-soft"}>
+          <Avatar className={rail ? "size-[26px] rounded-full" : "size-6 rounded-full"}>
             <AvatarFallback className="rounded-full bg-blue-tint text-[11px] font-semibold text-primary-text">{initials(me)}</AvatarFallback>
           </Avatar>
-          <bdi className="truncate font-sans text-[13.5px] font-medium text-t2">{name.split(/\s+/)[0]}</bdi>
+          {!rail && <bdi className="truncate font-sans text-[13.5px] font-medium text-t2">{name.split(/\s+/)[0]}</bdi>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-[260px] min-w-[260px] rounded-xl border-line-panel bg-surface p-1 shadow-float">

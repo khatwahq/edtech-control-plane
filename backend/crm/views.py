@@ -16,6 +16,7 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/prospects/<id>/stage/``, ``lost/``, ``reopen/`` | | crm.manage | |
 | ``/api/crm/prospects/<id>/assign/`` | | crm.assign | |
 | ``/api/crm/prospects/assign/`` (bulk, at most 50) | | crm.assign | |
+| ``/api/crm/prospects/move/`` (bulk, at most 50, to an open stage) | | crm.manage | |
 | ``/api/crm/prospects/lookup/`` (phone or email in the body) | | crm.view or crm.manage | |
 | ``/api/crm/prospects/<id>/reveal/`` | | crm.manage | |
 | ``/api/crm/prospects/<id>/timeline/`` (PR C2) | crm.view or crm.manage | | |
@@ -42,7 +43,7 @@ from __future__ import annotations
 from datetime import date
 from math import ceil
 
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
+from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, When
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied, Throttled, ValidationError
@@ -61,12 +62,14 @@ from . import serializers as s
 from .exceptions import StaleVersion
 from .models import (
     CONTACT_FIELDS,
+    CONTACT_KINDS,
     DONE,
     DONE_TAB,
     DUE,
     LOST,
     OPEN_STATUSES,
     OVERDUE,
+    PEOPLE_KINDS,
     PROSPECT_READERS,
     TABS,
     UPCOMING,
@@ -74,6 +77,7 @@ from .models import (
     ActivityKind,
     FollowUp,
     LostReason,
+    Priority,
     Prospect,
     ProspectActivity,
     Source,
@@ -87,6 +91,10 @@ from .services import reader_key, visible_followups
 from .throttles import DuplicateCheckThrottle, RevealThrottle
 
 SEARCH_MAX = 100
+_PRIORITY = Case(
+    When(priority=Priority.HIGH, then=3), When(priority=Priority.MEDIUM, then=2), default=1,
+    output_field=IntegerField(),
+)  # fmt: skip
 # the list's sorts (§7); a prospect with no activity yet sorts last either way
 SORTS = {
     "created_at": (F("created_at").asc(),),
@@ -98,6 +106,8 @@ SORTS = {
     # the next open follow-up's due date and time (``with_next_followup``); a prospect with none sorts last
     "next_follow_up": (F("next_due_on").asc(nulls_last=True), F("next_due_time").asc(nulls_first=True)),
     "-next_follow_up": (F("next_due_on").desc(nulls_last=True), F("next_due_time").desc(nulls_last=True)),
+    "priority": (_PRIORITY.asc(),),  # low first
+    "-priority": (_PRIORITY.desc(),),
 }
 
 
@@ -256,6 +266,32 @@ def _next_status(prospects, wanted: str, now):
     return prospects.filter(Exists(_open_followups()) & ~has[DUE] & ~has[OVERDUE])
 
 
+def _contacted():
+    """Someone called, messaged or met the lead (``CONTACT_KINDS``); a note alone is not that."""
+    # guard: unscoped-ok: a correlated subquery over the activities of prospects already narrowed by for_user
+    return Exists(ProspectActivity.objects.filter(prospect=OuterRef("pk"), kind__in=CONTACT_KINDS))
+
+
+def row_facts(prospects, now) -> dict:
+    """What a page of the list shows beside its prospects, in three queries whatever the page's size: the last thing a
+    person did on each, its next open follow-up, and which of them anybody was ever in touch with."""
+    ids = [prospect.pk for prospect in prospects]
+    # guard: unscoped-ok: activities and follow-ups of the prospects of a page found through for_user
+    done = ProspectActivity.objects.filter(prospect_id__in=ids)
+    newest = done.filter(kind__in=PEOPLE_KINDS).select_related("author")
+    newest = newest.order_by("prospect_id", "-occurred_at", "-created_at", "-id").distinct("prospect_id")
+    # guard: unscoped-ok: as above, the open follow-ups of those prospects
+    steps = FollowUp.objects.filter(prospect_id__in=ids).open()
+    steps = steps.order_by("prospect_id", "due_on", F("due_time").asc(nulls_first=True), "created_at", "id")
+    contacted = done.filter(kind__in=CONTACT_KINDS).order_by().values_list("prospect_id", flat=True).distinct()
+    return {
+        "now": now,
+        "actions": {row.prospect_id: row for row in newest},
+        "steps": {row.prospect_id: row for row in steps.distinct("prospect_id")},
+        "contacted": set(contacted),
+    }
+
+
 def _date(name: str, value: str) -> date:
     try:
         return date.fromisoformat(value)
@@ -279,6 +315,10 @@ class ProspectListView(_ProspectView):
             prospects = prospects.filter(subject__icontains=subject)
         if reason := params.get("lost_reason"):
             prospects = prospects.filter(lost_reason_id=reason)
+        if priority := params.get("priority"):
+            if priority not in Priority.values:
+                raise ValidationError({"priority": [f"One of {', '.join(Priority.values)}."]})
+            prospects = prospects.filter(priority=priority)
         for name, lookup in DATE_FILTERS.items():
             if value := params.get(name):
                 prospects = prospects.filter(**{lookup: _date(name, value)})
@@ -294,14 +334,16 @@ class ProspectListView(_ProspectView):
         now = timezone.now()
         if wanted := params.get("next"):
             prospects = _next_status(prospects, wanted, now)
+        if params.get("never_contacted") == "true":
+            prospects = prospects.filter(~_contacted())
         sort = params.get("sort", "-created_at")
         if sort not in SORTS:
             raise ValidationError({"sort": [f"One of {', '.join(SORTS)}."]})
         prospects = with_next_followup(prospects).order_by(*SORTS[sort], "id")
         paginator = Pages()
         page = paginator.paginate_queryset(prospects, request, view=self)
-        rows = s.ProspectSerializer(page, many=True, context={"now": now}).data
-        return paginator.get_paginated_response(rows)
+        rows = s.ProspectRowSerializer(page, many=True, context=row_facts(page, now)).data
+        return _no_store(paginator.get_paginated_response(rows))
 
     @staticmethod
     def _by_assignee(request, prospects, assignee: str):
@@ -337,7 +379,8 @@ class ProspectCountsView(_ProspectView):
     The search and the drawer's filters apply (``ProspectListView.narrow``); the pills' own filters (stage, next
     follow-up status, closed stages) do not, since each pill sets them. ``stages``: every stage's slug with its count;
     ``open``: "All open"; ``mine``: open and assigned to the caller; ``no_next_step``: open with no open follow-up;
-    ``due_today``: open, as ``?next=today`` lists them. ``pipeline_totals`` (§2.8): the estimates of the ``open``
+    ``due_today``: open, as ``?next=today`` lists them; ``overdue``: open, as ``?next=overdue``;
+    ``never_contacted``: open, as ``?never_contacted=true``. ``pipeline_totals`` (§2.8): the estimates of the ``open``
     leads, one row per currency (``currency``, ``amount_minor``, ``leads``: how many have one), never added together; a
     lost or converted lead is in none.
 
@@ -358,6 +401,8 @@ class ProspectCountsView(_ProspectView):
             mine=Count("id", filter=Q(assignee=request.user)),
             no_next_step=Count("id", filter=~Exists(_open_followups())),
             due_today=Count("id", filter=_due_today(now)),
+            overdue=Count("id", filter=Exists(_open_followups().filter(status_filter(OVERDUE, now)))),
+            never_contacted=Count("id", filter=~_contacted()),
         )
         estimates = (
             open_rows.filter(estimate_minor__isnull=False)
@@ -483,6 +528,21 @@ class ProspectBulkAssignView(_ProspectView):
             raise NotFound
         rows = services.assign(request.user, items, assignee_id=data["assignee"], bulk=True, request=request._request)
         return Response({"assigned": len(rows)})
+
+
+class ProspectBulkStageView(_ProspectView):
+    """Moves up to 50 explicitly listed prospects to one open stage: all or nothing. Any prospect the caller may not
+    see answers 404 for the whole request, without saying which. Lost needs a reason and converted a client, so
+    neither is a stage to move to here."""
+
+    def post(self, request):
+        data = _valid(s.BulkStageSerializer, request)
+        items = [(item["id"], item.get("version")) for item in data["items"]]
+        wanted = {pk for pk, _ in items}
+        if visible(request.user).filter(pk__in=wanted).count() != len(wanted):
+            raise NotFound
+        moved = services.change_stages(request.user, items, stage=data["stage"], request=request._request)
+        return Response({"moved": len(moved)})
 
 
 class ProspectLookupView(_ProspectView):

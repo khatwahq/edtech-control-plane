@@ -2078,6 +2078,22 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   The host's own checks are (design/panel-self-update.md §5).
 - No new outbound destination (decision 18).
 
+### 6.2zm Learning documents (`edtech-learning/1`; `learning/`; off by default, `LEARNING_RECEIVER_ENABLED`)
+
+| action | who | checks |
+|---|---|---|
+| send a day's document (`POST https://<HOOKS_DOMAIN>/hooks/learning/`) | the server's agent: its report token, from its registered address | the panel's switch and the client's; 120 requests per server an hour; ≤ 256 KB as sent, gzip or none, never unpacked beyond 700 KB; Ed25519 over `edtech-learning/1\n` + payload by the server's trusted report key; strict schema; only the client's business source |
+| see the switch and which days arrived (`GET /api/clients/<id>/learning/`) | `clients.business_metrics` | read only; no figure of a document |
+| turn a client on or off (`PUT` the same) | `clients.manage` and `clients.business_metrics` | the switch's version; audited |
+
+- **Counts only**: no name, no student id, no free text. No number about fewer than 10 students, and none that lets one be
+  worked out: such a document is refused whole. The server withholds first, so the small number never leaves it.
+- A document is append-only (database triggers) and never purged. A correction is a higher revision of the day. The same
+  revision with other content is `409 conflict` with the highest revision held, an alert and an audit event. A day's
+  state is taken once (`state_twice`), and no day before 2024 is taken, since a document cannot be removed.
+- More than 31 revisions of a day open an alert; from 100 on the day is refused. No figure stands in an alert, an audit
+  event or a log line.
+
 ## 7. Audit log
 
 - **Recorded (the target, filled app by app; phase 1 below)**: every API write; every denied request on a protected endpoint; logins, logouts, TOTP and recovery
