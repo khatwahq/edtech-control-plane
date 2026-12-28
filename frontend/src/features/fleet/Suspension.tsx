@@ -5,13 +5,13 @@ import { toast } from "sonner";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
+import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/useMe";
 import { useCancelSigningRequestMutation } from "@/features/packages/signerApi";
@@ -29,10 +29,8 @@ import { CLIENT_STATUS_LABELS, labelOf } from "./labels";
 import { type Suspension, useApproveSuspensionMutation, useChangeSuspensionMutation, useGetSuspensionQuery } from "./suspensionApi";
 import { SUSPENSION_STATE_TEXT, suspendRefusalText } from "./suspensionCodes";
 
-type Variant = "success" | "orange" | "secondary" | "destructive";
-
-function statusVariant(status: string): Variant {
-  return status === "active" ? "success" : status === "suspended" ? "orange" : "secondary";
+function statusTone(status: string): BadgeTone {
+  return status === "active" ? "ok" : status === "suspended" ? "warn" : "neutral";
 }
 
 const PENDING = ["suspension_pending", "unsuspension_pending"];
@@ -55,9 +53,9 @@ export function ClientStatusBadge({ client }: { client: Pick<ClientDetail, "id" 
   const tx = useBoardText();
   const { currentData: state } = useGetSuspensionQuery(client.id, { skip: client.status === "archived" });
   if (state && state.client === client.id && PENDING.includes(state.state)) {
-    return <Badge variant="destructive">{tx(SUSPENSION_STATE_TEXT[state.state])}</Badge>;
+    return <StatusBadge dot tone="bad">{tx(SUSPENSION_STATE_TEXT[state.state])}</StatusBadge>;
   }
-  return <Badge variant={statusVariant(client.status)}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</Badge>;
+  return <StatusBadge dot tone={statusTone(client.status)}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</StatusBadge>;
 }
 
 /** Why the suspension is not done yet, in words, from the state the server computed. */

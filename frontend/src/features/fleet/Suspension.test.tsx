@@ -304,7 +304,7 @@ describe("Suspending a client", () => {
     const user = userEvent.setup();
     const { fetch } = renderApp("/clients", SUSPENDER, serve({ ...CLIENT, status: "archived" }, NONE));
     const panel = await openClient(user);
-    expect((await panel.findAllByText("Archived", { selector: "div" })).length).toBeGreaterThan(0);
+    expect((await panel.findAllByText("Archived", { selector: "span" })).length).toBeGreaterThan(0);
     expect(panel.queryByRole("button", { name: /suspend/i })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/suspension/"))).toEqual([]);
   });
