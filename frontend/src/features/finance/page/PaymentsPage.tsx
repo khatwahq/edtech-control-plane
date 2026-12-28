@@ -68,7 +68,7 @@ export function PaymentsPage() {
         <>
           <div className="flex"><ClientSearch value={values.search} onChange={(search) => apply({ search, offset: "" })} /></div>
           <ListTable label={tx("Payments · section")} cols={COLS}
-            head={<><Head sort={{ down, turn: () => setDown(!down) }}>{tx("Date")}</Head><Head>{tx("Client")}</Head><Head end>{tx("Amount")}</Head><Head className={WIDE}>{tx("Method")}</Head><Head className={WIDE}>{tx("Note")}</Head><Head>{tx("Flag")}</Head><Head /></>}
+            head={<><Head sort={{ down, turn: () => setDown(!down) }}>{tx("Date")}</Head><Head>{tx("Client")}</Head><Head>{tx("Amount")}</Head><Head className={WIDE}>{tx("Method")}</Head><Head className={WIDE}>{tx("Note")}</Head><Head>{tx("Flag")}</Head><Head /></>}
             foot={data && <>{rows.length === 0 ? tx("No payment matches this search.") : tx("A reversed payment stays in the list and is not counted. Nothing is ever deleted.")}<Pager offset={offset} shown={all.length} more={data.more} onOffset={(next) => apply({ offset: next ? String(next) : "" })} /></>}>
             {!data && [0, 1, 2, 3].map((i) => <div key={i} aria-hidden="true" className="flex min-h-12 items-center gap-3 px-3.5"><Bar className="h-2.5 w-12" /><Bar className="size-[26px] rounded-full" /><Bar className="h-2.5 w-28" /><Bar className="ms-auto h-2.5 w-20" /></div>)}
             {rows.map((row, index) => {
@@ -85,7 +85,7 @@ export function PaymentsPage() {
                       <span className="min-[760px]:hidden"><PaymentFlags row={row} /></span>
                     </>
                   )} />
-                  <div role="cell" className="flex justify-end pe-5 max-[760px]:pe-0"><CellAmount minor={row.amount_minor} currency={row.currency} struck={Boolean(row.reversed_by)} negative={row.kind === "refund"} /></div>
+                  <div role="cell" className="flex max-[760px]:justify-end"><CellAmount minor={row.amount_minor} currency={row.currency} struck={Boolean(row.reversed_by)} negative={row.kind === "refund"} /></div>
                   <span role="cell" className={cn("truncate text-meta text-t2", WIDE)}>{tx(labelOf(METHOD_TEXT, row.method))}</span>
                   <span role="cell" dir="auto" title={note} className={cn("max-w-full justify-self-start truncate text-meta text-t3", WIDE)}>{note || "—"}</span>
                   <div role="cell" className={MID}><PaymentFlags row={row} /></div>
