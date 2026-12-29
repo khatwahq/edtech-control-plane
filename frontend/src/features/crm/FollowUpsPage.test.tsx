@@ -140,7 +140,7 @@ describe("My follow-ups: in Arabic", () => {
     const row = await item();
     expect(row.getByText(/مكالمة/)).toBeVisible();
     expect(row.getByText(/^متأخر.? · 7 ديسمبر، /)).toBeVisible();
-    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["إلغاء", "أجّل", "خلصت، سجّل اللي حصل…", "خلصت"]);
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["إلغاء", "أجّل", "سجّل اللي حصل…", "خلصت"]);
     const days = within(screen.getByRole("list", { name: "الـ 7 أيام الجايين" }));
     expect(await days.findByText("الخميس")).toBeVisible();
     expect(days.getByText("النهارده")).toBeVisible();
