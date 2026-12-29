@@ -6,6 +6,7 @@ import { QueryError } from "@/components/ui/query-error";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
 import { STATE_INFO } from "@/features/deployments/codes";
 import { useGetServerStatusQuery } from "@/features/status/statusApi";
@@ -17,7 +18,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, useGetClientRunningQuery, useGetServersQuery } from "../fleetApi";
 import { SERVER_STATUS_LABELS, labelOf } from "../labels";
-import { clientSheetPath } from "../clientPath";
+import { PinSection } from "../ReleaseLinks";
 import { ServerEditor } from "../ServerForm";
 import { DataVideoCard } from "./DataVideoCard";
 import { Card, Cut, NotAvailable, Row, TextLink } from "./parts";
@@ -68,8 +69,8 @@ const NO_FILTER = { status: "", provider: "", assigned: "", search: "", archived
 /** What the board calls Environment: the client's stage decides it until a server carries its own (UAT is Staging, Live is Production). */
 const ENVIRONMENT: Record<string, string> = { uat: "Staging", live: "Production" };
 
-/** The Platform tab (board): the servers, the domain and last deploy, and the data and video card. Deploys and the pinned release live on their own pages, linked from the Domain card. */
-export function PlatformTab({ client }: { client: ClientDetail }) {
+/** The Platform tab (board): the servers, the domain and last deploy, and the data and video card. They need a server reader. */
+function ServersAndDomain({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const { language } = useT();
   const me = useMe();
@@ -91,7 +92,7 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
   const noServer = servers.isError ? <QueryError compact title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
     : <NotAvailable>{servers.isLoading ? "…" : tx("No server yet")}</NotAvailable>;
   return (
-    <div className="flex flex-col gap-5">
+    <>
       <Card title={tx("Servers")} action={canCreate && client.status !== "archived" ? (
         <ServerEditor clientId={client.id} clientName={client.name} trigger={
           <Button variant="secondary" size="compact"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Create server")}</Button>
@@ -115,12 +116,7 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
           </div></div>
         )}
       </Card>
-      <Card title={tx("Domain and deploy")} action={(readsDeploys || hasPermission(me, "clients.manage")) ? (
-        <span className="flex items-center gap-4">
-          {readsDeploys && <TextLink to="/deployments">{tx("Deployments")}</TextLink>}
-          {hasPermission(me, "clients.manage") && <TextLink to={clientSheetPath(client.id)}>{tx("Pinned release")}</TextLink>}
-        </span>
-      ) : undefined}>
+      <Card title={tx("Domain and deploy")} action={readsDeploys ? <TextLink to="/deployments">{tx("Deployments")}</TextLink> : undefined}>
         <div className="flex flex-col">
           <Row first label={tx("Staging address")}>{stagingServer?.address ? <Cut className="text-[12px] text-t3">{stagingServer.address}</Cut> : <NotAvailable>{servers.isLoading ? "…" : servers.isError ? tx("Could not load") : "—"}</NotAvailable>}</Row>
           <Row label={tx("Production domain")}>{client.domain ? <Cut className="text-[12px] text-t3">{client.domain}</Cut> : <StatusBadge>{tx("Not set")}</StatusBadge>}</Row>
@@ -134,6 +130,20 @@ export function PlatformTab({ client }: { client: ClientDetail }) {
         </div>
       </Card>
       <DataVideoCard serverId={readsStatus ? certServer?.id : undefined} />
+    </>
+  );
+}
+
+const BOX = "rounded-xl border border-line p-[18px]";
+
+/** The Platform tab: what the board draws, then the release the client is held at and its own deployments, with Deploy. */
+export function PlatformTab({ client, readsServers }: { client: ClientDetail; readsServers: boolean }) {
+  const me = useMe();
+  return (
+    <div className="flex flex-col gap-5">
+      {readsServers && <ServersAndDomain client={client} />}
+      <div className={`${BOX} [&>section]:border-t-0 [&>section]:pt-0`}><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
+      {deployReaders.some((key) => hasPermission(me, key)) && <div className={BOX}><ClientDeployments client={client} /></div>}
     </div>
   );
 }
