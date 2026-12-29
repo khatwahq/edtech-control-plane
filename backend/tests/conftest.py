@@ -64,6 +64,7 @@ _PROTECTED_TABLES = (
     "envbackup_sealedcopy",
     "envbackup_restoredrill",
     "deployments_golive",
+    "learning_learningdocument",
 )
 
 
