@@ -2,7 +2,8 @@
 
 /** The initials of a name, for the sheet's avatar (as the Deal CRM's `avatar()`). */
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  // "(Cairo)." gives its letter, not its bracket
+  const words = name.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
   return (words.length > 1 ? `${words[0]![0]}${words.at(-1)![0]}` : (words[0] ?? "?").slice(0, 2)).toUpperCase();
 }
 
@@ -25,9 +26,9 @@ function plainDigits(text: string): string {
 export function contactIn(text: string): { phone: string } | { email: string } | null {
   const value = plainDigits(text).trim();
   if (value.includes("@")) return { email: value.split(/\s+/).find((word) => word.includes("@"))! };
-  if (/^[+\d\s()./_,،–—-]+$/.test(value) && /\d/.test(value)) return { phone: value };
-  const number = /\+?\d(?:[\s()./_,،–—-]*\d){4,}/.exec(value);
-  return number && { phone: number[0] };
+  // whatever mark stands between the digits: a dash, a dot, the Arabic comma or thousands mark
+  const number = /^[\d\s\p{P}\p{S}]*\d[\d\s\p{P}\p{S}]*$/u.exec(value) ?? /\+?\d(?:[\s\p{P}\p{S}]*\d){4,}/u.exec(value);
+  return number && { phone: number[0].replace(/[^\d\s+()./-]/g, "").trim() };
 }
 
 /**

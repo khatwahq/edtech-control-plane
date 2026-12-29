@@ -116,6 +116,10 @@ export interface ProspectDetail extends ProspectBase {
   converted_client_name: string | null;
   converted_at: string | null;
   contacts: Record<ContactField, string | null>;
+  /** What the deal may be worth, and the package the lead is interested in; null when no one said. */
+  estimate_minor: number | null;
+  estimate_currency: string | null;
+  package: { id: string; name: string; archived: boolean } | null;
 }
 
 export interface Activity {
@@ -323,10 +327,6 @@ export const crmApi = api.injectEndpoints({
       query: ({ prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}activities/`, method: "POST", body }),
       ...write,
     }),
-    addNote: build.mutation<Activity, { prospectId: string; body: string }>({
-      query: ({ prospectId, body }) => ({ url: `${prospectPath(prospectId)}notes/`, method: "POST", body: { body } }),
-      ...write,
-    }),
     completeFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
       query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/complete/`, method: "POST", body: { version } }),
       ...write,
@@ -375,7 +375,7 @@ export const {
   useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
   useAssignProspectMutation, useBulkAssignMutation,
-  useBulkMoveMutation, useLogActivityMutation, useAddNoteMutation,
+  useBulkMoveMutation, useLogActivityMutation,
   useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
   useConvertProspectMutation, useGetProspectByClientQuery,
 } = crmApi;

@@ -123,7 +123,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
           </div>
         );
       })}
-      <Field label={tx("Notes")} hint={tx("A short standing summary. Dated notes go in the Notes tab.")}>
+      <Field label={tx("Notes")} hint={tx("A short standing summary. A dated note is logged as an action.")}>
         <Textarea rows={3} maxLength={1000} value={draft.notes} onChange={set("notes")} />
       </Field>
       {fieldError("notes")}
@@ -153,7 +153,7 @@ export function ProspectEditor({ prospect, onCreated }: { prospect?: ProspectDet
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {prospect ? <Button type="button">{tx("Edit")}</Button>
+        {prospect ? <Button type="button" variant="secondary" size="compact">{tx("Edit")}</Button>
           : <Button type="button"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add lead")}</Button>}
       </DialogTrigger>
       {open && (

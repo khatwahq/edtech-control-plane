@@ -546,14 +546,14 @@ export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "
 }
 
 /** The list could not be loaded: the board's red card with the way to try again; the last good rows stay under it, dimmed. */
-export function ClientsError({ title, detail, retry }: { title?: string; detail: string; retry: () => void }) {
+export function ClientsError({ title, text, detail, retry }: { title?: string; /** What to say when it is not a connection problem. */ text?: string; detail: string; retry: () => void }) {
   const tx = useBoardText();
   return (
     <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-bad-tint text-bad"><AlertTriangle strokeWidth={1.75} className="size-[18px]" /></span>
       <div className="flex flex-1 flex-col gap-[5px]">
         <span className="text-[14.5px] font-semibold text-bad">{title ?? tx("We could not load clients")}</span>
-        <span className="text-[12.5px] leading-[1.65] text-t2">{tx("Your data is safe. This is a connection problem on our side.")}</span>
+        <span className="text-[12.5px] leading-[1.65] text-t2">{text ?? tx("Your data is safe. This is a connection problem on our side.")}</span>
         {detail ? <span className="text-[12px] text-t3">{detail}</span> : null}
       </div>
       <Button type="button" size="compact" onClick={retry}><RefreshCw aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Try again")}</Button>

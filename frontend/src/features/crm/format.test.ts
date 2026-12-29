@@ -1,4 +1,4 @@
-import { contactIn, maySearchAsYouType } from "./format";
+import { initials, contactIn, maySearchAsYouType } from "./format";
 
 describe("CRM search text (review note on #73: no partial contact in the URL)", () => {
   it("never searches as you type while the text could be the start of a phone or an email", () => {
@@ -21,6 +21,14 @@ describe("CRM search text (review note on #73: no partial contact in the URL)", 
     expect(contactIn("Ali 01000000001")).toEqual({ phone: "01000000001" });
     expect(contactIn("أحمد +٢٠ ١٠٠ ٠٠٠ ٠٠٠١ فيزياء")).toEqual({ phone: "+20 100 000 0001" });
     expect(contactIn("Ali ali@example.test")).toEqual({ email: "ali@example.test" });
+    expect(contactIn("٠١٠٬٠٠٠٠٬٠٠٠١")).toEqual({ phone: "01000000001" });
+    expect(contactIn("Ali 010•000•0001")).toEqual({ phone: "0100000001" });
     expect(contactIn("سنتر ٢٠٢٦")).toBeNull();
+  });
+});
+
+describe("initials", () => {
+  it("takes letters and numbers, never a bracket or a dot", () => {
+    expect(["منى سامي (Cairo).", "Sample Prospect 04", "(Demo)", "...", ""].map(initials)).toEqual(["مC", "S0", "DE", "?", "?"]);
   });
 });
