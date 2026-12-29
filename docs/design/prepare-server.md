@@ -179,3 +179,36 @@ setup".
 - **The dialog** shows the progress as "Fetch and check the scripts", "Server baseline", "Platform setup" and "Remove the
   panel's root key". After the baseline it shows its summary (packages installed, Docker, Compose, swap). On a failure
   it shows the reason and the baseline's log.
+
+## 9. Adopting a server that already runs the client's platform
+
+For a server installed by hand before the panel existed: its app folder is not `/opt/edtech/<slug>`, it has no `edtech-ops`
+user, and it may run a release older than v1.3.0. The flow, the rights, the step-ups and the hold are the ones above.
+
+- **The request** may carry `adopt`: `app_dir` (`/opt/<name>` or `/opt/edtech/<name>`) and `backups` (`root`:
+  `/root/backups`; `app`: `<app_dir>/backups`). Kept on the prepare. A server prepared before is prepared again only with the
+  same folders (`other_folders`): other ones would point its deploys at a second, empty app.
+- **The baseline** is the same one. It installs only the packages that are missing, never upgrades or removes one, and adds
+  swap only when there is none. It sets the time zone to Africa/Cairo.
+- **The setup's command** (`remote.actions.adopt_command`) first checks that the folder holds the compose file, both env
+  files and `.deploy/current_version`, and that `.env` names this client. If not it stops with `adopt_no_app` or
+  `adopt_wrong_client`, and the setup does not run. It then prints the version that runs (`adopted_version`) and runs the setup
+  with the server's own folders.
+- **Never `--stage uat`.** Go-live deletes demo data on a server marked UAT. A server in use gets no mark, or `live` when the
+  client is live in the panel.
+- **The features floor.** It is the setup's last step and needs a backend image with the features verifier (v1.3.0 or
+  later). On an older one the setup does everything else, then says `failed`, exit 1, `floor: failed` (platform
+  FEATURES_INSTALL.md, "Rollout to existing servers"). For an adopted server that said it runs a version below v1.3.0, exactly
+  that answer counts as done, with `floor_pending`. Prepare it once more after its first deploy. Every other failure stays one.
+- **Not fresh.** `prechecks.fresh_server` is false for it: a first deploy with a features file is not for a server that has data.
+- **Its first deploy** (`mac_features_file`). A release that gates modules needs a features file the panel saw confirmed
+  (`features_file_not_confirmed`). A server below v1.3.0 cannot confirm one, and its trusted key cannot move from the Mac's to the
+  panel's before that deploy. So an **Owner** may state that the Mac-signed file is installed on it: the client's slug typed,
+  step-up `deploy.mac_features_file`, kept on the deployment and in the `deployment.requested` event. Only for kind `first`, one
+  server, whose newest prepare is an adoption with `floor_pending` (`not_adopted` otherwise). It is checked again at each step.
+  - The panel cannot see that file. What protects the client is deploy.sh: the new release's own code reads the real file and
+    refuses (exit 15) when a module that has data would go off. The dry-run shows that before anything changes.
+  - After it: prepare once more with the same folders, then move the client to the panel's key (GAP 7). From then on every
+    deploy is a normal one, and the statement is refused.
+- **Assumed, to be confirmed on the server before a real run:** root may log in with a key (Prepare needs it), and the
+  version it runs. A rehearsal on a throwaway v1.2.0 host comes first.

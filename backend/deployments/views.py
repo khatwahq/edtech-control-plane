@@ -138,6 +138,7 @@ class ClientJobsView(_View):
         job = services.request(
             request.user, client, release_id=data["release"], server_ids=data["servers"], reason=data["reason"],
             first_gated_file_id=data.get("first_gated_file"), confirm_slug=data.get("confirm", ""),
+            mac_features_file=data.get("mac_features_file", False),
             request=request._request,
         )  # fmt: skip
         return Response(_job_data(request.user, [job])[0], status=status.HTTP_202_ACCEPTED)

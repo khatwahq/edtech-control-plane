@@ -46,7 +46,9 @@ A user with `deploy.uat` (client `stage = uat`, or a first deploy of a client th
 | backup | an ok nightly signal ≤ 26 h old (§9). Not required in the first 26 h after `ready_at`: deploy.sh's own pre-deploy backup covers that window. A server **without the agent** (no health row, or the agent never reported) has no backup the panel can see: not refused, but warned (`backup_unverified_no_agent`, in the deploy dialog), the deployment keeps it (its page shows the backup line as a warning, not a pass) and the run's `deployment.started` event records it. A server with the agent and no fresh backup is refused | not applicable: no data yet; deploy.sh still makes its pre-deploy backup. A server without the agent shows the same warning |
 
 **Features file** (design/phase-3.md §3.8 item 5): a release that gates modules needs the client's newest confirmed
-file with 10 or more days left (`features_file_not_confirmed`). **The first gated deploy of a fresh server**
+file with 10 or more days left (`features_file_not_confirmed`). **The first deploy of a server the panel took over** on a release below v1.3.0
+([design/prepare-server.md](design/prepare-server.md) §9): an Owner may state that its Mac-signed file is installed (step-up
+`deploy.mac_features_file`; `mac_file_not_needed`, `not_adopted`); deploy.sh still checks the real file. **The first gated deploy of a fresh server**
 ([design/first-gated-deploy.md](design/first-gated-deploy.md), GAP 11b): only a server that runs a release can
 confirm a file, so an Owner may ship the client's signed file with the first deploy of a fresh server (one server,
 the client's slug typed, step-up `deploy.first_gated`). That row is then replaced by: `owner_required`;

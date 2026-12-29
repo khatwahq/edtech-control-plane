@@ -152,6 +152,9 @@ class Deployment(BaseModel):
     first_gated_file = models.ForeignKey(
         "features.FeatureFile", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # an Owner said that the Mac-signed features file is installed on this adopted server, whose release cannot confirm
+    # one to the panel (prepare-server.md §9); kind ``first`` only. deploy.sh checks the file itself
+    mac_features_file = models.BooleanField(default=False)
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
@@ -497,6 +500,11 @@ class ServerPrepare(BaseModel):
     # only when the setup ended ok; and what the line said about it: "recorded", "empty" (setup stopped before the key
     # step), "absent" (an older setup) or "invalid" (anything else: ignored as absent). A prepare that ends ``ok``
     # pins it for the monthly ingest (finance.report_keys.pin_from_prepare).
+    # Adopting a server that already runs the client's platform (prepare-server.md §9): its app and backup folders, as
+    # the Owner named them ("" both: a new server, with the standard folders), and the version it said it runs.
+    adopt_app_dir = models.CharField(max_length=80, blank=True)
+    adopt_backup_dir = models.CharField(max_length=100, blank=True)
+    adopted_version = models.CharField(max_length=32, blank=True)
     result_report_fingerprint = models.CharField(max_length=71, blank=True)
     result_report_fingerprint_code = models.CharField(max_length=8, blank=True)
     log = models.TextField(blank=True)  # scrubbed, bounded (deployments.provisioning.scrub); Owners only
@@ -510,6 +518,13 @@ class ServerPrepare(BaseModel):
     version = models.PositiveIntegerField(default=1)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    @property
+    def floor_pending(self) -> bool:
+        """The setup did all but the features floor, because the adopted server runs a release that cannot verify a
+        file: prepare it once more after its first deploy."""
+        done = self.state in (self.State.OK, self.State.KEY_LEFT, self.State.CLOSING)
+        return done and bool(self.adopt_app_dir) and self.result_floor in ("failed",)
 
     ACTIVE = (
         State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,

@@ -3,7 +3,8 @@
 
 - ``GET /api/servers/<id>/prepare/``: the dialog's state: the provisioning key's public half, the usable releases, the
   latest prepare (its scrubbed log included) and ``blockers`` (the codes a request would be refused with now).
-  ``POST``: request a prepare (``release``, ``confirm`` = the server's label; step-up ``deploy.provision``).
+  ``POST``: request a prepare (``release``, ``confirm`` = the server's label; step-up ``deploy.provision``), and for a
+  server that already runs the client's platform ``adopt`` (``app_dir``; ``backups``: ``app`` or ``root``).
 - ``POST .../prepare/<prepare>/confirm-host-key/``: pin the presented fingerprint (``fingerprint``; step-up
   ``servers.set_host_key``).
 - ``POST .../prepare/<prepare>/run/``: run the setup (``confirm``; step-up ``deploy.provision``).
@@ -39,9 +40,15 @@ class _Owner(BasePermission):
         return True
 
 
+class AdoptSerializer(ClosedSerializer):
+    app_dir = serializers.CharField(max_length=80)
+    backups = serializers.ChoiceField(choices=("app", "root"))
+
+
 class RequestSerializer(ClosedSerializer):
     release = serializers.UUIDField()
     confirm = serializers.CharField(max_length=100)  # the server's label, typed
+    adopt = AdoptSerializer(required=False, allow_null=True)  # a server that already runs the client's platform
 
 
 class LabelSerializer(ClosedSerializer):
@@ -101,7 +108,11 @@ def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
         "baseline_exit_status": row.baseline_exit_status,
         "baseline_log": row.baseline_log,
         "root_line_removed": row.root_line_removed,
-        "app_dir": f"/opt/edtech/{slug}" if slug else "",
+        "app_dir": row.adopt_app_dir or (f"/opt/edtech/{slug}" if slug else ""),
+        "backup_dir": row.adopt_backup_dir or (f"/opt/edtech/{slug}/backups" if slug else ""),
+        "adopt": bool(row.adopt_app_dir),
+        "adopted_version": row.adopted_version,  # what the server said it runs; "" before the setup ran
+        "floor_pending": row.floor_pending,  # prepare it once more after its first deploy
         "version": row.version,
     }
 
@@ -132,6 +143,7 @@ class _Base(APIView):
         # guard: unscoped-ok: the server's newest prepare, for an Owner
         latest = ServerPrepare.objects.select_related("release").filter(server=server).order_by("-created_at").first()
         slug = client.slug if client is not None else ""
+        adopted = provisioning.adopted_folders(server.pk)  # a repeated prepare must name these again
         data = {
             "server": {
                 "id": str(server.pk),
@@ -163,6 +175,7 @@ class _Base(APIView):
                 "edtech_ops_key": f"{HOST_COMMAND} {server.label}",
             },
             "prepare": _prepare_data(latest, slug),
+            "adopted": None if adopted is None else {"app_dir": adopted.app_dir, "backup_dir": adopted.backup_dir},
         }
         return Response(data, status=code)
 
@@ -174,9 +187,11 @@ class PrepareView(_Base):
     def post(self, request, pk):
         data = _valid(RequestSerializer, request)
         server = self._server(pk)
+        folders = data.get("adopt")
         provisioning.request(
-            request.user, server, release_id=data["release"], confirm_label=data["confirm"], request=request._request
-        )
+            request.user, server, release_id=data["release"], confirm_label=data["confirm"],
+            adopt=provisioning.check_folders(**folders) if folders else None, request=request._request,
+        )  # fmt: skip
         return self._answer(pk, status.HTTP_202_ACCEPTED)
 
 

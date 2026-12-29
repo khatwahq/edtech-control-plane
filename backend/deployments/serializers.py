@@ -26,6 +26,8 @@ class RequestSerializer(ClosedSerializer):
     reason = serializers.CharField(max_length=500)
     # GAP 11b: an Owner's first deploy of a fresh server with the client's features file, the client's slug typed
     first_gated_file = serializers.UUIDField(required=False)
+    # an Owner's first deploy of an adopted server: its Mac-signed features file is installed; the slug typed too
+    mac_features_file = serializers.BooleanField(required=False)
     confirm = serializers.CharField(max_length=63, required=False, allow_blank=True)
 
 
@@ -73,7 +75,8 @@ class DeploymentSerializer(StrictModelSerializer):
             "approval_rule", "from_version", "expected_version", "dry_run_at", "dry_run_result", "confirm_until",
             "confirmed_at", "exit_status", "lost", "result", "running_version", "refusal", "started_at",
             "finished_at", "verify_until", "settled_at", "pull_access_revoked", "backup_unverified_no_agent",
-            "first_gated_file", "created_at", "approved_by", "approved_at", "dry_run_digest", "server_verified",
+            "first_gated_file", "mac_features_file",
+            "created_at", "approved_by", "approved_at", "dry_run_digest", "server_verified",
         ]  # fmt: skip
         read_only_fields = fields
 

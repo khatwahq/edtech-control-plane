@@ -10,8 +10,13 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import inspect
+import io
 import json
+import shutil
+import subprocess
+import tarfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -492,3 +497,85 @@ def test_the_prepare_command_carries_only_a_known_stage(stage):
     for bad in ("LIVE", "uat ", "live; id", None):
         with pytest.raises(actions.InvalidArgument):
             actions.prepare_command("client-a", "203.0.113.5", bad)
+
+
+# --- adopting a server that already runs the client's platform --------------------------------------------------------
+
+
+def adopt_command(app_dir="/opt/client-a", backup_dir="/root/backups", slug="client-a", live=False):
+    return actions.adopt_command(slug, "203.0.113.5", app_dir=app_dir, backup_dir=backup_dir, live=live)
+
+
+@pytest.mark.parametrize(
+    "app_dir",
+    [
+        "", "/", "/opt", "/opt/", "/opt/edtech", "/opt/edtech/", "/srv/app", "/opt/a/b", "/opt/../etc", "/opt/A",
+        "/opt/a b", "/opt/a;id", "/opt/$(id)", "/opt/a\n", "/opt/a'", "/opt/edtech/a/b", "/opt/" + "a" * 80, None,
+    ],
+)  # fmt: skip
+def test_only_an_app_folder_below_opt_is_adopted(app_dir):
+    with pytest.raises(actions.InvalidArgument):
+        adopt_command(app_dir=app_dir)
+
+
+@pytest.mark.parametrize("backup_dir", ["", "/root", "/opt/client-b/backups", "/root/backups/", "/root/backups;id"])
+def test_only_the_two_known_backup_folders_are_accepted(backup_dir):
+    with pytest.raises(actions.InvalidArgument):
+        adopt_command(backup_dir=backup_dir)
+
+
+def test_the_adopt_command_names_the_folders_and_never_marks_a_server_in_use_uat():
+    for app_dir in ("/opt/client-a", "/opt/edtech/client-a"):
+        for backup_dir in ("/root/backups", f"{app_dir}/backups"):
+            command = adopt_command(app_dir, backup_dir)
+            assert f" --app-dir {app_dir} --backup-dir {backup_dir} --from 203.0.113.5 ||" in command
+            assert "--stage" not in command
+    assert " --from 203.0.113.5 --stage live ||" in adopt_command(live=True)
+    with pytest.raises(actions.InvalidArgument):
+        adopt_command(slug="client-a;id")
+
+
+def _adopt_here(tmp_path, *, slug="client-a", files=True, client="client-a"):
+    """The command's own text, run by a real shell in a folder that stands for ``/``: a stand-in setup prints its
+    arguments, so what runs before it, and whether it runs at all, is seen."""
+    root = tmp_path / "root"
+    app = tmp_path / "opt" / "client-a"
+    root.mkdir()
+    (app / "backend").mkdir(parents=True)
+    (app / ".deploy").mkdir()
+    if files:
+        (app / "docker-compose.prod.yml").write_text("services: {}\n")
+        (app / ".env").write_text(f"DB_NAME=x\nCLIENT_SLUG={client}\n")
+        (app / "backend" / ".env.prod").write_text("X=1\n")
+        (app / ".deploy" / "current_version").write_text("v1.2.0\n")
+    setup = b'echo "setup ran: $*"\n'
+    sums = f"{hashlib.sha256(setup).hexdigest()}  edtech-ops-setup.sh\n".encode()
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name, content in (("edtech-ops-setup.sh", setup), ("SHA256SUMS", sums)):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    command = adopt_command(slug=slug).replace("/root/", f"{root}/").replace("/opt/", f"{tmp_path}/opt/")
+    if not shutil.which("sha256sum"):
+        pytest.skip("no sha256sum here")
+    done = subprocess.run(["bash", "-c", command], input=buffer.getvalue(), capture_output=True, check=False)
+    return done.returncode, done.stdout.decode().splitlines(), root / "edtech-prepare"
+
+
+def test_the_adopt_command_says_the_running_version_then_runs_the_setup(tmp_path):
+    code, lines, folder = _adopt_here(tmp_path)
+    # guard: not-a-secret: a shell's exit code
+    assert code == 0 and lines[0] == "adopt_version=v1.2.0" and lines[1].startswith("setup ran: --pubkey ")
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize(
+    ("case", "code", "word"),
+    [({"files": False}, 66, "adopt_no_app"), ({"client": "client-b"}, 67, "adopt_wrong_client"),
+     ({"client": "client-a-2"}, 67, "adopt_wrong_client")],
+)  # fmt: skip
+def test_the_adopt_command_stops_before_the_setup(tmp_path, case, code, word):
+    got, lines, folder = _adopt_here(tmp_path, **case)
+    # guard: not-a-secret: a shell's exit code
+    assert (got, lines) == (code, [word]) and not folder.exists()

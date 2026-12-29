@@ -27,6 +27,8 @@ same-version deploy let through is a rebuild to deliver (``rebuild_due``, below)
 | ``first_gated_not_needed`` | a first gated deploy of a release that gates no module: a plain first deploy does |
 | ``not_fresh`` | a first gated deploy to a server that is not fresh (``fresh_server``), or not of kind ``first`` |
 | ``first_gated_file_not_shippable`` | its file is not the client's shippable file (``shippable_file``) |
+| ``mac_file_not_needed`` | ``mac_features_file`` for a release that gates no module, or with a confirmed file |
+| ``not_adopted`` | ``mac_features_file`` for a server not adopted on a release below v1.3.0, or not ``first`` |
 | ``client_busy``, ``server_busy`` | another active client job; a deployment, delivery, prepare or panel-endpoints job
 of the server (GAP 15) |
 
@@ -50,9 +52,15 @@ signed file with the **first** deploy of a **fresh** server (``first_gated``): t
 ``owner_required``, ``first_gated_not_needed``, ``not_fresh`` and ``first_gated_file_not_shippable``. Never for an
 ``update`` or a ``reconcile``.
 Fresh (``fresh_server``, fail closed): the server is ``provisioned`` with no installed release; its agent's last report
-has no ``release`` key at all (a version, junk or a ``features`` block all count); none of its deployments ever reached
+has no ``release`` key at all (a version, junk or a ``features`` block all count); it was not adopted with a running
+app (prepare-server.md §9); none of its deployments ever reached
 ``running`` and none of its deliveries ever reached the installer. The fourth signal is the server's own: the
 dry-run's result line (``exitmap.fresh_dry_run``), checked by the engine when the dry-run ends.
+
+**The first deploy of an adopted server below v1.3.0** (``mac_features_file``, prepare-server.md §9). Its release cannot
+confirm a features file to the panel, and its key cannot move to the panel's before that deploy. So an Owner may say
+that the Mac-signed file is installed on it. Only the panel's row is replaced: deploy.sh still reads the real file with
+the new release's own code and refuses (exit 15) when a module that has data would go off.
 
 **A rebuild to deliver** (GAP 8b; platform PR #205, its DEPLOY_SCRIPT.md "Same version, new signed images"). After an
 Owner accepts a client's rebuild, the release's pair names the new frontend and dashboard digests, and a server that
@@ -108,6 +116,9 @@ _MESSAGES = {
     "not_fresh": "This server is not fresh: it runs, ran or was sent a release or a features file. A first deploy with "
     "a features file is only for a server that has never run a release. Use the normal deploy; the features file is "
     "then delivered as usual.",
+    "mac_file_not_needed": "This deployment needs no such statement: request a plain deployment.",
+    "not_adopted": "Only the first deploy of a server that the panel took over on a release before v1.3.0 may go ahead "
+    "with its Mac-signed features file.",
     "first_gated_file_not_shippable": "The client has no features file that can ship with a first deploy: its newest "
     "file must be signed by the active key, not failed, superseded or a key rotation's, not a suspension, with 10 or "
     "more days left.",
@@ -295,6 +306,9 @@ def fresh_server(server: Server) -> bool:
         return False
     if not _reports_no_release(server.pk):
         return False
+    # guard: unscoped-ok: whether the server was adopted with an app already on it (a system read)
+    if ServerPrepare.objects.filter(server=server).exclude(adopted_version="").exists():
+        return False
     # guard: unscoped-ok: whether any deployment of this server ever ran deploy.sh (a system read)
     ran = Deployment.objects.filter(server=server).filter(Q(started_at__isnull=False) | Q(state__in=_RAN))
     if ran.exists():
@@ -371,6 +385,30 @@ def first_gated_offer(client: Client, servers: list[Server], release: Release, *
     }
 
 
+def _adopted_unverified(server: Server) -> bool:
+    """The server's newest finished prepare adopted it on a release that cannot verify a features file."""
+    P = ServerPrepare.State
+    # guard: unscoped-ok: a system read of the server's own prepares, for the pre-check
+    done = ServerPrepare.objects.filter(server=server, state__in=(P.OK, P.KEY_LEFT, P.CLOSING))
+    row = done.order_by("-created_at").first()
+    return row is not None and row.floor_pending
+
+
+def _check_mac_file(client: Client, server: Server, release: Release, kind: str, *, owner: bool) -> None:
+    if not owner:
+        raise Forbidden("Only an Owner may deploy on the Mac-signed features file.", "owner_required")
+    if not features.gating_keys(release.tag) or features.confirmed_file_ok(client.pk, min_days=FEATURES_DAYS):
+        refuse("mac_file_not_needed")
+    if kind != Deployment.Kind.FIRST or not _adopted_unverified(server):
+        refuse("not_adopted")
+
+
+def mac_file_offer(servers: list[Server], *, owner: bool) -> dict:
+    """What the deploy dialog may offer after ``features_file_not_confirmed``: the Owner's statement, for one server."""
+    ok = owner and len(servers) == 1 and not known_version(servers[0]) and _adopted_unverified(servers[0])
+    return {"mac_features_file_available": ok}
+
+
 def _check_busy(client: Client, server: Server, *, job=None, deployment=None) -> None:
     # guard: unscoped-ok: system reads of the active job and deployments, for the serialization rule
     jobs = DeployJob.objects.filter(client=client, state=DeployJob.State.ACTIVE)
@@ -408,11 +446,12 @@ def endpoints_busy(server: Server) -> bool:
 
 def check(
     permissions: dict, client: Client, server: Server, release: Release, *, job=None, deployment=None,
-    first_gated: FeatureFile | None = None, owner: bool = False,
+    first_gated: FeatureFile | None = None, mac_file: bool = False, owner: bool = False,
 ) -> str:  # fmt: skip
     """Every pre-check of an update or a first deploy, in the order of the table above; returns the kind
     (``first`` or ``update``). ``job`` and ``deployment`` are the caller's own rows, which do not count as busy.
-    ``first_gated``: the file a first gated deploy ships (GAP 11b); ``owner``: whether the person is an Owner."""
+    ``first_gated``: the file a first gated deploy ships (GAP 11b); ``mac_file``: an Owner says the Mac-signed file is
+    on the adopted server; ``owner``: whether the person is an Owner."""
     _check_client(client)
     check_person(permissions, client)
     _check_release(client, release)
@@ -431,6 +470,8 @@ def check(
         _check_health_and_backup(server)
     if first_gated is not None:
         _check_first_gated(client, server, release, kind, first_gated, owner=owner)
+    elif mac_file:
+        _check_mac_file(client, server, release, kind, owner=owner)
     elif features.gating_keys(release.tag) and not features.confirmed_file_ok(client.pk, min_days=FEATURES_DAYS):
         refuse("features_file_not_confirmed")
     _check_busy(client, server, job=job, deployment=deployment)
