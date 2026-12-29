@@ -269,14 +269,6 @@
   "text-gray-700": 1,
   "text-gray-800": 1
  },
- "features/crm/LogActivityDialog.tsx": {
-  "bg-gray-50": 1,
-  "bg-red-50": 1,
-  "border-gray-100": 1,
-  "border-gray-200": 1,
-  "border-red-100": 1,
-  "text-red-700": 1
- },
  "features/crm/PipelineDialogs.tsx": {
   "bg-white": 1,
   "text-white": 2

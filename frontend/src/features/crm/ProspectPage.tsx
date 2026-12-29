@@ -34,7 +34,7 @@ import {
 } from "./crmApi";
 import { ConvertDialog } from "./ConvertDialog";
 import { RescheduleDialog } from "./FollowUpActions";
-import { LogActivityDialog } from "./LogActivityDialog";
+import { LogButton } from "./leads/LogSheet";
 import { initials, shortTime } from "./format";
 import { FollowUpStatusPill, StageBadge, TonePill } from "./look";
 import { AssignDialog, LostDialog } from "./PipelineDialogs";
@@ -302,7 +302,7 @@ function ConvertedTo({ prospect }: { prospect: ProspectDetail }) {
 }
 
 /**
- * The prospect sheet (`/crm/<id>`), the Deal CRM's LeadProfile: the action bar (Log activity, Edit, Assign, Mark lost
+ * The prospect sheet (`/crm/<id>`), the Deal CRM's LeadProfile: the action bar (Log action, Edit, Assign, Mark lost
  * or Reopen, Convert to client), the avatar header, the details grid with the masked contacts, and the History,
  * Follow-ups and Notes tabs. A lost prospect allows only Reopen (§2.2; the server refuses the rest with 409
  * `prospect_lost`): no other action, no Show, and read-only tabs. Convert to client (PR C6) is offered on an open
@@ -347,7 +347,7 @@ export function ProspectPage() {
       </Link>
       {actions && (
         <div role="toolbar" aria-label="Lead actions" className="flex w-full flex-wrap justify-end gap-2">
-          {canWork && <LogActivityDialog prospect={data} />}
+          {canWork && <LogButton prospect={data} />}
           {canWork && <ProspectEditor prospect={data} />}
           {canAssign && !lost && <AssignDialog prospects={[data]} />}
           {canConvert && <ConvertDialog prospect={data} />}

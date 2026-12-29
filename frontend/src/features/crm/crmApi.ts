@@ -220,6 +220,8 @@ export interface ActivityInput {
   version?: number;
   completes?: { id: string; version: number };
   next_follow_up?: FollowUpInput;
+  /** Marks the lead lost in the same request (with `version`), in place of a stage and a next step. */
+  lost?: { reason: string; description: string };
 }
 
 function query(path: string, filters: Record<string, string | number | undefined>) {

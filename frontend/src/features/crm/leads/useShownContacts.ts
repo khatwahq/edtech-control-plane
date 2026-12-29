@@ -16,7 +16,7 @@ export function useShownContacts() {
   const [shown, setShown] = useState<Record<string, ShownContact>>({});
   // what is on screen or being asked for: pressing again asks (and records) nothing
   const asked = useRef(new Map<string, ContactField>());
-  const show = useCallback(async (prospect: Prospect, field: ContactField) => {
+  const show = useCallback(async (prospect: Pick<Prospect, "id" | "has_whatsapp">, field: ContactField) => {
     const ask = async (which: ContactField) => {
       const request = reveal({ prospectId: prospect.id, field: which });
       const result = await request;

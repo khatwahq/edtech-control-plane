@@ -18,7 +18,7 @@ const OUTCOME_TONE: Record<string, BadgeTone> = {
   no_answer: "warn", busy: "warn", no_reply: "warn", no_show: "warn", wrong_number: "bad", cancelled: "bad", not_interested: "bad",
 };
 /** The result of what was done last, as the badge says it; a note has no result, so its kind is said. */
-export function actionLook(action: LastAction): { text: string; tone: BadgeTone } {
+export function actionLook(action: Pick<LastAction, "kind" | "outcome">): { text: string; tone: BadgeTone } {
   return action.outcome
     ? { text: textOf(OUTCOME_TEXT, action.outcome), tone: OUTCOME_TONE[action.outcome] ?? "neutral" }
     : { text: textOf(ACTIVITY_KIND_TEXT, action.kind), tone: "neutral" };
