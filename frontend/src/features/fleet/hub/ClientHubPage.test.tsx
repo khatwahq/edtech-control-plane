@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith, page, requestsOf } from "@/test/api";
@@ -70,15 +70,14 @@ describe("Client hub", () => {
     expect(screen.queryByText("Manage client")).toBeNull();
   });
 
-  it("Platform is the servers, the domain card and the data card: no Deployments table, no pin section", async () => {
+  it("Platform holds the servers, the domain and data cards, then the pinned release and the client's deployments with Deploy", async () => {
     renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat", "clients.manage"), serve);
     expect(await screen.findByText("Domain and deploy")).toBeVisible();
     expect(screen.getByText("Data and video")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Deploy" })).toBeNull();
-    expect(screen.queryByText("Pinned release", { selector: "h2" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Pinned release" })).getByText("v1.3.1")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Deployments" })).getByRole("button", { name: "Deploy" })).toBeVisible();
     const card = within(screen.getByText("Domain and deploy").closest("section")!);
     expect(card.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", "/deployments");
-    expect(card.getByRole("link", { name: "Pinned release" })).toBeVisible();
   });
 
   it("Create server opens the real create dialog for this client, only with servers.manage", async () => {
@@ -101,10 +100,47 @@ describe("Client hub", () => {
     expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("data-state", "active");
   });
 
-  it("a deploy reader without servers.view gets no Platform tab", async () => {
-    renderApp("/clients/c1?tab=platform", meWith("clients.view", "deploy.uat"), serve);
-    await screen.findByRole("heading", { name: "Client A", level: 1 });
-    expect(screen.queryByRole("tab", { name: "Platform" })).toBeNull();
+  it("a deploy reader without servers.view finds the client's deployments on Platform, and no server is asked for", async () => {
+    const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view", "deploy.uat"), serve);
+    expect(await screen.findByRole("region", { name: "Deployments" })).toBeVisible();
+    expect(screen.queryByText("Domain and deploy")).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/servers"))).toEqual([]);
+  });
+
+  it("an old link to the client's side sheet opens this page, on the tab it named", async () => {
+    const { router } = renderApp("/clients?client=c1&tab=deployments", meWith("clients.view", "servers.view"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/clients/c1");
+  });
+
+  it("an archived client can be restored from the menu, and offers no Edit", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients/c1", meWith("clients.manage"), async (request, url) => {
+      if (url.pathname === "/api/clients/c1/restore/" || url.pathname === "/api/clients/c1/archive/") { sent.push(url.pathname, await request.json()); return Response.json(CLIENT); }
+      return url.pathname === "/api/clients/c1/" ? Response.json({ ...CLIENT, status: "archived" }) : serve(request, url);
+    });
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    await user.click(await screen.findByRole("menuitem", { name: "Restore client" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Restore Client A?" })).getByRole("button", { name: "Restore client" }));
+    await waitFor(() => expect(sent).toEqual(["/api/clients/c1/restore/", { version: 1 }]));
+  });
+
+  it("a reader without clients.manage gets no Edit and no archive menu", async () => {
+    renderApp("/clients/c1", meWith("clients.view"), serve);
+    expect(await screen.findByText("Support policy")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+  });
+
+  it("in Arabic the support, contract, release and deployment parts are Arabic", async () => {
+    renderApp("/clients/c1?tab=platform", { ...meWith("clients.manage", "deploy.uat"), language: "ar" }, serve);
+    const pin = await screen.findByRole("region", { name: "الإصدار المثبّت" });
+    expect(pin.textContent).toContain("تسجيل بس");
+    await userEvent.setup().click(screen.getByRole("tab", { name: "نظرة عامة" }));
+    const card = (await screen.findByRole("heading", { name: "الدعم والعقد" })).closest("section")!;
+    expect((card.textContent ?? "").replace("client-a", "").match(/[A-Za-z']{2,}/g)).toBeNull();
   });
 
   it("the People tab lists the contacts; Add person only with clients.manage", async () => {

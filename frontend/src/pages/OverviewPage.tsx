@@ -12,6 +12,7 @@ import { auditReaders, clientReaders, releaseReaders, serverReaders } from "@/co
 import { useAuditEventsQuery } from "@/features/audit/auditApi";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { clientPagePath } from "@/features/fleet/clientPath";
 import { type ClientFilters, type ServerFilters, useGetClientsQuery, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { ATTENTION_TEXT, ELIGIBILITY_TEXT } from "@/features/fleet/labels";
 import { type ReleaseFilters, useGetReleasesQuery } from "@/features/releases/releasesApi";
@@ -115,12 +116,12 @@ export function OverviewPage() {
   const attention: Attention[] = [];
   for (const client of scannedClients ?? []) {
     if (client.pin_attention) {
-      attention.push({ key: `pin-${client.id}`, to: `/clients?client=${encodeURIComponent(client.id)}`, name: client.name,
+      attention.push({ key: `pin-${client.id}`, to: `${clientPagePath(client.id)}?tab=platform`, name: client.name,
         reason: `Pinned release ${client.pinned_release_tag ?? ""}: ${ATTENTION_TEXT[client.pin_attention]}`, tone: "error" });
     }
   }
   for (const client of noUpdates ?? []) {
-    attention.push({ key: `elig-${client.id}`, to: `/clients?client=${encodeURIComponent(client.id)}`, name: client.name,
+    attention.push({ key: `elig-${client.id}`, to: clientPagePath(client.id), name: client.name,
       reason: ELIGIBILITY_TEXT[client.update_eligibility.reason] ?? client.update_eligibility.reason, tone: "warning" });
   }
   for (const server of scannedServers ?? []) {

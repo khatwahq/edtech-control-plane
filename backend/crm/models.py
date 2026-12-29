@@ -145,6 +145,12 @@ def _sealed(field: str) -> Q:
     return empty | present
 
 
+class Priority(models.TextChoices):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
 class Prospect(BaseModel):
     name = models.CharField(max_length=200)
     brand_name = models.CharField(max_length=200, blank=True, default="")
@@ -153,6 +159,10 @@ class Prospect(BaseModel):
         Source, to_field="slug", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # what the seller thinks of the lead: for the list's column, filter and sort; nothing decides on it
+    priority = models.CharField(
+        max_length=6, choices=Priority.choices, default=Priority.MEDIUM, db_default=Priority.MEDIUM
+    )
     # moved only by crm.services: a free move between open stages, lost with a reason, reopen, and (PR C6) conversion
     stage = models.ForeignKey(Stage, to_field="slug", on_delete=models.PROTECT, related_name="+")
     # the owner field of the 'own' scope (§4.1); null = unassigned, seen only at scope 'all'
@@ -228,6 +238,7 @@ class Prospect(BaseModel):
                 ),
                 name="crm_prospect_converted_by_set",
             ),
+            models.CheckConstraint(condition=Q(priority__in=["high", "medium", "low"]), name="crm_prospect_priority"),
             models.CheckConstraint(
                 condition=Q(estimate_minor__isnull=True, estimate_currency="")
                 | Q(estimate_minor__isnull=False, estimate_minor__gte=0, estimate_currency__regex=CURRENCY),
@@ -291,6 +302,7 @@ class ActivityKind(models.TextChoices):
 
 
 PEOPLE_KINDS = ("call", "whatsapp", "meeting", "demo", "note")
+CONTACT_KINDS = ("call", "whatsapp", "meeting", "demo")  # someone was in touch with the lead; a note is not that
 SYSTEM_KINDS = ("created", "stage_changed", "assigned", "lost", "reopened", "converted", "erased")
 # the fixed outcomes of each kind a person logs (§2.3); a note and the system kinds have none
 OUTCOMES: dict[str, tuple[str, ...]] = {
