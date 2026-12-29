@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "exports",
     "clientlist",
     "catalogs",
+    "learning",
 ]
 
 MIDDLEWARE = [
@@ -151,6 +152,12 @@ FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
 # platform's sender is. Batches per server per hour (the sender sends about one every 10 s while it has events).
 SALES_RECEIVER_ENABLED = env_bool("SALES_RECEIVER_ENABLED", default=False)
 SALES_BATCHES_PER_HOUR = env_int("SALES_BATCHES_PER_HOUR", default=600)
+
+# The platforms' daily learning documents (edtech-learning/1; docs/design/DATA_LAYER.md §13): off by default, and then
+# taken only for the clients a person switched on (learning.LearningCollection). The rate is per server: 31 days are
+# sent again in one night at most.
+LEARNING_RECEIVER_ENABLED = env_bool("LEARNING_RECEIVER_ENABLED", default=False)
+LEARNING_DOCUMENTS_PER_HOUR = env_int("LEARNING_DOCUMENTS_PER_HOUR", default=120)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.

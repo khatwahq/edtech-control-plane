@@ -772,6 +772,13 @@ _register(
     "finance.sales_totals_conflict", "Second sales totals report with the same time and other content: not kept",
     "client_id", "server_id", "period", "payload_sha256", "kept_payload_sha256",
 )  # fmt: skip
+# the daily learning documents (edtech-learning/1): ids, a day, a number and hashes, never a figure
+_register("learning.key_refused", "Learning report refused: the signing key is not trusted", "server_id")
+_register(
+    "learning.conflict", "Second learning report with the same number and other content: not kept",
+    "client_id", "server_id", "day", "revision", "content_sha256", "kept_content_sha256",
+)  # fmt: skip
+_register("learning.collection_changed", "Collecting a client's learning reports turned on or off", "enabled")
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
