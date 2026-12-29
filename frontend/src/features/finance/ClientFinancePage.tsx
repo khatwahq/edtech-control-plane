@@ -56,7 +56,7 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
       </div>
       {contract.ends_on && (
         <p role="note" className="m-0 rounded-lg bg-soft p-3 text-[13px] text-t2">
-          {tx("Ended on")} <Day value={contract.ends_on} />{contract.end_reason ? `: ${contract.end_reason}` : "."}
+          {tx(state === "ended" ? "Ended on" : "Ends on")} <Day value={contract.ends_on} />{contract.end_reason ? `: ${contract.end_reason}` : "."}
         </p>
       )}
       <div className="overflow-x-auto">

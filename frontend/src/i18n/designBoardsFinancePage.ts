@@ -22,6 +22,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Ended": "انتهى",
   "open-ended": "مفتوح المدة",
   "Ended on": "انتهى يوم",
+  "Ends on": "بينتهي يوم",
   "Versions of contract {number}": "نسخ عقد {number}",
   "Version": "النسخة",
   "From": "من",
