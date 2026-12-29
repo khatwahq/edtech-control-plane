@@ -3,11 +3,12 @@ import { api, type Me } from "@/lib/api/api";
 export interface PreferencesPatch {
   language?: "ar" | "en" | null;
   theme?: "light" | "dark" | null;
+  sidebar?: "open" | "closed" | null;
 }
 
 export const preferencesApi = api.injectEndpoints({
   endpoints: (build) => ({
-    /** The user's own language and theme (PATCH /api/me/); null = follow the browser or the system. Nobody else's row. */
+    /** The user's own language, theme and sidebar (PATCH /api/me/); null = follow the browser or the system. Nobody else's row. */
     updatePreferences: build.mutation<Me, PreferencesPatch>({
       query: (body) => ({ url: "me/", method: "PATCH", body }),
       async onQueryStarted(patch, { dispatch, queryFulfilled }) {

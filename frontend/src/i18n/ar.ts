@@ -44,6 +44,8 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "shell.searchOpen": "ابحث في اللوحة",
   "shell.navLabel": "القائمة الرئيسية",
   "shell.menu": "افتح القائمة",
+  "shell.closeSidebar": "اقفل القايمة",
+  "shell.openSidebar": "افتح القايمة",
   "shell.menuDescription": "صفحات اللوحة",
   "shell.rail": "اللوحة الجانبية",
 
