@@ -218,7 +218,7 @@ describe("Prepare server", () => {
     expect(dialog.getByText("fresh-box is prepared.")).toBeVisible();
     expect(dialog.getByText(/root no longer accepts the panel's key/)).toBeVisible();
     expect(dialog.getByText("ok (exit code 0)")).toBeVisible();
-    expect(dialog.getByRole("link", { name: "Open Sample Client's deployments" })).toHaveAttribute("href", "/clients?client=c1&tab=deployments");
+    expect(dialog.getByRole("link", { name: "Open Sample Client's deployments" })).toHaveAttribute("href", "/clients/c1?tab=platform");
     expect(dialog.getByText(/First deploy with features file/)).toBeVisible();
   });
 

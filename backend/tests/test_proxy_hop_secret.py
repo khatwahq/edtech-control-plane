@@ -275,7 +275,7 @@ def _locations(directives: list[str]) -> dict[str, list[str]]:
 
 
 @needs_repo
-def test_the_hooks_site_proxies_exactly_the_four_hook_paths_and_refuses_everything_else():
+def test_the_hooks_site_proxies_exactly_the_five_hook_paths_and_refuses_everything_else():
     directives = _hooks_directives()
     blocks = _locations(directives)
     assert set(blocks) == {
@@ -283,10 +283,11 @@ def test_the_hooks_site_proxies_exactly_the_four_hook_paths_and_refuses_everythi
         "location = /hooks/monthly/ {",
         "location = /hooks/sales/ {",
         "location = /hooks/sales-totals/ {",
+        "location = /hooks/learning/ {",
         "location / {",
     }
     assert blocks["location / {"] == ["return 404;"]
-    for path in ("/hooks/report/", "/hooks/monthly/", "/hooks/sales/", "/hooks/sales-totals/"):
+    for path in ("/hooks/report/", "/hooks/monthly/", "/hooks/sales/", "/hooks/sales-totals/", "/hooks/learning/"):
         block = blocks[f"location = {path} {{"]
         # an exact URI: nginx forwards its normalised path, never the client's raw one
         assert block.count(f"proxy_pass http://127.0.0.1:${{PANEL_LOCAL_PORT}}{path};") == 1, path
@@ -295,8 +296,8 @@ def test_the_hooks_site_proxies_exactly_the_four_hook_paths_and_refuses_everythi
         assert "proxy_set_header X-Forwarded-For $remote_addr;" in block, path
         assert "proxy_set_header X-Real-IP $remote_addr;" in block, path
         assert "limit_req zone=control_plane_hooks burst=20 nodelay;" in block, path
-    # proxy_pass only inside the four hook locations, never at server level
-    assert sum(line.startswith("proxy_pass ") for line in directives) == 4
+    # proxy_pass only inside the five hook locations, never at server level
+    assert sum(line.startswith("proxy_pass ") for line in directives) == 5
     assert "limit_req_zone $binary_remote_addr zone=control_plane_hooks:10m rate=2r/s;" in directives
     assert "server_name ${HOOKS_DOMAIN};" in directives and "client_max_body_size 64k;" in directives
     assert "listen 80;" in directives and "server_tokens off;" in directives
