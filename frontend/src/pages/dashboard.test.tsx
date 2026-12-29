@@ -71,7 +71,7 @@ describe("Overview dashboard", () => {
     expect(await attention.findByText(/Pinned release v1.0.0: Integrity alert/)).toBeInTheDocument();
     expect(attention.getByText(/the contract says to stop updates/)).toBeInTheDocument();
     expect(attention.getByText("Renews in 10 days.")).toBeInTheDocument();
-    expect(attention.getAllByRole("link", { name: /Client A/ })[0]).toHaveAttribute("href", "/clients?client=c1");
+    expect(attention.getAllByRole("link", { name: /Client A/ })[0]).toHaveAttribute("href", "/clients/c1?tab=platform");
     expect(attention.getByRole("link", { name: /web-1/ })).toHaveAttribute("href", "/servers?server=s1");
 
     expect(await within(screen.getByRole("region", { name: "Recent activity" })).findByText(/clients.update/)).toBeInTheDocument();
