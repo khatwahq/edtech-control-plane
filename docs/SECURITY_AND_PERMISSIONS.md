@@ -1442,9 +1442,11 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
   `crm_prospect|<row id>|<field>|<key version>`) with a keyed digest each (`crm.phone` for phone and WhatsApp,
   `crm.email`), computed on the normalised value (E.164 with `+20` by default; lower-cased email). A search tries every
   key of the ring, so a DATA_KEK rotation does not hide older rows.
-- **One contact budget per user** (`crm_contact`, 30 an hour): every reveal, every lookup, and every create or edit that
-  sets a contact (the duplicate check) spends one. Beyond it: 429 `throttled`; a refused reveal or duplicate check is
-  recorded as refused (`refusal: "throttled"`), so copying contacts or testing a list of numbers shows in the audit log.
+- **Two contact budgets per user**: `crm_contact_reveal` (120 an hour, `CRM_CONTACT_REVEAL_RATE`), one per reveal or
+  lookup, the guard against copying contacts; and `crm_contact_dupcheck` (600 an hour, `CRM_CONTACT_DUPCHECK_RATE`), one
+  per create or edit that sets contacts, however many (the duplicate check). Beyond one: 429 `throttled` with
+  `retry_after` in seconds; a refused reveal or duplicate check is recorded as refused (`refusal: "throttled"`), so
+  copying contacts or testing a list of numbers shows in the audit log.
 - **The duplicate check** looks across all prospects (it must, or duplicates slip in under `own`) and answers only 409
   `duplicate_contact`: never which prospect, its name or its assignee.
 - **The lookup** is a `POST` (the value in the body, never in a URL) and answers only the prospects the caller may see,
@@ -1520,7 +1522,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | --- | --- | --- |
 | read a client's payments (`GET /api/finance/clients/<id>/payments/`) and one payment (`GET /api/finance/payments/<id>/`) | `finance.view` or `finance.record_payment`, through `for_user` | a client or payment that exists (404) |
 | read the payments of all clients (`GET /api/finance/payments/`) | the same | filters are closed (400); the rows of the per-client list, read only |
-| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; `fx_rate`, optional, a decimal string above zero (400 `invalid_fx_rate`) and never for EGP (400 `same_currency`); a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
+| record a payment or a refund (`POST /api/finance/clients/<id>/payments/`) | `finance.record_payment` + step-up `finance.payment` | checked before the body is read or the client looked up (403, audited); closed input, the amount a JSON integer above zero (a float, a string or a bool: 400); a known kind (`payment`/`refund`) and method; an ISO currency; `fx_rate`, a decimal string above zero (400 `invalid_fx_rate`), never for EGP (400 `same_currency`) and required for another currency (400 `fx_rate_required`, checked last, after the duplicate warnings and the step-up, whose proof it keeps); a received day not in the future, Cairo (400 `received_in_future`); duplicate warnings (decision 45; reversed rows never count): with a reference, another row of the same kind whose reference matches after NFKC, whitespace removal and casefold, at any time (409 `duplicate_reference`); without one, a payment of the same amount, currency and method, or any refund, within 7 days (409 `possible_duplicate`); either is recorded only with `confirm_duplicate` and a reason code (`separate_payment`, or `other` with a note; 400 `duplicate_reason_required`, `note_required`) |
 | reverse a payment or a refund (`POST /api/finance/payments/<id>/reverse/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a reason (400); not a reversal (409 `cannot_reverse_reversal`); once (409 `already_reversed`) |
 | say or correct which service a payment or refund is for (`POST /api/finance/payments/<id>/service/`) | `finance.record_payment` + step-up `finance.payment` | checked first (403, audited); a known service or null (400); not a reversal (409 `cannot_tag_reversal`); the version seen (428 `version_required`, 409 `stale_version`); a change (409 `service_unchanged`). It adds an append-only tag; the payment never changes (design/finance.md §1.8) |
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
@@ -1724,7 +1726,7 @@ No new env key. `finance.revenue` is no longer reserved. New step-up purpose `fi
   triggers refuse an update or a delete.
 - **Audit**: `finance.fx_rate_set` (the rate's id, the id it replaced, the month and the two currencies; **never the
   rate**). Reading the dashboard is not audited.
-- **Nothing leaves the page** (decision 22): no export, copy or print; the charts are drawn in the page.
+- **Nothing leaves the page** (decision 22; the `activity` export of decision 56 is the server's, §6.2zh): no export, copy or print; the charts are drawn in the page.
 
 ### 6.2ze As built: expenses, the ledger, vendor register and categories (owner, 24 Dec)
 
@@ -1936,8 +1938,9 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
 | `vendors` | the same | the register, switched-off vendors too (`active`) | none |
+| `activity` | `activity.export` and `clients.business_metrics` | one per client and day: the counts of the client's activity page (students, enrolments, lectures, exams, Speaking) and the day's paid orders per currency; empty = not measured. Internal clients too (`client_kind`), which the company view leaves out | `client`, `period` (with `from`, `to`; the last 30 days without one) |
 
-- **Permissions**: both export permissions are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
   amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
@@ -1948,7 +1951,7 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Step-up**: purpose `exports.create`, single use: one code, one file.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
-  (notes, references, reasons, a vendor's purpose), join links and business numbers are no column.
+  (notes, references, reasons, a vendor's purpose), join links are no column, and business numbers are in `activity` only.
 - **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
   the direction). Two signed columns are for adding up, each whole, **per currency**. `net_cash` is on payments, refunds
   and reversals only: a refund is below zero, a reversal has the other sign of the row it cancels. `net_invoiced` is on
@@ -2060,6 +2063,22 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
 - **Not a boundary against a compromised panel**: whoever runs code in `web` can write rows the worker then hands over.
   The host's own checks are (design/panel-self-update.md §5).
 - No new outbound destination (decision 18).
+
+### 6.2zm Learning documents (`edtech-learning/1`; `learning/`; off by default, `LEARNING_RECEIVER_ENABLED`)
+
+| action | who | checks |
+|---|---|---|
+| send a day's document (`POST https://<HOOKS_DOMAIN>/hooks/learning/`) | the server's agent: its report token, from its registered address | the panel's switch and the client's; 120 requests per server an hour; ≤ 256 KB as sent, gzip or none, never unpacked beyond 700 KB; Ed25519 over `edtech-learning/1\n` + payload by the server's trusted report key; strict schema; only the client's business source |
+| see the switch and which days arrived (`GET /api/clients/<id>/learning/`) | `clients.business_metrics` | read only; no figure of a document |
+| turn a client on or off (`PUT` the same) | `clients.manage` and `clients.business_metrics` | the switch's version; audited |
+
+- **Counts only**: no name, no student id, no free text. No number about fewer than 10 students, and none that lets one be
+  worked out: such a document is refused whole. The server withholds first, so the small number never leaves it.
+- A document is append-only (database triggers) and never purged. A correction is a higher revision of the day. The same
+  revision with other content is `409 conflict` with the highest revision held, an alert and an audit event. A day's
+  state is taken once (`state_twice`), and no day before 2024 is taken, since a document cannot be removed.
+- More than 31 revisions of a day open an alert; from 100 on the day is refused. No figure stands in an alert, an audit
+  event or a log line.
 
 ## 7. Audit log
 

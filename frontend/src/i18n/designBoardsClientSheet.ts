@@ -1,0 +1,33 @@
+/** Arabic for the client page's support, contract, release and archive parts, archiving several clients at once and the "no business source" warning. The English text is the key. */
+export const CLIENT_SHEET_AR: Record<string, string> = {
+  "Restore {count}": "رجّع {count}", "Archive {count}": "أرشف {count}", "Restore 1 client?": "ترجّع العميل ده؟", "Archive 1 client?": "تأرشف العميل ده؟", "Restore {count} clients?": "ترجّع العملاء دول ({count})؟", "Archive {count} clients?": "تأرشف العملاء دول ({count})؟",
+  "Restore client": "رجّع العميل", "Archive client": "أرشف العميل", "Restore clients": "رجّع العملاء", "Archive clients": "أرشف العملاء",
+  "{count} clients restored.": "العملاء رجعوا ({count}).", "{count} clients archived.": "العملاء اتأرشفوا ({count}).", "Not restored:": "مرجعوش:", "Not archived:": "متأرشفوش:",
+  "Each client comes back as active, with its servers and contacts as they were.": "كل عميل بيرجع نشط، بسيرفراته وجهات اتصاله زي ما كانوا.",
+  "Archived clients are kept for history and hidden from the default list. Nothing is deleted, and each can be restored.": "العملاء المؤرشفين بيفضلوا محفوظين للتاريخ وبيختفوا من القايمة العادية. مفيش حاجة بتتمسح، وتقدر ترجّع أي واحد.",
+  "Each one is sent on its own, on the version shown in the list. A client someone changed meanwhile is left unchanged.": "كل عميل بيتبعت لوحده، زي ما هو ظاهر في القايمة. لو حد عدّل عميل في الوقت ده، هيفضل زي ما هو.",
+  "Someone else changed it meanwhile, so it was left as it is. Look at it, then try again.": "حد تاني عدّله في الوقت ده، فاتساب زي ما هو. بص عليه وجرّب تاني.",
+  "No business source.": "مفيش سيرفر بنحسب منه الأرقام.",
+  "This client has more than one server in service (ready or in maintenance) and none is chosen to count its business numbers, so no new numbers are counted. Staff who manage servers can choose one on that server's sheet.": "العميل ده عنده أكتر من سيرفر في الخدمة (جاهز أو في صيانة) ومفيش واحد متحدد نحسب منه أرقام البيزنس، فمفيش أرقام جديدة بتتحسب. اللي بيدير السيرفرات يقدر يحدد واحد من تفاصيل السيرفر.",
+  "Slug · section": "الرابط المختصر",
+  "Could not load this client": "مقدرناش نحمّل العميل ده", "Business numbers": "أرقام البيزنس", "Sales history": "تاريخ المبيعات", "Features file": "ملف المزايا", "Record the contract": "سجّل العقد", "Support WhatsApp group link": "لينك جروب الدعم على واتساب",
+  "Restore {name}?": "ترجّع {name}؟", "Client restored.": "العميل رجع.", "The client comes back as active, with its servers and contacts as they were.": "العميل بيرجع نشط، بسيرفراته وجهات اتصاله زي ما كانوا.",
+  "Archive {name}?": "تأرشف {name}؟", "Client archived.": "العميل اتأرشف.", "An archived client is kept for history and hidden from the default list. Nothing is deleted, and it can be restored.": "العميل المؤرشف بيفضل محفوظ للتاريخ وبيختفي من القايمة العادية. مفيش حاجة بتتمسح، وتقدر ترجّعه.",
+  "Its servers stay assigned; no server can be newly assigned to it while it is archived.": "سيرفراته بتفضل مربوطة بيه، ومفيش سيرفر جديد يتربط بيه وهو مؤرشف.",
+  "Enforced by the deploy engine: a client that may not receive updates gets no deployment.": "ده بيتطبّق وقت النشر: العميل اللي مالوش تحديثات مبيتنشرش عليه.",
+  "This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.": "العميل ده شغّال: سيرفراته مينفعش تتشال منه ولا تخرج من الخدمة ولا تتأرشف غير لما العميل يتوقف أو يتأرشف.",
+  "Could not load this client's deployments": "معرفناش نحمّل تركيبات العميل ده",
+  "From {day}, with no end date": "من {day}، من غير تاريخ نهاية",
+  "Until {day}, with no start date": "لحد {day}، من غير تاريخ بداية",
+  // the release it runs, and a client's pin
+  "Choose a release": "اختار إصدار", "You need releases.view to choose a release.": "محتاج صلاحية releases.view عشان تختار إصدار.", "No updates": "من غير تحديثات", "Updates allowed · state": "التحديثات مسموحة", "Unknown reason.": "السبب مش معروف.",
+  "The release this client is held at. Recorded only: nothing deploys or enforces it yet.": "الإصدار اللي العميل ده ثابت عليه. تسجيل بس: مفيش حاجة بتنشره أو بتفرضه لسه.", "No pin.": "مش متثبّت على إصدار.", "Pin to a release": "ثبّته على إصدار", "Pin": "ثبّت", "Release pinned.": "الإصدار اتثبّت.",
+  "Only releases that are neither withdrawn nor under an integrity alert.": "الإصدارات اللي متسحبتش ومفيش عليها إنذار سلامة بس.", "{tag} (pre-release)": "{tag} (تجريبي)", "{tag} (integrity alert)": "{tag} (عليه إنذار سلامة)", "{tag} (withdrawn)": "{tag} (مسحوب)",
+  "Clear pin": "شيل التثبيت", "Clear the pin of {name}?": "تشيل تثبيت {name}؟", "Pin cleared.": "التثبيت اتشال.", "The client is no longer held at {tag}.": "العميل مش هيفضل ثابت على {tag}.",
+  "Installed release": "الإصدار اللي شغّال", "Installed release recorded.": "الإصدار اتسجّل.", "recorded {time}": "اتسجّل {time}", "Not recorded.": "مش متسجّل.", "Record the installed release": "سجّل الإصدار اللي شغّال",
+  "A manual record of what runs on this server. The panel does not check the server; it records what you enter, even a bad release, so the record matches reality.": "تسجيل بالإيد للي شغّال على السيرفر ده. البانل مش بيفحص السيرفر، هو بيسجّل اللي تكتبه حتى لو إصدار فيه مشكلة، عشان التسجيل يطابق الواقع.",
+  "Clear record": "امسح التسجيل", "Clear the installed release of {name}?": "تمسح تسجيل الإصدار اللي على {name}؟", "Record cleared.": "التسجيل اتمسح.", "The panel will no longer say {tag} runs here.": "البانل مش هيقول تاني إن {tag} شغّال هنا.",
+  "This release is withdrawn, so it cannot be pinned. Choose another release.": "الإصدار ده مسحوب فمينفعش نثبّت عليه. اختار إصدار تاني.", "This release's tag moved to a different commit after it was first recorded, so it cannot be pinned.": "الإصدار ده اتغيّر الـ commit بتاعه بعد ما اتسجّل، فمينفعش نثبّت عليه.", "That release does not exist, or you cannot see releases.": "الإصدار ده مش موجود، أو مش مسموح لك تشوف الإصدارات.",
+  // the client's page
+  "Support and contract": "الدعم والعقد", "Edit the client": "عدّل العميل", "More actions": "إجراءات تانية",
+};
