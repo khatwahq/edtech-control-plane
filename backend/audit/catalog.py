@@ -95,7 +95,7 @@ _register("users.invitation_resent", "Invitation sent again", "invitations_close
 _register("users.invitation_cancelled", "Invitation cancelled", "revoked_count", "invitations_closed")
 _register("users.deactivated", "Staff user deactivated", "revoked_count", "invitations_closed", "dangerous_held")
 _register("users.reinvited", "Deactivated staff user invited again", "roles", "dangerous")
-_register("users.preferences_changed", "Own language or theme changed", "language", "theme")
+_register("users.preferences_changed", "Own language, theme or sidebar changed", "language", "theme", "sidebar")
 _register("users.activated", "Invited staff user activated", "dangerous", "dangerous_effective_at")
 _register("users.totp_reset", "Authenticator reset by an Owner", "reason_given", "dangerous_suspended_until")
 _register(
@@ -772,6 +772,13 @@ _register(
     "finance.sales_totals_conflict", "Second sales totals report with the same time and other content: not kept",
     "client_id", "server_id", "period", "payload_sha256", "kept_payload_sha256",
 )  # fmt: skip
+# the daily learning documents (edtech-learning/1): ids, a day, a number and hashes, never a figure
+_register("learning.key_refused", "Learning report refused: the signing key is not trusted", "server_id")
+_register(
+    "learning.conflict", "Second learning report with the same number and other content: not kept",
+    "client_id", "server_id", "day", "revision", "content_sha256", "kept_content_sha256",
+)  # fmt: skip
+_register("learning.collection_changed", "Collecting a client's learning reports turned on or off", "enabled")
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
@@ -909,6 +916,16 @@ _register(
 _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
 )
+_register(
+    "finance.invoice_correction_found", "The month's newer numbers differ, or no longer differ, from an issued invoice",
+    "correction_id", "invoice_id", "client_id", "number", "period", "differs", "report_id", "report_version",
+    "sales_totals_id",
+)  # fmt: skip
+_register(
+    "finance.invoice_correction_closed", "Correction of an issued invoice settled or dismissed", "correction_id",
+    "closing_id", "invoice_id", "client_id", "number", "period", "outcome",
+    "reason_given",
+)  # fmt: skip
 _register(
     "finance.credit_note_issued", "Credit note issued against an invoice", "credit_note_id", "number", "invoice_id",
     "invoice_number", "snapshot_sha256",
@@ -1057,6 +1074,7 @@ _register(
     "pool_minutes",
     "starts_on",
     "minutes_set",
+    "cycle_day",
 )
 _register(
     "aireviewer.packs_replaced",

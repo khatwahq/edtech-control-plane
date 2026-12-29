@@ -44,7 +44,8 @@ def test_a_client_starts_with_no_chosen_package_and_the_answer_says_nothing_is_d
     client = make_client()
     body = manager.get(client_path(client)).json()
     assert body["chosen_package"] is None and body["version"] == 0
-    assert body["delivered"] is False and "Not delivered yet" in body["note"]
+    assert body["delivered"] is False and body["servers"] == {"in_service": 0, "matching": 0}
+    assert body["delivery"] == "nothing" and "No server of the client" in body["note"]
 
 
 @pytest.mark.parametrize(

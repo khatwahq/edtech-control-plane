@@ -50,7 +50,7 @@ class Owed:
     amount_minor: int  # still to give back
 
 
-def _reversed_by_line(client_id, *, held_by: datetime | None = None, **billed_on) -> dict:
+def reversed_by_line(client_id, *, held_by: datetime | None = None, **billed_on) -> dict:
     """``{line id: how many of the orders it billed are reversed}``, for the client's issued and overdue invoices.
     ``held_by``: by the reversals the panel held at that moment only."""
     # guard: unscoped-ok: system read by the billing service; its callers check who may see the result
@@ -91,7 +91,7 @@ def _paid_again(client_id, last_reversed: dict, rows: list[tuple]) -> set[tuple]
         return set()
     # guard: unscoped-ok: the billed lines the caller found
     lines = InvoiceLine.objects.filter(pk__in={line for line, _ref in rows}).select_related("invoice")
-    days = {line.pk: (_billed_days(line), line.invoice.currency) for line in lines}
+    days = {line.pk: (billed_days(line), line.invoice.currency) for line in lines}
     kept = set()
     for line_id, ref in rows:
         event = latest.get(ref)
@@ -104,7 +104,7 @@ def _paid_again(client_id, last_reversed: dict, rows: list[tuple]) -> set[tuple]
     return kept
 
 
-def _billed_days(line: InvoiceLine) -> tuple[date, date]:
+def billed_days(line: InvoiceLine) -> tuple[date, date]:
     """The first and last Cairo day the line billed: its contract version's days in the month."""
     # guard: unscoped-ok: the append-only version the line was billed under
     starts_on = ContractVersion.objects.values_list("starts_on", flat=True).get(pk=line.basis["version_id"])
@@ -112,7 +112,7 @@ def _billed_days(line: InvoiceLine) -> tuple[date, date]:
     return first, first + timedelta(days=line.basis["days"] - 1)
 
 
-def _reduction(line: InvoiceLine, reversed_count: int) -> int:
+def reduction(line: InvoiceLine, reversed_count: int) -> int:
     """What the billed month costs less without ``reversed_count`` of the line's orders."""
     # guard: unscoped-ok: the append-only terms the line was billed under
     terms = CommissionTerms.objects.get(contract_version_id=line.basis["version_id"])
@@ -154,7 +154,7 @@ def _noted_orders(line: InvoiceLine) -> int:
     last = notes.aggregate(at=Max("created_at"))["at"]
     if last is None:
         return 0
-    return _reversed_by_line(line.invoice.client_id, held_by=last, line=line).get(line.pk, 0)
+    return reversed_by_line(line.invoice.client_id, held_by=last, line=line).get(line.pk, 0)
 
 
 def open_on(invoice: Invoice) -> int:
@@ -178,7 +178,7 @@ def creditable(invoice: Invoice) -> int:
 
 def owed(client_id, **billed_on) -> list[Owed]:
     """Each billed line with something to give back, oldest first. ``billed_on``: filters on ``BilledOrder``."""
-    counts = _reversed_by_line(client_id, **billed_on)
+    counts = reversed_by_line(client_id, **billed_on)
     if not counts:
         return []
     # guard: unscoped-ok: the billed lines found above
@@ -191,7 +191,7 @@ def owed(client_id, **billed_on) -> list[Owed]:
         if line.invoice_id not in room:
             room[line.invoice_id] = creditable(line.invoice)
             settled[line.invoice_id] = noted(line.invoice)
-        due = max(_reduction(line, counts[line.pk]) + sum(row.amount_minor for row in given), 0)
+        due = max(reduction(line, counts[line.pk]) + sum(row.amount_minor for row in given), 0)
         by_notes = min(due, settled[line.invoice_id])
         settled[line.invoice_id] -= by_notes
         due = min(due - by_notes, room[line.invoice_id])
@@ -255,7 +255,7 @@ def summary(invoice: Invoice) -> dict | None:
         return None
     return {
         "billed_count": billed,
-        "reversed_count": sum(_reversed_by_line(invoice.client_id, line__invoice=invoice).values()),
+        "reversed_count": sum(reversed_by_line(invoice.client_id, line__invoice=invoice).values()),
         "credited_minor": given_back(invoice),
         "credit_notes_minor": noted(invoice),
         "open_minor": open_on(invoice),

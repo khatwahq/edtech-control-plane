@@ -189,20 +189,21 @@ export function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor
   return <label htmlFor={htmlFor} className="text-[12.5px] font-medium text-t2">{children}</label>;
 }
 
-/** The centred dialog of the boards: 460 px, radius 14, over a scrim. */
-export function Modal({ open, onClose, title, description, children }: { open: boolean; onClose: () => void; title: string; description: string; children: ReactNode }) {
+/** The centred dialog of the boards: 460 px, radius 14, over a scrim. `mustChoose`: only its own buttons close it, not a click beside it or Escape. */
+export function Modal({ open, onClose, title, description, mustChoose = false, children }: { open: boolean; onClose: () => void; title: string; description: string; mustChoose?: boolean; children: ReactNode }) {
   const { tx } = useAiText();
+  const hold = (event: Event) => { if (mustChoose) event.preventDefault(); };
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-[var(--scrim)]" />
-        <DialogPrimitive.Content className="fixed start-1/2 top-1/2 z-50 flex w-[460px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-2xl border border-line-panel bg-raised p-[22px] shadow-float outline-none rtl:translate-x-1/2">
+        <DialogPrimitive.Content onInteractOutside={hold} onEscapeKeyDown={hold} className="fixed start-1/2 top-1/2 z-50 flex w-[460px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-2xl border border-line-panel bg-raised p-[22px] shadow-float outline-none rtl:translate-x-1/2">
           <div className="flex items-start gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <DialogPrimitive.Title className="m-0 text-[18px] font-semibold leading-[1.3] text-t1">{title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className="m-0 text-[13px] leading-[1.6] text-t3">{description}</DialogPrimitive.Description>
             </div>
-            <DialogPrimitive.Close asChild><Button variant="ghost" size="icon" className="size-6" aria-label={tx("Close")}><X aria-hidden="true" strokeWidth={1.75} className="size-3.5" /></Button></DialogPrimitive.Close>
+            {!mustChoose && <DialogPrimitive.Close asChild><Button variant="ghost" size="icon" className="size-6" aria-label={tx("Close")}><X aria-hidden="true" strokeWidth={1.75} className="size-3.5" /></Button></DialogPrimitive.Close>}
           </div>
           {children}
         </DialogPrimitive.Content>

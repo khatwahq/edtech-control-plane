@@ -67,6 +67,7 @@ KINDS: dict[str, str] = {
     "finance.sales_checks": MONEY,
     "finance.sales_undelivered": MONEY,
     "finance.charge_waiting": MONEY,  # a service charge no contract can bill yet
+    "finance.invoice_corrected": MONEY,  # an issued invoice's month has newer numbers: a person decides
     "finance.vendor_due": MONEY,
     "aireviewer.budget_exceeded": MONEY,
     "aireviewer.budget_near": MONEY,
@@ -77,6 +78,10 @@ KINDS: dict[str, str] = {
     "aireviewer.recordings_waiting": NEEDS_ACTION,
     "aireviewer.azure_throttled": PLATFORM,
     "renewal.due": MONEY,  # a server's provider has to be paid
+    # the daily learning documents
+    "learning.conflict": PLATFORM,
+    "learning.many_revisions": PLATFORM,
+    "learning.other_server": NEEDS_ACTION,
     # the monitoring agent and its reports
     "agent.silent": PLATFORM,
     "agent.refused": PLATFORM,

@@ -45,6 +45,8 @@ _PROTECTED_TABLES = (
     "finance_servicecharge",
     "finance_servicechargereversal",
     "finance_billedorder",
+    "finance_invoicecorrection",
+    "finance_correctionclosing",
     "expenses_expense",
     "expenses_expensecounter",
     "expenses_expenseallocation",
@@ -62,6 +64,7 @@ _PROTECTED_TABLES = (
     "envbackup_sealedcopy",
     "envbackup_restoredrill",
     "deployments_golive",
+    "learning_learningdocument",
 )
 
 

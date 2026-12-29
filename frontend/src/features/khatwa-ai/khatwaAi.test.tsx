@@ -22,6 +22,10 @@ const client = (over: Partial<AiClient> = {}): AiClient => ({
 const OTHER = client({ client: ref("c3", "Sample Client 03"), used_ms: 1_980 * MIN, pending_requests: 0 });
 const REQUEST = { id: "r1", client: ref("c1", "Bluebird Tutors"), duration_ms: 5_000 * MIN, price: { amount_micro: 30_000_000, currency: "USD", exponent: 6 }, created_at: "2026-12-20T10:00:00Z", used_ms: 7_420 * MIN, limit_ms: 20_000 * MIN };
 const PACK = { id: "p1", duration_ms: 1_000 * MIN, price: usd(30) };
+const KEYS = [
+  { id: "k0", label: "", prefix: "aisr_old", revoked_at: "2026-12-10T10:00:00Z", last_used_at: null, created_at: "2026-12-01T10:00:00Z" },
+  { id: "k1", label: "live server", prefix: "aisr_new", revoked_at: null, last_used_at: "2026-12-20T10:00:00Z", created_at: "2026-12-09T10:00:00Z" },
+];
 const TOTALS = { active_clients: 2, used_ms: 9_400 * MIN, pool_ms: 40_000 * MIN, pending_requests: 1 };
 const row = (revenue: number, azure: number, llm: number, server: number, margin: number) => ({
   revenue_micro: revenue * 1e6, azure_micro: azure * 1e6, llm_micro: llm * 1e6, server_micro: server * 1e6, cost_micro: (azure + llm + server) * 1e6,
@@ -53,6 +57,7 @@ function serve(over: Record<string, () => Response> = {}, approved: AiRequest[] 
     }
     if (path === "overview/") return Response.json({ enabled: true, clients: [client(), OTHER], totals: TOTALS });
     if (path === "extra-requests/") return Response.json({ enabled: true, results: url.searchParams.get("status") === "pending" ? [REQUEST] : approved });
+    if (path.endsWith("/keys/")) return Response.json({ results: KEYS });
     if (path.endsWith("/packs/")) return Response.json({ version: 4, results: [PACK, { ...PACK, id: "p2", duration_ms: 5_000 * MIN, price: usd(150) }] });
     if (path === "money/") return Response.json(MONEY);
     if (path === "providers/") return Response.json(PROVIDERS);
@@ -244,6 +249,109 @@ describe("Khatwa AI: clients", () => {
     renderApp("/khatwa-ai", meWith(...MANAGER), serve({ "overview/": () => apiError(502, "ai_reviewer_network") }).handler);
     expect(await screen.findByText("The AI service could not be reached.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+});
+
+describe("Khatwa AI: editing a client", () => {
+  const MONTHLY = client({ client: ref("c5", "Maple Academy"), plan: { kind: "custom", price: usd(250), pool_ms: 9_000 * MIN }, cycle_day: 31, renews_on: "2027-02-28", pending_requests: 0 });
+  async function open(row: AiClient, over: Record<string, () => Response> = {}) {
+    const user = userEvent.setup();
+    const { handler, writes } = serve({ "overview/": () => Response.json({ enabled: true, clients: [row], totals: TOTALS }), ...over });
+    renderApp("/khatwa-ai", meWith(...MANAGER), handler);
+    await user.click(await screen.findByRole("button", { name: `Edit: ${row.client.name}` }));
+    return { user, writes, dialog: within(await screen.findByRole("dialog")) };
+  }
+  const retype = async (user: ReturnType<typeof userEvent.setup>, box: HTMLElement, text: string) => { await user.clear(box); await user.type(box, text); };
+
+  it("opens on what the client has, and sends the plan and the renewal day in one request", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    const [price, pool, day] = ["Price every month", "Minutes every month", "Renewal day"].map((name) => dialog.getByRole("textbox", { name }));
+    expect([price, pool, day].map((box) => (box as HTMLInputElement).value)).toEqual(["250", "9,000", "31"]);
+    expect(dialog.queryByRole("status")).toBeNull();
+    await retype(user, price!, "300.50");
+    await retype(user, day!, "14");
+    expect(dialog.getByRole("status")).toHaveTextContent("the used minutes go back to 0");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toEqual([
+      { method: "POST", path: "clients/c5/plan/", body: { kind: "custom", starts_on: cairoToday(), minutes: 9000, price_micro: 300_500_000, cycle_day: 14 } },
+    ]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps a day after the 28th that nobody touched, and does not send it", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    await retype(user, dialog.getByRole("textbox", { name: "Minutes every month" }), "12000");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.map((write) => write.body)).toEqual([{ kind: "custom", starts_on: cairoToday(), minutes: 12000, price_micro: 250_000_000 }]));
+  });
+
+  it("changes the renewal day alone without recording a new plan", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    await retype(user, dialog.getByRole("textbox", { name: "Renewal day" }), "3");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "PATCH", path: "clients/c5/", body: { cycle_day: 3 } }]));
+  });
+
+  it("sends nothing when nothing changed or a value is wrong", async () => {
+    const { user, writes, dialog } = await open(MONTHLY);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("Nothing was changed.");
+    await retype(user, dialog.getByRole("textbox", { name: "Renewal day" }), "30");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("From 1 to 28.");
+    expect(writes).toEqual([]);
+  });
+
+  it("stays open with the reason when the change is refused", async () => {
+    const { user, dialog } = await open(MONTHLY, { "clients/c5/plan/": () => apiError(502, "ai_reviewer_network") });
+    await retype(user, dialog.getByRole("textbox", { name: "Minutes every month" }), "100");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("The AI service could not be reached.");
+  });
+});
+
+describe("Khatwa AI: the client platforms' keys", () => {
+  const KEEPER = [...MANAGER, "aireviewer.keys"];
+  const TABLE = "Client platform keys";
+
+  it("lists the first characters of each key, the working one first", async () => {
+    renderApp("/khatwa-ai", meWith(...KEEPER), serve().handler);
+    const rows = within(await screen.findByRole("table", { name: TABLE })).getAllByRole("row").slice(1);
+    expect(rows.map((item) => item.textContent)).toEqual(["aisr_new…live server9 Dec20 DecWorkingRevoke", "aisr_old…—1 DecNeverRevoked"]);
+  });
+
+  it("shows a new key once, holds the dialog open until it is confirmed, then forgets the key", async () => {
+    const user = userEvent.setup();
+    const whole = "sample value shown once"; // not the shape of a key
+    renderApp("/khatwa-ai", meWith(...KEEPER), async (request, url) => (request.method === "POST"
+      ? Response.json({ ...KEYS[1], id: "k2", key: whole }, { status: 201 }) : serve().handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "New key" }));
+    await user.click(await screen.findByRole("button", { name: "Make the key" }));
+    expect(await screen.findByText(whole)).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(whole)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "I have put it on the server" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "New key" }));
+    expect(await screen.findByRole("button", { name: "Make the key" })).toBeVisible();
+    expect(screen.queryByText(whole)).toBeNull();
+  });
+
+  it("warns about the only working key, and revokes it only after a confirmation", async () => {
+    const user = userEvent.setup();
+    const { handler, writes } = serve();
+    renderApp("/khatwa-ai", meWith(...KEEPER), handler);
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("This is the only working key of Bluebird Tutors.");
+    expect(writes).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Revoke key" }));
+    await waitFor(() => expect(writes).toEqual([{ method: "POST", path: "clients/c1/keys/k1/revoke/", body: {} }]));
+  });
+
+  it("lets nobody without aireviewer.keys make or revoke one", async () => {
+    renderApp("/khatwa-ai", meWith(...MANAGER), serve().handler);
+    expect(await screen.findByRole("button", { name: "Revoke" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New key" })).toBeDisabled();
   });
 });
 

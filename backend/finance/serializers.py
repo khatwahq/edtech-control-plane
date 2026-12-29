@@ -19,6 +19,7 @@ from .models import (
     REFERENCE_MAX,
     CommissionTerms,
     ContractVersion,
+    CorrectionClosing,
     FinanceSettings,
     Invoice,
     Payment,
@@ -132,7 +133,8 @@ class RecordPaymentSerializer(Closed):
     service = serializers.ChoiceField(Service.choices, required=False, allow_null=True)
     amount_minor = WholeNumber(min_value=1, max_value=MAX_MINOR)
     currency = _currency()
-    # a decimal string (the service: finance.payment_fx): EGP for one unit; optional, and refused for EGP
+    # a decimal string (the service: finance.payment_fx): EGP for one unit; the service
+    # requires it for another currency (``fx_rate_required``) and refuses it for EGP
     fx_rate = serializers.JSONField(required=False, allow_null=True)
     received_on = serializers.DateField()
     reference = serializers.CharField(max_length=REFERENCE_MAX, required=False, allow_null=True, allow_blank=True)
@@ -241,6 +243,16 @@ class CreditSerializer(InvoiceVersionSerializer):
     reason = serializers.CharField(max_length=REASON_MAX)
     # asked only while the invoice has an open order credit (409 order_credit_open without it)
     for_reversed_orders = StrictBoolean(required=False, allow_null=True)
+
+
+class CloseCorrectionSerializer(InvoiceVersionSerializer):
+    """What a person decides on an issued invoice's correction (``finance.corrections``). ``version``: the correction's,
+    not the invoice's (missing: 428; stale: 409). Which fields go together is the service's check."""
+
+    outcome = serializers.ChoiceField(CorrectionClosing.Outcome.choices)
+    credit_note = serializers.UUIDField(required=False, allow_null=True)
+    adjustment = serializers.UUIDField(required=False, allow_null=True)
+    reason = serializers.CharField(max_length=REASON_MAX, required=False, allow_blank=True, allow_null=True)
 
 
 class ReverseChargeSerializer(Closed):

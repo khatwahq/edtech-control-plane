@@ -40,6 +40,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "notifications.channel_failing": { en: "Alert messages are not going out", ar: "رسائل التنبيهات مش بتوصل" },
   // money
   "finance.invoice_overdue": { en: "Invoice is overdue", ar: "فاتورة متأخرة" },
+  "finance.invoice_corrected": { en: "An invoiced month has newer numbers", ar: "شهر متفوتر أرقامه اتغيّرت" },
   "finance.suspension_proposal": { en: "Consider suspending this client", ar: "فكّر في إيقاف العميل ده" },
   "finance.report_missing": { en: "Monthly report is missing", ar: "التقرير الشهري ناقص" },
   "finance.report_conflict": { en: "Two monthly reports disagree", ar: "تقريرين شهريين مختلفين" },
@@ -48,6 +49,9 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "finance.sales_other_server": { en: "Sales came from the wrong server", ar: "المبيعات جاية من سيرفر غلط" },
   "finance.sales_totals_conflict": { en: "Two sales totals disagree", ar: "إجماليين مبيعات مختلفين" },
   "finance.sales_mismatch": { en: "Sales do not add up", ar: "أرقام المبيعات مش مطابقة" },
+  "learning.conflict": { en: "Two learning reports disagree", ar: "تقريرين تعليم مختلفين لنفس اليوم" },
+  "learning.many_revisions": { en: "A learning report keeps changing", ar: "تقرير التعليم بيتغير كتير" },
+  "learning.other_server": { en: "Learning reports came from the wrong server", ar: "تقارير التعليم جاية من سيرفر غلط" },
   "finance.sales_totals_pending": { en: "Sales totals cannot be compared yet", ar: "إجمالي المبيعات لسه متقارنش" },
   "finance.sales_checks": { en: "Orders and sales records do not agree", ar: "الطلبات وسجلات المبيعات مش مطابقة" },
   "finance.sales_undelivered": { en: "Sales are waiting on the server", ar: "في مبيعات واقفة على السيرفر" },
