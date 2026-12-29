@@ -1,3 +1,4 @@
+import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
 import { HOST_KEY_AR } from "./designBoardsHostKey";
 import { FORMS_AR } from "./designBoardsForms";
@@ -877,7 +878,6 @@ const BASE_AR: Record<string, string> = {
  "Nothing matches · rule": "مفيش حاجة مطابقة لـ",
  "Open leads": "افتح العملاء المحتملين",
  "Page": "صفحة",
- "Quick details": "تفاصيل سريعة",
  "Reset": "رجّع الافتراضي",
  "Restore": "رجّع",
  "Rows per page": "عدد الصفوف في الصفحة",
@@ -913,4 +913,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...HOST_KEY_AR, ...FORMS_AR, ...EXPENSES_AR, ...SERVER_OPS_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
