@@ -10,6 +10,7 @@ export const CRM_AR: Record<string, string> = {
   "To move this lead to another stage, press Space, then Left or Right to choose the stage, and Space again to drop it there. Escape cancels.": "عشان تنقل العميل لمرحلة تانية، دوس مسافة، واختار المرحلة بالسهم يمين أو شمال، ودوس مسافة تاني. Escape بيلغي.",
   "1 lead": "عميل واحد", "{count} leads": "العملاء: {count}", "{stage} leads": "العملاء في {stage}", "Hide {stage}": "اخفي {stage}", "Show {stage}": "اظهر {stage}", "Hide · control": "اخفي",
   "Read-only. Drop a card here to mark it lost.": "للقراءة بس. اسحب كارت هنا عشان تسجّله خسرناه.", "Read-only. Only a conversion moves a lead here.": "للقراءة بس. العميل بيوصل هنا لما يتعاقد بس.",
+  "Someone else changed this lead meanwhile. It has been reloaded: try again.": "حد تاني عدّل العميل في الوقت ده. اتحمّل تاني، جرّب.",
   "No leads": "مفيش عملاء", "Show more in {stage}": "اعرض أكتر في {stage}", "draggable lead": "عميل بيتسحب", "Move {name}": "انقل {name}",
   // the list
   "Leads pages": "صفحات العملاء المحتملين", "All leads": "كل العملاء", "Today · control": "النهارده", "Lead views": "عروض العملاء",

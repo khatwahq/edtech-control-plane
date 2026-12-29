@@ -4,7 +4,7 @@ import {
   rectIntersection, useDraggable, useDroppable, useSensor, useSensors,
 } from "@dnd-kit/core";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 
@@ -36,11 +36,11 @@ interface Move {
 const prospectOf = (active: Active | null) => active?.data.current?.prospect as Prospect | undefined;
 const stageOf = (over: Over | null) => over?.data.current?.stage as Stage | undefined;
 
-/** Pointer first (the column under the pointer); the keyboard has no pointer, so the card's own rectangle decides. */
-const collision: CollisionDetection = (args) => {
-  const hits = pointerWithin(args);
-  return hits.length ? hits : rectIntersection(args);
-};
+/**
+ * The column under the pointer, and no other: over Converted (which takes no drop) a card's edge must not choose its
+ * neighbour. The keyboard has no pointer, so there the card's own rectangle decides.
+ */
+const collision: CollisionDetection = (args) => (args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args));
 
 /**
  * The keyboard's move: Left and Right jump to the previous or next column that takes a drop (Converted never does),
@@ -123,6 +123,13 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
   const lostSaved = useRef(false);
   const [changeStage] = useChangeStageMutation();
   const [followEdges, edges] = useScrollEdges<HTMLDivElement>();
+  // dnd-kit's keyboard scrolling takes a strip to start at 0 and grow, which a right-to-left one does not (Right stops
+  // working). So in Arabic the strip itself runs left to right, the columns are placed from the right by `order` (the
+  // DOM, and so the reading and Tab order, still begins at the first stage), and it opens at its right end.
+  const rtl = useT().language === "ar";
+  const strip = useRef<HTMLDivElement | null>(null);
+  // one ref for both, and the same one on every render: the edge watcher attaches to it
+  const setStrip = useCallback((node: HTMLDivElement | null) => { strip.current = node; followEdges(node); }, [followEdges]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: columnKeys }),
@@ -150,7 +157,8 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
     if (result.error) {
       forget(prospect.id);
       const fields = (result.error as { fields?: Record<string, string[]> }).fields;
-      toast.error(fields?.stage?.join(" ") ?? fill(crmErrorText(result.error)));
+      // the board reloads a stale lead itself, so its sentence does not ask for a reload
+      toast.error(fields?.stage?.join(" ") ?? fill(isStale(result.error) ? "Someone else changed this lead meanwhile. It has been reloaded: try again." : crmErrorText(result.error)));
       // someone changed it meanwhile: show it as it is now, so the next move names the current version
       if (isStale(result.error)) dispatch(api.util.invalidateTags(["Prospects"]));
       return;
@@ -177,6 +185,11 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
     void move(prospect, target);
   }
 
+  const columns = open.length + closed.length;
+  useLayoutEffect(() => {
+    if (rtl && strip.current) strip.current.scrollLeft = strip.current.scrollWidth;
+  }, [rtl, columns]);
+
   if (empty && counts && Object.values(counts.stages).every((count) => count === 0)) return <>{empty}</>;
 
   return (
@@ -184,15 +197,16 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd}
         onDragCancel={() => setDragged(null)} accessibility={spoken(fill)}>
         {/* nine columns are wider than the window: the strip scrolls, with the list's drawn scrollbar and edge fades */}
-        <div className="scroll-x-frame" {...edgeAttributes(edges)}>
-        <div ref={followEdges} className="scroll-x-visible flex gap-3 overflow-x-auto pb-4">
-          {open.map((stage) => (
+        <div className="scroll-x-frame" dir={rtl ? "ltr" : undefined} {...edgeAttributes(edges)}>
+        <div ref={setStrip} className="scroll-x-visible flex gap-3 overflow-x-auto pb-4">
+          {open.map((stage, index) => (
             <Column key={stage.slug} stage={stage} filters={filters} counts={counts} found={found} moves={moves}
-              canDrag={canDrag} dropTarget={stage.is_active} />
+              canDrag={canDrag} dropTarget={stage.is_active} fromRight={rtl ? index : undefined} />
           ))}
-          {closed.map((stage) => (
+          {closed.map((stage, index) => (
             <Column key={stage.slug} stage={stage} filters={filters} counts={counts} found={found} moves={moves}
-              canDrag={() => false} dropTarget={stage.kind === "lost"} collapsible dragging={dragged !== null} />
+              canDrag={() => false} dropTarget={stage.kind === "lost"} collapsible dragging={dragged !== null}
+              fromRight={rtl ? open.length + index : undefined} />
           ))}
         </div>
         </div>
@@ -215,7 +229,7 @@ export function ProspectsBoard({ stages, filters, counts, found, canDrag, empty 
   );
 }
 
-function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, collapsible = false, dragging = false }: {
+function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, collapsible = false, dragging = false, fromRight }: {
   stage: Stage;
   filters: ProspectFilters;
   counts: Counts | undefined;
@@ -225,6 +239,8 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
   dropTarget: boolean;
   collapsible?: boolean;
   dragging?: boolean;
+  /** In Arabic, the column's place counted from the right end of the strip. */
+  fromRight?: number;
 }) {
   const fill = useFilledBoardText();
   const { setNodeRef, isOver } = useDroppable({ id: stage.slug, data: { stage }, disabled: !dropTarget });
@@ -243,6 +259,7 @@ function Column({ stage, filters, counts, found, moves, canDrag, dropTarget, col
 
   return (
     <section ref={setNodeRef} aria-label={name} data-board-column={stage.slug}
+      dir={fromRight === undefined ? undefined : "rtl"} style={fromRight === undefined ? undefined : { order: -fromRight }}
       className={cn(
         "shrink-0 self-start rounded-xl border border-line bg-soft transition-colors",
         collapsible && !shown ? "w-56" : "w-[272px]",

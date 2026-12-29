@@ -236,7 +236,7 @@ describe("Leads board: moving a card", () => {
     const { fetch } = renderApp("/crm/leads?view=board", LEAD, boardServer(ROWS, refuse));
     await screen.findByRole("link", { name: "Sample Prospect 1" });
     await dragTo("Sample Prospect 1", 1);
-    await waitFor(() => expect(failed).toHaveBeenCalledWith(CRM_REFUSAL_TEXT.stale_version));
+    await waitFor(() => expect(failed).toHaveBeenCalledWith("Someone else changed this lead meanwhile. It has been reloaded: try again."));
     await waitFor(async () => expect(await cardsIn("New")).toEqual(["Sample Prospect 1", "Sample Prospect 2"]));
     expect(await cardsIn("Contacted")).toEqual(["Sample Prospect 3"]);
     expect(writes(fetch)).toEqual(["POST /api/crm/prospects/p1/stage/"]);
