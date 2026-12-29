@@ -78,7 +78,7 @@ export const CRM_AR: Record<string, string> = {
   "See them all in the list of leads": "شوفهم كلهم في قايمة العملاء", "Team today": "الفريق النهارده", "Answered · state": "ردّوا", "Tomorrow · section": "بكرة", "Nothing planned for tomorrow yet.": "مفيش حاجة متحددة لبكرة لسه.", "All follow-ups": "كل المتابعات",
   "We could not load today's leads": "معرفناش نحمّل عملاء النهارده", "That is all for today": "خلّصت شغل النهارده", "Nothing to do today": "مفيش حاجة النهارده", "No one is waiting for a follow-up or a first call.": "مفيش حد مستني متابعة أو أول مكالمة.",
   // the list of follow-ups
-  "My follow-ups": "متابعاتي", "Whose follow-ups": "متابعات مين", "Follow-up views": "المتابعات حسب الميعاد", "Next 7 days": "الـ 7 أيام الجايين", "{day}, open follow-ups: {n}": "{day}، المتابعات المفتوحة: {n}", "Follow-ups due {day}": "متابعات {day}", "Done and log…": "خلصت، سجّل اللي حصل…",
+  "My follow-ups": "متابعاتي", "Whose follow-ups": "متابعات مين", "Follow-up views": "المتابعات حسب الميعاد", "Next 7 days": "الـ 7 أيام الجايين", "{day}, open follow-ups: {n}": "{day}، المتابعات المفتوحة: {n}", "Follow-ups due {day}": "متابعات {day}", "Done and log…": "سجّل اللي حصل…",
   "Nothing overdue.": "مفيش متابعات متأخرة.", "Nothing due today.": "مفيش متابعات النهارده.", "Nothing coming up.": "مفيش متابعات جاية.", "Nothing done yet.": "مفيش متابعات خلصت لسه.", "Nothing due on {day}.": "مفيش متابعات يوم {day}.",
   "For the people chosen.": "للناس اللي اخترتهم.", "Follow-ups are set on a lead, or when you log an action.": "المتابعة بتتحدد من صفحة العميل، أو وإنت بتسجّل إجراء.",
   // the activity of all leads
