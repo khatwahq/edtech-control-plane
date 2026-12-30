@@ -1155,3 +1155,52 @@ def _without_contacts(row: dict) -> dict:
         **{field: contacts.hide_in_text(row[field]) for field in ("name", "brand_name", "subject")},
         "next_follow_up": step and {**step, "title": contacts.hide_in_text(step["title"])},
     }
+
+
+# --- for the Reports section (docs/design/reports.md §7) --------------------------------------------------------------
+
+
+def report_leads(user, key: str, stages: list[str]):
+    """The leads the caller may see, for sums only: ``report_rows.Leads``."""
+    from . import report_rows
+
+    return report_rows.Leads(user, key, stages)
+
+
+def report_within(name: str, first: date, last: date):
+    from . import report_rows
+
+    return report_rows.within(name, first, last)
+
+
+def report_stages() -> list:
+    """The open stages in their order, the switched off ones too."""
+    from . import report_rows
+
+    return report_rows.open_stages()
+
+
+def report_names() -> dict[str, dict[str, str]]:
+    from . import report_rows
+
+    return {
+        "stages": report_rows.names(Stage),
+        "sources": report_rows.names(Source),
+        "lost_reasons": report_rows.names(LostReason),
+    }
+
+
+def report_week(user, key: str, start: datetime, end: datetime) -> dict:
+    from . import report_rows
+
+    return {
+        "demos_booked": report_rows.demos_booked(user, key, start, end),
+        **report_rows.ended(user, key, start, end),
+    }
+
+
+def report_contacts(user, key: str):
+    """What was logged and planned on those leads, for sums only: ``report_rows.Contacts``."""
+    from . import report_rows
+
+    return report_rows.Contacts(user, key)

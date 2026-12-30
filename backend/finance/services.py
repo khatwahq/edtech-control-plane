@@ -34,6 +34,7 @@ from rbac import services as rbac
 from . import (  # noqa: F401  (signed_channel: for learning)
     contract_list,
     report_keys,
+    report_money,
     revenue,
     settlement,
     share_overview,
@@ -527,6 +528,16 @@ def money_received(user):
     rows = Payment.objects.for_user(user, REVENUE)
     kept = rows.filter(kind__in=(Payment.Kind.PAYMENT, Payment.Kind.REFUND), reversed_by__isnull=True)
     return with_service(kept)
+
+
+# the Reports section (docs/design/reports.md): rows of money in EGP
+INCOME_KINDS = report_money.INCOME_KINDS
+first_money_day = report_money.first_day
+money_in_egp = report_money.received
+billed_in_egp = report_money.billed
+open_in_egp = report_money.still_open
+days_to_pay = report_money.days_to_pay
+days_late = report_money.days_late
 
 
 def month_rates(user, months: list) -> dict:

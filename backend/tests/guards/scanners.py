@@ -535,6 +535,7 @@ APPS = {
     "cloudflare",
     "exports",
     "clientlist",
+    "reports",
     "catalogs",
     "learning",
     "video",

@@ -2024,6 +2024,21 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
+### 6.2zm The Reports section (`reports/`; read only)
+
+| Route | Needs, all at scope `all` | Without it |
+| --- | --- | --- |
+| `GET /api/reports/money/` | `finance.revenue`, `clients.business_metrics`, and `finance.expenses.view` or `.manage`: what the profit and loss needs | 403, nothing partial |
+| `GET /api/reports/client-health/` | `clients.business_metrics` and `finance.view`: the score holds how late an invoice is | 403 |
+| `GET /api/reports/khatwa-ai/` | `clients.business_metrics`, `aireviewer.view` and `aireviewer.costs`: what the Money tab of Khatwa AI needs | 403, nothing partial |
+| `GET /api/reports/overview/` | `clients.business_metrics` at scope all. `money` also what the profit and loss needs, `khatwa_ai` what the Money tab of Khatwa AI needs, client health also `finance.view` at scope all, backups a server and an alert read permission | 403; for a block `{"hidden": true}`, and `attention.hidden` names what is missing |
+| `GET /api/reports/sales/` | a CRM read permission; its scope decides the leads (`own`: those assigned to the reader). What a source's clients paid also needs `finance.revenue` and `clients.business_metrics` at scope all. No contact, note or activity text | 403; `collected` is `{"hidden": true}` |
+| `GET /api/reports/crm-activity/` | a CRM read permission; its scope decides the leads, and only what was done on them is counted | 403 |
+| `GET /api/reports/operations/` | a server read permission; rows are the servers its scope reaches. `deployments` also a deploy and a client read permission, `alerts` also an alert one | 403; for the two blocks `{"hidden": true}` |
+
+The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
+Definitions: `docs/design/reports.md`.
+
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
 What a form may offer. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
