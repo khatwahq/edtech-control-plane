@@ -48,6 +48,8 @@ export interface OnboardingStep {
   state: "done" | "current" | "next";
   /** It may be skipped; absent from an older server. */
   optional?: boolean;
+  /** Its place among the steps that must be done, out of `steps_total`; null for an optional one; absent from an older server. */
+  number?: number | null;
   link: string | null;
 }
 
@@ -58,6 +60,8 @@ export interface OnboardingCheck {
   status: "ok" | "blocked" | "warn" | "off";
   /** Its step may be skipped, so it never holds the client up; absent from an older server. */
   optional?: boolean;
+  /** Its step's number, as the step's own `number`. */
+  number?: number | null;
 }
 
 export interface OnboardingSummary {

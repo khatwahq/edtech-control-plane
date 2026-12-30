@@ -31,7 +31,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: stri
               className={cn("h-auto w-full justify-start gap-3 whitespace-normal py-2 text-left", step.key === open && "bg-accent")}>
               <StepIcon state={step.state} />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{index + 1}. {step.title}</span>
+                <span className="block text-sm font-medium">{step.number === undefined ? `${index + 1}. ` : step.number !== null && `${step.number}. `}{step.title}</span>
                 <span className="block text-xs font-normal text-muted-foreground">
                   {step.live ? STATE_TEXT[step.state] : "Coming next"}{step.optional && " · Optional"}
                 </span>

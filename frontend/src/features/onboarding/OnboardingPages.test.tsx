@@ -30,6 +30,15 @@ function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
 const summary = (d: OnboardingDetail) => ({ id: d.id, client: d.client, brand_done: d.brand_done, steps_done: d.steps_done, steps_total: d.steps_total, updated_at: d.updated_at, created_at: d.created_at });
 
 describe("the onboarding wizard (W-1)", () => {
+  it("numbers the steps as the API does: an optional one has no number", async () => {
+    const d = detail();
+    const steps = d.steps.map((step, index) => ({ ...step, title: `Step ${index}`, optional: index === 1, number: index === 1 ? null : index ? index : 1 }));
+    renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json({ ...d, steps }) : undefined));
+    const nav = await screen.findByRole("navigation", { name: "Onboarding steps" });
+    expect([...nav.querySelectorAll("li span.block.text-sm")].map((item) => item.textContent).slice(0, 3)).toEqual(["1. Step 0", "Step 1", "2. Step 2"]);
+    expect(nav.querySelectorAll("li")[1]).toHaveTextContent("Optional");
+  });
+
   it("lists the onboardings in progress and lets a person resume one", async () => {
     const d = detail();
     renderApp("/onboarding", meWith("clients.onboard"), (_request, url) => {

@@ -192,7 +192,7 @@ describe("Client hub", () => {
 });
 
 const row = (state: string, client_id: string | null = "c1") => ({ id: `s-${state}`, label: state, client_id, state });
-function serveHeader(states: string[], checks: { step: string; status: string; optional?: boolean }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
+function serveHeader(states: string[], checks: { step: string; status: string; optional?: boolean; number?: number | null }[] = [], onboardings: object[] = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
   return (request: Request, url: URL) => {
     if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [...states.map((state) => row(state)), row("down", "other")] });
     if (url.pathname === "/api/onboarding/") return Response.json({ results: onboardings });
@@ -242,6 +242,14 @@ describe("Client hub header: health and next step", () => {
     renderApp("/clients/c1", SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "video", status: "warn", optional: true }]));
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("link", { name: /Next step/ })).toBeNull());
+  });
+
+  it("says the step's number and the total as the API counts them", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok", optional: false, number: 1 }, { step: "video", status: "warn", optional: true, number: null }, { step: "brand", status: "warn", optional: false, number: 11 },
+    ], [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" }, steps_total: 12 }]));
+    expect(await screen.findByText("Step 11 of 12 · Brand")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Step 11 of 12 · Brand" })).toHaveAttribute("aria-valuemax", "12");
   });
 
   it("Next step is hidden when every step is ok, without an onboarding row, and without onboarding access", async () => {
