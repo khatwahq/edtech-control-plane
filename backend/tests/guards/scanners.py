@@ -974,7 +974,8 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
 # Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
 # client fails. Since decision 52, ``aireviewer.client`` (the AI Speaking Reviewer's admin API, one configured
 # HTTPS host) too, and ``remote.vstream`` (the hosted-video service's library API, one fixed host, the ssh-worker
-# only). Email goes through Django's mail backend, which the guard does not see (an indirect import).
+# only) and ``video.usage_client`` (the same host, read only, web's hourly command). Email goes through Django's mail
+# backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
@@ -990,6 +991,7 @@ NETWORK_MODULES_ALLOWED = frozenset(
         "aireviewer/client.py",
         "cloudflare/api.py",
         "remote/vstream.py",
+        "video/usage_client.py",
     }
 )
 # The outbound hosts of releases.mirror, exactly (decision 34, D6, with decision 18's GitHub API); a test keeps the
@@ -1009,7 +1011,8 @@ _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "url
 
 _NETWORK_HOMES = (
     "releases.github, notifications.telegram, monitoring.probes, monitoring.contabo, remote.transport, "
-    "remote.zot, releases.mirror, aireviewer.client, cloudflare.api and remote.vstream"
+    "remote.zot, releases.mirror, aireviewer.client, cloudflare.api, remote.vstream and "
+    "video.usage_client"
 )
 
 
