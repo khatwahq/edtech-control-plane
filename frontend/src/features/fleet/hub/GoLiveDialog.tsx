@@ -62,6 +62,9 @@ const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_p
 /** Where one server is, in words. `ready`: it can be marked live and nothing is removed yet. `purged`: its demo data is gone and it waits for the others before it is marked live. */
 const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", ready: "Checked, waiting for the other servers", purged: "Demo data removed", done: "Done", failed: "Failed" };
 
+/** A removal whose answer never came or cannot be read: the data may be gone (for a panel server without `may_have_removed`). */
+const UNANSWERED = new Set(["lost", "timeout", "no_result_line", "result_mismatch"]);
+
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
 
 const isChecking = (rows: GoLiveServerCheck[] | undefined) => Boolean(rows?.some((row) => row.state === "queued" || row.state === "running"));
@@ -168,7 +171,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
-  const unsure = latest?.servers.some((row) => row.may_have_removed);
+  const unsure = latest?.servers.some((row) => row.may_have_removed ?? UNANSWERED.has(row.failure_code));
   const removed = latest?.servers.some((row) => Object.values(row.deleted ?? {}).some((count) => count > 0));
 
   return (
@@ -248,17 +251,23 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
 /**
  * The header's Go live button, for a client in UAT and a person who may take it live (the server asks again, and for a
- * fresh code). It is the page's main button only when no onboarding step is left: the next step is that button before.
+ * fresh code). `hidden` leaves the button out and keeps the watch on a running go-live. It is the page's main button only when no onboarding step is left: the next step is that button before.
  */
-export function GoLiveButton({ client }: { client: ClientDetail }) {
+export function GoLiveButton({ client, hidden = false }: { client: ClientDetail; hidden?: boolean }) {
   const tx = useBoardText();
   const me = useMe();
   const { next } = useNextStep(client.id);
   const [open, setOpen] = useState(false);
   const [watching, setWatching] = useState(false); // from the first opening on: closing the window does not stop it
   const [poll, setPoll] = useState(0);
-  const state = useGetGoLiveQuery(client.id, { skip: !watching, pollingInterval: poll });
+  const state = useGetGoLiveQuery(client.id, { skip: !watching, pollingInterval: poll, refetchOnMountOrArgChange: true });
   const dispatch = useAppDispatch();
+  /** Each opening reads the checks again: what failed or passed the last time may have changed since. */
+  const openIt = () => {
+    if (watching) void state.refetch();
+    setWatching(true);
+    setOpen(true);
+  };
   const running = isRunning(state.currentData?.demo_purge);
   const live = Boolean(state.currentData?.record);
   const checking = isChecking(state.currentData?.server_checks);
@@ -274,7 +283,7 @@ export function GoLiveButton({ client }: { client: ClientDetail }) {
   if (!allowed || client.stage !== "uat" || client.status !== "active") return null;
   return (
     <>
-      <Button variant={next ? "secondary" : "default"} onClick={() => { setWatching(true); setOpen(true); }}>{tx("Go live")}</Button>
+      {!hidden && <Button variant={next ? "secondary" : "default"} onClick={openIt}>{tx("Go live")}</Button>}
       {open && <GoLiveDialog client={client} state={state} onClose={() => setOpen(false)} />}
     </>
   );

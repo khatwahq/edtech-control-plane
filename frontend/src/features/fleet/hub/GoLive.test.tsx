@@ -347,6 +347,46 @@ describe("Go live: the demo data", () => {
     expect(screen.queryByText("UAT")).toBeNull();
   }, 20000);
 
+  it("the watch goes on from the Money tab, whose header has its own buttons", async () => {
+    const user = userEvent.setup();
+    const told = vi.spyOn(toast, "success");
+    const run = serveRun(LIVE, 2);
+    renderApp("/clients/c1", ME("clients.go_live", "finance.view"), run.handler);
+    await openAndSubmit(user);
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("Removing the demo data from the client's servers…");
+    await user.click(dialog.getAllByRole("button", { name: "Close" })[0]!);
+    await user.click(await screen.findByRole("tab", { name: "Money" }));
+    expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
+    await vi.waitFor(() => expect(told).toHaveBeenCalledWith("Client is live"), { timeout: 12000 });
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    await vi.waitFor(() => expect(screen.queryByText("UAT")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
+  }, 25000);
+
+  it("each opening reads the checks again", async () => {
+    const user = userEvent.setup();
+    let busy = true;
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/"
+      ? Response.json({ ...STATE(true), checklist: CHECKS(true).map((check) => (check.code === "client_busy" ? { ...check, ok: !busy } : check)) }) : serve(true)(request, url)));
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByLabelText("Failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    busy = false;
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    await waitFor(() => expect(screen.queryByLabelText("Failed")).toBeNull());
+    expect(screen.getAllByLabelText("Passed")).toHaveLength(6);
+  });
+
+  it("a removal whose answer was lost on one server is told, also when another server failed first", async () => {
+    const user = userEvent.setup();
+    const row = RUNNING.servers[0]!;
+    const failed = { ...RUNNING, state: "failed", failure_code: "not_uat", servers: [{ ...row, state: "failed", failure_code: "not_uat" }, { ...row, server: "s2", label: "client-a-2", state: "failed", failure_code: "lost" }] };
+    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("A server's answer was lost: its demo data may already be gone.");
+  });
+
   it("opened in the middle by another person, the end is told too", async () => {
     const user = userEvent.setup();
     const told = vi.spyOn(toast, "success");
