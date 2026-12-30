@@ -8,3 +8,10 @@ class VideoConfig(AppConfig):
     Anything else asked of the service is a job of the ssh-worker (``library_jobs``)."""
 
     name = "video"
+
+    def ready(self):
+        from onboarding import services as onboarding
+
+        from . import library_jobs, wizard_check
+
+        onboarding.register_check("video", wizard_check.check, wizard_check.statuses, available=library_jobs.enabled)

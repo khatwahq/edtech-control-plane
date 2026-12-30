@@ -221,9 +221,11 @@ with object lock or an append-only key would prevent the deletion; PHASES.md).
   creation too). A mismatch fails closed with a critical alert (`server.host_key_mismatch`, one per server, reason
   and presented key: another presented key is a new alert), before authentication. The ssh-worker re-reads the
   address and the pin at connect time.
-- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key, the first pin of
-  a planned server included (`servers.set_host_key`, step-up each time), notifies every Owner and starts a 1-hour
-  hold, during which the
+- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key
+  (`servers.set_host_key`, step-up each time) notifies every Owner. **A server that was never prepared or deployed**
+  (status `planned`, no installed release; no status leads back to `planned`) takes it at once: nothing of ours is on it
+  (owner, 17 Dec 2026), and only Prepare may connect to it. Marking it as set up by hand, without Prepare, starts the hold at
+  that moment. For every other server it starts a 1-hour hold, during which the
   ssh-worker refuses every connection to that server (`host_hold`). The values before the change are kept. A change
   during a hold keeps those values and restarts the hour (A → B → C: still revertible to A, the hold ends an hour
   after C). Setting a value back is a change like any other (A → B → A starts a new hold). Only an Owner can end a hold
@@ -817,7 +819,7 @@ Added after review:
 | `clients.suspend` (suspend or un-suspend; signs a features file; as built §6.2o) | all | **yes** |
 | `clients.brand.edit` (W-2: edit an EXISTING client's brand from its current one on the platform; the panel's bot pushes one commit and merges it once the platform's guard and checks pass; step-up `clients.brand_edit` on every confirm; no role default, an Owner assigns it; off unless `CLIENT_BRAND_EDIT`) | all | **yes** |
 | `clients.domain.manage` (decision 50: put a client's domain on Cloudflare; step-up `clients.domain_manage` on every write; the server's real-IP confirmation is Owner only; no role default; off unless `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PANEL_ADDRESSES`) | all | **yes** |
-| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`; the 12 steps' progress comes from these same checks each time, never stored, so a step a person may not know about is shown as not checked, never as done; only the step the person left at is stored, audited as `onboarding.step_kept`) | all | |
+| `clients.onboard` (the onboarding wizard, W-1: start one per client, fill the Brand step, download the brand files; drafts only; no role default, an Owner assigns it; the "Create brand request" switch stays off until the owner makes a GitHub token; its per-step checks say only whether a record exists, and say `hidden` for the contract without `finance.view`/`finance.manage` and for the first payment without `finance.view`/`finance.record_payment`; its panel setup checks say only that a setting or a usable release is there and whether the last Contabo read worked, never a value; the Prepare step answers `hidden` to anyone but an Owner; the server setup step answers from the provider snapshot only with `servers.provider`; the first deploy step answers `hidden` without the client's deploy permission; the domain step reads the zone and records only with `clients.view`/`clients.domain.manage`; the optional video step (§6.2zn) answers `hidden` without `video.view`; the steps' progress comes from these same checks each time, never stored, so a step a person may not know about is shown as not checked, never as done; only the step the person left at is stored, audited as `onboarding.step_kept`) | all | |
 | `clients.business_metrics` (a client's business page, decision 33; as built `all` only, §6.2i) | all, own | |
 | `pipeline.configure` (stage names, order, SLA) | all | |
 | `servers.view` | all, own | |
@@ -837,10 +839,10 @@ Added after review:
 | `portal_users.manage` | all, own | **yes** |
 | `features.manage` (packages and a client's chosen package, record only; as built §6.2j) | all | **yes** |
 | `features.sign` (ask the signer to sign a client's chosen set; decision 36, as built §6.2l) | all | **yes** |
-| `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests) | all | |
-| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget, reconcile a provider's balance; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider; record a provider's top-up, which also needs `finance.expenses.manage` and its step-up `finance.expenses`, because it is an expense) | all | **yes** |
+| `aireviewer.view` (decision 52: clients' AI Speaking Reviewer plan, usage, key list, extra-minute requests; the AI service's own runtime settings and their history, without its prices) | all | |
+| `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget, reconcile a provider's balance, the AI service's own runtime settings (`service-settings/`; one the service marks `owner_only` is changed by an Owner alone, checked by the panel on the service's current answer and refused when it cannot tell); step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider; record a provider's top-up, which also needs `finance.expenses.manage` and its step-up `finance.expenses`, because it is an expense) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
-| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
+| `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price (the service's own rates too) only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 | `video.view` (clients' video libraries and plans, without prices; as built §6.2zn) | all | |
 | `video.manage` (link, unlink, create or set up a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
 | `video.costs` (what the video service costs us, and what each client pays; our selling prices; a new cost or selling price list also needs an Owner and the step-up `video.rates`) | all | |
@@ -1749,6 +1751,12 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
 | mark a receipt withdrawn (`POST .../receipts/<id>/withdraw/`) | the same | a reason; once (409 `already_withdrawn`); the receipt and its file are kept |
 | download a receipt (`GET .../receipts/<id>/`) | `finance.expenses.view` or `finance.expenses.manage`, through `for_user` | the receipt belongs to the expense in the address (404 otherwise); an attachment under a name the panel makes, `nosniff`, `no-store`, a `sandbox; default-src 'none'` CSP |
 
+- **Receipts of a payment** (owner, 25 Dec) work the same way at `/api/finance/payments/<id>/receipts/`: the same file
+  check (`core/receipt_files.py`), limits, codes and download headers, private and with no address of their own.
+  Adding and withdrawing need `finance.record_payment` + step-up `finance.payment`; reading needs `finance.view` or
+  `finance.record_payment`, through `for_user`. A refund takes one too, a reversal none. They and their withdrawals
+  refuse UPDATE, DELETE and TRUNCATE (finance migration 0033). A receipt may hold the payer's personal data; the audit
+  keeps ids, the type and the size only.
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
   migration 0004). Receipts and their withdrawals do too (migration 0008). Each row
   has a number (`EXP-0043`) from a counter locked in the recording transaction, so the series has no gap; the counter
@@ -2167,7 +2175,8 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
 - **Create.** The library's name is the client's slug. Signed links are on, Basic DRM is on, Enterprise DRM is off, and
   only the client's own sites may show videos (the domain, `www.` and `dashboard.`). The whole list is read first: a
   library of that name stops the job (`library_exists`) for a person to decide, and so does a list that cannot be read
-  to its end. A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
+  to its end. When it is linked to another client the code is `library_of_another`, and its number is not given.
+  A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
   on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
@@ -2182,12 +2191,15 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   the line to run (`server.command`), with the library's id and the client's sites in it.
 - **Connect**, after that: an apply that also sets the webhook (`https://api.<domain>/api/vstream/webhook/` and its four
   events), then asks the service for a signed test message. `connected_at` says when that was last asked for, not that
-  the message arrived. Once a library is connected, an apply sends the webhook too, so that a change cannot lose it.
+  the message arrived. From the first connect that read the settings, even one whose change was refused, a check shows
+  the webhook and an apply sends it too, so that a change cannot lose it and one that was not kept is not called right.
 - **Apply.** It reads first, then sends signed links, the domains and the player, and nothing when they are right already. A
   DRM difference is shown and never fixed, because DRM costs money; if the answer shows that DRM changed all the same,
   the job fails with `drm_changed`. A setting that the answer does not hold is `not_reported`.
-  What the change did is judged first: `test_not_sent` is the reason only when the change itself is right, and
-  `test_sent` says it in either case.
+  What the change did is judged first: a code about the test message is the reason only when the change itself is
+  right. `test_not_sent`: ask again. `test_refused`: the service refused the panel's account, so asking again cannot
+  help. `test_unsure`: no readable answer came, so it may have been sent. `test_sent` is true, false, or null (not asked,
+  or not known).
 - **Each check runs again** when the ssh-worker takes the job: the switches, the person's permission, the client, its
   slug, its domains and its link. While a job is active, the library is not linked or unlinked by hand.
 - **Audit and alert.** `video.library_job_requested`, `video.library_job_finished`, and for a created library the same
@@ -2195,6 +2207,11 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   library that could not be linked, or a DRM change nobody asked for. Something may then be at the service that no page
   of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
+- **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
+  domain (`video/wizard_check.py`); otherwise it has its 12 steps only, and "video" is an unknown step. It says
+  `library_linked`, `library_missing` (a warning) or, without `video.view`, `hidden`. A client may skip it: it is never
+  the first open step, it is in neither `steps_done` nor `steps_total`, and its `number` is null. Every other step has
+  the `number` the screens show ("Step 7 of 12").
 
 ## 7. Audit log
 

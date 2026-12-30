@@ -32,6 +32,8 @@ _PROTECTED_TABLES = (
     "finance_paymentservicetag",
     "finance_paymentpurposetag",
     "finance_paymentallocation",
+    "finance_paymentreceipt",
+    "finance_paymentreceiptwithdrawal",
     "finance_invoice",
     "finance_invoiceline",
     "finance_creditnote",
