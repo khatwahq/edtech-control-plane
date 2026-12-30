@@ -183,6 +183,10 @@ services:
       # person who asked, never through a task). Both empty: off. Production settings refuse the key in the workers.
       AI_REVIEWER_BASE_URL: ${AI_REVIEWER_BASE_URL:-}
       AI_REVIEWER_ADMIN_KEY: ${AI_REVIEWER_ADMIN_KEY:-}
+      # The hosted-video service's READ-ONLY credential (scope analytics:read), for the hourly command that reads each
+      # library's use (RUNBOOK step 16c). Here and nowhere else; empty: nothing is read. Not the account's own one,
+      # which can delete libraries and is the ssh-worker's.
+      VSTREAM_ACCOUNT_KEY: ${VSTREAM_ACCOUNT_KEY:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh

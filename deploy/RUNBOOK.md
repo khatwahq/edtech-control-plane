@@ -599,6 +599,37 @@ The same command then checks the AI providers' monthly budgets (an Inbox warning
 `ai budget check: failed (<code>)` is about that check only: the usage was recorded, and the next hour tries again.
 `ai wallet check: failed (<code>)` says the same of the providers' balances (an Inbox alert to Owners when one runs low).
 
+## 16c. Video usage history (only if `VIDEO_BILLING_ENABLED` is true)
+
+The video service tells a library's storage for this moment only: the storage of a day nobody read is lost. This hourly
+line reads every linked client's library. It runs in `backend`, the one service that holds the reading key.
+
+1. At the video service, a person makes a **separate** key with the scope `analytics:read` only. Never use the
+   account-wide key here: that one can delete libraries.
+2. In `deploy/.env`, set `VSTREAM_ACCOUNT_KEY=` to it and `VIDEO_BILLING_ENABLED=true`. Then:
+
+```sh
+cd /opt/control-plane
+deploy/scripts/check-env.sh
+docker compose -f deploy/compose.prod.yml up -d
+cat > /etc/cron.d/control-plane-video-usage <<'EOF'
+# Hourly reading of the clients' video use (manage.py video_usage_read). Exit 1: a library could not be read.
+37 * * * * root cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec -T backend python manage.py video_usage_read >> /var/log/control-plane-video-usage.log 2>&1
+EOF
+chmod 644 /etc/cron.d/control-plane-video-usage
+docker compose -f deploy/compose.prod.yml exec -T backend python manage.py video_usage_read
+```
+
+**You should see:** `video usage: <n> read, <n> rows stored, 0 without storage, 0 skipped, settings not read: 0, failed: 0`.
+Run it by hand right after the switch is turned on, as above: a library linked more than 26 hours ago with no reading
+opens the Inbox alert `video.reading_missing`, which closes by itself within a minute of a good reading.
+
+- `failed: <n> (<codes>)`: `unauthorized` is a wrong key or scope; `not_found`, a library that is not at the service;
+  `bad_response`, an answer the panel does not understand (nothing is stored); `network` and `too_soon`, the next hour
+  tries again.
+- `settings not read: <n> (unauthorized)`: this key may not read a library's DRM setting. The use is stored all the same.
+- `is not set here, nothing read` or `is off here, nothing read`: step 2 is not done.
+
 ## 17. After one week of working HTTPS: raise HSTS
 
 HSTS tells browsers to use HTTPS only for this domain. It starts at 300 seconds (5 minutes) so a TLS mistake in the first
