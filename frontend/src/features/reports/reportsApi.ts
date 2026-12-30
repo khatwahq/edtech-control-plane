@@ -10,6 +10,11 @@ export type ReportParams = PeriodParams & { client?: string };
 
 export interface Span { name: PeriodName; from: string; to: string }
 export interface ClientRef { id: string; name: string }
+/**
+ * The one client a report was asked for. `counted` false: it is in no company total but the money's (a trial, our own, or archived; the server
+ * does not say which). `counted_from`: the day it went live. Neither is there on an older server, and then the page says nothing about it.
+ */
+export interface AskedClient extends ClientRef { counted?: boolean; counted_from?: string | null }
 export interface Left { currency: string; amount_minor: number; exponent: number }
 /** An amount in EGP, and beside it what has no exchange rate, per currency. */
 export interface EgpAmount { amount_minor: number; without_rate: Left[] }
@@ -32,7 +37,7 @@ export interface MoneyReport {
   currency: "EGP"; exponent: number;
   period: Span;
   compared_with: Span | null;
-  client: ClientRef | null;
+  client: AskedClient | null;
   months: string[];
   collected: ComparedAmount;
   invoiced: ComparedAmount;
@@ -42,7 +47,8 @@ export interface MoneyReport {
     ages: (EgpAmount & { age: "0_30" | "31_60" | "over_60"; invoices: number })[];
     latest: (EgpAmount & { invoice: string; client: ClientRef; days: number })[];
   };
-  per_student: { amount_minor: number | null; students: number | null; measured: number; clients: number };
+  /** `collected_minor`: what the clients with a known number of students paid, and only they; `amount_minor` is that over `students`. */
+  per_student: { amount_minor: number | null; collected_minor?: number | null; students: number | null; measured: number; clients: number };
   by_month: { month: string; invoiced: EgpAmount; collected: EgpAmount }[];
   by_kind: ({ month: string } & Record<IncomeKind, EgpAmount>)[];
   days_to_pay: { days: number | null; invoices: number; unpaid: number; by_client: { client: ClientRef; days: number; invoices: number }[] };
@@ -70,7 +76,7 @@ export interface HealthRow {
 }
 /** As of one day; every change is over the 30 days before it, whatever the period. */
 export interface HealthReport {
-  period: Span; as_of: string; client: ClientRef | null; measured: number; clients: number;
+  period: Span; as_of: string; client: AskedClient | null; measured: number; clients: number;
   counts: Record<HealthState, number>;
   rows: HealthRow[];
   totals: Record<"students" | "active_7d" | "active_30d" | "ai_minutes_30d", number | null>;

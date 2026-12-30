@@ -38,9 +38,9 @@ export function MoneyReportPage() {
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
 
   return (
-    <ReportShell current="money" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with}
+    <ReportShell current="money" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} asked={data?.client} moneyCounts
       source={data && (data.client ? fill("From the panel's own records: {name} only.", { name: data.client.name })
-        : fill("From the panel's own records: all {clients}.", { clients: counted(data.per_student.clients, language, CLIENTS) }))}>
+        : fill("From the panel's own records: the money of every client."))}>
       <ReportBody query={report} filters={filters}>
         {(data) => isEmpty(data) ? (
             <ReportEmpty icon={ReportsIcon} title={fill("Nothing in this period")} text={fill("No payments and no invoices between these days. Try a longer period.")}>
@@ -73,6 +73,8 @@ function MoneyKpis({ report, filters }: { report: MoneyReport; filters: ReportFi
   };
   const { overdue } = report.owed;
   const student = report.per_student;
+  // the money of the clients whose students are known, not all that was collected
+  const perStudent = { students: countText(student.students ?? 0), clients: counted(student.measured, language, CLIENTS) };
   return (
     <div className="grid grid-cols-2 gap-3 min-[1000px]:grid-cols-4">
       <KpiCard label={fill("Collected")} sub={change(report.collected)}><BigMoney minor={report.collected.amount_minor} /></KpiCard>
@@ -82,7 +84,8 @@ function MoneyKpis({ report, filters }: { report: MoneyReport; filters: ReportFi
         <BigMoney minor={report.owed.amount_minor} />
       </KpiCard>
       <KpiCard label={fill("Collected per student")}
-        sub={student.amount_minor === null ? fill("No client sent its student numbers") : fill("Collected ÷ {students} students ({clients})", { students: countText(student.students ?? 0), clients: counted(student.measured, language, CLIENTS) })}>
+        sub={student.amount_minor === null ? fill("No client sent its student numbers") : typeof student.collected_minor === "number" ? fill("{amount} from {clients} ÷ their {students} students", { ...perStudent, amount: moneyText(student.collected_minor, language) })
+          : fill("Collected ÷ {students} students ({clients})", perStudent)}>
         {student.amount_minor === null ? <span className="text-[16px] tracking-normal"><NotMeasured /></span> : <BigMoney minor={student.amount_minor} />}
       </KpiCard>
     </div>

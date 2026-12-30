@@ -18,6 +18,11 @@ the result is checked again against the form the server accepts, so a bug in one
   unpack and check, then ``edtech-ops-setup.sh`` with fixed flags) and :func:`prepare_close_command` (remove the panel's
   own key line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its
   form.
+- the root commands of the steps after the setup (§9 there), each the same unpack and check, then one script:
+  :func:`prepare_app_command` (``server-app.sh`` for the client's folder) :func:`prepare_env_command` (``server-env.sh``
+  with four public values) and :func:`prepare_sites_command` (``server-sites.sh``), and
+  :func:`prepare_harden_command` (``server-harden.sh``, then the panel's own root key line removed). Before the last one
+  the panel logs in as ``edtech-ops`` and sends ``ping``, which runs nothing.
 - ``panel-endpoints show`` and ``panel-endpoints set`` (GAP 15, deployments.endpoints; platform
   EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
   (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
@@ -84,6 +89,11 @@ class RemoteAction(models.TextChoices):
     PREPARE_SCAN = "prepare_scan"  # GAP 4: read the host key the server presents; no login, nothing runs
     PREPARE_BASELINE = "prepare_baseline"  # GAP 4b: the server scripts on stdin, server-baseline.sh as root
     PREPARE = "prepare"  # GAP 4: the server scripts on stdin, edtech-ops-setup.sh as root
+    PREPARE_APP = "prepare_app"  # after the setup: the deploy user, the app folder, the release's files
+    PREPARE_ENV = "prepare_env"  # after the app step: the production env files, their secrets made on the server
+    PREPARE_SITES = "prepare_sites"  # after the env files: the nginx sites and the certificate
+    PREPARE_PING = "prepare_ping"  # before the harden step: the panel's lasting login works, nothing else runs
+    PREPARE_HARDEN = "prepare_harden"  # the last step: the firewall, no root and no password login
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
     ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
     ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
@@ -189,9 +199,11 @@ PREPARE_PUBKEY = "edtech-ops.pub"  # the server's edtech-ops public key, written
 PREPARE_SUMS = "SHA256SUMS"  # the panel's list, checked on the server with sha256sum -c (the second end)
 PREPARE_STDIN_MAX = 4 * 1024 * 1024  # the tar of the scripts: a few hundred KB today
 # The server scripts' own names (``scripts/server/<name>`` in release.json): a plain file name, never a path, and never
-# one of the two names the panel writes itself.
+# one of the names the panel writes itself.
 SCRIPT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-RESERVED_NAMES = frozenset({PREPARE_PUBKEY, PREPARE_SUMS})
+PREPARE_RECIPIENT = "recovery.pub"  # the company recovery key's PUBLIC half: server-env.sh seals to it
+PREPARE_OWNER_KEYS = "owner-keys.pub"  # the people of the server access list, one public key a line
+RESERVED_NAMES = frozenset({PREPARE_PUBKEY, PREPARE_SUMS, PREPARE_RECIPIENT, PREPARE_OWNER_KEYS})
 # What edtech-ops-setup.sh needs next to it (it refuses without them): a release whose list lacks one is refused before
 # any connection.
 REQUIRED_SCRIPTS = (
@@ -233,6 +245,74 @@ PREPARE_FORM = re.compile(
     + r"( --stage (uat|live))?"
     + re.escape(_PREPARE.split("{stage}")[1])
 )
+# After the setup (docs/design/prepare-server.md §9): the release's own server-app.sh, from the same checked folder. Its
+# files are in ``files/``, one per role, with their own SHA256SUMS (server-app.sh reads both). Never ``--adopt``.
+APP_FILES = "files/"
+APP_ROLE = re.compile(r"[a-z][a-z_]{0,39}")
+_APP = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/{slug} --slug {slug} --files "$d/files" '
+    '--owner-keys "$d/owner-keys.pub" </dev/null || rc=$?; '
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+APP_SLUG_MIN, APP_SLUG_MAX = 3, 40  # server-app.sh's own limits
+PREPARE_APP_FORM = re.compile(
+    re.escape(_APP.split("{slug}")[0])
+    + r"(?P<slug>[a-z0-9]+(-[a-z0-9]+)*)"
+    + re.escape(" --slug ")
+    + r"(?P=slug)"
+    + re.escape(_APP.split("{slug}")[2])
+)
+# The env step (§9): four public values. Every secret is made by server-env.sh on the server and stays there. Never
+# ``--adopt``. Always sealed to the company recovery key (owner decision O5).
+_ENV = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-env.sh" --app-dir /opt/edtech/{slug} --slug {slug} --domain {domain} '
+    '--features-key {key} --registry-host {registry} --seal-to "$d/recovery.pub" </dev/null || rc=$?; '
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+FEATURES_KEY = re.compile(r"[A-Za-z0-9_-]{43}")  # an Ed25519 public key, base64url without padding
+TAKEN_LABELS = ("www.", "api.", "dashboard.")  # the script adds these itself: the domain is the apex
+PREPARE_ENV_FORM = re.compile(
+    re.escape(_ENV.split("{slug}")[0])
+    + r"(?P<slug>[a-z0-9]+(-[a-z0-9]+)*)"
+    + re.escape(" --slug ")
+    + r"(?P=slug)"
+    + re.escape(" --domain ")
+    + r"[a-z0-9-]+(\.[a-z0-9-]+)+"
+    + re.escape(" --features-key ")
+    + FEATURES_KEY.pattern
+    + re.escape(" --registry-host ")
+    + r"[a-z0-9.:/_-]+"
+    + re.escape(_ENV.split("{registry}")[1])
+)
+# The sites step (§9): the client's slug and domain, the panel's contact address for the certificate, the server's own
+# address. Never ``--adopt`` or ``--staging``.
+_SITES = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-sites.sh" --app-dir /opt/edtech/{slug} --domain {domain} '
+    "--email {email} --public-ip {ip} </dev/null || rc=$?; "
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+EMAIL_MAX = 254
+EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+)  # the script's own rule: shell-safe characters only
+PREPARE_SITES_FORM = re.compile(
+    re.escape(_SITES.split("{slug}")[0])
+    + r"[a-z0-9]+(-[a-z0-9]+)*"
+    + re.escape(" --domain ")
+    + r"[a-z0-9-]+(\.[a-z0-9-]+)+"
+    + re.escape(" --email ")
+    + EMAIL.pattern
+    + re.escape(" --public-ip ")
+    + r"[0-9]{1,3}(\.[0-9]{1,3}){3}"
+    + re.escape(_SITES.split("{ip}")[1])
+)
+RECIPIENT = re.compile(r"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")
 KEY_BLOB = re.compile(r"AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")  # an ssh-ed25519 public key's base64 (68 chars)
 _CLOSE = (
     'set -eu; umask 077; f=/root/.ssh/authorized_keys; test -f "$f" || {{ echo absent; exit 0; }}; '
@@ -268,6 +348,84 @@ def check_script_name(value) -> str:
     if not _ascii(value) or not SCRIPT_NAME.fullmatch(value) or value in RESERVED_NAMES or ".." in value:
         raise InvalidArgument("script name")
     return value
+
+
+def app_member(role: str) -> str:
+    """The name of a role's file in the tar: ``files/<role>``, a role of server-app.sh's own form."""
+    if not _ascii(role) or not APP_ROLE.fullmatch(role):
+        raise InvalidArgument("script name")
+    return APP_FILES + role
+
+
+def _app_slug(slug: str) -> str:
+    if not APP_SLUG_MIN <= len(check_slug(slug)) <= APP_SLUG_MAX:
+        raise InvalidArgument("slug")
+    return slug
+
+
+def recipient_line(public_key: str) -> bytes:
+    """The recovery key's public half as server-env.sh reads it: one line, the type and the key, no comment."""
+    line = " ".join(public_key.split()[:2]) if _ascii(public_key) else ""
+    if not RECIPIENT.fullmatch(line):
+        raise InvalidArgument("recipient")
+    return (line + "\n").encode("ascii")
+
+
+OWNER_KEY_LINE = re.compile(
+    r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,2} panel-access-[0-9a-f-]{36}"
+)
+
+
+def owner_key_lines(lines: list[str]) -> bytes:
+    """The people's public keys as server-app.sh reads them: at least one, each a whole line of the one form."""
+    if not lines or not all(_ascii(line) and OWNER_KEY_LINE.fullmatch(line) for line in lines):
+        raise InvalidArgument("access keys")
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def prepare_env_command(slug: str, domain: str, features_key: str, registry_host: str) -> str:
+    """The env step's one root command: unpack and check as the baseline's, then ``server-env.sh`` with no stdin. The
+    values are public: the client's slug and domain, the public key that features files are checked with, and the
+    panel's own registry host. The recovery key's public half is in the tar."""
+    if check_domain(domain).startswith(TAKEN_LABELS):
+        raise InvalidArgument("domain")
+    if not _ascii(features_key) or not FEATURES_KEY.fullmatch(features_key):
+        raise InvalidArgument("features key")
+    command = _ENV.format(
+        slug=_app_slug(slug), domain=domain, key=features_key, registry=check_registry_host(registry_host),
+    )  # fmt: skip
+    if not PREPARE_ENV_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def contact_email_ok(value) -> bool:
+    return _ascii(value) and len(value) <= EMAIL_MAX and bool(EMAIL.fullmatch(value))
+
+
+def prepare_sites_command(slug: str, domain: str, email: str, address: str) -> str:
+    """The sites step's one root command: unpack and check as the baseline's, then ``server-sites.sh`` with no stdin."""
+    if check_domain(domain).startswith(TAKEN_LABELS):
+        raise InvalidArgument("domain")
+    if not contact_email_ok(email):
+        raise InvalidArgument("contact email")
+    try:
+        ip = str(ipaddress.IPv4Address(address))
+    except ValueError:
+        raise InvalidArgument("address") from None
+    command = _SITES.format(slug=_app_slug(slug), domain=domain, email=email, ip=ip)
+    if not PREPARE_SITES_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def prepare_app_command(slug: str) -> str:
+    """The app step's one root command: unpack and check as the baseline's, then ``server-app.sh`` for the client's own
+    folder, with no stdin. The slug is the only value."""
+    command = _APP.format(slug=_app_slug(slug))
+    if not PREPARE_APP_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
 
 
 def prepare_baseline_command() -> str:
@@ -326,6 +484,41 @@ def prepare_close_command(public_key: str) -> str:
     if not PREPARE_CLOSE_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
+
+
+# The harden step (§9), then, only when it ended well, the removal of the panel's own root key line in the SAME session:
+# root cannot log in again. The removal prints nothing (the script's result line stays the last one) and cannot fail the
+# step: the panel destroys the key right after, once the server refuses it.
+_HARDEN = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-harden.sh" </dev/null || rc=$?; cd /; rm -rf -- "$d"; [ "$rc" -eq 0 ] || exit "$rc"; '
+    "( f=/root/.ssh/authorized_keys; t=$(mktemp /root/.ssh/.cp-prepare.XXXXXX) && "
+    '{{ grep -v -F -- \'{blob}\' "$f" > "$t" || [ $? -eq 1 ]; }} && '
+    'chmod 600 "$t" && mv -f -- "$t" "$f" ) >/dev/null 2>&1 || true; exit 0'
+)
+PREPARE_HARDEN_FORM = re.compile(re.escape(_HARDEN.format(blob="@")).replace("@", KEY_BLOB.pattern))
+
+
+def prepare_harden_command(public_key: str) -> str:
+    command = _HARDEN.format(blob=key_blob(public_key))
+    if not PREPARE_HARDEN_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+PING = "ping"  # the dispatcher's no-op verb (platform EDTECH_OPS.md)
+PING_FAILED = "ops_login_failed"
+
+
+def ping_ok(lines: list[str]) -> bool:
+    """The dispatcher's own answer to :data:`PING`: the last line, exactly its result object."""
+    try:
+        data = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        return False
+    wanted = {"step": "result", "tool": "edtech-ops-dispatch", "status": "ok", "exit_code": 0, "verb": PING}
+    return isinstance(data, dict) and all(data.get(name) == value for name, value in wanted.items())
 
 
 def check_prepare_stdin(value) -> bytes:
