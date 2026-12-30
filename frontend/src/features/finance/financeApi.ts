@@ -119,6 +119,8 @@ export interface TermsInput {
 export interface VersionInput {
   starts_on: string;
   plan: string;
+  /** The Settings package the plan was picked from; shown only: finance never changes a client's package. */
+  package?: string;
   base_fee_minor: number | null;
   currency: string;
   billing_period: "month";
