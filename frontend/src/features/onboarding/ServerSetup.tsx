@@ -95,6 +95,12 @@ function Run({ view, run }: { view: PrepareView; run: PrepareRun }) {
   const submit = (event: FormEvent) => { event.preventDefault(); if (!held && !starting.isLoading && typed.trim() === label) void send(() => start({ serverId: view.server.id, prepareId: run.id, confirm: typed.trim() })); };
   return (
     <form onSubmit={submit} aria-label={tx("Prepare the server")} className="flex flex-col gap-4">
+      {/* the last look before something runs as root: which server, which release, where */}
+      <dl className="m-0 flex flex-col gap-2 text-[13px]">
+        {([["Confirmed fingerprint", run.confirmed_fingerprint], ["Release", run.release.tag], ["App folder", run.app_dir]] as const).map(([name, value]) => value && (
+          <div key={name} className="flex flex-wrap gap-x-4 gap-y-0.5"><dt className="w-32 flex-none text-t3">{tx(name)}</dt><dd className="m-0 min-w-0"><Mono className="select-all whitespace-normal break-all text-[12.5px] text-t1">{value}</Mono></dd></div>
+        ))}
+      </dl>
       {held ? <Note tone="warn" title={fill("The one-hour wait is running. Prepare can start at {time}.", { time: formatExactIn(held, language) })}>{tx("Any Owner can take the fingerprint back until then.")}</Note>
         : <p className="m-0 text-[13px] text-t2">{fill("Release {tag} sets the server up. It can take several minutes.", { tag: run.release.tag })}</p>}
       <Typed label={label} value={typed} onChange={setTyped} />
@@ -104,21 +110,28 @@ function Run({ view, run }: { view: PrepareView; run: PrepareRun }) {
   );
 }
 
-/** What the panel does today, in its order. The board's other stages join when the panel runs them. */
+/** What the panel does, in its order. */
 const STAGES = [
   ["fetching", "The files", "Fetched from the signed release, each one checked."], ["baseline", "Base system", "Updates, Docker and the basics."],
-  ["running", "Server user and folders", "The deploy user, its key and the platform's folders."], ["closing", "The setup key goes", "The panel removes its own way in as root."],
+  ["running", "Server user and folders", "The deploy user, its key and the platform's folders."],
+  ["app", "The platform's files", "The app folder, with the release's files in it."], ["env", "The platform's settings", "The settings files. Their secrets are made on the server itself."],
+  ["sites", "Web addresses and certificate", "The client's addresses open on this server, over https."], ["harden", "Locking the server", "The firewall goes on. Root and password logins go off."],
+  ["closing", "The setup key goes", "The panel removes its own way in as root."],
 ] as const;
+const LATER: readonly string[] = ["app", "env", "sites", "harden"];
 
 function Stages({ run }: { run: PrepareRun }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { language } = useT();
-  const at = run.state === "ok" ? STAGES.length : STAGES.findIndex(([state]) => state === run.state);
+  // an older release has nothing for the later stages: its prepare goes from the setup straight to the end
+  const short = run.steps_after_setup === undefined ? ["closing", "ok"].includes(run.state) && !run.stages.length : !run.steps_after_setup;
+  const stages = STAGES.filter(([state]) => !short || !LATER.includes(state));
+  const at = run.state === "ok" ? stages.length : stages.findIndex(([state]) => state === run.state);
   return (
     <div aria-live="polite" className="flex flex-col gap-2.5">
       <ol aria-label={tx("Stages")} className="m-0 flex list-none flex-col rounded-xl border border-line p-0">
-        {STAGES.map(([state, name, text], index) => (
+        {stages.map(([state, name, text], index) => (
           <li key={state} aria-current={index === at ? "step" : undefined} className="flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 first:border-t-0">
             {index < at ? <span aria-hidden="true" className="flex size-5 flex-none items-center justify-center rounded-full bg-success text-surface"><Check strokeWidth={2.6} className="size-3" /></span>
               : index === at ? <Loader2 aria-hidden="true" className="size-5 flex-none animate-spin text-primary-text motion-reduce:animate-none" /> : <span aria-hidden="true" className="size-5 flex-none rounded-full border-[1.5px] border-line-panel" />}
@@ -127,7 +140,7 @@ function Stages({ run }: { run: PrepareRun }) {
           </li>
         ))}
       </ol>
-      {run.deadline && at < STAGES.length && <p className="m-0 text-[12px] text-t3">{fill("This stage stops by itself at {time} at the latest.", { time: formatExactIn(run.deadline, language) })}</p>}
+      {run.deadline && at < stages.length && <p className="m-0 text-[12px] text-t3">{fill("This stage stops by itself at {time} at the latest.", { time: formatExactIn(run.deadline, language) })}</p>}
     </div>
   );
 }
@@ -135,7 +148,8 @@ function Stages({ run }: { run: PrepareRun }) {
 /** The scripts' own words, for a technical person: closed until asked for. */
 function Technical({ run }: { run: PrepareRun }) {
   const tx = useBoardText();
-  const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")]];
+  const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")],
+    ...run.stages.map((stage): [string, string] => [STAGES.find(([state]) => state === stage.name)?.[1] ?? stage.name, stage.log])];
   const shown = parts.filter(([, text]) => text);
   if (!shown.length) return null;
   return (
@@ -184,6 +198,8 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
     return (
       <div className="flex flex-col gap-4">
         <Note tone="bad" role="alert" title={tx("Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
+        {/* the server's own words on why a later stage stopped: some of the texts above send the person to them */}
+        {run.stages.map((stage) => stage.summary?.reason && <Whole key={stage.name}>{stage.summary.reason}</Whole>)}
         <Technical run={run} />
         {!view.server.archived && (part === "prepare" ? <div><Button type="button" onClick={onOther}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} />)}
       </div>
