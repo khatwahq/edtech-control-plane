@@ -14,10 +14,11 @@ clock = __import__("tests.accounts.conftest", fromlist=["clock"]).clock  # the s
 
 API = "/api/video/"
 CLIENT, RATES = "video.client", "video.rates"
-PASS = {"mode": "pass_through", "drm_tier": "basic", "gpu_allowed": False, "starts_on": "2026-01-01"}
-MARKUP = {**PASS, "mode": "markup", "markup_bp": 1_250}
+LISTED = {"drm_tier": "basic", "gpu_allowed": False, "starts_on": "2026-01-01"}  # no mode: the default one
+PASS = {**LISTED, "mode": "pass_through", "reason": "test_client"}  # an Owner's choice only
+MARKUP = {**LISTED, "mode": "markup", "markup_bp": 1_250}
 PACKAGE = {
-    **PASS,
+    **LISTED,
     "mode": "package",
     "package_price_micro": 7_000_000,
     "storage_limit_bytes": 11_000_000_000,
@@ -30,6 +31,13 @@ RATE = {
     "gpu_hour_micro": 4_444,
     "account_minimum_month_micro": 5_555,
     "free_gpu_minutes_month": 66,
+    "starts_on": "2026-01-01",
+}
+PRICE = {  # each a little over the cost above
+    "storage_gb_month_micro": 1_112,
+    "delivery_gb_basic_micro": 2_444,
+    "delivery_gb_enterprise_micro": 3_999,
+    "gpu_hour_micro": 5_000,
     "starts_on": "2026-01-01",
 }
 
@@ -75,8 +83,20 @@ def unlink(actor, clock, client, version: int):
 
 
 def plan(actor, clock, client, version: int = 0, **values):
+    """A markup plan unless ``values`` name another mode."""
     actor.step_up(clock, CLIENT)
-    return actor.send("post", path(client, "plan/"), {**PASS, **values, "version": version})
+    base = LISTED if "mode" in values else MARKUP
+    return actor.send("post", path(client, "plan/"), {**base, **values, "version": version})
+
+
+def rates(actor, clock, version: int = 0, **values):
+    actor.step_up(clock, RATES)
+    return actor.send("post", f"{API}rates/", {**RATE, **values, "version": version})
+
+
+def prices(actor, clock, version: int = 0, **values):
+    actor.step_up(clock, RATES)
+    return actor.send("post", f"{API}prices/", {**PRICE, **values, "version": version})
 
 
 def answer(response) -> tuple[int, str]:
