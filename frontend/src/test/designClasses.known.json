@@ -597,12 +597,6 @@
   "bg-white": 2,
   "text-muted-foreground": 2
  },
- "features/onboarding/OnboardingPage.tsx": {
-  "bg-white": 1,
-  "text-green-600": 1,
-  "text-left": 1,
-  "text-muted-foreground": 3
- },
  "features/packages/FeaturePicker.tsx": {
   "text-foreground": 1,
   "text-muted-foreground": 3,

@@ -1,0 +1,49 @@
+/** The wizard's 12 steps in words (boards "Wizard", Screens 5 to 9 and 49): the list's line, the heading, what happens and what the person does. */
+export interface StepWords { name: string; line: string; title: string; happens: string; todo: string }
+
+export const STEP_WORDS: Record<string, StepWords> = {
+  client: { name: "Client details", line: "Name, owner and WhatsApp.", title: "Client details", happens: "The panel keeps the client's name, domain and the people you talk to. Every later step uses them.", todo: "Check the name and the domain, and add at least one contact with a phone or an email." },
+  contract: { name: "Contract", line: "Dates, plan and price.", title: "Contract", happens: "The contract says what the client pays and until when. Invoices and support follow it.", todo: "Record the contract in the client's Money tab, then come back." },
+  payment: { name: "First payment", line: "What the client paid first.", title: "First payment", happens: "The first payment shows that the client really started.", todo: "Record it in the client's Money tab. You can continue without it." },
+  server: { name: "Create server", line: "Provider, plan and address.", title: "Create server", happens: "The panel needs a record of the client's server: where it is and its address.", todo: "Create the record here. Its address is set by someone who may change server addresses." },
+  video: { name: "Video library", line: "The client's own video library.", title: "Video library (VStream)", happens: "The client's videos live in a library of their own at VStream, protected and open only to the client's sites.", todo: "Create the library from the client's Platform tab. The rest of its steps come after the first deploy. You can skip this step: the client's videos then stay on their own server." },
+  server_setup: { name: "Server set up by Contabo", line: "Contabo builds the server.", title: "Server set up by Contabo", happens: "Contabo builds the server. The panel only reads Contabo: it cannot order, build or reinstall a server from here.", todo: "Order the server on Contabo's own site, with Ubuntu 24.04. The panel then checks that Contabo shows a running server with this address." },
+  server_confirm: { name: "Confirm the server", line: "The panel reads its fingerprint.", title: "Confirm this is your server", happens: "The panel connects to the server and reads its fingerprint (host key), without logging in. You confirm it once, and the panel warns you if it ever changes.", todo: "Compare the fingerprint with what Contabo's console shows, then confirm it. After that the panel waits one hour before it logs in." },
+  domain: { name: "Domain & Cloudflare", line: "Connect the client domain.", title: "Domain and Cloudflare", happens: "The client's four addresses must point at the server. When the domain is on the company Cloudflare account, the panel can do it.", todo: "Check the client's domain, and that its records point at the server." },
+  team_access: { name: "Team access · section", line: "Choose who can log in.", title: "Choose who can log in to this server", happens: "The public keys of the people you pick are placed on the server, so they can log in themselves. The panel never sees anyone's private key.", todo: "Nothing here yet: the panel cannot place these keys today. A technical person adds them on the server." },
+  recovery_key: { name: "Company recovery key", line: "The company's spare key.", title: "Company recovery key", happens: "One key for every client, whose private half lives only in the company's safe. It is the way back in if every other key is lost.", todo: "Nothing here yet: the panel cannot place this key today. A technical person adds it on the server." },
+  prepare: { name: "Prepare", line: "The panel sets the server up.", title: "Prepare the server", happens: "The panel logs in once and sets up the base system, Docker, the deploy user and the folders. Then it removes its own way in.", todo: "Start it and wait. You can close the page: the work keeps going." },
+  brand: { name: "Brand", line: "Logo and colours.", title: "Brand", happens: "The platform is built with the client's name, colours, fonts, logo and contact details.", todo: "Fill in the form and finish it. You can save and come back." },
+  deploy: { name: "First deploy", line: "Put the platform live.", title: "First deploy", happens: "The panel puts a release of the platform on the prepared server and checks that it answers.", todo: "Start it from Deployments when every step before it is done." },
+};
+
+/** What a step's check found (backend onboarding.readiness and the apps that answer for it). */
+const CODES: Record<string, string> = {
+  contact_recorded: "A contact is recorded.", contact_missing: "No contact with a phone or an email yet.",
+  contract_recorded: "A running contract is recorded.", contract_ended: "The recorded contract has ended.", contract_missing: "No contract yet.",
+  payment_recorded: "A payment is recorded.", payment_refunded: "Every payment was given back.", payment_missing: "No payment yet.",
+  server_recorded: "The server and its address are recorded.", server_missing: "The client has no server yet.", address_missing: "The server has no address yet.",
+  host_key_recorded: "The fingerprint is confirmed.", host_key_missing: "The fingerprint is not confirmed yet.",
+  provider_not_configured: "The panel is not connected to Contabo, so it cannot check this.", provider_never_read: "The panel has not read Contabo yet.", provider_ambiguous: "Contabo shows more than one server with this address.",
+  provider_not_found: "Contabo shows no server with this address.", provider_cancel_scheduled: "Contabo says this server is cancelled.", provider_not_running: "Contabo says this server is not running.", provider_os_not_linux: "This server does not run Linux.", provider_matched: "Contabo shows this server, running.",
+  domain_missing: "The client has no domain yet.", dns_external: "The domain is not on the company Cloudflare account. Check its records by hand.", dns_points_to_other_server: "The records point at another server.", dns_step_running: "Cloudflare is being updated now.", dns_step_failed: "The last Cloudflare step failed.",
+  zone_not_active: "Waiting for the domain's nameservers to change.", dns_snapshot_stale: "The records were not checked lately.", dns_api_proxied: "The records are right, but large uploads would fail through Cloudflare.", dns_pointed: "The four addresses point at the server.", dns_waiting_for_server: "The records are written once the server is set up.", dns_records_incomplete: "Some of the four addresses are missing.",
+  server_in_service: "The server is in service.", prepared: "The server is prepared.", prepared_key_left: "Prepared, but the panel's setup key is still on the server.", ready_to_prepare: "Ready to prepare.", prepare_in_progress: "Prepare is running or waiting for you.",
+  brand_finished: "The brand is finished.", brand_unfinished: "The brand is not finished yet.",
+  release_running: "A release is running on the server.", ready_to_deploy: "Ready for the first deploy.", ready_with_features_file: "Ready, with the client's features file.", client_busy: "Another deploy of this client is running.", server_busy: "Something else is running on this server.", no_release: "No release is ready to deploy.", features_file_not_confirmed: "The server does not have the client's features file yet.",
+  address_not_public: "The server's address is not a public one.", host_key_duplicate: "Another server has the same fingerprint.",
+  no_address: "The server has no address yet.", no_client: "The server is not assigned to a client yet.", no_provisioning_key: "The panel's setup key for this server was not made yet.", provisioning_key_expired: "The panel's setup key for this server has expired.",
+  no_edtech_ops_key: "The panel's deploy key for this server was not made yet.", no_usable_release: "No release can prepare a server yet.", no_server_scripts: "No release can prepare a server yet.", not_configured: "The panel's own address is not set, so it cannot prepare a server.", server_state: "This server is past this step.",
+  hidden: "Your role may not see this.", not_checked: "The panel cannot check this step yet.",
+};
+const BY_STATUS = { ok: "Done.", blocked: "Something this step needs is still missing.", warn: "This step is not finished.", off: "The panel cannot check this step yet." } as const;
+
+/** Who may see where a step stands, by step: said in place of a bare refusal. */
+const WHO: Record<string, string> = {
+  contract: "Only someone who may read the client's money sees where this stands.", payment: "Only someone who may read the client's money sees where this stands.", server_setup: "Only someone who may read what Contabo reports sees where this stands.",
+  domain: "Only someone who may read clients sees where this stands.", prepare: "Only an Owner sees where this stands.", deploy: "Only someone who may deploy to this client sees where this stands.",
+};
+
+/** One sentence for a check; a code the panel does not know yet still says where the step stands. */
+export const checkWords = (code: string, status: keyof typeof BY_STATUS, step = ""): string => (code === "hidden" && Object.hasOwn(WHO, step) ? WHO[step]! : Object.hasOwn(CODES, code) ? CODES[code]! : BY_STATUS[status]);
+export const ALL_CHECK_WORDS = [...Object.values(CODES), ...Object.values(BY_STATUS), ...Object.values(WHO)];

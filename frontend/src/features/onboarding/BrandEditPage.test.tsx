@@ -284,6 +284,7 @@ it("moves focus to the email field from the onboarding Brand step's problem coun
     brand_done: false,
     steps_done: 0,
     steps_total: stepKeys.length,
+    resume_step: "brand",
     created_at: draft.created_at,
     updated_at: draft.updated_at,
     version: 3,
