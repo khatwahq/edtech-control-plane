@@ -841,6 +841,9 @@ Added after review:
 | `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget, reconcile a provider's balance; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider; record a provider's top-up, which also needs `finance.expenses.manage` and its step-up `finance.expenses`, because it is an expense) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
 | `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
+| `video.view` (clients' video libraries and plans, without prices; as built §6.2zn) | all | |
+| `video.manage` (link or unlink a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
+| `video.costs` (what the video service costs us, and what each client pays; a new cost list also needs an Owner and the step-up `video.rates`) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -2091,6 +2094,25 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
 - More than 31 revisions of a day open an alert; from 100 on the day is refused. No figure stands in an alert, an audit
   event or a log line.
 
+### 6.2zn Video billing: libraries, rates and plans (`video/`; no screen; off by default, `VIDEO_BILLING_ENABLED`)
+
+While the switch is off, every route answers `404` to whoever is signed in (and `401` to anyone else), and nothing is
+read or written.
+
+| action | who | checks |
+|---|---|---|
+| see the clients with a library or a plan, and one client (`GET /api/video/clients/`, `clients/<id>/`) | `video.view` | read only. A markup or a package price is null without `video.costs` or `video.manage` (`may_see_prices`), as for the AI plans (decision 57) |
+| link a library (`PUT clients/<id>/library/`) | `video.manage` | step-up `video.client`; the version; not an archived client; the client has no library now (`already_linked`), and the library no client (`library_taken`) |
+| unlink it (`DELETE clients/<id>/library/?version=`) | `video.manage` | step-up `video.client`; the version. The row stays, dated |
+| record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead |
+| see the cost list (`GET rates/`) | `video.costs` | read only |
+| record a cost list (`POST rates/`) | an Owner | step-up `video.rates`; the version; the same bounds of the first day |
+
+- A write without a version answers `428 version_required`; one made on an older version, `409 stale_version`.
+- Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice. Never a price,
+  a markup, a limit or a rate.
+- No price stands in the code or in a setting. The app calls no server and holds no credential.
+
 ## 7. Audit log
 
 - **Recorded (the target, filled app by app; phase 1 below)**: every API write; every denied request on a protected endpoint; logins, logouts, TOTP and recovery
@@ -2161,3 +2183,17 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   line is the only off-host evidence. Since phase 3 PR 3a the anchor line is also sent to the alert Telegram chat
   once a day (beat, `notifications.tasks.send_audit_anchor`): a copy off the server every day, without a person.
 - **Retention**: 3 years, a placeholder to confirm (OPEN_QUESTIONS.md Q9).
+
+### Server access: the people who may log in to client servers (2026-12-28)
+
+| Permission | Allows | Dangerous |
+| --- | --- | --- |
+| `servers.access.manage` | read and change the list of people's public SSH keys that "Prepare server" installs for the `deploy` login of new servers | yes |
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the list (`GET /api/server-access/`) | `servers.access.manage` | the servers each key was sent to; a removed key stays visible while a server still has it |
+| add a key (`POST /api/server-access/`) | `servers.access.manage` + step-up `servers.access` | one public key line of a type the platform accepts; a private key, a panel key and the recovery key are refused and never stored |
+| remove a key (`POST /api/server-access/<id>/remove/`) | `servers.access.manage` + step-up `servers.access` | the row is kept; servers that have the key keep it until a person removes it there |
+
+Every change is audited (the fingerprint, no name) and told to every Owner. Design: `docs/design/prepare-server.md` §9.
