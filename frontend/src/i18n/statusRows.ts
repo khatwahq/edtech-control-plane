@@ -35,7 +35,7 @@ export const STATUS_NAMES_AR: Record<string, string> = {
   "Accounts locked (last hour)": "حسابات اتقفلت (آخر ساعة)",
   // backups and deploy
   "Nightly backup": "النسخة الاحتياطية اليومية", "Off-site copy": "النسخة الخارجية", "Pre-deploy backup": "نسخة ما قبل النشر",
-  "Installed version (panel record)": "الإصدار المتسجّل في البانل", "Version reported by the server": "الإصدار اللي السيرفر بيبلّغ بيه",
+  "Installed version (panel record)": "الإصدار المتسجّل في اللوحة", "Version reported by the server": "الإصدار اللي السيرفر بيبلّغ بيه",
   "Features file": "ملف المزايا",
   // jobs and runtime
   "Tasks waiting in queues": "مهام مستنية", "Tasks failed (last hour)": "مهام فشلت (آخر ساعة)", "Scheduler last run": "آخر تشغيل للمجدول",
@@ -75,8 +75,8 @@ const PHRASES: [en: string, ar: string][] = [
   ["{n} of {m} requests", "{n} من {m} طلب"], ["timed out {n}", "وقفت {n}"], ["cancelled by the user {n}", "لغاها المستخدم {n}"], ["shown, never alerted", "للعرض بس، من غير تنبيه"],
   ["the level counts the days they have been pending", "المستوى بيتحسب بعدد أيام الانتظار"], ["the level counts the days it has been required", "المستوى بيتحسب بعدد الأيام من وقت ما بقى مطلوب"],
   ["expected: {x}", "المتوقع: {x}"], ["counts only", "أعداد بس"], ["{n} dump entries", "{n} عنصر في النسخة"], ["last good {d}", "آخر نسخة سليمة {d}"], ["recorded {d}", "اتسجّل {d}"],
-  ["differs from the panel's record (rule with 3d)", "مختلف عن المتسجّل في البانل"], ["version {n}", "نسخة {n}"], ["no expiry", "من غير تاريخ انتهاء"], ["{n} features enabled", "{n} ميزة شغالة"],
-  ["memory {s}", "الميموري {s}"], ["the server's clock against the panel's, from the last live report", "ساعة السيرفر قصاد ساعة البانل، من آخر تقرير مباشر"],
+  ["differs from the panel's record (rule with 3d)", "مختلف عن المتسجّل في اللوحة"], ["version {n}", "نسخة {n}"], ["no expiry", "من غير تاريخ انتهاء"], ["{n} features enabled", "{n} ميزة شغالة"],
+  ["memory {s}", "الميموري {s}"], ["the server's clock against the panel's, from the last live report", "ساعة السيرفر قصاد ساعة اللوحة، من آخر تقرير مباشر"],
   ["until {d}", "لحد {d}"], ["alerts muted", "التنبيهات مكتومة"], ["{n} of {m}", "{n} من {m}"], ["{x}: {s} of {t}", "{x}: {s} من {t}"],
 ];
 

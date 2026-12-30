@@ -255,7 +255,7 @@ describe("the server panel in Arabic", () => {
     const element = await screen.findByRole("dialog", { name: "box-one" });
     const sheet = within(element);
     await user.click(await sheet.findByRole("button", { name: "افحص دلوقتي" }));
-    expect(await sheet.findByText("مخزن البانل ناقصه نسخ من الإصدار اللي السيرفر شغّال عليه.")).toBeVisible();
+    expect(await sheet.findByText("مخزن اللوحة ناقصه نسخ من الإصدار اللي السيرفر شغّال عليه.")).toBeVisible();
     await user.click(sheet.getByRole("button", { name: "افحص دلوقتي" }));
     expect((await sheet.findByText(/^مفيش سيرفر ينفع يتحدّث\. ./)).textContent).not.toMatch(/[A-Za-z]{3,}/);
     await sheet.findByText("AbCdEf123456");

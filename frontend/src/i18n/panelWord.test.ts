@@ -9,9 +9,7 @@ const words = Object.entries({ ...FINANCE_PAGE_AR, ...AI_AR, ...BOARD_AR });
 
 describe("one Arabic word for one thing", () => {
   it("the panel is «اللوحة»", () => {
-    // these four are reworded on the branch of the package dialogs
-    const later = /^The panel (signs a new features file for \{name\}|already shows this client as)/;
-    expect(words.filter(([english, arabic]) => arabic.includes("بانل") && !later.test(english))).toEqual([]);
+    expect(words.filter(([, arabic]) => arabic.includes("بانل"))).toEqual([]);
   });
 
   it("Add is «ضيف», and a button's name stands in «»", () => {
