@@ -1959,11 +1959,12 @@ Excel sheet runs from right to left. Without one it keeps the API's column names
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
   (notes, references, reasons, a vendor's purpose), join links are no column, and business numbers are in `activity` only.
-- **Leads**: the list makes the rows (`crm.lead_list`, its serializer), so a file holds what the list shows and no more. The
+- **Leads**: the list makes the rows (`crm.lead_list`, its serializer), so a file never holds more than the list shows. The
   phone is masked for everybody, also for a `crm.manage` holder: a contact in clear comes only from `reveal/`, one at a
   time, with its budget (`crm_contact_reveal`), its audit event and its refusals. An export neither spends that budget nor
   gives a way around it. There is no column for the email, the standing notes or the reason text of a lost lead. The two texts people typed
-  that the list shows are here too: the next step's title, and the last action's first line with any phone or email as `•••`.
+  that the list shows are here too: the next step's title and the last action's first line. A phone or email typed into either, or into the name, the brand
+  or the subject, is `•••` in the file (the list itself hides it in the last action only).
 - **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
   the direction). Two signed columns are for adding up, each whole, **per currency**. `net_cash` is on payments, refunds
   and reversals only: a refund is below zero, a reversal has the other sign of the row it cancels. `net_invoiced` is on

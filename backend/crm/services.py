@@ -1077,10 +1077,12 @@ def today_follow_ups(user, held, limit: int) -> dict | None:
 
 def leads_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | None:
     """The leads list's rows for ``params`` (the list's own query, as strings), whole and in its order, for the exports
-    (decision 56): the same scope, the same serializer, so the phone is masked and no contact is in a note. Each row
-    also has the ``stage_name``, ``source_name`` and ``lost_reason_name`` the list's screen shows. ``None`` when there
-    are more than ``limit``. A bad filter is refused as the list refuses it. Never a contact in clear: that is
-    ``reveal`` alone, one at a time, with its budget and its audit event."""
+    (decision 56): the same scope, the same serializer, so the phone is masked and no contact is in a note. The other
+    words people type (name, brand, subject, the next step's title) lose their contacts here too: the list shows them as
+    written, but a file has every lead at once, outside the reveal (``contacts.hide_in_text``). Each row also has the
+    ``stage_name``, ``source_name`` and ``lost_reason_name`` the list's screen shows. ``None`` when there are more than
+    ``limit``. A bad filter is refused as the list refuses it. Never a contact in clear: that is ``reveal`` alone, one
+    at a time, with its budget and its audit event."""
     from . import lead_list, serializers  # here: both are built on this module
 
     now = timezone.now()
@@ -1093,4 +1095,17 @@ def leads_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | No
     for field, model in (("stage", Stage), ("source", Source), ("lost_reason", LostReason)):
         # guard: unscoped-ok: reference data (the pipeline's names), the same for every CRM reader
         names[field] = dict(model.objects.values_list("slug", "name"))
-    return [{**row, **{f"{field}_name": known.get(row[field]) for field, known in names.items()}} for row in rows]
+    return [
+        {**_without_contacts(row), **{f"{field}_name": known.get(row[field]) for field, known in names.items()}}
+        for row in rows
+    ]
+
+
+def _without_contacts(row: dict) -> dict:
+    """A list's row for a file: no phone number or email address left in the words people typed."""
+    step = row["next_follow_up"]
+    return {
+        **row,
+        **{field: contacts.hide_in_text(row[field]) for field in ("name", "brand_name", "subject")},
+        "next_follow_up": step and {**step, "title": contacts.hide_in_text(step["title"])},
+    }

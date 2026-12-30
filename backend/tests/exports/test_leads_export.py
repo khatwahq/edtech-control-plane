@@ -131,6 +131,11 @@ def test_every_filter_view_and_sort_gives_the_lists_rows_in_its_order(lead, lead
         {"never_contacted": "true"},
         {"never_contacted": "false", "include_closed": "false"},
         {"search": "first BRAND"},
+        {"search": ""},
+        {"search": "  "},
+        {"search": " alpha "},
+        {name: "" for name in LeadFilters().fields if name != "sort"},
+        {"stage": " contacted "},
         {"subject": "phys"},
         {"stage": "contacted"},
         {"stage": "lost"},
@@ -193,6 +198,19 @@ def test_no_contact_is_ever_in_clear_even_for_who_may_reveal_it(lead, leads, clo
         assert phone(n) not in text and phone(n)[3:] not in text
     for hidden in ("hidden@example.test", "STANDING-NOTE", "SECOND-LINE", "LOST-TEXT"):
         assert hidden not in text
+
+
+@pytest.mark.parametrize("held", [READ, FULL, OWN])
+@pytest.mark.parametrize("contact", ["+20 100 555 0123", "0100:555:0123", "someone@example.test"])
+def test_a_contact_typed_into_any_text_of_a_lead_is_not_in_the_file(clock, held, contact):
+    actor = sign_in(clock, "exporter@example.test", held)
+    typed = f"Typed {contact}"
+    one = make_prospect(actor.user, name=typed, brand_name=typed, subject=typed)
+    make_followup(one, title=typed)
+    act(one, body=typed)
+    [row] = table(export(actor, clock, "leads"))
+    for column in ("name", "brand_name", "subject", "next_step_title", "last_action_text"):
+        assert row[column] == "Typed •••", column
 
 
 # --- the file ---------------------------------------------------------------------------------------------------------
@@ -289,6 +307,8 @@ def test_the_audit_names_the_filters_and_holds_none_of_their_values(lead, leads,
         {"phone": "private words"},
         {"page": 2},
         {"sort": "private words"},
+        {"sort": ""},
+        {"private words": ""},
         {"next": "private words"},
         {"priority": "private words"},
         {"assignee": "private words"},

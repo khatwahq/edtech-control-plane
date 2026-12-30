@@ -138,7 +138,22 @@ class ActivityFilters(_Filters):
 class LeadFilters(_Filters):
     """The query of the leads list (``GET /api/crm/prospects/``) by the same names, without its paging. Only the type
     is checked here: the list itself decides which values it takes. The words of a search are a person's own text, so
-    the audit names these filters and holds none of their values."""
+    the audit names these filters and holds none of their values.
+
+    An empty filter is no filter there, so it is none here; but for ``sort``, which the list refuses empty. Spaces are
+    kept, for the list to read them its own way."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):  # ``validate`` still sees every name that was sent
+            data = {name: value for name, value in data.items() if value != "" or name == "sort"}
+        return super().to_internal_value(data)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        for field in fields.values():
+            if isinstance(field, serializers.CharField):
+                field.trim_whitespace = False
+        return fields
 
     search = serializers.CharField(required=False)
     stage = serializers.CharField(required=False)
@@ -654,7 +669,8 @@ def _moment(value) -> str | None:
 def _lead_rows(user, held: dict, filters: dict) -> list[dict]:
     """The rows of the leads list for the same query, in its order, under the caller's own CRM scope. The list makes
     them (``crm.services.leads_as_listed``), so what it masks is masked here for everybody, whoever may reveal it: the
-    phone, and any phone or email in the last action's line."""
+    phone, and any phone or email in the last action's line. In a file so is one typed into the name, the brand, the
+    subject or the next step's title."""
     query = {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in filters.items()}
     try:
         found = leads_as_listed(user, query, MAX_ROWS)
