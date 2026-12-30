@@ -43,6 +43,13 @@ export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, tit
   const [seen, setSeen] = useState(version);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // opened from elsewhere (a row's menu or switch), where the dialog's own onOpenChange never runs: the version on
+  // screen at that moment, not the one of the first render
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) { setSeen(version); setError(null); }
+  }
 
   async function confirm() {
     setBusy(true);
@@ -60,7 +67,7 @@ export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, tit
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
+    <AlertDialog open={open} onOpenChange={setOpen}>
       {trigger && (
         <AlertDialogTrigger asChild>
           <Button variant={danger ? "danger" : "secondary"} size={size}>{tx(trigger)}</Button>
