@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useT } from "@/i18n";
@@ -263,7 +264,9 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const [pays, setPays] = useState(invoice?.id ?? "");
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
-  const [draft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency || HOME, fx_rate: null, received_on: "", reference: "", note: "" });
+  const { preselect } = useCurrencies();
+  const [typedDraft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency, fx_rate: null, received_on: "", reference: "", note: "" });
+  const draft = { ...typedDraft, currency: typedDraft.currency || preselect };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);

@@ -65,7 +65,7 @@ describe("Settings, Catalogs", () => {
     await user.click(sheet.getByRole("button", { name: "Save the plan" }));
     await waitFor(() => expect(bodies).toEqual([{
       provider: "p1", name: "Cloud VPS 20", is_active: true, is_default: false, vcpu: 6, ram_mb: 12288, disk_gb: 100,
-      monthly_price_minor: 850, currency: "EUR",
+      monthly_price_minor: 850, currency: "EGP",
     }]));
   });
 
@@ -161,5 +161,45 @@ describe("Settings, Catalogs", () => {
     renderApp("/catalogs", OWNER, serve(undefined, { providers: [], plans: [], regions: [] }));
     expect(await screen.findByRole("heading", { name: "Add a provider first" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Add plan" })).toBeNull();
+  });
+
+  it("has a tab for currencies: adds one picked by name, never one already listed, and shows no server count", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const currencies = [entry("e", "EGP", { is_default: true, servers: null }), entry("k", "KES", { is_active: false, servers: null })];
+    renderApp("/catalogs?list=currencies", OWNER, serve(async (request, url) => {
+      if (url.pathname !== "/api/catalogs/currencies/" || request.method !== "POST") return undefined;
+      bodies.push(await request.json());
+      return Response.json(entry("t", "TRY", { servers: null }), { status: 201 });
+    }, { ...CATALOGS, currencies }));
+    expect(await screen.findByRole("row", { name: /Kenyan Shilling \(KES\)/ })).toHaveTextContent("Hidden");
+    expect(screen.queryByRole("columnheader", { name: "Servers" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add currency" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add currency" }));
+    expect(sheet.getByRole("button", { name: "Save the currency" })).toBeDisabled();
+    await user.click(sheet.getByRole("combobox", { name: /Currency/ }));
+    await user.type(await screen.findByRole("searchbox", { name: "Search currencies" }), "kes");
+    expect(screen.getByText("No currency matches.")).toBeVisible();
+    await user.clear(screen.getByRole("searchbox", { name: "Search currencies" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search currencies" }), "turk");
+    await user.click(await screen.findByRole("option", { name: /Turkish Lira \(TRY\)/ }));
+    await user.click(sheet.getByRole("button", { name: "Save the currency" }));
+    await waitFor(() => expect(bodies).toEqual([{ name: "TRY", is_active: true, is_default: false }]));
+  });
+
+  it("a money form offers the shown currencies and starts on the default; the record's own stays, hidden or not", async () => {
+    const user = userEvent.setup();
+    const listed = [entry("e", "EGP", { servers: null }), entry("s", "SAR", { is_default: true, servers: null }), entry("u", "EUR", { is_active: false, servers: null })];
+    renderApp("/catalogs", OWNER, serve((_request, url) => (url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: listed }) : undefined)));
+    await user.click(await screen.findByRole("button", { name: "Add plan" }));
+    const add = within(await screen.findByRole("dialog", { name: "Add plan" }));
+    await waitFor(() => expect(add.getByRole("combobox", { name: "Currency" })).toHaveTextContent("SAR"));
+    await user.click(add.getByRole("combobox", { name: "Currency" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["EGP", "SAR"]);
+    await user.keyboard("{Escape}{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Actions Cloud VPS 10" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const edit = within(await screen.findByRole("dialog", { name: "Edit plan" }));
+    expect(edit.getByRole("combobox", { name: "Currency" })).toHaveTextContent("EUR");
   });
 });

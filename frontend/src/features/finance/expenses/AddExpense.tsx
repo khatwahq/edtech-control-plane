@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -30,7 +31,6 @@ import { useClientOptions } from "./useExpenseData";
 import { categoryName, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
 
-const BASE_CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 
 function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, error }: {
@@ -110,7 +110,9 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [spentOn, setSpentOn] = useState(cairoToday());
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState("EGP");
+  const [chosenCurrency, setCurrency] = useState("");
+  const { codes: currencies, preselect } = useCurrencies(vendor?.currency, chosenCurrency);
+  const currency = chosenCurrency || preselect;
   const [rate, setRate] = useState("");
   const [rateTyped, setRateTyped] = useState(false);
   const [mode, setMode] = useState<"company" | "service" | "client">("company");
@@ -153,7 +155,6 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const parsed = parseAmount(amount, currency);
   const rateValue = currency === HOME ? null : rateString(rate);
   const pounds = parsed.minor && rateValue ? worthInEgp(parsed.minor, currency, rateValue) : null;
-  const currencies = [...new Set([...BASE_CURRENCIES, ...(vendor?.currency ? [vendor.currency] : [])])];
   const paidOptions = [...new Set([...list.map((row) => row.paid_from), paidFrom].filter(Boolean))].sort();
 
   function validate(): Record<string, string> {
@@ -240,7 +241,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
             onChange={(event) => setAmount(event.target.value)} />
         </V2Field>
         <V2Field label={tx("Currency")} required>
-          <SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: language === "ar" ? currencyWord(code, language) : code }))} className="self-start" />
+          <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
         </V2Field>
       </div>
 

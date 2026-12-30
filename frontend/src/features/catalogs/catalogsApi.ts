@@ -1,7 +1,7 @@
 import { api } from "@/lib/api/api";
 
 /** The lists of Settings, Catalogs (GET /api/catalogs/, hidden entries included). */
-export type CatalogList = "providers" | "regions" | "plans" | "os_images";
+export type CatalogList = "providers" | "regions" | "plans" | "os_images" | "currencies";
 
 export interface CatalogEntry {
   id: string;
@@ -10,8 +10,8 @@ export interface CatalogEntry {
   is_active: boolean;
   is_default: boolean;
   version: number;
-  /** How many servers in the fleet use it. */
-  servers: number;
+  /** How many servers in the fleet use it; null for a currency, which servers do not count. */
+  servers: number | null;
   /** Regions and plans only: the provider they belong to. */
   provider?: string;
   /** Plans only. */
@@ -23,8 +23,8 @@ export interface CatalogEntry {
   currency?: string | null;
 }
 
-/** `os_images` is absent from a server that does not keep that list yet. */
-export type Catalogs = Record<Exclude<CatalogList, "os_images">, CatalogEntry[]> & { os_images?: CatalogEntry[] };
+/** `os_images` and `currencies` are absent from a server that does not keep those lists yet. */
+export type Catalogs = Record<"providers" | "regions" | "plans", CatalogEntry[]> & Partial<Record<"os_images" | "currencies", CatalogEntry[]>>;
 
 export type CatalogChanges = Partial<Pick<CatalogEntry, "name" | "is_active" | "is_default" | "provider" | "vcpu" | "ram_mb" | "disk_gb" | "monthly_price_minor" | "currency">>;
 
@@ -32,6 +32,12 @@ export const catalogsApi = api.injectEndpoints({
   endpoints: (build) => ({
     getCatalogs: build.query<Catalogs, void>({
       query: () => "catalogs/",
+      providesTags: ["Catalogs"],
+    }),
+    /** The currencies alone, for any signed-in person: whoever records money may hold no server permission. */
+    getCurrencies: build.query<CatalogEntry[], void>({
+      query: () => "catalogs/currencies/",
+      transformResponse: (body: { results: CatalogEntry[] }) => body.results,
       providesTags: ["Catalogs"],
     }),
     addCatalogEntry: build.mutation<CatalogEntry, CatalogChanges & { list: CatalogList }>({
@@ -46,4 +52,4 @@ export const catalogsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetCatalogsQuery, useAddCatalogEntryMutation, useEditCatalogEntryMutation } = catalogsApi;
+export const { useGetCatalogsQuery, useGetCurrenciesQuery, useAddCatalogEntryMutation, useEditCatalogEntryMutation } = catalogsApi;

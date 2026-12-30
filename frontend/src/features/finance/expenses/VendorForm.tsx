@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -13,11 +14,9 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { Soon } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { type Billing, type Vendor, useCreateVendorMutation, useGetVendorOwnersQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
-import { currencyWord } from "./expenseMath";
 import { FIELD, V2Field, V2Input, V2Select } from "./fields";
 import { BILLING_TEXT, dayOfMonth } from "./helpers";
 
-const CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 const NONE = "__none__";
 /** The form's order, as the board draws it. */
@@ -50,6 +49,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [day, setDay] = useState(vendor?.due_day ? String(vendor.due_day) : "");
   const [month, setMonth] = useState(vendor?.due_month ? String(vendor.due_month) : "");
   const [currency, setCurrency] = useState(vendor?.currency ?? "");
+  const { codes: currencies } = useCurrencies(vendor?.currency, currency);
   const [card, setCard] = useState(vendor?.paid_from ?? "");
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");
@@ -98,7 +98,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   );
   const currencyField = (
     <V2Field label={tx("Currency")}>
-      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={[...new Set([...CURRENCIES, ...(currency ? [currency] : [])])].map((code) => ({ value: code, label: currencyWord(code, language) }))} />
+      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
     </V2Field>
   );
   return (

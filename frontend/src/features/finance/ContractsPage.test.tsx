@@ -133,7 +133,7 @@ describe("Contracts", () => {
     // starts from the newest version's plan, fee and currency
     expect(dialog.getByLabelText("Plan")).toHaveValue("Growth");
     expect(dialog.getByLabelText("Base fee per month")).toHaveValue("2000.00");
-    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked();
+    expect(dialog.getByRole("combobox", { name: "Currency" })).toHaveTextContent("XXX");
     await user.click(dialog.getByLabelText("Starts on"));
     await chooseDay(user, "2027-01-01");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "Copy the default from the finance settings");
@@ -344,7 +344,7 @@ describe("Contracts", () => {
     await user.click(dialog.getByLabelText("First version starts on"));
     await chooseDay(user, "2027-01-01");
     await user.type(dialog.getByLabelText("Plan"), "Starter");
-    await user.click(dialog.getByRole("radio", { name: "USD" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Currency" }), "USD");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);
@@ -368,7 +368,7 @@ describe("Contracts", () => {
     await user.click(dialog.getByLabelText("First version starts on"));
     await chooseDay(user, "2027-01-01");
     await user.type(dialog.getByLabelText("Plan"), "Starter");
-    await user.click(dialog.getByRole("radio", { name: "USD" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Currency" }), "USD");
     await chooseOption(user, dialog.getByRole("combobox", { name: "Commission terms" }), "No commission terms");
     await user.click(dialog.getByRole("button", { name: "Record contract" }));
     await confirmStepUp(user);
