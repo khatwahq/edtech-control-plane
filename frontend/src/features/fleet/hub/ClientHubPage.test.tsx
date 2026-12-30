@@ -42,6 +42,13 @@ describe("Client hub", () => {
     expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support"]);
   });
 
+  it.each([["en", "since 2 Dec 2026"], ["ar", "من 2 ديسمبر 2026"]] as const)("in %s, the release, the dot and the date wrap as one piece", async (language, since) => {
+    renderApp("/clients/c1", { ...meWith("clients.view"), language }, serve);
+    const piece = (await screen.findByText(since)).parentElement!;
+    expect(piece).toHaveTextContent(`v1.3.1·${since}`);
+    expect(piece).toHaveClass("whitespace-nowrap");
+  });
+
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "finance.view"), serve);
     expect(await screen.findByRole("tab", { name: "Money" })).toBeVisible();
