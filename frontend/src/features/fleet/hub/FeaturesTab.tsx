@@ -14,7 +14,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
 import { CUSTOM, ChooseForm, ReapplyForm } from "@/features/packages/ClientPackage";
-import { deliverable, deliveriesOf } from "@/features/packages/deliveryRules";
+import { deliverable, deliveriesOf, hasNoServer } from "@/features/packages/deliveryRules";
 import { DeliverDialog, FeaturesFileSection, HeldBanner, SignForm } from "@/features/packages/FeaturesFile";
 import { MacRotationStatus } from "@/features/packages/MacRotation";
 import { featureLabel, missingRequirements } from "@/features/packages/featureRules";
@@ -260,7 +260,9 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const extraNote: Partial<Record<Phase, string>> = {
     waiting: tx(WAITING[requests.find((row) => row.state === "pending")?.kind ?? "renewal"]),
     held: held.every(sentByItself)
-      ? tx("On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
+      ? tx(hasNoServer(deliveries)
+        ? "On hold. If no Owner cancels it, it is signed when the hold ends."
+        : "On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
       : tx("On hold. Any Owner can cancel it before it is signed."),
     ready: tx("Signed. Send it to the server to finish."),
   };
@@ -272,7 +274,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     <div className="flex flex-col gap-5">
       {(held.length > 0 || shownRotation) && (
         <div className="flex flex-col gap-3">
-          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} noServer={hasNoServer(deliveries)} />)}
           {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries} />}
         </div>
       )}

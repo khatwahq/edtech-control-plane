@@ -57,7 +57,7 @@ describe("Feature packages page", () => {
     expect(row).toHaveTextContent("Interactive questions");
     expect(row).toHaveTextContent("1 client(s)");
     const note = screen.getByText(/Choosing a package for a client records/);
-    expect(note).toHaveTextContent("Its server changes only when the signer has signed that set and the file has been sent, from the client's Features tab.");
+    expect(note).toHaveTextContent("Its server changes only when the signer's signed file reaches it.");
     expect(note).not.toHaveTextContent(/3d|3h|yet/);
     // no export of any kind (decision 22)
     expect(screen.queryByRole("button", { name: /export|download|copy|print/i })).toBeNull();

@@ -295,6 +295,15 @@ describe("Client hub Features tab", () => {
     expect(banner.queryAllByText(/sent to the client's server by itself/)).toHaveLength(byItself ? 1 : 0);
   });
 
+  it.each(["sign", "suspend"] as const)("a held %s of a client with no server is signed, and nothing says it is sent", async (kind) => {
+    renderApp(URL_FEATURES, MANAGER, serve({ deliveries: { servers: [], confirmed: null, results: [] }, requests: [{ ...HELD, kind }] }));
+    const banner = within(await screen.findByRole("region", { name: "Held features file" }));
+    expect(await banner.findByText("If nobody cancels it, it is then signed. Cancel it before that if it is not wanted.")).toBeVisible();
+    const after = within(screen.getByRole("heading", { name: "What you see after Apply" }).closest("section")!);
+    expect(await after.findByText("On hold. If no Owner cancels it, it is signed when the hold ends.")).toBeVisible();
+    expect(screen.queryByText(/by itself/)).toBeNull();
+  });
+
   it.each(["sign", "rotation"] as const)("in Arabic a %s on hold is محجوز, never the word of a suspended client", async (kind) => {
     renderApp(URL_FEATURES, { ...MANAGER, language: "ar" }, serve({ requests: [{ ...HELD, kind }] }));
     expect((await screen.findAllByText("محجوز")).length).toBeGreaterThan(0);

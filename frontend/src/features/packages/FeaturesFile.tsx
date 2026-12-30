@@ -24,7 +24,7 @@ import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardTe
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { deliveryText, refusalText } from "./refusals";
-import { deliverable, deliveriesOf } from "./deliveryRules";
+import { deliverable, deliveriesOf, hasNoServer } from "./deliveryRules";
 import { fileStateLabel } from "./fileStateLabel";
 import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
@@ -207,7 +207,7 @@ function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined, 
  * Cairo time. Every reader sees it; only an Owner gets "Cancel" (a confirm dialog, then a fresh code for
  * features.hold_cancel). The server checks again.
  */
-export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: CatalogFeature[] | undefined }) {
+export function HeldBanner({ row, catalog, noServer }: { row: SigningRequest; catalog: CatalogFeature[] | undefined; noServer: boolean }) {
   const tx = useFilledBoardText();
   const { language } = useT();
   const me = useMe();
@@ -237,7 +237,9 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
           </p>
           {sentByItself(row) && (
             <p className="font-medium">
-              {tx("If nobody cancels it, it is then signed and sent to the client's server by itself. Cancel it before that if it is not wanted.")}
+              {tx(noServer
+                ? "If nobody cancels it, it is then signed. Cancel it before that if it is not wanted."
+                : "If nobody cancels it, it is then signed and sent to the client's server by itself. Cancel it before that if it is not wanted.")}
             </p>
           )}
         </div>
@@ -604,7 +606,7 @@ export function FeaturesFileSection({ clientId, clientName, archived, lifted = f
               </div>
             ) : <p className="text-muted-foreground">No features file has been asked for this client yet.</p>}
           </div>
-          {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} noServer={hasNoServer(deliveries.currentData)} />)}
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">
             <ListHeading id="signing-requests-heading">Signing requests</ListHeading>
             <CrmDataTable label="Signing requests" noun="requests" data={rows} columns={requestCols} getRowId={(row) => row.id}

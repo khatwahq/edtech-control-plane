@@ -367,8 +367,7 @@ export function PackagesPage() {
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
         <p>
           Choosing a package for a client records what the client is meant to have. Its server changes only when the
-          signer has signed that set and the file has been sent, from the client&apos;s Features tab. Editing a package
-          changes no client.
+          signer&apos;s signed file reaches it. Editing a package changes no client.
         </p>
       </div>
       <div className="flex flex-col h-full">

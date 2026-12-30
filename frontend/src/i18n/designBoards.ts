@@ -501,6 +501,7 @@ const BASE_AR: Record<string, string> = {
  "Owner · control": "المالك",
  "Admin on the platform": "أدمن على المنصة",
  "Running": "شغّال",
+ "Health · section": "الصحة",
  "Production · not created yet": "Production · لسه متعملش",
  "Domain and deploy": "الدومين والنشر",
  "Staging address": "عنوان الـ Staging",

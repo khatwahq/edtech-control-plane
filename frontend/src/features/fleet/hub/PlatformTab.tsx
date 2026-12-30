@@ -101,7 +101,7 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
       ) : undefined}>
         {rows.length === 0 ? noServer : (
           <div className="overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5"><div className="min-w-[800px]">
-            <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
+            <div className={`${COLS} border-b border-line px-4 py-2.5`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health · section"))}{head(tx("Status"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
               <div key={row.id} className={`${COLS} h-12 items-center rounded-lg px-4`}>
                 <Cut className="text-[12.5px] font-medium text-t1">{row.label}</Cut>

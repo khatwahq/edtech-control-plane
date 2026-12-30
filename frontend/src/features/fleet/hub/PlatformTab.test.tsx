@@ -69,6 +69,13 @@ describe("Platform tab: certificate and last deploy", () => {
     expect(screen.queryAllByText("Production · not created yet")).toHaveLength(stage === "live" ? 0 : 1);
   });
 
+  it.each([["en", "Health", "Status"], ["ar", "الصحة", "الحالة"]] as const)("in %s the servers' health and status columns have two names", async (language, health, status) => {
+    renderApp("/clients/c1?tab=platform", { ...meWith(...ME), language }, serve());
+    expect(await screen.findByText("client-a-1")).toBeVisible();
+    const heads = within(screen.getByText(health).parentElement!); // the servers' heading row
+    expect(heads.getAllByText(status)).toHaveLength(1);
+  });
+
   it("a client with no server says No server yet", async () => {
     renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers: [] }));
     await waitFor(() => expect(screen.getAllByText("No server yet")).toHaveLength(2));
