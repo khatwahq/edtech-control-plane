@@ -47,6 +47,8 @@ SSH_WORKER_NEVER = (
     "BRAND_EDIT_GITHUB_TOKEN",
     # the AI Speaking Reviewer's admin credential (decision 52): web's only
     "AI_REVIEWER_ADMIN_KEY",
+    # the video service's read-only credential (video.usage_client): web's only
+    "VSTREAM_ACCOUNT_KEY",
 )
 # The GHCR mirror (decision 34; releases.mirror): only the default worker (PANEL_SERVICE=worker in
 # deploy/compose.prod.yml) holds the GHCR credential and the registry's `mirror` password. web, beat, migrate and the
@@ -101,6 +103,11 @@ if _contabo_held and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
 # task carries it). The ssh-worker and the signer refuse its credential above; the default worker here.
 if os.environ.get("AI_REVIEWER_ADMIN_KEY") and PANEL_SERVICE == "worker":
     raise ImproperlyConfigured("only web may have: AI_REVIEWER_ADMIN_KEY")
+# The video service's read-only credential (scope analytics:read; video.usage_client): the hourly command runs in web.
+# The ssh-worker and the signer refuse it above, the default worker here. beat and migrate cannot be told from web by a
+# setting: compose hands it to neither, and a test reads the compose files.
+if os.environ.get("VSTREAM_ACCOUNT_KEY") and PANEL_SERVICE == "worker":
+    raise ImproperlyConfigured("only web may have: VSTREAM_ACCOUNT_KEY")
 # decision 50: the Cloudflare API token is the default worker's alone
 if os.environ.get("CLOUDFLARE_API_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
     raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: CLOUDFLARE_API_TOKEN")

@@ -513,6 +513,7 @@ def test_no_module_but_the_listed_network_modules_imports_a_network_client():
         "aireviewer/client.py",
         "cloudflare/api.py",
         "remote/vstream.py",
+        "video/usage_client.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 

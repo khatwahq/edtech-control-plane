@@ -4,7 +4,7 @@ name: control-plane-dev
 x-backend: &backend
   build: ./backend
   env_file: .env
-  environment:
+  environment: &backend_env
     DJANGO_SETTINGS_MODULE: config.settings.dev
     POSTGRES_HOST: postgres
     REDIS_URL: redis://redis:6379/0
@@ -14,6 +14,8 @@ x-backend: &backend
     SIGN_KEK: ""
     # the video service's account credential: the ssh-worker's too
     VSTREAM_ADMIN_KEY: ""
+    # and its read-only one: the backend's alone
+    VSTREAM_ACCOUNT_KEY: ""
   volumes:
     - ./backend:/app
   depends_on:
@@ -50,6 +52,9 @@ services:
 
   backend:
     <<: *backend
+    environment:
+      <<: *backend_env
+      VSTREAM_ACCOUNT_KEY: ${VSTREAM_ACCOUNT_KEY:-}
     command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"]
     ports:
       - "127.0.0.1:8000:8000"
@@ -69,6 +74,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       SSH_KEK: ${SSH_KEK:-}
       VSTREAM_ADMIN_KEY: ${VSTREAM_ADMIN_KEY:-}
+      VSTREAM_ACCOUNT_KEY: ""
       DATA_KEK: ""
       DATA_KEK_RETIRED: ""
       EMAIL_HOST_PASSWORD: ""
@@ -89,6 +95,7 @@ services:
       SIGN_KEK: ${SIGN_KEK:-}
       SSH_KEK: ""
       VSTREAM_ADMIN_KEY: ""
+      VSTREAM_ACCOUNT_KEY: ""
       DATA_KEK: ""
       DATA_KEK_RETIRED: ""
       EMAIL_HOST_PASSWORD: ""

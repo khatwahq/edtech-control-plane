@@ -68,6 +68,7 @@ from rest_framework.exceptions import ValidationError
 
 from accounts.models import StaffUser
 from audit import services as audit
+from core.currencies import require_listed
 from core.querysets import ALL, OWN
 from fleet import services as fleet
 from fleet.models import CLIENT_READERS, Client
@@ -232,13 +233,14 @@ def _package(package_id, current=None):
 
 def _estimate(data: dict, prospect: Prospect | None = None) -> dict:
     """The estimate after ``data`` (what it leaves out stays as on ``prospect``): an amount and its currency, or
-    neither."""
+    neither. A currency the lead does not have yet must be on the list (``core.currencies``)."""
     amount = data.get("estimate_minor", prospect.estimate_minor if prospect else None)
     currency = data.get("estimate_currency", prospect.estimate_currency if prospect else "") or ""
     if amount is None and currency:
         raise ValidationError({"estimate_minor": ["Give the amount and its currency together, or neither."]})
     if amount is not None and not currency:
         raise ValidationError({"estimate_currency": ["Give the amount and its currency together, or neither."]})
+    require_listed(currency, "estimate_currency", kept=prospect.estimate_currency if prospect else None)
     return {"estimate_minor": amount, "estimate_currency": currency}
 
 

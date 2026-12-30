@@ -1,10 +1,14 @@
 """Which video library is whose, what the service costs us, our selling prices, and what each client pays. No server
-is called here: a library is created and set up at the service by jobs (``library_requests``, ``library_jobs``).
+is called here: a library is created and set up at the service by jobs (``library_requests``, ``library_jobs``), and its
+use is read by a command (``usage_reader``).
 
 **Who.** Reading needs ``video.view``; linking a library and setting a plan need ``video.manage`` and a step-up. The
 cost list and the selling price list need ``video.costs``, and an Owner with a step-up to change them. What a client
 pays (a markup or a package price) is shown to a holder of ``video.costs``, and to a holder of ``video.manage``, who
 types it; the rule of the AI service's plans (decision 57).
+
+**The use.** An hourly command in ``web`` reads it (``usage_reader``), ``usage`` works out a month, and GPU minutes are
+typed (``record_extra``: ``video.manage``, without a step-up).
 
 **No margin is an Owner's explicit choice.** A plan at our cost (``pass_through``), a package for 0, and a selling
 price at or below our cost on a day the price list counts: each needs an Owner and a reason from a closed list. The
@@ -33,13 +37,25 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
-from core.periods import EARLIEST
+from core.periods import EARLIEST, month_of
 from fleet.models import Client
 from rbac import services as rbac
 
 from . import library_jobs as library_jobs  # the ssh-worker's way in, remote.video_jobs
+from . import usage
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import COSTS, MANAGE, PRICED_ITEMS, VIEW, VideoLibrary, VideoPlan, VideoPrice, VideoRate
+from .models import (
+    COSTS,
+    MANAGE,
+    PRICED_ITEMS,
+    VIEW,
+    VideoExtraUsage,
+    VideoLibrary,
+    VideoPlan,
+    VideoPrice,
+    VideoRate,
+    VideoUsageReading,
+)
 
 CLIENT_PURPOSE = "video.client"
 RATES_PURPOSE = "video.rates"
@@ -91,6 +107,11 @@ def may_unlink(actor, *, request=None) -> None:
 
 @audit.refusals("video.plan_recorded", target_type="client")
 def may_set_plan(actor, *, request=None) -> None:
+    _require(rbac.effective_permissions(actor), MANAGE)
+
+
+@audit.refusals("video.extra_usage_recorded", target_type="client")
+def may_record_extra(actor, *, request=None) -> None:
     _require(rbac.effective_permissions(actor), MANAGE)
 
 
@@ -146,6 +167,7 @@ class Line:
 class Detail(Line):
     library_version: int  # of the client's newest link, unlinked or not; 0: never linked
     plans: list[VideoPlan]  # newest first; one that starts later is here and not yet in force
+    use: usage.Use
 
 
 def overview(actor) -> list[Line]:
@@ -170,6 +192,12 @@ def _detail(actor, key: str, client: Client) -> Detail:
         plan=in_force(plans, timezone.localdate()),
         library_version=_newest(links),
         plans=plans,
+        use=usage.of_client(
+            client,
+            VideoLibrary.objects.for_user(actor, key),
+            VideoUsageReading.objects.for_user(actor, key),
+            VideoExtraUsage.objects.for_user(actor, key),
+        ),
     )
 
 
@@ -324,6 +352,22 @@ def set_plan(actor, client_id, *, values: dict, version: int | None, request=Non
             starts_on=row.starts_on.isoformat(),
             **_why(row),
         )
+        return _detail(actor, MANAGE, client)
+
+
+@audit.refusals("video.extra_usage_recorded", target_type="client")
+def record_extra(actor, client_id, month: date, *, gpu_minutes: int, version: int | None, request=None) -> Detail:
+    """The GPU minutes of a client in a month, which the service gives by no API: typed by a person. A correction is a
+    new row, made on the version it corrects. No step-up: it changes no plan, no price and no library."""
+    with _changing(actor, client_id) as (actor, client):
+        _writable(client)
+        if not EARLIEST <= month <= month_of(timezone.localdate()):
+            raise Invalid("The month is not before 2000, nor one that has not begun.", "invalid_month")
+        _check_version(version, usage.typed_version(VideoExtraUsage.objects.for_user(actor, MANAGE), client, month))
+        rbac.require_session(actor, request)
+        row = usage.type_minutes(actor, client, month, version + 1, gpu_minutes)
+        month_name = f"{month:%Y-%m}"
+        _record("video.extra_usage_recorded", actor, request, client, month=month_name, version=row.version)
         return _detail(actor, MANAGE, client)
 
 

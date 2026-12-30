@@ -57,11 +57,23 @@ SHEETS = {
     "on_time": ("Follow-ups on time", "المتابعات في ميعادها"),
     "outcomes": ("Call outcomes", "نتايج المكالمات"),
     "demos": ("Demos", "الديمو"),
-    # a block of the page that the reader's role does not show
-    "money_block": ("Money", "الفلوس"),
-    "khatwa_ai_block": ("Khatwa AI", "Khatwa AI"),
-    "deployments_block": ("Deployments", "عمليات النشر"),
-    "alerts_block": ("Alerts", "التنبيهات"),
+}
+
+# the blocks of a page that a reader's role can hide
+HIDDEN = {
+    "money": ("Money", "الفلوس"),
+    "khatwa_ai": ("Khatwa AI", "Khatwa AI"),
+    "week.collected": ("Collected in 7 days", "تحصيل آخر 7 أيام"),
+    "week.sales": ("Sales in 7 days", "مبيعات آخر 7 أيام"),
+    "deployments": ("Deployments", "عمليات النشر"),
+    "alerts": ("Alerts", "التنبيهات"),
+    "sources.collected": ("Collected, by source", "التحصيل بالمصدر"),
+}
+# what "needs attention" could not look at (``overview``)
+NOT_LOOKED_AT = {
+    "money": ("late invoices", "الفواتير المتأخرة"),
+    "client_health": ("clients losing students or without a report", "عملاء بيخسروا طلاب أو من غير تقرير"),
+    "backups": ("backups", "النسخ الاحتياطية"),
 }
 
 TEXTS = {
@@ -130,6 +142,7 @@ HEADINGS = {
     "without_rate": ("Beside it, " + _NO_RATE[0], "جنبه، " + _NO_RATE[1]),
     "without_estimate": ("Without an expected amount", "من غير مبلغ متوقع"),
     "purpose": ("For", "مقابل"),
+    "expected": ("Expected, in its currency", "المتوقع، بعملته"),
     "invoice": ("Invoice", "الفاتورة"),
     "invoices": ("Invoices", "الفواتير"),
     "students": ("Students", "الطلاب"),

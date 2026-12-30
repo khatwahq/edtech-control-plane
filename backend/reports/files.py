@@ -5,7 +5,6 @@ named in ``LEFT_OUT``."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -15,12 +14,14 @@ from django.utils import timezone
 
 from crm import services as crm
 from exports import services as exports
+from finance import services as finance
 
-from .file_words import CODES, HEADINGS, SHEETS, TEXTS, WEEKDAYS
+from .file_words import CODES, HEADINGS, HIDDEN, NOT_LOOKED_AT, SHEETS, TEXTS, WEEKDAYS
 
 LANGUAGES = exports.labels.LANGUAGES
-_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
-_MOMENT = re.compile(r"\d{4}-\d{2}-\d{2}T")
+# the last part of a path says what its text is: a name that a person typed can look like a day or a code, and stays
+DAYS = frozenset(("day", "from", "to", "as_of", "last_report", "renews_on", "runs_out_on"))
+MOMENTS = frozenset(("last_ok_at", "published_at", "starts_at"))
 CODED = frozenset(
     ("age", "state", "reasons", "speed", "contacts", "outcome", "feature", "purpose", "why", "incomplete", "status",
      "attention")
@@ -96,7 +97,14 @@ def _lost_from(answer: dict) -> list[dict]:
 
 
 def _stuck(answer: dict) -> list[dict]:
-    return [{**row, "lead": row["name"]} for row in answer["stuck"]["rows"]]
+    """Each lead's expected amount is in its own currency, with that currency's decimals."""
+
+    def amount(row: dict) -> Decimal | None:
+        if row["amount_minor"] is None or not row["currency"]:
+            return None
+        return Decimal(row["amount_minor"]).scaleb(-finance.exponent(row["currency"]))
+
+    return [{**row, "lead": row["name"], "expected": amount(row)} for row in answer["stuck"]["rows"]]
 
 
 def _attention(answer: dict) -> list[dict]:
@@ -310,7 +318,7 @@ TABLES: dict[str, tuple[Sheet, ...]] = {
               ("name", "count", "amount_minor", "without_rate", "without_estimate", "chance_bp", "closed",
                "expected_minor")),
         Sheet("stuck", _stuck,
-              ("lead", "brand_name", "stage.name", "days", "amount_minor", "currency", "assignee"),
+              ("lead", "brand_name", "stage.name", "days", "expected", "currency", "assignee"),
               typed=("lead", "brand_name")),
         Sheet("lost", "lost.reasons", ("name", "count", "share_bp")),
         Sheet("lost_from", _lost_from, ("reason", "stage", "count")),
@@ -395,7 +403,7 @@ def value(path: str, found, language: str):
         # a code the words do not have yet is still said: a test looks for every one the pages can give
         codes = [CODES.get(one, (one, one))[place] for one in (found if isinstance(found, list) else [found])]
         return ("، " if language == "ar" else ", ").join(codes) or None
-    if isinstance(found, int | float):
+    if isinstance(found, int | float) and not isinstance(found, bool):
         if last.endswith("_minor"):
             return Decimal(found).scaleb(-2)
         if last.endswith("_micro") or last == "micro_usd":
@@ -405,9 +413,9 @@ def value(path: str, found, language: str):
         if last == "bp" or last.endswith("_bp"):
             return Decimal(found).scaleb(-2)  # in %
         return found if isinstance(found, int) else Decimal(str(found))
-    if _DAY.match(found):
+    if last in DAYS:
         return date.fromisoformat(found)
-    if _MOMENT.match(found):
+    if last in MOMENTS:
         return f"{timezone.localtime(datetime.fromisoformat(found)):%Y-%m-%d %H:%M}"
     return found
 
@@ -472,8 +480,11 @@ def _first_sheet(key: str, answer: dict, about: list[tuple[str, object]], langua
                 "change": value("change_bp", at(answer, card.change), language) if card.change else None,
             }
         )
-    hidden = [name for name in ("money", "khatwa_ai", "deployments", "alerts") if at(answer, f"{name}.hidden")]
-    lines += [{"item": TEXTS["hidden"][place], "value": SHEETS[f"{name}_block"][place]} for name in hidden]
+    hidden = [HIDDEN[path][place] for path in HIDDEN if at(answer, f"{path}.hidden") is True]
+    hidden += [
+        f"{SHEETS['attention'][place]}: {NOT_LOOKED_AT[code][place]}" for code in at(answer, "attention.hidden") or []
+    ]
+    lines += [{"item": TEXTS["hidden"][place], "value": name} for name in hidden]
     lines.append({"item": TEXTS["empty"][place]})
     return SHEETS["summary"][place], [TEXTS[name][place] for name in HEAD], list(HEAD), lines
 

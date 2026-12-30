@@ -14,7 +14,7 @@ from audit.models import AuditEvent
 from exports.labels import LANGUAGES
 from reports import files, library, views
 from reports.crm_activity import CONTACTS, SPEEDS
-from reports.file_words import CODES, SHEETS
+from reports.file_words import CODES, HIDDEN, SHEETS
 from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.exports.conftest import unthrottled  # noqa: F401  (the shared fixture)
 from tests.fleet.conftest import make_client
@@ -123,6 +123,23 @@ def test_every_heading_has_its_words_in_both_languages(key):
             assert len(set(headings)) == len(headings), sheet.name  # two of one name say nothing
 
 
+def test_every_block_a_role_can_hide_has_its_words(clock):  # noqa: F811
+    """Each ``{"hidden": true}`` of an answer to a reader with the least that opens the page."""
+    least = {"clients.business_metrics": "all", "servers.view": "all", "crm.view": "own"}
+    reader = sign_in(clock, "least@example.test", least).user
+
+    def hidden(answer, at=""):
+        if isinstance(answer, dict):
+            if answer.get("hidden") is True:
+                yield at
+            for name, one in answer.items():
+                yield from hidden(one, f"{at}.{name}" if at else name)
+
+    found = {path for key in ("overview", "operations", "sales")
+             for path in hidden(library.REPORTS[key].view().report(reader, {}))}  # fmt: skip
+    assert found == set(HIDDEN)
+
+
 def test_every_code_the_pages_can_give_has_its_words():
     from aireviewer import money as ai
     from crm.models import OUTCOMES
@@ -153,13 +170,46 @@ def test_a_figure_is_a_number_a_day_and_a_code_in_words():
     assert files.value("amount_minor", None, "en") is None  # not known, and never zero
 
 
-def test_a_lead_typed_with_its_number_shows_none_in_the_file(clock, monkeypatch):  # noqa: F811
+def stuck(**fields) -> dict:
     stage = {"slug": "new", "name": "New"}
-    row = {"id": "1", "name": "Sample 0100 555 0123", "brand_name": "x@example.test", "stage": stage, "days": 20,
-           "amount_minor": None, "currency": None, "assignee": None}  # fmt: skip
-    (table,) = [sheet for sheet in files.TABLES["sales"] if sheet.name == "stuck"]
-    _, _, lines = files._table(table, {"stuck": {"rows": [row]}}, "en")
-    assert (lines[0]["lead"], lines[0]["brand_name"]) == ("Sample •••", "•••")
+    row = {"id": "1", "name": "Sample", "brand_name": "Sample", "stage": stage, "days": 20, "amount_minor": None,
+           "currency": None, "assignee": None, **fields}  # fmt: skip
+    (sheet,) = [sheet for sheet in files.TABLES["sales"] if sheet.name == "stuck"]
+    _, _, (line,) = files._table(sheet, {"stuck": {"rows": [row]}}, "en")
+    return line
+
+
+def test_a_lead_typed_with_its_number_shows_none_in_the_file():
+    line = stuck(name="Sample 0100 555 0123", brand_name="x@example.test")
+    assert (line["lead"], line["brand_name"]) == ("Sample •••", "•••")
+
+
+@pytest.mark.parametrize(
+    ("minor", "currency", "shown"),
+    [
+        (150_000, "EGP", "1500.00"),
+        (1_500, "KWD", "1.500"),
+        (500, "JPY", "500"),
+        (None, None, "None"),
+        (5, None, "None"),
+    ],
+)
+def test_a_leads_amount_has_the_decimals_of_its_own_currency(minor, currency, shown):
+    assert str(stuck(amount_minor=minor, currency=currency)["expected"]) == shown
+
+
+@pytest.mark.parametrize("name", ["2026-99-99", "2026-01-01", "2026-12-01T - follow up", "open", "=1+1", "5"])
+def test_a_typed_name_is_never_read_as_a_day_or_a_code(name):
+    assert stuck(name=name)["lead"] == name
+    for path in ("client.name", "server.label", "category.name", "seller.name", "stage.name", "name", "tag"):
+        assert files.value(path, name, "en") == name
+
+
+def test_an_amount_in_egp_is_said_only_where_every_amount_is():
+    """``_minor`` is written with two decimals: a column in another currency works out its own."""
+    for sheets in files.TABLES.values():
+        for sheet in sheets:
+            assert "currency" not in sheet.columns or not any(path.endswith("_minor") for path in sheet.columns)
 
 
 # --- who may ----------------------------------------------------------------------------------------------------------
@@ -208,7 +258,9 @@ def test_a_seller_gets_only_the_own_leads_and_the_file_says_so(clock):  # noqa: 
 def test_a_block_the_reader_may_not_see_is_named_and_has_no_figure(clock):  # noqa: F811
     actor = sign_in(clock, "few@example.test", {"clients.business_metrics": "all", "reports.export": "all"})
     book = read(ask(actor, clock, "overview"))
-    assert ["Not shown to your role", "Money"] in book["Summary"]
+    hidden = {row[1] for row in book["Summary"] if row[0] == "Not shown to your role"}
+    assert hidden >= {"Money", "Khatwa AI", "Collected in 7 days", "Sales in 7 days"}
+    assert any(name.startswith("Needs attention: ") for name in hidden)
     assert not any("EGP" in row[0] for row in book["Summary"]) and "Money by month" not in book
 
 

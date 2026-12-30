@@ -7,6 +7,7 @@ from django.core.cache import cache
 
 from audit.models import AuditEvent
 from expenses.models import ExpenseCategory
+from tests.currencies import placeholder_currencies  # noqa: F401  (autouse)
 from tests.fleet.conftest import make_client  # noqa: F401
 from tests.rbac.conftest import Actor, sign_in
 

@@ -12,3 +12,10 @@ class ExpensesConfig(AppConfig):
     Reads ``fleet`` (the client) and ``finance.services`` helpers; it reaches no server and no network."""
 
     name = "expenses"
+
+    def ready(self) -> None:
+        from core import currencies
+
+        from . import books
+
+        currencies.held_by(books.held)

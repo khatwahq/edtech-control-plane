@@ -41,7 +41,7 @@ from rest_framework.views import APIView
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import allocations, payment_fx, payments
+from . import allocations, books, payment_fx, payments
 from .models import (
     CURRENCY,
     PAYMENT_READERS,
@@ -291,6 +291,22 @@ class AllocationCancelView(_PaymentView):
         reason = serializer.validated_data["reason"]
         undone = payments.cancel_allocation(request.user, pk, reason=reason, request=request._request)
         return Response(_one(request.user, undone.payment_id), status=status.HTTP_201_CREATED)
+
+
+class ClientCurrenciesView(APIView):
+    """The currencies the client already deals in. A payment in one of them is accepted even when it is hidden in
+    Settings now, so the payment form offers these beside the list. Codes only, no amount."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        if not rbac.effective_permissions(request.user).keys() & set(PAYMENT_READERS):
+            raise PermissionDenied
+        # guard: unscoped-ok: the client named; the caller reads or records every client's payments (scope all)
+        client = Client.objects.filter(pk=pk).first()
+        if client is None:
+            raise NotFound
+        return Response({"currencies": books.currencies_of(client)})
 
 
 class OpenInvoicesView(APIView):
