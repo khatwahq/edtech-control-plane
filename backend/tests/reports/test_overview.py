@@ -18,7 +18,7 @@ from reports import khatwa_ai, views
 from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.expenses.test_profit_loss import Books
 from tests.finance.test_revenue import invoice as make_invoice
-from tests.fleet.conftest import make_client, make_server
+from tests.fleet.conftest import live_client, make_client, make_server, uncounted_clients
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -47,8 +47,7 @@ def reader(db, clock):  # noqa: F811
 @pytest.fixture
 def books(reader):
     held = Books(reader.user)
-    # guard: unscoped-ok: test
-    Client.objects.filter(pk=held.client.pk).update(name="Books", created_at=at(1, month=1))
+    held.client = live_client(name="Books")
     return held
 
 
@@ -57,8 +56,7 @@ def at(day: int, month: int = 12) -> datetime:
 
 
 def client_since(name: str, month: int = 1) -> Client:
-    row = make_client(name=name)
-    Client.objects.filter(pk=row.pk).update(created_at=at(1, month=month))  # guard: unscoped-ok: test
+    row = live_client(date(2026, month, 1), name=name)
     row.server = make_server(client=row, label=f"server of {name}", status="ready")
     return row
 
@@ -255,3 +253,66 @@ def test_the_queries_do_not_grow(reader, books):
     for name in ("Two", "Three", "Four"):
         add(name)
     assert cost() == before
+
+
+def test_a_client_that_is_not_counted_changes_no_total(reader, books):
+    one = client_since("One")
+    for day, month in ((date(2026, 11, 14), 50), (TODAY - timedelta(days=7), 55), (TODAY, 60)):
+        say(one, day, month=month)
+    before = read(reader)
+    others = uncounted_clients()
+    for row in others:
+        row.server = make_server(client=row, label=f"server of {row.name}", status="ready")
+        for day, month in ((date(2026, 11, 14), 900), (TODAY - timedelta(days=7), 900), (TODAY, 100)):
+            say(row, day, students=1_000, week=10, month=month)  # it loses students and few are active
+    assert read(reader) == before and before["clients"]["count"] == 2
+    books.client = others[0]
+    books.pay(date(2026, 12, 10), 7_000, "lms")
+    data = read(reader)
+    assert (
+        data["money"]["collected"]["amount_minor"] == data["week"]["collected"]["amount_minor"] == 7_000
+    )  # real money
+    assert data["students"] == before["students"] and data["clients"] == before["clients"]
+
+
+def test_a_client_that_went_live_since_is_no_growth_and_its_trial_is_nowhere(reader):
+    one, newer = client_since("One"), live_client(date(2026, 12, 10), name="Newer")
+    newer.server = make_server(client=newer, label="server of Newer", status="ready")
+    for day, month in ((date(2026, 11, 14), 50), (TODAY - timedelta(days=7), 58), (TODAY, 60)):
+        say(one, day, month=month)
+    for day in (date(2026, 11, 14), TODAY - timedelta(days=7)):
+        say(newer, day, students=900, month=900)  # on trial
+    say(newer, TODAY, students=30, week=1, month=20)
+    data = read(reader)
+    found = data["students"]
+    assert (found["active_30d"], found["students"], found["measured"], found["clients"]) == (80, 130, 2, 2)
+    assert found["change"] == {"clients": 1, "count": 10, "change_bp": 2_000}
+    assert found["by_week"][-2]["active_30d"] == 58 and found["by_week"][-2]["measured"] == 1
+    assert [row["clients"] for row in data["clients"]["by_month"]] == [1, 1, 1, 1, 1, 2]
+    assert (data["week"]["students"]["change"], data["week"]["students"]["clients"]) == (2, 1)
+    assert "losing_students" not in items(data)
+    then = read(reader, "?period=last_month")
+    assert (then["students"]["clients"], then["clients"]["count"]) == (1, 2)
+
+
+def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
+    for row in uncounted_clients():
+        row.server = make_server(client=row, label=f"server of {row.name}", status="ready")
+        say(row, date(2026, 11, 14), month=50)
+        say(row, TODAY)
+        data = read(reader, f"?client={row.pk}")
+        assert (data["client"]["counted"], data["client"]["counted_from"]) == (False, None)
+        assert (data["clients"]["count"], data["students"]["clients"], data["students"]["active_30d"]) == (1, 1, 60)
+        assert data["students"]["change"]["count"] == 10
+
+
+def test_a_backup_alert_and_a_late_invoice_are_shown_whoever_the_client_is(reader):
+    trial = uncounted_clients()[0]
+    server = make_server(client=trial, label="server of a trial", status="ready")
+    make_invoice(trial, reader.user, issued_on=date(2026, 11, 18), currency="EGP", total=1_850)
+    # guard: unscoped-ok: test
+    Alert.objects.create(
+        kind="backup.stale", severity="warning", subject_type="server", subject_id=server.pk, dedupe="b", text="x"
+    )
+    found = items(read(reader))
+    assert (found["invoice_late"]["count"], found["backup"]["count"]) == (1, 1) and "no_report" not in found

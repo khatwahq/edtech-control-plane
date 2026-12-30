@@ -5,7 +5,6 @@ import { type Payment, clientContractsPath } from "@/features/finance/financeApi
 import { useGetOnboardingChecksQuery, useGetOnboardingsQuery } from "@/features/onboarding/onboardingApi";
 import { useGetFleetStatusQuery } from "@/features/status/statusApi";
 
-import { clientSheetPath } from "../clientPath";
 
 export type Health = "down" | "warn" | "ok";
 
@@ -43,7 +42,7 @@ export function stepPath(step: string, clientId: string, readsFinance: boolean):
   const hub = `/clients/${encodeURIComponent(clientId)}`;
   switch (step) {
     case "contract":
-    case "payment": return readsFinance ? clientContractsPath(clientId) : clientSheetPath(clientId);
+    case "payment": return readsFinance ? clientContractsPath(clientId) : hub;
     case "server":
     case "server_setup":
     case "server_confirm":
@@ -53,7 +52,7 @@ export function stepPath(step: string, clientId: string, readsFinance: boolean):
     case "team_access": return `${hub}?tab=people`;
     case "brand": return `${hub}?tab=brand`;
     case "deploy": return `${hub}?tab=platform`;
-    default: return clientSheetPath(clientId);
+    default: return hub;
   }
 }
 

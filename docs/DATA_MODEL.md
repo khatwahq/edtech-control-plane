@@ -320,6 +320,17 @@ bands with it. It is refused as the Settings' default.
 | `catalogs.Region` | → Provider (`PROTECT`), the same fields | unique name and one default per provider |
 | `catalogs.Plan` | → Provider (`PROTECT`), the same fields, vcpu, ram_mb, disk_gb, monthly_price_minor (integer minor units, null: not said), currency | the price only with `servers.costs`. No foreign key to or from `Server`, which keeps its own text and specs |
 
+### Video billing as built (app `video`, off by default; SECURITY_AND_PERMISSIONS.md §6.2zn)
+
+Money is whole millionths of a US dollar. A plan or a cost list counts from `starts_on` until the next one's; of one
+day's the highest version counts. No row is ever deleted.
+
+| Entity | Main fields | Notes |
+| --- | --- | --- |
+| `video.VideoLibrary` | → Client (`PROTECT`), version (1, 2, … per client), library_uuid, linked_by, unlinked_at, unlinked_by | who has which library, and since when (`created_at`). Unlinking dates the row, once; linking again is a new row. Among rows not unlinked: one per client and one per library (conditional unique constraints). Nothing else of a row changes (model and triggers, video migration 0002) |
+| `video.VideoRate` | version (1, 2, … over the table), storage per GB-month, delivery per GB with Basic and with Enterprise DRM, GPU per hour, the account's monthly minimum (all `*_micro`), free_gpu_minutes_month, starts_on, created_by | what the service charges us. **Append-only** (model, queryset and triggers, video migration 0002) |
+| `video.VideoPlan` | → Client (`PROTECT`), version (1, 2, … per client), mode (`pass_through`/`markup`/`package`), markup_bp, package_price_micro, storage_limit_bytes, delivery_limit_bytes, drm_tier (`basic`/`enterprise`), gpu_allowed, starts_on, created_by | what a client pays. A check constraint gives each mode its own fields and leaves the others null. **Append-only** (the same) |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

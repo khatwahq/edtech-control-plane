@@ -13,7 +13,10 @@ features     15      every feature the platform reports is used; less in proport
 A client that sent no report in the 7 days before the day has **no score**: its numbers are ``None``, never zero. Nor
 has one that reports and has no student yet, for the reason ``no_students``. A
 part that alone is not known (a client younger than 30 days has no growth) is left out, and the others are scaled up to
-100; ``parts`` then has ``None`` for it."""
+100; ``parts`` then has ``None`` for it.
+
+The clients are those that count on the day (``.clients``), each from the day it went live: a day before it is in no
+number, so a client live for less than 30 days has no growth."""
 
 from __future__ import annotations
 
@@ -23,6 +26,8 @@ from core.periods import Period, last_months, next_month
 from finance import services as finance
 from fleet.models import Client
 from monitoring import services as monitoring
+
+from .clients import asked_client, client_since, clients_of
 
 POINTS = {"activity": 40, "growth": 25, "payment": 20, "features": 15}
 ACTIVE_FULL, GROWTH_FULL, GROWTH_NONE, LATE_NONE = 0.40, 0.15, -0.10, 30
@@ -112,11 +117,7 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     first = period.first or day
     months = last_months(first, day, SERIES)[-SERIES_MAX:]
     ends = [min(next_month(month) - timedelta(days=1), day) for month in months]
-    # guard: unscoped-ok: every client's name, for a reader of every client's numbers and invoices
-    clients = Client.objects.exclude(status=Client.Status.ARCHIVED).order_by("name", "pk")
-    if client is not None:
-        clients = clients.filter(pk=client.pk)
-    clients = list(clients)
+    clients = clients_of(client, day)
     held = monitoring.daily_reports(user, [row.pk for row in clients], ends[0] - timedelta(days=2 * GROWTH_DAYS), day)
     late = {end: finance.days_late(user, end) for end in {*ends, day}}
     last_seen = monitoring.last_report_days(user, [row.pk for row in clients], day)
@@ -125,7 +126,7 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     for row in clients:
         mine = held.get(row.pk, {})
         for end in ends:
-            if row.created_at.date() <= end:  # not a client yet: not in that month
+            if client_since(row) <= end:  # not a client yet: not in that month
                 trend[end][state(score(_facts(mine, late[end], row.pk, end))[0])] += 1
         facts = _facts(mine, late[day], row.pk, day)
         total, points = score(facts)
@@ -152,7 +153,7 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     return {
         "period": period.data(first),
         "as_of": day.isoformat(),
-        "client": {"id": str(client.pk), "name": client.name} if client else None,
+        "client": asked_client(client),
         "measured": sum(row["students"] is not None for row in rows),
         "clients": len(rows),
         "counts": {name: sum(row["state"] == name for row in rows) for name in STATES},
