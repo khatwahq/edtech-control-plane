@@ -2,12 +2,13 @@ import { useT } from "@/i18n";
 import { formatMonthNameIn } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { Columns, type Series } from "../kit/Columns";
+import { Columns } from "../kit/Columns";
 import { RowMoney } from "../kit/Figures";
 import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
-import type { Fill } from "../kit/tones";
+import type { Series } from "../kit/Plot";
+import { KIND } from "../kinds";
 import { INCOME_KINDS, type IncomeKind, type MoneyReport } from "../reportsApi";
 import { counted, countText, DAYS, digitsOf, INVOICES, moneyText } from "../words";
 
@@ -51,11 +52,6 @@ export function AgesCard({ report }: { report: MoneyReport }) {
         rows={ages.map((row) => ({ key: row.age, cells: [fill(AGE[row.age]), <span className="font-mono">{countText(row.invoices)}</span>, <RowMoney minor={row.amount_minor} />] }))} />} />
   );
 }
-
-const KIND: Record<IncomeKind, { label: string; fill: Fill }> = {
-  upfront: { label: "Lifetime licence", fill: "blue" }, revenue_share: { label: "Support share", fill: "blue2" }, khatwa_ai: { label: "Khatwa AI", fill: "blue3" },
-  vstream: { label: "VStream", fill: "ink" }, other: { label: "Other", fill: "grey" }, untagged: { label: "No purpose written", fill: "pale" },
-};
 
 /** What the money that came in was for. A kind that brought nothing in all the months shown is left out. */
 export function KindsCard({ report }: { report: MoneyReport }) {

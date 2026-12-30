@@ -2,6 +2,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { expenseReaders, revenueReaders } from "@/components/layout/navigation";
 import type { Me } from "@/lib/api/api";
 
+export const OVERVIEW_REPORT_PATH = "/reports/overview";
 export const MONEY_REPORT_PATH = "/reports/money";
 export const HEALTH_REPORT_PATH = "/reports/client-health";
 
@@ -20,7 +21,7 @@ const any = (...keys: string[]) => (me: Me) => keys.some((key) => hasPermission(
 
 /** The tabs of the Reports section in the board's order (Screens 75 to 84). */
 export const REPORT_TABS: ReportTab[] = [
-  { id: "overview", label: "Overview · report", open: every("clients.business_metrics") },
+  { id: "overview", label: "Overview · report", to: OVERVIEW_REPORT_PATH, open: every("clients.business_metrics") },
   { id: "money", label: "Money · report", to: MONEY_REPORT_PATH, open: (me) => every(...revenueReaders)(me) && any(...expenseReaders)(me) },
   { id: "health", label: "Client health", to: HEALTH_REPORT_PATH, open: every("clients.business_metrics", "finance.view") },
   { id: "learning", label: "Students and learning", open: every("clients.business_metrics") },

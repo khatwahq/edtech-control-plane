@@ -1,7 +1,11 @@
-import type { LucideIcon } from "lucide-react";
+import { Archive, type LucideIcon, Users } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Bar } from "@/features/finance/expenses/states";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import type { ClientRef } from "../reportsApi";
 
 const HEIGHTS = ["h-[46%]", "h-[72%]", "h-[40%]", "h-[82%]", "h-full", "h-[64%]"];
 
@@ -29,5 +33,16 @@ export function ReportEmpty({ icon: Icon, title, text, children }: { icon: Lucid
       <p className="m-0 max-w-[420px] text-[13px] leading-[1.7] text-t3">{text}</p>
       {children && <div className="flex flex-wrap justify-center gap-2 pt-2">{children}</div>}
     </div>
+  );
+}
+
+/** A page of clients with none in it: there is none yet, or the one asked for is archived. */
+export function NoClients({ client, text, onAll }: { client: ClientRef | null; text: string; onAll: () => void }) {
+  const fill = useFilledBoardText();
+  if (!client) return <ReportEmpty icon={Users} title={fill("No live client yet")} text={text} />;
+  return (
+    <ReportEmpty icon={Archive} title={fill("{name} is archived", { name: client.name })} text={fill("The reports are about the clients there are now.")}>
+      <Button size="compact" className="h-7 px-3" onClick={onAll}>{fill("All clients · report")}</Button>
+    </ReportEmpty>
   );
 }

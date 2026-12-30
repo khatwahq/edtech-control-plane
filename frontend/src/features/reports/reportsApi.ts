@@ -85,8 +85,55 @@ export interface HealthReport {
   rules: { points: Record<HealthPart, number>; healthy_from: number; watch_from: number };
 }
 
+export type Hidden = { hidden: true };
+export type AttentionCode = "losing_students" | "invoice_late" | "no_report" | "backup";
+export type AttentionItem = { count: number } & (
+  | { code: "losing_students"; rows: { client: ClientRef; growth_bp: number }[] }
+  | { code: "invoice_late"; rows: (EgpAmount & { invoice: string; client: ClientRef; days: number })[] }
+  | { code: "no_report"; rows: { client: ClientRef; last_report: string | null }[] }
+  | { code: "backup"; rows: { server: { id: string; label: string }; kind: string; last_ok_at: string | null }[] }
+);
+export interface OverviewMoney {
+  hidden: false; currency: "EGP"; exponent: number;
+  collected: ComparedAmount;
+  /** null for one client: the expenses are the company's (`profit_why`). */
+  expenses: PlainChange | null; profit: PlainChange | null; profit_why: "company_wide" | null;
+  owed: EgpAmount & { overdue: EgpAmount & { invoices: number }; latest: (EgpAmount & { invoice: string; client: ClientRef; days: number })[] };
+  recurring: EgpAmount & { kind: IncomeKind; month: string };
+  by_month: { month: string; collected: EgpAmount; expenses_minor: number | null; profit_minor: number | null; rates_missing: boolean | null }[];
+  by_kind: Record<IncomeKind, number>;
+  by_client: { rows: { client: ClientRef; amount_minor: number; share_bp: number | null }[]; others: { clients: number; amount_minor: number }; top_share_bp: number | null };
+}
+/** The Khatwa AI service's money, in dollars. */
+export interface OverviewAi { hidden: false; why: string | null; currency: string; exponent: number; incomplete: unknown[]; revenue_micro: number | null; cost_micro: number | null; profit_micro: number | null; margin_bp: number | null }
+export interface OverviewReport {
+  period: Span; compared_with: Span | null; client: AskedClient | null;
+  clients: { count: number; reported_today: number; by_month: { month: string; clients: number }[] };
+  students: {
+    active_30d: number | null; active_7d: number | null; students: number | null; measured: number; clients: number;
+    change: { clients: number; count: number | null; change_bp: number | null };
+    by_week: { day: string; active_30d: number | null; active_7d: number | null; measured: number }[];
+  };
+  money: Hidden | OverviewMoney;
+  khatwa_ai: Hidden | OverviewAi;
+  /** Of today, whatever the period. `hidden`: what this person may not see, so an empty list is not "all is well". */
+  attention: { as_of: string; hidden: ("money" | "client_health" | "backups")[]; items: AttentionItem[] };
+  week: {
+    from: string; to: string;
+    collected: Hidden | (EgpAmount & { hidden: false; clients: number; rows: (EgpAmount & { client: ClientRef })[] });
+    sales: Hidden | { hidden: false; demos_booked: number; won: number; lost: number };
+    students: { change: number | null; clients: number; most: { client: ClientRef; change: number }[] };
+    few_active: { client: ClientRef; active_share_bp: number }[];
+  };
+}
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getOverviewReport: build.query<OverviewReport, ReportParams>({
+      query: (params) => ({ url: "reports/overview/", params }),
+      providesTags: ["Clients", "Payments", "Expenses"],
+      extraOptions: { silent: true },
+    }),
     getMoneyReport: build.query<MoneyReport, ReportParams>({
       query: (params) => ({ url: "reports/money/", params }),
       providesTags: ["Payments", "Expenses"],
@@ -100,4 +147,4 @@ const reportsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetHealthReportQuery, useGetMoneyReportQuery } = reportsApi;
+export const { useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery } = reportsApi;

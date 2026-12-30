@@ -95,10 +95,27 @@ export function tickText(value: number, top: number): string {
   const [unit, size] = top >= 1_000_000 ? ["m", 1_000_000] as const : top >= 1000 ? ["k", 1000] as const : ["", 1] as const;
   return `${Number((value / size).toFixed(2))}${unit}`;
 }
-
 /** The day the platform's numbers of one client start on, as a sentence after where they come from. Money does not start on it, so never beside money alone. */
 export const sinceText = (client: AskedClient | null | undefined, language: Language, fill: FilledText): string =>
   client?.counted_from ? ` ${fill("Its students and use are counted from {date}.", { date: formatDayIn(client.counted_from, language) })}` : "";
+export const LEADS = { en: ["lead", "leads"] as [string, string], ar: ["عميل محتمل واحد", "عميلين محتملين", "عملاء محتملين", "عميل محتمل"] as [string, string, string, string] };
+export const DEMOS = { en: ["demo", "demos"] as [string, string], ar: ["ديمو واحد", "2 ديمو", "ديمو", "ديمو"] as [string, string, string, string] };
+export const SERVERS = { en: ["server", "servers"] as [string, string], ar: ["سيرفر واحد", "سيرفرين", "سيرفرات", "سيرفر"] as [string, string, string, string] };
+
+/** A short amount for a chart: "102.0k", "1.2m", "850". */
+export function shortText(value: number, places = 1): string {
+  const size = Math.abs(value);
+  const text = size >= 1_000_000 ? `${(size / 1_000_000).toFixed(places)}m` : size >= 1000 ? `${(size / 1000).toFixed(places)}k` : String(Math.round(size));
+  return value < 0 && text !== "0" ? `−${text}` : text;
+}
+
+/** Where a page's student numbers come from, and who is missing from them. */
+export function platformSource(found: { measured: number; clients: number; client: AskedClient | null }, language: Language, fill: FilledText): string {
+  const silent = found.clients - found.measured;
+  if (found.client && found.clients === 0) return "";
+  if (found.client) return (silent > 0 ? fill("{name} sent no report, so its numbers show as “Not measured”.", { name: found.client.name }) : fill("Platform numbers: {name} only.", { name: found.client.name })) + sinceText(found.client, language, fill);
+  return platformText(found, language, fill);
+}
 
 /** Which clients the platform's numbers are of, and how many of them sent no report. */
 export function platformText({ clients: all, measured }: { clients: number; measured: number }, language: Language, fill: FilledText): string {

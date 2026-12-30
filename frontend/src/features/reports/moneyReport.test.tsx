@@ -23,7 +23,7 @@ const row = (region: ReturnType<typeof within>, name: string) => [...region.getB
 
 describe("Reports, Money", () => {
   it("opens from /reports, asks once for this month and says the days and what they are compared with", async () => {
-    const { fetch } = open(MONEY_REPORT, "/reports");
+    const { fetch } = open();
     expect(await screen.findByText("1 to 27 Dec 2026, compared with the same days of November.")).toBeVisible();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
     expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);

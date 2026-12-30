@@ -1,4 +1,4 @@
-import type { EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport } from "@/features/reports/reportsApi";
+import type { EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -67,4 +67,43 @@ export const HEALTH_REPORT: HealthReport = {
   by_month: ([[4, 1, 0], [4, 1, 0], [5, 1, 1], [5, 2, 0], [5, 2, 1], [5, 2, 2]] as const).map(([healthy, watch, at_risk], i) => ({ month: REPORT_MONTHS[i]!, healthy, watch, at_risk, not_measured: i > 3 ? 2 : 0 })),
   features: { used_by: { courses: { clients: 9, of: 9 }, exams: { clients: 8, of: 9 }, video_questions: { clients: 3, of: 9 }, payments: { clients: 5, of: 9 }, khatwa_ai: { clients: 3, of: 9 } }, not_reported: ["codes", "community", "parents", "certificates"] },
   rules: { points: { activity: 40, growth: 25, payment: 20, features: 15 }, healthy_from: 75, watch_from: 55 },
+};
+
+const PROFIT = MONEY_REPORT.profit.by_month!;
+export const OVERVIEW_MONEY: OverviewMoney = {
+  hidden: false, currency: "EGP", exponent: 2, collected: MONEY_REPORT.collected,
+  expenses: { amount_minor: 1433600, previous_minor: 1315000, change_bp: 902 }, profit: { amount_minor: 2416400, previous_minor: 1790000, change_bp: 3499 }, profit_why: null,
+  owed: { ...egp(4150), overdue: MONEY_REPORT.owed.overdue, latest: MONEY_REPORT.owed.latest },
+  recurring: { kind: "revenue_share", month: "2026-12", ...egp(6900) },
+  by_month: REPORT_MONTHS.map((month, i) => ({ month, collected: egp(COLLECTED[i]!), expenses_minor: PROFIT[i]!.expenses_minor, profit_minor: PROFIT[i]!.profit_minor, rates_missing: false })),
+  by_kind: { upfront: 10200000, revenue_share: 1840000, khatwa_ai: 965000, vstream: 0, other: 560000, untagged: 0 },
+  by_client: {
+    rows: ([["c14", "Sample Client 14", 30000, 2211], ["c1", "Sample Client 01", 22600, 1666], ["c7", "Sample Client 07", 16500, 1216], ["c5", "Sample Client 05", 16500, 1216], ["c2", "Bluebird Tutors", 15000, 1106]] as const)
+      .map(([id, name, pounds, share_bp]) => ({ client: client(id, name), amount_minor: pounds * 100, share_bp })),
+    others: { clients: 6, amount_minor: 3505000 }, top_share_bp: 5093,
+  },
+};
+const WEEKS: [string, number, number][] = [["2026-11-08", 4120, 2410], ["2026-11-15", 4190, 2480], ["2026-11-22", 4260, 2390], ["2026-11-29", 4350, 2560], ["2026-12-06", 4400, 2600], ["2026-12-13", 4480, 2710], ["2026-12-20", 4570, 2690], ["2026-12-27", 4655, 2770]];
+export const OVERVIEW_REPORT: OverviewReport = {
+  period: MONEY_REPORT.period, compared_with: MONEY_REPORT.compared_with, client: null,
+  clients: { count: 11, reported_today: 9, by_month: [5, 6, 7, 8, 9, 11].map((clients, i) => ({ month: REPORT_MONTHS[i]!, clients })) },
+  students: { active_30d: 4655, active_7d: 2770, students: 7940, measured: 9, clients: 11, change: { clients: 9, count: 305, change_bp: 700 }, by_week: WEEKS.map(([day, active_30d, active_7d]) => ({ day, active_30d, active_7d, measured: 9 })) },
+  money: OVERVIEW_MONEY,
+  khatwa_ai: { hidden: false, why: null, currency: "USD", exponent: 6, incomplete: [], revenue_micro: 950_000_000, cost_micro: 257_000_000, profit_micro: 693_000_000, margin_bp: 7295 },
+  attention: {
+    as_of: "2026-12-27", hidden: [],
+    items: [
+      { code: "losing_students", count: 1, rows: [{ client: client("c15", "Sample Academy 15"), growth_bp: -3100 }] },
+      { code: "invoice_late", count: 1, rows: MONEY_REPORT.owed.latest },
+      { code: "no_report", count: 2, rows: [{ client: client("c9", "Sample Client 09"), last_report: "2026-12-18" }, { client: client("c11", "Sample Client 11"), last_report: "2026-12-19" }] },
+      { code: "backup", count: 1, rows: [{ server: { id: "s1", label: "sample-live-03" }, kind: "backup_stale", last_ok_at: "2026-12-25T02:00:00Z" }] },
+    ],
+  },
+  week: {
+    from: "2026-12-21", to: "2026-12-27",
+    collected: { hidden: false, ...egp(30000), clients: 1, rows: [{ client: client("c14", "Sample Client 14"), ...egp(30000) }] },
+    sales: { hidden: false, demos_booked: 2, won: 0, lost: 0 },
+    students: { change: 85, clients: 9, most: [{ client: client("c14", "Sample Client 14"), change: 40 }, { client: client("c3", "Sample Client 03"), change: 25 }] },
+    few_active: [{ client: client("c12", "Sample Client 12"), active_share_bp: 1391 }],
+  },
 };

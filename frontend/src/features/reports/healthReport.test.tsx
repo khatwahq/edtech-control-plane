@@ -15,8 +15,8 @@ const card = async (name: string) => within(await screen.findByRole("region", { 
 const row = (region: ReturnType<typeof within>, name: string) => [...region.getByRole("rowheader", { name }).closest("[role=row]")!.children].map((cell) => cell.textContent);
 
 describe("Reports, Client health", () => {
-  it("is the first report of a person who may not read the money, and has no comparison switch", async () => {
-    open(HEALTH_REPORT, MAY, "/reports");
+  it("is of one day, so it has no comparison switch", async () => {
+    open();
     expect(await screen.findByText("As of 27 Dec 2026. Every change is over the 30 days before it.")).toBeVisible();
     expect(screen.getByText("Platform numbers from 9 of 11 clients. 2 sent no report and show as “Not measured”.")).toBeVisible();
     expect(screen.queryByRole("switch")).toBeNull();
@@ -68,6 +68,26 @@ describe("Reports, Client health", () => {
     expect(trend.getByText("Worse: at risk went from 0 in July to 2 in December.")).toBeVisible();
     await userEvent.click(trend.getByRole("radio", { name: "Table" }));
     expect(row(trend, "Dec")).toEqual(["Dec", "5", "2", "2", "2"]);
+  });
+
+  it("starts the comparison at the first month that has a score", async () => {
+    const [july, ...rest] = HEALTH_REPORT.by_month;
+    open({ ...HEALTH_REPORT, by_month: [{ ...july!, healthy: 0, watch: 0, at_risk: 0 }, ...rest] });
+    expect((await card("Is client health getting better or worse?")).getByText("Worse: at risk went from 0 in August to 2 in December.")).toBeVisible();
+  });
+
+  it("does not speak for a feature that no client answered about", async () => {
+    const used = { clients: 9, of: 9 };
+    open({ ...HEALTH_REPORT, features: { ...HEALTH_REPORT.features, used_by: { courses: used, exams: used, video_questions: { clients: 0, of: 0 }, payments: used, khatwa_ai: used } } });
+    expect((await card("Which features do clients really use?")).getByText("Every feature we have an answer for is used by more than a third of the clients.")).toBeVisible();
+  });
+
+  it("says that the client is archived, and leads back to all of them", async () => {
+    const { router } = open({ ...HEALTH_REPORT, client: { id: "x", name: "Old Client", counted: false, counted_from: null }, clients: 0, measured: 0, rows: [] }, MAY, "/reports/client-health?client=x");
+    expect(await screen.findByText("Old Client is archived")).toBeVisible();
+    expect(screen.queryByRole("note")).toBeNull(); // said once
+    await userEvent.click(screen.getByRole("button", { name: "All clients" }));
+    expect(router.state.location.search).toBe("");
   });
 
   it.each([
