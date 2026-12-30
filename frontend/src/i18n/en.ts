@@ -43,6 +43,8 @@ export const en = {
   "shell.searchOpen": "Search the panel",
   "shell.navLabel": "Main",
   "shell.menu": "Open the menu",
+  "shell.closeSidebar": "Close the sidebar",
+  "shell.openSidebar": "Open the sidebar",
   "shell.menuDescription": "The panel's pages",
   "shell.rail": "Side panel",
 

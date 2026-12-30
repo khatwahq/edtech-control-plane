@@ -412,35 +412,6 @@
   "text-gray-600": 1,
   "text-muted-foreground": 3
  },
- "features/finance/ConflictPage.tsx": {
-  "bg-amber-100": 3,
-  "bg-amber-50": 6,
-  "bg-gray-300": 1,
-  "bg-gray-50": 2,
-  "bg-green-100": 3,
-  "bg-red-50": 1,
-  "bg-white": 3,
-  "border-amber-200": 5,
-  "border-gray-100": 1,
-  "border-gray-200": 1,
-  "border-green-200": 1,
-  "border-red-200": 1,
-  "mr-1": 2,
-  "text-amber-500": 1,
-  "text-amber-600": 3,
-  "text-amber-700": 2,
-  "text-amber-800": 3,
-  "text-gray-400": 2,
-  "text-gray-500": 7,
-  "text-gray-600": 3,
-  "text-gray-700": 1,
-  "text-gray-900": 3,
-  "text-green-600": 1,
-  "text-green-800": 1,
-  "text-red-700": 1,
-  "text-white": 1,
-  "text-yellow-500": 1
- },
  "features/finance/FinanceSettingsPage.tsx": {
   "bg-white": 1,
   "border-gray-100": 1,
@@ -453,32 +424,13 @@
   "text-gray-600": 1,
   "text-muted-foreground": 4
  },
- "features/finance/MoneyChart.tsx": {
-  "bg-white": 1,
-  "text-gray-800": 1
- },
  "features/finance/Plan.tsx": {
   "bg-white": 1,
   "border-gray-200": 1,
   "text-foreground": 1,
   "text-muted-foreground": 3
  },
- "features/finance/RevenuePage.tsx": {
-  "bg-white": 3,
-  "text-foreground": 3,
-  "text-gray-700": 1,
-  "text-gray-800": 3,
-  "text-green-700": 1,
-  "text-muted-foreground": 8,
-  "text-red-700": 1,
-  "text-white": 1
- },
  "features/finance/ServerTabs.tsx": {
-  "text-muted-foreground": 3
- },
- "features/finance/Terms.tsx": {
-  "border-gray-200": 1,
-  "text-foreground": 1,
   "text-muted-foreground": 3
  },
  "features/finance/Transactions.tsx": {
@@ -493,15 +445,6 @@
  },
  "features/fleet/ClientForm.tsx": {
   "mr-2": 1
- },
- "features/fleet/ClientsPage.tsx": {
-  "bg-blue-50": 1,
-  "bg-gray-200": 1,
-  "border-blue-200": 1,
-  "ml-1": 1,
-  "text-foreground": 2,
-  "text-gray-700": 1,
-  "text-muted-foreground": 3
  },
  "features/fleet/HostHold.tsx": {
   "bg-amber-50": 1,
@@ -521,11 +464,6 @@
   "border-amber-200": 1,
   "text-amber-700": 1,
   "text-gray-900": 1
- },
- "features/fleet/NoBusinessSource.tsx": {
-  "bg-amber-50": 1,
-  "border-amber-200": 1,
-  "text-amber-800": 1
  },
  "features/fleet/PanelEndpoints.tsx": {
   "bg-amber-50": 1,
@@ -562,12 +500,6 @@
   "text-gray-900": 12,
   "text-green-700": 1,
   "text-red-700": 2
- },
- "features/fleet/ReleaseLinks.tsx": {
-  "bg-red-50": 1,
-  "border-red-200": 1,
-  "text-gray-500": 5,
-  "text-gray-900": 5
  },
  "features/fleet/ReportKeys.tsx": {
   "text-gray-500": 4,
@@ -631,13 +563,6 @@
   "text-green-600": 1,
   "text-left": 1,
   "text-muted-foreground": 3
- },
- "features/packages/ClientPackage.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-blue-700": 1,
-  "text-foreground": 1,
-  "text-muted-foreground": 7
  },
  "features/packages/FeaturePicker.tsx": {
   "text-foreground": 1,
@@ -766,8 +691,7 @@
   "text-gray-500": 2,
   "text-gray-600": 1,
   "text-gray-900": 2,
-  "text-red-600": 1,
-  "text-right": 7
+  "text-red-600": 1
  },
  "features/status/ServerStatusPage.tsx": {
   "bg-white": 2,

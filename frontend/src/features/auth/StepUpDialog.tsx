@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useT } from "@/i18n";
 import type { ApiError } from "@/lib/api/errors";
 import { setStepUpHandler } from "@/lib/api/stepUp";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { AuthProblem } from "./AuthProblem";
 import { useAuthError } from "./authErrors";
@@ -25,6 +26,7 @@ interface Pending {
  */
 export function StepUpDialog() {
   const { t } = useT();
+  const tx = useBoardText();
   const authErrorMessage = useAuthError();
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
@@ -68,6 +70,7 @@ export function StepUpDialog() {
     setError(wrong ? `${t("auth.totp.wrongTitle")}. ${t("auth.totp.wrongHelp")}` : authErrorMessage(result.error));
   }
 
+  const label = pending && STEP_UP_LABELS[pending.purpose];
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => (open ? undefined : close(false))}>
       <DialogContent>
@@ -77,7 +80,7 @@ export function StepUpDialog() {
             <p className="m-0">{t("auth.stepUp.enterCode")}</p>
             <p className="m-0 flex items-start gap-3 rounded-[10px] bg-warn-tint px-3.5 py-3 font-semibold text-t1">
               <ShieldCheck aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-4 shrink-0 text-warn" />
-              <span className="min-w-0">{sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))}</span>
+              <span className="min-w-0">{sentence(label ? tx(label) : t("auth.stepUp.defaultPurpose"))}</span>
             </p>
           </div>
         </DialogDescription>

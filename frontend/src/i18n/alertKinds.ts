@@ -18,6 +18,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "server.prepare_root_key_left": { en: "Setup key is still on the server", ar: "مفتاح التجهيز لسه على السيرفر" },
   "server.endpoints_failed": { en: "Updating the server's panel addresses failed", ar: "تحديث عناوين اللوحة على السيرفر فشل" },
   "maintenance.excess": { en: "Server in maintenance for too long", ar: "السيرفر في الصيانة بقاله كتير" },
+  "video.library_unsure": { en: "Client's video library needs a look", ar: "مكتبة الفيديو بتاعة العميل محتاجة مراجعة" },
   // deployments, features files, suspension
   "deploy.failed": { en: "Deployment failed", ar: "النشر فشل" },
   "deploy.verify_failed": { en: "Deployment not confirmed by the server", ar: "السيرفر مأكدش النشر" },
@@ -49,6 +50,9 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "finance.sales_other_server": { en: "Sales came from the wrong server", ar: "المبيعات جاية من سيرفر غلط" },
   "finance.sales_totals_conflict": { en: "Two sales totals disagree", ar: "إجماليين مبيعات مختلفين" },
   "finance.sales_mismatch": { en: "Sales do not add up", ar: "أرقام المبيعات مش مطابقة" },
+  "learning.conflict": { en: "Two learning reports disagree", ar: "تقريرين تعليم مختلفين لنفس اليوم" },
+  "learning.many_revisions": { en: "A learning report keeps changing", ar: "تقرير التعليم بيتغير كتير" },
+  "learning.other_server": { en: "Learning reports came from the wrong server", ar: "تقارير التعليم جاية من سيرفر غلط" },
   "finance.sales_totals_pending": { en: "Sales totals cannot be compared yet", ar: "إجمالي المبيعات لسه متقارنش" },
   "finance.sales_checks": { en: "Orders and sales records do not agree", ar: "الطلبات وسجلات المبيعات مش مطابقة" },
   "finance.sales_undelivered": { en: "Sales are waiting on the server", ar: "في مبيعات واقفة على السيرفر" },

@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from finance.models import Contract, Payment
-from fleet.models import ClientContact, Server
+from fleet.models import AccessKey, ClientContact, Server
 from onboarding.models import Onboarding
 from tests.onboarding.conftest import ONBOARDER, detail_url, make_client, sign_in, start
 
@@ -25,7 +25,7 @@ STEPS = [
     "brand",
     "deploy",
 ]
-NOT_CHECKED = ("team_access", "recovery_key")
+COMPANY_WIDE = ("team_access", "recovery_key")  # the same for every client
 FINGERPRINT = "SHA256:" + "A" * 43
 
 
@@ -35,7 +35,9 @@ def checks(actor, draft):
     assert response["Cache-Control"] == "no-store"
     rows = response.json()["results"]
     assert [row["step"] for row in rows] == STEPS
-    assert all(set(row) == {"step", "code", "status"} for row in rows)
+    keys = {"step", "number", "code", "status", "optional"}
+    assert all(set(row) == keys and row["optional"] is False for row in rows)
+    assert [row["number"] for row in rows] == list(range(1, 13))
     return {row["step"]: (row["code"], row["status"]) for row in rows}
 
 
@@ -68,7 +70,8 @@ def test_an_empty_client(clock):
         "server_setup": ("server_missing", "blocked"),  # tests/monitoring/test_server_identity.py
         "deploy": ("hidden", "off"),  # tests/deployments/test_deploy_dryrun.py
         "prepare": ("hidden", "off"),  # Owners only (tests/deployments/test_prepare_dryrun.py)
-        **dict.fromkeys(NOT_CHECKED, ("not_checked", "off")),
+        "team_access": ("access_key_missing", "blocked"),
+        "recovery_key": ("recovery_key_missing", "blocked"),
     }
 
 
@@ -83,7 +86,7 @@ def test_complete_records_and_no_value_in_the_answer(clock):
     Onboarding.objects.filter(pk=draft["id"]).update(brand_done_at="2020-01-01T00:00:00Z")  # guard: unscoped-ok: test
 
     got = checks(actor, draft)
-    assert {step for step, (_, status) in got.items() if status == "ok"} == set(STEPS) - set(NOT_CHECKED) - {
+    assert {step for step, (_, status) in got.items() if status == "ok"} == set(STEPS) - set(COMPANY_WIDE) - {
         "prepare",
         "server_setup",
         "deploy",
@@ -185,3 +188,17 @@ def test_unknown_onboarding_and_writes(clock):
     draft = start(actor)
     assert actor.client.get("/api/onboarding/00000000-0000-0000-0000-000000000000/checks/").status_code == 404
     assert actor.send("post", f"{detail_url(draft)}checks/", {}).status_code == 405
+
+
+def test_the_two_company_wide_steps(clock, settings):
+    actor = sign_in(clock, "onboarder@example.test", ONBOARDER)
+    draft = start(actor, make_client())
+    settings.ENV_BACKUP_RECIPIENT = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
+    key = AccessKey.objects.create(  # guard: unscoped-ok: test
+        name="Sara", public_line="ssh-ed25519 AAAA", fingerprint=FINGERPRINT, added_by=owner_of(draft)
+    )
+    got = checks(actor, draft)
+    assert got["team_access"] == ("access_key_listed", "ok") and got["recovery_key"] == ("recovery_key_set", "ok")
+    key.removed_at = key.created_at
+    key.save()
+    assert checks(actor, draft)["team_access"] == ("access_key_missing", "blocked")
