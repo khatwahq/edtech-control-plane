@@ -228,7 +228,7 @@ describe("Prepare server", () => {
     expect(dialog.getByText("The server is prepared.")).toBeVisible();
     expect(dialog.getByText(/no longer accepts the panel's setup key/)).toBeVisible();
     expect(reported(dialog, "Server user and folders")).toEqual({ Result: "ok", "Exit code": "0", Release: "v1.3.0", "App folder": "/opt/edtech/client-a", "Release floor": "created", "Release signing key": "not_pinned", "Changes made": "9" });
-    expect(dialog.getByRole("link", { name: "Open the deployments of Sample Client" })).toHaveAttribute("href", "/clients?client=c1&tab=deployments");
+    expect(dialog.getByRole("link", { name: "Open the deployments of Sample Client" })).toHaveAttribute("href", "/clients/c1?tab=platform");
     expect(dialog.getByText(/^Next: the first deploy, with the client's features file\./)).toBeVisible();
   });
 

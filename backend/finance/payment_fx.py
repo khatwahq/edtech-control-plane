@@ -1,6 +1,8 @@
 """The exchange rate stored on a payment (design/finance.md §1.3): how many EGP one unit of its currency was worth on
-the day, as a person entered it. Optional, held as an expense holds its own (``expenses.ledger``: the same type, digits,
-refusals and rounding; a test compares the two), except that it is always to EGP, so no second currency is stored.
+the day, as a person entered it. A new payment or refund that is not in EGP needs one (``require``). A row recorded
+before that rule, and its reversal, may have none, so the column stays nullable. It is held as an expense holds its own
+(``expenses.ledger``: the same type, digits, refusals and rounding; a test compares the two), except that it is always
+to EGP, so no second currency is stored.
 
 It says what its own payment was worth. The profit and loss (``expenses.profit_loss``) converts the payment by it, and
 by the month's ``FxRate`` only when the payment has none; the finance export shows it. No balance, allocation,
@@ -27,6 +29,12 @@ def checked(rate, currency: str) -> Decimal | None:
     if currency == PAYMENT_FX_CURRENCY:
         raise Invalid("An exchange rate is between two currencies.", "same_currency")
     return Decimal(rate)
+
+
+def require(rate: Decimal | None, currency: str) -> None:
+    """Of a new payment or refund, never of a reversal, which copies what its row holds."""
+    if rate is None and currency != PAYMENT_FX_CURRENCY:
+        raise Invalid("Give the exchange rate: what one unit of the currency was worth in EGP.", "fx_rate_required")
 
 
 def to_egp(amount_minor: int, currency: str, rate: Decimal) -> int:
