@@ -1,6 +1,6 @@
 import { Loader2, Plus } from "lucide-react";
 import { type ReactNode, useMemo, useRef } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { clientReaders } from "@/components/layout/navigation";
 import { ListHeader } from "@/components/layout/PageHeader";
@@ -60,7 +60,7 @@ function closedRow(server: Server, client?: ClientChoice): FleetRow {
   };
 }
 
-function ServerRow({ row, now, to, closed }: { row: FleetRow; now: string; to: string; closed?: string }) {
+function ServerRow({ row, now, to, state, closed }: { row: FleetRow; now: string; to: string; state?: object; closed?: string }) {
   const tx = useBoardText();
   const { language } = useT();
   const health = HEALTH[healthOf(row)];
@@ -70,7 +70,7 @@ function ServerRow({ row, now, to, closed }: { row: FleetRow; now: string; to: s
   return (
     <div role="row" className={cn(GRID, "relative min-h-[60px] items-center rounded-[10px] px-3.5 hover:bg-soft focus-within:bg-blue-tint focus-within:shadow-[inset_0_0_0_2px_var(--color-primary)] max-[640px]:py-2.5")}>
       <div role="cell" className="flex min-w-0 flex-col items-start gap-[3px]">
-        <Link to={to} title={row.label} className="max-w-full outline-none after:absolute after:inset-0">
+        <Link to={to} state={state} title={row.label} className="max-w-full outline-none after:absolute after:inset-0">
           <Mono className="block truncate text-[12.5px] font-medium text-t1">{row.label}</Mono>
         </Link>
         <span dir="auto" className="max-w-full truncate text-[12px] text-t3">{row.client_name ?? tx("No client")}</span>
@@ -136,7 +136,17 @@ export function ServersPage() {
   const readsClients = clientReaders.some((key) => hasPermission(me, key));
   const { values, apply } = useFilterSet(FILTERS);
   const [selected, setSelected] = useUrlFilter("server", "");
+  const location = useLocation();
+  const navigate = useNavigate();
   const closed = values.closed === "true";
+  /** The same list, filters and all, with this server's details open over it. */
+  const detailsOf = (id: string) => {
+    const query = new URLSearchParams(location.search);
+    query.set("server", id);
+    return `/servers?${query.toString()}`;
+  };
+  // details opened from a row are one step in the history: closing them takes that step back, so Back never repeats the list
+  const closeDetails = () => ((location.state as { fromList?: boolean } | null)?.fromList ? void navigate(-1) : setSelected(""));
   const fleet = useGetFleetStatusQuery(EVERY, { pollingInterval: REFRESH_MS });
   const archived = useGetServersQuery({ search: "", status: "", provider: "", assigned: "", client: "", archived: "true", page: 1, page_size: 100 }, { skip: !closed });
   const ended = useGetServersQuery({ search: "", status: "decommissioned", provider: "", assigned: "", client: "", archived: "", page: 1, page_size: 100 }, { skip: !closed });
@@ -164,6 +174,8 @@ export function ServersPage() {
   const loading = closed ? !(archived.currentData && ended.currentData) && !active.isError : !data && !fleet.isError;
   const failed = active.isError;
   const total = source.length;
+  // what this view holds: of the archived and the decommissioned only the first 100 each are listed, but all are counted
+  const held = closed ? (archived.currentData && ended.currentData ? archived.currentData.count + ended.currentData.count : undefined) : data?.results.length;
   const clear = () => apply({ search: "", health: "", role: "", provider: "" });
   const terms = [
     values.health && tx(HEALTH[values.health as ServerHealthWord]?.word ?? values.health), values.role && tx(ROLE[values.role as keyof typeof ROLE] ?? values.role), values.provider, values.search && `"${values.search}"`,
@@ -177,7 +189,7 @@ export function ServersPage() {
     <TooltipProvider delayDuration={150}>
       <section className="container flex min-w-0 flex-col gap-6 [line-height:normal]">
         <div ref={heading} tabIndex={-1} className="outline-none">
-          <ListHeader title={tx("Servers")} count={data?.summary.servers} actions={<><SoonButton><DownloadIcon />{tx("Export")}</SoonButton>{create}</>} />
+          <ListHeader title={tx("Servers")} count={held} actions={<><SoonButton><DownloadIcon />{tx("Export")}</SoonButton>{create}</>} />
         </div>
         {choiceData?.truncated && <p role="note" className="m-0 -mt-3 text-[12.5px] text-t3">{tx("Only the first 500 clients are listed when you choose a client.")}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -208,16 +220,16 @@ export function ServersPage() {
             <Table busy={loading}>
               {loading ? LOADING : shown.map(({ row, closed: word }) => (
                 <ServerRow key={row.id} row={row} now={now} closed={word}
-                  to={word ? `/servers?closed=true&server=${encodeURIComponent(row.id)}` : `/servers/${encodeURIComponent(row.id)}`} />
+                  to={word ? detailsOf(row.id) : `/servers/${encodeURIComponent(row.id)}`} state={word ? { fromList: true } : undefined} />
               ))}
             </Table>
             {closed && [archived, ended].some((list) => list.currentData?.next) && <p role="note" className="m-0 px-3.5 pt-2 text-[12.5px] text-t3">{tx("Only the first 100 of each kind are listed here, by name.")}</p>}
-            {!loading && <div className="mt-1.5 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">{fill(closed ? "{n} of {total}" : "{n} of {total} · click a row to open the server page", { n: shown.length, total: serversOf(total, language) })}</div>}
+            {!loading && <div className="mt-1.5 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">{fill(closed ? "{n} of {total}" : "{n} of {total} · click a row to open the server page", { n: shown.length, total: serversOf(held ?? total, language) })}</div>}
           </div>
         )}
         <Button type="button" variant="ghost" size="compact" className="-mt-3 self-start" onClick={() => apply({ closed: closed ? "" : "true", health: "", role: "", provider: "", search: "" })}>{tx(closed ? "Back to the servers" : "Archived and decommissioned")}</Button>
         {selected && (
-          <ServerSheet key={selected} id={selected} clients={clients} readsClients={readsClients} close={() => setSelected("")} returnFocus={() => heading.current?.focus()} />
+          <ServerSheet key={selected} id={selected} clients={clients} readsClients={readsClients} close={closeDetails} returnFocus={() => heading.current?.focus()} />
         )}
       </section>
     </TooltipProvider>

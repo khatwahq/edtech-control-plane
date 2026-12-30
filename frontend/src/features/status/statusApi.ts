@@ -214,7 +214,8 @@ export const statusApi = api.injectEndpoints({
   endpoints: (build) => ({
     getFleetStatus: build.query<FleetStatus, FleetFilters>({
       query: (filters) => ({ url: "monitoring/fleet/", params: Object.fromEntries(Object.entries(filters).filter(([, value]) => value)) }),
-      providesTags: ["Status"],
+      // a row carries the server's own fields and its client's name and stage: a write to either shows here at once
+      providesTags: ["Status", "Servers", "Clients"],
     }),
     getServerStatus: build.query<ServerStatus, string>({
       query: (id) => serverPath(id),

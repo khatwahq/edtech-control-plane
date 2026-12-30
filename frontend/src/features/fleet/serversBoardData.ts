@@ -67,9 +67,11 @@ export function certificateOf(days: number | null, language: Lang): { text: stri
   return { text: ar ? `بعد ${amountOf(days, "day", "ar")}` : `in ${amountOf(days, "day", "en")}`, tone: days < 14 ? "warn" : "ok" };
 }
 
-/** "8 servers", "8 سيرفرات". */
+/** "8 servers"; "سيرفر واحد", "سيرفرين", "8 سيرفرات", "11 سيرفر". */
 export function serversOf(n: number, language: Lang): string {
   if (language !== "ar") return `${n} ${n === 1 ? "server" : "servers"}`;
+  if (n === 1) return "سيرفر واحد";
+  if (n === 2) return "سيرفرين";
   return `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "سيرفرات" : "سيرفر"}`;
 }
 
