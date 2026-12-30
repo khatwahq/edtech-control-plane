@@ -74,7 +74,7 @@ function dataOn(row: DemoPurgeServer): "removed" | "maybe" | "none" {
  * only when each server of the attempt says so, and never from an answer that is not `fresh`.
  */
 function dataSentence(purge: DemoPurge, overall: string | undefined, fresh: boolean, fill: FilledText, language: Language): string {
-  const on = (what: string) => purge.servers.filter((row) => dataOn(row) === what).map((row) => row.label).join(language === "ar" ? "، " : ", ");
+  const on = (what: string) => purge.servers.filter((row) => dataOn(row) === what).map((row) => row.label || fill("a server without a name")).join(language === "ar" ? "، " : ", ");
   const removed = on("removed");
   const maybe = on("maybe");
   if (removed) return [fill("This attempt removed demo data from: {servers}.", { servers: removed }), maybe && fill("It may also have removed demo data from: {servers}.", { servers: maybe })].filter(Boolean).join(" ");

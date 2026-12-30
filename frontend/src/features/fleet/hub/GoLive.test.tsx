@@ -427,6 +427,7 @@ describe("Go live: the demo data", () => {
     ["an older panel says nothing of its servers' data", [{ server: "s1", label: "srv-a", state: "failed", failure_code: "busy" }], "yes", /may have removed demo data from: srv-a.*already removed from at least one server/],
     ["it removed the data and then stopped", [ROW("srv-a", { failure_code: "users_would_change", deleted: { "courses.course": 3 }, backup_id: "b1" })], "yes", /This attempt removed demo data from: srv-a/],
     ["the backup is there but not what was deleted", [ROW("srv-a", { failure_code: "timeout", backup_id: "b1" })], "yes", /may have removed demo data from: srv-a/],
+    ["the server has no name", [ROW("", { failure_code: "users_would_change", deleted: { "courses.course": 3 }, backup_id: "b1" })], "yes", /This attempt removed demo data from: a server without a name/],
     ["it has no servers", [], "maybe", /Demo data may already be gone from a server: the panel cannot be sure/],
   ])("a failed attempt never says that nothing was removed when %s", async (_case, servers, overall, text) => {
     const { headline } = await failure("en", "busy", servers, overall);

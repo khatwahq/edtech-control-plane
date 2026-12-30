@@ -53,6 +53,7 @@ const BASE_AR: Record<string, string> = {
  "The last go-live stopped. The client is still in UAT, and you can try again.": "آخر محاولة وقفت. العميل لسه في UAT، وتقدر تحاول تاني.",
  "No demo data was removed.": "مفيش داتا تجريبية اتمسحت.",
  "Demo data was already removed from at least one server.": "الداتا التجريبية اتمسحت بالفعل من سيرفر واحد على الأقل.",
+ "a server without a name": "سيرفر من غير اسم",
  "This attempt removed demo data from: {servers}.": "المحاولة دي مسحت الداتا التجريبية من: {servers}.",
  "It may also have removed demo data from: {servers}.": "ويمكن تكون مسحتها كمان من: {servers}.",
  "This attempt may have removed demo data from: {servers}. The panel cannot be sure.": "المحاولة دي يمكن تكون مسحت الداتا التجريبية من: {servers}. اللوحة مش قادرة تتأكد.",
