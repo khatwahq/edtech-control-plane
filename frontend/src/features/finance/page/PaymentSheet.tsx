@@ -13,7 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ApiError } from "@/lib/api/errors";
 
 import { DUPLICATE_REASON_TEXT, METHOD_TEXT, PURPOSE_TEXT, SERVICE_TEXT, labelOf, paymentErrorText } from "../codes";
-import type { Allocation, Payment } from "../financeApi";
+import { ReceiptList } from "../expenses/receipts";
+import { type Allocation, type Payment, useAddPaymentReceiptMutation, useWithdrawPaymentReceiptMutation } from "../financeApi";
 import { amountText, parseAmount } from "../format";
 import { ClassifyDialog, ReverseDialog } from "../Payments";
 import { useFinanceText } from "../text";
@@ -70,6 +71,7 @@ export function PaymentSheet({ payment: row, reversal, close }: { payment: Payme
               {live && links.length > 0 && (row.unallocated_minor ?? 0) > 0 && <p className="m-0 text-[12.5px] text-t3">{tx("{amount} is linked to no invoice.", { amount: money(row.unallocated_minor, row.currency) })}</p>}
             </section>
           )}
+          {row.kind !== "reversal" && <PaymentReceipts row={row} manages={canRecord} />}
           {row.kind === "refund" && live && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("A refund does not open an invoice again. If the client owes it once more, open the payment that paid it and cancel the link.")}</p>}
         </SheetBody>
         {canRecord && live && (
@@ -85,6 +87,21 @@ export function PaymentSheet({ payment: row, reversal, close }: { payment: Payme
         {cancelling && <UnlinkDialog link={cancelling} close={() => setCancelling(null)} />}
       </SheetFrame>
     </Dialog>
+  );
+}
+
+/** The proof kept with a payment or a refund, a reversed one's too. */
+function PaymentReceipts({ row, manages }: { row: Payment; manages: boolean }) {
+  const { tx } = useFinanceText();
+  const [add, adding] = useAddPaymentReceiptMutation();
+  const [withdraw] = useWithdrawPaymentReceiptMutation();
+  const refusal = (result: { error?: unknown }) => (result.error ? paymentErrorText(result.error) : null);
+  return (
+    <section className="flex flex-col gap-2.5" aria-label={tx("Receipt")}>
+      <h2 className="m-0 text-[14px] font-semibold text-t1">{tx("Receipt")}</h2>
+      <ReceiptList of="payment" receipts={row.receipts ?? []} manages={manages} canAdd={manages} adding={adding.isLoading}
+        onAdd={async (file) => refusal(await add({ id: row.id, file }))} onWithdraw={async (receipt, reason) => refusal(await withdraw({ id: row.id, receipt, reason }))} />
+    </section>
   );
 }
 
