@@ -5,7 +5,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from .models import CURRENCY, PRICE_MAX, SIZE_MAX, VCPU_MAX
-from .services import LIST_MAX, OS_IMAGES, PLANS, PRICE_FIELDS, PROVIDERS, REGIONS
+from .services import CURRENCIES, LIST_MAX, OS_IMAGES, PLANS, PRICE_FIELDS, PROVIDERS, REGIONS
 
 
 class Closed(serializers.Serializer):
@@ -55,6 +55,10 @@ class OSImageCreate(_Entry):
     pass
 
 
+class CurrencyCreate(_Entry):
+    pass
+
+
 class RegionCreate(_Entry):
     provider = serializers.UUIDField()
 
@@ -85,11 +89,13 @@ INPUTS = {  # list: (create, update)
     REGIONS.name: (RegionCreate, EntryUpdate),
     PLANS.name: (PlanCreate, PlanUpdate),
     OS_IMAGES.name: (OSImageCreate, EntryUpdate),
+    CURRENCIES.name: (CurrencyCreate, EntryUpdate),
 }
 
 
-def entry_data(kind, row, uses, *, prices: bool) -> dict:
-    """An entry with its use count (``servers``). A plan's price is left out unless ``prices`` (servers.costs)."""
+def entry_data(kind, row, uses=None, *, prices: bool = False) -> dict:
+    """An entry with its use count (``servers``; null: not counted), left out without ``uses``. A plan's price is left
+    out unless ``prices`` (servers.costs)."""
     data = {"id": str(row.pk)}
     if kind.of_provider:
         data["provider"] = str(row.provider_id)
@@ -99,11 +105,10 @@ def entry_data(kind, row, uses, *, prices: bool) -> dict:
             data[field] = getattr(row, field)
         elif prices:
             data[field] = None if getattr(row, field) == "" else getattr(row, field)
-    return {
-        **data,
+    data |= {
         "order": row.order,
         "is_active": row.is_active,
         "is_default": row.is_default,
         "version": row.version,
-        "servers": uses.of(row),
     }
+    return data if uses is None else {**data, "servers": uses.of(row)}

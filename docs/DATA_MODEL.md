@@ -320,6 +320,7 @@ bands with it. It is refused as the Settings' default.
 | `catalogs.Region` | → Provider (`PROTECT`), the same fields | unique name and one default per provider |
 | `catalogs.Plan` | → Provider (`PROTECT`), the same fields, vcpu, ram_mb, disk_gb, monthly_price_minor (integer minor units, null: not said), currency | the price only with `servers.costs`. No foreign key to or from `Server`, which keeps its own text and specs |
 | `catalogs.OSImage` | the same fields as a provider | unique name, one default; counts the servers whose OS equals its name |
+| `catalogs.Currency` | the same fields as a provider; name is an ISO 4217 code (check constraint: three capital letters) | unique name, one default. The only seeded list (migration 0004: EGP default, USD, EUR, SAR, AED, GBP). Two-decimal currencies only. Only what a form offers: no foreign key, and nothing recorded is checked against it |
 
 ### Video billing as built (app `video`, off by default; SECURITY_AND_PERMISSIONS.md §6.2zn)
 
