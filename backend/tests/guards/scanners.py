@@ -538,6 +538,7 @@ APPS = {
     "catalogs",
     "learning",
     "video",
+    "content",
 }  # core is the base layer and may be imported freely
 _ALLOWED_SUBMODULES = {"services", "models"}
 
@@ -1151,11 +1152,17 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
 
 # --- 12a. which backend modules may hand out a file (decision 56) -------------------------------------------------
 #
-# A data file leaves the panel through ``exports`` only (its datasets, permissions and audit). Besides it, three named
-# downloads that are no data export: the sealed env copy (decision 51), the client's own brand zip, and one receipt of
-# an expense, the very file a person uploaded.
+# A data file leaves the panel through ``exports`` only (its datasets, permissions and audit). Besides it, four named
+# downloads that are no data export: the sealed env copy (decision 51), the client's own brand zip, one receipt of an
+# expense, the very file a person uploaded, and one picture of a client's website (docs/design/client-content.md §6).
 
-FILE_ANSWERS = {"exports/views.py", "envbackup/views.py", "onboarding/views.py", "expenses/receipt_views.py"}
+FILE_ANSWERS = {
+    "exports/views.py",
+    "envbackup/views.py",
+    "onboarding/views.py",
+    "expenses/receipt_views.py",
+    "content/picture_views.py",
+}
 TABLE_WRITERS = {"exports/csvfile.py", "exports/views.py"}
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)
 _TABLE_FILE = re.compile(

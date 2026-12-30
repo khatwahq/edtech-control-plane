@@ -1,0 +1,36 @@
+{
+  "format": "edtech-content-catalog/1",
+  "since": "v9.1.0",
+  "strings": {
+    "home.title": {"ar": "أهلاً بيك", "en": "Welcome", "max": 80, "since": "v9.1.0"},
+    "home.greeting": {"ar": "أهلاً يا {{name}}", "en": "Hello {{name}}", "max": 80, "since": "v9.1.0"},
+    "home.newBadge": {"ar": "جديد", "en": "New", "max": 20, "since": "v9.2.0"}
+  },
+  "slots": {
+    "logo": {"types": ["png", "webp"], "max_width": 1024, "max_height": 1024, "since": "v9.1.0"},
+    "landing.hero": {"types": ["png", "jpeg", "webp"], "max_width": 2560, "max_height": 1600, "since": "v9.1.0"}
+  },
+  "templates": {
+    "a": {
+      "since": "v9.3.0",
+      "fields": {
+        "headline": {"kind": "text", "max": 90, "required": true},
+        "accent": {"kind": "color"},
+        "showPrices": {"kind": "flag"},
+        "layout": {"kind": "choice", "options": ["wide", "narrow"]},
+        "action": {
+          "kind": "object",
+          "fields": {
+            "label": {"kind": "text", "max": 30, "required": true},
+            "link": {"kind": "link", "required": true}
+          }
+        },
+        "steps": {
+          "kind": "list",
+          "max": 3,
+          "item": {"kind": "object", "fields": {"text": {"kind": "text", "max": 60, "required": true}}}
+        }
+      }
+    }
+  }
+}

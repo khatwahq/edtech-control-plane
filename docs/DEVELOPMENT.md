@@ -475,6 +475,8 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 2h. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
 2i. **video**: a client's library link and plan are written under its `Client` row (step 2b); a new cost list takes one
    advisory lock, because the table may hold no row to lock.
+2j. **content**: a client's draft, pictures and versions are written under its `Client` row (step 2b), with no lock of
+   their own. An uploaded picture is unpacked and written again between two transactions, with no lock held.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

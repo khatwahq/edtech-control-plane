@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "catalogs",
     "learning",
     "video",
+    "content",
 ]
 
 MIDDLEWARE = [
@@ -163,6 +164,10 @@ LEARNING_DOCUMENTS_PER_HOUR = env_int("LEARNING_DOCUMENTS_PER_HOUR", default=120
 # The hosted-video service's billing, client by client (backend/video): off by default, and then every /api/video/
 # route answers 404. No price stands in a setting: rates and plans are typed in the panel.
 VIDEO_BILLING_ENABLED = env_bool("VIDEO_BILLING_ENABLED", default=False)
+
+# A client's words, contacts, pictures and landing page, edited in the panel (backend/content;
+# docs/design/client-content.md): off by default, and then every /api/content/ route answers 404.
+CLIENT_CONTENT_ENABLED = env_bool("CLIENT_CONTENT_ENABLED", default=False)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
