@@ -210,6 +210,12 @@ describe("Feature packages page", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it.each([["en", "Name", "Description"], ["ar", "الاسم", "الوصف"]] as const)("in %s, the name and the description follow the page, so a Latin one starts where the labels do", async (language, name, description) => {
+    renderApp("/packages/p1", { ...MANAGER, language }, serve());
+    expect(await screen.findByLabelText(name)).not.toHaveAttribute("dir");
+    expect(screen.getByLabelText(description)).not.toHaveAttribute("dir");
+  });
+
   it("an archived package can only be restored", async () => {
     renderApp("/packages/p1", MANAGER, serve((_request, url) => (url.pathname === "/api/features/packages/p1/" ? Response.json({ ...DETAIL, archived: true, clients: 0, outdated: 0, outdated_clients: [] }) : undefined)));
     expect(await screen.findByRole("button", { name: "Restore the package" })).toBeEnabled();

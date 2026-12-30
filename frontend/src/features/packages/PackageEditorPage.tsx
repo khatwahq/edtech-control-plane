@@ -140,9 +140,9 @@ function Editor({ item, catalog }: { item?: Package; catalog: Catalog }) {
     <form onSubmit={submit} className="grid grid-cols-1 items-start gap-6 min-[1100px]:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-5">
         <Card title={fill("Name and description")}>
-          <Field label={fill("Name · section")}><Input required maxLength={100} disabled={locked} dir="auto" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
+          <Field label={fill("Name · section")}><Input required maxLength={100} disabled={locked} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
           <FormError message={fields.name?.map((text) => fill(text)).join(" ")} />
-          <Field label={fill("Description · section")}><Textarea maxLength={500} rows={2} disabled={locked} dir="auto" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
+          <Field label={fill("Description · section")}><Textarea maxLength={500} rows={2} disabled={locked} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
         </Card>
         {groupsOf(catalog).map((group) => (
           <Card key={group.key} title={language === "ar" ? group.label_ar : group.label}>
