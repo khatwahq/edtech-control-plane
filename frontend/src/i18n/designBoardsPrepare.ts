@@ -100,4 +100,5 @@ export const PREPARE_AR: Record<string, string> = {
   "Release signing key": "مفتاح توقيع الإصدار",
   "Next: the first deploy, with the client's features file.": "اللي بعده: أول نشر، بملف مزايا العميل.",
   "Open the deployments of {name}": "افتح نشر {name}",
+  "The server now belongs to another client than the one this prepare was started for. Start a new prepare.": "السيرفر بقى تبع عميل غير اللي التجهيز ده بدأ علشانه. ابدأ تجهيز جديد.",
 };
