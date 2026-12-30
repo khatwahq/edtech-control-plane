@@ -162,7 +162,7 @@ for bad in "" "${secret:0:31}"; do
 done
 
 # --- body limits ------------------------------------------------------------------------------------------------------
-for size in 15000 17000 31000 33000 63000 67000 900000 1100000 2000000 5300000 6400000; do
+for size in 15000 17000 31000 33000 63000 67000 250000 260000 900000 1100000 2000000 5300000 6400000; do
     head -c "$size" /dev/zero | tr '\0' a >"$bodies/$size"
 done
 chmod -R a+rX "$bodies"
@@ -193,6 +193,8 @@ limits() { # what stands in front, client address, base URL, more curl arguments
     done
     body "$what" 200 "$ip" "$base" "$hooks" /hooks/sales-totals/ 15000 "$@"
     body "$what" 413 "$ip" "$base" "$hooks" /hooks/sales-totals/ 17000 "$@"
+    body "$what" 200 "$ip" "$base" "$hooks" /hooks/learning/ 250000 "$@"
+    body "$what" 413 "$ip" "$base" "$hooks" /hooks/learning/ 260000 "$@"
     body "$what" 200 "$ip" "$base" "$registry" /v2/ 900000 "$@"
     body "$what" 413 "$ip" "$base" "$registry" /v2/ 2000000 "$@"
 }

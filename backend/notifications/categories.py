@@ -78,6 +78,10 @@ KINDS: dict[str, str] = {
     "aireviewer.recordings_waiting": NEEDS_ACTION,
     "aireviewer.azure_throttled": PLATFORM,
     "renewal.due": MONEY,  # a server's provider has to be paid
+    # the daily learning documents
+    "learning.conflict": PLATFORM,
+    "learning.many_revisions": PLATFORM,
+    "learning.other_server": NEEDS_ACTION,
     # the monitoring agent and its reports
     "agent.silent": PLATFORM,
     "agent.refused": PLATFORM,

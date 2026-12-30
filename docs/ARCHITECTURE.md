@@ -17,7 +17,7 @@ counters, and nothing in it must survive a restart.
         ┌────────────┴─────────────────────────────────────────┐
         │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
-        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/ , /hooks/sales/ , /hooks/sales-totals/  (public, signed or token)
+        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/ , /hooks/sales/ , /hooks/sales-totals/ , /hooks/learning/  (public, signed or token)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
         │  portal.<domain>    Teacher Panel (later)            (public, client users)
         └────────────┬─────────────────────────────────────────┘
@@ -190,6 +190,7 @@ audit event**, whatever the result.
 | Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2q) |
 | Sales events (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales/`; the agent's report token and source rule, then an Ed25519 signature by the server's trusted report key over `edtech-sales/1\n` + the payload; idempotent, gapless and append-only per client, written only by the client's business source server. Inbound only (SECURITY_AND_PERMISSIONS.md §6.2zf) |
 | Sales totals (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`; as the sales events, with its own signing prefix `edtech-sales-totals/1\n`; a monthly snapshot compared with the stored events (SECURITY_AND_PERMISSIONS.md §6.2zg). Inbound only |
+| Learning documents (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/learning/`; as the sales totals, with its own signing prefix `edtech-learning/1\n`, its own switch and one more for each client; one document for each closed Cairo day, counts only, gzip allowed, ≤ 256 KB as sent and 512 KB of payload; append-only (SECURITY_AND_PERMISSIONS.md §6.2zm). Inbound only |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 **AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
@@ -249,7 +250,8 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 - **Data layer: RTK Query** (one `createApi`, one `baseQuery`).
 - **Base query**: `credentials: 'include'`, `X-CSRFToken` on unsafe methods, one error shape
-  `{status, code, message, fields}`. `401 session_expired` → clear the cache, go to login with a validated
+  `{status, code, message, fields}`. A nested field's key is its path (`first_version.plan`, `items.2.version`), beside
+  its parent's, which holds all the messages inside it. `401 session_expired` → clear the cache, go to login with a validated
   **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. As built in phase 1 PR 2: not signed in is
   `401` (`not_authenticated`, or `session_expired` when a presented session ended), never `403`; a
   `step_up_required` body adds `purpose`, the one purpose the proof must be for. Every `/api/` response is
