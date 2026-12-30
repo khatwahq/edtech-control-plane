@@ -287,6 +287,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'video.library_job_finished': 'طلب مكتبة الفيديو خلص',
   'video.plan_recorded': 'خطة الفيديو بتاعة العميل اتسجّلت',
   'video.rates_recorded': 'قايمة تكلفة خدمة الفيديو اتسجّلت',
+  'video.prices_recorded': 'قايمة أسعار بيع الفيديو اتسجّلت',
   'panel.update_preview_requested': 'تحديث اللوحة: الفحص اتطلب',
   'panel.update_preview_finished': 'تحديث اللوحة: الفحص جاوب',
   'panel.update_requested': 'تحديث اللوحة اتطلب (بتأكيد إضافي)',

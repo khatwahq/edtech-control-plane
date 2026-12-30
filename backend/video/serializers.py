@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import VideoPlan
+from .models import NOTE_MAX, NoMarginReason, VideoPlan
 
 # typing guards, not business rules; every one is below 2^53, so a browser reads the number exactly
 MAX_PRICE_MICRO = 1_000_000_000_000  # a million dollars
@@ -13,8 +13,11 @@ MAX_BYTES = 1_000_000_000_000_000  # 10^15
 MAX_MARKUP_BP = 100_000  # ten times the cost on top of it
 MAX_GPU_MINUTES = 10_000_000
 
+DEFAULT_MODE = VideoPlan.Mode.PRICE_LIST  # a plan asked for without a mode; a client nobody gave a plan has none
+
 # the fields each mode needs; a field of another mode is refused, never ignored
 MODE_FIELDS = {
+    VideoPlan.Mode.PRICE_LIST: (),
     VideoPlan.Mode.PASS_THROUGH: (),
     VideoPlan.Mode.MARKUP: ("markup_bp",),
     VideoPlan.Mode.PACKAGE: ("package_price_micro", "storage_limit_bytes", "delivery_limit_bytes"),
@@ -54,6 +57,16 @@ def _price():
     return WholeNumber(min_value=0, max_value=MAX_PRICE_MICRO)
 
 
+class _WithReason(Closed):
+    """Why there is no margin. Null, or left out: not given. The service says when it is needed."""
+
+    reason = serializers.ChoiceField(choices=NoMarginReason.values, required=False, allow_null=True)
+    note = serializers.CharField(max_length=NOTE_MAX, required=False, allow_null=True, allow_blank=True)
+
+    def validate(self, attrs):
+        return {**attrs, "reason": attrs.get("reason") or "", "note": attrs.get("note") or ""}
+
+
 class LibrarySerializer(Closed):
     version = _version()
     library_id = serializers.UUIDField()
@@ -63,9 +76,9 @@ class VersionSerializer(Closed):
     version = _version()
 
 
-class PlanSerializer(Closed):
+class PlanSerializer(_WithReason):
     version = _version()
-    mode = serializers.ChoiceField(choices=VideoPlan.Mode.values)
+    mode = serializers.ChoiceField(choices=VideoPlan.Mode.values, default=DEFAULT_MODE)
     markup_bp = WholeNumber(min_value=1, max_value=MAX_MARKUP_BP, required=False, allow_null=True)
     package_price_micro = WholeNumber(min_value=0, max_value=MAX_PRICE_MICRO, required=False, allow_null=True)
     storage_limit_bytes = WholeNumber(min_value=1, max_value=MAX_BYTES, required=False, allow_null=True)
@@ -85,7 +98,7 @@ class PlanSerializer(Closed):
                 errors[name] = ["This plan needs it."]
         if errors:
             raise serializers.ValidationError(errors)
-        return attrs
+        return super().validate(attrs)
 
 
 class RateSerializer(Closed):
@@ -96,4 +109,13 @@ class RateSerializer(Closed):
     gpu_hour_micro = _price()
     account_minimum_month_micro = _price()
     free_gpu_minutes_month = WholeNumber(min_value=0, max_value=MAX_GPU_MINUTES)
+    starts_on = serializers.DateField()
+
+
+class PriceSerializer(_WithReason):
+    version = _version()
+    storage_gb_month_micro = _price()
+    delivery_gb_basic_micro = _price()
+    delivery_gb_enterprise_micro = _price()
+    gpu_hour_micro = _price()
     starts_on = serializers.DateField()
