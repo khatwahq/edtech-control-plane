@@ -61,7 +61,7 @@ function CategoryRow({ row, place, canManage }: { row: ExpenseCategory; place: n
   return (
     <ItemRow data-category-row={row.slug} place={place} name={name} off={!row.active}
       second={second && second !== name && <span dir="auto" className="min-w-0 break-words text-[13px] text-t3">{second}</span>}
-      badges={!row.active && <StatusBadge>{fill("Off")}</StatusBadge>}
+      badges={!row.active && <StatusBadge>{fill("Off · section")}</StatusBadge>}
       actions={canManage && <>
         <CategoryDialog row={row} />
         <OfferSwitch name={name} active={row.active} version={row.version} describe={expenseErrorKey} run={(version, offered) => update({ id: row.id, active: offered, version })}

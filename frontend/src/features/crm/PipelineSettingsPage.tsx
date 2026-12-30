@@ -201,7 +201,7 @@ function RowCard({ tab, row, place, canConfigure, sortable = false }: {
       badges={<>
         {isStage(row) && <TonePill tone={row.color}>{fill(STAGE_COLORS.find((item) => item.value === row.color)?.label ?? row.color)}</TonePill>}
         {isReason(row) && row.requires_description && <StatusBadge>{fill("Asks for a few words")}</StatusBadge>}
-        {!row.is_active && <StatusBadge>{fill("Off")}</StatusBadge>}
+        {!row.is_active && <StatusBadge>{fill("Off · section")}</StatusBadge>}
       </>}
       actions={canConfigure && <>
         <RowDialog tab={tab} row={row} />

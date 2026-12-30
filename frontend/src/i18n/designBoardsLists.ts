@@ -37,7 +37,7 @@ export const LISTS_AR: Record<string, string> = {
   "{name} was not moved.": "{name} فضل مكانه.",
   "Move {name}": "حرّك {name}",
   "Asks for a few words": "بيطلب توضيح",
-  "Off": "موقوف",
+  "Off · section": "موقوف",
   "Switch off {name}?": "توقّف {name}؟",
   "Switch on {name}?": "تشغّل {name} تاني؟",
   "Offer {name}": "اعرض {name} في الاختيارات",
