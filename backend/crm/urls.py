@@ -27,6 +27,8 @@ urlpatterns = [
     # PR C3: the list's pill counts and the assignee picker
     path("crm/prospects/counts/", views.ProspectCountsView.as_view(), name="crm-prospects-counts"),
     path("crm/assignees/", views.AssigneesView.as_view(), name="crm-assignees"),
+    path("crm/activity/", views.CrmActivityView.as_view(), name="crm-activity"),
+    path("crm/activity/summary/", views.CrmActivitySummaryView.as_view(), name="crm-activity-summary"),
     path("crm/prospects/assign/", views.ProspectBulkAssignView.as_view(), name="crm-prospects-assign"),
     path("crm/prospects/move/", views.ProspectBulkStageView.as_view(), name="crm-prospects-move"),
     path("crm/prospects/lookup/", views.ProspectLookupView.as_view(), name="crm-prospects-lookup"),
