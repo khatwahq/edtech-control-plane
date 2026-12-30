@@ -93,16 +93,16 @@ describe("protected layout", () => {
   });
 
   it.each([
-    ["/staff", "Staff", "users.view"],
-    ["/staff", "Staff", "users.manage"],
-    ["/roles", "Roles", "users.view"],
-    ["/roles", "Roles", "users.manage"],
-    ["/roles", "Roles", "roles.manage"],
-  ])("opens %s and shows its %s link with %s", async (path, label, permission) => {
+    ["/staff", "Staff", "users.view", "Settings", "Team and roles"],
+    ["/staff", "Staff", "users.manage", "Settings", "Team and roles"],
+    ["/roles", "Roles", "users.view", "Roles", "Settings"],
+    ["/roles", "Roles", "users.manage", "Roles", "Settings"],
+    ["/roles", "Roles", "roles.manage", "Roles", "Settings"],
+  ])("opens %s and shows its %s link with %s", async (path, label, permission, title, menu) => {
     renderAt(path, 200, { ...ME, permissions: { [permission]: "all" } });
-    expect(await screen.findByRole("heading", { name: label })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
     // Roles and Staff are Settings pages: Settings in the sidebar leads to them, and the Settings menu lists them
-    expect(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("link", { name: label })).toHaveAttribute("href", path);
+    expect(within(screen.getByRole("navigation", { name: menu })).getByRole("link", { name: label })).toHaveAttribute("href", path);
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/roles");
   });
 
