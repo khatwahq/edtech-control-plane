@@ -99,6 +99,21 @@ describe("Reports, Overview", () => {
     expect(page.match(/(?<![\p{Script=Arabic}\p{M}])و\s*[A-Za-z0-9].{0,20}/gu)).toBeNull();
   });
 
+  it.each([
+    ["en", "What changed this week", /Active students rose by 19\.$/, /Active students rose by 85, the most at Sample Client 14 and Sample Client 03\./],
+    ["ar", "إيه اللي اتغيّر الأسبوع ده", /الطلاب النشطين زادوا 19\.$/, /الطلاب النشطين زادوا 85، أكترهم عند Sample Client 14 وعند Sample Client 03\./],
+  ] as const)("names who moved the students most only among several clients (%s)", async (language, title, alone, together) => {
+    const one = { id: "c1", name: "Sample Client 01" };
+    const show = (changes: Partial<OverviewReport>) => renderApp("/reports/overview", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, ...changes } : { results: [], count: 0, next: null, previous: null }));
+    const text = async () => (await screen.findByRole("region", { name: title })).textContent!.replace(/[\u2066-\u2069]/g, "");
+    show({});
+    expect(await text()).toMatch(together);
+    cleanup();
+    show({ client: one, week: { ...OVERVIEW_REPORT.week, students: { change: 19, clients: 1, most: [{ client: one, change: 19 }] }, few_active: [] } });
+    expect(await text()).toMatch(alone);
+  });
+
   it("lists what needs a person, each with the page where it is dealt with", async () => {
     open();
     const needs = await card("Needs you");
