@@ -31,6 +31,7 @@ from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.text import Truncator
 from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
@@ -282,6 +283,18 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
 PARTIAL_ALERT = "clients.golive_partial"
 
 
+def _partial_text(name: str, servers: list[str]) -> str:
+    """In both languages: whoever reads it has to act. It claims no earlier go-live, because a check alone can find such
+    a server. Long names are cut, so that both sentences fit an alert whole."""
+    client, labels = Truncator(name).chars(45), Truncator(", ".join(servers)).chars(80)
+    return (
+        f"العميل {client} لسه في UAT، بس السيرفرات دي متعلّمة Live أو ممكن تكون: {labels}. "
+        "اطلب الانتقال لـ Live عشان العميل كله يبقى Live. | "
+        f"Client {client} is still in UAT, but these servers are or may be marked Live: {labels}. "
+        "Ask for go-live, so that the whole client becomes Live."
+    )
+
+
 def _partial(client: Client) -> list[str]:
     """The servers in service that are, or may be, marked Live while the client is not. The alert says the same: it is
     opened, closed, or replaced when it names others. The caller holds the client's lock."""
@@ -298,8 +311,7 @@ def _partial(client: Client) -> list[str]:
         Severity.CRITICAL,
         subject_type=Subject.CLIENT,
         subject_id=client.pk,
-        text=f"Go-live of client {client.name} stopped half way: {', '.join(found)} may be marked Live already, and "
-        "the client is still in UAT. Ask for go-live again to finish it.",
+        text=_partial_text(client.name, found),
         dedupe=dedupe,
         link=f"/clients/{client.pk}",
     )

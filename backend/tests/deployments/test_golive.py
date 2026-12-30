@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from importlib import import_module
 
@@ -879,6 +880,7 @@ def test_a_go_live_that_stops_half_way_says_which_servers_are_live(
         f"/clients/{world.client.pk}",
     )
     assert first in alert.text and ("second" in alert.text) is (second == "maybe")
+    assert "لسه في UAT" in alert.text and "is still in UAT" in alert.text and alert.text.count(first) == 2
     assert "Marked Live already" in notices[-1][1]
     # a retry that ends before it asks the first server anything still knows that it is Live
     server.by_address[SECOND, "check"] = {"outcome": lost()}
@@ -1002,6 +1004,12 @@ def test_a_server_known_to_be_live_stays_so_when_the_next_answer_is_lost(
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
     assert half(boss, world)[first.label][1] == "yes"
+
+
+def test_the_alerts_text_claims_no_go_live_and_holds_both_languages_whole():
+    said = golive._partial_text("x" * 200, ["y" * 100] * 9)
+    assert len(said) <= 500 and said.endswith("so that the whole client becomes Live.")
+    assert not re.search(r"again|finish|stopped|تاني|يكمل", said)
 
 
 def test_the_watch_says_nothing_of_a_go_live_that_runs(
