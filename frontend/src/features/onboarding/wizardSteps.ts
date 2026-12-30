@@ -43,6 +43,17 @@ const REFUSED: Record<string, string> = {
   confirmation_mismatch: "The name you typed is not the server's name.", fingerprint_mismatch: "The fingerprint changed while you were looking at it. Read it again.", host_hold: "The one-hour wait is still running.", host_key_changed: "The confirmed fingerprint changed meanwhile. Start again.",
   owner_required: "Only an Owner can do this. After an account recovery an Owner has to wait too.", unknown_release: "That release cannot set a server up any more. Choose another.", wrong_state: "Something changed meanwhile. The page shows where it stands now.",
   step_up_required: "It needs your code. Try again.", server_archived: "This server is archived.",
+  // what the steps after the setup need, asked before the run starts
+  no_access_key: "Add at least one person's SSH key to Server access first.",
+  no_recovery_key: "Set the company recovery key first: the server's secrets are sealed to it.",
+  second_server: "This client has one domain only; a staging server needs a domain of its own.",
+  slug_length: "The client's short name must have 3 to 40 characters: it names the app folder.",
+  no_domain: "Record the client's domain first: the app's addresses are made from it.",
+  domain_not_apex: "The client's domain must be the main one, without www., api. or dashboard.",
+  endpoints_not_configured: "The panel's own registry host and hooks address are not set.",
+  no_features_key: "The panel has no signing key: the app could not check its features file.",
+  address_not_ipv4: "The sites step needs the server's IPv4 address.",
+  no_contact_email: "The contact address for certificates (ACME_CONTACT_EMAIL) is not set.",
 };
 export const refusalWords = (code: string | undefined): string | null => (code === undefined ? null : Object.hasOwn(REFUSED, code) ? REFUSED[code]! : Object.hasOwn(CODES, code) ? CODES[code]! : null);
 export const ALL_REFUSALS = Object.values(REFUSED);

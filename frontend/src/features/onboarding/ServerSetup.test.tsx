@@ -120,6 +120,20 @@ describe("the wizard's server steps", () => {
     expect(screen.getByText("sites log")).not.toBeVisible();
   });
 
+  it("a domain that is not pointed yet is a calm 'not yet', with what to fix in view", async () => {
+    const stages: PrepareRun["stages"] = [{ name: "sites", started_at: "2026-12-27T10:00:00Z", finished_at: "2026-12-27T10:01:00Z", exit_status: 3, lost: false, summary: { status: "failed", exit_code: 3, changed: 0, reason: "www has no A record" }, log: "" }];
+    open("prepare", { ...VIEW, prepare: run({ state: "failed", failure_code: "sites_dns_not_ready", stages }) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not ready yet: run it again later.");
+    expect(screen.getByText("www has no A record")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start again" })).toBeVisible();
+  });
+
+  it("an older release goes from the setup straight to the end", async () => {
+    open("prepare", { ...VIEW, prepare: run({ state: "closing" }) });
+    const stages = within(await screen.findByRole("list", { name: "Stages" }));
+    expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "done", "done", "running now"]);
+  });
+
   it("asks for the step's line again as soon as the prepare moves on", async () => {
     const user = userEvent.setup();
     const state = open("server_confirm", { ...VIEW, prepare: run({ state: "host_key_shown" }) });
