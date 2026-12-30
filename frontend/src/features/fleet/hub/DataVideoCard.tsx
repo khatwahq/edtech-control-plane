@@ -4,7 +4,7 @@ import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { useGetServerStatusQuery } from "@/features/status/statusApi";
-import { VIDEO_VIEW, useGetVideoLibraryQuery } from "@/features/video/videoApi";
+import { VIDEO_VIEW, connectedAt, useGetVideoLibraryQuery } from "@/features/video/videoApi";
 import { useT } from "@/i18n";
 import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { useBoardText } from "@/pages/designV2/useBoardText";
@@ -57,7 +57,7 @@ function VideoStorage({ clientId }: { clientId: string }) {
   if (!off && !library.currentData) return <span className="text-[12.5px] text-t3">…</span>;
   const data = off ? undefined : library.currentData;
   const [tone, state, note] = !data?.library_id ? ["neutral", "On the server", "Videos stay on the client's own server. Simpler, but it uses that server's disk and bandwidth."] as const
-    : data.connected_at === null ? ["warn", "VStream library linked, not connected yet", "The steps left are in the video library card below."] as const
+    : connectedAt(data) === null ? ["warn", "VStream library linked, not connected yet", "The steps left are in the video library card below."] as const
       : ["blue", "VStream library set up", "Videos go there once VStream video is switched on in Features."] as const;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">

@@ -1,8 +1,8 @@
-import type { LibraryAction, LibraryJob } from "./videoApi";
+import { type LibraryAction, type LibraryJob, type LibraryStep, type LibraryStepName, type VideoLibrary, connectedAt } from "./videoApi";
 
 /** What each request is called once it is made. */
 export const ACTION_TEXT: Record<LibraryAction, string> = {
-  create: "Create the library", check: "Check the settings", apply: "Apply the settings", connect: "Connect the library",
+  setup: "Set up the library", rotate: "Make a new key", create: "Create the library", check: "Check the settings", apply: "Apply the settings", connect: "Connect the library",
 };
 
 export const STATE_TEXT: Record<LibraryJob["state"], string> = {
@@ -39,11 +39,11 @@ export const FAILURE_TEXT: Record<string, string> = {
   client_changed: "The client's domain changed before it started. Nothing was sent.",
   link_changed: "The client's library changed before it started. Nothing was sent.",
 };
-/** Only "Apply settings" puts the settings right after such a connect, and only a connect asks for a test message. */
+/** Only "Apply settings" puts the settings right after such a connect, and only the setup asks for a test message. */
 const CONNECT_AFTER = "Once the settings are right, press {button}: only that asks for a test message.";
 /**
- * What to press after such a failure: told only to a person who has the button. `{button}` is the name of step 4's button
- * at that moment: "Connect", or "Connect again" once a connect went right.
+ * What to press after such a failure: told only to a person who has the button. `{button}` is the name of the setup's
+ * button at that moment.
  */
 const NEXT_TEXT: Record<string, string> = {
   created_not_set_up: "Press Apply settings.",
@@ -59,7 +59,7 @@ const NEXT_TEXT: Record<string, string> = {
 const OTHER_FAILURE = "It did not work.";
 /** The library may be there without the panel knowing it: a create looks for it by its name first. */
 const UNSURE_CREATE = "The library may have been made.";
-const UNSURE_CREATE_NEXT = "Look in VStream first, then press Create library: it finds a library that is already there and never makes a second one.";
+const UNSURE_CREATE_NEXT = "Press {button}: it finds a library that is already there and never makes a second one.";
 const UNSURE_CHANGE = "The change may have been made.";
 const UNSURE_CHANGE_NEXT = "Look in VStream first, or press Check settings.";
 
@@ -98,6 +98,53 @@ export const REFUSAL_TEXT: Record<string, string> = {
   stale_version: "Someone else changed this meanwhile. Look at it again, then try.",
   client_archived: "The client is archived. Nothing was sent.",
 };
+
+/** The four steps: what each is called and what it does. */
+export const STEP_TEXT: Record<LibraryStepName, [title: string, text: string]> = {
+  create: ["Create the library", "The panel makes it at VStream with this client's name, protected and open only to the client's own sites."],
+  settings: ["Write its settings", "The protection, the player and the watermark."],
+  server: ["Connect the server", "The panel writes the library's values on the client's server by itself. The site's API then restarts, for about a minute."],
+  test: ["Test message", "VStream sends its messages to the client's platform, and the panel asks for a test one."],
+};
+/** What a step waits for (never a failure): the badge, and what happens next. */
+export const WAITING_TEXT: Record<string, [badge: string, text: string]> = {
+  not_deployed: ["Waiting for the first deploy", "It goes on after the client's platform is deployed for the first time."],
+  no_server: ["Waiting for the client's server", "The client has no server in service yet."],
+  no_domain: ["Waiting for the client's domain", "Record the client's main domain first."],
+  server_scripts_too_old: ["Waiting for a newer release", "The release on the server cannot do this yet. Deploy a newer one first."],
+};
+export const WAITS_OTHERWISE: [badge: string, text: string] = ["Waiting · state", "It waits for something outside this step."];
+/** A lost answer: the setup looks for what was done before it does it again. */
+export const LOST_ANSWER = "The answer was lost, so this may have been done. The panel looks first, before it repeats anything.";
+export const NEEDS_TEXT: Record<string, string> = { library_key: "The library's own key is not ready yet. The panel connects the server once it is." };
+export const NEEDS_OTHERWISE = "Something is not ready yet, so the panel cannot go on.";
+
+export type ShownStep = Omit<LibraryStep, "state"> & { state: LibraryStep["state"] | "none" };
+
+/**
+ * The four steps as the newest job tells them. A job without steps (an older API, or only a check) leaves what the rest
+ * of the answer proves: a library that is linked, settings read as right, servers that hold the values, a test asked for.
+ */
+export function stepsOf(library: VideoLibrary): ShownStep[] {
+  const { job, connection, library_id } = library;
+  const names = Object.keys(STEP_TEXT) as LibraryStepName[];
+  if (job?.steps) return names.map((name): ShownStep => job.steps!.find((step) => step.name === name) ?? { name, state: "none", failure_code: "", at: null })
+    // a library linked by hand after a failed create is there, whatever the old job says
+    .map((step): ShownStep => (step.name === "create" && library_id !== null && (step.state === "failed" || step.state === "unknown") ? { ...step, state: "done", failure_code: "", at: null }
+      : step.state === "waiting" && !step.failure_code ? { ...step, state: "none" } : step));
+  const connected = connectedAt(library);
+  const read = job && library_id && job.library_id === library_id ? job.settings : [];
+  const done: Record<LibraryStepName, [boolean, string | null]> = {
+    create: [library_id !== null, null],
+    settings: [connected !== null || (protectionOf(job, library_id) === "right" && read.every((row) => row.state === "same")), null],
+    server: [connected !== null || Boolean(connection?.key_set_at), connection?.key_set_at ?? null],
+    test: [connected !== null, connected],
+  };
+  return names.map((name) => ({ name, state: done[name][0] ? "done" : "none", failure_code: "", at: done[name][1] }));
+}
+
+/** What went wrong in a step, in words. */
+export const failureText = (code: string): string => FAILURE_TEXT[code] ?? OTHER_FAILURE;
 
 export const SETTING_TEXT: Record<string, string> = {
   require_signed_urls: "Signed links only",
@@ -147,7 +194,8 @@ export function protectionOf(job: LibraryJob | null, libraryId: string | null): 
   return read.length === PROTECTION.length && read.every((row) => row.state === "same") ? "right" : "unchecked";
 }
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT, NEEDS_TEXT].flatMap((texts) => Object.values(texts))
+  .concat(...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, NEEDS_OTHERWISE, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>

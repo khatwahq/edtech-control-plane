@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { clientFinanceReaders, clientReaders, deployReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
+import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
@@ -11,6 +12,7 @@ import { clientPagePath } from "@/features/fleet/clientPath";
 import { type Server, useGetClientQuery, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { isOwner } from "@/features/fleet/hostRules";
 import { ServerEditor } from "@/features/fleet/ServerForm";
+import { VideoLibrarySteps } from "@/features/video/VideoLibraryCard";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText } from "@/pages/designV2/useBoardText";
@@ -134,11 +136,19 @@ function Prepare({ detail, part, onStep }: { detail: OnboardingDetail; part: "co
   );
 }
 
-/** The library's own card is on the client's Platform tab, which opens only for someone who may see the servers. */
+/** The library's four steps, as the client's Platform tab has them; that tab opens only for someone who may see the servers. */
 function VideoLibrary({ detail }: { detail: OnboardingDetail }) {
   const tx = useBoardText();
   const reads = useReads();
-  return reads(clientReaders) && reads(serverReaders) && reads(["video.view"]) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the video library")}</Go></Actions> : null;
+  const allowed = reads(clientReaders) && reads(["video.view"]);
+  const { currentData: client, error, refetch } = useGetClientQuery(detail.client.id, { skip: !allowed });
+  if (!allowed) return null;
+  return (
+    <>
+      {client ? <VideoLibrarySteps client={client} /> : error ? <QueryError compact title={tx("Could not load")} error={error} retry={refetch} /> : <Skeleton aria-hidden className="h-16 rounded-xl" />}
+      {reads(serverReaders) && <Actions><Go to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the video library")}</Go></Actions>}
+    </>
+  );
 }
 
 /** The list is one for every client, in Settings; only its keepers may open it (backend fleet/access_keys.py). */

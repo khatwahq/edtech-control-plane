@@ -7,7 +7,7 @@ import { readSources } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
 import { ALL_TEXTS, CONTROL_TEXT, FAILURE_TEXT, OPTION_TEXT, differingOptions, domainProblem } from "./libraryCodes";
-import type { LibraryJob, LibrarySetting, VideoLibrary } from "./videoApi";
+import type { LibraryJob, LibrarySetting, LibraryStep, LibraryStepName, LibraryStepState, VideoLibrary } from "./videoApi";
 
 // the first render of a file pays the module transform: give the waits room on a busy machine
 configure({ asyncUtilTimeout: 5000 });
@@ -18,10 +18,11 @@ const CLIENT = {
   pinned_release: null, pinned_release_tag: null, pin_attention: null, update_eligibility: { allowed: true, reason: "support_active" },
   created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", contacts: [],
 };
-const COMMAND = "sudo bash /usr/local/lib/edtech/video-install.sh --library 11111111-1111-4111-8111-111111111111 --site a.example.test,www.a.example.test --staff dashboard.a.example.test";
 const LIBRARY = "11111111-1111-4111-8111-111111111111";
-const NONE: VideoLibrary = { library_version: 0, library_id: null, connected_at: null, server: null, job: null };
-const LINKED: VideoLibrary = { library_version: 1, library_id: LIBRARY, connected_at: null, server: { command: COMMAND }, job: null };
+const NONE: VideoLibrary = { library_version: 0, library_id: null, connection: null, old_key: null, job: null };
+const LINKED: VideoLibrary = { ...NONE, library_version: 1, library_id: LIBRARY };
+const AT = "2026-12-30T10:00:00Z";
+const CONNECTED: VideoLibrary = { ...LINKED, connection: { connected_at: AT, key_last4: "x7Qp", key_set_at: AT, servers: [{ server: "s1", label: "web-1", set_at: AT }] } };
 const job = (extra: Partial<LibraryJob> = {}): LibraryJob => ({
   id: "j1", action: "create", state: "done", failure_code: "", library_name: "client-a", domains: ["a.example.test"], library_id: LIBRARY,
   settings_before: [], settings: [], created_at: "2026-12-30T10:00:00Z", finished_at: "2026-12-30T10:01:00Z", ...extra,
@@ -30,6 +31,11 @@ const setting = (extra: Partial<LibrarySetting>): LibrarySetting => ({ name: "ba
 
 const GUARDED = ["require_signed_urls", "allowed_domains_enabled", "allowed_domains"].map((name) => setting({ name, group: "protection", applied: true }));
 
+/** The four steps in order, by their states; `over` has more about one of them. */
+function STEPS(...args: [LibraryStepState, LibraryStepState, LibraryStepState, LibraryStepState, Partial<Record<LibraryStepName, Partial<LibraryStep>>>?]): LibraryStep[] {
+  const over = args[4] ?? {};
+  return (["create", "settings", "server", "test"] as const).map((name, index) => ({ name, state: args[index] as LibraryStepState, failure_code: "", at: args[index] === "waiting" ? null : AT, ...over[name] }));
+}
 interface Sent { method: string; path: string; body: unknown }
 /** `answers` are the reads in order, the last one again and again. */
 function serve(answers: (VideoLibrary | Response)[], { client = {}, write }: { client?: object; write?: (sent: Sent) => Response } = {}) {
@@ -86,7 +92,7 @@ describe("The client's video library: who sees it", () => {
 
   it("someone with video.view alone gets the Platform tab with this card only, and asks nothing they may not read", async () => {
     const { fetch } = open(serve([LINKED]), ["clients.view", "video.view"]);
-    expect((await card()).getByText(COMMAND)).toBeVisible();
+    expect((await card()).getByText("Linked")).toBeVisible();
     expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("aria-selected", "true");
     for (const name of ["Servers", "Domain and deploy", "Data and video", "Pinned release", "Deployments"]) expect(screen.queryByRole("heading", { name })).toBeNull();
     const asked = requestsOf(fetch);
@@ -101,35 +107,38 @@ describe("The client's video library: who sees it", () => {
   });
 
   it.each([[["features.manage"], true], [["features.sign"], true], [[], false]] as [string[], boolean][])("with %j the link to Features is there: %s", async (more, there) => {
-    open(serve([LINKED]), [...MANAGE, ...more]);
+    open(serve([CONNECTED]), [...MANAGE, ...more]);
     expect((await card()).queryAllByRole("link", { name: /Features/ })).toHaveLength(there ? 1 : 0);
   });
 
   it.each([["a viewer", VIEW, {}], ["an archived client", MANAGE, { status: "archived" }]])("reads only for %s", async (_who, keys, client) => {
     open(serve([LINKED], { client }), keys);
     const box = await card();
-    expect(box.getByText(COMMAND)).toBeVisible();
+    expect(box.getByText("Linked")).toBeVisible();
     expect(box.queryAllByRole("button")).toEqual([]);
   });
 });
 
 describe("The client's video library: its steps", () => {
-  it("creates with a fresh code and the version read, then follows the job to its end", async () => {
+  it("one button starts all of it, with a fresh code and the version read, then the page follows to the end", async () => {
     const user = userEvent.setup();
-    const served = serve([{ ...NONE, library_version: 3 }, { ...NONE, library_version: 3, job: job({ state: "queued", finished_at: null }) }, { ...LINKED, job: job() }]);
+    const setup = (state: LibraryJob["state"], steps: LibraryStep[]) => job({ action: "setup", state, finished_at: state === "done" ? AT : null, steps });
+    const served = serve([
+      { ...NONE, library_version: 3 },
+      { ...LINKED, library_version: 4, job: setup("running", STEPS("done", "running", "waiting", "waiting")) },
+      { ...CONNECTED, library_version: 4, job: setup("done", STEPS("done", "done", "done", "done")) },
+    ]);
     open(served);
     const box = await card();
-    expect(box.getAllByRole("heading", { level: 3 }).map((item) => item.textContent)).toEqual([
-      "Create the library", "Get the two secrets from VStream", "Run this on the client's server", "Connect the library", "Switch on the feature"]);
-    expect(box.queryByRole("button", { name: "Connect" })).toBeNull();
-    await user.click(box.getByRole("button", { name: "Create library" }));
+    expect(box.getAllByRole("heading", { level: 3 }).map((item) => item.textContent)).toEqual(["Create the library", "Write its settings", "Connect the server", "Test message"]);
+    expect(box.getAllByRole("button").map((item) => item.textContent)).toEqual(["Set up the library"]);
+    await user.click(box.getByRole("button", { name: "Set up the library" }));
     await confirm(user);
-    expect(await box.findByText("Waiting")).toBeVisible();
-    expect(served.sent).toEqual([{ method: "POST", path: "create/", body: { version: 3 } }]);
-    expect(box.getByRole("button", { name: "Create library" })).toBeDisabled();
-    expect(await box.findByText("Linked", undefined, { timeout: 9000 })).toBeVisible(); // read again by itself
-    expect(box.getByText(COMMAND)).toBeVisible();
-    expect(box.getByRole("button", { name: "Connect" })).toBeEnabled();
+    expect(await box.findByText("Running")).toBeVisible();
+    expect(served.sent).toEqual([{ method: "POST", path: "setup/", body: { version: 3 } }]);
+    expect(box.queryByRole("button", { name: /Set up|Finish|Try again/ })).toBeNull(); // nothing to press while it runs
+    expect(await box.findByText("Test message asked for", undefined, { timeout: 9000 })).toBeVisible(); // read again by itself
+    expect(box.queryByRole("button", { name: /Set up|Finish|Try again/ })).toBeNull();
   }, 20_000);
 
   it.each([
@@ -145,7 +154,7 @@ describe("The client's video library: its steps", () => {
     expect(box.queryByText(/^The panel makes it at VStream/)).toBeNull();
   });
 
-  it("a check needs no code; connect and apply do", async () => {
+  it("a check needs no code; the setup and apply do", async () => {
     const user = userEvent.setup();
     const served = serve([LINKED, { ...LINKED, job: job({ action: "check" }) }]);
     open(served);
@@ -153,10 +162,10 @@ describe("The client's video library: its steps", () => {
     await user.click(box.getByRole("button", { name: "Check settings" }));
     await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "check/", body: { version: 1 } }]));
     expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(box.getByRole("button", { name: "Connect" })).toBeEnabled());
-    await user.click(box.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(box.getByRole("button", { name: "Finish the setup" })).toBeEnabled());
+    await user.click(box.getByRole("button", { name: "Finish the setup" }));
     await confirm(user);
-    await waitFor(() => expect(served.sent.at(-1)).toEqual({ method: "POST", path: "connect/", body: { version: 1 } }));
+    await waitFor(() => expect(served.sent.at(-1)).toEqual({ method: "POST", path: "setup/", body: { version: 1 } }));
   });
 
   it.each([["check/", "Check settings", [LINKED]], ["", "Link this library", [{ ...NONE, job: job({ state: "failed", failure_code: "library_exists" }) }]]] as [string, string, VideoLibrary[]][])(
@@ -207,18 +216,10 @@ describe("The client's video library: its steps", () => {
   });
 
   it("says the test message was asked for, never that it arrived", async () => {
-    open(serve([{ ...LINKED, connected_at: "2026-12-30T10:00:00Z", job: job({ action: "connect" }) }]));
+    open(serve([CONNECTED]));
     const box = await card();
     expect(box.getByText("Test message asked for")).toBeVisible();
     expect(box.getByText(/does not say that the message arrived/)).toBeVisible();
-    expect(box.getByRole("button", { name: "Connect again" })).toBeVisible();
-  });
-
-  it("has no field to type in, and warns against writing the secrets here", async () => {
-    open(serve([LINKED]));
-    const box = await card();
-    expect(box.queryAllByRole("textbox")).toEqual([]);
-    expect(box.getByText(/never write them in the panel/)).toBeVisible();
   });
 
   it.each([["", "Record the client's main domain first."], ["www.a.example.test", "The client's domain must be the main one, without www., api. or dashboard."]])("with the domain %j asks for the main one, and offers no request", async (domain, text) => {
@@ -230,22 +231,21 @@ describe("The client's video library: its steps", () => {
 });
 
 describe("The client's video library: linked, but without a usable domain", () => {
-  it("still says that it is linked, though there is no line to run", async () => {
-    open(serve([{ ...LINKED, server: null }], { client: { domain: "www.a.example.test" } }));
+  it("still says that it is linked, and offers no request", async () => {
+    open(serve([LINKED], { client: { domain: "www.a.example.test" } }));
     const box = await card();
     expect(box.getByText("Linked")).toBeVisible();
     expect(box.getByText("The client's domain must be the main one, without www., api. or dashboard.")).toBeVisible();
-    expect(box.queryByText("The line appears here once the library is linked.")).toBeNull();
     expect(box.queryAllByRole("button")).toEqual([]);
   });
 });
 
 describe("The client's video library: how a request ended", () => {
-  it("an unsure create sends the person to VStream first", async () => {
+  it("an unsure create says that pressing again looks for the library first", async () => {
     open(serve([{ ...NONE, job: job({ state: "unknown", failure_code: "network", library_id: null }) }]));
     const box = await card();
     expect(box.getByText("Not sure")).toBeVisible();
-    expect(box.getByText(/^The library may have been made. Look in VStream first/)).toBeVisible();
+    expect(box.getByText(/^The library may have been made\. Press .*: it finds a library that is already there/)).toBeVisible();
     expect(box.queryByText("The panel could not reach VStream.")).toBeNull();
   });
 
@@ -261,6 +261,7 @@ describe("The client's video library: how a request ended", () => {
     expect(await box.findByText("Linked")).toBeVisible();
     expect(served.sent).toEqual([{ method: "PUT", path: "", body: { library_id: LIBRARY, version: 0 } }]);
     expect(box.queryByText(/already has a library/)).toBeNull(); // the old request says nothing any more
+    expect(box.getByRole("button", { name: "Finish the setup" })).toBeVisible();
   });
 
   it.each([[404, false], [500, true]])("a running job whose next read answers %i is not asked about again and again", async (status, says) => {
@@ -284,8 +285,8 @@ describe("The client's video library: how a request ended", () => {
   });
 
   const ENDS = {
-    en: { title: "Video library (VStream)", connect: "Connect", again: "Connect again", apply: "Apply settings", link: "Link this library", right: "Every setting is as it should be" },
-    ar: { title: "مكتبة الفيديو (VStream)", connect: "وصّل", again: "وصّل تاني", apply: "طبّق الإعدادات", link: "اربط المكتبة دي", right: "كل الإعدادات مظبوطة" },
+    en: { title: "Video library (VStream)", button: "Finish the setup", apply: "Apply settings", link: "Link this library", right: "Every setting is as it should be" },
+    ar: { title: "مكتبة الفيديو (VStream)", button: "كمّل التجهيز", apply: "طبّق الإعدادات", link: "اربط المكتبة دي", right: "كل الإعدادات مظبوطة" },
   };
   const plain = (box: ReturnType<typeof within>, text: RegExp) => box.getByText((_text: string, element: Element | null) => element?.tagName === "P" && text.test((element.textContent ?? "").replace(/[\u2068\u2069]/g, "")));
 
@@ -303,15 +304,12 @@ describe("The client's video library: how a request ended", () => {
     ["ar", "not_applied", false, /بُص على القايمة\. كمان رسالة التجربة متبعتتش\. دوس «طبّق الإعدادات»\. بعد ما الإعدادات تتظبط، دوس «BUTTON»: ده بس/],
     ["ar", "test_not_sent", false, /رسالة التجربة متبعتتش\. دوس «BUTTON»\.$/],
     ["ar", "test_unsure", null, /فممكن تكون اتبعتت\. .*دوس «BUTTON»\.$/],
-  ] as const)("(%s) a connect that ended with %s, test_sent %s, says what became of each, and names the button that is there", async (language, failure_code, test_sent, text) => {
+  ] as const)("(%s) an older connect that ended with %s, test_sent %s, says what became of each, and names the button that is there", async (language, failure_code, test_sent, text) => {
     const words = ENDS[language];
-    for (const [connected_at, name] of [[null, words.connect], ["2026-12-29T10:00:00Z", words.again]] as const) {
-      open(serve([{ ...LINKED, connected_at, job: job({ action: "connect", state: "failed", failure_code, ...(test_sent === undefined ? {} : { test_sent }) }) }]), MANAGE, language);
-      const box = await card(words.title);
-      expect(box.getByRole("button", { name })).toBeEnabled();
-      expect(plain(box, new RegExp(text.source.replace("BUTTON", name)))).toBeVisible();
-      cleanup();
-    }
+    open(serve([{ ...LINKED, job: job({ action: "connect", state: "failed", failure_code, ...(test_sent === undefined ? {} : { test_sent }) }) }]), MANAGE, language);
+    const box = await card(words.title);
+    expect(box.getByRole("button", { name: words.button })).toBeEnabled();
+    expect(plain(box, new RegExp(text.source.replace("BUTTON", words.button)))).toBeVisible();
   });
 
   it.each([
@@ -385,7 +383,7 @@ describe("The client's video library: how a request ended", () => {
     await card(ENDS[language].title);
     for (const line of Object.values(WHO[language])) expect(screen.queryByText(line)).toBeNull();
     cleanup();
-    open(serve([{ ...LINKED, server: null, job: failed({ action: "connect", failure_code: "test_not_sent", test_sent: false }) }], { client: { domain: "" } }), MANAGE, language);
+    open(serve([{ ...LINKED, job: failed({ action: "connect", failure_code: "test_not_sent", test_sent: false }) }], { client: { domain: "" } }), MANAGE, language);
     const box = await card(ENDS[language].title);
     expect((box.getByRole("heading", { level: 2 }).closest("section")!.textContent ?? "").replace(/[\u2068\u2069]/g, "")).not.toMatch(PRESS[language]);
   });
@@ -435,7 +433,7 @@ describe("The client's video library: how a request ended", () => {
     expect(await (await card()).findByRole("button", { name: "Try again" })).toBeVisible();
     await go("overview");
     await go("platform");
-    expect(await screen.findByText(COMMAND)).toBeVisible();
+    expect(await screen.findByText("Linked")).toBeVisible();
   });
 
   it.each([
@@ -489,31 +487,152 @@ describe("The client's video library: how a request ended", () => {
   });
 });
 
-describe("The client's video library: the line to run", () => {
-  it("is one exact line in a box that scrolls, and says what it asks, what ready means, the restart and what it needs", async () => {
-    open(serve([LINKED]));
-    const box = await card();
-    const line = box.getByText(COMMAND);
-    expect(line.textContent).toBe(COMMAND);
-    expect(line).toHaveClass("select-all", "whitespace-pre");
-    expect(line.parentElement).toHaveClass("overflow-x-auto");
-    expect(line.parentElement).toHaveAttribute("dir", "ltr");
-    expect(box.getByText(/API key, then the webhook secret. It needs a terminal: over ssh, use/).textContent).toMatch(/ use ssh -t\.$/);
-    expect(box.getByText(/does not mean that VStream accepted them/)).toBeVisible();
-    expect(box.getByText(/API restarts, for about a minute/)).toBeVisible();
-    expect(box.getByText(/^The script is on a server only after/).textContent).toMatch(/only after v1\.4\.2 is deployed there .* \(edtech-ops-setup\.sh\) ran once\.$/);
+describe.each(["en", "ar"] as const)("The client's video library: the four steps by themselves (%s)", (language) => {
+  const say = (text: string) => (language === "ar" ? BOARD_AR[text]! : text.replace(/ · (control|state)$/, ""));
+  const setup = (steps: LibraryStep[], extra: Partial<LibraryJob> = {}) => job({ action: "setup", state: "running", finished_at: null, steps, ...extra });
+  const show = (library: VideoLibrary, keys = MANAGE, client = {}) => { const served = serve([library], { client }); open(served, keys, language); return served; };
+  const box = () => card(say("Video library (VStream)"));
+  const text = (element: Element | null) => (element?.textContent ?? "").replace(/[\u2066-\u2069]/g, "");
+  const items = async () => { const list = (await box()).getByRole("list", { name: say("Steps of the setup") }); return [...list.children].map(text); };
+  const START = ["Set up the library", "Finish the setup", "Try again"];
+  const start = async () => { const at = await box(); return START.filter((name) => at.queryByRole("button", { name: say(name) })); };
+
+  it.each([
+    ["never started", NONE, "Set up the library", [], {}],
+    ["waiting in line", { ...NONE, job: setup(STEPS("queued", "waiting", "waiting", "waiting"), { state: "queued" }) }, null, ["Waiting · state"], {}],
+    ["running", { ...LINKED, job: setup(STEPS("done", "running", "waiting", "waiting")) }, null, ["Linked · state", "Running · state"], {}],
+    ["done", { ...CONNECTED, job: setup(STEPS("done", "done", "done", "done"), { state: "done", finished_at: AT }) }, null, ["Linked · state", "Done · state", "Done · state", "Test message asked for"], {}],
+    ["failed", { ...LINKED, job: setup(STEPS("done", "failed", "waiting", "waiting", { settings: { failure_code: "network" } }), { state: "failed", failure_code: "network" }) }, "Try again", ["Linked · state", "Failed"], { 1: "The panel could not reach VStream." }],
+    ["a lost answer", { ...LINKED, job: setup(STEPS("done", "done", "unknown", "waiting"), { state: "unknown" }) }, "Try again", ["Linked · state", "Done · state", "Not sure"], { 2: "The answer was lost, so this may have been done. The panel looks first, before it repeats anything." }],
+    ["before the first deploy", { ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting", { server: { failure_code: "not_deployed" }, test: { failure_code: "not_deployed" } }), { state: "done" }) }, "Finish the setup",
+      ["Linked · state", "Done · state", "Waiting for the first deploy", "Waiting for the first deploy"], { 2: "It goes on after the client's platform is deployed for the first time." }],
+  ] as [string, VideoLibrary, string | null, string[], Record<number, string>][])("%s: each step's state and reason, and the one button", async (_case, library, button, badges, reasons) => {
+    show(library);
+    const steps = await items();
+    expect(steps).toHaveLength(4);
+    badges.forEach((badge, index) => expect(steps[index]).toContain(say(badge)));
+    for (let index = badges.length; index < 4; index++) expect(steps[index]).not.toMatch(new RegExp(["Waiting · state", "Running · state", "Done · state", "Failed"].map(say).join("|")));
+    for (const [index, reason] of Object.entries(reasons)) expect(steps[Number(index)]).toContain(say(reason));
+    expect(await start()).toEqual(button ? [button] : []);
+    if (_case === "done") expect(steps[2]).toMatch(/30 (Dec|ديسمبر)/);
   });
 
-  it.each(["en", "ar"] as const)("nothing a person may copy holds an invisible or no-break character (%s)", async (language) => {
-    open(serve([LINKED]), MANAGE, language);
-    const box = await card(language === "ar" ? "مكتبة الفيديو (VStream)" : undefined);
-    const codes = [...box.getByText(COMMAND).closest("section")!.querySelectorAll("code")];
-    expect(codes.map((item) => item.textContent)).toEqual(["ssh -t", "v1.4.2", "edtech-ops-setup.sh", COMMAND]);
-    for (const item of codes) {
-      expect(item.textContent).toMatch(/^[\x20-\x7e]+$/); // plain characters only
-      expect(item.className).toMatch(/whitespace-(nowrap|pre)/);
-      for (const beside of [item.previousSibling, item.nextSibling]) expect(beside?.textContent ?? "").not.toMatch(/[\u00a0\u200b-\u200f\u2028-\u202f\u2060-\u2069\ufeff]/);
+  it.each([
+    ["not_deployed", "Waiting for the first deploy"], ["no_server", "Waiting for the client's server"], ["no_domain", "Waiting for the client's domain"],
+    ["server_scripts_too_old", "Waiting for a newer release"], ["something_new", "Waiting · state"],
+  ])("a wait for %s is said without looking like a fault, and can be gone on from", async (failure_code, badge) => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting", { server: { failure_code }, test: { failure_code } }), { state: "done" }) });
+    const at = await box();
+    expect(at.getAllByText(say(badge))).toHaveLength(2);
+    expect(at.queryByRole("alert")).toBeNull();
+    const section = at.getByRole("heading", { level: 2 }).closest("section")!;
+    expect(section.querySelector("[class*=text-bad], [class*=bg-bad], [class*=warn]")).toBeNull();
+    expect(text(section)).not.toContain(say("Failed"));
+    expect(await start()).toEqual(["Finish the setup"]);
+  });
+
+  it.each([["failed", "Try again"], ["unknown", "Try again"], ["waiting", "Finish the setup"]] as const)("after %s, the button asks for the same setup again, with a code", async (state, name) => {
+    const user = userEvent.setup();
+    const served = show({ ...LINKED, library_version: 6, job: setup(STEPS("done", "done", state, "waiting", { server: { failure_code: state === "waiting" ? "not_deployed" : "network" } }), { state: state === "waiting" ? "done" : state }) });
+    await user.click((await box()).getByRole("button", { name: say(name) }));
+    await user.type(within(await screen.findByRole("dialog")).getByRole("textbox"), "135790");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: language === "ar" ? "تأكيد" : "Confirm" }));
+    await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "setup/", body: { version: 6 } }]));
+  });
+
+  it("a job that ended before any step says why, and can be started again", async () => {
+    show({ ...NONE, job: setup(STEPS("waiting", "waiting", "waiting", "waiting"), { state: "failed", failure_code: "not_started" }) });
+    expect((await box()).getByText(say("It waited for an hour and never started."))).toBeVisible();
+    expect(await start()).toEqual(["Try again"]);
+  });
+
+  it("each of the client's servers has its own state", async () => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", "failed", "waiting", { server: { failure_code: "network", servers: [
+      { server: "s1", label: "web-1", state: "done", failure_code: "", at: AT }, { server: "s2", label: "web-2", state: "failed", failure_code: "something_new", at: AT }, { server: "s3", label: "web-3", state: "waiting", failure_code: "", at: null },
+    ] } }), { state: "failed", failure_code: "network" }) });
+    const rows = within((await box()).getByRole("list", { name: say("Servers") })).getAllByRole("listitem").map(text);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatch(new RegExp(`^web-1${say("Done · state")}30 `));
+    expect(rows[1]).toBe(`web-2${say("Failed")}${say("It did not work.")}`);
+    expect(rows[2]).toBe("web-3");
+  });
+
+  it.each([["something_else", "Something is not ready yet, so the panel cannot go on."]])("needs %s: said in words, with no field", async (needs, words) => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting"), { state: "done", needs }) });
+    const at = await box();
+    expect(at.getByText(say(words))).toBeVisible();
+    expect(at.queryAllByRole("textbox")).toEqual([]);
+  });
+
+  it.each([["a viewer", VIEW, {}], ["an archived client", MANAGE, { status: "archived" }], ["a client without a domain", MANAGE, { domain: "" }]])("needs the library's key: %s reads that it is not ready, and has no field", async (_who, keys, client) => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting"), { state: "done", needs: "library_key" }) }, keys, client);
+    const at = await box();
+    expect(at.getByText(say("The library's own key is not ready yet. The panel connects the server once it is."))).toBeVisible();
+    expect(at.getByRole("heading", { level: 2 }).closest("section")!.querySelector("input")).toBeNull();
+  });
+
+  it("a new key is asked for from the menu, after a question and a code", async () => {
+    const user = userEvent.setup();
+    const served = show(CONNECTED);
+    await user.click((await box()).getByRole("button", { name: say("More actions") }));
+    await user.click(await screen.findByRole("menuitem", { name: say("Make a new key") }));
+    const ask = within(await screen.findByRole("alertdialog", { name: say("Make a new key for this library?") }));
+    expect(served.sent).toEqual([]);
+    await user.click(ask.getByRole("button", { name: say("Make a new key") }));
+    await user.type(within(await screen.findByRole("dialog")).getByRole("textbox"), "135790");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: language === "ar" ? "تأكيد" : "Confirm" }));
+    await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "rotate/", body: { version: 1 } }]));
+  });
+
+  it.each([["no key yet", LINKED, MANAGE], ["a viewer", CONNECTED, VIEW]] as const)("no menu for %s", async (_case, library, keys) => {
+    show(library, [...keys]);
+    expect((await box()).queryByRole("button", { name: say("More actions") })).toBeNull();
+  });
+
+  it("the old key is a reminder until a person says it is deleted", async () => {
+    const user = userEvent.setup();
+    const served = show({ ...CONNECTED, old_key: { last4: "a1B2", since: AT } });
+    const note = within((await box()).getByRole("note"));
+    expect(text(note.getByText(say("Delete the library's old key in VStream")).parentElement)).toContain("a1B2");
+    await user.click(note.getByRole("button", { name: say("I deleted the old key") }));
+    await user.type(within(await screen.findByRole("dialog")).getByRole("textbox"), "135790");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: language === "ar" ? "تأكيد" : "Confirm" }));
+    await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "old-key-deleted/", body: { version: 1 } }]));
+  });
+
+  it("a viewer reads the reminder and who can act on it, without a button", async () => {
+    show({ ...CONNECTED, old_key: { last4: null, since: AT } }, VIEW);
+    const at = await box();
+    expect(within(at.getByRole("note")).queryByRole("button")).toBeNull();
+    expect(at.getByText(say("The next step is for someone who may manage clients' video."))).toBeVisible();
+  });
+
+  it("holds no secret, no command and no field, in any state: of the key, its last four only", async () => {
+    // the older answer's line is not shown either, even when it is sent
+    const old = { server: { command: "sudo bash /usr/local/lib/edtech/video-install.sh --library x" } };
+    for (const library of [NONE, { ...LINKED, ...old }, { ...CONNECTED, old_key: { last4: "a1B2", since: AT }, job: setup(STEPS("done", "done", "done", "done"), { state: "done" }) }, { ...LINKED, job: setup(STEPS("done", "done", "failed", "waiting"), { state: "failed" }) }] as VideoLibrary[]) {
+      show(library);
+      const at = await box();
+      const section = at.getByRole("heading", { level: 2 }).closest("section")!;
+      expect(section.querySelectorAll("input, textarea, code, pre")).toHaveLength(0);
+      expect(text(section)).not.toMatch(/sudo|bash|ssh|terminal|webhook secret|API key|\bpaste\b|\bcopy\b|انسخ|الصق|شغّل السطر|هات السر/i);
+      cleanup();
     }
+    show(CONNECTED);
+    const words = text((await box()).getByRole("list", { name: say("Steps of the setup") }));
+    expect(words).toContain("x7Qp");
+  });
+
+  it("an older API, without steps or a connection, still shows the card: it makes the library, and says what it cannot do", async () => {
+    show({ library_version: 0, library_id: null, connected_at: null, job: null });
+    expect((await box()).getAllByRole("button").map(text)).toEqual([say("Create library")]);
+    cleanup();
+    show({ library_version: 1, library_id: LIBRARY, connected_at: null, job: job() });
+    expect((await box()).getByText(say("The panel cannot do the rest by itself yet."))).toBeVisible();
+    expect(await start()).toEqual([]);
+    cleanup();
+    show({ library_version: 1, library_id: LIBRARY, connected_at: AT, job: job({ action: "connect" }) });
+    expect((await box()).getByText(say("Test message asked for"))).toBeVisible();
   });
 });
 
@@ -523,7 +642,8 @@ describe("Where the videos are, in Data and video", () => {
     ["no library", [NONE], "On the server"],
     ["the switch is off", [apiError(404, "not_found")], "On the server"],
     ["a library not connected", [LINKED], "VStream library linked, not connected yet"],
-    ["a connected library", [{ ...LINKED, connected_at: "2026-12-30T10:00:00Z" }], "VStream library set up"],
+    ["a connected library", [CONNECTED], "VStream library set up"],
+    ["a library connected through an older API", [{ library_version: 1, library_id: LIBRARY, connected_at: AT, job: null }], "VStream library set up"],
   ] as [string, (VideoLibrary | Response)[], string][])("with %s says so, from the library's own answer, asked for once", async (_case, answers, text) => {
     const { fetch } = open(serve(answers));
     const box = await storage();
@@ -576,7 +696,7 @@ describe("The client's video library: words and rules", () => {
     expect([...ALL_TEXTS, ...inFile].filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);
     open(serve([NONE]), MANAGE, "ar");
     const box = await card("مكتبة الفيديو (VStream)");
-    expect(box.getByRole("button", { name: "اعمل المكتبة" })).toBeVisible();
+    expect(box.getByRole("button", { name: "جهّز المكتبة" })).toBeVisible();
   });
 
   it.each([["en", "Click to select the whole library number"], ["ar", "دوس علشان تحدده كله"]] as const)("the library's number has its hint in the page's language (%s)", async (language, hint) => {
@@ -587,7 +707,7 @@ describe("The client's video library: words and rules", () => {
   it("asks for the code in Arabic", async () => {
     const user = userEvent.setup();
     open(serve([LINKED]), MANAGE, "ar");
-    await user.click((await card("مكتبة الفيديو (VStream)")).getByRole("button", { name: "وصّل" }));
+    await user.click((await card("مكتبة الفيديو (VStream)")).getByRole("button", { name: "كمّل التجهيز" }));
     expect(await within(await screen.findByRole("dialog")).findByText(/تغيير مكتبة الفيديو أو باقة الفيديو بتاعة عميل\./)).toBeVisible();
   });
 
