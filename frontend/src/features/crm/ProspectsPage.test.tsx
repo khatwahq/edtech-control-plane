@@ -44,11 +44,11 @@ describe("Leads list: gating (decision 21)", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/crm"))).toEqual([]);
   });
 
-  it("crm.view: the link sits under Business; the list shows, with nothing to change", async () => {
+  it("crm.view: the link sits under Workspace; the list shows, with nothing to change", async () => {
     renderApp("/crm/leads", READER, crmServer());
     expect(await screen.findByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
-    const business = within(screen.getByRole("region", { name: "Business" }));
-    expect(business.getByRole("link", { name: "Leads" })).toHaveAttribute("href", "/crm/leads");
+    const business = within(screen.getByRole("region", { name: "Workspace" }));
+    expect(business.getByRole("link", { name: /^Leads/ })).toHaveAttribute("href", "/crm/leads");
     expect(screen.queryByRole("button", { name: "New lead" })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Select Sample Prospect 1" })).toBeNull();
   });
@@ -277,9 +277,9 @@ describe("Leads list: search and the contact lookup", () => {
 
   it("an email address is looked up too, and the lookup's 429 is said in words", async () => {
     const user = userEvent.setup();
-    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled") : undefined)));
+    renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/prospects/lookup/" ? apiError(429, "throttled", { retry_after: 661 }) : undefined)));
     await user.type(await screen.findByRole("searchbox", { name: "Search leads" }), "sample@example.test{Enter}");
-    expect(await screen.findByText(/Too many contact requests for now/)).toBeVisible();
+    expect(await screen.findByText("Too many contact requests. Try again in 12 min.")).toBeVisible();
   });
 });
 

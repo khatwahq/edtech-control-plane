@@ -31,10 +31,9 @@ Every write but a create names the ``version`` it was made on (the client's for 
 
 from __future__ import annotations
 
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -44,10 +43,13 @@ from releases.models import RELEASE_READERS
 
 from . import serializers as s
 from . import services
+from .client_list import Pages, client_rows, listed_clients
+from .client_list import choice as _choice
+from .client_list import flag as _flag
+from .client_list import reader_key as _reader_key
 from .exceptions import StaleVersion
 from .models import (
     CLIENT_READERS,
-    IN_SERVICE_SERVERS,
     SERVER_READERS,
     Client,
     ClientContact,
@@ -57,39 +59,10 @@ from .models import (
 )
 
 
-class Pages(PageNumberPagination):
-    page_size = 50
-    page_size_query_param = "page_size"
-    max_page_size = 200
-
-
 def _valid(serializer_class, request, *, partial: bool = False) -> dict:
     serializer = serializer_class(data=request.data, partial=partial)
     serializer.is_valid(raise_exception=True)
     return dict(serializer.validated_data)
-
-
-def _reader_key(user, keys) -> str:
-    held = rbac.effective_permissions(user)
-    return next((key for key in keys if key in held), keys[0])
-
-
-def _choice(params, name: str, choices) -> str | None:
-    value = params.get(name)
-    if value is None or value == "":
-        return None
-    if value not in choices:
-        raise ValidationError({name: [f"One of {', '.join(choices)}."]})
-    return value
-
-
-def _flag(params, name: str) -> bool | None:
-    value = params.get(name)
-    if value in (None, ""):
-        return None
-    if value not in ("true", "false"):
-        raise ValidationError({name: ["true or false."]})
-    return value == "true"
 
 
 class HoldsAny(BasePermission):
@@ -149,30 +122,10 @@ class _ClientView(_MethodPermissions):
 
 class ClientListView(_ClientView):
     def get(self, request):
-        params = request.query_params
-        clients = (
-            Client.objects.for_user(request.user, _reader_key(request.user, self.read_permissions))
-            .select_related("pinned_release")
-            .annotate(in_service_servers=IN_SERVICE_SERVERS)  # the business-source warning flag, in the same query
-            .order_by(*Client._meta.ordering)  # an aggregate drops the model's default ordering
-        )
-        wanted = _choice(params, "status", Client.Status.values)
-        if wanted:
-            clients = clients.filter(status=wanted)
-        elif not _flag(params, "include_archived"):
-            clients = clients.exclude(status=Client.Status.ARCHIVED)  # kept for history, hidden by default
-        for name, choices in (
-            ("stage", Client.Stage.values),
-            ("kind", Client.Kind.values),
-            ("support_policy", Client.SupportPolicy.values),
-        ):
-            if value := _choice(params, name, choices):
-                clients = clients.filter(**{name: value})
-        if search := params.get("search", "").strip()[:100]:
-            clients = clients.filter(Q(name__icontains=search) | Q(slug__icontains=search))
+        clients = listed_clients(request.user, request.query_params)
         paginator = Pages()
         page = paginator.paginate_queryset(clients, request, view=self)
-        return paginator.get_paginated_response(s.ClientSerializer(page, many=True).data)
+        return paginator.get_paginated_response(client_rows(page))
 
     def post(self, request):
         client = services.create_client(

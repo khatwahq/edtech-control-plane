@@ -27,9 +27,24 @@ pytestmark = pytest.mark.django_db
 FINANCE = sorted(p.key for p in catalog.permissions() if p.key.startswith("finance."))
 
 
-def test_the_finance_permissions_are_the_four_of_the_design():
-    assert FINANCE == ["finance.manage", "finance.record_payment", "finance.revenue", "finance.view"]
-    assert [key for key in FINANCE if catalog.get(key).dangerous] == ["finance.manage"]
+def test_the_finance_permissions_are_the_design_s_the_expenses_and_partners_ones_and_the_export():
+    assert FINANCE == [
+        "finance.expenses.manage",
+        "finance.expenses.view",
+        "finance.export",
+        "finance.manage",
+        "finance.partners.manage",
+        "finance.partners.view",
+        "finance.record_payment",
+        "finance.revenue",
+        "finance.view",
+    ]
+    assert [key for key in FINANCE if catalog.get(key).dangerous] == [
+        "finance.expenses.manage",
+        "finance.export",
+        "finance.manage",
+        "finance.partners.manage",
+    ]
 
 
 @pytest.mark.parametrize("key", FINANCE)

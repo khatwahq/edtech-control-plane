@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith, page, requestsOf } from "@/test/api";
+import { openClientHub } from "@/test/clientHub";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail, Server } from "./fleetApi";
@@ -40,16 +41,14 @@ describe("The client's business link", () => {
   it("shows on the client's sheet only to a holder of clients.business_metrics", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.view", "clients.business_metrics"), serve());
-    await user.click(await screen.findByRole("button", { name: "Client A" }));
-    const sheet = within(await screen.findByRole("dialog", { name: "Client A" }));
+    const sheet = await openClientHub(user);
     expect(await sheet.findByRole("link", { name: "Business numbers" })).toHaveAttribute("href", "/clients/c1/business");
   });
 
   it("is hidden without it, and so is the nav item", async () => {
     const user = userEvent.setup();
     renderApp("/clients", meWith("clients.view", "clients.manage", "servers.view"), serve());
-    await user.click(await screen.findByRole("button", { name: "Client A" }));
-    const sheet = within(await screen.findByRole("dialog", { name: "Client A" }));
+    const sheet = await openClientHub(user);
     await sheet.findByText("Support policy");
     expect(sheet.queryByRole("link", { name: "Business numbers" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Business numbers" })).toBeNull();

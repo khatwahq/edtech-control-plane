@@ -19,6 +19,10 @@ urlpatterns = [
     path("clients/<uuid:pk>/features/sign/", views.ClientSignView.as_view(), name="features-client-sign"),
     path("clients/<uuid:pk>/features/requests/", views.ClientRequestsView.as_view(), name="features-client-requests"),
     path("clients/<uuid:pk>/features/files/", views.ClientFilesView.as_view(), name="features-client-files"),
+    # the client's "Powered by Khatwa" switch, written into the next signed file only when off
+    path(
+        "clients/<uuid:pk>/features/powered-by/", views.ClientPoweredByView.as_view(), name="features-client-powered-by"
+    ),
     # GAP 7: move a client from the Mac key to the panel's key (an Owner uploads the Mac-signed rotation)
     path(
         "clients/<uuid:pk>/features/mac-rotation/check/",

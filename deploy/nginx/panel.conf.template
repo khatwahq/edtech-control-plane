@@ -24,8 +24,34 @@ server {
 
     server_tokens off;
 
-    # The API takes small JSON bodies; the panel's edge refuses anything above 1 MB as well.
+    # The API takes small JSON bodies; the panel's edge refuses anything above 1 MB as well (but one route, below).
     client_max_body_size 1m;
+
+    # An expense's receipt upload, and nothing else: a file of up to 5 MB and its multipart wrapping. A location of its
+    # own repeats every line of "location /" below: change both together (backend/tests/test_receipt_body_limit.py).
+    location ~ "^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$" {
+        client_max_body_size 6m;
+
+        proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_redirect off;
+
+        proxy_set_header Host $host;
+        # The TCP peer, never the client's own header: a client cannot choose the address the lockout keys on.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # The hop secret (deploy/.env PANEL_PROXY_SECRET): the panel's edge refuses (421) every request without it, so
+        # another process on this host that connects to the loopback port cannot pass for nginx. Replaces any value a
+        # client sent. This file holds a secret: mode 0600, root only.
+        proxy_set_header X-Panel-Proxy-Secret "${PANEL_PROXY_SECRET}";
+
+        # gunicorn gives up after 30 s; nginx waits a little longer so the panel's own answer arrives.
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:${PANEL_LOCAL_PORT};

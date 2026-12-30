@@ -15,7 +15,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 
 from accounts.services import STEP_UP_PURPOSES
-from finance import finance_settings, invoice_views, invoices
+from finance import commission, finance_settings, invoice_views, invoices
 from finance.models import (
     Adjustment,
     Contract,
@@ -39,6 +39,7 @@ TODAY = date(2027, 2, 3)
 PERIOD = date(2027, 1, 1)
 INVOICES = "/api/finance/invoices/"
 PURPOSE = "finance.invoice"
+SELLER = "Made-up Seller Co"  # the Settings' company name, set by ``contracted`` when there is none
 BASE_FEE = 123_456  # conftest.first_version
 HYBRID = terms()  # rate 777 bp, minimum 98 765
 SALES = 31_337 + 4_242  # monthly_kit.report_dict's two days
@@ -74,8 +75,17 @@ def boss(db, clock):
     )
 
 
+def name_seller() -> None:
+    """The Settings' company name, unless there is one: nothing is issued without it."""
+    row = finance_settings.current()
+    if not row.company_name:
+        row.company_name = SELLER
+        row.save()
+
+
 def contracted(actor, clock, *, commission=HYBRID, **version) -> Platform:
     """A client with a ready server (for its reports) and a contract made through the API."""
+    name_seller()
     platform = Platform(contract_start=None)
     create(actor, clock, platform.client, version=first_version(**version), commission=commission)
     return platform
@@ -131,8 +141,10 @@ def read(actor, invoice: Invoice) -> dict:
 
 def issue(actor, clock, invoice: Invoice):
     actor.step_up(clock, PURPOSE)
-    version = Invoice.objects.get(pk=invoice.pk).version  # guard: unscoped-ok: test
-    return actor.send("post", path(invoice.pk, "issue"), {"version": version})
+    row = Invoice.objects.get(pk=invoice.pk)  # guard: unscoped-ok: test
+    # names whatever revenue share is missing (tests/finance/test_missing_share.py has the question itself)
+    named = [code for code in row.commission_notes if code in commission.TO_CONFIRM]
+    return actor.send("post", path(invoice.pk, "issue"), {"version": row.version, "confirm_missing_commission": named})
 
 
 def issued(actor, clock, platform: Platform) -> Invoice:
@@ -208,7 +220,7 @@ def test_the_beat_defaults_to_the_month_that_just_closed(boss, clock):
 
 
 def test_there_is_no_tax_line_at_all():
-    assert set(InvoiceLine.Kind.values) == {"base_fee", "commission", "adjustment"}
+    assert set(InvoiceLine.Kind.values) == {"base_fee", "commission", "adjustment", "charge", "order_credit"}
     assert not any("tax" in field.name for field in Invoice._meta.get_fields())
 
 
@@ -334,7 +346,7 @@ def test_an_adjustment_is_a_signed_line_audited_without_its_amount(boss, clock):
     assert lines(invoice) == [("base_fee", BASE_FEE), ("adjustment", -2_345)]
     assert invoice.total_minor == BASE_FEE - 2_345 and invoice.edited_at is not None
     (event,) = [e for e in events("finance.adjustment_added") if e.outcome == "success"]
-    assert set(event.details) == {"adjustment_id", "client_id", "invoice_id"}
+    assert set(event.details) == {"adjustment_id", "client_id", "invoice_id", "service"}
     assert no_amount_in(event.details, 2_345) and "corrected" not in json.dumps(event.details)
     assert Adjustment.objects.get().reason == "Report corrected after invoicing"  # guard: unscoped-ok: test
 
@@ -432,6 +444,7 @@ def test_the_due_date_uses_the_versions_payment_terms_else_the_settings_copied_a
     plain = contracted(boss, clock, commission=None)
     invoice = issued(boss, clock, plain)
     assert invoice.payment_terms_days == 30 and invoice.due_on == TODAY + timedelta(days=30)
+    row.refresh_from_db()
     row.payment_terms_days = 5
     row.save()
     assert draft_of(plain).due_on == TODAY + timedelta(days=30)  # copied: a later change never reaches it
@@ -573,11 +586,11 @@ def test_a_draft_is_not_voided(boss, clock):
     assert response.status_code == 409 and response.json()["code"] == "not_issued"
 
 
-def credit(actor, clock, invoice: Invoice, amount: int, reason: str = "Goodwill"):
+def credit(actor, clock, invoice: Invoice, amount: int, reason: str = "Goodwill", **said):
     actor.step_up(clock, PURPOSE)
     version = Invoice.objects.get(pk=invoice.pk).version  # guard: unscoped-ok: test
     return actor.send(
-        "post", path(invoice.pk, "credit-notes"), {"version": version, "amount_minor": amount, "reason": reason}
+        "post", path(invoice.pk, "credit-notes"), {"version": version, "amount_minor": amount, "reason": reason, **said}
     )
 
 
@@ -674,7 +687,7 @@ def test_the_database_refuses_every_change_to_issued_documents_whatever_the_clie
             "amount_minor, basis) VALUES (gen_random_uuid(), now(), now(), %s, 9, 'base_fee', 'x', 1, '{}')",
             [pk],
         ),
-        ("TRUNCATE finance_invoiceline", []),
+        ("TRUNCATE finance_invoiceline CASCADE", []),  # CASCADE: a billed order references it
         ("UPDATE finance_creditnote SET amount_minor = 1", []),
         ("DELETE FROM finance_creditnote", []),
         ("TRUNCATE finance_creditnote CASCADE", []),  # CASCADE: a send record (PR F9) references it

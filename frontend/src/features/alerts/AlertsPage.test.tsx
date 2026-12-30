@@ -39,13 +39,13 @@ describe("Alerts page", () => {
   it("opens for a finance reader without an alerts permission, as the API does for an alert audience", async () => {
     renderApp("/alerts", meWith("finance.view"), serve());
     expect(await screen.findByRole("heading", { name: "Alerts", level: 2 })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Alerts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument();
   });
 
   it("is closed without an alerts permission, even on a direct URL", async () => {
     const { fetch } = renderApp("/alerts", meWith("servers.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Inbox/ })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/alerts"))).toEqual([]);
   });
 
@@ -59,9 +59,12 @@ describe("Alerts page", () => {
     expect(critical).toHaveClass("bg-severity-critical", "text-severity-critical-foreground");
     expect(warning).toHaveAttribute("data-severity", "warning");
     expect(warning).toHaveClass("bg-severity-warning", "text-severity-warning-foreground", "border-severity-warning-edge");
-    const title = screen.getByRole("heading", { name: "Alerts", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, no banner, no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+    // the second page of the Inbox: its title and its tabs, this one current, and the same entry current in the sidebar
+    expect(screen.getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
+    const tabs = within(screen.getByRole("navigation", { name: "Inbox" }));
+    expect(tabs.getByRole("link", { name: "Messages" })).toHaveAttribute("href", "/inbox");
+    expect(tabs.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /^Inbox/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("lists the active alerts with their severity and flags an undelivered message", async () => {
@@ -74,7 +77,7 @@ describe("Alerts page", () => {
     expect(tls).toHaveTextContent("Warning");
     expect(tls).toHaveTextContent("A message was not delivered");
     expect(down).not.toHaveTextContent("not delivered");
-    expect(screen.getByRole("link", { name: "Alerts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument();
     expect(requestsOf(fetch)).toContain("GET /api/alerts/?state=active");
   });
 

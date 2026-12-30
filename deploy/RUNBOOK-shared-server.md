@@ -286,8 +286,8 @@ D=$(deploy/scripts/env-value.sh PANEL_DOMAIN) \
 && nginx -t
 ```
 
-**You should see:** `server_name panel.<ip-dashed>.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` (8090 unless
-you set `PANEL_LOCAL_PORT`), `1` (the hop secret line; its value is not printed), then
+**You should see:** `server_name panel.<ip-dashed>.sslip.io;`, `proxy_pass http://127.0.0.1:<PORT>;` twice (8090 unless
+you set `PANEL_LOCAL_PORT`), `2` (the hop secret lines; their value is not printed), then
 `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` and `... test is successful`.
 
 - **Only if the test is successful**, reload (a reload keeps every open connection of the other sites). First check
@@ -597,7 +597,8 @@ sleep 60; docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml 
 **You should see:** `backup: OK ...`, the new hash, `OK` from check-env, the build, migrations, `UPDATE DONE`, then
 the services as in step 7 (ports only `127.0.0.1:<PORT>->8090/tcp`). Run step 12 again. The nginx site and the
 certificate need nothing: they do not change with the panel's code. If the developer says a commit changed
-`deploy/nginx/panel.conf.template`, they will give you the exact steps.
+`deploy/nginx/panel.conf.template`, they will give you the exact steps. The first such change is "Receipts above 1 MB"
+below.
 
 **A panel installed before the hop secret existed** (its nginx site has no `X-Panel-Proxy-Secret` line): run the update
 block above once. It stops at check-env (`FIX: PANEL_PROXY_SECRET is required with PANEL_MODE=proxy`, then `UPDATE
@@ -650,10 +651,57 @@ the checked-out script. certbot already edited the panel's site file, so the lin
    The loopback port must now say `without the hop secret: 421`, and `https://<domain>/` must work as before. Then
    `rm /root/control-plane-*.conf.before-hop-secret`.
 
-To **rotate** the secret later: delete the `PANEL_PROXY_SECRET=` line from `deploy/.env`, run
+To **rotate** the secret later (the panel's file holds it twice once "Receipts above 1 MB" below is done): delete the `PANEL_PROXY_SECRET=` line from `deploy/.env`, run
 `deploy/scripts/add-proxy-secret.sh`, replace the value in each site file as in 2 (remove the old line first), reload
 nginx, then `docker compose -f deploy/compose.prod.yml -f deploy/compose.proxy.yml up -d edge`. Requests fail with 421
 between the nginx reload and the edge's restart (seconds).
+
+### Receipts above 1 MB on an installed panel
+
+Once, after the update that contains expense receipts. The edge comes with the update. The panel's live nginx site file
+does not: it was rendered at install and certbot edited it since. Until this is done, nginx refuses a receipt above
+1 MB with 413; smaller ones work. The command adds one `location`, for the receipt upload only: a copy of the file's own
+`location /` with a 6 MB limit. Every other route keeps 1 MB. The file holds the hop secret: it stays root-only and
+nothing of it is printed.
+
+```sh
+F=/etc/nginx/sites-available/control-plane-panel.conf; B=/root/control-plane-panel.conf.before-receipts
+if grep -q '/receipts/' "$F"; then echo "ALREADY THERE"; else
+  cp -p "$F" "$B" && chmod 600 "$F" "$B" \
+  && awk '
+    $1 == "location" && $2 == "/" && $3 == "{" { inside = 1; own = $0 "\n"
+      print "    location ~ \"^/api/finance/expenses/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/receipts/$\" {"
+      print "        client_max_body_size 6m;"; next }
+    inside { own = own $0 "\n"; print; if ($1 == "}") { inside = 0; printf "\n%s", own }; next }
+    { print }' "$B" > "$F" \
+  && echo "$(grep -c '/receipts/' "$F") upload location, $(grep -c 'client_max_body_size 6m;' "$F") limit of 6m, mode $(stat -c %a "$F")"
+fi
+nginx -t
+```
+
+**You should see:** `1 upload location, 1 limit of 6m, mode 600`, then `test is successful`. If not, put the file back
+without reloading: `cp -p /root/control-plane-panel.conf.before-receipts
+/etc/nginx/sites-available/control-plane-panel.conf`, then `nginx -t`, and send the error lines to the developer. Only
+if it is, after checking with the server's owner as in step 9 that nobody has pending nginx edits in another site's file:
+
+```sh
+nginx -t && systemctl reload nginx && systemctl is-active nginx
+```
+
+Then check it (nothing is signed in, so nothing is stored):
+
+```sh
+D=$(/opt/control-plane/deploy/scripts/env-value.sh PANEL_DOMAIN)
+head -c 5000000 /dev/zero > /tmp/5mb; head -c 2000000 /dev/zero > /tmp/2mb
+send() { curl -sS -o /dev/null -w "$1 %{http_code}\n" -X POST -H 'Content-Type: application/octet-stream' --data-binary "@$2" "https://$D$3"; }
+send "receipt upload, 5 MB:" /tmp/5mb /api/finance/expenses/00000000-0000-4000-8000-000000000042/receipts/
+send "another route, 2 MB:" /tmp/2mb /api/finance/expenses/
+rm -f /tmp/5mb /tmp/2mb
+```
+
+**You should see:** `receipt upload, 5 MB: 403` (it got through to the panel, which refuses a request with no session)
+and `another route, 2 MB: 413`. A `413` on the first line means the new `location` is not loaded, or the edge was not
+updated. Then `rm /root/control-plane-panel.conf.before-receipts`.
 
 `UPDATE STOPPED` and going back: as in `deploy/RUNBOOK.md` step 18, with both `-f` files in every compose command.
 

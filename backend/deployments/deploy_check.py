@@ -62,6 +62,25 @@ def _of(user, permissions: dict, client: Client, server: Server, release: Releas
     return "ready_to_deploy"
 
 
+def _in_use(client_ids):
+    # guard: unscoped-ok: the servers of clients whose deploy permission the caller holds (checked by the callers)
+    servers = Server.objects.select_related("installed_release").filter(client_id__in=client_ids)
+    return servers.filter(archived_at__isnull=True).exclude(status=Server.Status.DECOMMISSIONED)
+
+
+def statuses(user, client_ids, held) -> dict:
+    """``{client id: status}``: ``ok`` exactly when ``check`` says a release runs, with no dry run of the others."""
+    # guard: unscoped-ok: the clients of onboardings the caller may read; only a status leaves this module
+    clients = Client.objects.filter(pk__in=client_ids)
+    found = {client.pk: BLOCKED if prechecks.permission_for(client) in held else OFF for client in clients}
+    servers = list(_in_use([pk for pk, status in found.items() if status != OFF]))
+    reported = prechecks.reported_versions([server.pk for server in servers])
+    for server in servers:
+        if prechecks.known_version(server, reported.get(server.pk, "")):
+            found[server.client_id] = STATUS["release_running"]
+    return found
+
+
 def check(user, client_id) -> tuple[str, str]:
     # guard: unscoped-ok: the client of an onboarding the caller may read; only a code leaves this module
     client = Client.objects.select_related("pinned_release").filter(pk=client_id).first()
@@ -70,9 +89,7 @@ def check(user, client_id) -> tuple[str, str]:
     permissions = rbac.effective_permissions(user)
     if prechecks.permission_for(client) not in permissions:
         return "hidden", OFF
-    # guard: unscoped-ok: the servers of that client, for a holder of its deploy permission
-    servers = Server.objects.select_related("installed_release").filter(client_id=client_id, archived_at__isnull=True)
-    servers = list(servers.exclude(status=Server.Status.DECOMMISSIONED).order_by("-created_at"))
+    servers = list(_in_use([client_id]).order_by("-created_at"))
     if not servers:
         return "server_missing", BLOCKED
     release = _release_for(client)

@@ -396,11 +396,18 @@ def document_html(
     periods: Sequence[str] = (),
     closing_detail: str = "",
     pay_url: str | None = None,
+    footnote: str = "",
 ) -> str:
-    """An issued document. The optional payment slot is empty unless supplied with an HTTPS URL."""
+    """An issued document. The optional payment slot is empty unless supplied with an HTTPS URL. ``footnote`` is the
+    seller's own line of plain text, in whichever language it was written (its direction is its own)."""
     content = facts_html(facts, lang=lang) + rows_html(rows, strong_last=True, lang=lang, periods=periods, mono=True)
     if pay_url and pay_url.startswith("https://"):
         button = _button("Pay now", pay_url, lang=lang)
         content += f'<table {_TABLE} style="margin-top:20px"><tr><td>{button}</td></tr></table>'
     content += _note(closing, "▦", detail=closing_detail, lang=lang, mono=True)
+    if footnote:
+        content += (
+            f'<p class="mail-muted" dir="auto" style="margin:0 0 20px;color:{MUTED};font-size:15px;{_WRAP}">'
+            f"{escape(footnote)}</p>"
+        )
     return layout(title, content, footer=sender, name=sender, kind=kind, subtitle=subtitle, lang=lang, mono=True)

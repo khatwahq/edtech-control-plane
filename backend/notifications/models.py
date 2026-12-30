@@ -11,6 +11,13 @@ the alert rows themselves are the in-app channel.
 Texts are written by the code that raises the alert. They name the condition and its server or client; they never
 carry a secret, a token, a key, a signature or a student's personal data (the callers' contract, design §6.1).
 Email notifications store the recipient's id, never the address. Rows are never deleted by the application.
+
+An alert row can also be a **message** (``message``; ``services.tell``): news that a piece of work finished well. It is
+no condition, so it is written already resolved, at ``info``: whatever reads open alerts (health, Today, the counts of
+problems) never sees it. Only the inbox shows it, and nothing is sent about it.
+
+An ``InboxState`` is what one person did with one alert in their inbox (``notifications.inbox``): read it, put it away.
+It is theirs alone and never changes the alert.
 """
 
 from __future__ import annotations
@@ -27,7 +34,14 @@ ALERT_READERS = ("alerts.view", "alerts.ack")
 # An alert may be meant for the holders of one permission only, and Owners: its ``audience`` (design/finance.md §7.4,
 # so an operator never sees a client's payment state). Such an alert is shown in-app and emailed only to them, never to
 # the other alert readers, and never sent to Telegram (one shared chat that no permission can narrow; FQ11).
-AUDIENCES = ("finance.view",)
+AUDIENCES = ("finance.view", "finance.manage", "finance.expenses.view")
+# Who holds an audience: the permission itself, or one that reads the same things.
+AUDIENCE_HOLDERS = {
+    "finance.view": ("finance.view",),
+    "finance.manage": ("finance.manage",),  # something only its holders can decide
+    "finance.expenses.view": ("finance.expenses.view", "finance.expenses.manage"),
+}
+AUDIENCE_READERS = tuple(key for keys in AUDIENCE_HOLDERS.values() for key in keys)
 # An alert for Owners alone (the suspension proposal, design/finance.md §5): no permission reaches it, whatever a person
 # holds (alerts.view, finance.view, every other one); only the Owner role does. Not a permission key (no dot), so it can
 # never be granted, and it is never sent to Telegram either.
@@ -56,7 +70,7 @@ class Subject(models.TextChoices):
 
 
 class AlertQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(ALERT_READERS + AUDIENCES)
+    scope_permissions = frozenset(ALERT_READERS + AUDIENCE_READERS)
 
 
 class Alert(BaseModel):
@@ -78,6 +92,12 @@ class Alert(BaseModel):
     )
     acknowledged_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
+    # What a person marked in their inbox holds for one revision: an escalation starts the next one, so the alert is
+    # unread again for everyone. Not ``version``, which an acknowledgement moves too.
+    revision = models.PositiveSmallIntegerField(default=1)
+    escalated_at = models.DateTimeField(null=True, blank=True)  # the last escalation
+    # news for the inbox, not a condition (services.tell): never open, never sent, once per ``dedupe`` for good
+    message = models.BooleanField(default=False, db_default=False)
 
     objects = ScopedManager.from_queryset(AlertQuerySet)()
 
@@ -107,6 +127,14 @@ class Alert(BaseModel):
             models.CheckConstraint(
                 condition=Q(link="") | Q(link__regex=LINK_PATTERN), name="notifications_alert_link_is_a_panel_path"
             ),
+            models.CheckConstraint(
+                condition=Q(message=False)
+                | Q(severity="info", resolved_at__isnull=False, acknowledged_at__isnull=True),
+                name="notifications_alert_message_is_no_problem",
+            ),
+            models.UniqueConstraint(
+                fields=["dedupe"], condition=Q(message=True), name="notifications_alert_one_message_per_dedupe"
+            ),
         ]
 
     def __str__(self) -> str:
@@ -114,7 +142,7 @@ class Alert(BaseModel):
 
 
 class NotificationQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(ALERT_READERS + AUDIENCES)  # the delivery state shown with an alert
+    scope_permissions = frozenset(ALERT_READERS + AUDIENCE_READERS)  # the delivery state shown with an alert
 
 
 class Notification(BaseModel):
@@ -208,3 +236,30 @@ class Notification(BaseModel):
 
     def __str__(self) -> str:
         return f"Notification {self.pk}"
+
+
+class InboxStateQuerySet(ScopedQuerySet):
+    owner_field = "user"  # SELF only: nobody reads what another person has read
+
+
+class InboxState(BaseModel):
+    """One person read (and maybe put away) one alert, as it was at ``revision``. No row, or a row of an earlier
+    revision: unread. The alert's text and details are never copied here: what the person sees is read from the alert,
+    with the permissions they hold then. Written only by ``notifications.inbox``; never deleted by the application."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    # CASCADE: an alert is deleted by the development seed alone, and the state means nothing without it
+    alert = models.ForeignKey(Alert, on_delete=models.CASCADE, related_name="inbox_states")
+    revision = models.PositiveSmallIntegerField()
+    read_at = models.DateTimeField()
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(InboxStateQuerySet)()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "alert"], name="notifications_one_inbox_state_per_person"),
+        ]
+
+    def __str__(self) -> str:
+        return f"InboxState {self.pk}"

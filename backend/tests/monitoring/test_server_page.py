@@ -141,6 +141,17 @@ def test_cost_and_provider_values_for_their_holders(clock, server):
     assert data["provider"]["matched_by"] == "provider_ref"
 
 
+def test_the_provider_part_reads_neither_the_sync_state_nor_the_usage(clock, server):
+    instance()
+    actor = sign_in(clock, "p@example.test", {"servers.view": "all", "servers.provider": "all"})
+    with CaptureQueriesContext(connection) as queries:
+        data = read(actor, server)
+    assert data["provider"]["instance_id"] == 1001
+    sql = [query["sql"] for query in queries.captured_queries]
+    assert not any("monitoring_providersync" in s for s in sql)
+    assert sum('FROM "monitoring_serverhealth"' in s for s in sql) == 1  # the page's own, no second one for usage
+
+
 def test_nothing_reported_and_nothing_recorded_is_null(clock):
     bare = make_server()
     actor = sign_in(clock, "all@example.test", {"servers.view": "all", "servers.provider": "all"})

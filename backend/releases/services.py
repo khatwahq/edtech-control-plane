@@ -29,7 +29,7 @@ from django.utils import timezone
 from audit import services as audit
 from rbac import services as rbac
 
-from . import github, server_scripts
+from . import github, readiness, server_files, server_scripts
 from .exceptions import Conflict, CoolingDown, Forbidden, NotFound, PollFailed, StaleVersion, VersionRequired
 from .models import Release, ReleasePollState
 
@@ -242,7 +242,7 @@ ScriptsRefused = server_scripts.Refused
 ScriptsListed = server_scripts.Listed
 SCRIPTS_PREFIX = server_scripts.PREFIX
 listed_server_scripts = server_scripts.listed
-usable_for_prepare = server_scripts.usable
+usable_for_prepare = server_files.usable
 check_server_script = server_scripts.check_file
 check_server_scripts = server_scripts.check_all
 FetchError = github.FetchError
@@ -253,3 +253,21 @@ def fetch_server_script(listing: server_scripts.Listed, name: str) -> bytes:
     content = github.fetch_file(listing.git_sha, server_scripts.PREFIX + name)
     server_scripts.check_file(listing, name, content)
     return content
+
+
+listed_server_files = server_files.listed  # the files a release's server-app.sh installs, or None (before v1.3.1)
+
+
+def fetch_server_file(listing: server_scripts.Listed, role: str, path: str) -> bytes:
+    """One listed file from the release's commit, checked against its signed sha256."""
+    content = github.fetch_file(listing.git_sha, path)
+    server_scripts.check_file(listing, role, content)
+    return content
+
+
+# --- whether a release may be deployed (releases.readiness): the list and the deploy pre-checks share one rule ------
+
+NOT_BUILT = readiness.NOT_BUILT
+release_refusal = readiness.refusal
+mirrored_images = readiness.images
+built_for = readiness.built_for

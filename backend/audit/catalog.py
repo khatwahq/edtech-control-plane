@@ -95,7 +95,7 @@ _register("users.invitation_resent", "Invitation sent again", "invitations_close
 _register("users.invitation_cancelled", "Invitation cancelled", "revoked_count", "invitations_closed")
 _register("users.deactivated", "Staff user deactivated", "revoked_count", "invitations_closed", "dangerous_held")
 _register("users.reinvited", "Deactivated staff user invited again", "roles", "dangerous")
-_register("users.preferences_changed", "Own language or theme changed", "language", "theme")
+_register("users.preferences_changed", "Own language, theme or sidebar changed", "language", "theme", "sidebar")
 _register("users.activated", "Invited staff user activated", "dangerous", "dangerous_effective_at")
 _register("users.totp_reset", "Authenticator reset by an Owner", "reason_given", "dangerous_suspended_until")
 _register(
@@ -197,6 +197,7 @@ _register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip
+_register("client.server_marked_live", "A server was marked Live after its demo data removal", "purge_id", "server_id")
 _register("clients.contact_added", "Client contact added", "contact_id")
 _register("clients.contact_updated", "Client contact edited", "contact_id", "fields")
 _register("clients.contact_removed", "Client contact removed", "contact_id")
@@ -219,6 +220,9 @@ _register(
     "hold_until",
     "reverted",
 )
+# the people who may log in to client servers (O4): the public fingerprint and how many servers have the key, no name
+_register("server_access.added", "SSH key added to the server access list", "fingerprint", "servers")
+_register("server_access.removed", "SSH key removed from the server access list", "fingerprint", "servers")
 _register(
     "server.host_key_mismatch",
     "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",
@@ -227,9 +231,8 @@ _register(
     "reason",
     "command",
 )
-_register(
-    "server.ssh_key_generated", "Server SSH key generated (host)", "credential_id", "kind", "fingerprint", "expires_at"
-)
+_register("server.ssh_keys_requested", "Server SSH keys requested", "request_id", "replace")
+_register("server.ssh_key_generated", "Server SSH key generated", "credential_id", "kind", "fingerprint", "expires_at")
 _register(
     "server.ssh_key_rotated",
     "Server SSH key rotated (host)",
@@ -276,7 +279,10 @@ _register(
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
-    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
+    "baseline_status", "baseline_exit", "baseline_changed",
+    "app_status", "app_exit", "app_changed", "env_status", "env_exit",
+    "env_changed", "sites_status", "sites_exit", "sites_changed",
+    "harden_status", "harden_exit", "harden_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
@@ -368,6 +374,13 @@ _register(
     "package_version",
     "reason_given",
 )
+# The client's "Powered by Khatwa" switch (on the client; the signer writes it into the next file only when it is off).
+_register(
+    "features.powered_by_set",
+    "Client's Powered by Khatwa signature switched",
+    "powered_by_khatwa",
+    "reason_given",
+)
 _register("features.sign_cancelled", "Features signing request cancelled (Owner)", "request_id", "kind")
 _register(
     "features.file_signed",
@@ -385,6 +398,7 @@ _register(
     "risky",
     "support_whatsapp",
     "support_whatsapp_changed",
+    "powered_by_khatwa",
     "approver_id",
 )
 _register("features.sign_refused", "Features signing refused by the signer", "request_id", "kind")
@@ -628,6 +642,7 @@ _register("alert.resolved", "Alert resolved (its condition cleared)", "kind", "s
 _register(
     "notification.failed", "Alert message not delivered after every attempt", "channel", "event", "attempts", "error"
 )
+_register("notification.told", "Inbox message written: work finished well", "kind", "subject_type", "subject_id")
 _register("audit.anchor_queued", "Audit chain head queued for Telegram (the daily anchor)", "seq")
 _register(
     "notification.test_queued", "Test message queued on each channel (host command send_test_messages)", "channels"
@@ -685,7 +700,7 @@ _register(
 # Ids, slugs and field NAMES only: never a prospect's name, a phone number, an email address, notes or a description.
 # A refused reveal or duplicate check (the contact throttle) is recorded as refused with ``refusal`` "throttled".
 _register(
-    "crm.prospect_created", "Lead created", "assignee_id", "source", "stage", "contacts",
+    "crm.prospect_created", "Lead created", "assignee_id", "source", "stage", "contacts", "fields",
 )  # fmt: skip
 _register("crm.prospect_updated", "Lead edited", "fields")
 _register(
@@ -713,6 +728,13 @@ _register("crm.followup_cancelled", "Follow-up cancelled (automatic: the lead wa
 _register("crm.stage_saved", "Pipeline stage added or edited", "slug", "fields", "created")
 _register("crm.lost_reason_saved", "Lost reason added or edited", "slug", "fields", "created")
 _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "created")
+# --- catalogs: the providers, regions and server plans a form offers (§6.2zk) ----------------------------------------
+# One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
+# entry's name or a plan's price.
+_register(
+    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
+    "created",
+)  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
 # (``audit.view`` holders are not finance readers). The end's reason stays on the contract (``reason_given``).
@@ -755,6 +777,13 @@ _register(
     "finance.sales_totals_conflict", "Second sales totals report with the same time and other content: not kept",
     "client_id", "server_id", "period", "payload_sha256", "kept_payload_sha256",
 )  # fmt: skip
+# the daily learning documents (edtech-learning/1): ids, a day, a number and hashes, never a figure
+_register("learning.key_refused", "Learning report refused: the signing key is not trusted", "server_id")
+_register(
+    "learning.conflict", "Second learning report with the same number and other content: not kept",
+    "client_id", "server_id", "day", "revision", "content_sha256", "kept_content_sha256",
+)  # fmt: skip
+_register("learning.collection_changed", "Collecting a client's learning reports turned on or off", "enabled")
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
@@ -777,16 +806,97 @@ _register("finance.cost_months_computed", "Server cost per month computed (beat 
 # reason stay on the payment). A confirmed possible duplicate is audited as a flag and a reason code.
 _register(
     "finance.payment_recorded", "Payment recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service", "has_fx_rate",
 )  # fmt: skip
 _register(
     "finance.refund_recorded", "Refund recorded for a client", "payment_id", "client_id", "kind", "method",
-    "has_reference", "duplicate_confirmed", "duplicate_reason",
+    "has_reference", "duplicate_confirmed", "duplicate_reason", "purpose", "service", "has_fx_rate",
 )  # fmt: skip
 _register(
     "finance.payment_reversed", "Payment reversed (a reversal row names it)", "payment_id", "reversed_payment_id",
-    "client_id", "kind", "reversed_kind", "method", "reason_given",
+    "client_id", "kind", "reversed_kind", "method", "reason_given", "purpose",
 )  # fmt: skip
+_register(
+    "finance.payment_service_tagged", "The service a payment is for was said or corrected", "payment_id", "client_id",
+    "service", "previous_service", "version",
+)  # fmt: skip
+_register(
+    "finance.payment_purpose_tagged", "What a payment is for was classified or corrected", "payment_id", "client_id",
+    "purpose", "previous_purpose", "version",
+)  # fmt: skip
+_register(
+    "finance.payment_allocated", "Payment linked to an invoice it pays", "allocation_id", "payment_id", "invoice_id",
+    "client_id", "number", "settled",
+)  # fmt: skip
+_register(
+    "finance.payment_allocation_cancelled", "Link of a payment to an invoice cancelled (a new row names it)",
+    "allocation_id", "cancelled_allocation_id", "payment_id", "invoice_id", "client_id", "number", "reason_given",
+)  # fmt: skip
+
+# --- expenses: the ledger, the vendor register and categories (ids and field names; never an amount, name or text) ----
+_register(
+    "finance.expense_recorded",
+    "Company expense recorded",
+    "expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+)
+_register(
+    "finance.expense_reversed",
+    "Company expense reversed (a reversal row names it)",
+    "expense_id",
+    "reversed_expense_id",
+    "vendor_id",
+    "category_id",
+    "month",
+    "recurring",
+    "lines",
+    "reason_given",
+)
+_register(
+    "finance.expense_receipt_added",
+    "Receipt added to a company expense",
+    "expense_id",
+    "receipt_id",
+    "file_type",
+    "size",
+)
+_register(
+    "finance.expense_receipt_withdrawn",
+    "Receipt of a company expense marked withdrawn (it is kept)",
+    "expense_id",
+    "receipt_id",
+    "reason_given",
+)
+_register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
+_register(
+    "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
+)
+
+# --- expenses: the partners (ids, field names, kinds, days; never an amount, a share, a name or a text) ---------------
+_register("finance.partner_saved", "Partner added or changed", "partner_id", "created", "fields")
+_register("finance.partner_shares_recorded", "Partners' default shares recorded", "partner_ids", "starts_on")
+_register(
+    "finance.partner_entry_recorded",
+    "Partner contribution, loan or repayment recorded",
+    "entry_id",
+    "partner_id",
+    "kind",
+    "month",
+)
+_register(
+    "finance.partner_entry_reversed",
+    "Partner contribution, loan or repayment reversed (a reversal row names it)",
+    "entry_id",
+    "reversed_entry_id",
+    "partner_id",
+    "kind",
+    "month",
+    "reason_given",
+)
 
 # --- finance: Settings, invoices and credit notes (design/finance.md §1.2, §4, §7.3, §11; PR F5a) --------------------
 # Ids, numbers, periods, hashes, codes and flags: NEVER an amount, a rate, a band or a free text (a void's reason, an
@@ -797,20 +907,46 @@ _register(
     "commission_line", "commission_notes",
 )  # fmt: skip
 _register(
-    "finance.adjustment_added", "Adjustment added to an invoice draft", "adjustment_id", "client_id", "invoice_id"
+    "finance.adjustment_added",
+    "Adjustment added to an invoice draft",
+    "adjustment_id",
+    "client_id",
+    "invoice_id",
+    "service",
 )
 _register(
     "finance.invoice_issued", "Invoice issued (numbered; its snapshot's hash)", "invoice_id", "client_id", "number",
-    "period", "snapshot_sha256", "report_id", "report_version",
+    "period", "snapshot_sha256", "report_id", "report_version", "confirmed_missing",
 )  # fmt: skip
 _register(
     "finance.invoice_voided", "Invoice voided (its number kept)", "invoice_id", "client_id", "number", "reason_kind"
 )
 _register(
+    "finance.invoice_correction_found", "The month's newer numbers differ, or no longer differ, from an issued invoice",
+    "correction_id", "invoice_id", "client_id", "number", "period", "differs", "report_id", "report_version",
+    "sales_totals_id",
+)  # fmt: skip
+_register(
+    "finance.invoice_correction_closed", "Correction of an issued invoice settled or dismissed", "correction_id",
+    "closing_id", "invoice_id", "client_id", "number", "period", "outcome",
+    "reason_given",
+)  # fmt: skip
+_register(
     "finance.credit_note_issued", "Credit note issued against an invoice", "credit_note_id", "number", "invoice_id",
     "invoice_number", "snapshot_sha256",
 )  # fmt: skip
 _register("finance.invoice_overdue", "Invoice overdue (its due date passed)", "invoice_id", "client_id", "number")
+
+# a service charge (design/finance.md §4.6): ids and codes, NEVER its amount, its quantity, the source's reference or
+# the reversal's reason (it stays on its row)
+_register(
+    "finance.charge_recorded", "Service charge recorded for a client's next invoice", "charge_id", "client_id",
+    "service", "kind", "source",
+)  # fmt: skip
+_register(
+    "finance.charge_reversed", "Service charge reversed before it was invoiced", "charge_id", "reversal_id",
+    "client_id", "service", "kind", "reason_given",
+)  # fmt: skip
 
 # --- finance: invoice delivery by email (design/finance.md §4.4, §7.3; PR F9) -----------------------------------------
 # The number and the contact's id: NEVER the address (a client contact is personal data, decision 20), never an amount.
@@ -851,10 +987,14 @@ _register(
 _register("domain.ssl_strict", "SSL mode set to Full (strict)", "client_id", "domain")
 _register("domain.real_ip_confirmed", "Server's real-IP setup confirmed", "client_id", "domain", "server_id")
 _register("domain.failed", "Cloudflare step failed", "client_id", "domain", "step", "error")
+# the connection test (Owners): its result is a fixed code, never Cloudflare's words
+_register("cloudflare.test_requested", "Cloudflare connection test requested")
+_register("cloudflare.tested", "Cloudflare connection tested", "result")
 
 # --- onboarding wizard (W-1) ---------------------------------------------------------------------------------------
 # Ids, the step name and field NAMES only: never a typed value, a colour, a name or an uploaded file's bytes.
 _register("onboarding.started", "Onboarding wizard started for a client", "client_id")
+_register("onboarding.step_kept", "Onboarding wizard left at a step", "step")
 _register("onboarding.brand_saved", "Brand step saved", "step", "fields", "problem_fields")
 _register("onboarding.brand_completed", "Brand step finished", "step")
 _register("onboarding.asset_uploaded", "Logo or icon uploaded", "step", "role", "suffix", "size")
@@ -915,6 +1055,8 @@ _register(
     "previous_student_ms",
     "previous_cycle_day",
     "previous_status",
+    "prosody_enabled",
+    "previous_prosody",
 )
 _register("aireviewer.key_issued", "AI Speaking Reviewer credential issued", "phase", "remote_ref", "credential_ref")
 _register("aireviewer.key_revoked", "AI Speaking Reviewer credential revoked", "phase", "remote_ref", "credential_ref")
@@ -927,6 +1069,51 @@ _register(
     "decision",
     "duration_ms",
 )
+# A plan or a list of packs carries prices: the event says that it changed, never an amount.
+_register(
+    "aireviewer.plan_recorded",
+    "AI Speaking Reviewer subscription recorded",
+    "phase",
+    "remote_ref",
+    "kind",
+    "pool_minutes",
+    "starts_on",
+    "minutes_set",
+    "cycle_day",
+)
+_register(
+    "aireviewer.packs_replaced",
+    "Extra-minute packs of a client changed",
+    "phase",
+    "remote_ref",
+    "from_version",
+    "pack_count",
+)
+# The Money tab's numbers, the standard plan and the default pack (decision 57): which of them changed, never an amount.
+_register("aireviewer.settings_changed", "Khatwa AI report settings changed", "version", "starts_on", "changed")
+# the providers behind it (decision 57): never a budget's amount, a key or the service's words
+_register("aireviewer.budget_set", "AI provider budget changed", "provider", "budget_version", "cleared")
+# a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
+_register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
+_register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
+# the service's own runtime settings: which of them changed, never a value (some are prices)
+_register(
+    "aireviewer.service_settings_changed",
+    "Khatwa AI service settings changed",
+    "phase",
+    "from_version",
+    "settings_version",
+    "changed",
+)
+_register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
+
+# --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
+_register("video.library_linked", "Video library linked to a client", "library_ref", "version")
+_register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register(
+    "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
+)
+_register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
@@ -940,3 +1127,28 @@ _register("panel.update_expired", "Panel update expired", *_UPDATE)
 _register("panel.update_dispatched", "Panel update handed to the server", *_UPDATE)
 _register("panel.update_finished", "Panel update run by the server", *_UPDATE, "host_result", "dispatcher_sha256")
 _register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE, "host_result", "dispatcher_sha256")
+
+# --- data export (decision 56) ----------------------------------------------------------------------------------------
+# every attempt, refused ones too: the dataset, the filters as codes and ids, the row count and the file's sha256,
+# NEVER a value from a row
+_register(
+    "exports.created",
+    "A data file exported, or an export refused",
+    "dataset",
+    "format",
+    "filter_client",
+    "filter_period",
+    "filter_status",
+    "filter_stage",
+    "filter_kind",
+    "filter_include_archived",
+    "filter_from",
+    "filter_to",
+    "filter_vendor",
+    "filter_category",
+    "filter_service",
+    "filter_recurring",
+    "filter_paid_from",
+    "row_count",
+    "sha256",
+)

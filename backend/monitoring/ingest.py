@@ -50,7 +50,7 @@ from fleet.services import open_window
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 
-from . import business, limits, report_schema, tokens
+from . import business, limits, report_schema, screens, tokens
 from .models import BackupRun, ReportSample, ReportStream, ReportToken, RouteStatHour, ServerHealth, State
 from .services import GUESS_LIMIT, GUESSING, ROTATION, SILENT, WRONG_SOURCE, _clear, _health, _label, _open
 
@@ -169,12 +169,13 @@ def _same_ip(ip: str, address: str) -> bool:
         return False
 
 
-def body_problem(request, max_bytes: int) -> Answer | None:
-    """Step 4 of every path of the channel: JSON, no content encoding, a length given and at most ``max_bytes``."""
+def body_problem(request, max_bytes: int, encodings: tuple[str, ...] = ("identity",)) -> Answer | None:
+    """Step 4 of every path of the channel: JSON, no content encoding (or one of ``encodings``), a length given and at
+    most ``max_bytes``."""
     content_type = request.META.get("CONTENT_TYPE", "").split(";")[0].strip().lower()
     if content_type != "application/json":
         return Answer(415, "content_type")
-    if request.META.get("HTTP_CONTENT_ENCODING", "identity").strip().lower() != "identity":
+    if request.META.get("HTTP_CONTENT_ENCODING", "identity").strip().lower() not in encodings:
         return Answer(415, "content_encoding")
     length = request.META.get("CONTENT_LENGTH", "")
     if not length.isdigit():
@@ -288,6 +289,7 @@ def _accept(token_id, server: Server, report: dict, now: datetime) -> Answer:
     window = open_window(server) if server.status == Server.Status.MAINTENANCE else None
     muted = window is not None and window.planned_end > now
     limits.evaluate(health, server, report, health.current["values"], health.current["detail"], now, muted)
+    screens.watch(server, health.current["detail"])
     if health.state == State.SILENT:
         health.state, health.since = State.OK, now
     health.save()

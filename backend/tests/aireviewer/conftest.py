@@ -29,6 +29,16 @@ class FakeService:
         self.keys: dict[str, list[dict]] = {}
         self.requests: dict[str, dict] = {}
         self.issued: list[str] = []
+        self.packs: dict[str, dict] = {}
+        self.usage_rows: list[dict] = []  # GET /admin/reports/usage
+        self.cost_rows: list[dict] | None = None  # GET /admin/reports/costs; None: an older service, 404
+        self.spend: dict | None = None  # GET /admin/reports/provider-spend; None: an older service, 404
+        self.providers: list[dict] | None = None  # GET /admin/providers; None: an older service, 404
+        self.settings: dict | None = None  # GET /admin/settings; None: an older service, 404
+        self.settings_history: list[dict] = []  # newest first
+        self.tested: list[str] = []
+        self.timeouts: list[int] = []  # of every connection, in order
+        self.queries: list[tuple[str, dict]] = []
         self.calls: list[tuple[str, str, dict | None]] = []
         self.fail: dict[tuple[str, str], object] = {}  # (method, path) -> an exception, or (status, body bytes)
 
@@ -60,9 +70,49 @@ class FakeService:
             "cycle_start": None,
             "created_at": NOW,
             "decided_at": None,
+            "decided_by": None,
+            "pack_id": None,
+            "price_minor": None,
+            "currency": None,
             **fields,
         }
         self.requests[row["id"]] = row
+        return row
+
+    def add_usage(self, tenant: dict, **fields) -> dict:
+        row = {
+            "tenant_id": tenant["id"],
+            "slug": tenant["slug"],
+            "cycle_start": "2026-03-01",
+            "attempts": 3,
+            "billed_ms": 90_000,
+            "pool_ms": tenant["pool_ms"],
+            "extra_ms": 0,
+            "grant_ms": 0,
+            "cost_micro_usd": 4321,
+            "storage_bytes": 2048,
+            "pack_amount_minor": 0,
+            "currency": "USD",
+            **fields,
+        }
+        self.usage_rows.append(row)
+        return row
+
+    def add_cost(self, tenant: dict, *, speech: int, anthropic: int = 0, deepseek: int = 0, **fields) -> dict:
+        row = {
+            "tenant_id": tenant["id"],
+            "attempts": 3,
+            "billed_ms": 90_000,
+            "speech_micro_usd": speech,
+            "feedback": [
+                {"provider": "anthropic", "micro_usd": anthropic},
+                {"provider": "deepseek", "micro_usd": deepseek},
+            ],
+            "unsplit_micro_usd": 0,
+            "cost_micro_usd": speech + anthropic + deepseek,
+            **fields,
+        }
+        self.cost_rows = [*(self.cost_rows or []), row]
         return row
 
     def handle(self, method, url, body, headers) -> tuple[int, bytes]:
@@ -79,7 +129,44 @@ class FakeService:
         status, data = self.route(method, path.strip("/").split("/")[1:], parse_qs(parts.query), body)
         return status, json.dumps(data).encode()
 
+    def settings_route(self, method, p, query, body):
+        """As the service: all of the changes or none, on the version they name."""
+        if self.settings is None:
+            return 404, {"detail": "Not Found"}
+        if len(p) == 2:
+            before = int(query.get("before", [2**31])[0])
+            rows = [row for row in self.settings_history if row["version"] < before]
+            return 200, {"changes": rows[: int(query["limit"][0])]}
+        if method == "PATCH":
+            if body["version"] != self.settings["version"]:
+                return 409, {"code": "stale_version", "settings": []}
+            held = self.settings["settings"]
+            changes = []
+            for name, value in body["changes"].items():
+                changes.append({"name": name, "before": held[name]["value"], "after": value})
+                held[name]["value"] = held[name]["default"] if value is None else value
+                held[name]["source"] = "env" if value is None else "panel"
+            head = {"version": body["version"] + 1, "changed_at": NOW, "changed_by": body["changed_by"]}
+            self.settings.update(head)
+            self.settings_history.insert(0, {**head, "changes": changes})
+        return 200, self.settings
+
     def route(self, method, p, query, body):
+        if p[0] == "reports":
+            self.queries.append((p[1], {name: values[0] for name, values in query.items()}))
+            if p[1] == "provider-spend":
+                return (404, {}) if self.spend is None else (200, self.spend)
+            rows = self.usage_rows if p[1] == "usage" else self.cost_rows
+            return (404, {}) if rows is None else (200, {"rows": rows, "totals": {}})
+        if p[0] == "providers":
+            if self.providers is None:
+                return 404, {}
+            if len(p) == 1:
+                return 200, {"providers": self.providers}
+            self.tested.append(p[1])
+            return 200, {"ok": True, "code": None, "checked_at": NOW}
+        if p[0] == "settings":
+            return self.settings_route(method, p, query, body)
         if p == ["tenants"]:
             if method == "GET":
                 return 200, list(self.tenants.values())
@@ -100,18 +187,30 @@ class FakeService:
                 return 409, {}
             row["status"] = {"approve": "approved", "reject": "rejected"}[p[2]]
             row["decided_at"] = NOW
+            row["decided_by"] = (body or {}).get("decided_by")
             return 200, row
         tenant = self.tenants.get(p[1])
         if tenant is None:
             return 404, {}
         if len(p) == 2:
             if method == "PATCH":
+                if not body.get("changed_by", "").strip():
+                    return 422, {}  # as the service: every edit names the person
                 for name, value in body.items():
+                    if name == "changed_by":
+                        continue
                     if name.endswith("_minutes"):
                         tenant[name.removesuffix("_minutes") + "_ms"] = value * 60_000
                     else:
                         tenant[name] = value
             return 200, tenant
+        if p[2] == "packs":
+            held = self.packs.setdefault(tenant["id"], {"version": 0, "currency": "USD", "packs": []})
+            if method == "PUT":
+                if body["version"] != held["version"]:
+                    return 409, {}
+                held.update(version=held["version"] + 1, packs=body["packs"])
+            return 200, held
         keys = self.keys.setdefault(tenant["id"], [])
         if p[2] == "keys" and len(p) == 3:
             if method == "GET":
@@ -173,6 +272,7 @@ def fake(monkeypatch) -> FakeService:
     class Connection:
         def __init__(self, host, port, timeout, context):
             assert (host, port) == (HOST, 443) and context.check_hostname
+            server.timeouts.append(timeout)
 
         def request(self, method, url, body=None, headers=None):
             self.answer = server.handle(method, url, json.loads(body) if body else None, headers)

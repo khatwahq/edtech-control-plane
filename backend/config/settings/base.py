@@ -42,9 +42,15 @@ INSTALLED_APPS = [
     "onboarding",
     "aireviewer",
     "finance",
+    "expenses",
     "envbackup",
     "cloudflare",
     "selfupdate",
+    "exports",
+    "clientlist",
+    "catalogs",
+    "learning",
+    "video",
 ]
 
 MIDDLEWARE = [
@@ -148,6 +154,16 @@ FINANCE_ISSUING_ENABLED = env_bool("FINANCE_ISSUING_ENABLED", default=True)
 SALES_RECEIVER_ENABLED = env_bool("SALES_RECEIVER_ENABLED", default=False)
 SALES_BATCHES_PER_HOUR = env_int("SALES_BATCHES_PER_HOUR", default=600)
 
+# The platforms' daily learning documents (edtech-learning/1; docs/design/DATA_LAYER.md §13): off by default, and then
+# taken only for the clients a person switched on (learning.LearningCollection). The rate is per server: 31 days are
+# sent again in one night at most.
+LEARNING_RECEIVER_ENABLED = env_bool("LEARNING_RECEIVER_ENABLED", default=False)
+LEARNING_DOCUMENTS_PER_HOUR = env_int("LEARNING_DOCUMENTS_PER_HOUR", default=120)
+
+# The hosted-video service's billing, client by client (backend/video): off by default, and then every /api/video/
+# route answers 404. No price stands in a setting: rates and plans are typed in the panel.
+VIDEO_BILLING_ENABLED = env_bool("VIDEO_BILLING_ENABLED", default=False)
+
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
 # Never set in production (prod.py refuses it).
@@ -174,6 +190,10 @@ PANEL_HOOKS_BASE_URL = env_str("PANEL_HOOKS_BASE_URL", "")
 REGISTRY_INTERNAL_URL = env_str("REGISTRY_INTERNAL_URL", "")
 REGISTRY_AUTH_DIR = env_str("REGISTRY_AUTH_DIR", "")
 REGISTRY_BASE_CONFIG = env_str("REGISTRY_BASE_CONFIG", "")
+
+# The company address Let's Encrypt writes to about a client server's certificate ("Prepare server", the sites step;
+# docs/design/prepare-server.md §9). Empty or out of form: a prepare that needs it is refused (no_contact_email).
+ACME_CONTACT_EMAIL = env_str("ACME_CONTACT_EMAIL", "")
 
 # The sealed env backup vault (R27, decision 51; envbackup). ENV_BACKUP_RECIPIENT: the company recovery key's PUBLIC
 # half, one "ssh-ed25519 AAAA..." line (web only). Empty or not such a key: uploads are refused. The private half never
@@ -290,9 +310,12 @@ REST_FRAMEWORK = {
         "step_up_session": "5/min",
         # phase 1 PR 3d: invitations, resends and re-invitations per actor (each sends an email)
         "invitation_actor": "10/hour",
-        # phase 4 PR C1 (docs/design/crm.md §2.6, §9.2): per user, shared by a prospect contact's reveal, the lookup and
-        # the duplicate check of a create or edit that sets a contact
-        "crm_contact": "30/hour",
+        # docs/design/crm.md §2.6, §9.2 (crm.throttles), per user: a prospect contact's reveal and the lookup; and the
+        # duplicate check of a create or edit that sets a contact (one per save)
+        "crm_contact_reveal": env_str("CRM_CONTACT_REVEAL_RATE", "120/hour"),
+        "crm_contact_dupcheck": env_str("CRM_CONTACT_DUPCHECK_RATE", "600/hour"),
+        # decision 56: export attempts per user (an export that first has to ask for the code is two)
+        "export_user": "10/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
@@ -338,7 +361,7 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=5, minute=0),
     },
     # the monitoring base (observability O1): the outside probe of every watched server, the end of expired
-    # maintenance windows, and the daily prune of probe samples past 30 days.
+    # maintenance windows, and the daily cleanup of old revoked report tokens.
     "monitoring-probe-cycle": {"task": "monitoring.tasks.probe_cycle", "schedule": 60},
     "fleet-maintenance-expiry": {"task": "fleet.tasks.end_expired_maintenance", "schedule": 60},
     # O5 follow-up: a client with exactly one server in service and no business source gets it (also the backfill
@@ -404,9 +427,25 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute=0, hour=6, day_of_month=3),
     },
     "finance-reconcile-sales": {"task": "finance.tasks.reconcile_sales", "schedule": 5 * 60},
+    # finance (design/finance.md §2.4): issued invoices whose month's sales or orders changed since. Finds, never fixes.
+    "finance-invoice-corrections": {
+        "task": "finance.tasks.check_invoice_corrections",
+        "schedule": 15 * 60,
+        "options": {"expires": 600},
+    },
     "finance-overdue-invoices": {
         "task": "finance.tasks.sweep_overdue_invoices",
         "schedule": crontab(minute=30, hour=6),
+    },
+    # finance (design/finance.md §4.6): service charges that wait for a contract, daily at 06:45 (Cairo)
+    "finance-waiting-charges": {
+        "task": "finance.tasks.sweep_waiting_charges",
+        "schedule": crontab(minute=45, hour=6),
+    },
+    # expenses: the reminders before each vendor's due date, and the overdue one after it (Cairo; idempotent)
+    "expenses-vendor-reminders": {
+        "task": "expenses.tasks.remind_vendor_due",
+        "schedule": crontab(minute=0, hour=7),
     },
 }
 # The ssh-worker (ARCHITECTURE.md §1, §3) consumes only the "ssh" queue, and every task of remote goes there; the other
@@ -427,7 +466,13 @@ CELERY_TASK_ROUTES = {
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs", "remote.endpoint_jobs"]
+CELERY_INCLUDE = [
+    "remote.deploy_jobs",
+    "remote.feature_jobs",
+    "remote.prepare_jobs",
+    "remote.endpoint_jobs",
+    "remote.purge_jobs",
+]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 

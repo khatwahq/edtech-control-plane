@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,9 @@ import { refusalText } from "@/features/packages/refusals";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { requestStepUp } from "@/lib/api/stepUp";
-import { formatClock, formatExact } from "@/lib/datetime";
+import { formatClock, formatExactIn } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { type FilledText, useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "./fleetApi";
 import { isOwner } from "./hostRules";
@@ -50,73 +52,82 @@ function heldSuspend(state: Suspension): NonNullable<Suspension["request"]> | nu
  * cannot be, the plain status shows.
  */
 export function ClientStatusBadge({ client }: { client: Pick<ClientDetail, "id" | "status"> }) {
+  const tx = useBoardText();
   const { currentData: state } = useGetSuspensionQuery(client.id, { skip: client.status === "archived" });
   if (state && state.client === client.id && PENDING.includes(state.state)) {
-    return <Badge variant="destructive">{SUSPENSION_STATE_TEXT[state.state]}</Badge>;
+    return <Badge variant="destructive">{tx(SUSPENSION_STATE_TEXT[state.state])}</Badge>;
   }
-  return <Badge variant={statusVariant(client.status)}>{labelOf(CLIENT_STATUS_LABELS, client.status)}</Badge>;
+  return <Badge variant={statusVariant(client.status)}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</Badge>;
 }
 
 /** Why the suspension is not done yet, in words, from the state the server computed. */
-function pendingReasons(state: Suspension): string[] {
+function pendingReasons(state: Suspension, tx: FilledText, language: "en" | "ar"): string[] {
   const row = state.request;
   const suspend = state.state === "suspension_pending";
-  const again = suspend ? "Suspend the client again" : "Un-suspend the client again";
+  const settle = tx(suspend ? "Suspend the client again to settle it." : "Un-suspend the client again to settle it.");
   const lines: string[] = [];
   if (!row) {
-    lines.push(suspend
+    lines.push(tx(suspend
       ? "The status says suspended, but no suspended features file is installed and none was asked for. Suspend the client to settle it."
-      : "A suspended features file is still installed although the client is active. Un-suspend the client to settle it.");
+      : "A suspended features file is still installed although the client is active. Un-suspend the client to settle it."));
   } else if (row.state === "pending") {
-    lines.push("The features file waits for the signer.");
+    lines.push(tx("The features file waits for the signer."));
   } else if (row.state === "held" && row.kind === "suspend") {
-    lines.push(row.approved
+    lines.push(tx(row.approved
       ? "Another Owner approved it: the signer signs it now, then sends it to the servers."
-      : "Every Owner was told. Any Owner may cancel it; another Owner (not the one who asked) may approve it now.");
+      : "Every Owner was told. Any Owner may cancel it; another Owner (not the one who asked) may approve it now."));
   } else if (row.state === "held") {
-    lines.push(`The features file is held by the signer until ${formatExact(row.hold_ends_at)} (Cairo time). Every Owner was told; any Owner may cancel it.`);
+    lines.push(tx("The features file is held by the signer until {time} (Cairo time). Every Owner was told; any Owner may cancel it.", { time: formatExactIn(row.hold_ends_at, language) }));
   } else if (row.state === "refused") {
-    lines.push(`The signer refused the file: ${refusalText(row.refusal)} ${again} to settle it.`);
+    lines.push(`${tx("The signer refused the file:")} ${tx(refusalText(row.refusal))} ${settle}`);
   } else if (row.state === "cancelled") {
-    lines.push(`An Owner cancelled the file before it was signed. ${again} to settle it.`);
+    lines.push(`${tx("An Owner cancelled the file before it was signed.")} ${settle}`);
   } else if (state.servers === 0) {
-    lines.push("The client has no server in service to install the file.");
+    lines.push(tx("The client has no server in service to install the file."));
   } else if (state.file?.state === "failed") {
-    lines.push(`Version ${state.file.version} failed: no server holds it. ${again} to sign a new one.`);
+    lines.push(tx(suspend
+      ? "Version {version} failed: no server holds it. Suspend the client again to sign a new one."
+      : "Version {version} failed: no server holds it. Un-suspend the client again to sign a new one.", { version: state.file.version }));
   } else {
-    lines.push(`Version ${state.file?.version ?? "—"} is installed on ${state.servers_installed} of ${state.servers} server(s) in service. The panel sends it again every hour until each one has installed it.`);
+    lines.push(tx("Version {version} is installed on {installed} of {servers} server(s) in service. The panel sends it again every hour until each one has installed it.",
+      { version: state.file?.version ?? "—", installed: state.servers_installed, servers: state.servers }));
   }
   if (state.servers_disagreeing.length) {
-    lines.push(`${state.servers_disagreeing.join(", ")} report${state.servers_disagreeing.length === 1 ? "s" : ""} ${suspend ? "not suspended" : "still suspended"}.`);
+    const servers = state.servers_disagreeing.join(language === "ar" ? "، " : ", ");
+    const one = state.servers_disagreeing.length === 1;
+    lines.push(tx(suspend
+      ? one ? "{servers} reports not suspended." : "{servers} report not suspended."
+      : one ? "{servers} reports still suspended." : "{servers} report still suspended.", { servers }));
   }
   return lines;
 }
 
 /**
  * The note under the client's details while a suspension or un-suspension is pending (design/phase-3.md §4.4): it is
- * done only when every server in service installed the file (and says so itself, once servers report it).
+ * done only when every server in service installed the file (and says so itself, once servers report it). When the
+ * state cannot be read, it says that: a missing note would read as "nothing is pending".
  */
 export function SuspensionNote({ clientId }: { clientId: string }) {
-  const { currentData: state } = useGetSuspensionQuery(clientId);
+  const tx = useFilledBoardText();
+  const { language } = useT();
+  const { currentData: state, isError, error, refetch } = useGetSuspensionQuery(clientId);
+  if (!state && isError) return <QueryError compact title={tx("Could not load the client's suspension")} error={error} retry={refetch} />;
   if (!state || !PENDING.includes(state.state)) return null;
   const held = heldSuspend(state);
+  const [before, after] = tx("Suspension waits until {time} (Cairo)", { time: "\n" }).split(/[\u2068]?\n[\u2069]?/);
   return (
-    <section
-      role="status"
-      aria-label={SUSPENSION_STATE_TEXT[state.state]}
-      className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900"
-    >
+    <section role="status" aria-label={tx(SUSPENSION_STATE_TEXT[state.state])} className="space-y-1 rounded-xl bg-warn-tint p-3 text-sm text-t1">
       <div className="flex items-start gap-2">
-        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-        <div className="min-w-0 space-y-1">
-          <h4 className="font-semibold">{SUSPENSION_STATE_TEXT[state.state]}</h4>
+        <Hourglass aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warn-text" />
+        <div className="min-w-0 space-y-1 break-words">
+          <h4 className="font-semibold">{tx(SUSPENSION_STATE_TEXT[state.state])}</h4>
           {held && !held.approved && (
             <p className="font-medium">
-              Suspension waits until <time dateTime={held.hold_ends_at ?? undefined}>{held.hold_ends_at ? formatClock(held.hold_ends_at) : "—"}</time> (Cairo)
+              {before}<time dateTime={held.hold_ends_at ?? undefined}>{held.hold_ends_at ? formatClock(held.hold_ends_at) : "—"}</time>{after}
             </p>
           )}
-          {pendingReasons(state).map((line) => <p key={line}>{line}</p>)}
-          <p className="text-gray-700">A critical alert stays open until it is done.</p>
+          {pendingReasons(state, tx, language).map((line) => <p key={line}>{line}</p>)}
+          <p className="text-t2">{tx("A critical alert stays open until it is done.")}</p>
         </div>
       </div>
       {held && !held.approved && <HoldActions clientId={clientId} row={held} />}
@@ -130,6 +141,7 @@ export function SuspensionNote({ clientId }: { clientId: string }) {
  * they cannot approve. The server and then the signer check everything again.
  */
 function HoldActions({ clientId, row }: { clientId: string; row: NonNullable<Suspension["request"]> }) {
+  const tx = useBoardText();
   const me = useMe();
   const owner = isOwner(me);
   const [cancel] = useCancelSigningRequestMutation();
@@ -146,8 +158,8 @@ function HoldActions({ clientId, row }: { clientId: string; row: NonNullable<Sus
           success="Cancelled. Nothing will be signed for this suspension."
           description={
             <>
-              <p>The signer never signs this suspension, and the client keeps its features. Every Owner can see it was cancelled, and it is recorded in the audit log.</p>
-              <p>You will be asked for a fresh code from your authenticator app.</p>
+              <p>{tx("The signer never signs this suspension, and the client keeps its features. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
+              <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
             </>
           }
           version={0}
@@ -160,12 +172,13 @@ function HoldActions({ clientId, row }: { clientId: string; row: NonNullable<Sus
           }}
         />
       )}
-      {row.requested_by_me && <p className="text-sm text-gray-700">You asked for this suspension. Another Owner must approve it to sign it sooner.</p>}
+      {row.requested_by_me && <p className="text-sm text-t2">{tx("You asked for this suspension. Another Owner must approve it to sign it sooner.")}</p>}
     </div>
   );
 }
 
 function ApproveNow({ clientId, requestId }: { clientId: string; requestId: string }) {
+  const tx = useBoardText();
   const [approve, sending] = useApproveSuspensionMutation();
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -187,26 +200,26 @@ function ApproveNow({ clientId, requestId }: { clientId: string; requestId: stri
       return;
     }
     setOpen(false);
-    toast.success("Approved. The signer signs the suspension now.");
+    toast.success(tx("Approved. The signer signs the suspension now."));
   }
 
   return (
     <>
-      <Button type="button" size="sm" disabled={asking} onClick={() => void start()}>Approve now</Button>
+      <Button type="button" size="sm" disabled={asking} onClick={() => void start()}>{tx("Approve now")}</Button>
       <AlertDialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
         <AlertDialogContent>
-          <AlertDialogTitle>Approve this suspension now?</AlertDialogTitle>
+          <AlertDialogTitle>{tx("Approve this suspension now?")}</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2">
-              <p>The signer signs the suspension at once instead of at the end of its hold, then sends it to the client&apos;s servers.</p>
-              <p>Every Owner is told that you approved it, and it is recorded in the audit log.</p>
+              <p>{tx("The signer signs the suspension at once instead of at the end of its hold, then sends it to the client's servers.")}</p>
+              <p>{tx("Every Owner is told that you approved it, and it is recorded in the audit log.")}</p>
             </div>
           </AlertDialogDescription>
-          <div className="mt-3"><FormError message={error ? errorText(error) : null} /></div>
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-            <AlertDialogCancel asChild><Button variant="outline">Back</Button></AlertDialogCancel>
-            <Button variant="destructive" disabled={sending.isLoading} onClick={() => void confirm()}>Approve and sign now</Button>
-          </div>
+          <div className="mt-3"><FormError message={error ? tx(errorText(error)) : null} /></div>
+          <AlertDialogFooter>
+            <AlertDialogCancel asChild><Button variant="ghost">{tx("Back")}</Button></AlertDialogCancel>
+            <Button variant="destructive" disabled={sending.isLoading} onClick={() => void confirm()}>{tx("Approve and sign now")}</Button>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>
@@ -224,39 +237,39 @@ function errorText(error: unknown): string {
 
 /** What a suspension does, in plain words (design/phase-3.md §4.1, §4.2). */
 function WhatHappens({ action, name, state }: { action: "suspend" | "unsuspend"; name: string; state: Suspension }) {
+  const tx = useFilledBoardText();
   const minutes = state.suspend_hold_minutes ?? SUSPEND_HOLD_MINUTES;
+  const list = (lines: string[]) => <ul className="list-disc space-y-1 ps-5 text-sm">{lines.map((line) => <li key={line}>{line}</li>)}</ul>;
   if (action === "unsuspend") {
-    return (
-      <ul className="list-disc space-y-1 ps-5 text-sm">
-        <li>The panel signs a new features file for {name} without suspended mode, so the client gets back exactly its features.</li>
-        <li>The signer signs it at once: an un-suspension has no hold. Every Owner is told.</li>
-        <li>Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows &ldquo;Un-suspension pending&rdquo;.</li>
-        <li>Deployments to this client are allowed again once its status is active.</li>
-      </ul>
-    );
+    return list([
+      tx("The panel signs a new features file for {name} without suspended mode, so the client gets back exactly its features.", { name }),
+      tx("The signer signs it at once: an un-suspension has no hold. Every Owner is told."),
+      tx("Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows “Un-suspension pending”."),
+      tx("Deployments to this client are allowed again once its status is active."),
+    ]);
   }
   return (
     <>
-      <ul className="list-disc space-y-1 ps-5 text-sm">
-        <li>The panel signs a new features file for {name}: its current features plus suspended mode.</li>
-        <li>The file waits in the signer&apos;s {minutes}-minute hold first. Every Owner is told. Any Owner may cancel it, and another Owner (not you) may approve it sooner.</li>
-        <li>Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows &ldquo;Suspension pending&rdquo;.</li>
-        <li>No deployment reaches this client while it is suspended.</li>
-      </ul>
-      <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm">
-        <p className="font-medium">On the client&apos;s platform</p>
-        <ul className="list-disc space-y-1 ps-5">
-          <li>Students see a &ldquo;service temporarily suspended&rdquo; page and no content.</li>
-          <li>Staff can still sign in, read only, with a banner: the platform is suspended. The client&apos;s staff will be told to contact Khatwa Support.</li>
-          <li>No new payments. No data is deleted; backups and health checks go on.</li>
-        </ul>
-        <p className="text-muted-foreground">
-          {state.support_link_set
+      {list([
+        tx("The panel signs a new features file for {name}: its current features plus suspended mode.", { name }),
+        tx("The file waits in the signer's {minutes}-minute hold first. Every Owner is told. Any Owner may cancel it, and another Owner (not you) may approve it sooner.", { minutes }),
+        tx("Then it is sent to each server in service, again every hour until each one has installed it. Until then the client shows “Suspension pending”."),
+        tx("No deployment reaches this client while it is suspended."),
+      ])}
+      <div className="space-y-1 rounded-xl bg-soft p-3 text-sm">
+        <p className="font-medium">{tx("On the client's platform")}</p>
+        {list([
+          tx("Students see a “service temporarily suspended” page and no content."),
+          tx("Staff can still sign in, read only, with a banner: the platform is suspended. The client's staff will be told to contact Khatwa Support."),
+          tx("No new payments. No data is deleted; backups and health checks go on."),
+        ])}
+        <p className="text-t3">
+          {tx(state.support_link_set
             ? "This client's support WhatsApp group link is set. Sending it to the platform for that banner is the platform's part (open question Q12): not built yet."
-            : "This client has no support WhatsApp group link set. Sending one to the platform for that banner is the platform's part (open question Q12): not built yet."}
+            : "This client has no support WhatsApp group link set. Sending one to the platform for that banner is the platform's part (open question Q12): not built yet.")}
         </p>
-        <p className="text-muted-foreground">
-          The platform&apos;s suspended mode is not on the servers yet, and no server can install a features file yet, so for now the client will show &ldquo;Suspension pending&rdquo;.
+        <p className="text-t3">
+          {tx("The platform's suspended mode is not on the servers yet, and no server can install a features file yet, so for now the client will show “Suspension pending”.")}
         </p>
       </div>
     </>
@@ -264,6 +277,7 @@ function WhatHappens({ action, name, state }: { action: "suspend" | "unsuspend";
 }
 
 function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "id" | "name" | "status">; action: "suspend" | "unsuspend"; onDone: () => void }) {
+  const tx = useFilledBoardText();
   const { currentData: state, error: loadError, refetch } = useGetSuspensionQuery(client.id);
   const [change, sending] = useChangeSuspensionMutation();
   const [reason, setReason] = useState("");
@@ -271,7 +285,7 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
   const [version, setVersion] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
-  if (loadError) return <QueryError title="Could not load the client's suspension" error={loadError} retry={refetch} />;
+  if (loadError) return <QueryError title={tx("Could not load the client's suspension")} error={loadError} retry={refetch} />;
   if (!state) return <Spinner />;
   const target = action === "suspend" ? "suspended" : "active";
   const blocked = state.waiting
@@ -291,8 +305,8 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
     }
     const minutes = state.suspend_hold_minutes ?? SUSPEND_HOLD_MINUTES;
     toast.success(action === "suspend"
-      ? `Suspension asked for: the signer holds it for ${minutes} minutes, or until another Owner approves it.`
-      : "Un-suspension asked for: the signer signs it now.");
+      ? tx("Suspension asked for: the signer holds it for {minutes} minutes, or until another Owner approves it.", { minutes })
+      : tx("Un-suspension asked for: the signer signs it now."));
     onDone();
   }
 
@@ -300,26 +314,27 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <WhatHappens action={action} name={client.name} state={state} />
       {state.status === target && (
-        <p role="note" className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-          The panel already shows this client as {target}. This {action === "suspend" ? "suspension" : "un-suspension"} restores agreement with its
-          servers: a new file is signed and delivered with the same checks, and the status stays {target}.
+        <p role="note" className="rounded-xl bg-blue-tint p-3 text-sm text-t1">
+          {tx(action === "suspend"
+            ? "The panel already shows this client as suspended. This suspension restores agreement with its servers: a new file is signed and delivered with the same checks, and the status stays suspended."
+            : "The panel already shows this client as active. This un-suspension restores agreement with its servers: a new file is signed and delivered with the same checks, and the status stays active.")}
         </p>
       )}
       {blocked ? (
-        <p role="alert" className="text-sm text-destructive">{blocked}</p>
+        <p role="alert" className="text-sm text-bad">{tx(blocked)}</p>
       ) : (
         <>
-          <Field label="Reason" hint="Why, in a sentence. Every Owner sees it in the notice and the alert.">
+          <Field label={tx("Reason")} hint={tx("Why, in a sentence. Every Owner sees it in the notice and the alert.")}>
             <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
-          <FormError message={fields.reason?.join(" ")} />
-          <FormError message={error && !fields.reason ? errorText(error) : null} />
-          <p className="text-sm text-muted-foreground">You will be asked for a fresh code from your authenticator app.</p>
+          <FormError message={fields.reason?.map((line) => tx(line)).join(" ")} />
+          <FormError message={error && !fields.reason ? tx(errorText(error)) : null} />
+          <p className="text-sm text-t3">{tx("You will be asked for a fresh code from your authenticator app.")}</p>
         </>
       )}
       <DialogFooter>
         <Button type="submit" variant={action === "suspend" ? "destructive" : "default"} disabled={Boolean(blocked) || sending.isLoading || !reason.trim()}>
-          {action === "suspend" ? "Suspend client" : "Un-suspend client"}
+          {tx(action === "suspend" ? "Suspend client" : "Un-suspend client")}
         </Button>
       </DialogFooter>
     </form>
@@ -335,6 +350,7 @@ function SuspendForm({ client, action, onDone }: { client: Pick<ClientDetail, "i
  * Approve now and Cancel are the actions then. The server checks everything again.
  */
 export function SuspendActions({ client }: { client: Pick<ClientDetail, "id" | "name" | "status"> }) {
+  const tx = useFilledBoardText();
   const [open, setOpen] = useState<"suspend" | "unsuspend" | null>(null);
   const { currentData: state } = useGetSuspensionQuery(client.id, { skip: client.status === "archived" });
   if (client.status === "archived") return null;
@@ -345,20 +361,20 @@ export function SuspendActions({ client }: { client: Pick<ClientDetail, "id" | "
   return (
     <Dialog open={open !== null} onOpenChange={(next) => setOpen(next ? main : null)}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant={main === "suspend" ? "destructive" : "default"}>{label[main]}</Button>
+        <Button type="button" size="sm" variant={main === "suspend" ? "destructive" : "default"}>{tx(label[main])}</Button>
       </DialogTrigger>
       {offerAgain && (
         <Button type="button" size="sm" variant="outline" onClick={() => setOpen(again)}>
-          {label[again]} again
+          {tx(again === "suspend" ? "Suspend again" : "Un-suspend again")}
         </Button>
       )}
       {open && (
-        <DialogContent className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto">
+        <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{label[open]} {client.name}?</DialogTitle>
+            <DialogTitle>{tx(open === "suspend" ? "Suspend {name}?" : "Un-suspend {name}?", { name: client.name })}</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">
-            {open === "suspend" ? "Suspending signs a features file with suspended mode." : "Un-suspending signs a features file without suspended mode."}
+            {tx(open === "suspend" ? "Suspending signs a features file with suspended mode." : "Un-suspending signs a features file without suspended mode.")}
           </DialogDescription>
           <SuspendForm client={client} action={open} onDone={() => setOpen(null)} />
         </DialogContent>

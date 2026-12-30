@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from core.querysets import ALL
-from fleet.models import DELIVERY_STATUSES, Client, Server
+from fleet.models import Client, Server
 from rbac import services as rbac
 
 from . import dns, gate
@@ -53,25 +53,57 @@ def _elsewhere(contents: list[str], own: list[str], others: list[str]) -> bool:
     return False
 
 
+def connected(setups) -> list[DomainSetup]:
+    """Those of ``setups`` (each with its ``client``) whose domain the wizard's step calls ok (``dns_pointed``): an
+    active zone whose four names point at the client's server. For the worker (``services.tick``), not for a reader."""
+    setups = list(setups)
+    servers = _servers() if setups else []
+    return [setup for setup in setups if _of(setup.client, setup, servers) == ("dns_pointed", OK)]
+
+
+def _servers() -> list:
+    # guard: unscoped-ok: every server's address, compared with the records; no address leaves this module
+    return list(Server.objects.filter(archived_at__isnull=True).exclude(status=Server.Status.DECOMMISSIONED))
+
+
+def _domain(client: Client | None) -> str:
+    return (client.domain or "").strip().lower().rstrip(".") if client else ""
+
+
 def check(user, client_id) -> tuple[str, str]:
-    # guard: unscoped-ok: the client of an onboarding the caller may read; only a code leaves this module
-    client = Client.objects.filter(pk=client_id).first()
-    domain = (client.domain or "").strip().lower().rstrip(".") if client else ""
-    if not domain:
-        return "domain_missing", BLOCKED
-    permissions = rbac.effective_permissions(user)
-    if not any(permissions.get(key) == ALL for key in READERS):
-        return "hidden", OFF
+    return _answers([client_id], rbac.effective_permissions(user))[client_id]
+
+
+def statuses(user, client_ids, held) -> dict:
+    return {client_id: status for client_id, (_, status) in _answers(client_ids, held).items()}
+
+
+def _answers(client_ids, held) -> dict:
+    """``{client id: (code, status)}``, in a number of queries that does not depend on the number of clients."""
+    # guard: unscoped-ok: the clients of onboardings the caller may read; only a code leaves this module
+    clients = Client.objects.in_bulk(client_ids)
+    named = [client_id for client_id in client_ids if _domain(clients.get(client_id))]
+    found = dict.fromkeys(client_ids, ("domain_missing", BLOCKED))
+    if not named:
+        return found
+    if not any(held.get(key) == ALL for key in READERS):
+        return found | dict.fromkeys(named, ("hidden", OFF))
     # guard: unscoped-ok: a domain reader for every client was just checked
-    setup = DomainSetup.objects.filter(client_id=client_id, domain=domain).first()
+    setups = {(row.client_id, row.domain): row for row in DomainSetup.objects.filter(client_id__in=named)}
+    setups = {client_id: setups.get((client_id, _domain(clients[client_id]))) for client_id in named}
+    servers = []
+    if any(setup and setup.zone_id for setup in setups.values()):
+        servers = _servers()
+    return found | {client_id: _of(clients[client_id], setups[client_id], servers) for client_id in named}
+
+
+def _of(client: Client, setup: DomainSetup | None, servers: list) -> tuple[str, str]:
+    domain = _domain(client)
     if setup is None or not setup.zone_id:
         return "dns_external", WARN
 
     observed = {name: setup.observed.get(name) or [] for name in dns.NAMES}
     held = {name: [record["content"] for record in records] for name, records in observed.items()}
-    # guard: unscoped-ok: every server's address, compared with the records; no address leaves this module
-    servers = Server.objects.filter(archived_at__isnull=True).exclude(status=Server.Status.DECOMMISSIONED)
-    servers = list(servers)
     mine = [server for server in servers if server.client_id == client.pk]
     own = [server.address for server in mine if server.address]
     others = [server.address for server in servers if server.client_id != client.pk and server.address]
@@ -94,6 +126,6 @@ def check(user, client_id) -> tuple[str, str]:
         if any(record["proxied"] for record in observed["api"]) and not setup.params.get("proxy_api"):
             return "dns_api_proxied", WARN  # Cloudflare's upload limit: large uploads fail
         return "dns_pointed", OK
-    if not any(server.status in DELIVERY_STATUSES for server in mine):
-        return "dns_waiting_for_server", WARN  # the panel writes records only for a provisioned server or later
+    if not any(gate.records_ready(server) for server in mine):
+        return "dns_waiting_for_server", WARN  # no server yet whose address and host key are confirmed
     return "dns_records_incomplete", BLOCKED

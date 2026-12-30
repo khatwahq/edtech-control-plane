@@ -3,29 +3,38 @@
 | Route | GET | POST | PUT | PATCH | DELETE |
 | --- | --- | --- | --- | --- | --- |
 | ``/api/audit/`` | audit.view (all: every event; own: the events the user did) | | | | |
+| ``/api/audit/actions/`` | audit.view: every action of the catalog, for the action filter | | | | |
 
 Newest first, cursor-paginated. Filters: ``actor`` (staff user id), ``action`` (a catalog key), ``target_type`` and
-``target_id``, ``outcome`` (``success``/``refused``), ``since`` and ``until`` (ISO 8601, inclusive). There is no write,
+``target_id``, ``outcome`` (``success``/``refused``), ``since`` and ``until`` (ISO 8601, inclusive), and ``search``: a
+part of the action's key or label, of the actor's label or of the target's id, in any case. The search reads only what
+the answer shows every reader; it never looks in the target's name, which some readers may not see. There is no write,
 export or delete endpoint: nobody, an Owner included, changes the log through the application.
+
+``actor_name`` and ``target_name`` are looked up when the log is read and never stored (``audit.targets``: a target's
+name only for a reader who may see that object).
 """
 
 from __future__ import annotations
 
 import uuid
 
+from django.db.models import F, Q
 from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import CursorPagination
 from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rbac import services as rbac
 
-from . import catalog
+from . import catalog, targets
 from .models import AuditEvent
 from .serializers import AuditEventSerializer
 
 PERMISSION = "audit.view"
+SEARCH_MAX = 100
 
 
 class HoldsAuditView(BasePermission):
@@ -70,11 +79,38 @@ def _filters(params) -> dict:
     return lookups
 
 
+def _search(params) -> Q:
+    text = params.get("search", "").strip()
+    if not text:
+        return Q()
+    if len(text) > SEARCH_MAX or "\x00" in text:
+        raise ValidationError({"search": [f"At most {SEARCH_MAX} characters of plain text."]})
+    labelled = [action.key for action in catalog.actions() if text.casefold() in action.label.casefold()]
+    return (
+        Q(action__in=labelled)
+        | Q(action__icontains=text)
+        | Q(actor_label__icontains=text)
+        | Q(target_id__icontains=text)
+    )
+
+
 class AuditEventListView(APIView):
     permission_classes = [IsAuthenticated, HoldsAuditView]
 
     def get(self, request):
-        events = AuditEvent.objects.for_user(request.user, PERMISSION).filter(**_filters(request.query_params))
+        params = request.query_params
+        events = AuditEvent.objects.for_user(request.user, PERMISSION).filter(_search(params), **_filters(params))
         paginator = NewestFirst()
-        page = paginator.paginate_queryset(events, request, view=self)
-        return paginator.get_paginated_response(AuditEventSerializer(page, many=True).data)
+        page = paginator.paginate_queryset(events.annotate(actor_name=F("actor__name")), request, view=self)
+        context = {"target_names": targets.names(request.user, page)}
+        return paginator.get_paginated_response(AuditEventSerializer(page, many=True, context=context).data)
+
+
+class AuditActionListView(APIView):
+    """The fixed catalog, not what the log holds: a reader of their own events learns nothing about the others'."""
+
+    permission_classes = [IsAuthenticated, HoldsAuditView]
+
+    def get(self, request):
+        rows = [{"key": a.key, "label": a.label, "legacy": a.legacy} for a in catalog.actions()]
+        return Response({"results": rows})

@@ -100,7 +100,6 @@ def test_a_user_without_any_section_permission_gets_an_empty_page(clock):
         ({"crm.manage": "own"}, "follow_ups"),
         ({"alerts.view": "all"}, "alerts"),
         ({"alerts.ack": "all"}, "alerts"),
-        ({"finance.manage": "all"}, "invoices"),
         (ONBOARDER, "onboardings"),
     ],
 )
@@ -109,10 +108,11 @@ def test_each_section_comes_only_with_its_own_permission(clock, perms, section):
     assert set(today(actor)) == {section}
 
 
-def test_finance_view_also_opens_the_alerts_section_for_its_own_audience_alerts(clock):
-    # as on the Alerts page: finance.view is an alert audience (design/finance.md §7.4), so the alerts section comes
-    # with it, holding the finance alerts only
-    actor = sign_in(clock, "accountant@example.test", {"finance.view": "all"})
+@pytest.mark.parametrize("key", ["finance.view", "finance.manage"])
+def test_a_finance_permission_also_opens_the_alerts_section_for_its_own_audience_alerts(clock, key):
+    # as on the Alerts page: each is an alert audience (design/finance.md §7.4), so the alerts section comes with it,
+    # holding the alerts of that audience only
+    actor = sign_in(clock, "accountant@example.test", {key: "all"})
     assert set(today(actor)) == {"invoices", "alerts"}
 
 
@@ -240,7 +240,8 @@ def test_onboardings_in_progress_with_their_current_step(clock):
     section = today(wizard)["onboardings"]
     assert section["count"] == 1
     row = section["results"][0]
-    assert row["client"]["name"] == "One Co" and row["current_step"] == "Brand"
+    assert row["client"]["name"] == "One Co" and row["current_step"] == "Client details"
+    assert (row["steps_done"], row["steps_total"], row["resume_step"]) == (0, 12, "client")
     assert row["updated_at"] and row["id"]
 
 
@@ -274,5 +275,6 @@ def test_the_query_count_is_bounded_and_does_not_grow_with_the_rows(clock):
         make_followup(prospect, assignee=owner.user, due_on=timezone.localdate() - timedelta(days=n))
     many = _queries(owner)
     assert many == few  # no N+1: the rows add no queries
-    assert many <= 20, many  # session and permissions (about 8) plus the four sections
+    # session and permissions (about 15), the four sections, and one or two for each checked step of the wizards
+    assert many <= 36, many
     assert FollowUp.objects.for_user(owner.user, "crm.view").count() == 6

@@ -34,6 +34,7 @@ def _echoing(fake, how):
         fake.calls.append(kwargs)
         echoed = kwargs["stdin"].decode().strip()
         if how == "echo_in_error":
+            kwargs["on_output"](f"{echoed}\n".encode())  # the live steps see it first (remote.live_steps)
             raise RuntimeError(f"the server said {echoed}")
         if how == "echo_in_step_output":
             lines = [line("preflight", output=echoed), line(echoed, echoed, output=f"login {echoed}"),
@@ -42,6 +43,7 @@ def _echoing(fake, how):
             lines = [line("preflight"), echoed,
                      json.dumps({"step": "result", "status": echoed, "version": echoed, "previous": echoed,
                                  "exit_code": 0, "output": echoed})]  # fmt: skip
+        kwargs["on_output"]("".join(f"{one}\n" for one in lines).encode())
         return transport.Outcome(0, lines, False, 5)
 
     return hostile

@@ -19,7 +19,8 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Min, Sum
+from django.db.models import Count, DateField, Min, Q, Sum
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from audit import services as audit
@@ -54,50 +55,81 @@ def _empty() -> dict:
 
 def compare(report: SalesTotalsReport) -> dict:
     """The report against the stored events of its client. The caller has the right to see ``report``."""
-    start, end = month_bounds(report.period)
-    # guard: unscoped-ok: only the events of the client of a report the caller may see
-    events = SalesEvent.objects.filter(
-        client_id=report.client_id,
-        seq__lte=report.through_seq,
-        occurred_at__gte=start,
-        occurred_at__lt=end,
-        kind__in=KINDS,
-    )
-    stored: dict[str, dict] = {}
-    exponents: dict[str, set[int]] = {}
-    for row in events.values("currency", "kind", "exponent").annotate(n=Count("id"), total=Sum("amount_minor")):
-        totals = stored.setdefault(row["currency"], _empty())
-        totals[f"{row['kind']}_count"] += row["n"]
-        totals[f"{row['kind']}_minor"] += int(row["total"])
-        exponents.setdefault(row["currency"], set()).add(row["exponent"])
+    return compare_all([report])[report.pk][0]
+
+
+REPORTS_PER_QUERY = 100
+
+
+def compare_all(reports: list[SalesTotalsReport]) -> dict:
+    """``{report id: (compare's answer, its gap)}`` for reports the caller may see, at most one per client and month, in
+    a fixed number of queries per ``REPORTS_PER_QUERY`` reports. The gap is ``None`` unless the month is a mismatch."""
+    stored: dict[tuple, dict[str, dict]] = {}
+    exponents: dict[tuple, dict[str, set[int]]] = {}
+    for at in range(0, len(reports), REPORTS_PER_QUERY):
+        asked = Q()
+        for report in reports[at : at + REPORTS_PER_QUERY]:
+            start, end = month_bounds(report.period)
+            asked |= Q(
+                client_id=report.client_id, seq__lte=report.through_seq, occurred_at__gte=start, occurred_at__lt=end
+            )
+        # guard: unscoped-ok: only the events of the clients of reports the caller may see
+        events = SalesEvent.objects.filter(asked, kind__in=KINDS).order_by()
+        events = events.annotate(month=TruncMonth("occurred_at", output_field=DateField(), tzinfo=CAIRO))
+        groups = events.values("client_id", "month", "currency", "kind", "exponent")
+        for row in groups.annotate(n=Count("id"), total=Sum("amount_minor")):
+            key = (row["client_id"], row["month"])
+            totals = stored.setdefault(key, {}).setdefault(row["currency"], _empty())
+            totals[f"{row['kind']}_count"] += row["n"]
+            totals[f"{row['kind']}_minor"] += int(row["total"])
+            exponents.setdefault(key, {}).setdefault(row["currency"], set()).add(row["exponent"])
+    held = sales.heads({report.client_id for report in reports})
+    found = {}
+    for report in reports:
+        key = (report.client_id, report.period)
+        found[report.pk] = _compared(report, stored.get(key, {}), exponents.get(key, {}), held.get(report.client_id, 0))
+    return found
+
+
+def _compared(report: SalesTotalsReport, stored: dict, exponents: dict, head: int) -> tuple[dict, list | None]:
     reported = {row["currency"]: row for row in report.currencies}
-    rows = []
+    rows, gap = [], []
     for currency in sorted(set(stored) | set(reported)):
         theirs = reported.get(currency)
         said = theirs["events"] if theirs else _empty()
         held = stored.get(currency, _empty())
         exponent = theirs["exponent"] if theirs else min(exponents[currency])
-        rows.append(
-            {
-                "currency": currency,
-                "exponent": exponent,
-                "reported_events": said,
-                "stored_events": held,
-                "orders": theirs["orders"] if theirs else {"paid_count": 0, "paid_minor": 0},
-                "counts_match": all(said[f"{kind}_count"] == held[f"{kind}_count"] for kind in KINDS),
-                "amounts_match": exponents.get(currency, {exponent}) == {exponent}
-                and all(said[f"{kind}_minor"] == held[f"{kind}_minor"] for kind in KINDS),
-            }
-        )
-    # guard: unscoped-ok: the client of a report the caller may see
-    head = sales._head(Client(pk=report.client_id))
+        same_unit = exponents.get(currency, {exponent}) == {exponent}
+        row = {
+            "currency": currency,
+            "exponent": exponent,
+            "reported_events": said,
+            "stored_events": held,
+            "orders": theirs["orders"] if theirs else {"paid_count": 0, "paid_minor": 0},
+            "counts_match": all(said[f"{kind}_count"] == held[f"{kind}_count"] for kind in KINDS),
+            "amounts_match": same_unit and all(said[f"{kind}_minor"] == held[f"{kind}_minor"] for kind in KINDS),
+        }
+        rows.append(row)
+        if not (row["counts_match"] and row["amounts_match"]):
+            gap.append(_gap(currency, exponent, said, held, same_unit))
     if head < report.through_seq:
         status = "pending"
-    elif all(row["counts_match"] and row["amounts_match"] for row in rows):
+    elif not gap:
         status = "matched"
     else:
         status = "mismatch"
-    return {"status": status, "head": head, "currencies": rows}
+    return {"status": status, "head": head, "currencies": rows}, gap if status == "mismatch" else None
+
+
+def _gap(currency: str, exponent: int, said: dict, held: dict, same_unit: bool) -> dict:
+    """What the platform's signed totals say **minus** what the events held here say. ``amount_minor`` is the size of
+    the difference: the paid and the reversed differences without their signs, added, so that one never hides the
+    other. Amounts in different units are not compared: all null."""
+    apart = {key: said[key] - held[key] for key in _empty()}
+    if not same_unit:
+        apart |= {f"{kind}_minor": None for kind in KINDS}
+    amount = sum(abs(apart[f"{kind}_minor"]) for kind in KINDS) if same_unit else None
+    return {"currency": currency, "exponent": exponent, "amount_minor": amount, **apart}
 
 
 def data(report: SalesTotalsReport, amounts: bool) -> dict:

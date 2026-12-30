@@ -16,7 +16,9 @@ Every connection:
   reading all of it (deploy.sh with no release key pinned reads one line at most), the rest is dropped and the exit
   status and output still count, even when the channel closed before the first byte was written (``_feed``;
   tests/remote/test_transport_frame.py, over a real in-process SSH server);
-- returns the exit status and the output lines (bounded), or ``lost`` when the session ended without an exit status.
+- returns the exit status and the output lines (bounded), or ``lost`` when the session ended without an exit status;
+- for a deploy only, also shows each piece of stdout to ``on_output`` as it arrives (``remote.live_steps``). That is a
+  look on the side: the output is collected and returned exactly as without it, and its errors are dropped.
 
 Nothing here logs a command's stdin, the private key or the output.
 """
@@ -26,6 +28,8 @@ from __future__ import annotations
 import asyncio
 import time
 import warnings
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 from core.security import constant_time_equals
@@ -149,12 +153,29 @@ def _feed(process, stdin: bytes) -> None:
         pass
 
 
-async def _run(address, port, username, key, pinned, command, stdin, timeout) -> Outcome:
+def _watch(process, on_output: Callable[[bytes], None]) -> None:
+    """Shows ``on_output`` each piece of stdout after asyncssh has taken it into its own buffer, which ``process.wait``
+    returns as ever. It must not wait for anything: it runs in the connection's event loop."""
+    received = process.data_received
+
+    def watched(data, datatype):
+        received(data, datatype)
+        if datatype is None:  # stdout; stderr has a type
+            with suppress(Exception):
+                on_output(data)
+
+    process.data_received = watched
+
+
+async def _run(address, port, username, key, pinned, command, stdin, timeout, on_output=None) -> Outcome:
     started = time.monotonic()
     conn = await _connect(address, port, username, key, pinned)
     try:
         async with conn:
             process = await conn.create_process(command, request_pty=False, encoding=None, env={})
+            if on_output is not None:
+                with suppress(Exception):  # before stdin: deploy.sh reads its first line before it prints a step
+                    _watch(process, on_output)
             _feed(process, stdin)
             result = await process.wait(check=False, timeout=timeout)
     except (asyncssh.Error, OSError, TimeoutError):
@@ -165,11 +186,12 @@ async def _run(address, port, username, key, pinned, command, stdin, timeout) ->
 
 
 def run(
-    *, address: str, port: int, username: str, private_key: bytes, pinned: str, command: str, stdin: bytes, timeout
-) -> Outcome:
+    *, address: str, port: int, username: str, private_key: bytes, pinned: str, command: str, stdin: bytes, timeout,
+    on_output: Callable[[bytes], None] | None = None,
+) -> Outcome:  # fmt: skip
     """Runs ``command`` (built by remote.actions) once over one connection. Raises ``HostKeyRefused`` or
     ``ConnectFailed`` when no session opened; a session that breaks off is ``Outcome(lost=True)``."""
-    return asyncio.run(_run(address, port, username, _key(private_key), pinned, command, stdin, timeout))
+    return asyncio.run(_run(address, port, username, _key(private_key), pinned, command, stdin, timeout, on_output))
 
 
 async def _login(address, port, username, key, pinned) -> bool:

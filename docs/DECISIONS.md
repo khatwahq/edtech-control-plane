@@ -94,7 +94,8 @@ own list; that number is given in brackets. References in the code and docs use 
     is for the person's convenience; the server decides every request. Business teams never reach technical functions:
     servers, host keys, releases and, later, deployments have their own permissions, which business roles do not hold.
     Roles are customised by the Owner (decision 8).
-22. **No data export of any kind** (owner's decision 29). The panel offers no CSV, Excel or PDF export, no download, no
+22. **No data export of any kind** (owner's decision 29). *Replaced by decision 56: export is allowed, through the server
+    only. The text below still holds for the frontend until export screens are built.* The panel offers no CSV, Excel or PDF export, no download, no
     "copy all", no file built in the browser and no print used as an export. A guard test fails on such code in the
     frontend. The recovery codes' "download once" was removed under this rule (PR 2c); they are written down by hand.
     An exception needs the owner's written decision and a named exception in the guard.
@@ -306,6 +307,9 @@ own list; that number is given in brackets. References in the code and docs use 
     videos are uploaded through the API in one request. Off unless `CLOUDFLARE_ACCOUNT_ID` and
     `CLOUDFLARE_PANEL_ADDRESSES` are set. Once a day the worker re-reads each active zone and its four names (GET
     only, the same token and permissions); "check" reads them on request. The wizard's domain step uses that reading.
+    **Test connection** (Settings, Owners only): `web` queues a request, the worker verifies the token and reads one
+    zone and its DNS records (GET only), and a fixed code and the time are stored. It proves reading, not writing. The
+    token stays in the worker's environment: the page can only say that it is set on the host.
 51. **The panel keeps a sealed env backup vault, ciphertext only** (owner, 2026-12-22; R27). A client server's env
     backup is stored in the panel's database as an ASCII-armored age file sealed to the company recovery key, append-only
     (versions with sha256, size, date, uploader), with recorded restore drills. The recovery PRIVATE key never enters the
@@ -323,6 +327,9 @@ own list; that number is given in brackets. References in the code and docs use 
     shown once by the service, so `web` hands it to the person who asked in that one answer (`Cache-Control: no-store`)
     and it is never stored, queued, logged or audited. Writes need `aireviewer.manage` or `aireviewer.keys` (both
     dangerous) and a fresh step-up. Money is whole numbers with a currency. Off unless both values are set.
+    Added 2026-12-24: the panel also keeps a usage history per client and cycle (`AiUsageMonth`), because the service
+    answers for the current cycle only. It is recorded when a report is opened and by an hourly host cron that runs in
+    `web` (so the key stays out of the workers), and is never updated or deleted (database triggers).
 53. **Panel self-update, first part: a root dispatcher that only previews** (owner, 2026-12-22: panel self-update
     approved, with a second Owner's approval of every run). The panel will leave one-line requests in a folder of its
     server; a root systemd path unit hands them to a fixed, hand-installed dispatcher (`deploy/host/`) that makes its
@@ -363,6 +370,89 @@ own list; that number is given in brackets. References in the code and docs use 
     off-site backup is deferred), audited and kept as a warning on the client. **Decision 39 stands:** no release has to be verified on an internal client first. The "UAT" of
     `uat → live` is the client's own stage and sign-off, and the PHASES.md gate's refusal tests are a one-off acceptance
     of the platform's deploy.sh, not a per-release staging step.
+56. **Data export is allowed** (the owner's decision; replaces decision 22). CSV first (Excel later). A separate
+    permission per type of data (`finance.export`, `clients.export`, more with their datasets), and **every export is
+    written to the audit log**. As built, with the strictest defaults while the owner's questions are open: the export
+    permissions are dangerous and held by Owners only at install; a fresh step-up for every file; an export permission
+    widens nothing the person may already read (the page's read permissions, scope and hidden amounts apply); contact
+    phones and emails are always masked; at most 10,000 rows a file, refused above that and never cut short; a text
+    cell that starts like a formula is escaped; refused attempts are audited too; no file is kept on the server. No
+    export button yet (screens need the owner's approval). SECURITY_AND_PERMISSIONS.md §6.2zh.
+    Added 2026-12-24: expenses, their allocations and vendors, under `finance.export` with `finance.expenses.view`.
+    Allocations are a separate file, so that no expense's amount is counted twice. Profit and loss waits for its backend.
+    Added 2026-12-25 (owner: record every number, with an export): clients' daily activity, under its own `activity.export`
+    with `clients.business_metrics`. Counts only.
+57. **The Khatwa AI management screen** (the owner's priority of 2026-12-24; extends decision 52). The service still holds
+    minutes, packs, requests and usage. The panel adds, append-only (a change is a new row, so an earlier month keeps
+    the value of its day): what a client pays a month (`AiPlan`), the service's own server cost and the GPU break-even
+    (`AiSettings`), and a monthly budget per provider (`AiProviderBudget`; passing it warns and never stops). Money is
+    in micro US dollars and never converted. A cost the service cannot split by provider is shown as unknown, never
+    guessed. **No provider key ever reaches the panel:** it shows "configured" and at most the last four characters,
+    and an answer with more than four is refused. An approval carries the person's opaque id and the cycle it was read
+    in, so minutes never land in a month nobody looked at.
+    As built, the Clients tab (`aireviewer/clients_tab.py`): **who sees a price.** What a client pays (plan, pack) is
+    shown to `aireviewer.costs` and to `aireviewer.manage`, because whoever edits a price must see it; to anyone else
+    it is null. What the usage costs us stays with `aireviewer.costs` alone. A new plan sets the client's minutes on the
+    service first and is recorded only after the service said yes; a lost answer records nothing and says the outcome is
+    unknown. A plan that starts before the one in force corrects an earlier month and leaves today's minutes. Approving
+    a priced request does not reach an invoice yet (`clients_tab.add_to_next_invoice` is the hook).
+    As built, the Money tab (`aireviewer/money.py`): plan revenue and the server's cost accrue by day, rounded once
+    per calendar month; the server's cost is split by minutes used, in whole parts that add up. A total adds what is
+    known and names what is missing (`incomplete`); while a client has no recorded plan, the total profit and margin are unknown,
+    because its costs are in and its fee is not. Usage of a tenant linked to no client is a cost without a payer: it is
+    in the totals and leaves them known. The server's cost is unknown for a period with any day before it was typed,
+    and can be typed from an earlier day. The Azure figure is the service's estimate by hour of audio, not Azure's
+    invoice; a cost from before the service kept the parts is in the total with no provider named, and the connection
+    test's own cost is not in the report.
+    **An approved request is invoiced, never charged by itself:** its price, as the client saw it, becomes one service
+    charge in finance (`finance.services.record_charge`, all that `aireviewer` uses of finance), and a person reviews and issues
+    the invoice. The service and the panel cannot commit together, so the charge follows the approval; one that failed
+    shows as `missing` on the request and approving again adds it, once, with a new step-up. The request also says when the charge waits for a contract
+    (`waiting_contract`: no invoice can be made yet) and when finance cancelled it (`reversed`).
+    As built, the Providers tab (`aireviewer/providers.py`): the panel compares each provider's cost of the calendar
+    month (Cairo) with its budget after each read of the providers and in the hourly usage command, both in `web` (the
+    admin key stays out of the workers). Passing it raises one warning to the Owners per provider and month, without
+    amounts; it clears when the budget is raised above the cost or removed, or the month ends, and is not raised again
+    that month. When part of the cost cannot be split, the known part alone may raise it; otherwise nothing is raised or
+    cleared.
+    **Wallets of the prepaid providers** (owner, 2026-12-25; `aireviewer/wallets.py`, append-only `AiWalletEntry`): what
+    is left at Anthropic, DeepSeek and OpenAI and how many days it lasts, so that money is topped up little by little. A top-up
+    is recorded by hand as one expense of the Khatwa AI service and one entry, together; reversing the expense takes it
+    back. A reconcile keeps the balance the provider's page shows, its difference from ours, and the service's lifetime
+    total read in the same request. Remaining = that balance + later top-ups - the growth of the total, so no clock is
+    compared. It is unknown, never guessed, when more was spent than topped up before any reconcile, or once the total
+    was seen to go down (a restored service database): the panel records that as an entry of its own, and only a new
+    reconcile ends it. A fall between two readings that has grown back by the next one is not seen. Days left use the
+    average of the last seven days. Owners get one alert per provider: below 7 days a warning, below 3 critical, and a warning of its own
+    while only a reconcile can say what is left; the first ends
+    with a top-up or reconcile that brings 7 days or more, or from 10 days on, so it does not come and go with the hours
+    of a day. A reading is used for a minute; a reconcile always asks anew. Azure is billed after use: no wallet, and a warning above 80% of its budget. The
+    spend is the service's own estimate at list prices, so a reconcile normally shows a difference. **Two profits, two
+    questions:** the profit and loss counts recorded expenses, so a top-up counts when it is paid; the Money tab counts
+    what was used. Neither adds the two.
+    **Azure's free tier** (owner, 2026-12-25; `aireviewer/free_tier.py`): the Providers tab shows the tier in use and
+    how much of the month's free audio is used, counted against the service's guard, which is below Microsoft's
+    allowance; the month is a UTC one. Owners get a warning from 80%
+    on; a critical alert when Azure has taken no recording for ten minutes, whatever the reason; a warning when the free
+    key is refused (with `auto` everything is then paid); and one after five "too many requests" answers in 24 hours.
+    The tier itself is one of the service's own settings (below).
+    **The service's own settings** (`aireviewer/service_settings.py`; contract: the service's main at
+    7e2298b45337e24660f88089488e6ef2fff6d60b, to ship as its v1.2.0): the panel reads them, changes them and shows their
+    history; the service keeps both. A change names the version it was made on, and is all or nothing. The service marks
+    the settings that are for Owners alone and does not check who the person is, so the refusal is the panel's: it
+    reads the mark in the same request and refuses a setting it cannot read. The service gets the person's opaque id,
+    and the audit log the names of the settings, never a value. The panel shows only settings it knows by name, because a new one could be a price;
+    `incomplete` says that something was left out. An older service without them is `supported: false`, not an error.
+    **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
+    `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
+    charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
+    service's figure, and a service that does not know the option is refused, never shown as saved.
+    The standard plan and the default pack are settings (the owner's rule: nothing is fixed in code; $400 for 20,000
+    minutes and $30 for 1,000 count only until a settings row says otherwise). A change is a new `AiSettings` row from
+    a day not after today; a null in a row means "not said here", so the value before it still counts. A plan of kind
+    `standard` copies the standard of its own first day into its row. **A standard client's price and minutes
+    therefore change only when someone records a new plan for it**, never by a change of the settings;
+    `is_current_standard` false marks a client on an older standard. The default pack only prefills a new pack.
 
 ### Decision 8 amendment, confirmed by the owner on 2026-12-02
 

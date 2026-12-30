@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from finance import server_costs
+from finance.models import ServerCostMonth
 from fleet.models import Server, ServerCostChange
 from tests.fleet.conftest import make_client, make_server
 from tests.rbac.conftest import sign_in
@@ -131,3 +132,24 @@ def test_no_business_number_is_in_any_answer(clock, priced):
         text = reader.get(path).content.decode()
         for word in ("orders", "revenue", "sales", "enrollments", "students", "margin"):
             assert word not in text, (word, path)
+
+
+def test_a_period_sums_the_stored_months_per_server(clock, priced):
+    actor = sign_in(clock, "periods@example.test", {"finance.view": "all"})
+    stored = ServerCostMonth.objects.order_by("month")  # guard: unscoped-ok: test
+    server = stored.first().server
+    ServerCostMonth.objects.filter(server=server).delete()  # guard: unscoped-ok: test setup
+    for month, amount in ((date(2025, 1, 1), 100), (date(2025, 2, 1), 250)):
+        ServerCostMonth.objects.create(  # guard: unscoped-ok: test setup
+            server=server, month=month, amount_minor=amount, currency="XXX", days_counted=28
+        )
+    url = f"/api/finance/cost-months/?server={server.pk}"
+    body = actor.get(f"{url}&period=lifetime").json()
+    assert body["month_from"] == "2025-01"
+    (row,) = body["results"]
+    assert (row["amount_minor"], row["months"], row["days_counted"]) == (350, 2, 56)
+    (row,) = actor.get(f"{url}&period=custom&from=2025-01-02&to=2025-02-28").json()["results"]
+    assert (row["amount_minor"], row["months"]) == (250, 1)  # January is not wholly inside: left out
+    assert actor.get(f"{url}&period=7d").json()["results"] == []
+    assert actor.get(f"{url}&period=lifetime&month=2025-01").status_code == 400
+    assert sign_in(clock, "none@example.test", {}).get(f"{url}&period=lifetime").status_code == 403

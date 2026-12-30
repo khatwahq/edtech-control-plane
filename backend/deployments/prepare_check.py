@@ -22,33 +22,58 @@ ORDER = ("server_in_service", "prepared", "prepared_key_left", "ready_to_prepare
 STATUS = {"server_in_service": OK, "prepared": OK}
 
 
-def _of(server: Server, release_ready: bool) -> str:
+def _latest(servers: list) -> dict:
+    """``{server id: the state of its newest prepare}``, in one query."""
+    # guard: unscoped-ok: the newest prepare's state, for an Owner (checked by the callers)
+    rows = ServerPrepare.objects.filter(server__in=servers).order_by("server_id", "-created_at").distinct("server_id")
+    return dict(rows.values_list("server_id", "state"))
+
+
+def _settled(server: Server, latest) -> str | None:
+    """What is already behind the server, or None: a prepare is still to run, or to run again."""
     if server.status not in provisioning.STATES:  # past Prepare (ready or in maintenance)
         return "server_in_service"
-    # guard: unscoped-ok: the newest prepare's state, for an Owner (checked by the caller)
-    states = ServerPrepare.objects.filter(server=server).order_by("-created_at").values_list("state", flat=True)
-    latest = states.first()
-    if latest == ServerPrepare.State.OK:
-        return "prepared"
-    if latest == ServerPrepare.State.KEY_LEFT:
-        return "prepared_key_left"
+    return {ServerPrepare.State.OK: "prepared", ServerPrepare.State.KEY_LEFT: "prepared_key_left"}.get(latest)
+
+
+def _of(server: Server, latest, release_ready: bool) -> str:
+    settled = _settled(server, latest)
+    if settled:
+        return settled
     codes = provisioning.blockers(server, release_ready=release_ready)
     if "prepare_in_progress" in codes:
         return "prepare_in_progress"
     return codes[0] if codes else "ready_to_prepare"
 
 
+def _in_use(client_ids) -> list:
+    # guard: unscoped-ok: an Owner (checked by the callers) reads any server
+    servers = Server.objects.select_related("client").filter(client_id__in=client_ids, archived_at__isnull=True)
+    return list(servers.exclude(status=Server.Status.DECOMMISSIONED).order_by("-created_at"))
+
+
+def statuses(user, client_ids, held) -> dict:
+    """``{client id: status}``: ``ok`` exactly when ``check`` says so, without judging what a prepare would refuse."""
+    if not rbac.is_owner(user):
+        return dict.fromkeys(client_ids, OFF)
+    servers = _in_use(client_ids)
+    latest = _latest(servers)
+    found = dict.fromkeys(client_ids, BLOCKED)
+    for server in servers:
+        if STATUS.get(_settled(server, latest.get(server.pk))) == OK:
+            found[server.client_id] = OK
+    return found
+
+
 def check(user, client_id) -> tuple[str, str]:
     if not rbac.is_owner(user):
         return "hidden", OFF
-    # guard: unscoped-ok: an Owner (checked above) reads any server
-    servers = Server.objects.select_related("client").filter(client_id=client_id, archived_at__isnull=True)
-    servers = servers.exclude(status=Server.Status.DECOMMISSIONED).order_by("-created_at")
-    servers = list(servers)
+    servers = _in_use([client_id])
     if not servers:
         return "server_missing", BLOCKED
     release_ready = provisioning.has_usable_release()  # the same for every server
-    codes = [_of(server, release_ready) for server in servers]
+    latest = _latest(servers)
+    codes = [_of(server, latest.get(server.pk), release_ready) for server in servers]
     best = next((code for code in ORDER if code in codes), None)
     if best is None:
         return codes[0], BLOCKED  # the newest server's first blocker

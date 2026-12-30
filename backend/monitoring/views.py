@@ -22,7 +22,9 @@
 | ``GET /api/clients/<id>/business/`` | ``clients.business_metrics`` only: the client's business numbers (O5) |
 | ``POST /hooks/report/`` | unauthenticated in the session sense: the report token (``ingest``) |
 
-The status answers (O4) are read-only and carry a server's cost only for a holder of ``servers.costs``.
+The status answers (O4) are read-only and carry a server's cost only for a holder of ``servers.costs``. A fleet row
+also has ``address``, ``vcpu``, ``ram_mb`` and ``disk_gb``, which every server reader sees in ``/api/servers/`` too, and
+``certificate_days_left`` (whole days from the last certificate read; null: unknown, negative: expired).
 
 An answer that carries a new token is ``Cache-Control: no-store``; the token is in no log, audit event or alert.
 """
@@ -41,6 +43,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.periods import parse_period
 from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server, business_source_missing
 from rbac import services as rbac
 
@@ -125,7 +128,7 @@ BUSINESS_CAP = 500
 
 class _BusinessView(APIView):
     """``clients.business_metrics`` and nothing else (decision 21): a server or client permission alone gets 403, and
-    holding one adds nothing here. Read only; nothing is exported (decision 22)."""
+    holding one adds nothing here. Read only; the file is the ``activity`` export (decision 56)."""
 
     def get_permissions(self):
         return [IsAuthenticated(), _Holds(BUSINESS)]
@@ -154,13 +157,32 @@ class BusinessClientsView(_BusinessView):
         return Response({"results": results, "truncated": len(rows) > BUSINESS_CAP})
 
 
+class CompanyBusinessView(_BusinessView):
+    """All clients together and each one, over ``period`` (the last 30 days when none is named). Our own internal
+    clients are left out unless ``internal=true``: their numbers are tests."""
+
+    def get(self, request):
+        internal = request.query_params.get("internal", "false")
+        if internal not in ("true", "false"):
+            raise ValidationError({"internal": ["true or false."]})
+        today = timezone.localdate()
+        period = parse_period(request.query_params, today) or parse_period({"period": "30d"}, today)
+        clients = Client.business.for_user(request.user, BUSINESS)
+        if internal == "false":
+            clients = clients.exclude(kind=Client.Kind.INTERNAL)
+        rows = list(clients.order_by("name", "id").values("id", "name", "status"))
+        days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client_id__in=[row["id"] for row in rows])
+        return Response(business.company(days, rows, today, period))
+
+
 class ClientBusinessView(_BusinessView):
     def get(self, request, pk):
         client = Client.business.for_user(request.user, BUSINESS).filter(pk=pk).first()
         if client is None:
             raise NotFound
         days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client=client)
-        data = business.overview(days, timezone.localdate())
+        today = timezone.localdate()
+        data = business.overview(days, today, parse_period(request.query_params, today))
         data["client"] = {"id": str(client.pk), "name": client.name, "status": client.status}
         data["source_set"] = client.business_source_id is not None
         data["source_missing"] = business_source_missing(client)  # the "no business source" warning

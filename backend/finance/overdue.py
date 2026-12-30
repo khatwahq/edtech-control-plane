@@ -15,10 +15,10 @@ number and the days; no amount).
 ``Client.status``: an Owner who agrees uses the Suspend action, with its own permission, reason and step-up. An
 import-linter contract keeps ``finance`` from importing ``features`` (where the suspend service lives) at all.
 
-**Clearing.** Both alerts resolve in the transaction that voids the invoice or credits the rest of it (``clear``,
-called by ``invoices.void`` and ``invoices.credit``). Payments carry no invoice link (PR F4), so nothing marks an
-invoice paid yet: once payment allocation exists, marking an invoice paid calls ``clear`` the same way. An invoice
-whose credit notes already cover its total is never warned about.
+**Clearing.** Both alerts resolve in the transaction that voids the invoice or leaves nothing to pay on it (``clear``,
+called by ``invoices.void``, ``invoices.credit`` and ``finance.allocations``). An invoice with nothing open
+(``finance.settlement``: paid, or credited) is never warned about, though its status may stay ``overdue``. A payment
+reversed later opens it again: the next sweep then warns again.
 
 **Dismissal** (``dismiss``): an Owner (the Owner role; no permission is enough) sets the proposal aside with a reason
 (kept on a ``ProposalDismissal`` row, never audited, since it is free text), naming the alert's version (428
@@ -43,8 +43,9 @@ from notifications import services as alerts
 from notifications.models import OWNERS, Alert, Severity, Subject
 from rbac import services as rbac
 
+from . import settlement
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import REASON_MAX, VIEW, CreditNote, Invoice, ProposalDismissal
+from .models import REASON_MAX, VIEW, Invoice, ProposalDismissal
 from .server_costs import cairo_today
 
 OVERDUE_KIND = "finance.invoice_overdue"
@@ -73,13 +74,6 @@ def client_link(client_id) -> str:
     return f"/clients/{client_id}"
 
 
-def fully_credited(invoice: Invoice) -> bool:
-    """The invoice's credit notes cover its total: nothing is owed on it."""
-    # guard: unscoped-ok: system check of the invoice the caller holds locked; a flag only, never shown as a number
-    notes = CreditNote.objects.filter(invoice=invoice).values_list("amount_minor", flat=True)
-    return sum(notes) >= invoice.total_minor
-
-
 def _client_name(client_id) -> str:
     # guard: unscoped-ok: the name of the invoice's client, for an alert text read by finance readers and Owners
     return Client.objects.filter(pk=client_id).values_list("name", flat=True).first() or "a client"
@@ -104,7 +98,7 @@ def _dismissed_recently(invoice: Invoice, today: date) -> bool:
 def raise_alerts(invoice: Invoice, *, today: date, proposal_days: int) -> None:
     """The sweep's step for one overdue invoice, inside its transaction and under the invoice's lock: the day-1
     warning (opened once; seen again on later days, which sends nothing), then the proposal from ``proposal_days``."""
-    if invoice.status != Invoice.Status.OVERDUE or invoice.due_on is None or fully_credited(invoice):
+    if invoice.status != Invoice.Status.OVERDUE or invoice.due_on is None or settlement.is_settled(invoice):
         return
     days = (today - invoice.due_on).days
     if days < 1:
@@ -152,8 +146,8 @@ def raise_alerts(invoice: Invoice, *, today: date, proposal_days: int) -> None:
 
 
 def clear(invoice: Invoice) -> None:
-    """Resolves the invoice's warning and proposal, in the caller's transaction (a void, the credit note that covers
-    the rest, and once allocation exists, a payment that settles it). Nothing to resolve is fine."""
+    """Resolves the invoice's warning and proposal, in the caller's transaction (a void, or the credit note or
+    allocation after which nothing is open). Nothing to resolve is fine."""
     alerts.resolve_alert(overdue_dedupe(invoice.pk))
     alerts.resolve_alert(proposal_dedupe(invoice.pk))
 

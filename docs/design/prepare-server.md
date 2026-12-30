@@ -13,13 +13,16 @@ hardening, the env files, nginx sites or the certificate.
 ## 1. Which key and which user
 
 - **A separate key pair, the existing per-server `ssh_bootstrap` credential** (fleet.ServerCredential: Ed25519,
-  generated in the ssh-worker by the Owner's host command `ssh_key generate --server <label> --kind bootstrap`,
-  encrypted with SSH_KEK at once, **destroyed 24 h after issue whatever happens**). Keys are still made only by the
-  host command (phase-3 §0: never an API). The panel **shows its public half only**, with its fingerprint and expiry,
+  generated in the ssh-worker, encrypted with SSH_KEK at once, **destroyed 24 h after issue whatever happens**).
+  - **Made from the panel** (owner, 17 Dec 2026; this replaces "never an API" of phase-3 §0 for these two keys): an Owner asks
+    with a step-up (`POST /api/servers/<id>/prepare/keys/`) and the ssh-worker makes what is missing. A private half never leaves it.
+  - Refused while the server is being prepared or deployed. The host command `ssh_key` still works, and is the only way to
+    rotate or destroy a key.
+  - The panel **shows its public half only**, with its fingerprint and expiry,
   for the Owner to give Contabo as the order's "SSH key" (or to add to root's `authorized_keys`).
 - **User `root`**, key login only (`PermitRootLogin prohibit-password`, what Contabo sets with an SSH key). The
   forced-command `ssh_edtech_ops` key keeps its narrow rights: it is only *written* to the server (`--pubkey`), never
-  used to log in during prepare. Both keys must exist before a prepare starts; the dialog names the two host commands.
+  used to log in during prepare. Both keys must exist before a prepare starts; the panel makes them.
 - **Root access ends as the last step, by the panel.** `edtech-ops-setup.sh` does not touch root's `authorized_keys`
   (read at platform `main` d3c3666), so after `status:"ok"` the panel runs one fixed root command that removes every
   line holding its own bootstrap key's base64 blob from `/root/.ssh/authorized_keys`, then checks that root now
@@ -46,7 +49,9 @@ hardening, the env files, nginx sites or the certificate.
   sends them on **stdin** as a tar it builds in memory (no `curl | bash`, nothing fetched on the server): one fixed
   root command unpacks them into `/root/edtech-prepare`, runs `sha256sum -c` on the panel's list (the second end),
   writes nothing else, and runs `bash edtech-ops-setup.sh --pubkey <dir>/edtech-ops.pub --app-dir /opt/edtech/<client
-  slug> --backup-dir /opt/edtech/<client slug>/backups --from <REMOTE_PREPARE_FROM>`, then removes the folder. Only
+  slug> --backup-dir /opt/edtech/<client slug>/backups --from <REMOTE_PREPARE_FROM> --stage uat|live`, then removes the
+  folder. `--stage` is the client's own (`live` for a live client, never `uat`), and is left out for a release whose
+  setup has no such flag. Only
   checked values reach the command (slug pattern; `--from` parsed by `ipaddress`); the command is checked again
   against one fixed pattern. `release-signing.pub`, when the tag commits one, travels with the others, so setup pins
   the release key.
@@ -57,7 +62,7 @@ hardening, the env files, nginx sites or the certificate.
 row locked at request); refused while the server has an active deployment.
 
 `requested` → (ssh-worker: host-key scan, no login) → `host_key_shown` → (Owner confirms) → `confirmed` → (Owner
-runs, after the pin's 1-hour hold) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
+runs; after the pin's 1-hour hold if the server was prepared before) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
 (ssh-worker, as root) → `closing` →
 **`ok`** | **`key_left`**; any step → **`failed`** with a fixed `failure_code`. Each step claims the row in its
 state, so a lost or repeated task does nothing. The beat tick fails a row stuck past its deadline (`timeout`).
@@ -73,13 +78,13 @@ status is 0. Anything else, a missing or unparsable last line included, is `fail
 
 The host key: the scan presents the server's Ed25519 fingerprint. If the server has no pin, the Owner compares it
 with the provider's console and confirms it: the panel pins it through `fleet.set_host_key` (the existing path:
-step-up `servers.set_host_key`, every Owner told, **the 1-hour hold**, any Owner can revert). If a pin exists and
+step-up `servers.set_host_key`, every Owner told; **a new server has no hold**, a server prepared before has the 1-hour hold). If a pin exists and
 matches, the job goes straight to `confirmed`; if it differs, the job fails `host_key_mismatch` with the critical
 host-key alert. Every later connection pins it before authentication; a pin changed after the confirmation refuses
 `host_key_changed`.
 
 On `ok`: the server moves `planned` → `provisioned` (it is fresh: no release, never deployed), audited.
-Events: `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
+Events: `server.ssh_keys_requested`, `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
 `remote.prepare_run` per SSH session (every root session told to all Owners); `server.prepare_finished` (outcome,
 code, result fields; alert `server.prepare_failed`, warning, resolved by a later `ok`); `server.prepare_key_left`
 (critical alert `server.prepare_root_key_left`). Never a key, stdin, the log or an address in the audit log.
@@ -87,7 +92,7 @@ code, result fields; alert `server.prepare_failed`, warning, resolved by a later
 ## 4. What the Owner sees (Servers sheet, Owner only: "Prepare server")
 
 1. The provisioning public key to add (copy-free: it is shown, selectable) with its fingerprint and expiry, or the
-   two host commands when a key is missing; the release (verified, with `server_scripts`); type the label; code.
+   a button that makes the missing keys; the release (verified, with `server_scripts`); type the label; code.
 2. The presented fingerprint, "compare it with the provider's console", Confirm (code); the hold's end.
 3. Run setup (label, code) → live progress (fetching, running, closing).
 4. `ok`: "Prepared. Next: First deploy with features file" → the client's deploy screen (#111's flow).
@@ -177,3 +182,75 @@ setup".
 - **The dialog** shows the progress as "Fetch and check the scripts", "Server baseline", "Platform setup" and "Remove the
   panel's root key". After the baseline it shows its summary (packages installed, Docker, Compose, swap). On a failure
   it shows the reason and the baseline's log.
+
+## 9. The steps after the setup: the app folder (2026-12-28)
+
+The platform's signed release brings four more scripts since v1.3.1: `server-app.sh`, `server-env.sh`, `server-sites.sh`
+and `server-harden.sh`. Until now an Owner ran them by hand, and without them a first deploy cannot work. The panel runs
+them after the setup, one pull request each. **This section covers the frame they share and the four steps.**
+
+- **The frame** (`provisioning.STAGES`): a step has a state, a limit, the script's name in its result line, and the fields
+  kept for the Owner. After the setup ended `ok`, the same ssh-worker job runs each step as a root session of its own with
+  the one-time key, and only when the step before ended `ok`. The key is removed after the **last** step. Each step is a
+  row (`ServerPrepareStage`): start, end, exit status, the summary and the scrubbed log.
+- **A step is claimed and decided as the setup** (§3, §8): the requester is still an Owner, the pin is still the confirmed one;
+  `ok` only when the last line says `status:"ok"`, `exit_code:0` **and** the session exited 0. Otherwise `<step>_failed`,
+  `<step>_no_result`, `<step>_lost` or `timeout`. Nothing else runs then, and the key stays for "Run again" until its 24 h.
+  Every script may be run again: a second run changes nothing.
+- **`app`** runs `server-app.sh --app-dir /opt/edtech/<slug> --slug <slug> --files <folder>`: the deploy user (uid 1000,
+  password locked), the app folder and the release's files. The slug is the only value in the command. Never `--adopt`.
+  With `--owner-keys` it adds the people of the **Server access** list to the `deploy` login.
+- **Server access** (owner decision O4; `fleet.access_keys`, `/api/server-access/`): people and their **public** keys, managed with
+  `servers.access.manage` (dangerous, Owners by default) and a step-up. Every change is audited and told to every Owner. A pasted
+  private key, one of the panel's own keys and the company recovery key are refused. The key types are the platform's:
+  ssh-ed25519, ecdsa and RSA from 3072 bits. On the server a line's comment is the row's id, never a name.
+  - **At least one key**, or a prepare is refused, `no_access_key`: hardening closes every other way in.
+  - The panel records which servers a key was sent to, just before it is sent.
+  - **Not possible yet: changing a server that is already prepared.** The platform has no command to add or remove a person's key there.
+    A removed key reaches no new server, and the list keeps showing the servers that still have it until a person removes it by hand.
+- **The files** come from the release's `server_files`: a path, a sha256, a mode and a fixed role for each. They are fetched
+  and checked as the scripts are (§2), again in the ssh-worker, and twice on the server (`sha256sum -c`, and the script's own
+  check). The panel names no file itself: it accepts the list as signed, in its strict form, and the release's own script knows
+  the roles. A list out of form, or files without the script of a step, is refused `bad_server_files`.
+- **`env`** runs `server-env.sh --app-dir … --slug … --domain <domain> --features-key <public key> --registry-host <host>`:
+  the app's `.env` and `backend/.env.prod`. **The database password, the secret key and the health token are made on the
+  server and never leave it**; the script prints the names of the keys only. The four values the panel sends are public: the
+  client's slug and domain, the panel's active signing key (its public part) and the panel's registry host. Never `--adopt`.
+  - **Sealed copy:** always (owner decision O5). `ENV_BACKUP_RECIPIENT`'s line goes along as `recovery.pub` with `--seal-to`, and the
+    server keeps `/root/edtech-env-<slug>.age`, which only the recovery key's holder can open. The step shows its sha256. Without the
+    key a prepare is refused, `no_recovery_key`. Bringing the copy into the panel's vault is not built yet.
+  - **Asked for before anything runs**, for a release that brings the step: `no_domain`, `domain_not_apex` (`www.`, `api.` and
+    `dashboard.` are added by the script), `endpoints_not_configured`, `no_features_key`.
+  - A second run keeps both files. A changed domain or signing key is therefore **not** written into files that exist.
+- **`sites`** runs `server-sites.sh --app-dir … --domain <domain> --email <contact> --public-ip <the server's IPv4>`: the nginx
+  sites, then one Let's Encrypt certificate for the domain, `www.`, `dashboard.` and `api.`, and a rehearsal of its renewal.
+  Never `--adopt` or `--staging`. The step shows the certificate's expiry date.
+  - The contact address is the company's: `ACME_CONTACT_EMAIL` in `deploy/.env`. Asked for before anything runs: `no_contact_email`,
+    `address_not_ipv4`.
+  - **`sites_dns_not_ready`** (exit 3): a name does not point to the server yet; the step changed nothing. All four names need an
+    A record with the server's address, no other address, and no proxy in front (Cloudflare: "DNS only").
+  - **`sites_certificate_later`** (exit 4): Let's Encrypt did not answer or its limit was reached.
+  - After both, **"Run again"** repeats the whole prepare: the earlier steps change nothing the second time. The one-time key
+    lives 24 h; if DNS takes longer, a new key is needed. So: set the DNS records first, then prepare.
+- **One domain for each client.** The env files and the sites use the client's one recorded domain. A prepare of a client's second
+  server, while another of its servers is set up, is refused before anything runs: `second_server`. A test server with a domain of
+  its own needs a domain on the server's record: after 1 January 2027.
+- **`harden`** is the last step. `server-harden.sh` turns the firewall on (SSH limited, the web open) and root and password logins off.
+  - **Just before it**, the panel logs in with its lasting `edtech-ops` key and sends `ping`, which runs nothing. Without the right
+    answer the step does not start: `ops_login_failed`, and root's login stays on.
+  - The script checks by itself that a listed person's key works for `deploy`. If not, it changes nothing: `harden_lockout` (exit 5).
+  - **The panel's root key line goes in the same session**, only after a success: nobody can log in as root again. The closing step
+    then sees root refuse the key, which is the proof it needs, and destroys the key.
+  - The firewall drops more than five new SSH connections in 30 seconds from one address. From the `ping` to the end the panel opens
+    four.
+  - `harden_lost`: the server may be locked down already. "Run again" then cannot log in as root; the provider's console can.
+- **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
+- **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
+  take no other, and a failure after the setup would come too late.
+- **What an app step can overwrite:** it installs the release's own compose file, scripts and templates over different ones. A
+  prepare is only possible on a planned or provisioned server, which has never been deployed to.
+- **An unfinished prepare and the first deploy.** The setup makes a server `provisioned`, so a step that fails after it does not
+  stop a first deploy. The deploy dialog then warns `prepare_unfinished`. A warning and not a refusal: an Owner may have
+  finished the step by hand.
+- **`uid 1000 is taken`** means that the provider's image has a user of its own. The dialog says what to do: reinstall the server
+  with root login only.

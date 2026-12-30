@@ -141,6 +141,11 @@ Checked against the platform's verifier (`backend/core/feature_file.py`); the pa
   when the client has a valid support link at signing time (agreed with the platform, 2026-12-09; the field is
   OMITTED otherwise, so a file without one is byte-for-byte the five-field form, and the format is not bumped). The
   signature covers the prefix plus the **exact payload bytes**, and is checked before any payload field is read.
+  Also optional and top level: `"powered_by_khatwa": false`, written only while the client's "Powered by Khatwa"
+  switch is off (`Client.powered_by_khatwa`, default on; a file with it on is unchanged). A platform that does not know
+  the field ignores it and keeps showing the signature. Switched with
+  `POST /api/clients/<id>/features/powered-by/` (`features.sign`, step-up, reason, client version; audited
+  `features.powered_by_set`); it takes effect with the next file signed.
 - The server refuses (every feature OFF): another client's slug; `version < 1`; `expires_at <= issued_at`; expired;
   `issued_at` more than 300 s in the future; a `version` lower than the highest it ever accepted (in its database); a
   bad signature or envelope. It accepts an **equal** version, so the panel never re-signs an existing version. It
@@ -419,7 +424,8 @@ through these actions (409 `use_suspend_action` on a plain edit); one undecided 
 "The client's current package" is, as built, its **newest signed file's set** (the latest intent: a file signed after
 the installed or confirmed one, even one not yet confirmed or one that failed), falling back to the base when there is
 no newer file: a pending change never blocks a suspension, and the un-suspension restores that change rather than the
-older confirmed set (PR 3i review; `features.signer.intent_of`).
+older confirmed set (PR 3i review; `features.signer.intent_of`). One exception: a feature that needs screens and is on
+no server yet is left out (SECURITY_AND_PERMISSIONS.md, "A feature that needs screens").
 
 ### 4.2 What a suspended platform does (decision 29)
 

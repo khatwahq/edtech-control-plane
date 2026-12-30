@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import type { Release } from "@/features/releases/releasesApi";
 import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
+import { openClientHub } from "@/test/clientHub";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientDetail, fleetApi, type Server } from "./fleetApi";
@@ -49,8 +50,8 @@ function serve(client: ClientDetail, server: Server, override: Override = () => 
 }
 
 async function openClient(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Client A" }));
-  return within(await screen.findByRole("dialog", { name: "Client A" }));
+  await openClientHub(user);
+  return within(screen.getByRole("main"));
 }
 
 async function openServer(user: ReturnType<typeof userEvent.setup>) {
@@ -58,9 +59,9 @@ async function openServer(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: "web-1" }));
 }
 
-/** The pinned-release section, on the client sheet's Releases tab. */
+/** The pinned-release section, on the client page's Platform tab. */
 async function pinSection(panel: ReturnType<typeof within>, user: ReturnType<typeof userEvent.setup>) {
-  await user.click(panel.getByRole("tab", { name: "Releases" }));
+  await user.click(screen.getByRole("tab", { name: "Platform" }));
   return within(panel.getByRole("region", { name: "Pinned release" }));
 }
 
@@ -90,7 +91,7 @@ describe("Client panel: pinned release", () => {
     const user = userEvent.setup();
     const bad = { ...CLIENT, pinned_release: "r3", pinned_release_tag: "v1.3.0", pin_attention: "withdrawn" as const };
     renderApp("/clients", meWith("clients.view", "releases.view"), serve(bad, SERVER));
-    const pin = await pinSection(await openClient(user), user);
+    const pin = within((await (await openClient(user)).findByRole("heading", { name: "Support and contract" })).closest("section")!);
     expect(pin.getByRole("alert")).toHaveTextContent("This release was withdrawn after it was linked here.");
     expect(pin.queryByLabelText(/^Pin to a release/)).toBeNull();
     expect(pin.queryByRole("button", { name: "Clear pin" })).toBeNull();
@@ -100,7 +101,7 @@ describe("Client panel: pinned release", () => {
     const user = userEvent.setup();
     const bad = { ...CLIENT, pinned_release: "r1", pinned_release_tag: "v1.4.0", pin_attention: "integrity_alert" as const };
     renderApp("/clients", meWith("clients.view"), serve(bad, SERVER));
-    const pin = await pinSection(await openClient(user), user);
+    const pin = within((await (await openClient(user)).findByRole("heading", { name: "Support and contract" })).closest("section")!);
     expect(pin.getByRole("alert")).toHaveTextContent("tag moved to a different commit after it was first recorded");
     expect(pin.getByRole("alert")).toHaveTextContent("Do not treat it as safe");
   });
@@ -127,10 +128,6 @@ describe("Client panel: pinned release", () => {
     await user.click(pin.getByRole("button", { name: "Pin" }));
     expect(await pin.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
     expect(pin.getByRole("combobox", { name: "Pin to a release" })).toHaveTextContent("v1.5.0"); // the person's choice is kept
-    await user.click(panel.getByRole("tab", { name: "Details" }));
-    expect(await panel.findByText("changed by someone else")).toBeVisible(); // the current state, from the 409
-    await user.click(panel.getByRole("tab", { name: "Releases" }));
-    expect(pin.getByRole("combobox", { name: "Pin to a release" })).toHaveTextContent("v1.5.0"); // still the person's choice after the tab switch
     await user.click(pin.getByRole("button", { name: "Pin" }));
     await waitFor(() => expect(sent).toEqual([{ release: "r2", version: 1 }, { release: "r2", version: 2 }]));
   });

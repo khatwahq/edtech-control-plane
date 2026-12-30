@@ -17,7 +17,7 @@ counters, and nothing in it must survive a restart.
         ┌────────────┴─────────────────────────────────────────┐
         │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
-        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/ , /hooks/sales/ , /hooks/sales-totals/  (public, signed or token)
+        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/ , /hooks/sales/ , /hooks/sales-totals/ , /hooks/learning/  (public, signed or token)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
         │  portal.<domain>    Teacher Panel (later)            (public, client users)
         └────────────┬─────────────────────────────────────────┘
@@ -46,8 +46,10 @@ so code review stays mandatory.
 | `accounts` | `StaffUser`, `ClientUser` (separate tables and auth backends), `UserSession`, TOTP, recovery codes, login throttling, step-up | roles |
 | `rbac` | permission catalog (code), `Role`, `RolePermission`, `UserRole`, grant and separation-of-duty rules | — |
 | `audit` | `AuditEvent` (append-only, hash-chained), `audit.record()`, the off-host shipper | nothing else writes the table |
-| `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money |
+| `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money (but for a lead's own estimate, a guess nothing else reads) |
 | `finance` (replaces the planned `commercial`; design/finance.md) | `Contract`, `ContractVersion` and `CommissionTerms` (append-only, PR F1); later the monthly report, invoices, payments (manual), server cost history and the revenue dashboard (PRs F2 to F8). Writes only its own tables and, through `fleet.services`, the client's mirrored contract dates. `SupportPeriod` stays with `fleet` (`support_until`, `support_policy`) | gateways (decision 5); any outbound call (decision 18); suspending a client (it only proposes one: it never imports `features`, `remote` or `deployments`, import-linter) |
+| `expenses` | `Vendor`, `ExpenseCategory`, `Expense` and `ExpenseAllocation`; and, never part of a report, `Partner`, `PartnerShare` and `PartnerEntry` (design/partners.md). Its profit and loss report reads the money received through `finance.services` (design/profit-and-loss.md) | revenue and payments (`finance`, which never imports it); any network or server |
+| `catalogs` | `Provider`, `Region` and `Plan`: the choices a form offers for a server, with a count of the servers whose text matches | changing a server; `fleet` never imports it |
 | `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
@@ -55,8 +57,9 @@ so code review stays mandatory.
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
+| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPlan`: which library of the hosted-video service is whose, what the service costs us and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service; reading use, months and charges (not built yet); a price in code or settings |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
-| `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe | deciding severity (callers do) |
+| `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
 | `portal` (later) | Teacher Panel API under `/portal/api/`, client users only | staff endpoints |
 
@@ -188,11 +191,13 @@ audit event**, whatever the result.
 | Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2q) |
 | Sales events (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales/`; the agent's report token and source rule, then an Ed25519 signature by the server's trusted report key over `edtech-sales/1\n` + the payload; idempotent, gapless and append-only per client, written only by the client's business source server. Inbound only (SECURITY_AND_PERMISSIONS.md §6.2zf) |
 | Sales totals (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`; as the sales events, with its own signing prefix `edtech-sales-totals/1\n`; a monthly snapshot compared with the stored events (SECURITY_AND_PERMISSIONS.md §6.2zg). Inbound only |
+| Learning documents (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/learning/`; as the sales totals, with its own signing prefix `edtech-learning/1\n`, its own switch and one more for each client; one document for each closed Cairo day, counts only, gzip allowed, ≤ 256 KB as sent and 512 KB of payload; append-only (SECURITY_AND_PERMISSIONS.md §6.2zm). Inbound only |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 **AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
 outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
-the panel stores only the client-to-tenant link. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
+the panel stores only the client-to-tenant link and the usage history it has read (append-only, `AiUsageMonth`).
+The service's own runtime settings and their history (`/api/ai-reviewer/service-settings/`) are read and changed there and kept by the service alone. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
 
 ## 6. Notifications
 
@@ -219,6 +224,13 @@ shows in-app and goes out on the other channel, and closes when that channel del
 probe's down, TLS and renewal alerts are muted (O3); during a deployment's window (`Deployment.mute_until`: the run's
 start until 5 minutes after its result, PR 3f) the probe's down alert alone is muted. Resolving is never muted.
 
+**The inbox** (`notifications.inbox`, `/api/inbox/`; DATA_MODEL.md, "The inbox as built") is the in-app list per person:
+the alerts they may see now, each with its category and their own unread, read or done. `notifications` imports no app
+above it: an app that can name an alert's objects has an `alert_details` module with `RESOLVERS`, discovered at startup
+like `permission_catalog` (`fleet`: client, server; `finance`: invoice, client, month; `expenses`: vendor). A resolver
+gets all the alerts of a page at once and answers with what the reader may see. **A new alert kind** needs its line in
+`notifications/categories.py`. Items from something other than alerts would join with their own `source`; none exists.
+
 ## 7. Background jobs (beat)
 
 | Schedule | Job |
@@ -228,7 +240,7 @@ start until 5 minutes after its result, PR 3f) the probe's down alert alone is m
 | 1 min (as built, 3a) | the notifications outbox sweep (`notifications.tasks.deliver_due`) |
 | 1 min (as built, O1, O2) | the outside probe cycle (`monitoring.tasks.probe_cycle`: three HTTPS probes per watched server, TLS once a day, the down, TLS and renewal rules; O2: the "agent silent" rule, the token sweeps, and the end of the wrong-source and guessing alerts); the end of expired maintenance windows (`fleet.tasks.end_expired_maintenance`) |
 | hourly at :05 (as built, O2, O3) | the hourly and daily summaries of the agent's reports (`monitoring.tasks.rollup`: `MetricHour` for the last 3 hours, or back to the last hour written after an outage (at most 48 h), and `MetricDay` for every day touched) |
-| daily 04:30 (as built, O1, O2) | retention (`monitoring.tasks.prune`): probe samples 30 days, report samples 48 h, route statistics 30 days, hourly metrics and backup runs 13 months, revoked report tokens a year |
+| daily 04:30 (as built, O1, O2) | `monitoring.tasks.prune`: blanks the secret hash of report tokens revoked a year ago; deletes no row (owner's rule, 24 Dec) |
 | daily 05:00 (as built, 3a) | the audit anchor to Telegram (`notifications.tasks.send_audit_anchor`, once per day) |
 | 1 min | reminders due; job heartbeat reaper; bootstrap deadlines |
 | daily 06:00 | release poll, TLS expiry, support expiry, backup freshness |
@@ -240,7 +252,8 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 - **Data layer: RTK Query** (one `createApi`, one `baseQuery`).
 - **Base query**: `credentials: 'include'`, `X-CSRFToken` on unsafe methods, one error shape
-  `{status, code, message, fields}`. `401 session_expired` → clear the cache, go to login with a validated
+  `{status, code, message, fields}`. A nested field's key is its path (`first_version.plan`, `items.2.version`), beside
+  its parent's, which holds all the messages inside it. `401 session_expired` → clear the cache, go to login with a validated
   **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. As built in phase 1 PR 2: not signed in is
   `401` (`not_authenticated`, or `session_expired` when a presented session ended), never `403`; a
   `step_up_required` body adds `purpose`, the one purpose the proof must be for. Every `/api/` response is

@@ -105,7 +105,7 @@ class Server:
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(20)
 
-    def run(self, mode: str, stdin: bytes) -> transport.Outcome:
+    def run(self, mode: str, stdin: bytes, **watch) -> transport.Outcome:
         return REAL_RUN(
             address="127.0.0.1",
             port=self.port,
@@ -115,6 +115,7 @@ class Server:
             command=f"deploy v1.4.0 {mode}",
             stdin=stdin,
             timeout=60,
+            **watch,
         )
 
 
@@ -172,3 +173,23 @@ def test_the_vector_frame_crosses_the_channel_unchanged(server, vector):
     result = server.run("all", frame)
     # guard: not-a-secret: a test compares public test values (signatures, digests, sentinel tokens)
     assert json.loads(result.lines[-1])["sha256"] == hashlib.sha256(vector["frame.bin"]).hexdigest()
+
+
+def test_a_watcher_sees_the_whole_output_and_changes_nothing(server):
+    """``on_output`` (remote.live_steps): the same bytes, in order, while the outcome stays the one without it."""
+    pieces = []
+    plain, watched = server.run("noisy", b"abc"), server.run("noisy", b"abc", on_output=pieces.append)
+    assert len(pieces) > 1 and b"".join(pieces).decode().splitlines() == watched.lines
+    assert (watched.exit_status, watched.lost, watched.lines) == (plain.exit_status, plain.lost, plain.lines)
+
+
+def test_a_watcher_that_fails_changes_nothing(server):
+    calls = []
+
+    def broken(data):
+        calls.append(1)
+        raise RuntimeError("boom")
+
+    result = server.run("all", b"abc", on_output=broken)
+    assert calls and (result.exit_status, result.lost) == (0, False)
+    assert json.loads(result.lines[-1])["bytes"] == 3

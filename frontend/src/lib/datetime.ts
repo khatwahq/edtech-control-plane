@@ -159,3 +159,118 @@ export function formatLongDay(day: string, language: "en" | "ar"): string {
   const named = Object.fromEntries(EN_PARTS.formatToParts(at).map((part) => [part.type, part.value]));
   return `${named.weekday} ${named.day} ${named.month} ${named.year}`;
 }
+
+const AR_DAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "numeric", month: "long", year: "numeric" });
+
+/** `formatInstantDay` in the panel's language: "2 ديسمبر 2026" in Arabic (Latin digits, Cairo day), "2 Dec 2026" in English. */
+export function formatInstantDayIn(value: string | null | undefined, language: "en" | "ar"): string {
+  if (language !== "ar") return formatInstantDay(value);
+  const at = value ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? AR_DAY.format(at) : "—";
+}
+
+/** `formatExact` ("7 Dec 2026, 14:55", Cairo) in the panel's language: "7 ديسمبر 2026، 14:55" in Arabic. */
+export function formatExactIn(value: string | null | undefined, language: "en" | "ar"): string {
+  if (language !== "ar" || !value || formatExact(value) === "—") return formatExact(value);
+  return `${formatInstantDayIn(value, "ar")}، ${formatClock(value)}`;
+}
+
+/** `formatDay` (a Cairo calendar day, YYYY-MM-DD) in the panel's language. */
+export function formatDayIn(day: string | null | undefined, language: "en" | "ar"): string {
+  if (language !== "ar") return formatDay(day);
+  const parts = day ? dayParts(day) : null;
+  return parts ? AR_DAY.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : "—";
+}
+
+/** `formatRelative` in the panel's language; Arabic is Egyptian ("من 14 ساعة", "دلوقتي") with Latin digits. */
+export function formatRelativeIn(value: string | null | undefined, now: string | Date, language: "en" | "ar"): string {
+  if (language !== "ar") return formatRelative(value, now);
+  if (!value) return "أبدًا";
+  const at = new Date(value).getTime();
+  const reference = (now instanceof Date ? now : new Date(now)).getTime();
+  if (Number.isNaN(at) || Number.isNaN(reference)) return "—";
+  const seconds = Math.abs(reference - at) / 1000;
+  const future = at > reference;
+  if (seconds < 60) return "دلوقتي";
+  const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
+  return `${future ? "بعد" : "من"} ${count} ${unit}`;
+}
+
+const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", day: "numeric", month: "long" });
+const AR_MONTH = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", month: "long", year: "numeric" });
+
+/** `formatDayShort` ("7 Dec", a Cairo calendar day as YYYY-MM-DD) in the panel's language: "7 ديسمبر" in Arabic. */
+export function formatDayShortIn(day: string | null | undefined, language: "en" | "ar"): string {
+  const parts = day ? dayParts(day) : null;
+  if (!parts) return "—";
+  return language === "ar" ? AR_DAY_SHORT.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : formatDayShort(day!);
+}
+
+/** `formatInstantDayShort` ("7 Dec": an instant's Cairo day) in the panel's language. */
+export function formatInstantDayShortIn(value: string, language: "en" | "ar"): string {
+  const parts = cairoParts(value);
+  return parts ? formatDayShortIn(`${parts.year}-${two(parts.month)}-${two(parts.day)}`, language) : "—";
+}
+
+/** `formatMonth` ("Dec 2026", a month as YYYY-MM) in the panel's language: "ديسمبر 2026" in Arabic. */
+export function formatMonthIn(month: string, language: "en" | "ar"): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (language !== "ar" || !match) return formatMonth(month);
+  const index = Number(match[2]) - 1;
+  return index >= 0 && index < 12 ? AR_MONTH.format(new Date(Date.UTC(Number(match[1]), index, 15))) : "—";
+}
+
+/** The Cairo calendar day (YYYY-MM-DD) of an instant, or "" for a value that is not a date. */
+export function cairoDayOf(value: string): string {
+  const parts = cairoParts(value);
+  return parts ? `${parts.year}-${two(parts.month)}-${two(parts.day)}` : "";
+}
+
+/**
+ * A feed line's time as the hub board draws it, on Cairo's calendar: "09:12" for today, "Yesterday" ("امبارح"), then the
+ * day without the year ("4 Dec", "4 ديسمبر"); the year comes back only for another year ("4 Dec 2025").
+ */
+export function formatFeedTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
+  const at = cairoParts(value);
+  const today = cairoParts(now);
+  if (!at || !today) return "—";
+  const dayNumber = (parts: Parts) => Math.round(Date.UTC(parts.year, parts.month - 1, parts.day) / 86_400_000);
+  const gap = dayNumber(today) - dayNumber(at);
+  if (gap === 0) return `${two(at.hour)}:${two(at.minute)}`;
+  if (gap === 1) return language === "ar" ? "امبارح" : "Yesterday";
+  if (at.year !== today.year) return formatInstantDayIn(value, language);
+  return formatInstantDayShortIn(value, language);
+}
+
+const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });
+
+const EN_MONTH_LONG = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", month: "long" });
+
+/** A month (YYYY-MM) as its full name for a sentence: "December" in English, "ديسمبر" in Arabic. */
+export function formatMonthLongIn(month: string, language: "en" | "ar"): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  if (!match || index < 0 || index > 11) return "—";
+  return (language === "ar" ? AR_MONTH_NAME : EN_MONTH_LONG).format(new Date(Date.UTC(Number(match[1]), index, 15, 12)));
+}
+
+/** A month (YYYY-MM) as its name alone: "Dec" in English, "ديسمبر" in Arabic. */
+export function formatMonthNameIn(month: string, language: "en" | "ar"): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  const index = match ? Number(match[2]) - 1 : -1;
+  if (!match || index < 0 || index > 11) return "—";
+  return language === "ar" ? AR_MONTH_NAME.format(new Date(Date.UTC(Number(match[1]), index, 15, 12))) : MONTHS[index]!;
+}
+
+/** The days a period covers, as the Finance boards write them: "1 to 24 Dec 2026", "3 Jul to 24 Dec 2026"; "من 1 لـ 24 ديسمبر 2026". */
+export function formatDayRange(from: string, to: string, language: "en" | "ar"): string {
+  const locale = language === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  const written = (day: string, month: boolean, year: boolean) =>
+    new Intl.DateTimeFormat(locale, { day: "numeric", ...(month && { month: language === "ar" ? "long" : "short" }), ...(year && { year: "numeric" }), timeZone: "UTC" })
+      .format(new Date(`${day}T12:00:00Z`)).replace("Sept", "Sep");
+  const end = written(to, true, true);
+  if (from === to) return end;
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  const start = written(from, from.slice(0, 7) !== to.slice(0, 7), !sameYear);
+  return language === "ar" ? `من ${start} لـ ${end}` : `${start} to ${end}`;
+}

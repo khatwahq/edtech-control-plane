@@ -61,3 +61,9 @@ export async function chooseDay(user: Clicker, day: string) {
   if (!button) throw new Error(`no day ${day} in the calendar`);
   await user.click(button);
 }
+
+/** `GET /api/clients/c1/suspension/` of a client that is not suspended and has nothing waiting. */
+export const NOT_SUSPENDED = {
+  client: "c1", status: "active", version: 1, state: "none", request: null, file: null, confirmed_version: null, servers: 0, servers_installed: 0,
+  servers_reporting: 0, servers_disagreeing: [], waiting: false, has_set: true, support_link_set: false, suspend_hold_minutes: 15,
+};

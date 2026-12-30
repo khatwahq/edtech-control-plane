@@ -42,6 +42,8 @@ from fleet.models import Client
 
 PROSPECT_READERS = ("crm.view", "crm.manage")
 CONTACT_FIELDS = ("phone", "whatsapp", "email")
+CURRENCY = r"^[A-Z]{3}$"  # ISO 4217, upper case
+ESTIMATE_MAX = 999_999_999_999  # minor units
 WON, LOST = "converted", "lost"  # the system stages' slugs
 # The system stages' fixed places, after every open stage (open stages are numbered 10, 20, ... and at most
 # ``crm.pipeline.LIST_MAX`` exist), so the board and the pills show them last whatever the open stages' order.
@@ -143,6 +145,12 @@ def _sealed(field: str) -> Q:
     return empty | present
 
 
+class Priority(models.TextChoices):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
 class Prospect(BaseModel):
     name = models.CharField(max_length=200)
     brand_name = models.CharField(max_length=200, blank=True, default="")
@@ -151,6 +159,10 @@ class Prospect(BaseModel):
         Source, to_field="slug", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # what the seller thinks of the lead: for the list's column, filter and sort; nothing decides on it
+    priority = models.CharField(
+        max_length=6, choices=Priority.choices, default=Priority.MEDIUM, db_default=Priority.MEDIUM
+    )
     # moved only by crm.services: a free move between open stages, lost with a reason, reopen, and (PR C6) conversion
     stage = models.ForeignKey(Stage, to_field="slug", on_delete=models.PROTECT, related_name="+")
     # the owner field of the 'own' scope (§4.1); null = unassigned, seen only at scope 'all'
@@ -173,6 +185,13 @@ class Prospect(BaseModel):
     # set when the personal data was erased (§2.1, §2.7; PR C8 erases). The conversion refuses an erased prospect
     # (409 ``prospect_erased``, PR C6).
     erased_at = models.DateTimeField(null=True, blank=True)
+    # what the seller expects the deal to be worth (§2.8): integer minor units and a currency, both or neither. A guess
+    # for the pipeline's totals: no contract, invoice or report reads it, and the conversion copies it nowhere.
+    estimate_minor = models.BigIntegerField(null=True, blank=True)
+    estimate_currency = models.CharField(max_length=3, blank=True, default="", db_default="")
+    # the features package the lead is interested in (§2.8): display only; choosing one gives no client anything. By
+    # name, as finance's ContractVersion.package: crm imports no features code.
+    package = models.ForeignKey("features.Package", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     # contacts: AES-256-GCM under DATA_KEK, with a keyed digest each (crm.contacts). Never in an API list, the audit
     # log, a log line or a URL; the detail shows them masked, the reveal returns one, audited and throttled.
     phone_key_version = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -218,6 +237,12 @@ class Prospect(BaseModel):
                     & Q(converted_by__isnull=True)
                 ),
                 name="crm_prospect_converted_by_set",
+            ),
+            models.CheckConstraint(condition=Q(priority__in=["high", "medium", "low"]), name="crm_prospect_priority"),
+            models.CheckConstraint(
+                condition=Q(estimate_minor__isnull=True, estimate_currency="")
+                | Q(estimate_minor__isnull=False, estimate_minor__gte=0, estimate_currency__regex=CURRENCY),
+                name="crm_prospect_estimate_complete",
             ),
             *(
                 models.CheckConstraint(condition=_sealed(field), name=f"crm_prospect_{field}_sealed")
@@ -274,23 +299,27 @@ class ActivityKind(models.TextChoices):
     REOPENED = "reopened"
     CONVERTED = "converted"
     ERASED = "erased"
+    REVEALED = "revealed"  # a contact was shown in clear; ``outcome`` is which one
 
 
 PEOPLE_KINDS = ("call", "whatsapp", "meeting", "demo", "note")
-SYSTEM_KINDS = ("created", "stage_changed", "assigned", "lost", "reopened", "converted", "erased")
-# the fixed outcomes of each kind a person logs (§2.3); a note and the system kinds have none
+CONTACT_KINDS = ("call", "whatsapp", "meeting", "demo")  # someone was in touch with the lead; a note is not that
+SYSTEM_KINDS = ("created", "stage_changed", "assigned", "lost", "reopened", "converted", "erased", "revealed")
+# the fixed outcomes of each kind a person logs (§2.3): its own, and how the lead took it (the last three words of each
+# but the call's "wrong_number"); a note and the system kinds have none
 OUTCOMES: dict[str, tuple[str, ...]] = {
-    "call": ("answered", "no_answer", "busy", "wrong_number"),
-    "whatsapp": ("replied", "no_reply", "sent"),
-    "meeting": ("held", "no_show", "rescheduled", "cancelled"),
-    "demo": ("held", "no_show", "rescheduled", "cancelled"),
+    "call": ("answered", "no_answer", "busy", "call_back_later", "interested", "not_interested", "wrong_number"),
+    "whatsapp": ("replied", "no_reply", "sent", "call_back_later", "interested", "not_interested"),
+    "meeting": ("held", "no_show", "rescheduled", "cancelled", "call_back_later", "interested", "not_interested"),
+    "demo": ("held", "no_show", "rescheduled", "cancelled", "call_back_later", "interested", "not_interested"),
 }
 TIMED_KINDS = ("call", "meeting", "demo")  # the kinds that may carry a duration
 BODY_MAX = 2000
 
 
 def _outcomes_valid() -> Q:
-    condition = Q(kind__in=["note", *SYSTEM_KINDS], outcome="")
+    condition = Q(kind__in=["note", *(kind for kind in SYSTEM_KINDS if kind != "revealed")], outcome="")
+    condition |= Q(kind="revealed", outcome__in=list(CONTACT_FIELDS))
     for kind, outcomes in OUTCOMES.items():
         condition |= Q(kind=kind, outcome__in=list(outcomes))
     return condition
@@ -530,3 +559,10 @@ def strip_days(now: datetime | None = None) -> list[date]:
     """The 7 Cairo days of the strip, today first."""
     today = timezone.localtime(now or timezone.now()).date()
     return [today + timedelta(days=offset) for offset in range(STRIP_DAYS)]
+
+
+def week_of(day: date) -> tuple[date, date]:
+    """The first and last day of the Cairo calendar week holding ``day``: Sunday to Saturday, as the panel's calendar
+    draws it (the weekend, Friday and Saturday, ends it)."""
+    first = day - timedelta(days=(day.weekday() + 1) % 7)
+    return first, first + timedelta(days=6)

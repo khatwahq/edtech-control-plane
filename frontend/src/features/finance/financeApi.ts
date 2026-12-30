@@ -1,5 +1,6 @@
 import { api } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
+import type { PeriodParams } from "@/lib/period";
 
 /**
  * The finance API the F5b screens use (backend finance/views.py, finance/invoice_views.py): a client's contracts with
@@ -15,7 +16,7 @@ export interface Band {
   rate_bp: number | null;
 }
 
-export type CommissionModel = "student_band" | "flat" | "hybrid" | "percent" | "tiered";
+export type CommissionModel = "student_band" | "flat" | "hybrid" | "percent" | "tiered" | "per_order";
 
 /** A contract version's commission terms, as stored (tiered: retired, still readable). */
 export interface CommissionTerms {
@@ -25,6 +26,8 @@ export interface CommissionTerms {
   bands: Band[] | null;
   minimum_minor: number | null;
   cap_minor: number | null;
+  /** The fixed amount for each paid order; only the per_order model has one. */
+  per_order_minor?: number | null;
   base: string;
   currency: string;
   /** Every number the model needs is set; without it there is no commission line. */
@@ -32,7 +35,7 @@ export interface CommissionTerms {
 }
 
 /** A commission term's numbers: the API sends them only to a holder of clients.business_metrics too (15 Dec 21:55). */
-export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor";
+export type CommissionNumbers = "rate_bp" | "tiers" | "bands" | "minimum_minor" | "cap_minor" | "per_order_minor";
 
 /** Commission terms as a reader gets them: the numbers are absent without clients.business_metrics. */
 export type VisibleTerms = Omit<CommissionTerms, CommissionNumbers> & Partial<Pick<CommissionTerms, CommissionNumbers>>;
@@ -46,6 +49,8 @@ export interface ContractVersion {
   plan: string;
   package: string | null;
   base_fee_minor: number | null;
+  /** The upfront value this version states (null: it states none and the earlier one stands). Never derived from the base fee. */
+  upfront_minor?: number | null;
   currency: string;
   billing_period: string;
   payment_terms_days: number | null;
@@ -104,6 +109,9 @@ export interface TermsInput {
   rate_bp: number | null;
   minimum_minor: number | null;
   bands: Band[] | null;
+  /** Sent only with the per_order model. */
+  per_order_minor?: number | null;
+  cap_minor?: number | null;
   base: "paid_orders";
   currency: string;
 }
@@ -111,6 +119,8 @@ export interface TermsInput {
 export interface VersionInput {
   starts_on: string;
   plan: string;
+  /** The Settings package the plan was picked from; shown only: finance never changes a client's package. */
+  package?: string;
   base_fee_minor: number | null;
   currency: string;
   billing_period: "month";
@@ -180,7 +190,7 @@ export function clientFinancePath(clientId: string, tab: FinanceTab = "contract"
  * finance.manage, a fresh step-up (finance.invoice, which the base query asks for) and the invoice's version.
  */
 export type InvoiceStatus = "draft" | "issued" | "overdue" | "void";
-export type LineKind = "base_fee" | "commission" | "adjustment";
+export type LineKind = "base_fee" | "commission" | "adjustment" | "charge" | "order_credit";
 export type VoidReason = "issued_in_error" | "wrong_client" | "wrong_amount" | "other";
 
 export interface InvoiceLine {
@@ -202,6 +212,22 @@ export interface CreditNote {
   currency: string;
   reason: string;
   snapshot_sha256: string;
+}
+
+/** Paid, or not, by the payments a person linked to it (backend finance/settlement.py). Read it before `status`: an invoice paid late keeps the status `overdue`. */
+export type Settlement = "unpaid" | "partly_paid" | "paid" | "credited";
+
+/** A payment linked to an invoice it pays. Append only: a link is cancelled by a new row. */
+export interface Allocation {
+  id: string;
+  payment: string;
+  invoice: { id: string; number: string | null };
+  amount_minor: number;
+  currency: string;
+  state: "counted" | "cancelled" | "payment_reversed";
+  recorded_by: string;
+  recorded_at: string;
+  cancelled: { by: string; at: string; reason: string } | null;
 }
 
 export interface Invoice {
@@ -229,6 +255,12 @@ export interface Invoice {
   due_on: string | null;
   payment_terms_days: number | null;
   days_overdue: number;
+  /** null: a draft or a void invoice. */
+  settlement?: Settlement | null;
+  /** null when the invoice's total is hidden. */
+  paid_minor?: number | null;
+  open_minor?: number | null;
+  overpaid_minor?: number | null;
   snapshot_sha256: string | null;
   voided_at: string | null;
   void_reason: string | null;
@@ -240,6 +272,8 @@ export interface Invoice {
   snapshot?: string | null;
   /** Only on one invoice's answer: each email of it or of a credit note of it (PR F9), newest first. */
   sends?: InvoiceSend[];
+  /** Only on one invoice's answer, with business metrics: the orders it billed that were reversed later, and their credit. */
+  order_credits?: { billed_count: number; reversed_count: number; credited_minor: number; /** given back by credit notes for the reversed orders */ credit_notes_minor?: number; open_minor: number } | null;
 }
 
 /**
@@ -270,20 +304,39 @@ export interface Recipient {
 /**
  * Payments, refunds and reversals (PR F4; backend finance/payment_views.py). Read with finance.view or
  * finance.record_payment; recording or reversing needs finance.record_payment and a fresh step-up (finance.payment).
- * A payment carries no invoice link (F4): the screen shows none and allocates nothing.
+ * Which invoices a payment pays is said by a person (`allocations`), never matched by itself.
  */
 export type PaymentKind = "payment" | "refund" | "reversal";
 export type PaymentMethod = "bank_transfer" | "instapay" | "wallet" | "cash" | "other";
 export type DuplicateReason = "separate_payment" | "other";
 
+/** What a payment is for. Only "upfront" reduces the balance of the client's upfront order. */
+export type PaymentPurpose = "upfront" | "revenue_share" | "other";
+/** Which service the money is for. Upfront orders and the revenue share are the LMS unless someone says otherwise. */
+export type PaymentService = "lms" | "khatwa_ai" | "vstream";
+
 export interface Payment {
   id: string;
   client: { id: string; name: string; slug: string };
   kind: PaymentKind;
+  /** The one that counts: the newest correction, else what was recorded. null: "not classified". */
+  purpose: PaymentPurpose | null;
+  purpose_from: "tag" | "row" | null;
+  /** Sent back when it is corrected; 0 when it never was. */
+  purpose_version: number;
+  /** null: no service is known for it. */
+  service: PaymentService | null;
+  /** "tag": someone said it; "purpose": it follows from the purpose. */
+  service_from: "tag" | "purpose" | null;
+  service_version: number;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
   exponent: number;
+  /** What one unit of the currency was worth in EGP that day, as entered; null: none was given, or the payment is in EGP. */
+  fx_rate?: string | null;
+  /** The amount in EGP, worked out by the server; null without a rate. */
+  converted?: { currency: string; amount_minor: number; exponent: number } | null;
   received_on: string;
   reference: string | null;
   note: string;
@@ -297,25 +350,39 @@ export interface Payment {
   duplicate_reason: DuplicateReason | null;
   recorded_by: string;
   recorded_at: string;
+  /** The invoices it pays; `allocations_hidden` when one of them is not this reader's to see. */
+  allocations?: Allocation[];
+  allocations_hidden?: boolean;
+  unallocated_minor?: number | null;
 }
 
 export interface PaymentInput {
   kind: "payment" | "refund";
+  purpose: PaymentPurpose;
+  service?: PaymentService;
   method: PaymentMethod;
   amount_minor: number;
   currency: string;
+  /** A decimal string, only when the currency is not EGP. */
+  fx_rate?: string;
   received_on: string;
   reference: string | null;
   note: string;
   confirm_duplicate?: true;
   duplicate_reason?: DuplicateReason;
+  /** "Mark paid": the invoice it pays, with its whole amount or `allocate_minor` of it. */
+  invoice?: string;
+  allocate_minor?: number;
 }
+
+/** Refusals that say the invoice on the screen is not the one on the server any more. */
+const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open", "no_order_credit", "credit_exceeds_order_credit"].includes(error.code) || Boolean(error.missing_commission);
 
 const invoiceWrite = {
   extraOptions: { silent: true },
   // a stale version reloads the invoice too, so the next try names its new version
   invalidatesTags: (_result: unknown, error: ApiError | undefined): ("Invoices" | "Alerts")[] =>
-    error && error.code !== "stale_version" ? [] : ["Invoices", "Alerts"],
+    error && !reloads(error) ? [] : ["Invoices", "Alerts"],
 };
 
 const invoicePath = (id: string) => `finance/invoices/${encodeURIComponent(id)}/`;
@@ -332,15 +399,21 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Invoices"],
       extraOptions: { silent: true },
     }),
-    issueInvoice: build.mutation<Invoice, { id: string; version: number }>({
-      query: ({ id, version }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body: { version } }),
+    issueInvoice: build.mutation<Invoice, { id: string; version: number; confirm_missing_commission?: string[] }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}issue/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** Builds a draft again from the newest data; its adjustments stay. */
+    rebuildInvoice: build.mutation<Invoice, { id: string; version: number }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}rebuild/`, method: "POST", body }),
       ...invoiceWrite,
     }),
     voidInvoice: build.mutation<Invoice, { id: string; version: number; reason_code: VoidReason; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}void/`, method: "POST", body }),
       ...invoiceWrite,
     }),
-    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
+    /** for_reversed_orders: asked while an automatic credit for reversed orders is open; true takes the amount off it. */
+    creditInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string; for_reversed_orders?: boolean }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}credit-notes/`, method: "POST", body }),
       ...invoiceWrite,
     }),
@@ -373,13 +446,24 @@ export const invoiceApi = api.injectEndpoints({
     recordPayment: build.mutation<Payment, { clientId: string } & PaymentInput>({
       query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error) => (error ? [] : ["Payments"]),
+      invalidatesTags: (_result, error, { invoice }) => (error ? [] : invoice ? ["Payments", "Invoices", "Alerts"] : ["Payments"]),
+    }),
+    /** Corrects what a payment is for (null takes the last correction back); its row and its money never change. */
+    tagPaymentPurpose: build.mutation<Payment, { id: string; purpose: PaymentPurpose | null; version: number }>({
+      query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/purpose/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "stale_version" ? [] : ["Payments"]),
+    }),
+    tagPaymentService: build.mutation<Payment, { id: string; service: PaymentService | null; version: number }>({
+      query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/service/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "stale_version" ? [] : ["Payments"]),
     }),
     reversePayment: build.mutation<Payment, { id: string; reason: string }>({
       query: ({ id, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/reverse/`, method: "POST", body: { reason } }),
       extraOptions: { silent: true },
       // already reversed by someone else: the list is reloaded too, so it shows the reversal
-      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments"]),
+      invalidatesTags: (_result, error) => (error && error.code !== "already_reversed" ? [] : ["Payments", "Invoices"]), // an invoice it paid is open again
     }),
   }),
 });
@@ -414,9 +498,39 @@ export const planApi = api.injectEndpoints({
 
 export const { useGetClientPlanQuery } = planApi;
 
+/**
+ * The client hub's two money cards (backend finance/hub_money_views.py): read with finance.view at scope all. The revenue
+ * share is this Cairo month's, never part of the balance; without sales.view and clients.business_metrics it says only
+ * `amounts: "hidden"`. `due_minor` is null when no amount can be told (`reasons` says why); unknown is never zero.
+ */
+export interface HubMoney {
+  balance: { state: string; currencies: { currency: string; exponent: number; upfront_minor: number | null; paid_minor: number; balance_minor: number | null;
+    /** payments whose purpose nobody gave: never taken off the balance, so it may be too high */
+    unclassified_count?: number; unclassified_net_minor?: number }[] };
+  revenue_share: { amounts: "hidden" } | {
+    amounts: "shown"; period: string; reconciliation: string; received_at: string | null; model: string | null; rate_bp: number | null;
+    /** Only for a fixed amount per order: the amount, and the orders paid so far this month. */
+    per_order_minor?: number | null; order_count?: number | null;
+    currency: string | null; exponent: number | null; due_minor: number | null; reasons: string[];
+    sales: { currency: string; exponent: number; paid_minor: number; reversed_minor: number }[];
+  };
+}
+
+export const hubMoneyApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getHubMoney: build.query<HubMoney, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/hub-money/`,
+      providesTags: ["Payments", "Contracts"],
+      extraOptions: { silent: true },
+    }),
+  }),
+});
+
+export const { useGetHubMoneyQuery } = hubMoneyApi;
+
 export const {
-  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
-  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation,
+  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 
 /**
@@ -507,7 +621,9 @@ export type Margin =
 export interface RevenueCell {
   month: string;
   revenue: Amount[];
-  cost?: Amount[];
+  /** With ?period=: false for a month that is open or not wholly inside the period (cost and margin are then null). */
+  complete?: boolean;
+  cost?: Amount[] | null;
   margin?: Margin | null;
 }
 
@@ -532,6 +648,9 @@ export interface Revenue {
   clients: RevenueRow[];
   fleet: { revenue: MonthAmounts[]; cost?: MonthAmounts[] };
   providers?: { provider: string; months: MonthAmounts[]; total: Amount[] }[];
+  /** Only with ?period=: the days the answer covers (Cairo days) and whether the month series was cut to the newest 120. */
+  period?: { name: string; from: string; to: string };
+  series_truncated?: boolean;
 }
 
 /** A month's exchange rate (backend finance/fx.py): how many `to_currency` one `from_currency` buys, a decimal string. */
@@ -560,8 +679,8 @@ export interface FxRateInput {
 
 export const revenueApi = api.injectEndpoints({
   endpoints: (build) => ({
-    getRevenue: build.query<Revenue, void>({
-      query: () => "finance/revenue/",
+    getRevenue: build.query<Revenue, PeriodParams | void>({
+      query: (params) => ({ url: "finance/revenue/", params: params || undefined }),
       providesTags: ["FxRates"],
       extraOptions: { silent: true },
     }),

@@ -137,24 +137,29 @@ New app `monitoring` (proposed name). Wide rows, one per server per minute, so 5
 | Table | What | Kept |
 | --- | --- | --- |
 | `ServerHealth` | one row per server: overall state, since, last probe result per kind, last live report at, the current values the pages show | always (current state) |
-| `ProbeSample` | per server per minute: the three probe results (ok, status, ms, error code) | **raw 30 days** |
-| `ReportSample` | per server per accepted report: sample time (§5.4), received at, stream and sequence, the host/db/app/jobs/security numbers as typed columns; containers as a small capped JSON list validated by the schema | **raw 48 h** (the 24 h charts) |
-| `RouteStatHour` | per server per hour per route template (top 50) | 30 days |
-| `MetricHour` | per server per hour: min/mean/max of each numeric column, sums of counters | **13 months** (7 d and 30 d charts, a year back) |
+| `ProbeSample` | per server per minute: the three probe results (ok, status, ms, error code) | all (no deletion) |
+| `ReportSample` | per server per accepted report: sample time (§5.4), received at, stream and sequence, the host/db/app/jobs/security numbers as typed columns; containers as a small capped JSON list validated by the schema | all (the 24 h charts read the last day) |
+| `RouteStatHour` | per server per hour per route template (top 50) | all |
+| `MetricHour` | per server per hour: min/mean/max of each numeric column, sums of counters | all (7 d and 30 d charts) |
 | `MetricDay` | per server per day: the same at day level | for the life of the client |
 | `Outage` | per server: start, end, which probe, cause (`down`, `silent`, `deploy`) | for the life of the client |
 | `UptimeDay` | per server per day: uptime % from the probe | for the life of the client |
 | `BusinessDay` | per **client** per day: the business counts of §2.2, from the client's business source server only (§7.3) | for the life of the client |
-| `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | 13 months |
-| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | revoked rows 1 year |
+| `BackupRun` | per server per backup run reported: kind, stamp, ok, size, dump entries (replaces the `BackupSignal` heartbeat source) | all |
+| `ReportToken` | per server: key id, SHA-256 of the secret, created, first used, last used, revoked at; at most two live (rotation) | all (the hash of a revoked token is blanked after 1 year) |
 | `MaintenanceWindow` | per server: start, planned end, actual end, reason, by whom | for the life of the client |
 
 **ServerHealth states, one list used everywhere** (the pages' badges are the same list): `unknown` (no probe or
 report yet), `ok`, `degraded`, `down`, `silent` (probe ok, agent silent), `maintenance`.
 
+**Owner's rule, 24 Dec:** measured and reported data is kept. No nightly job deletes a row: a year after a report token is
+revoked, only its secret hash is blanked. A retention for any table needs the Supervisor's OK. The sizes below are what the first design assumed with
+deletion; without it the samples grow by roughly 20 to 25 GB a year for each 25 servers (estimate from these row
+sizes), so the panel database's disk and backup size need watching.
+
 Charts read: 24 h from `ReportSample` (1,440 points), 7 d and 30 d from `MetricHour` (168 and 720 points). Rollups
-run in the worker every hour and nightly; deletes run nightly in batches (or by daily partitions if needed later).
-Rollups and deletes never touch `ServerHealth`; a late report never changes it either (§5.5).
+run in the worker every hour and nightly; the token-hash blanking runs nightly in batches.
+Rollups and the nightly job never touch `ServerHealth`; a late report never changes it either (§5.5).
 
 **Size for 50 servers** (row sizes estimated with indexes):
 
@@ -234,18 +239,45 @@ allowlist (SECURITY_AND_PERMISSIONS.md §2) with its reason, in O2.
 
 ### 5.3 Schema validation
 
-- A versioned schema (`edtech-report/2`; `/1` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
+- A versioned schema (`edtech-report/4`; `/1` to `/3` still accepted), strict: unknown keys refused, every number typed and bounded (percentages
   0–100, counts ≥ 0 and capped), every string an enum or a strict pattern (route templates
   `^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$`, image refs, version `^v\d+\.\d+\.\d+$`, exception class
   names `^[A-Za-z_][A-Za-z0-9_.]{0,80}$`), lists capped (containers 30, routes 50, mounts 10, interfaces 8).
 - The schema lives in **both** repositories with one shared test vector (as the features file does).
-- **Versions.** `edtech-report/2` (current) is `/1` plus three nullable `database` values, `backup_role_dedicated`
+- **Versions.** `edtech-report/2` is `/1` plus three nullable `database` values, `backup_role_dedicated`
   (flag), `backup_session_s` (count, seconds; `null` = no backup session open, or not measured) and `backup_overdue`
   (flag), and `security.public_ports` may be `null` (unknown: never clears or raises the port alert; the status page
-  shows "unknown"). The panel accepts both versions during the transition: a `/1` report has the three values absent,
-  read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
+  shows "unknown"). A `/1` report has the three values absent, read as `null`. Each version is strict on its own keys (`/1` with a `/2` key, or `/2` without one, is refused). The
   shared vectors are `backend/monitoring/schema/report-v1.json` and `report-v2.json`; the two differ only in the
   version and the three keys. The new values are kept in the sample's `detail` (no new column, not charted).
+- `edtech-report/4` (current, 2026-12-25) is `/3` plus the detailed counts inside `business`: active today, paying
+  students, published courses, enrolments (in all, today, and by course: the 20 largest), lectures watched and
+  completed, exams submitted, today's orders by gateway and status, and Speaking (distinct students, recordings,
+  minutes, refusals, the average score; `null` when the module is off). Counts and sums only, as before, and one text:
+  a course's public title (one plain line of at most 120 characters, or `null`). Older reports leave the new values
+  unknown. Shared vector: `report-v4.json`, which differs from `report-v3.json` only in the version and these keys.
+- `edtech-report/3` is `/2` plus one key, `release.ui`: `{"student_v2": bool, "staff_v2": bool}`, the values
+  the running backend really uses for its flags `ui_v2` and `staff_ui_v2` (after defaults and validation), or `null`
+  when the agent could not read them; never a guess or a default. It is kept in the sample's `detail.release`; a `/1` or
+  `/2` report is stored as before and reads as `ui: null`. Shared vector: `report-v3.json`, which differs from
+  `report-v2.json` only in the version and this key.
+- **What `release.ui` is for.** `features.models.NEEDS_SCREENS` is one small table: a feature and the screens it needs
+  (`ai_speaking`: both). Turning such a feature on for a client is refused (`screens_not_on`) unless the newest live
+  report of **every** server of the client in service (`fleet` `IN_SERVICE`: ready or in maintenance) says each screen
+  is on; no server in service, no report, `ui: null`, a `/1` or `/2` report, or a report 5 minutes old or more (the
+  state rule of a silent agent, §5.5) counts as not on. A client that already has the feature is never
+  refused: the newest file a server of it may hold has it (`features.models.held_file`; a file that failed on every
+  server, or expired undelivered, does not count). A suspend or un-suspend is never refused: it leaves out such a
+  feature only when no server may hold it and the client's newest confirmed file does not have it. (A renewal, a key
+  rotation or an un-suspend can therefore bring it to a replacement server whose screens are off: the alert below.) When a screen goes off later, the next report opens the warning
+  `features.screens_off` on the server (never muted). It is decided by what **that** server may have on
+  (`features.models.features_on`: the newest file it confirmed, and any newer one it may have taken), so a server that
+  refused a newer file is judged by the older one it still runs. It closes when every screen needed is on again, the
+  server took a file without the feature, or the server leaves service. A `null` or missing value alone neither opens nor closes it, and a late
+  or replayed report (a spooled `/2` one after an update) changes neither the flags nor the alert (§5.4, §5.5).
+- **Order.** The panel refuses a whole report of a version it does not know, so a server that sends `/3` too early
+  goes blind: the panel that accepts a version is merged **and deployed** before any agent sends it. The platform keeps
+  a copy of `report_schema.py` and of the vectors and takes both whole when its agent moves to a new version.
 - A refused report answers `422` with one error code (never an echo of the input) and is counted; 10 refused in a row
   from one server opens a warning "agent reports are refused" (usually a version skew between agent and panel).
 
@@ -297,6 +329,7 @@ Defaults below (from the reference screenshots and phase-3.md §6.2). Each rule 
 | TLS days left | < 14 | < 3 | daily |
 | TLS name missing from the certificate | any | — | daily |
 | agent silent | 15 min | 60 min | — |
+| a screen off that the client's features file needs (`features.screens_off`) | any | — | 1 report |
 | CPU % | 80 | 95 | 5 min |
 | memory % | 85 | 95 | 5 min |
 | disk % (any mount) | 80 | 90 | 1 report |
@@ -446,6 +479,10 @@ One table, one row per server: client, server, state badge (the six states of §
 p95, 5xx %, uptime 30 days, last live report, open alerts (count by severity), features days left, renewal date, and
 (with `servers.costs`) monthly cost. Filters by state, client, provider; a summary row of stat cards (servers by state,
 open critical alerts, servers renewing in 14 days). Sorted by the worst first. Needs `servers.view`.
+Each row of the answer also has the address and the specs (`address`, `vcpu`, `ram_mb`, `disk_gb`, as `/api/servers/`
+shows them to the same readers) and `certificate_days_left`: whole days to the expiry of the last certificate the probe
+read, null when none is known, negative when it has expired. The list is not paged, so the page searches it by name,
+client or address itself.
 
 **Polished after O5 (owner's review of the demo, 2026-12-07).** The state measures whether the server answers the
 probe and its agent reports, not whether every value is fine, so a server could read "Healthy" with a critical alert
@@ -511,8 +548,14 @@ counters and orders summed per month, the totals from the month's last day) and 
 `BusinessDay` row's day is the **Africa/Cairo** date (the panel's `TIME_ZONE`) of the report's sample time; the
 platform resets its per-day counters at Cairo midnight. The row is a rollup: a report replaces it, totals and per-day
 counters alike, only if its sample time is not older than the stored one, so a late report (at most 1 hour old, §5.5)
-fills a day without a row but never overwrites a newer one. The source is changed by hand on the client's version
+fills a day without a row but never overwrites a newer one. A value a report did not measure (`null`) leaves the one
+measured earlier that day. The source is changed by hand on the client's version
 (SECURITY_AND_PERMISSIONS.md §6.2i). The deploy engine's switch (decision 17) comes with 3f.
+
+**Client hub.** `GET /api/clients/<id>/students/` gives the hub the students count alone: `students_total` of the last
+day that measured one, with `day`, `sampled_at`, `fresh`, `source_set` and `source_missing`. `fresh` is computed by
+the server: that number's report was sampled within three report intervals (3 minutes); no number is not fresh. Same permission as the business
+page (`clients.business_metrics`). The count comes from the server reports; the finance reports carry none.
 
 **The source rule (owner's decision, 2026-12-07).** The candidates are the client's servers in service: `ready` or
 `maintenance` (a server in maintenance still reports), not archived. A client that is not archived, has no source and
@@ -612,5 +655,5 @@ A5 and by the next bootstrap or deploy; any copy an operator kept by hand is des
 5. **Alert limits:** a new `monitoring.limits` permission, not Owner-only.
 6. **Money and business numbers:** their own permissions (`servers.costs`, `clients.business_metrics`), keeping
    decision 21's split.
-7. **Retention:** as designed (raw 48 h, hourly 13 months, daily for the client's life).
+7. **Retention:** replaced by the owner's rule of 24 Dec: nothing measured or reported is deleted (§4).
 8. **The detailed health check:** retired with its token; stored `HEALTH_TOKEN` values are deleted (§10).

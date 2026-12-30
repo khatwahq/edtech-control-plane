@@ -10,7 +10,12 @@ reader (``clients.view`` or ``clients.manage``) and a written reason (§3.3).
 
 A set (a package's keys, or a client's custom set) is valid when every key is in the catalog (``features.catalog``),
 is a released product feature (never a control switch: ``suspended_mode`` follows ``Client.status`` only, §3.5), has
-its requirements in the set, and includes every core key; and the set is not empty.
+its requirements in the set, and includes every core key; and the set is not empty. A set that becomes a client's is
+also refused when it turns on a feature whose screens are not on there (``features.screens``); a package on its own is
+about no client, and an edit of one reaches a client only through ``choose`` or ``reapply``.
+
+The one setting here that does reach a server is the client's "Powered by Khatwa" switch (``set_powered_by``): the
+signer writes it into the next file it signs. It needs ``features.sign`` and its step-up instead.
 
 Lock order: the actor (step 1), the ``Client`` row, the ``Package`` row, the ``ChosenPackage`` row (step 2), the
 session (step 3), the step-up, then the audit event.
@@ -19,6 +24,7 @@ session (step 3), the step-up, then the audit event.
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import NamedTuple
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -29,9 +35,9 @@ from audit import services as audit
 from fleet.models import CLIENT_READERS, Client
 from rbac import services as rbac
 
-from . import catalog
+from . import catalog, screens
 from .exceptions import Conflict, Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import PERMISSION, ChosenPackage, FeatureFile, Package
+from .models import PERMISSION, SIGN, ChosenPackage, FeatureFile, Package, had_features
 
 PURPOSE = "features.manage"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
 PACKAGE_FIELDS = ("name", "description", "features")
@@ -71,23 +77,50 @@ def check_set(features) -> list[str]:
     return catalog.ordered(features)
 
 
-def current_features(client: Client) -> tuple[list[str], int | None, int | None] | None:
+class Current(NamedTuple):
+    features: list[str]
+    package_id: object | None
+    package_version: int | None
+    left_out: list[str]  # what a suspension's file does not turn on (``screens.without``)
+
+
+def current_features(client: Client) -> Current | None:
     """The product keys a suspend or un-suspend asks for, and the package (id and version) they came from: the client's
     newest signed file's set without ``suspended_mode`` (the latest intent: signed, delivered, confirmed or failed;
     never one a confirmed file superseded), else the chosen package's; None when the client has neither. The signer
-    reads the same source again under its locks (``signer.intent_of``)."""
+    reads the same source again under its locks (``signer.intent_of``).
+
+    A feature that needs screens is left out when no server of the client may hold it and the newest confirmed file does
+    not have it (``models.had_features``): a suspension never turns it on, and never takes away what the client has.
+    The set is then not the package's any more, so it names none (the file shows as a custom set)."""
     # guard: unscoped-ok: the client's newest file, read under its lock (system read for the request)
     files = FeatureFile.objects.filter(client=client).exclude(state=FeatureFile.State.SUPERSEDED)
     newest = files.order_by("-version").first()
     if newest is not None:
         keys = [key for key in newest.enabled if key != "suspended_mode"]
         if keys:
-            return keys, newest.package_id, newest.package_version
+            return _current(client, keys, newest)
     # guard: unscoped-ok: the client's chosen package, read under the client's lock
     choice = ChosenPackage.objects.filter(client=client).first()
     if choice is not None and choice.features:
-        return list(choice.features), choice.package_id, choice.package_version
+        return _current(client, list(choice.features), choice)
     return None
+
+
+def still_left_out(client: Client, features: list[str]) -> list[str]:
+    """What the client's chosen package has and ``features`` (an un-suspend's set) does not, because it needs screens:
+    the un-suspend's notice names it, so that somebody asks for it."""
+    # guard: unscoped-ok: the client's chosen package, read under the client's lock
+    chosen = ChosenPackage.objects.filter(client=client).values_list("features", flat=True).first() or []
+    kept = screens.without(chosen, features)
+    return [key for key in chosen if key not in kept]
+
+
+def _current(client: Client, keys: list[str], source: FeatureFile | ChosenPackage) -> Current:
+    kept = screens.without(keys, had_features(client.pk))
+    if left_out := [key for key in keys if key not in kept]:
+        return Current(kept, None, None, left_out)
+    return Current(kept, source.package_id, source.package_version, [])
 
 
 # --- helpers ---------------------------------------------------------------------------------------------------------
@@ -392,6 +425,7 @@ def choose(
             features,
         ):
             raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        screens.check(client, features)
         _step_up(actor, request)
         before = _before(choice)
         choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
@@ -421,11 +455,54 @@ def reapply(actor, client: Client, *, reason: str, version: int | None, request=
             raise Conflict("This client already has the package's current version.", "not_outdated")
         reason = _clean_reason(reason)
         features = check_set(list(package.features))
+        screens.check(client, features)
         _step_up(actor, request)
         before = _before(choice)
         choice = _save_choice(actor, client, choice, package=package, features=features, reason=reason)
         _record_choice(actor, client, choice, before, reapplied=True, request=request)
     return choice
+
+
+# --- the platform's screens (features.screens), for monitoring --------------------------------------------------------
+
+
+def register_screens_reader(reader: screens.Reader) -> None:
+    """Who answers which screens a client's servers report on (``monitoring``, at startup: this app may not read it)."""
+    screens.register_reader(reader)
+
+
+# --- the "Powered by Khatwa" switch ---------------------------------------------------------------------------
+
+
+@audit.refusals("features.powered_by_set", target_type="client", target_arg="client")
+def set_powered_by(actor, client: Client, *, shown: bool, reason: str, version: int | None, request=None) -> Client:
+    """Whether ``client``'s platform shows "Powered by Khatwa". It is part of the features file, so it needs
+    ``features.sign`` (not ``features.manage``: the next file the signer writes, a renewal included, carries it without
+    another approval), a client reader, the client's version, a written reason and a fresh step-up (purpose
+    ``features.sign``). Signs and sends nothing by itself."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        _require(permissions, SIGN)
+        _require_client_reader(permissions)
+        client = _lock_client(client.pk)
+        _check_version(version, client.version)
+        reason = _clean_reason(reason)
+        if client.powered_by_khatwa == shown:
+            raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), SIGN)
+        client.powered_by_khatwa = shown
+        client.version += 1
+        client.save(update_fields=["powered_by_khatwa", "version", "updated_at"])
+        audit.record(
+            "features.powered_by_set",
+            actor=actor,
+            target_type="client",
+            target_id=client.pk,
+            request=request,
+            details={"powered_by_khatwa": shown, "reason_given": True},
+        )
+    return client
 
 
 # --- reads -----------------------------------------------------------------------------------------------------------
@@ -469,3 +546,37 @@ def confirmed_file_ok(client_id, *, min_days: int) -> bool:
     newest = FeatureFile.objects.filter(client_id=client_id, state=FeatureFile.State.CONFIRMED).order_by("-version")
     expires = newest.values_list("expires_at", flat=True).first()
     return expires is not None and expires - timezone.now() >= timedelta(days=min_days)
+
+
+# --- a client's chosen package, as the screens show it ---------------------------------------------------------------
+
+
+def is_outdated(choice: ChosenPackage) -> bool:
+    """The client is on an older version of its package."""
+    return choice.package is not None and choice.package_version < choice.package.version
+
+
+def matches_package(choice: ChosenPackage) -> bool:
+    """The chosen set is exactly the package's current set."""
+    package = choice.package
+    return (
+        package is not None
+        and choice.package_version == package.version
+        and sorted(choice.features) == sorted(package.features)
+    )
+
+
+def chosen_packages(user, client_ids) -> dict:
+    """``{client id: {...}}`` for the clients list: the package each client is meant to have (``package`` null and
+    ``custom`` true for a custom set). In one read for any number of clients; the caller holds ``features.manage`` and
+    a client reader, as on ``/api/clients/<id>/package/``."""
+    chosen = ChosenPackage.objects.for_user(user, PERMISSION).filter(client_id__in=client_ids)
+    return {
+        choice.client_id: {
+            "package": {"id": str(choice.package_id), "name": choice.package.name} if choice.package_id else None,
+            "custom": choice.package_id is None,
+            "outdated": is_outdated(choice),
+            "matches_package": matches_package(choice),
+        }
+        for choice in chosen.select_related("package")
+    }

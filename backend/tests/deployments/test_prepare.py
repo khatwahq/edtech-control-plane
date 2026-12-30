@@ -20,7 +20,7 @@ from core.security import constant_time_equals
 from deployments import prechecks, provisioning
 from deployments.models import DeployJob, Deployment, ServerPrepare, ServerPrepareFile
 from fleet import services as fleet
-from fleet.models import Server, ServerCredential, SshEvent
+from fleet.models import Client, Server, ServerCredential, SshEvent
 from notifications.models import Alert
 from releases import github
 from remote import actions, prepare_jobs, transport
@@ -231,6 +231,12 @@ def test_the_happy_path_ends_with_a_fresh_provisioned_server_and_the_key_gone(bo
     assert ServerCredential.objects.get(pk=world.bootstrap.pk).destroyed_at is not None
     assert {sha for sha, _ in fetched.asked} == {world.release.commit_sha}
     fleet.chain_ssh_events()
+    (news,) = Alert.objects.filter(kind=fleet.PREPARED)  # one inbox message, no problem and nothing sent
+    assert news.message and news.subject_id == world.server.pk and LABEL in news.text
+    assert news.link == f"/fleet/servers/{world.server.pk}/status" and not news.notifications.exists()
+    assert SshEvent.objects.filter(action="server.prepare_finished").update(chained_at=None) == 1
+    fleet.chain_ssh_events()  # the same event recorded again
+    assert Alert.objects.filter(kind=fleet.PREPARED).count() == 1
     finished = events("server.prepare_finished")[-1]
     assert finished.details["state"] == "ok" and finished.details["root_line_removed"] is True
     assert [e.details["step"] for e in events("remote.prepare_run")] == [
@@ -439,7 +445,17 @@ def test_confirming_needs_the_host_key_step_up(boss, clock, world, scan):
     assert current(world).state == P.HOST_KEY_SHOWN
 
 
-def test_the_setup_waits_for_the_pins_hold(boss, clock, world, scan):
+def test_a_new_server_runs_right_after_the_pin(boss, clock, world, scan):
+    """Owner, 17 Dec 2026: no hold for a server that was never prepared."""
+    ask(boss, clock, world)
+    scanned(world)
+    assert confirm(boss, clock, world).status_code == 200
+    assert Server.objects.get(pk=world.server.pk).host_hold_until is None
+    assert start(boss, clock, world).status_code == 202
+
+
+def test_the_setup_of_a_server_prepared_before_waits_for_the_pins_hold(boss, clock, world, scan):
+    Server.objects.filter(pk=world.server.pk).update(status="provisioned")
     ask(boss, clock, world)
     scanned(world)
     assert confirm(boss, clock, world).status_code == 200
@@ -551,6 +567,7 @@ def test_a_failed_setup_keeps_its_log_and_alerts_and_can_be_run_again(boss, cloc
     assert row.result_reason == "missing docker" and "missing docker" in row.log
     fleet.chain_ssh_events()
     assert Alert.objects.filter(kind="server.prepare_failed", resolved_at__isnull=True).exists()
+    assert not Alert.objects.filter(kind=fleet.PREPARED).exists()
     # Run again: a new attempt; the pin is known now, so it goes straight to confirmed
     assert ask(boss, clock, world).status_code == 202
     assert scanned(world).state == P.CONFIRMED
@@ -602,6 +619,7 @@ def test_a_key_root_still_accepts_is_left_with_a_critical_alert(boss, clock, wor
     fleet.chain_ssh_events()
     alert = Alert.objects.get(kind="server.prepare_root_key_left", resolved_at__isnull=True)
     assert alert.severity == "critical" and "authorized_keys" in alert.text
+    assert not Alert.objects.filter(kind=fleet.PREPARED).exists()
     # the Owner removes it again
     fake.login_result = True
     boss.step_up(clock, "deploy.provision")
@@ -852,3 +870,29 @@ def test_a_key_left_pins_only_once_it_ends_ok(boss, clock, world, scan, fetched,
     provisioning.tick()
     assert current(world).state == P.OK
     assert [pin.fingerprint for pin in pins()] == [fingerprint]
+
+
+@pytest.mark.parametrize(
+    "client_fields,supported,flag",
+    [
+        ({}, True, " --stage uat "),
+        ({"stage": "live"}, True, " --stage live "),  # a live client prepared again is never marked UAT
+        ({"went_live_at": "now"}, True, " --stage live "),
+        ({}, False, ""),  # a release whose setup has no such flag would refuse it
+    ],
+)
+def test_prepare_tells_the_setup_the_clients_stage(
+    boss, clock, world, scan, fetched, fake, client_fields, supported, flag
+):
+    if supported:
+        setup = b"#!/bin/sh\ncase $1 in\n    --stage) STAGE=$2 ;;\nesac\n"
+        fetched.served["edtech-ops-setup.sh"] = setup
+        world.release = verified_release("v1.4.0", scripts={**SCRIPTS, "edtech-ops-setup.sh": setup})
+    if "went_live_at" in client_fields:
+        client_fields = {"went_live_at": timezone.now()}
+    Client.objects.filter(pk=world.client.pk).update(**client_fields)
+    to_running(boss, clock, world, scan, fetched)
+    assert run_setup(fake, world).state == "ok"
+    [command] = [call["command"] for call in fake.calls if "edtech-ops-setup.sh" in call["command"]]
+    assert actions.PREPARE_FORM.fullmatch(command)
+    assert (flag in command) if flag else ("--stage" not in command)

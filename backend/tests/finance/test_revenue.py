@@ -468,3 +468,53 @@ def test_a_reader_without_servers_costs_sees_no_rate(clock, staff):
     rate(staff, MID, "XXX", "XTS", "2")
     body = reader(clock, REVENUE, BUSINESS).get(URL).json()
     assert "rate" not in json.dumps(body)
+
+
+# --- ?period= ---------------------------------------------------------------------------------------------------------
+
+
+def test_lifetime_holds_what_is_older_than_the_default_window(clock, staff, world):
+    old = revenue.shift(LAST, -30)
+    invoice(world, staff, issued_on=day(old), total=7_000)
+    actor = reader(clock, REVENUE, BUSINESS, COSTS, SEE)
+    default = actor.get(URL).json()
+    assert "period" not in default and money(row_of(default, world)["revenue_total"]) == {"XXX": 100_000}
+    body = actor.get(f"{URL}?period=lifetime").json()
+    assert body["period"]["name"] == "lifetime" and body["series_truncated"] is False
+    assert body["months"][0] == f"{old:%Y-%m}" and body["months"][-1] == f"{timezone.localdate():%Y-%m}"
+    row = row_of(body, world)
+    assert money(row["revenue_total"]) == {"XXX": 107_000} and money(row["cost_total"]) == {"XXX": 30_000}
+    assert cell(row, MID)["margin"]["amount_minor"] == 70_000 and cell(row, MID)["complete"] is True
+    now = row["months"][-1]  # the open month: no cost or margin is made up for it
+    assert now["complete"] is False and now["cost"] is None and now["margin"] is None
+
+
+def test_a_custom_range_narrows_revenue_to_its_days_and_counts_cost_for_whole_months(clock, staff, world):
+    invoice(world, staff, issued_on=day(MID, 20), total=1)
+    actor = reader(clock, REVENUE, BUSINESS, COSTS, SEE)
+    body = actor.get(f"{URL}?period=custom&from={day(MID, 1)}&to={day(MID, 15)}").json()
+    row = row_of(body, world)
+    assert body["months"] == [f"{MID:%Y-%m}"] and money(row["revenue_total"]) == {"XXX": 100_000}
+    assert row["months"][0]["complete"] is False and row["cost_total"] == []
+    last = revenue.shift(MID, 1) - timedelta(days=1)
+    whole = actor.get(f"{URL}?period=custom&from={MID}&to={last}").json()
+    assert money(row_of(whole, world)["cost_total"]) == {"XXX": 30_000}
+
+
+def test_the_month_series_is_bounded_and_the_totals_are_not(clock, staff, world, monkeypatch):
+    monkeypatch.setattr(revenue, "MAX_MONTHS", 2)
+    body = reader(clock, REVENUE, BUSINESS).get(f"{URL}?period=lifetime").json()
+    assert len(body["months"]) == 2 and body["series_truncated"] is True
+    assert money(row_of(body, world)["revenue_total"]) == {"XXX": 100_000}
+    assert keys_in(body) & COST_KEYS == set()
+
+
+@pytest.mark.parametrize("name", ["7d", "30d", "this_month", "last_month", "this_year", "lifetime"])
+def test_every_period_is_answered(clock, world, name):
+    response = reader(clock, REVENUE, BUSINESS, COSTS, SEE).get(f"{URL}?period={name}")
+    assert response.status_code == 200, response.content
+
+
+def test_a_bad_period_is_400_and_permission_comes_first(clock, world):
+    assert reader(clock, REVENUE, BUSINESS).get(f"{URL}?period=never").status_code == 400
+    assert sign_in(clock, "other@example.test", {REVENUE: "all"}).get(f"{URL}?period=never").status_code == 403

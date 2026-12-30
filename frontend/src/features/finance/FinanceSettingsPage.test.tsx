@@ -53,17 +53,15 @@ describe("Finance settings", () => {
       const { fetch } = renderApp(path, meWith("clients.view", "clients.business_metrics", "audit.view"));
       expect(await screen.findByText("You don't have access to this page")).toBeVisible();
       const nav = within(screen.getByRole("navigation", { name: "Main" }));
-      expect(nav.queryByRole("region", { name: "Finance" })).toBeNull();
-      expect(nav.queryByRole("link", { name: "Contracts" })).toBeNull();
+      expect(nav.queryByRole("link", { name: "Finance" })).toBeNull();
       expect(requestsOf(fetch).filter((line) => line.includes("/api/finance/"))).toEqual([]);
     });
 
   it("finance.view opens the Finance group and reads the settings, with no default rate, and nothing to edit", async () => {
     const { fetch } = renderApp("/finance/settings", meWith("finance.view"), serve(EMPTY).handler);
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    const finance = within(nav.getByRole("region", { name: "Finance" }));
-    expect(finance.getByRole("link", { name: "Contracts" })).toHaveAttribute("href", "/finance/contracts");
-    expect(finance.getByRole("link", { name: "Finance settings" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav.getByRole("region", { name: "Workspace" })).getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/finance/contracts");
+    expect(within(await screen.findByRole("navigation", { name: "Settings" })).getByRole("link", { name: "Finance settings" })).toHaveAttribute("aria-current", "page");
     // the Settings area holds it, as it holds Roles and Staff; a finance-only person's Settings opens it
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/finance/settings");
     expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Finance settings", "Exchange rates"]);

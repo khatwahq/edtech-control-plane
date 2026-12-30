@@ -14,10 +14,15 @@ import { REFUSAL_TEXT } from "@/features/deployments/codes";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
+import { hasPermission } from "@/features/auth/permissions";
+import { serverReaders } from "@/components/layout/navigation";
+import { cairoToday } from "@/lib/datetime";
+
 import { isOwner } from "../hostRules";
 import { type ClientDetail } from "../fleetApi";
-import { useT } from "@/i18n";
+import { type Language, useT } from "@/i18n";
 import { describePurgeCode } from "@/features/deployments/codes";
+import { useNextStep } from "./hubData";
 import { type DemoPurge, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
 
 /** What each check says, in words (the codes are the backend's `golive.checklist`). */
@@ -38,10 +43,14 @@ const GO_LIVE_TEXT: Record<string, string> = {
   offsite_backup_missing: REFUSAL_TEXT.offsite_backup_missing!,
   client_busy: "A deployment of this client is unfinished or unclear. Settle it before the client goes live.",
   golive_running: "Go live is already running for this client: its servers are removing the demo data.",
+  server_busy: "Another deployment or job is running on a server of this client. Wait for it to end.",
   confirmation_mismatch: REFUSAL_TEXT.confirmation_mismatch!,
   owner_required: "Only an Owner may go live without an off-site backup.",
   permission_denied: "You do not hold the permission to take this client live.",
 };
+
+/** The refusals about a server's own state and its SSH channel (backend prechecks.check_channel). */
+const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_pinned", "host_hold", "no_ssh_key"]);
 
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
 
@@ -65,18 +74,21 @@ function PurgeProgress({ purge, tx, onClose }: { purge: DemoPurge; tx: (en: stri
   );
 }
 
+function refusalText(error: unknown, tx: (en: string) => string, language: Language): string {
+  const code = (error as { code?: string } | null)?.code;
+  if (code && Object.hasOwn(GO_LIVE_TEXT, code)) return tx(GO_LIVE_TEXT[code]!);
+  // a server that cannot be reached now (its key, its hold): the purge's own sentences
+  if (code && SERVER_CODES.has(code)) return describePurgeCode(code, language);
+  return describeApiError(error);
+}
+
 /**
  * Take a client from UAT to Live, once (backend deployments.golive). The person types the client's slug, records the UAT
  * sign-off (date and note) and sees the checks as the server runs them. A failed off-site backup check can be waived by
  * an Owner alone, with a written reason; the badge on the hub then stays. The server decides every one of these again,
  * and asks for a fresh authenticator code (step-up clients.go_live) when the request is sent.
  */
-function refusalText(error: unknown, tx: (en: string) => string): string {
-  const code = (error as { code?: string } | null)?.code;
-  return tx(code && Object.hasOwn(GO_LIVE_TEXT, code) ? GO_LIVE_TEXT[code]! : describeApiError(error));
-}
-
-export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
+function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
   const tx = useBoardText();
   const { language } = useT();
   const me = useMe();
@@ -98,7 +110,8 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
   const backupFails = waivable.length > 0;
   const blocked = failing.some((check) => !check.owner_may_override);
   const needsWaiver = backupFails && !blocked;
-  const ready = confirm === client.slug && Boolean(day) && note.trim().length > 0
+  const inFuture = day > cairoToday(); // the server refuses it too
+  const ready = confirm === client.slug && Boolean(day) && !inFuture && note.trim().length > 0
     && !blocked && (!needsWaiver || (owner && waive && reason.trim().length > 0));
 
   async function submit(event: FormEvent) {
@@ -154,7 +167,7 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
               ))}
             </ul>
             <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-4">
-              <FormField label={tx("UAT sign-off date")} required><DatePicker value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
+              <FormField label={tx("UAT sign-off date")} required error={inFuture ? tx("The sign-off date cannot be in the future.") : undefined}><DatePicker value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
               <FormField label={tx("Sign-off note")} required help={tx("Who signed off and how.")}>
                 <TextControl maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
               </FormField>
@@ -163,7 +176,7 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
               <div role="group" aria-label={tx("Off-site backup waiver")} className="flex flex-col gap-3 rounded-lg border border-warn-tint bg-warn-tint p-3.5">
                 <p className="m-0 text-[13px] leading-[1.6] text-warn-text">
                   {owner
-                    ? tx("There is no recent off-site backup. As an Owner you may go live anyway, with a written reason. The client is then marked until a backup exists.")
+                    ? tx("There is no recent off-site backup. As an Owner you may go live anyway, with a written reason. The client keeps a mark that it went live without one.")
                     : tx("There is no recent off-site backup. Only an Owner may go live without one.")}
                 </p>
                 {owner && (
@@ -184,7 +197,7 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
             <FormField label={`${tx("Type the client's slug to confirm")}: ${client.slug}`} required>
               <TextControl mono dir="ltr" autoComplete="off" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
             </FormField>
-            {Boolean(error) && <p role="alert" className="m-0 text-[13px] text-bad">{refusalText(error, tx)}</p>}
+            {Boolean(error) && <p role="alert" className="m-0 text-[13px] text-bad">{refusalText(error, tx, language)}</p>}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
               <Button type="submit" disabled={!ready} loading={saving.isLoading}>{tx("Go live")}</Button>
@@ -193,5 +206,24 @@ export function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClos
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * The header's Go live button, for a client in UAT and a person who may take it live (the server asks again, and for a
+ * fresh code). It is the page's main button only when no onboarding step is left: the next step is that button before.
+ */
+export function GoLiveButton({ client }: { client: ClientDetail }) {
+  const tx = useBoardText();
+  const me = useMe();
+  const { next } = useNextStep(client.id);
+  const [open, setOpen] = useState(false);
+  const allowed = hasPermission(me, "clients.go_live") && serverReaders.some((key) => hasPermission(me, key));
+  if (!allowed || client.stage !== "uat" || client.status !== "active") return null;
+  return (
+    <>
+      <Button variant={next ? "secondary" : "default"} onClick={() => setOpen(true)}>{tx("Go live")}</Button>
+      {open && <GoLiveDialog client={client} onClose={() => setOpen(false)} />}
+    </>
   );
 }

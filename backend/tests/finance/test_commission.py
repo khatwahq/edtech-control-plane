@@ -23,7 +23,7 @@ def day(n: int, minor: int, currency: str = "XXX") -> dict:
     return {"day": date(2026, 11, n), "currency": currency, "method": "INSTAPAY", "paid_count": 1, "paid_minor": minor}
 
 
-def month(days=None, *, first=1, last=30, count=None, source="students_total", currency="XXX") -> c.Month:
+def month(days=None, *, first=1, last=30, count=None, source="students_total", currency="XXX", **more) -> c.Month:
     return c.Month(
         first=date(2026, 11, first),
         last=date(2026, 11, last),
@@ -32,6 +32,7 @@ def month(days=None, *, first=1, last=30, count=None, source="students_total", c
         days=days,
         student_count=count,
         count_source=source,
+        **more,
     )
 
 
@@ -39,6 +40,7 @@ def terms(model: str, **numbers) -> c.Terms:
     return c.Terms(model=model, currency=numbers.pop("currency", "XXX"), **numbers)
 
 
+ORDERS = c.Orders(count=7, reversed_count=2, zero_count=3)
 SALES = [day(3, 600_000), day(17, 400_000)]  # 1,000,000 minor units in the month
 
 
@@ -146,6 +148,29 @@ def test_the_cap_limits_every_model():
     assert band.amount_minor == 1_000
 
 
+def test_per_order_is_the_amount_times_the_orders_and_needs_no_monthly_report():
+    result = c.compute(terms(c.PER_ORDER, per_order_minor=1_111), month(None, orders=ORDERS))
+    assert (result.amount_minor, result.reason) == (7_777, "")
+    assert result.basis == {
+        "model": "per_order",
+        "order_count": 7,
+        "per_order_minor": 1_111,
+        "reversed_count": 2,
+        "zero_count": 3,
+        "days": 30,
+        "month_days": 30,
+    }
+    nothing = c.Orders(count=0, reversed_count=0, zero_count=0)
+    assert c.compute(terms(c.PER_ORDER, per_order_minor=1_111), month(None, orders=nothing)).amount_minor == 0
+
+
+def test_per_order_takes_a_pro_rata_minimum_and_a_cap():
+    floor = c.compute(terms(c.PER_ORDER, per_order_minor=1, minimum_minor=30_000), month(first=16, orders=ORDERS))
+    assert floor.amount_minor == 15_000 and floor.basis["minimum_applied"] is True
+    capped = c.compute(terms(c.PER_ORDER, per_order_minor=1_111, cap_minor=5_000), month(orders=ORDERS))
+    assert capped.amount_minor == 5_000 and capped.basis["cap_applied"] is True
+
+
 # --- pro rata: a version starting or ending inside the month ----------------------------------------------------------
 
 
@@ -188,6 +213,15 @@ def test_a_partial_flat_fee_is_pro_rata_and_rounds_half_up():
         (terms(c.PERCENT, rate_bp=777), month(None), c.REPORT_MISSING),
         (terms(c.HYBRID, rate_bp=777, minimum_minor=5), month(None), c.REPORT_MISSING),
         (terms(c.STUDENT_BAND, bands=BANDS), month(None, count=5), c.REPORT_MISSING),
+        (terms(c.PER_ORDER), month(SALES, orders=ORDERS), c.RATE_NOT_SET),
+        (terms(c.PER_ORDER, per_order_minor=9), month(SALES), c.ORDERS_NOT_REPORTED),  # never the report's paid_count
+        (terms(c.PER_ORDER, per_order_minor=9), month(orders_problem=c.NOT_RECONCILED), c.NOT_RECONCILED),
+        (
+            terms(c.PER_ORDER, per_order_minor=9),
+            month(orders=c.Orders(count=1, reversed_count=0, zero_count=0, other_currency=True)),
+            c.CURRENCY_DIFFERS,
+        ),
+        (terms(c.PER_ORDER, per_order_minor=9, currency="XXY"), month(orders=ORDERS), c.CURRENCY_DIFFERS),
     ],
 )
 def test_each_reason_gives_no_line(given, month_given, reason):
@@ -205,6 +239,8 @@ def test_every_reason_has_words():
         c.NEGOTIATED,
         c.CURRENCY_DIFFERS,
         c.REPORT_MISSING,
+        c.ORDERS_NOT_REPORTED,
+        c.NOT_RECONCILED,
     }
     assert c.REASONS[c.SOURCE_NOT_CHOSEN] == "student count source not chosen"
     assert c.REASONS[c.NEGOTIATED] == "negotiated band without a contract rate"

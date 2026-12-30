@@ -125,7 +125,7 @@ export function SmartFormsBoard() {
           <div className="col-start-1 row-start-2"><Caption>{tx("Error")}</Caption>
             <FormField label={tx("Region")} error={tx("Region is required.")}><SearchableSelect label={tx("Region")} value="" onValueChange={noop} invalid placeholder={tx("Choose a region")} options={[{ value: "r", label: "EU" }]} /></FormField></div>
           <div className="col-start-2 row-start-2"><Caption>{tx("Catalog is empty")}</Caption>
-            <div className="flex flex-col gap-2 rounded-[10px] border border-dashed border-line-panel p-3.5">
+            <div className="flex flex-col gap-2 rounded-lg border border-dashed border-line-panel p-3.5">
               <div className="text-[13px] text-t2">{tx("No plans for this provider yet.")}</div>
               <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-primary-text"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add a plan in Settings")}</span>
             </div></div>

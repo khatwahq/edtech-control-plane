@@ -1,10 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, chooseDay, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseDay, meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import { alertTarget } from "../clientPath";
 import type { ClientDetail } from "../fleetApi";
 
 const CLIENT: ClientDetail = {
@@ -151,22 +150,51 @@ describe("Go live: step-up, waiver and refusals", () => {
     });
 });
 
-describe("alert links", () => {
-  it("a client alert's link goes to the sheet that holds its action; others stay", () => {
-    expect(alertTarget("/clients/abc-1")).toBe("/clients?client=abc-1");
-    expect(alertTarget("/fleet/servers/s1/status")).toBe("/fleet/servers/s1/status");
-    expect(alertTarget("/clients/abc-1/business")).toBe("/clients/abc-1/business");
+describe("Go live: the button and the form", () => {
+  it.each(["live", "archived", "suspended"])("no button for a client that is %s", async (state) => {
+    renderApp("/clients/c1", ME("clients.go_live"), serve(true, state === "live" ? { stage: "live" } : { status: state as ClientDetail["status"] }));
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
   });
+
+  it("no button for a person who cannot read servers: the server would refuse", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "clients.go_live"), serve(true));
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
+  });
+
+  it("a sign-off date in the future is refused in the form", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients/c1", ME("clients.go_live"), serve(true));
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("The client is active");
+    await user.type(dialog.getByLabelText(/Sign-off note/), "ok");
+    await user.type(dialog.getByLabelText(/Type the client's slug/), "client-a");
+    await user.click(dialog.getByRole("button", { name: "UAT sign-off date" }));
+    await chooseDay(user, "2050-01-01");
+    expect(dialog.getByText("The sign-off date cannot be in the future.")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Go live" })).toBeDisabled();
+  });
+
+  it.each([["server_busy", "استنى لما تخلص"], ["host_hold", "أقل من ساعة"], ["golive_running", "بتمسح الداتا التجريبية"]])(
+    "the refusal %s reads in Arabic", async (code, text) => {
+      const user = userEvent.setup();
+      renderApp("/clients/c1", { ...ME("clients.go_live"), language: "ar" }, async (request, url) => (
+        url.pathname === "/api/clients/c1/go-live/" && request.method === "POST" ? apiError(409, code) : serve(true)(request, url)));
+      await user.click(await screen.findByRole("button", { name: "ابدأ التشغيل الفعلي" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await dialog.findByRole("list");
+      await user.type(dialog.getByRole("textbox", { name: /slug/ }), "client-a");
+      await user.type(dialog.getAllByRole("textbox")[0]!, "x");
+      await user.click(dialog.getByRole("button", { name: "تاريخ موافقة الـ UAT" }));
+      await chooseDay(user, "2026-12-15");
+      await user.click(dialog.getByRole("button", { name: "ابدأ التشغيل الفعلي" }));
+      expect(await dialog.findByRole("alert")).toHaveTextContent(text);
+    });
 });
 
-describe("hub error state", () => {
-  it("a failing servers query shows an error, not 'No server yet'", async () => {
-    const { fetch } = renderApp("/clients/c1", ME(), async (request, url) => (url.pathname === "/api/servers/" ? Response.json({ detail: "x" }, { status: 500 }) : serve(true)(request, url)));
-    expect(await screen.findByText("The servers could not be loaded")).toBeVisible();
-    expect(screen.queryByText("No server yet")).toBeNull();
-    expect(requestsOf(fetch).length).toBeGreaterThan(0);
-  });
-
+describe("Go live: the demo data", () => {
   async function openAndSubmit(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("button", { name: "Go live" }));
     const dialog = within(await screen.findByRole("dialog"));

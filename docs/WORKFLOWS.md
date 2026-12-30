@@ -101,6 +101,10 @@ dry-run that also runs the read-only gate.
    (ARCHITECTURE.md §3), sets a pull password valid for this deploy only (SECURITY_AND_PERMISSIONS.md §4.3), writes it to stdin,
    closes stdin.
 2. Each stdout JSON line → `DeploymentStep` + job log. Non-JSON lines are stored raw and never parsed.
+   As built: only the parsed step (name, status, exit code, duration) is kept, never a raw line. A run's steps are saved
+   as they arrive, for the page only; saving never delays or changes the run, a failure to save is logged and ignored,
+   and when the run ends its whole output replaces them. When that output was lost (the session or the worker broke
+   off), they stay: they tell whoever reconciles how far the run got at least.
 3. Health alerts for the server are muted from the start until 5 min after the result (15–25 s of downtime is expected).
 4. The result line + the SSH exit code → state (§2.5). If they disagree, or there is no result line, the state is `unknown`.
 5. `Server.current_version/previous_version` are taken from the **result line** (`version`, `previous`). After exit 20, the running

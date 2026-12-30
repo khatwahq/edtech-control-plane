@@ -22,6 +22,14 @@ describe("finance numbers", () => {
     expect(parseAmount("99999999999999", "XXX").error).toBe("This amount is too large.");
   });
 
+  it("takes a comma only between thousands: one typed as a decimal point is refused, never dropped", () => {
+    expect(parseAmount("12,000", "EGP")).toEqual({ minor: 1_200_000 });
+    expect(parseAmount("1,234,567.89", "EGP")).toEqual({ minor: 123_456_789 });
+    for (const typed of ["48,5", "48,50", "1,23", "0,500", "1234,567", "12,00,000", "1,500,5", "1.500,50", ",500", "500,"]) {
+      expect(parseAmount(typed, "EGP"), typed).toEqual({ minor: null, error: "Write an amount in digits, with a dot before any decimals." });
+    }
+  });
+
   it("turns rates and basis points into each other with integers only", () => {
     expect(parseRate("7.5")).toEqual({ bp: 750 });
     expect(parseRate("7.25 %")).toEqual({ bp: 725 });
@@ -37,6 +45,8 @@ describe("finance numbers", () => {
 
   it("says commission terms in one line", () => {
     expect(termsLine(null, "XXX")).toBe("No commission terms");
+    expect(termsLine({ model: "per_order", rate_bp: null, minimum_minor: null, bands: null, per_order_minor: 2000 }, "XXX")).toBe("Fixed amount per order · XXX 20.00");
+    expect(termsLine({ model: "per_order", rate_bp: null, minimum_minor: 5000, bands: null, per_order_minor: null }, "XXX")).toBe("Fixed amount per order · amount not set · minimum per month XXX 50.00");
     expect(termsLine({ model: "hybrid", rate_bp: null, minimum_minor: 5000, bands: null }, "XXX")).toBe("Minimum or percent · rate not set · minimum per month XXX 50.00");
     expect(termsLine({ model: "student_band", rate_bp: 100, minimum_minor: null, bands: [{}] }, "XXX")).toBe("Student bands · 1 band");
   });

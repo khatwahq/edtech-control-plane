@@ -1,6 +1,17 @@
 from django.urls import path
 
-from . import cost_views, invoice_views, payment_views, revenue_views, views
+from . import (
+    charge_views,
+    correction_views,
+    cost_views,
+    hub_money_views,
+    invoice_views,
+    payment_list,
+    payment_views,
+    revenue_views,
+    share_overview_views,
+    views,
+)
 
 # No DELETE and no PATCH: a contract is never deleted, a version never changed (design/finance.md §1.1).
 urlpatterns = [
@@ -29,6 +40,13 @@ urlpatterns = [
     path("finance/conflicts/", views.ConflictListView.as_view(), name="finance-conflicts"),
     path("finance/conflicts/<uuid:pk>/", views.ConflictDetailView.as_view(), name="finance-conflict"),
     path("finance/conflicts/<uuid:pk>/resolve/", views.ConflictResolveView.as_view(), name="finance-conflict-resolve"),
+    # issued invoices whose month has newer numbers (design/finance.md §2.4): a state, closed by a person's decision
+    path("finance/corrections/", correction_views.CorrectionListView.as_view(), name="finance-corrections"),
+    path(
+        "finance/invoices/<uuid:pk>/correction/close/",
+        correction_views.CorrectionCloseView.as_view(),
+        name="finance-correction-close",
+    ),
     # server cost (PR F3): read-only; the cost itself is written by POST /api/servers/<id>/cost/
     path(
         "finance/servers/<uuid:pk>/cost-history/",
@@ -42,13 +60,46 @@ urlpatterns = [
         payment_views.ClientPaymentsView.as_view(),
         name="finance-client-payments",
     ),
+    path("finance/payments/", payment_list.PaymentListView.as_view(), name="finance-payments"),  # over all clients
+    # service charges (design/finance.md §4.6): recorded by other apps, billed on the next invoice, reversed once
+    path("finance/clients/<uuid:pk>/charges/", charge_views.ClientChargesView.as_view(), name="finance-client-charges"),
+    path("finance/charges/<uuid:pk>/reverse/", charge_views.ChargeReverseView.as_view(), name="finance-charge-reverse"),
     # the client's plan (PR F7b): read only, its commission numbers with clients.business_metrics only
     path("finance/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="finance-client-plan"),
+    # the client hub's two money cards: balance of the upfront value, and this month's revenue share; read only
+    path("finance/clients/<uuid:pk>/hub-money/", hub_money_views.HubMoneyView.as_view(), name="finance-hub-money"),
     path("finance/payments/<uuid:pk>/", payment_views.PaymentDetailView.as_view(), name="finance-payment"),
     path(
         "finance/payments/<uuid:pk>/reverse/",
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
+    ),
+    # which service it is for: a newer tag corrects an older one; the payment itself never changes
+    path(
+        "finance/payments/<uuid:pk>/service/",
+        payment_views.PaymentServiceView.as_view(),
+        name="finance-payment-service",
+    ),
+    path(
+        "finance/payments/<uuid:pk>/purpose/",
+        payment_views.PaymentPurposeView.as_view(),
+        name="finance-payment-purpose",
+    ),
+    # which invoices it pays (design/finance.md §1.9): append-only rows, always a person's act
+    path(
+        "finance/payments/<uuid:pk>/allocations/",
+        payment_views.PaymentAllocateView.as_view(),
+        name="finance-payment-allocate",
+    ),
+    path(
+        "finance/allocations/<uuid:pk>/cancel/",
+        payment_views.AllocationCancelView.as_view(),
+        name="finance-allocation-cancel",
+    ),
+    path(
+        "finance/clients/<uuid:pk>/open-invoices/",
+        payment_views.OpenInvoicesView.as_view(),
+        name="finance-client-open-invoices",
     ),
     # Settings and invoices (PR F5a): an issued invoice is never changed or deleted; a void keeps its number
     path("finance/settings/", invoice_views.SettingsView.as_view(), name="finance-settings"),
@@ -84,6 +135,9 @@ urlpatterns = [
         invoice_views.ProposalDismissView.as_view(),
         name="finance-proposal-dismiss",
     ),
+    # the Finance page: its cards, and our share of the clients' sales per month; read only
+    path("finance/overview/", share_overview_views.FinanceOverviewView.as_view(), name="finance-overview"),
+    path("finance/revenue-share/", share_overview_views.RevenueShareView.as_view(), name="finance-revenue-share"),
     # the revenue dashboard (PR F8): read-only; the monthly exchange rates: append-only, a new rate replaces the old
     path("finance/revenue/", revenue_views.RevenueView.as_view(), name="finance-revenue"),
     path("finance/fx-rates/", revenue_views.FxRatesView.as_view(), name="finance-fx-rates"),

@@ -10,6 +10,7 @@ import pytest
 from django.core.cache import cache
 
 from audit.models import AuditEvent
+from core.security import constant_time_equals
 from fleet.models import MaintenanceWindow, Server
 from monitoring import services, tokens
 from monitoring.models import (
@@ -17,6 +18,7 @@ from monitoring.models import (
     MetricDay,
     MetricHour,
     ReportSample,
+    ReportStream,
     ReportToken,
     RouteStatHour,
     ServerHealth,
@@ -234,10 +236,10 @@ def test_the_rollup_catch_up_stops_at_the_48_hours_of_samples(server):
     assert MetricHour.objects.filter(server=server).count() == 2  # guard: unscoped-ok: test
 
 
-def test_retention_deletes_each_table_past_its_age(server):
+def test_the_daily_cleanup_deletes_nothing_and_blanks_only_old_revoked_hashes(server):
     now = T0
     sample(server, now - timedelta(hours=49))
-    keep = sample(server, now - timedelta(hours=47))
+    sample(server, now - timedelta(hours=47))
     for hour, route in ((now - timedelta(days=31), "GET /a/"), (now - timedelta(days=29), "GET /b/")):
         RouteStatHour.objects.create(  # guard: unscoped-ok: test
             server=server, hour=hour, route=route, requests=1, p95_ms=1, mean_ms=1, max_ms=1, http_4xx=0, http_5xx=0
@@ -251,13 +253,22 @@ def test_retention_deletes_each_table_past_its_age(server):
     ReportToken.objects.filter(pk=old.pk).update(  # guard: unscoped-ok: test
         revoked_at=now - timedelta(days=366), ended="revoked"
     )
+    stream = ReportStream.objects.create(reporter=old, stream="s" * 16, started_at=now)  # guard: unscoped-ok: test
+    recent = token(server)
+    ReportToken.objects.filter(pk=recent.pk).update(  # guard: unscoped-ok: test
+        revoked_at=now - timedelta(days=364), ended="revoked"
+    )
     live = token(server)
-    assert services.prune(now) == 5
-    assert list(ReportSample.objects.values_list("pk", flat=True)) == [keep.pk]  # guard: unscoped-ok: test
-    assert list(RouteStatHour.objects.values_list("route", flat=True)) == ["GET /b/"]  # guard: unscoped-ok: test
-    assert MetricHour.objects.count() == 1 and not BackupRun.objects.exists()  # guard: unscoped-ok: test
-    kept = list(ReportToken.objects.values_list("pk", flat=True))  # guard: unscoped-ok: test
-    assert kept == [live.pk]
+    assert services.prune(now, batch=1) == 1
+    assert services.prune(now) == 0  # already blanked: not picked again
+    assert ReportSample.objects.count() == 2 and RouteStatHour.objects.count() == 2  # guard: unscoped-ok: test
+    assert MetricHour.objects.count() == 2 and BackupRun.objects.count() == 1  # guard: unscoped-ok: test
+    hashes = dict(ReportToken.objects.values_list("pk", "secret_sha256"))  # guard: unscoped-ok: test
+    assert set(hashes) == {old.pk, recent.pk, live.pk}
+    assert constant_time_equals(hashes[old.pk], services.BLANK_HASH)
+    for row in (recent, live):
+        assert constant_time_equals(hashes[row.pk], row.secret_sha256)
+    assert ReportStream.objects.get().pk == stream.pk  # guard: unscoped-ok: test
 
 
 def test_a_wrong_source_report_after_the_sweeps_read_keeps_the_alert_open(net, server, monkeypatch):

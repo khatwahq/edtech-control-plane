@@ -1,6 +1,7 @@
 """The ssh-worker's demo purge task (deployments.purge), on the ``ssh`` queue only.
 
-The argument is the id of one server's row, nothing else; no result. A dry run, then the apply with its digest.
+The argument is the id of one server's row, nothing else; no result. ``run``: a dry run, then the apply with its
+digest. ``set_live``, sent once every server is purged: ``set-stage live``.
 ``deployments.purge`` claims the row, reads each result line and keeps what happened; this module only calls
 ``remote.services``. Nothing here retries: the Owner asks for go-live again."""
 
@@ -41,3 +42,17 @@ def run(row_id: str) -> None:
     if purge.record_dry_run(claim.row_id, outcome, refusal=refusal):
         outcome, refusal = _call(claim, services.purge_demo_apply)
         purge.record_apply(claim.row_id, outcome, refusal=refusal)
+
+
+@shared_task(
+    ignore_result=True,
+    soft_time_limit=services.TIMEOUTS[RemoteAction.SET_STAGE_LIVE] + 60,
+    time_limit=services.TIMEOUTS[RemoteAction.SET_STAGE_LIVE] + 120,
+)
+def set_live(row_id: str) -> None:
+    purge = deployments.purge
+    claim = purge.claim(row_id, purged=True)
+    if claim is None:
+        return
+    outcome, refusal = _call(claim, services.set_stage_live)
+    purge.record_stage(claim.row_id, outcome, refusal=refusal)

@@ -18,6 +18,7 @@ class FakeCloudflare:
         self.ssl = {}
         self.rulesets = {}
         self.writes = []
+        self.token_word = "active"
         self.fail = {}  # method name -> ApiError code
 
     def __call__(self):
@@ -47,6 +48,18 @@ class FakeCloudflare:
                   "comment": comment}  # fmt: skip
         self.dns[self.zones[name]["id"]].append(record)
         return record
+
+    def verify_token(self, account):
+        self._may("verify_token")
+        return self.token_word
+
+    def any_zone(self, account):
+        self._may("any_zone")
+        return next((zone["id"] for zone in self.zones.values()), None)
+
+    def read_dns(self, zone):
+        self._may("read_dns")
+        assert zone in self.dns
 
     def find_zone(self, name, account):
         self._may("find_zone")

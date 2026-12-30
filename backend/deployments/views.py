@@ -5,7 +5,7 @@
 | ``/api/clients/<id>/deployments/`` | the client's jobs, newest first | request a job (step-up ``deploy.request``; an
 Owner's first deploy of a fresh server with its features file: ``first_gated_file`` and ``confirm``, step-up
 ``deploy.first_gated``) |
-| ``/api/deployments/`` | the newest deployments the reader may see | |
+| ``/api/deployments/`` | the deployments the reader may see, newest first, in pages, with a summary | |
 | ``/api/deployments/<id>/`` | one deployment with its parsed steps | |
 | ``/api/deployments/<id>/confirm/`` | | the requester confirms, typing the slug (step-up ``deploy.confirm``) |
 | ``/api/deployments/<id>/approve/`` | | a second person approves a live deploy (step-up ``deploy.approve``) |
@@ -15,6 +15,13 @@ Owner's first deploy of a fresh server with its features file: ``first_gated_fil
 | ``/api/clients/<id>/features/deliveries/`` | the client's features deliveries, servers and days left (PR 3h) | |
 | ``/api/features/files/<id>/deliver/`` | | deliver the newest file (step-up ``features.deliver``) |
 | ``/api/clients/<id>/suspension/`` | the client's suspension state, "suspension pending" included (PR 3i) | |
+
+``GET /api/deployments/`` answers ``count``, ``next``, ``previous``, ``results`` (100 to a page unless ``page_size``
+says otherwise, 200 at most; ``page``) and ``summary``. Filters, all optional: ``client`` and ``server`` (ids),
+``state`` (one or more states, comma-separated, or the groups ``active`` and ``failed``) and ``since`` (``YYYY-MM-DD``,
+the panel's calendar: requested on that day or later). A value that is not one of these answers 400. ``summary``:
+``failed_30_days``, the deployments requested in the last 30 days that ended ``failed``, narrowed by ``client`` and
+``server`` only, so it does not change while someone filters by state or turns a page.
 
 Reading needs ``deploy.uat`` or ``deploy.live`` and a client reader; rows are scoped with ``for_user`` and limited to
 the clients the reader may see. The client's GET also lists the releases it may receive (``eligible_releases``:
@@ -27,8 +34,14 @@ unsuspend)."""
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime, time, timedelta
+
+from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -130,10 +143,76 @@ class ClientJobsView(_View):
         return Response(_job_data(request.user, [job])[0], status=status.HTTP_202_ACCEPTED)
 
 
+class Pages(PageNumberPagination):
+    page_size = 100  # what the list answered before it had pages
+    page_size_query_param = "page_size"
+    max_page_size = 200
+
+
+FAILED_WINDOW = timedelta(days=30)
+STATE_GROUPS = {"active": Deployment.ACTIVE, "failed": Deployment.FAILED}
+
+
+def _uuid(params, name: str) -> uuid.UUID | None:
+    value = params.get(name)
+    if value in (None, ""):
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        raise ValidationError({name: ["Not a valid id."]}) from None
+
+
+def _states(params) -> set[str]:
+    wanted: set[str] = set()
+    for value in filter(None, params.get("state", "").split(",")):
+        if value in STATE_GROUPS:
+            wanted.update(STATE_GROUPS[value])
+        elif value in Deployment.State.values:
+            wanted.add(value)
+        else:
+            raise ValidationError({"state": [f"One of {', '.join([*STATE_GROUPS, *Deployment.State.values])}."]})
+    return wanted
+
+
+def _since(params) -> datetime | None:
+    value = params.get("since")
+    if value in (None, ""):
+        return None
+    try:
+        day = parse_date(value)
+    except ValueError:  # the right shape, but no such day
+        day = None
+    if day is None or day.year < 2000:  # a real day the panel's time zone can shift
+        raise ValidationError({"since": ["A date, YYYY-MM-DD."]})
+    return timezone.make_aware(datetime.combine(day, time.min))
+
+
 class DeploymentListView(_View):
     def get(self, request):
-        rows = _deployments(request.user)[:100]
-        return Response({"results": DeploymentSerializer(rows, many=True).data})
+        params = request.query_params
+        client, server, states, since = (
+            _uuid(params, "client"),
+            _uuid(params, "server"),
+            _states(params),
+            _since(params),
+        )
+        rows = _deployments(request.user)
+        if client is not None:
+            rows = rows.filter(client_id=client)
+        if server is not None:
+            rows = rows.filter(server_id=server)
+        recent = rows.filter(state__in=Deployment.FAILED, created_at__gte=timezone.now() - FAILED_WINDOW)
+        summary = {"failed_30_days": recent.count()}
+        if states:
+            rows = rows.filter(state__in=states)
+        if since is not None:
+            rows = rows.filter(created_at__gte=since)
+        paginator = Pages()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        answer = paginator.get_paginated_response(DeploymentSerializer(page, many=True).data)
+        answer.data["summary"] = summary
+        return answer
 
 
 class _One(_View):

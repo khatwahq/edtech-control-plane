@@ -6,9 +6,19 @@ backup first and carries the dry run's digest, so a different plan is refused. O
 kept: counts by model, the digest, the backup's id. Exit 126 is the dispatcher's rejection (the server's scripts are
 older than the command).
 
-``deployments.golive`` creates the rows once every gate passed. The ssh-worker claims a row (``claim``), and records the
-dry run and the apply; anything that is not the expected answer fails the row. When no row is left to run, the default
-worker finishes the go-live (``golive.finish``), which writes the audit events: the ssh-worker writes rows only.
+**Then the server is marked Live** (contract v1.1). Only when every server of the run has removed its demo data,
+``set-stage live`` goes to each (``{"schema":"edtech-set-stage/1",...}`` on stdin, one line with ``"step":
+"set_stage"`` back). From then on the server refuses a purge (``not_uat``).
+
+**Retry.** Go-live asked again after a failure starts a new run over every server. A server an EARLIER run of the client
+purged may already be Live (also when the answer was lost): its dry run answers ``not_uat``, which counts as purged,
+and ``set-stage live`` follows; the server answers ``already`` if it is Live, and refuses ``not_uat`` if it was never
+marked, so an unmarked server is never taken for a Live one. For any other server ``not_uat`` fails the run.
+
+``deployments.golive`` creates the rows once every gate passed. The ssh-worker claims a row (``claim``), and records
+the dry run, the apply and the stage; anything that is not the expected answer fails the row. When no row is left to
+run, the default worker finishes the go-live (``golive.finish``), which writes the audit events: the ssh-worker writes
+rows only.
 """
 
 from __future__ import annotations
@@ -31,11 +41,14 @@ P = DemoPurge.State
 S = DemoPurgeServer.State
 PERMISSION = "clients.go_live"
 SSH_RUN = "remote.purge_jobs.run"
+SSH_LIVE = "remote.purge_jobs.set_live"
 FINISH = "deployments.tasks.finish_golive"
 QUEUE_LIMIT = timedelta(hours=1)  # the ssh-worker runs one task at a time: a row may wait behind deploys
 RUN_LIMIT = timedelta(minutes=30)  # from the claim: a dry run and an apply with its backup
 DISPATCH_REJECTED = 126
 RESULT_STEP = "purge_demo"
+STAGE_STEP = "set_stage"
+STAGE_STATUSES = ("set", "already", "refused", "failed")
 STATUSES = ("planned", "applied", "nothing", "refused", "failed")
 REASON = re.compile(r"[a-z0-9_]{1,40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -60,20 +73,32 @@ def _count(value) -> bool:
     return type(value) is int and 0 <= value <= MAX_COUNT
 
 
-def parse_result(lines: list[str], *, mode: str, request_id: str) -> Result | None:
-    """The one result line, checked field by field against the job; None when there is no such line, more than one, or
-    any field is off. Every other line is skipped and never kept."""
+def _one_line(lines: list[str], step: str) -> dict | None:
+    """The one JSON object of ``step``; None when there is none or more than one. Every other line is skipped."""
     found = []
     for line in lines:
         try:
             data = json.loads(line)
         except ValueError:
             continue
-        if isinstance(data, dict) and data.get("step") == RESULT_STEP:
+        if isinstance(data, dict) and data.get("step") == step:
             found.append(data)
-    if len(found) != 1:
+    return found[0] if len(found) == 1 else None
+
+
+def _reason(data: dict) -> str:
+    reason = data.get("reason")
+    if reason is not None and (not isinstance(reason, str) or not REASON.fullmatch(reason)):
+        reason = "unreadable"
+    return reason or ""
+
+
+def parse_result(lines: list[str], *, mode: str, request_id: str) -> Result | None:
+    """The one result line, checked field by field against the job; None when there is no such line, more than one, or
+    any field is off. Every other line is skipped and never kept."""
+    data = _one_line(lines, RESULT_STEP)
+    if data is None:
         return None
-    data = found[0]
     status, code = data.get("status"), data.get("exit_code")
     if data.get("mode") != mode or data.get("request_id") != request_id or status not in STATUSES:
         return None
@@ -86,9 +111,6 @@ def parse_result(lines: list[str], *, mode: str, request_id: str) -> Result | No
         return None
     digest = data.get("plan_sha256")
     digest = digest if isinstance(digest, str) and SHA256.fullmatch(digest) else ""
-    reason = data.get("reason")
-    if reason is not None and (not isinstance(reason, str) or not REASON.fullmatch(reason)):
-        reason = "unreadable"
     backup = data.get("backup")
     backup_id = ""
     if isinstance(backup, dict):
@@ -96,7 +118,7 @@ def parse_result(lines: list[str], *, mode: str, request_id: str) -> Result | No
         ok = isinstance(value, str) and BACKUP_ID.fullmatch(value) and type(size) is int and size > 0
         if ok and isinstance(sha, str) and SHA256.fullmatch(sha):
             backup_id = value
-    return Result(status, code, digest, counts, kept, backup_id, reason or "")
+    return Result(status, code, digest, counts, kept, backup_id, _reason(data))
 
 
 def _failure(outcome, refusal: str, *, mode: str, request_id: str) -> tuple[str, Result | None]:
@@ -116,6 +138,27 @@ def _failure(outcome, refusal: str, *, mode: str, request_id: str) -> tuple[str,
     if result.exit_code != 0 or result.status not in ok:
         return (result.reason or "unexpected_result"), None
     return "", result
+
+
+def _stage_failure(outcome, refusal: str, *, request_id: str) -> str:
+    """The failure code of a ``set-stage live`` answer; "" only when the server says it is Live, and exit 0."""
+    if outcome is None:
+        return refusal or "worker_error"
+    if outcome.lost:
+        return "lost"
+    if outcome.exit_status == DISPATCH_REJECTED:
+        return "scripts_too_old"
+    data = _one_line(outcome.lines, STAGE_STEP)
+    if data is None or data.get("request_id") != request_id or data.get("status") not in STAGE_STATUSES:
+        return "no_result_line"
+    exit_status = data.get("exit_code")
+    if type(exit_status) is not int:
+        return "no_result_line"
+    if exit_status != outcome.exit_status:
+        return "result_mismatch"
+    if exit_status != 0 or data["status"] not in ("set", "already") or data.get("stage") != "live":
+        return _reason(data) or "unexpected_result"
+    return ""
 
 
 def server_taken(server: Server) -> bool:
@@ -148,9 +191,34 @@ def _lock(row_id) -> DemoPurgeServer | None:
 def _end(row: DemoPurgeServer, state: str, code: str = "") -> None:
     row.state, row.failure_code, row.deadline = state, code[:48], None
     row.save()
-    # guard: unscoped-ok: whether the purge still has a server to run (a system read)
-    if not row.purge.servers.filter(state__in=DemoPurgeServer.ACTIVE).exists():
-        transaction.on_commit(lambda: _send(FINISH, row.purge_id))
+    _advance(row.purge)
+
+
+def _purged(row: DemoPurgeServer) -> None:
+    """This server's demo data is gone: it waits for the others."""
+    row.purged = True
+    _end(row, S.PURGED)
+
+
+def _advance(purge: DemoPurge) -> None:
+    """With no server queued or running: the purged ones are all told to go Live, unless one failed (then they stay as
+    they are, and the run ends). With nothing left, the default worker finishes. The caller holds the client's lock."""
+    # guard: unscoped-ok: the rows of the purge (a system read)
+    rows = list(purge.servers.order_by("server_id"))
+    if any(row.state in (S.QUEUED, S.RUNNING) for row in rows):
+        return
+    waiting = [row for row in rows if row.state == S.PURGED]
+    if waiting and not any(row.state == S.FAILED for row in rows):
+        for row in waiting:
+            row.state, row.deadline = S.QUEUED, timezone.now() + QUEUE_LIMIT
+            row.save()
+        ids = [row.pk for row in waiting]
+        transaction.on_commit(lambda: [_send(SSH_LIVE, pk) for pk in ids])
+        return
+    for row in waiting:
+        row.state = S.DONE
+        row.save()
+    transaction.on_commit(lambda: _send(FINISH, purge.pk))
 
 
 def _send(task: str, pk) -> None:
@@ -169,12 +237,13 @@ class Claim:
     server_id: object
 
 
-def claim(row_id) -> Claim | None:
+def claim(row_id, *, purged: bool = False) -> Claim | None:
     """The ssh-worker takes a queued row once: the purge still running and no server of it failed, the requester still
-    allowed, the server still the client's with a usable channel."""
+    allowed, the server still the client's with a usable channel. ``purged``: which of the row's two tasks asks, the
+    purge or ``set-stage live``."""
     with transaction.atomic():
         row = _lock(row_id)
-        if row is None or row.state != S.QUEUED:
+        if row is None or row.state != S.QUEUED or row.purged != purged:
             return None
         purge, server = row.purge, row.server
         code = ""
@@ -205,6 +274,9 @@ def record_dry_run(row_id, outcome, *, refusal: str = "") -> bool:
         if row is None or row.state != S.RUNNING:
             return False
         code, result = _failure(outcome, refusal, mode="dry-run", request_id=str(row.pk))
+        if code in ("not_uat",) and _purged_before(row):  # the retry rule (module docstring)
+            _purged(row)
+            return False
         if not code and result.status == "planned" and not result.plan_sha256:
             code = "no_result_line"
         if code:
@@ -212,7 +284,7 @@ def record_dry_run(row_id, outcome, *, refusal: str = "") -> bool:
             return False
         row.planned, row.kept, row.plan_sha256 = result.counts, result.kept, result.plan_sha256
         if result.status == "nothing":
-            _end(row, S.DONE)
+            _purged(row)
             return False
         row.save()
         return True
@@ -232,6 +304,28 @@ def record_apply(row_id, outcome, *, refusal: str = "") -> None:
             return
         if result.status == "applied":
             row.applied, row.deleted, row.kept, row.backup_id = True, result.counts, result.kept, result.backup_id
+        _purged(row)
+
+
+def _purged_before(row: DemoPurgeServer) -> bool:
+    """An earlier run of this client removed this server's demo data."""
+    # guard: unscoped-ok: the earlier rows of the same server and client (a system read)
+    earlier = DemoPurgeServer.objects.filter(
+        server_id=row.server_id, purge__client_id=row.purge.client_id, purged=True
+    ).exclude(purge_id=row.purge_id)
+    return earlier.exists()
+
+
+def record_stage(row_id, outcome, *, refusal: str = "") -> None:
+    with transaction.atomic():
+        row = _lock(row_id)
+        if row is None or row.state != S.RUNNING or not row.purged:
+            return
+        code = _stage_failure(outcome, refusal, request_id=str(row.pk))
+        if code:
+            _end(row, S.FAILED, code)
+            return
+        row.stage_live = True
         _end(row, S.DONE)
 
 

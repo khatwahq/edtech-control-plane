@@ -1,8 +1,6 @@
-import { alertTarget } from "@/features/fleet/clientPath";
 import { CrmDataTable, type ColumnDef } from "@/components/crm/CrmDataTable";
 import { FilterDrawer, type FilterGroup } from "@/components/crm/FilterDrawer";
 import { ListToolbar } from "@/components/crm/ListToolbar";
-import { PageHeader } from "@/components/crm/PageHeader";
 import { StatusPills } from "@/components/crm/StatusPills";
 import { ViewButton } from "@/components/crm/ViewButton";
 import { SheetContent } from "@/components/ui/sheet";
@@ -18,6 +16,7 @@ import { SeverityBadge } from "@/components/ui/severity-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { InboxTop } from "@/features/inbox/InboxTop";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useUrlFilter } from "@/lib/useUrlFilters";
 import { formatExact } from "@/lib/datetime";
@@ -26,6 +25,7 @@ import {
   type Alert,
   type AlertDetail,
   type DeliveryState,
+  isPanelPath,
   useAcknowledgeAlertMutation,
   useGetAlertQuery,
   useGetAlertsQuery,
@@ -82,11 +82,6 @@ const DELIVERY_LABEL: Record<DeliveryState, string> = {
   failed: "not delivered",
   cancelled: "cancelled (the person may no longer read alerts)",
 };
-
-/** An alert's link is a path of this panel only (the server checks it too): never "//", a scheme or another host. */
-function isPanelPath(link: string | undefined): link is string {
-  return Boolean(link) && /^\/[a-z0-9_-][a-z0-9/_-]*$/.test(link!);
-}
 
 function When({ value, empty = "—" }: { value: string | null; empty?: string }) {
   if (!value) return <>{empty}</>;
@@ -177,7 +172,7 @@ function AlertSheet({ id, canAck, close, returnFocus }: {
               ))}
             </dl>
             {isPanelPath(alert.link) && (
-              <Link to={alertTarget(alert.link)} className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
+              <Link to={alert.link} className="inline-flex items-center gap-1 text-sm font-medium text-primary-text hover:underline">
                 {alert.kind === "finance.report_conflict" ? "Resolve conflict" : "Open where it is handled"}
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>
@@ -217,7 +212,7 @@ export function AlertsPage() {
   const [selected, setSelected] = useUrlFilter("alert", "");
   const alerts = useGetAlertsQuery({ ...values, state: apiState(values.state), page });
   const opener = useRef<HTMLButtonElement>(null);
-  const heading = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const openAlert = useRef(setSelected); // the columns are made once; they call the latest setter
   openAlert.current = setSelected;
   const rows: Alert[] = useMemo(
@@ -302,10 +297,9 @@ export function AlertsPage() {
   );
 
   return (
-    <section className="container min-w-0">
-      <div ref={heading} tabIndex={-1}>
-        <PageHeader title="Alerts" />
-      </div>
+    <section className="min-w-0">
+      <InboxTop />
+      <h2 ref={heading} tabIndex={-1} className="sr-only">Alerts</h2>
       <div className="mt-4">
         <StatusPills
           aria-label="Alert state"

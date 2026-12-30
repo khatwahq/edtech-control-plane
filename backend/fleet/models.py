@@ -115,6 +115,9 @@ class Client(BaseModel):
     support_whatsapp_url = models.CharField(  # noqa: DJ001  (null, not "": not set is null, as the API answers)
         max_length=SUPPORT_WHATSAPP_MAX_LENGTH, null=True, blank=True, validators=[validate_support_whatsapp_url]
     )
+    # Whether the client's platform shows the "Powered by Khatwa" signature. Delivered in the signed features file
+    # (only when False: features.signer.build_file); written by ``features.services.set_powered_by`` alone.
+    powered_by_khatwa = models.BooleanField(default=True, db_default=True)
     # The release this client is held at (decision 7). Display only until Phase 3: nothing deploys or enforces it yet.
     pinned_release = models.ForeignKey(
         Release, on_delete=models.PROTECT, null=True, blank=True, related_name="pinned_clients"
@@ -454,6 +457,53 @@ class ServerCredential(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.fingerprint}"
+
+
+ACCESS_READERS = ("servers.access.manage",)
+
+
+class AccessKeyQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(ACCESS_READERS)
+
+
+class AccessKey(BaseModel):
+    """A person's PUBLIC SSH key for the ``deploy`` login of client servers (owner decision O4; ``fleet.access_keys``).
+    Never a private key. Removed keys are kept (``removed_at``): the servers they were put on still accept them."""
+
+    name = models.CharField(max_length=80)  # the person
+    public_line = models.CharField(max_length=1500)  # "<type> <base64>", without a comment: public
+    fingerprint = models.CharField(max_length=50, validators=[validate_fingerprint])
+    added_by = models.ForeignKey("accounts.StaffUser", on_delete=models.PROTECT, related_name="+")
+    removed_at = models.DateTimeField(null=True, blank=True)
+    removed_by = models.ForeignKey(
+        "accounts.StaffUser", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+
+    objects = ScopedManager.from_queryset(AccessKeyQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["fingerprint"], condition=Q(removed_at__isnull=True), name="fleet_access_key_listed_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.fingerprint
+
+
+class AccessKeyPlacement(BaseModel):
+    """A key that "Prepare server" sent to a server. Written before it is sent, so it can also name a server that
+    never took it; never the other way round."""
+
+    entry = models.ForeignKey(AccessKey, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(AccessKeyQuerySet)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["entry", "server"], name="fleet_access_key_once_per_server")]
 
 
 class SshEventQuerySet(ScopedQuerySet):

@@ -13,5 +13,5 @@ class DeploymentsConfig(AppConfig):
 
         from . import deploy_check, prepare_check
 
-        onboarding.register_check("prepare", prepare_check.check)
-        onboarding.register_check("deploy", deploy_check.check)
+        onboarding.register_check("prepare", prepare_check.check, prepare_check.statuses)
+        onboarding.register_check("deploy", deploy_check.check, deploy_check.statuses)

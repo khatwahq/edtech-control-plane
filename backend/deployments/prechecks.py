@@ -39,7 +39,9 @@ deployment of the release on an internal client first. Testing on an internal cl
 ``backup_stale`` (a first deploy never checks the probe or the backup). For both kinds the deploy dialog shows the
 warning and the run's ``deployment.started`` event records it (``backup_unverified_no_agent``); deploy.sh takes its own
 backup before it changes anything. An update to a server with the agent and no fresh backup is still refused, and an
-update to a down server too. A reconcile never checks the backup (below) and carries no warning.
+update to a down server too. ``prepare_unfinished``: the newest prepare of a provisioned server failed in a step after
+the setup, so the app folder, its env files or its sites may be missing; a warning only, as an Owner may have finished
+it by hand. A reconcile never checks the backup (below) and carries no warning.
 
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks, and for a
 live client refuses one whose original deployment had no live approval.
@@ -78,11 +80,20 @@ from features.models import FeatureFile, MacRotation, RotationFile, SigningKey
 from fleet import services as fleet
 from fleet.models import DELIVERY_STATUSES, Client, Server, ServerCredential
 from monitoring.models import BackupRun, ServerHealth
-from releases.models import MirrorState, Release, ReleaseImage, ReleaseRebuild, SignatureState
+from releases import services as releases
+from releases.models import MirrorState, Release, ReleaseRebuild
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
-from .models import DemoPurgeServer, DeployJob, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
+from .models import (
+    DemoPurgeServer,
+    DeployJob,
+    Deployment,
+    EndpointsJob,
+    FeatureDelivery,
+    ServerPrepare,
+    ServerPrepareStage,
+)
 
 UAT, LIVE = "deploy.uat", "deploy.live"
 IN_SERVICE = DELIVERY_STATUSES  # provisioned, ready, maintenance (fleet.models: one set, shared with the signer)
@@ -128,8 +139,10 @@ _MESSAGES = {
 WARNINGS = {
     "backup_unverified_no_agent": "This server has no monitoring agent yet, so the panel cannot see its nightly "
     "backups. deploy.sh takes its own backup before it changes anything.",
+    "prepare_unfinished": "Preparing this server stopped after the setup, so the app folder, its env files or its "
+    "sites may be missing. Run Prepare again first, unless someone finished it by hand.",
 }
-BACKUP_UNVERIFIED = "backup_unverified_no_agent"
+BACKUP_UNVERIFIED, PREPARE_UNFINISHED = "backup_unverified_no_agent", "prepare_unfinished"
 
 
 def refuse(code: str):
@@ -147,18 +160,28 @@ def permission_for(client: Client) -> str:
 
 
 def reported_version(server_id) -> str:
-    # guard: unscoped-ok: a system read of the server's last report, for the pre-checks and verify
-    current = ServerHealth.objects.filter(server_id=server_id).values_list("current", flat=True).first() or {}
+    return reported_versions([server_id]).get(server_id, "")
+
+
+def reported_versions(server_ids) -> dict:
+    """``{server id: version}`` for the servers with a report, in one query."""
+    # guard: unscoped-ok: a system read of the servers' last reports, for the pre-checks, verify and the wizard
+    rows = ServerHealth.objects.filter(server_id__in=server_ids).values_list("server_id", "current")
+    return {server_id: _version_in(current) for server_id, current in rows}
+
+
+def _version_in(current) -> str:
     detail = current.get("detail") if isinstance(current, dict) else None
     release = detail.get("release") if isinstance(detail, dict) else None
     version = release.get("version") if isinstance(release, dict) else None
     return version if isinstance(version, str) and semver(version) else ""
 
 
-def known_version(server: Server) -> str:
-    """The highest version the panel knows runs on the server: its record, or what the agent last reported."""
+def known_version(server: Server, reported: str | None = None) -> str:
+    """The highest version the panel knows runs on the server: its record, or what the agent last reported
+    (``reported``, when the caller already read it)."""
     recorded = server.installed_release.tag if server.installed_release_id else ""
-    versions = [v for v in (recorded, reported_version(server.pk)) if semver(v)]
+    versions = [v for v in (recorded, reported_version(server.pk) if reported is None else reported) if semver(v)]
     return max(versions, key=semver, default="")
 
 
@@ -179,16 +202,11 @@ def _check_client(client: Client) -> None:
 
 
 def _check_release(client: Client, release: Release) -> None:
-    if release.withdrawn or release.integrity_alert or release.prerelease or semver(release.tag) is None:
-        refuse("release_not_available")
-    if client.stage == Client.Stage.LIVE and release.release_signature not in (SignatureState.VERIFIED,):
-        refuse("release_not_signed")
-    if release.mirror_state != MirrorState.MIRRORED:
-        refuse("release_not_mirrored")
-    # guard: unscoped-ok: the release's mirrored images, read for the pre-check
-    images = set(ReleaseImage.objects.filter(release=release).values_list("app", "client_id"))
-    if not {("backend", None), ("frontend", client.pk), ("dashboard", client.pk)} <= images:
-        refuse("release_not_built_for_client")
+    code = releases.release_refusal(release, live=client.stage == Client.Stage.LIVE)  # the releases list's rule too
+    if code:
+        refuse(code)
+    if not releases.built_for(releases.mirrored_images([release.pk])[release.pk], client.pk):
+        refuse(releases.NOT_BUILT)
     pin = client.pinned_release.tag if client.pinned_release_id else None
     if pin is not None and (semver(pin) is None or semver(release.tag) > semver(pin)):
         refuse("above_pin")
@@ -220,10 +238,22 @@ def _has_agent(health: ServerHealth | None) -> bool:
     return health is not None and health.first_report_at is not None
 
 
+def _unfinished(server_ids) -> set:
+    """The provisioned servers whose newest prepare failed in a step after the setup (docs/design/prepare-server.md
+    §9): the setup made them ``provisioned``, but what a first deploy needs may be missing."""
+    # guard: unscoped-ok: the newest prepare of servers the caller may see
+    newest = ServerPrepare.objects.filter(server__in=server_ids, server__status=Server.Status.PROVISIONED)
+    newest = newest.order_by("server_id", "-created_at").distinct("server_id").values_list("pk", flat=True)
+    # guard: unscoped-ok: whether that prepare failed once a later step had started
+    failed = ServerPrepareStage.objects.filter(prepare__in=list(newest), prepare__state=ServerPrepare.State.FAILED)
+    return set(failed.values_list("prepare__server_id", flat=True))
+
+
 def warnings(server: Server) -> list[str]:
     """The warnings of a new deployment (kind ``first`` or ``update``) to ``server``: codes of ``WARNINGS``."""
     # guard: unscoped-ok: the server's health row, read for the pre-check's warning
-    return [] if _has_agent(ServerHealth.objects.filter(server=server).first()) else [BACKUP_UNVERIFIED]
+    found = [] if _has_agent(ServerHealth.objects.filter(server=server).first()) else [BACKUP_UNVERIFIED]
+    return found + ([PREPARE_UNFINISHED] if server.pk in _unfinished([server.pk]) else [])
 
 
 def server_warnings(client: Client) -> dict[str, list[str]]:
@@ -235,7 +265,11 @@ def server_warnings(client: Client) -> dict[str, list[str]]:
     # guard: unscoped-ok: the health rows of those servers whose agent has reported
     reporting = set(ServerHealth.objects.filter(server_id__in=ids, first_report_at__isnull=False)
                     .values_list("server_id", flat=True))  # fmt: skip
-    return {str(pk): [BACKUP_UNVERIFIED] for pk in ids if pk not in reporting}
+    unfinished = _unfinished(ids)
+    found = {
+        str(pk): [BACKUP_UNVERIFIED] * (pk not in reporting) + [PREPARE_UNFINISHED] * (pk in unfinished) for pk in ids
+    }
+    return {pk: codes for pk, codes in found.items() if codes}
 
 
 def _check_health_and_backup(server: Server) -> None:

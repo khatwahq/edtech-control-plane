@@ -170,7 +170,7 @@ A prospect is a private person who has not signed anything. The fields and their
 | activity `body`, `notes`, follow-up `title` | plain (free text cannot be searched once encrypted) | not searched in v1 | sheet only |
 
 - Recommended (CQ3 option 1). The cost: no "numbers starting with 010" search. The gain: the most sensitive fields
-  are not in a dump, the list API carries no contact data at all, and a person who wants to copy contact details must
+  are not in a dump, the list API carries at most a masked phone, and a person who wants to copy contact details must
   open each prospect and press "Show", which is logged and throttled. Export is banned (decision 22), so this is the
   remaining bulk path, and it is the one this closes.
 - **Search by phone or email is a `POST`** (`/api/crm/prospects/lookup/`, the value in the body), never a query
@@ -194,6 +194,33 @@ A prospect is a private person who has not signed anything. The fields and their
   after `lost_at`; a reopened prospect stops the clock). OPEN_QUESTIONS.md Q9 (personal-data retention, "ask a
   lawyer before phase 4") still applies; this period is a placeholder until it is answered.
 - **Converted prospects** are kept for the client's life: they are the start of the client's timeline.
+
+### 2.8 Estimate and package of interest (as built)
+
+- **Estimate**: `Prospect.estimate_minor` (integer minor units, 0 to 999,999,999,999) and `estimate_currency` (three
+  capital letters), both or neither (the service and a check constraint). Optional, set at creation or by an edit;
+  an edit may change the amount alone and keep the currency. It is a seller's guess: no contract, invoice or report
+  reads it.
+- **Pipeline totals** (`pipeline_totals` in `GET /api/crm/prospects/counts/`): one row per currency
+  (`{currency, amount_minor, leads}`), never added together. They cover the **open** leads, the same rows as `open`:
+  every stage of kind `open`. A converted lead is won and a lost one is gone, so neither is pipeline; a reopened lead
+  counts again. They run on the list's scoped queryset with its search and drawer filters.
+- **Package of interest**: `Prospect.package`, a features `Package` or none. Display only: it gives no client
+  anything. crm imports no features code (the relation is by name, as finance's contract). An archived package stays
+  on the leads that have it (`package: {id, name, archived}`) and cannot be newly chosen (400, the same answer as for
+  an unknown one). `GET /api/crm/options/` lists the active ones (`packages: [{id, name}]`) to `crm.manage` holders;
+  the list is empty for anyone else.
+- **What moves a lead** (stage, assignment, lost, reopen, conversion) leaves both on it. The conversion makes no
+  contract, charge or chosen package from them.
+- **Due today**: `GET /api/crm/prospects/?next=today` lists the leads with an open follow-up due on the Cairo day,
+  overdue or not (`next=due` is a time status and leaves out a lead that is already overdue); `due_today` in the
+  counts is its size.
+- **Demos** (`demos` in `GET /api/crm/follow-ups/counts/`): `this_week`, the demos due in the Cairo week `from`..`to`
+  (Sunday to Saturday), done ones included and cancelled ones not; `next`, the date, time and status of the earliest
+  open demo that is not overdue, or null. A converted lead's open demo still counts (a lost lead's
+  are cancelled with it, §2.4). No name and no title. With the page's `?assignee=` and scope.
+- **Audit**: `crm.prospect_created` and `crm.prospect_updated` name the fields (`estimate_minor`,
+  `estimate_currency`, `package`), never an amount, a currency or a package.
 
 ## 3. Conversion to client
 
@@ -409,7 +436,8 @@ the split: both stay out unless the owner adds them.
 
 - **At rest**: contacts encrypted under `DATA_KEK`; a dump or backup alone does not hold them (the KEK is never in
   the backup, SECURITY_AND_PERMISSIONS.md §3). Names and free text are plain, and are erased on the retention clock.
-- **In answers**: lists, the board, counts and "My follow-ups" carry no contact data; the detail carries it masked;
+- **In answers**: the board, counts and "My follow-ups" carry no contact data; the leads list (Screen 70) carries the phone
+  **masked**, as the detail does, and its next follow-up's title; the detail carries it masked;
   only a reveal by a `crm.manage` holder returns one field, audited and throttled (a burst beyond the limit is 429,
   recorded as refused, so an insider copying contacts one by one shows in the audit log).
 - **Elsewhere**: never in the audit log, a notification, a log line, a URL (the lookup is a `POST`) or browser
@@ -525,3 +553,55 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
   - C8 waits for the lawyer's check (Q9) before it runs on real data.
   - The digest part of C5 waits for the channel decision.
 
+## 12. The redesign of 27 December 2026 (boards 70 to 74): what the API gives
+
+**The leads list (Screen 70)**, `GET /api/crm/prospects/`. Each row has, besides the fields above:
+
+- `last_action`: what a person last did (`kind`, `outcome`, `by`, `by_name`, `at`), with the first line of what was written, any phone number or email address in it shown as `•••`
+  (`text`, at most 160 characters) and `more` when the timeline has more. What the services recorded is not an action.
+- `never_contacted`: nobody ever called, messaged or met the lead. A note alone does not count as contact.
+- `next_follow_up` with its `id`, `kind`, `title` and `version`, so it can be done or snoozed from the row.
+- `priority` (`high`, `medium`, `low`; `medium` for every lead there was), `phone_masked` and `has_whatsapp`.
+
+The saved filters: `assignee=me`, `next=today`, `next=overdue`, `never_contacted=true`; also `priority=` and the sort `-priority`.
+`counts/` gives `mine`, `due_today`, `overdue` and `never_contacted` over the open leads, as those filters list them.
+
+**In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
+`version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.
+
+**The quick log (Screens 71 and 72)** is one request, `POST /api/crm/prospects/<id>/activities/`, as before (what was done, the
+stage, the follow-up it completes, the next one), with three additions:
+
+- **How the lead took it**: `call_back_later`, `interested` and `not_interested` are results of a call, a message, a meeting and a
+  demo, next to the kind's own ones.
+- **`lost`** (`reason`, `description`, with the prospect's `version`): the lead is marked lost in the same step. There is then no stage
+  to move to and no next follow-up, and its other open follow-ups are cancelled, as by "Mark as lost". Won stays the conversion.
+- **A contact that was shown is on the timeline**: kind `revealed`, with `outcome` = `phone`, `whatsapp` or `email`, who and when; never
+  the contact itself. «اظهر», the call button and the WhatsApp button all go through the reveal, so each is one entry, one
+  audit event and one of the reveal budget. It is not an action: `last_action` and `never_contacted` do not count it.
+
+"Snooze" is the follow-up's reschedule.
+
+**CRM Activity (Screen 73)**, for `crm.view` or `crm.manage`; under `own`, the actions on the caller's own leads.
+
+- `GET /api/crm/activity/`: what people did, newest first, 50 a page at most. Each row: who, when, the lead (id, name, brand, stage
+  now), `kind`, `outcome`, `body` (contacts typed into it shown as `•••`), and `from_stage` and `to_stage` when the action moved the lead. `days` gives each day of the page
+  with its count over the whole filtered list, for the headings.
+  Filters: `seller` (`me`, or an id at scope `all`), `kind`, `outcome`, `stage`, and `period` with `from` and `to`; "today" and
+  "yesterday" are `period=custom` with that day twice.
+- A move without an action (the board, a bulk move) is not in the default list; `kind=stage_changed` lists the moves.
+- `GET /api/crm/activity/summary/`: `totals` and `sellers`, each with calls today and how many were answered, WhatsApp messages and
+  meetings today, and since **Saturday**: calls, leads contacted, follow-ups done; and follow-ups still overdue. "Answered" is a call
+  with any result but no answer, busy or wrong number. A lead two sellers spoke to counts once in the total and for each of them.
+- The Excel file of this list comes with the leads' export.
+
+**Sales Today (Screen 74)**, `GET /api/crm/today/`, for `crm.view` or `crm.manage`. `assignee` = `me` (default), or `anyone` or an id at
+scope `all`. One request holds the page:
+
+- `groups.overdue`, `groups.today` and `groups.never_contacted`, each with its `count` and its first 100 rows. A row is the leads list's
+  own; its `next_follow_up` is the follow-up that put the lead there. A lead is on the page once: overdue before today.
+- "Never contacted" is here only for open leads with **nothing planned**; one with a first call planned for Thursday comes up on Thursday.
+  The list's own filter counts both.
+- `done` and `to_go`: leads. Done is a follow-up completed today or a first contact made today, on a lead that is in no group any more.
+  A snoozed follow-up is not done and not to go.
+- `tomorrow`: its count and its first 5 follow-ups. The team's figures come from the activity summary.

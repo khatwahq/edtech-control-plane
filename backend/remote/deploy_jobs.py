@@ -13,6 +13,9 @@ deployment (re-validating everything, ARCHITECTURE.md §3) and records what happ
    worker's tick then finds the run with no result, records the revoke as not confirmed and opens the critical alert,
    which only a later confirmed revoke of the client's account resolves; ``deployments.services``).
 
+While it runs, the parsed steps are saved as they arrive, for the page only (``remote.live_steps``): never waited for,
+its errors logged and ignored, and replaced by ``record_run`` with the steps of the whole output.
+
 **A first gated deploy** (GAP 11b, docs/design/first-gated-deploy.md §4 step 6): when the run ended ``deployed``, the
 same job then installs the deployment's features file (``deployments.record_run`` queued the one ``first_deploy``
 delivery; :func:`remote.feature_jobs.install` claims, sends and records it here, at once). An error on the way is
@@ -30,7 +33,7 @@ from celery import shared_task
 
 from deployments import services as deployments
 
-from . import feature_jobs, registry, services
+from . import feature_jobs, live_steps, registry, services
 from .actions import RemoteAction
 
 logger = logging.getLogger(__name__)
@@ -72,9 +75,10 @@ def run(deployment_id: str) -> None:
         return
     outcome, refusal, revoked = None, "", None
     password = None
+    live = live_steps.LiveSteps(claim.deployment_id)
     try:
         password = registry.set_password(claim.slug)
-        outcome = services.deploy(claim.server_id, claim.release_id, password)
+        outcome = services.deploy(claim.server_id, claim.release_id, password, on_output=live.feed)
     except registry.RegistryRefused as exc:  # nothing ran (set_password revokes what it set itself)
         refusal = f"registry_{exc.code}"[:48]
     except services.RemoteRefused as exc:  # refused before the connection: nothing ran
@@ -82,6 +86,7 @@ def run(deployment_id: str) -> None:
     except Exception as exc:  # the soft time limit or a worker error during the run: unknown, never assumed
         logger.error("run of deployment %s stopped in the worker (%s)", claim.deployment_id, type(exc).__name__)
     finally:
+        live.close()  # never waits
         if password is not None:
             revoked = _revoke(claim.slug, password)
         password = None

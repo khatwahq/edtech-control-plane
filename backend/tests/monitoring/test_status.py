@@ -179,6 +179,44 @@ def test_the_monthly_cost_needs_servers_costs(reader, costs_reader, fleet):
     assert with_costs["demo-spare-1"]["monthly_cost"] is None
 
 
+def test_a_row_shows_the_address_and_the_specs_exactly_as_the_servers_endpoint_does(clock, fleet):
+    for key in ("servers.view", "servers.manage", "servers.set_host_key"):
+        actor = sign_in(clock, f"specs-{key.split('.')[1]}@example.test", {key: "all"})
+        listed = {r["id"]: r for r in actor.get("/api/servers/").json()["results"]}
+        rows = actor.get(FLEET).json()["results"]
+        assert len(rows) == 8
+        for r in rows:
+            for name in ("address", "vcpu", "ram_mb", "disk_gb"):
+                assert r[name] == listed[r["id"]][name], (key, r["label"], name)
+    northwind = next(r for r in rows if r["label"] == "demo-northwind-1")
+    assert northwind["address"] == "203.0.113.11"
+    assert (northwind["vcpu"], northwind["ram_mb"], northwind["disk_gb"]) == (8, 16 * 1024, 320)
+    # who reads no server through /api/servers/ reads no row here either
+    outsider = sign_in(clock, "no-specs@example.test", {"clients.view": "all", "servers.costs": "all"})
+    assert outsider.get("/api/servers/").status_code == outsider.get(FLEET).status_code == 403
+
+
+def test_certificate_days_left_comes_from_the_stored_date(reader, fleet):
+    def days(**fields):
+        server = fleet.servers["demo-northwind-1"]
+        ServerHealth.objects.filter(server=server).update(**fields)  # guard: unscoped-ok: test
+        return next(r for r in reader.get(FLEET).json()["results"] if r["id"] == str(server.pk))[
+            "certificate_days_left"
+        ]
+
+    now = status.clock()
+    assert days() == 63  # 64 days from the seed, 30 seconds ago
+    assert days(tls_not_after=now + timedelta(days=9, hours=1)) == 9
+    assert days(tls_not_after=now + timedelta(hours=1)) == 0  # its last day
+    assert days(tls_not_after=now - timedelta(hours=1)) == -1  # expired
+    # the check of an expired certificate fails and keeps the date it last read
+    assert days(tls_not_after=now - timedelta(days=3), tls_error="certificate") == -3
+    assert days(target_error="no_ip") is None  # nothing is probed
+    assert days(target_error="", tls_error="", tls_not_after=None) is None
+    ServerHealth.objects.filter(server=fleet.servers["demo-northwind-1"]).delete()  # guard: unscoped-ok: test
+    assert days() is None
+
+
 # --- the per-server page ---------------------------------------------------------------------------------------------
 
 

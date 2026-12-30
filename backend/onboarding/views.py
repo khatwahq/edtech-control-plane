@@ -6,6 +6,7 @@
 | ``/api/onboarding/<id>/`` | GET | the steps, the Brand step's values and problems, the uploads |
 | ``/api/onboarding/<id>/checks/`` | GET | per step, what the database holds (``readiness``) |
 | ``/api/onboarding/panel-checks/`` | GET | the panel's own setup, per step (``deployments.panel_checks``) |
+| ``/api/onboarding/<id>/step/`` | PUT | keep the step the person is on, to resume there |
 | ``/api/onboarding/<id>/brand/`` | PUT | save the typed values (the draft may be incomplete) |
 | ``/api/onboarding/<id>/brand/finish/`` | POST | finish the step (refused while a field has a problem) |
 | ``/api/onboarding/<id>/assets/<role>/`` | GET, POST, DELETE | the image, upload (multipart ``file``), remove |
@@ -28,8 +29,6 @@ from rbac import services as rbac
 from . import brand_form, readiness, services
 from .exceptions import Invalid, NotFound, StaleVersion
 from .models import Onboarding
-from .services import steps_of as _steps
-from .services import summary_of as _summary
 
 KEY = services.KEY
 CONTENT_TYPES = {
@@ -51,13 +50,14 @@ def _no_store(response):
     return response
 
 
-def _detail(row: Onboarding) -> dict:
+def _detail(request, row: Onboarding) -> dict:
+    progress = readiness.progress_of(request.user, [row])[row.pk]
     names, refused, rows = services.files_of(row)
     problems = brand_form.problems(row.client.slug, row.brand, names, refused)
     return {
-        **_summary(row),
+        **services.summary_of(row, progress),
         "version": row.version,
-        "steps": _steps(row),
+        "steps": services.steps_of(row, progress),
         "brand": brand_form.clean(row.brand),
         "problems": problems,
         "labels": brand_form.LABELS,
@@ -95,8 +95,9 @@ class _View(APIView):
 
 class OnboardingListView(_View):
     def get(self, request):
-        rows = Onboarding.objects.for_user(request.user, KEY).select_related("client").order_by("-updated_at")
-        return _no_store(Response({"results": [_summary(row) for row in rows]}))
+        rows = list(Onboarding.objects.for_user(request.user, KEY).select_related("client").order_by("-updated_at"))
+        progress = readiness.progress_of(request.user, rows)
+        return _no_store(Response({"results": [services.summary_of(row, progress[row.pk]) for row in rows]}))
 
     def post(self, request):
         client_id = request.data.get("client") if isinstance(request.data, dict) else None
@@ -107,7 +108,7 @@ class OnboardingListView(_View):
         except (ValueError, TypeError):
             raise Invalid("Choose a client.", "client_required") from None
         row = _row(request, row.pk)
-        return _no_store(Response(_detail(row), status=status.HTTP_201_CREATED))
+        return _no_store(Response(_detail(request, row), status=status.HTTP_201_CREATED))
 
 
 class ClientChoicesView(_View):
@@ -126,7 +127,7 @@ class ClientChoicesView(_View):
 
 class OnboardingDetailView(_View):
     def get(self, request, pk):
-        return _no_store(Response(_detail(_row(request, pk))))
+        return _no_store(Response(_detail(request, _row(request, pk))))
 
 
 class ChecksView(_View):
@@ -145,6 +146,20 @@ def _query_version(request) -> int | None:
     return int(text) if text.isdigit() else None
 
 
+class StepView(_View):
+    parser_classes = [JSONParser]
+
+    def put(self, request, pk):
+        row = _row(request, pk)
+        step = request.data.get("step") if isinstance(request.data, dict) else None
+        try:
+            services.leave_at(request.user, row, step, version=_version(request), request=request._request)
+        except StaleVersion as exc:
+            exc.extra = {"current": _detail(request, _row(request, pk))}
+            raise
+        return _no_store(Response(_detail(request, _row(request, pk))))
+
+
 class BrandView(_View):
     parser_classes = [JSONParser]
 
@@ -158,9 +173,9 @@ class BrandView(_View):
         try:
             services.save_brand(request.user, row, values, version=_version(request), request=request._request)
         except StaleVersion as exc:
-            exc.extra = {"current": _detail(_row(request, pk))}
+            exc.extra = {"current": _detail(request, _row(request, pk))}
             raise
-        return _no_store(Response(_detail(_row(request, pk))))
+        return _no_store(Response(_detail(request, _row(request, pk))))
 
 
 class BrandFinishView(_View):
@@ -171,9 +186,9 @@ class BrandFinishView(_View):
         try:
             services.finish_brand(request.user, row, version=_version(request), request=request._request)
         except StaleVersion as exc:
-            exc.extra = {"current": _detail(_row(request, pk))}
+            exc.extra = {"current": _detail(request, _row(request, pk))}
             raise
-        return _no_store(Response(_detail(_row(request, pk))))
+        return _no_store(Response(_detail(request, _row(request, pk))))
 
 
 class AssetView(_View):
@@ -208,18 +223,18 @@ class AssetView(_View):
                 request=request._request,
             )
         except StaleVersion as exc:
-            exc.extra = {"current": _detail(_row(request, pk))}
+            exc.extra = {"current": _detail(request, _row(request, pk))}
             raise
-        return _no_store(Response(_detail(_row(request, pk)), status=status.HTTP_201_CREATED))
+        return _no_store(Response(_detail(request, _row(request, pk)), status=status.HTTP_201_CREATED))
 
     def delete(self, request, pk, role):
         row = _row(request, pk)
         try:
             services.remove_asset(request.user, row, role, version=_query_version(request), request=request._request)
         except StaleVersion as exc:
-            exc.extra = {"current": _detail(_row(request, pk))}
+            exc.extra = {"current": _detail(request, _row(request, pk))}
             raise
-        return _no_store(Response(_detail(_row(request, pk))))
+        return _no_store(Response(_detail(request, _row(request, pk))))
 
 
 class BrandZipView(_View):

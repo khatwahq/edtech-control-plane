@@ -41,7 +41,8 @@ class DomainSetup(BaseModel):
     zone_status = models.CharField(max_length=20, blank=True, default="")
     name_servers = models.JSONField(default=list, blank=True)
     zone_created_by_panel = models.BooleanField(default=False)
-    zone_checked_at = models.DateTimeField(null=True, blank=True)
+    zone_checked_at = models.DateTimeField(null=True, blank=True)  # when Cloudflare last answered about the zone
+    zone_tried_at = models.DateTimeField(null=True, blank=True)  # the sweep's last try while it waits, answered or not
     ssl_strict = models.BooleanField(default=False)
     has_cache_rule = models.BooleanField(default=False)
 
@@ -94,3 +95,28 @@ class DomainRecord(BaseModel):
     class Meta:
         ordering = ["name", "id"]
         constraints = [models.UniqueConstraint(fields=["setup", "record_id"], name="cloudflare_record_once")]
+
+
+class ConnectionTest(models.Model):
+    """The single row (pk 1) of "Test connection": the request in progress and the last finished result. ``result`` is a
+    fixed code (``connection.RESULTS``), never Cloudflare's words, and never the token."""
+
+    class State(models.TextChoices):
+        IDLE = ""
+        QUEUED = "queued"
+        RUNNING = "running"
+
+    state = models.CharField(max_length=10, choices=State.choices, blank=True, default="")
+    run = models.UUIDField(null=True, blank=True)  # the request in progress: a late or repeated message matches nothing
+    requested_at = models.DateTimeField(null=True, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    result = models.CharField(max_length=20, blank=True, default="")
+    made_with = models.CharField(max_length=64, blank=True, default="")  # ``api.setup_mark`` of what was tested
+    tested_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager()  # no scope permission: nobody lists it, the Owners' page reads the one row
+
+    def __str__(self) -> str:
+        return self.result or "never"

@@ -1,13 +1,17 @@
 from django.urls import path
 
-from . import endpoints_views, golive_views, panel_checks_views, prepare_views, views
+from . import client_last_deploy, endpoints_views, golive_views, panel_checks_views, prepare_views, server_page, views
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
     # the wizard's panel-wide checks (clients.onboard); here because onboarding may not import deployments
     path("onboarding/panel-checks/", panel_checks_views.PanelChecksView.as_view(), name="onboarding-panel-checks"),
     path("clients/<uuid:pk>/deployments/", views.ClientJobsView.as_view(), name="deployments-client"),
+    path(
+        "clients/<uuid:pk>/last-deploy/", client_last_deploy.ClientLastDeployView.as_view(), name="client-last-deploy"
+    ),
     path("deployments/", views.DeploymentListView.as_view(), name="deployments"),
+    path("servers/<uuid:pk>/page/deploys/", server_page.ServerDeploysView.as_view(), name="server-page-deploys"),
     path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
     path("deployments/<uuid:pk>/", views.DeploymentDetailView.as_view(), name="deployment"),
     path("deployments/<uuid:pk>/confirm/", views.ConfirmView.as_view(), name="deployment-confirm"),
@@ -22,6 +26,7 @@ urlpatterns = [
     path("clients/<uuid:pk>/suspension/", views.ClientSuspensionView.as_view(), name="client-suspension"),
     # GAP 4, prepare a new server (Owners only): no route returns a private key, stdin or an unscrubbed line
     path("servers/<uuid:pk>/prepare/", prepare_views.PrepareView.as_view(), name="server-prepare"),
+    path("servers/<uuid:pk>/prepare/keys/", prepare_views.KeysView.as_view(), name="server-prepare-keys"),
     path(
         "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/confirm-host-key/",
         prepare_views.ConfirmHostKeyView.as_view(),

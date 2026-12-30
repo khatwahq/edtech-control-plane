@@ -1,4 +1,4 @@
-"""The AI Speaking Reviewer API (decision 52). No screen uses it yet.
+"""The AI Speaking Reviewer API (decision 52): tenants and keys.
 
 | Route (under ``/api/ai-reviewer/``) | Method | Needs |
 | --- | --- | --- |
@@ -8,9 +8,8 @@
 | ``clients/<id>/keys/`` | GET | ``aireviewer.view`` |
 | ``clients/<id>/keys/`` | POST (the raw key, once) | ``aireviewer.keys``, step-up |
 | ``clients/<id>/keys/<key>/revoke/`` | POST | ``aireviewer.keys``, step-up |
-| ``extra-requests/`` | GET (``?status=``) | ``aireviewer.view`` |
-| ``extra-requests/<id>/approve/``, ``…/reject/`` | POST | ``aireviewer.manage``, step-up |
 
+The Clients tab of the management screen, with the requests for extra minutes, is ``clients_tab_views``.
 Durations are whole milliseconds, money whole micro-units with its currency.
 """
 
@@ -78,6 +77,7 @@ def _tenant(tenant) -> dict | None:
         "cycle_day": tenant.cycle_day,
         "pool_ms": tenant.pool_ms,
         "default_student_ms": tenant.default_student_ms,
+        "prosody_enabled": tenant.prosody_enabled,  # null: the service is older than the option
     }
 
 
@@ -89,19 +89,6 @@ def _key(key) -> dict:
         "revoked_at": key.revoked_at,
         "last_used_at": key.last_used_at,
         "created_at": key.created_at,
-    }
-
-
-def _extra(row, link) -> dict:
-    return {
-        "id": str(row.id),
-        "client": _client(link),
-        "duration_ms": row.ms,
-        "status": row.status,
-        "note": row.note,
-        "cycle_start": row.cycle_start,
-        "created_at": row.created_at,
-        "decided_at": row.decided_at,
     }
 
 
@@ -184,21 +171,3 @@ class ClientKeyRevokeView(_View):
         self.may_write(request)
         _valid(EmptySerializer, request)
         return Response(_key(services.revoke_key(request.user, pk, key_id, request=request._request)))
-
-
-class ExtraRequestListView(_View):
-    def get(self, request):
-        if not services.enabled():
-            return Response({"enabled": False, "results": []})
-        rows = services.extra_requests(request.user, request.query_params.get("status"))
-        return Response({"enabled": True, "results": [_extra(row, link) for row, link in rows]})
-
-
-class ExtraRequestDecisionView(_View):
-    decision = ""
-
-    def post(self, request, pk):
-        self.may_write(request)
-        _valid(EmptySerializer, request)
-        row, link, already = services.decide_extra(request.user, pk, self.decision, request=request._request)
-        return Response({**_extra(row, link), "already_decided": already})

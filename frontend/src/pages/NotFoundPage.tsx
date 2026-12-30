@@ -23,7 +23,7 @@ export function NotFoundPage() {
   const { t } = useT();
   const pages = visibleNavGroups(me).flatMap((group) => group.items).slice(0, 4);
   return (
-    <div className="container py-4">
+    <div className="container">
     <div className="min-h-[70vh] rounded-xl bg-gradient-to-br from-brand-soft via-white to-brand-soft flex items-center justify-center p-4">
       <div className="max-w-2xl w-full text-center">
         <div className="mb-8">
