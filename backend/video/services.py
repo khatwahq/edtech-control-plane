@@ -316,17 +316,21 @@ def _has_no_margin(values: dict, plans: Iterable[VideoPlan]) -> bool:
     )
 
 
-def _check_price_list(day: date) -> None:
-    """A plan on the price list needs one in force on its first day, and one with a margin on every item, unless an
-    Owner named the item. No price is told: the caller may not see them."""
-    # guard: unscoped-ok: the selling price list, to judge a plan by; nothing of it is answered
-    price = in_force(VideoPrice.objects.all(), day)
-    if price is None:
+def _check_price_list(starts_on: date, plans: Iterable[VideoPlan]) -> None:
+    """A plan on the price list needs one in force on its first day, and on every day it counts one with a margin on
+    every item, unless an Owner named the item. No price is told: the caller may not see them."""
+    # guard: unscoped-ok: the selling price lists, to judge a plan by; nothing of them is answered
+    prices = list(VideoPrice.objects.all())
+    if in_force(prices, starts_on) is None:
         raise Conflict("No selling price list counts on this day. An Owner records one first.", "no_price_list")
-    # guard: unscoped-ok: the cost list, to judge the price list by; nothing of it is answered
+    # guard: unscoped-ok: the cost lists, to judge the price lists by; nothing of them is answered
     costs = list(VideoRate.objects.all())
-    if set(_without_margin(price, costs, [day])) - set(price.no_margin_items):
-        raise Conflict("The selling prices no longer cover our cost. An Owner records new ones.", "price_list_too_low")
+    for day in _days_to_judge(starts_on, plans, [*prices, *costs]):
+        price = in_force(prices, day)
+        if set(_without_margin(price, costs, [day])) - set(price.no_margin_items):
+            raise Conflict(
+                "The selling prices no longer cover our cost. An Owner records new ones.", "price_list_too_low"
+            )
 
 
 @audit.refusals("video.plan_recorded", target_type="client")
@@ -338,7 +342,7 @@ def set_plan(actor, client_id, *, values: dict, version: int | None, request=Non
         _check_version(version, _newest(before.plans))
         _check_day(values["starts_on"])
         if values["mode"] == VideoPlan.Mode.PRICE_LIST:
-            _check_price_list(values["starts_on"])
+            _check_price_list(values["starts_on"], before.plans)
         # before the margin is judged: the answer says on which side of our cost a price is (a refusal is audited)
         _confirm(actor, request, CLIENT_PURPOSE)
         no_margin = _has_no_margin(values, before.plans)
@@ -394,12 +398,12 @@ def set_rates(actor, *, values: dict, version: int | None, request=None) -> tupl
         return rates(actor)
 
 
-def _days_to_judge(starts_on: date, prices: Iterable, rates: Iterable[VideoRate]) -> list[date]:
-    """The days on which a new price list first meets a cost list: its own first day, and the first day of each cost
-    list that starts later, up to the next price list's first day. The same for a client's new plan, among its plans."""
-    later = [row.starts_on for row in prices if row.starts_on > starts_on]
+def _days_to_judge(starts_on: date, others: Iterable, lists: Iterable) -> list[date]:
+    """The days on which something new (a price list, or a client's plan) first meets one of ``lists``: its own first
+    day, and the first day of each list that starts later, up to the first day of the next of ``others``, its kind."""
+    later = [row.starts_on for row in others if row.starts_on > starts_on]
     end = min(later, default=date.max)
-    return [starts_on, *sorted({row.starts_on for row in rates if starts_on < row.starts_on < end})]
+    return [starts_on, *sorted({row.starts_on for row in lists if starts_on < row.starts_on < end})]
 
 
 @audit.refusals("video.prices_recorded", target_type="video_price")

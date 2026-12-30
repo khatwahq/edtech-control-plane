@@ -526,6 +526,51 @@ def test_settings_that_were_not_confirmed_stay_an_alert_until_they_are_right(man
     assert not unprotected().exists()
 
 
+def test_an_answer_that_leaves_the_settings_out_confirms_nothing_and_closes_nothing(manager, clock, school, library):
+    def apply(**after):
+        ask(manager, clock, school, "apply", 1)
+        return work(school, (200, {"data": row(library)}), (200, {"data": row(library, **after)}))
+
+    assert ended(apply()) == ("failed", "not_applied")
+    alert = unprotected().get()
+    # what the service's document promises, and nothing else was ever found wrong
+    assert apply(require_signed_urls=True).state == "done" and not unprotected().exists()
+
+    assert ended(apply(**{**GOOD, "player_settings_source": "default"})) == ("failed", "not_applied")
+    again = unprotected().get()
+    assert again.pk != alert.pk
+    assert apply(require_signed_urls=True).state == "done"  # it says nothing of what was wrong
+    assert unprotected().get().pk == again.pk
+    assert apply(require_signed_urls=True, player_settings_source="custom").state == "done"
+    assert not unprotected().exists()
+
+
+@pytest.mark.parametrize("last", [(429, b""), (401, b""), TimeoutError(), (200, b"")])
+def test_a_connect_with_the_settings_right_closes_the_alert_whatever_became_of_its_test_message(
+    manager, clock, school, library, last
+):
+    ask(manager, clock, school, "apply", 1)
+    off = (200, {"data": row(library, **{**GOOD, "require_signed_urls": False})})
+    assert ended(work(school, off, off)) == ("failed", "not_applied") and unprotected().exists()
+    connect(manager, clock, school, library, off, (200, {"data": row(library, **GOOD, **HOOK)}), last)
+    assert not unprotected().exists()
+
+
+@pytest.mark.parametrize("linked_again", [False, True])
+def test_a_library_unlinked_before_the_tick_opens_no_alert_and_closes_no_other(
+    manager, clock, school, library, linked_again
+):
+    ask(manager, clock, school, "apply", 1)
+    off = (200, {"data": row(library, **{**GOOD, "require_signed_urls": False})})
+    Connection.calls, Connection.answers = [], [off, off]
+    video_jobs.run(str(job(school).pk))
+    assert unlink(manager, clock, school, 1).status_code == 200
+    if linked_again:
+        assert link(manager, clock, school, uuid.uuid4()).status_code == 201
+    library_jobs.tick()
+    assert not unprotected().exists() and events("video.library_job_finished")
+
+
 def test_a_lost_apply_is_unknown_and_the_next_good_one_closes_the_alert(manager, clock, school, library):
     ask(manager, clock, school, "apply", 1)
     done = work(school, (200, {"data": row(library)}), TimeoutError())

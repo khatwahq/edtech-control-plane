@@ -82,6 +82,7 @@ SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
 NOT_SET_UP = "created_not_set_up"  # made and linked, but its player is not known to be right: an apply repairs it
 TEST_FAILURES = ("test_not_sent", "test_refused", "test_unsure")  # the settings are right, the test message is not
 NOT_CONFIRMED = (NOT_SET_UP, "not_applied")  # failures that may leave the lectures less protected than they must be
+PROMISED = ("require_signed_urls",)
 LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
 
 
@@ -212,8 +213,13 @@ def _differing(rows: list[dict]) -> list[str]:
     return [row["name"] for row in rows if row["state"] == DIFFERS]
 
 
-def _found_right(rows: list[dict]) -> bool:
-    return bool(rows) and all(row["state"] == SAME for row in rows if row["applied"])
+def _not_confirmed(rows: list[dict]) -> set[str]:
+    """What an apply sends and the answer to it does not show as right. Of these settings the service's document
+    promises ``PROMISED`` alone in an answer: that one must be there; any other counts only when it differs."""
+    states = {row["name"]: row["state"] for row in rows if row["applied"]}
+    return {name for name, state in states.items() if state == DIFFERS} | {
+        name for name in PROMISED if states.get(name) != SAME
+    }
 
 
 def all_right(found: dict, asked, connected: bool) -> bool:
@@ -361,7 +367,7 @@ def _judge(row: VideoLibraryJob, result: Result, connected: bool) -> str:
         return ""
     if any(name in before and name in after and before[name] != after[name] for name in DRM):
         return "drm_changed"  # never asked for: what a change without a field does to it is undocumented
-    if set(_differing(compare(after, row, connected))) & set(applied(connected)):
+    if _not_confirmed(compare(after, row, connected)):
         return NOT_SET_UP if row.action == A.CREATE else "not_applied"
     return ""
 
@@ -424,6 +430,25 @@ def _expire(client: Client, row: VideoLibraryJob) -> None:
         _end(row, S.FAILED if row.action == A.CHECK else S.UNKNOWN, "worker_lost")
 
 
+def _is_linked(client: Client, row: VideoLibraryJob) -> bool:
+    # guard: unscoped-ok: whether the job's library is the locked client's now
+    now = VideoLibrary.objects.filter(client=client, unlinked_at__isnull=True, library_uuid=row.library_uuid)
+    return row.library_uuid is not None and now.exists()
+
+
+def _put_right(row: VideoLibraryJob) -> bool:
+    """Whether the job's answer shows as right everything that is in doubt: what the service promises to tell, and
+    every setting that an earlier job of this library found wrong. An answer that leaves one of them out clears none."""
+    if _not_confirmed(row.settings_found):
+        return False
+    # guard: unscoped-ok: the earlier jobs of the locked client's own library
+    earlier = VideoLibraryJob.objects.filter(
+        client_id=row.client_id, library_uuid=row.library_uuid, failure_code__in=NOT_CONFIRMED
+    )
+    doubted = {name for found in earlier.values_list("settings_found", flat=True) for name in _not_confirmed(found)}
+    return doubted <= {item["name"] for item in row.settings_found if item["state"] == SAME}
+
+
 def _chain(client: Client, row: VideoLibraryJob) -> None:
     if row.finished_at is None or row.chained_at is not None:
         return
@@ -440,7 +465,7 @@ def _chain(client: Client, row: VideoLibraryJob) -> None:
             dedupe=_dedupe(client.pk),
             link=f"/clients/{client.pk}",
         )
-    elif row.failure_code in NOT_CONFIRMED:
+    elif row.failure_code in NOT_CONFIRMED and _is_linked(client, row):  # else it is this client's no more
         alerts.open_alert(
             SETTINGS_ALERT,
             Severity.WARNING,
@@ -453,8 +478,8 @@ def _chain(client: Client, row: VideoLibraryJob) -> None:
         )
     elif row.state == S.DONE and row.action != A.CHECK:
         settled(client)
-        settings_settled(client)
-    elif row.state == S.DONE and _found_right(row.settings_found):
+    # a test message that was not sent says nothing against the settings
+    if row.failure_code in ("", *TEST_FAILURES) and _is_linked(client, row) and _put_right(row):
         settings_settled(client)
     common = {"target_type": "client", "target_id": client.pk}
     library = str(row.library_uuid) if row.library_uuid else ""

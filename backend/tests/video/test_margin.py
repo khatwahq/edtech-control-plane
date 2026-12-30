@@ -173,7 +173,32 @@ def test_the_reason_of_one_item_does_not_excuse_another_whose_cost_rises(owner, 
     assert owner.get(f"{API}prices/").json()["at_or_below_cost"] == ["storage_gb_month_micro", "gpu_hour_micro"]
     refused = plan(manager, clock, make_client(), mode="price_list", starts_on=day(0))
     assert answer(refused) == (409, "price_list_too_low")
-    assert plan(manager, clock, make_client(), mode="price_list").status_code == 201  # on a day before the cost rose
+
+
+@pytest.mark.parametrize("rise", [-1, 0, 1])
+def test_a_plan_is_judged_on_every_day_it_is_on_the_price_list(owner, manager, clock, rise):
+    """A plan dated before the cost rose, or before a rise already recorded for later, meets that rise too."""
+    rates(owner, clock)
+    prices(owner, clock)
+    rates(owner, clock, 1, gpu_hour_micro=5_000, starts_on=day(rise))
+    client = make_client()
+    for starts_on in ("2026-01-01", day(-2), day(0)):
+        assert answer(plan(manager, clock, client, mode="price_list", starts_on=starts_on)) == (
+            409,
+            "price_list_too_low",
+        )
+    # a price list that covers it from that day on is enough
+    assert prices(owner, clock, 1, starts_on=day(rise), gpu_hour_micro=5_001).status_code == 201
+    assert plan(manager, clock, client, mode="price_list").status_code == 201
+
+
+def test_a_plan_is_not_judged_from_the_clients_next_plan_on(owner, manager, clock):
+    rates(owner, clock)
+    prices(owner, clock)
+    client = make_client()
+    assert plan(manager, clock, client, **MARKUP, starts_on=day(1)).status_code == 201
+    rates(owner, clock, 1, gpu_hour_micro=5_000, starts_on=day(1))
+    assert plan(manager, clock, client, 1, mode="price_list").status_code == 201
 
 
 # --- the default plan -----------------------------------------------------------------------------------------------

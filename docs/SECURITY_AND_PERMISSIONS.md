@@ -2132,8 +2132,8 @@ read or written.
 - A selling price is compared with the cost on every day its list counts: its first day, and the first day of each
   later cost list already recorded, up to the next price list.
 - A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
-  shows it. No plan is put on that price list (`409 price_list_too_low`) unless every such
-  item is one the Owner named when recording the list. Plans already on it stay.
+  shows it. No plan is put on that price list (`409 price_list_too_low`), judged on every
+  day the plan would count, those before today and a cost already recorded for later included, unless every such item is one the Owner named when recording the list. Plans already on it stay.
 - A package price is compared with the cost of both its limits used whole, on every day it counts, with the delivery cost
   of its DRM tier. A cost list must count on its first day (`409 no_cost_list`), except for a price of 0. GPU time has no
   limit in a package, so it is not compared. Whoever records the plan without seeing the costs learns from a refusal on
@@ -2201,8 +2201,11 @@ read or written.
   of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
   Another, `video.settings_not_applied`: the service's answer to an apply or a create does not confirm the protection or
-  player settings, so the lectures may be less protected than they must be. A job that ends well, a check that finds
-  every setting right, or unlinking the library closes it.
+  player settings, so the lectures may be less protected than they must be. A setting that the answer shows as something
+  else counts, and so does an answer without `require_signed_urls`, the one of these settings that the service's document
+  promises to tell. It closes when an apply, a connect or a check shows as right that one and every setting an earlier
+  job of the library found wrong (an answer that leaves one of them out closes nothing), or when the library is
+  unlinked. A connect's test message that was not sent does not keep it open.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
   domain (`video/wizard_check.py`); otherwise it has its 12 steps only, and "video" is an unknown step. It says
   `library_linked`, `library_missing` (a warning) or, without `video.view`, `hidden`. A client may skip it: it is never
