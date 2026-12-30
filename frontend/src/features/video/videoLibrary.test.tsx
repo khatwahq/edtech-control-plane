@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -147,7 +147,7 @@ describe("The client's video library: its steps", () => {
 
   it("a check needs no code; connect and apply do", async () => {
     const user = userEvent.setup();
-    const served = serve([LINKED]);
+    const served = serve([LINKED, { ...LINKED, job: job({ action: "check" }) }]);
     open(served);
     const box = await card();
     await user.click(box.getByRole("button", { name: "Check settings" }));
@@ -157,6 +157,53 @@ describe("The client's video library: its steps", () => {
     await user.click(box.getByRole("button", { name: "Connect" }));
     await confirm(user);
     await waitFor(() => expect(served.sent.at(-1)).toEqual({ method: "POST", path: "connect/", body: { version: 1 } }));
+  });
+
+  it.each([["check/", "Check settings", [LINKED]], ["", "Link this library", [{ ...NONE, job: job({ state: "failed", failure_code: "library_exists" }) }]]] as [string, string, VideoLibrary[]][])(
+    "once %j is accepted, nothing can be pressed again until the page has read it", async (path, name, [before]) => {
+      const user = userEvent.setup();
+      let answer = () => {};
+      const served = serve([before!]);
+      let reads = 0;
+      const held = { ...served, handler: async (request: Request, url: URL) => {
+        if (request.method === "GET" && url.pathname.endsWith("/library/job/") && ++reads === 2) {
+          await new Promise<void>((done) => { answer = done; });
+          return Response.json({ ...LINKED, job: job({ id: "j2", action: "check" }) });
+        }
+        return served.handler(request, url);
+      } };
+      open(held);
+      const box = await card();
+      await user.click(box.getByRole("button", { name }));
+      if (path === "") await confirm(user);
+      await waitFor(() => expect(reads).toBe(2)); // accepted, and the read is under way
+      expect(box.getByRole("button", { name })).toBeDisabled();
+      await user.click(box.getByRole("button", { name }));
+      expect(served.sent).toHaveLength(1);
+      answer();
+      await waitFor(() => expect(box.getByRole("button", { name: "Check settings" })).toBeEnabled());
+    });
+
+  it("a refusal stays with its own client", async () => {
+    const user = userEvent.setup();
+    const served = serve([LINKED], { write: () => apiError(409, "job_active") });
+    const { router } = open({ ...served, handler: async (request, url) => {
+      if (url.pathname === "/api/clients/c2/") return Response.json({ ...CLIENT, id: "c2", name: "Client B" });
+      if (url.pathname === "/api/video/clients/c2/library/job/") return Response.json(LINKED);
+      return served.handler(request, url);
+    } });
+    const go = async (id: string, name: string) => {
+      await act(() => router.navigate(`/clients/${id}?tab=platform`));
+      expect(await screen.findByRole("heading", { name, level: 1 })).toBeVisible();
+      return card();
+    };
+    await go("c2", "Client B"); // both are read before: nothing is loading when the page moves between them
+    const box = await go("c1", "Client A");
+    const refusal = "A request about this library is already under way.";
+    await user.click(box.getByRole("button", { name: "Check settings" }));
+    expect(await box.findByText(refusal)).toBeVisible();
+    await go("c2", "Client B");
+    expect(screen.queryByText(refusal)).toBeNull();
   });
 
   it("says the test message was asked for, never that it arrived", async () => {
@@ -361,6 +408,11 @@ describe("The client's video library: words and rules", () => {
     open(serve([NONE]), MANAGE, "ar");
     const box = await card("مكتبة الفيديو (VStream)");
     expect(box.getByRole("button", { name: "اعمل المكتبة" })).toBeVisible();
+  });
+
+  it.each([["en", "Click to select the whole library number"], ["ar", "دوس علشان تحدده كله"]] as const)("the library's number has its hint in the page's language (%s)", async (language, hint) => {
+    open(serve([{ ...NONE, job: job({ state: "failed", failure_code: "library_exists" }) }]), MANAGE, language);
+    expect(await screen.findByText(LIBRARY)).toHaveAttribute("title", hint);
   });
 
   it("asks for the code in Arabic", async () => {

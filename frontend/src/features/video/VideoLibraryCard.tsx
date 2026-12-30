@@ -33,7 +33,7 @@ const SETTING_STATE: Record<LibrarySetting["state"], string> = { same: "As it sh
  * without video.view, nor while the API answers 404 (the switch is off).
  */
 export function VideoLibraryCard({ client }: { client: ClientDetail }) {
-  return hasPermission(useMe(), VIDEO_VIEW) ? <Library client={client} /> : null;
+  return hasPermission(useMe(), VIDEO_VIEW) ? <Library key={client.id} client={client} /> : null;
 }
 
 function Library({ client }: { client: ClientDetail }) {
@@ -47,6 +47,8 @@ function Library({ client }: { client: ClientDetail }) {
   const [request, requesting] = useRequestLibraryJobMutation();
   const [link, linking] = useLinkLibraryMutation();
   const [refused, setRefused] = useState<unknown>(null);
+  /** What was on the page when a request was accepted: no second one until a read shows something newer. */
+  const [accepted, setAccepted] = useState<string | null>(null);
   const data = library.currentData;
   // a create that ended without a link says nothing any more once a person linked the library by hand
   const newest = data?.job ?? null;
@@ -63,10 +65,14 @@ function Library({ client }: { client: ClientDetail }) {
 
   const problem = domainProblem(client.domain);
   const linked = data.library_id !== null;
-  const busy = working || requesting.isLoading || linking.isLoading;
+  const shown = `${newest?.id ?? ""} ${data.library_version}`; // a new job has a new id, a new link a new version
+  const busy = working || accepted === shown || requesting.isLoading || linking.isLoading;
   const when = (value: string) => `${formatInstantDayShortIn(value, language)} · ${formatClock(value)}`;
   const version = data.library_version;
-  const settle = (result: { error?: unknown }) => setRefused(result.error ?? null);
+  const settle = (result: { error?: unknown }) => {
+    setRefused(result.error ?? null);
+    if (!result.error) setAccepted(shown);
+  };
   const ask = async (action: LibraryAction) => settle(await request({ clientId: client.id, action, version }));
   const button = (action: LibraryAction, label: string, variant: "default" | "secondary" = "secondary") => manages && !problem && (
     <Button type="button" size="compact" variant={variant} disabled={busy} onClick={() => void ask(action)}>{fill(label)}</Button>

@@ -68,6 +68,7 @@ export const VIDEO_AR: Record<string, string> = {
   "VStream showed different protection settings: look at the list below.": "حسب رد VStream: إعدادات الحماية مختلفة. بُص على القايمة اللي تحت.",
   "Its settings were not checked yet, so the panel does not say that it is protected. Check settings reads them from VStream.": "إعداداتها لسه ماتراجعتش، فالبانل مش بتأكّد إنها محمية. «راجع الإعدادات» بيقراها من VStream.",
   "Change a client's video library or video plan": "تغيير مكتبة الفيديو أو باقة الفيديو بتاعة عميل",
+  "Click to select all of it": "دوس علشان تحدده كله",
   "Every setting is as it should be": "كل الإعدادات مظبوطة",
   "Settings that need a look: {n} of {all}": "إعدادات محتاجة مراجعة: {n} من {all}",
   "Put right: {list}.": "اتظبط: {list}.",
