@@ -44,7 +44,7 @@ function run(overrides: Partial<PrepareRun>): PrepareRun {
     confirmed_fingerprint: "", created_at: "2026-12-16T09:00:00Z", confirmed_at: null, started_at: null, finished_at: null,
     deadline: null, exit_status: null, lost: false,
     result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" },
-    log: "", baseline: null, baseline_exit_status: null, baseline_log: "", root_line_removed: false, app_dir: "/opt/edtech/client-a", version: 1, ...overrides,
+    log: "", baseline: null, baseline_exit_status: null, baseline_log: "", stages: [], root_line_removed: false, app_dir: "/opt/edtech/client-a", version: 1, ...overrides,
   };
 }
 
@@ -71,7 +71,7 @@ async function openPrepare(user: ReturnType<typeof userEvent.setup>) {
   return dialog;
 }
 
-const STEP_MARKS = /^(1\. Add the panel|Confirm the server|Run the setup$|Reading the server|Running the setup|Running the server baseline|Removing the panel|.* is prepared\.$|The prepare failed\.$|The setup worked)/;
+const STEP_MARKS = /^(1\. Add the panel|Confirm the server|Run the setup$|Reading the server|Running the setup|Running the server baseline|Creating the deploy user|Removing the panel|.* is prepared\.$|The prepare failed\.$|The setup worked)/;
 
 describe("Prepare server", () => {
   it("is offered to an Owner only, on a planned or provisioned server", async () => {
@@ -286,6 +286,40 @@ const BASELINE_OK = {
   status: "ok", exit_code: 0, changed: 4, installed: 3, docker: "active", compose: "2.27.1", swap: "created",
   ssh_include: "present", timezone: "Africa/Cairo", reason: "",
 };
+
+describe("Prepare server: the app folder, after the setup", () => {
+  const started = { name: "app" as const, started_at: "2026-12-16T12:20:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" };
+
+  it("shows the step while it runs", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "app", stages: [started] }) })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText(/^Creating the deploy user and the app folder/)).toBeVisible();
+    expect(dialog.getByText(/Platform setup/)).toHaveTextContent("✓");
+    expect(dialog.getByText(/Deploy user and app folder/)).toHaveTextContent("→");
+    expect(dialog.getByText(/Remove the panel's root key/)).toHaveTextContent("·");
+  });
+
+  it("never says it was done for an older release that has no such step", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "closing" }) })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText(/Platform setup/)).toHaveTextContent("✓");
+    expect(dialog.queryByText(/Deploy user and app folder/)).toBeNull();
+  });
+
+  it("a failed step shows its reason and its log", async () => {
+    const user = userEvent.setup();
+    const reason = "uid 1000 is taken by ubuntu";
+    const stage = { ...started, exit_status: 1, summary: { status: "failed", exit_code: 1, changed: 0, reason }, log: "server-app: stopped" };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "failed", failure_code: "app_failed", stages: [stage] }) })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText(PREPARE_FAILURE_TEXT.app_failed!)).toBeVisible();
+    expect(dialog.getByText(reason)).toBeVisible();
+    expect(dialog.getByRole("region", { name: "Deploy user and app folder log (the end, secrets removed)" })).toHaveTextContent("stopped");
+    expect(dialog.getByRole("button", { name: "Run again" })).toBeVisible();
+  });
+});
 
 describe("Prepare server: the server baseline (GAP 4b)", () => {
   it("shows the baseline running before the platform setup", async () => {

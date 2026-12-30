@@ -116,7 +116,7 @@ describe("the deploy screen's codes cover the backend's", () => {
     const warnings = Object.fromEntries(
       [...block.matchAll(/^ {4}"([a-z_]+)": ((?:"[^"]*"\s*)+),$/gm)].map((match) => [match[1]!, all(match[2]!, /"([^"]*)"/g).join("")]),
     );
-    expect(Object.keys(warnings)).toEqual(["backup_unverified_no_agent"]);
+    expect(Object.keys(warnings)).toEqual(["backup_unverified_no_agent", "prepare_unfinished"]);
     expect(WARNING_TEXT).toEqual(warnings);
     expect(Object.keys(WARNING_TEXT).filter((code) => precheckCodes.has(code))).toEqual([]);
   });
