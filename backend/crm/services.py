@@ -280,6 +280,21 @@ def _check_duplicates(values: dict[str, str], exclude=None) -> None:
             raise Conflict("A prospect with this phone number or email address already exists.", "duplicate_contact")
 
 
+def taken_contacts(wanted: Iterable[tuple[str, str]]) -> set[tuple[str, str]]:
+    """``find_by_contact`` for many at once: those of ``wanted`` (``("phone" or "email", normalised value)``) that a
+    prospect holds, whoever may see it. Three queries, whatever the number. Yes or no only, as ``_check_duplicates``."""
+    by_digest: dict[str, dict] = {"phone": {}, "email": {}}
+    for field, value in wanted:
+        by_digest[field].update(dict.fromkeys(contacts.candidates(field, value), (field, value)))
+    taken = set()
+    for column, field in (("phone_digest", "phone"), ("whatsapp_digest", "phone"), ("email_digest", "email")):
+        known = by_digest[field]
+        # guard: unscoped-ok: exact digest matches; callers learn only which of their own values exist, never where
+        found = Prospect.objects.filter(**{f"{column}__in": list(known)}).values_list(column, flat=True)
+        taken.update(known[digest] for digest in found)
+    return taken
+
+
 # --- assignment checks (§4.1) -----------------------------------------------------------------------------------------
 
 
@@ -318,6 +333,37 @@ def _require_assign(permissions: dict[str, str]) -> None:
 _DEFAULT = object()  # no assignee chosen: the creator
 
 
+def _check_first_assignee(permissions: dict[str, str], actor, target: StaffUser | None) -> None:
+    """The checks of an assignee chosen for a new prospect (None: unassigned, check 1 only). ``target`` was locked at
+    step 1."""
+    _require_assign(permissions)
+    if target is not None:
+        held = _check_assignee(StaffUser.objects.get(pk=target.pk))  # guard: unscoped-ok: locked (step 1)
+        _check_rule_3(permissions, actor, held, None)
+
+
+def _new_prospect(actor, data: dict, *, assignee_id) -> Prospect:
+    """A new prospect, not saved yet, from ``data`` as ``create_prospect`` takes it, every value of it checked by the
+    caller (``stage``, ``source`` and ``package``: a slug, a slug or None, an id or None). Its contacts are sealed."""
+    pk = uuid.uuid4()
+    sealed: dict = {}
+    for field in CONTACT_FIELDS:
+        sealed.update(contacts.seal(pk, field, data.get(field) or ""))
+    return Prospect(
+        id=pk,
+        **{name: data.get(name) or "" for name in TEXT_FIELDS},
+        source_id=data.get("source"),
+        priority=data.get("priority") or Priority.MEDIUM,
+        package_id=data.get("package"),
+        estimate_minor=data.get("estimate_minor"),
+        estimate_currency=data.get("estimate_currency") or "",
+        stage_id=data["stage"],
+        assignee_id=assignee_id,
+        created_by=actor,
+        **sealed,
+    )
+
+
 @audit.refusals("crm.prospect_created", target_type="prospect")
 def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) -> Prospect:
     """``data``: ``name`` and optionally ``brand_name``, ``subject``, ``notes``, ``source`` (slug), ``stage`` (an
@@ -330,10 +376,7 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
         actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
         _require_manage(permissions, actor, None)
         if chosen:
-            _require_assign(permissions)
-            if target is not None:
-                held = _check_assignee(StaffUser.objects.get(pk=target.pk))  # guard: unscoped-ok: locked (step 1)
-                _check_rule_3(permissions, actor, held, None)
+            _check_first_assignee(permissions, actor, target)
         rbac.require_session(actor, request)
         stage = _open_stage(data["stage"]) if data.get("stage") else first_open_stage()
         source = _source(data.get("source"))
@@ -341,22 +384,12 @@ def create_prospect(actor, *, data: dict, assignee_id=_DEFAULT, request=None) ->
         package_id = _package(data.get("package"))
         values = {field: data.get(field) or "" for field in CONTACT_FIELDS}
         _check_duplicates(values)
-        pk = uuid.uuid4()
-        sealed: dict = {}
-        for field, value in values.items():
-            sealed.update(contacts.seal(pk, field, value))
-        prospect = Prospect.objects.create(
-            id=pk,
-            **{name: data.get(name) or "" for name in TEXT_FIELDS},
-            source_id=source,
-            priority=data.get("priority") or Priority.MEDIUM,
-            package_id=package_id,
-            **estimate,
-            stage=stage,
+        prospect = _new_prospect(
+            actor,
+            {**data, **estimate, "source": source, "package": package_id, "stage": stage.slug},
             assignee_id=(target.pk if target else None) if chosen else actor.pk,
-            created_by=actor,
-            **sealed,
         )
+        prospect.save(force_insert=True)
         _system(prospect, "created", actor, to_stage=stage.slug, assignee_id=prospect.assignee_id)
         given = [name for name in ESTIMATE_FIELDS if estimate[name] not in (None, "")]
         given += ["package"] if package_id else []

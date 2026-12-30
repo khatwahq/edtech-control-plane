@@ -17,6 +17,7 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/prospects/<id>/assign/`` | | crm.assign | |
 | ``/api/crm/prospects/assign/`` (bulk, at most 50) | | crm.assign | |
 | ``/api/crm/prospects/move/`` (bulk, at most 50, to an open stage) | | crm.manage | |
+| ``/api/crm/prospects/import/check/``, ``import/`` (a file of leads, §13) | | crm.import and crm.manage | |
 | ``/api/crm/prospects/lookup/`` (phone or email in the body) | | crm.view or crm.manage | |
 | ``/api/crm/prospects/<id>/reveal/`` | | crm.manage | |
 | ``/api/crm/prospects/<id>/timeline/`` (PR C2) | crm.view or crm.manage | | |
@@ -47,6 +48,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied, Throttled, ValidationError
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -56,9 +58,9 @@ from core.querysets import ALL
 from fleet.models import CLIENT_READERS
 from rbac import services as rbac
 
-from . import pipeline, services
+from . import lead_import, pipeline, services
 from . import serializers as s
-from .exceptions import StaleVersion
+from .exceptions import Invalid, StaleVersion
 from .lead_list import (
     a_date,
     contacted_ever,
@@ -95,7 +97,7 @@ from .models import (
     week_of,
 )
 from .services import reader_key, visible_followups
-from .throttles import DuplicateCheckThrottle, RevealThrottle
+from .throttles import DuplicateCheckThrottle, ImportThrottle, RevealThrottle
 
 
 class Pages(PageNumberPagination):
@@ -391,6 +393,57 @@ class ProspectBulkStageView(_ProspectView):
             raise NotFound
         moved = services.change_stages(request.user, items, stage=data["stage"], request=request._request)
         return Response({"moved": len(moved)})
+
+
+class LeadImportCheckView(APIView):
+    """What a file of leads would do (docs/design/crm.md §13): multipart, one ``file`` and the fields of
+    ``LeadImportCheckSerializer``. No lead is written. Whoever may not import is refused, and recorded, before the
+    file is read."""
+
+    parser_classes = [MultiPartParser]
+    form = s.LeadImportCheckSerializer
+    action = "crm.import_checked"
+
+    def get_permissions(self):
+        return [IsAuthenticated()]  # lead_import.may_import decides, so that a refusal is recorded
+
+    def _input(self, request) -> dict:
+        lead_import.may_import(request.user, self.action, request=request._request)
+        try:
+            _throttle(request, self, ImportThrottle)
+        except Throttled:
+            lead_import.record_throttled(request.user, self.action, request=request._request)
+            raise
+        files = request.FILES
+        if set(files) != {"file"} or len(files.getlist("file")) != 1:
+            raise Invalid("Send one file, in the field file.", "file_required")
+        form = self.form(data=request.POST)
+        form.is_valid(raise_exception=True)
+        upload = files["file"]
+        lead_import.check_size(upload.size)  # before it is read into memory
+        return {**form.validated_data, "content": upload.read(), "name": upload.name or ""}
+
+    def post(self, request):
+        return _no_store(Response(lead_import.check(request.user, self._input(request), request=request._request)))
+
+
+class LeadImportView(LeadImportCheckView):
+    """Imports the file as it was checked: the same form with ``duplicates`` and ``check_hash``. 201 with the counts;
+    200 with the same counts when this very request was carried out already."""
+
+    form = s.LeadImportSerializer
+    action = "crm.leads_imported"
+
+    def post(self, request):
+        row, repeated = lead_import.save(request.user, self._input(request), request=request._request)
+        body = {
+            "id": str(row.pk),
+            "created": row.created_count,
+            "duplicates": row.duplicate_count,
+            "invalid": row.invalid_count,
+            "repeated": repeated,
+        }
+        return _no_store(Response(body, status=status.HTTP_200_OK if repeated else status.HTTP_201_CREATED))
 
 
 class ProspectLookupView(_ProspectView):

@@ -29,6 +29,9 @@ urlpatterns = [
     path("crm/assignees/", views.AssigneesView.as_view(), name="crm-assignees"),
     path("crm/prospects/assign/", views.ProspectBulkAssignView.as_view(), name="crm-prospects-assign"),
     path("crm/prospects/move/", views.ProspectBulkStageView.as_view(), name="crm-prospects-move"),
+    # a file of leads (§13): first checked, then imported
+    path("crm/prospects/import/check/", views.LeadImportCheckView.as_view(), name="crm-prospects-import-check"),
+    path("crm/prospects/import/", views.LeadImportView.as_view(), name="crm-prospects-import"),
     path("crm/prospects/lookup/", views.ProspectLookupView.as_view(), name="crm-prospects-lookup"),
     # PR C6: "Sales history" on a client's page (the prospect it was converted from), and the conversion
     path(

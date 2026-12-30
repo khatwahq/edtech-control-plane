@@ -82,14 +82,14 @@ def test_the_seeded_pipeline_is_the_notes_neutral_default():
     assert sources == ["referral", "facebook", "instagram", "whatsapp", "website", "event", "outreach", "other"]
 
 
-def test_the_five_permissions_and_their_scopes():
+def test_the_six_permissions_and_their_scopes():
     keys = {entry["key"] for entry in permission_catalog.PERMISSIONS}
-    assert keys == {"crm.view", "crm.manage", "crm.assign", "crm.erase", "pipeline.configure"}
+    assert keys == {"crm.view", "crm.manage", "crm.assign", "crm.erase", "crm.import", "pipeline.configure"}
     assert catalog.get("crm.view").scopes == ("all", "own")
     assert catalog.get("crm.manage").scopes == ("all", "own")
-    for key in ("crm.assign", "crm.erase", "pipeline.configure"):
+    for key in ("crm.assign", "crm.erase", "crm.import", "pipeline.configure"):
         assert catalog.get(key).scopes == ("all",)
-    assert not any(catalog.get(key).dangerous for key in keys)
+    assert {key for key in keys if catalog.get(key).dangerous} == {"crm.import"}
     assert catalog.get("crm.erase").reserved
     assert not catalog.get("pipeline.configure").reserved  # built by PR C7
 

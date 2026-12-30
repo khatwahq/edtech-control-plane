@@ -261,27 +261,77 @@ class Prospect(BaseModel):
 
 
 class AppendOnlyError(Exception):
-    """An attempt to change or delete a prospect activity: the timeline is append-only (a correction is a new note)."""
+    """An attempt to change or delete an append-only row: a prospect activity (a correction is a new note) or the
+    record of an import."""
 
 
-class ActivityQuerySet(ScopedQuerySet):
-    scope_permissions = frozenset(PROSPECT_READERS)
-    owner_field = "prospect__assignee"
-
+class AppendOnlyQuerySet(ScopedQuerySet):
     def update(self, **kwargs):
-        raise AppendOnlyError("prospect activities are never updated: add a note")
+        raise AppendOnlyError("these rows are never updated")
 
     def delete(self):
-        raise AppendOnlyError("prospect activities are never deleted")
+        raise AppendOnlyError("these rows are never deleted")
 
     def bulk_update(self, objs, fields, batch_size=None):
-        raise AppendOnlyError("prospect activities are never updated: add a note")
+        raise AppendOnlyError("these rows are never updated")
 
     def update_or_create(self, *args, **kwargs):
-        raise AppendOnlyError("prospect activities are never updated: add a note")
+        raise AppendOnlyError("these rows are never updated")
 
     def _raw_delete(self, using):
-        raise AppendOnlyError("prospect activities are never deleted")
+        raise AppendOnlyError("these rows are never deleted")
+
+
+class AppendOnlyModel(BaseModel):
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError("this row is never updated")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("this row is never deleted")
+
+
+class LeadImportQuerySet(AppendOnlyQuerySet):
+    scope_permissions = frozenset({"crm.import"})
+
+
+class LeadImport(AppendOnlyModel):
+    """One file of leads that was imported (docs/design/crm.md §13): who, when, how many, and the file's sha256; never
+    the file, its name or a value from it. **One file is imported once** (``file_sha256`` is unique): a request sent
+    twice finds this row and creates nothing. Append-only, also in the database (migration 0011)."""
+
+    class FileType(models.TextChoices):
+        CSV = "csv"
+        XLSX = "xlsx"
+
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    file_type = models.CharField(max_length=4, choices=FileType.choices)
+    file_sha256 = models.CharField(max_length=64, unique=True)
+    check_hash = models.CharField(max_length=64)  # what the person had seen when they saved (crm.lead_import)
+    created_count = models.PositiveIntegerField()
+    duplicate_count = models.PositiveIntegerField()
+    invalid_count = models.PositiveIntegerField()
+
+    objects = ScopedManager.from_queryset(LeadImportQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(created_count__gte=1), name="crm_import_created_something"),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class ActivityQuerySet(AppendOnlyQuerySet):
+    scope_permissions = frozenset(PROSPECT_READERS)
+    owner_field = "prospect__assignee"
 
 
 class ActivityKind(models.TextChoices):
@@ -322,7 +372,7 @@ def _outcomes_valid() -> Q:
     return condition
 
 
-class ProspectActivity(BaseModel):
+class ProspectActivity(AppendOnlyModel):
     prospect = models.ForeignKey(Prospect, on_delete=models.PROTECT, related_name="activities")
     kind = models.CharField(max_length=16, choices=ActivityKind.choices)
     outcome = models.CharField(max_length=16, blank=True, default="")
@@ -343,6 +393,9 @@ class ProspectActivity(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
 
+    # on the "created" row of a lead that came from a file: which import
+    lead_import = models.ForeignKey(LeadImport, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
     objects = ScopedManager.from_queryset(ActivityQuerySet)()
 
     class Meta:
@@ -359,19 +412,13 @@ class ProspectActivity(BaseModel):
                 | (Q(kind__in=list(TIMED_KINDS)) & Q(duration_minutes__gte=1) & Q(duration_minutes__lte=1440)),
                 name="crm_activity_duration",
             ),
+            models.CheckConstraint(
+                condition=Q(lead_import__isnull=True) | Q(kind="created"), name="crm_activity_import_created"
+            ),
         ]
 
     def __str__(self) -> str:
         return str(self.pk)  # never the text
-
-    def save(self, *args, **kwargs):
-        if not self._state.adding:
-            raise AppendOnlyError("a prospect activity is never updated: add a note")
-        kwargs["force_insert"] = True
-        super().save(*args, **kwargs)
-
-    def delete(self, *args, **kwargs):
-        raise AppendOnlyError("a prospect activity is never deleted")
 
 
 # --- follow-ups (§2.4, §5.1) ------------------------------------------------------------------------------------------

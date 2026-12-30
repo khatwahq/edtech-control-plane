@@ -1,4 +1,5 @@
-"""crm's permissions, discovered by rbac at startup (rbac/catalog.py; docs/design/crm.md §4.2). None is dangerous.
+"""crm's permissions, discovered by rbac at startup (rbac/catalog.py; docs/design/crm.md §4.2). Only ``crm.import``
+is dangerous.
 
 - ``crm.view`` / ``crm.manage`` allow ``own``: the prospects whose ``assignee`` is the user (§4.1; the creator is not
   an owner). Contact data is read only through the audited, throttled reveal, which needs ``crm.manage``.
@@ -8,6 +9,8 @@
 - ``pipeline.configure`` (``all`` only): adding, renaming, reordering, recolouring, deactivating and reactivating
   stages, lost reasons and sources (PR C7, ``crm.pipeline``). Its holders also read the pipeline
   (``/api/crm/options/``).
+- ``crm.import`` (``all`` only, dangerous as ``crm.export`` is, so at install only Owners hold it): a file of leads at
+  once (``crm.lead_import``). It gives nothing on its own: creating leads still needs ``crm.manage``.
 """
 
 PERMISSIONS = [
@@ -26,5 +29,10 @@ PERMISSIONS = [
     {
         "key": "pipeline.configure",
         "label": "Edit the sales pipeline: stages, lost reasons and sources",
+    },
+    {
+        "key": "crm.import",
+        "label": "Import leads from a file (also needs crm.manage; step-up at each import)",
+        "dangerous": True,
     },
 ]

@@ -182,6 +182,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'crm.followup_cancelled': 'متابعة اتلغت (تلقائي: العميل المحتمل اتعلّم إنه ضاع)',
   'crm.stage_saved': 'مرحلة في الـ pipeline اتضافت أو اتعدّلت',
   'crm.lost_reason_saved': 'سبب خسارة اتضاف أو اتعدّل',
+  'crm.import_checked': 'ملف عملاء محتملين اتراجع قبل الاستيراد',
+  'crm.leads_imported': 'عملاء محتملين اتضافوا من ملف',
   'crm.source_saved': 'مصدر عملاء محتملين اتضاف أو اتعدّل',
   'finance.contract_created': 'عقد اتسجّل لعميل',
   'finance.contract_version_created': 'نسخة عقد اتسجّلت (إضافة بس، من غير تعديل)',
