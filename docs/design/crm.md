@@ -571,3 +571,29 @@ and gives the same rows, whole, with the phone masked.
 
 **In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
 `version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.
+
+**The quick log (Screens 71 and 72)** is one request, `POST /api/crm/prospects/<id>/activities/`, as before (what was done, the
+stage, the follow-up it completes, the next one), with three additions:
+
+- **How the lead took it**: `call_back_later`, `interested` and `not_interested` are results of a call, a message, a meeting and a
+  demo, next to the kind's own ones.
+- **`lost`** (`reason`, `description`, with the prospect's `version`): the lead is marked lost in the same step. There is then no stage
+  to move to and no next follow-up, and its other open follow-ups are cancelled, as by "Mark as lost". Won stays the conversion.
+- **A contact that was shown is on the timeline**: kind `revealed`, with `outcome` = `phone`, `whatsapp` or `email`, who and when; never
+  the contact itself. «اظهر», the call button and the WhatsApp button all go through the reveal, so each is one entry, one
+  audit event and one of the reveal budget. It is not an action: `last_action` and `never_contacted` do not count it.
+
+"Snooze" is the follow-up's reschedule.
+
+**CRM Activity (Screen 73)**, for `crm.view` or `crm.manage`; under `own`, the actions on the caller's own leads.
+
+- `GET /api/crm/activity/`: what people did, newest first, 50 a page at most. Each row: who, when, the lead (id, name, brand, stage
+  now), `kind`, `outcome`, `body` (contacts typed into it shown as `•••`), and `from_stage` and `to_stage` when the action moved the lead. `days` gives each day of the page
+  with its count over the whole filtered list, for the headings.
+  Filters: `seller` (`me`, or an id at scope `all`), `kind`, `outcome`, `stage`, and `period` with `from` and `to`; "today" and
+  "yesterday" are `period=custom` with that day twice.
+- A move without an action (the board, a bulk move) is not in the default list; `kind=stage_changed` lists the moves.
+- `GET /api/crm/activity/summary/`: `totals` and `sellers`, each with calls today and how many were answered, WhatsApp messages and
+  meetings today, and since **Saturday**: calls, leads contacted, follow-ups done; and follow-ups still overdue. "Answered" is a call
+  with any result but no answer, busy or wrong number. A lead two sellers spoke to counts once in the total and for each of them.
+- The Excel file of this list comes with the leads' export.
