@@ -10,7 +10,6 @@ import { Switch } from "@/components/ui/switch";
 import { useMe } from "@/features/auth/useMe";
 import { Soon } from "@/features/finance/expenses/bits";
 import { useT } from "@/i18n";
-import { formatDayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
@@ -52,7 +51,7 @@ export function ReportShell({ current, filters, clients, period, before, source,
   current: ReportTab["id"]; filters: ReportFilters; clients: ClientRef[] | null; period?: Span; before?: Span | null;
   /** Where the numbers come from ("From the panel's own records: the money of every client."); `partial`: some clients are missing from them. */
   source?: ReactNode; partial?: boolean;
-  /** The one client the report is of: the shell says whether the company's numbers count it, and since when. `moneyCounts`: its money is in them anyway. */
+  /** The one client the report is of: the shell says when the company's numbers do not count it. `moneyCounts`: its money is in them anyway. */
   asked?: AskedClient | null; moneyCounts?: boolean; children: ReactNode;
 }) {
   const tx = useBoardText();
@@ -80,7 +79,7 @@ export function ReportShell({ current, filters, clients, period, before, source,
       {period && (
         <div className="-mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] leading-[1.65]">
           <span className="text-t3">{periodSentence(period, filters.compare ? before ?? null : null, language, fill)}</span>
-          {source && <span className="ms-auto inline-flex items-center gap-[7px] text-t2 max-sm:ms-0"><Mark aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 flex-none", partial ? "text-warn-text" : "text-t3")} />{source}{asked?.counted_from && ` ${fill("Counted from {date}.", { date: formatDayIn(asked.counted_from, language) })}`}</span>}
+          {source && <span className="ms-auto inline-flex items-center gap-[7px] text-t2 max-sm:ms-0"><Mark aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 flex-none", partial ? "text-warn-text" : "text-t3")} />{source}</span>}
         </div>
       )}
       {asked?.counted === false && (

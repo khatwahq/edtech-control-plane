@@ -91,7 +91,7 @@ function MoneyKpis({ report, filters }: { report: MoneyReport; filters: ReportFi
         <BigMoney minor={report.owed.amount_minor} />
       </KpiCard>
       <KpiCard label={fill("Collected per student")}
-        sub={student.amount_minor === null ? fill("No client sent its student numbers") : typeof student.collected_minor === "number" ? fill("{amount} from {clients} ÷ {students}", { ...perStudent, amount: moneyText(student.collected_minor, language) })
+        sub={student.amount_minor === null ? fill(student.measured > 0 && student.students === 0 ? "No students yet · report" : "No client sent its student numbers") : typeof student.collected_minor === "number" ? fill("{amount} from {clients} ÷ {students}", { ...perStudent, amount: moneyText(student.collected_minor, language) })
           : fill("Collected ÷ {students} ({clients})", perStudent)}>
         {student.amount_minor === null ? <span className="text-[16px] tracking-normal"><NotMeasured /></span> : <BigMoney minor={student.amount_minor} />}
       </KpiCard>

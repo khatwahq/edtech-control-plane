@@ -68,8 +68,14 @@ describe("Reports, Money", () => {
     open({ ...MONEY_REPORT, per_student: { amount_minor: null, students: null, measured: 0, clients: 11 } });
     expect(await kpi("Collected per student")).toHaveTextContent("Not measuredNo client sent its student numbers");
     const clients = await card("Money per client and month");
-    expect(row(clients, "Sample Client 09").at(-1)).toMatch(/^—This client sent no number of students, or it is not counted/);
+    expect(row(clients, "Sample Client 09").at(-1)).toMatch(/^—This client has no students yet, or sent no number of them, or it is not counted/);
     expect((await card("What should come in over the next 3 months?")).getByText(/^Not possible yet/)).toBeVisible();
+  });
+
+  it.each([["en", "Collected per student", "No students yet"], ["ar", "الإيراد لكل طالب", "لسه مفيش طلاب"]] as const)("does not say that nobody sent a number when it is zero (%s)", async (language, name, line) => {
+    const report = { ...MONEY_REPORT, per_student: { amount_minor: null, collected_minor: 0, students: 0, measured: 1, clients: 1 } };
+    if (language === "ar") arabic(report); else open(report);
+    expect((await kpi(name)).textContent).toMatch(new RegExp(`${line}$`));
   });
 
   it("warns about clients under half, and never hides the lowest behind the best", async () => {
@@ -106,14 +112,17 @@ describe("Reports, Money", () => {
     expect(await screen.findByRole("note")).toHaveTextContent("العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف. فلوسه بس هي المحسوبة.");
   });
 
-  it("says since when a client is counted, and nothing when the server does not say", async () => {
+  it("puts no go-live day beside the money: what was paid before it is in these numbers", async () => {
     const live = { ...MONEY_REPORT, client: { ...ONE, counted: true, counted_from: "2026-10-05" } };
     open(live, "/reports/money?client=c1");
-    expect(await screen.findByText("From the panel's own records: Sample Client 01 only. Counted from 5 Oct 2026.")).toBeVisible();
+    expect(await screen.findByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
+    expect(await kpi("Collected")).toBeVisible();
+    expect(plain()).not.toContain("5 Oct");
     expect(screen.queryByRole("note")).toBeNull();
     cleanup();
     arabic(live);
-    await waitFor(() => expect(plain()).toContain("محسوب من 5 أكتوبر 2026."));
+    expect(await kpi("اتحصّل")).toBeVisible();
+    expect(plain()).not.toContain("5 أكتوبر");
     cleanup();
     open({ ...MONEY_REPORT, client: ONE }, "/reports/money?client=c1");
     expect(await screen.findByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
