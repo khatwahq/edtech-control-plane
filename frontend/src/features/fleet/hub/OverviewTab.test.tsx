@@ -1,13 +1,10 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 
 import { meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail } from "../fleetApi";
 import { initialsOf, ownerOf } from "./hubData";
-
-// the first render of a file pays the module transform: give the waits room on a busy machine
-configure({ asyncUtilTimeout: 5000 });
 
 const contact = (id: string, name: string, role_label: string) => ({ id, name, email: "x@example.test", phone: "", role_label });
 const CLIENT: ClientDetail = {
