@@ -43,6 +43,7 @@ const REFUSED: Record<string, string> = {
   confirmation_mismatch: "The name you typed is not the server's name.", fingerprint_mismatch: "The fingerprint changed while you were looking at it. Read it again.", host_hold: "The one-hour wait is still running.", host_key_changed: "The confirmed fingerprint changed meanwhile. Start again.",
   owner_required: "Only an Owner can do this. After an account recovery an Owner has to wait too.", unknown_release: "That release cannot set a server up any more. Choose another.", wrong_state: "Something changed meanwhile. The page shows where it stands now.",
   step_up_required: "It needs your code. Try again.", server_archived: "This server is archived.",
+  client_changed: "The server now belongs to another client. Stop this, then start a new prepare.",
   // what the steps after the setup need, asked before the run starts
   keys_ready: "This server already has both keys.",
   no_access_key: "Add at least one person's SSH key to Server access first.",

@@ -108,6 +108,16 @@ describe("the wizard's server steps", () => {
     expect(await form.findByRole("alert")).toHaveTextContent("The fingerprint changed while you were looking at it. Read it again.");
   });
 
+  it("says it when the server moved to another client before the run", async () => {
+    const user = userEvent.setup();
+    open("prepare", { ...VIEW, prepare: run({ state: "confirmed", confirmed_fingerprint: PIN }) }, OWNER, apiError(409, "client_changed"));
+    const form = within(await screen.findByRole("form", { name: "Prepare the server" }));
+    await user.type(form.getByRole("textbox"), "box-1");
+    await user.click(form.getByRole("button", { name: "Start preparing" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("The server now belongs to another client. Stop this, then start a new prepare.");
+    expect(form.getByRole("button", { name: "Stop this" })).toBeEnabled();
+  });
+
   it("Prepare sends the person to the fingerprint first, and waits for the hour", async () => {
     const user = userEvent.setup();
     const state = open("prepare", VIEW);
