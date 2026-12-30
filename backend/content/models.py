@@ -11,7 +11,9 @@ from core.querysets import ScopedManager, ScopedQuerySet
 
 VIEW, EDIT, PUBLISH = "content.view", "content.edit", "content.publish"
 SHA256 = r"^[0-9a-f]{64}$"
-MAX_PICTURE_BYTES = 1_500_000  # one picture, as sent and as stored: the platform's own cap
+MAX_PICTURE_BYTES = 1_500_000  # one picture as stored, written by the panel: the platform's own cap
+# As uploaded: the proxies stop a body at 1 MB, and the form around the file is a part of it. Both are raised together.
+MAX_UPLOAD_BYTES = 990_000
 
 
 class AppendOnlyError(Exception):

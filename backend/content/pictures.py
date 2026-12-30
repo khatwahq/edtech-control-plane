@@ -19,7 +19,7 @@ from PIL import Image, ImageOps
 
 from .catalog import SIDE_MAX
 from .exceptions import Invalid
-from .models import MAX_PICTURE_BYTES, ContentAsset
+from .models import MAX_PICTURE_BYTES, MAX_UPLOAD_BYTES, ContentAsset
 
 MAX_PIXELS = 8_000_000  # 32 MB unpacked; web's container has 640 MB for its three processes
 QUALITIES = (90, 80)  # of a JPEG or a lossy WebP: the second only when the first is above the cap
@@ -50,7 +50,7 @@ def detect(data: bytes) -> str | None:
 
 
 def too_big() -> Invalid:
-    return Invalid("This picture is too big. A picture can be up to 1.5 MB.", "picture_too_big")
+    return Invalid("This picture is too big. A picture has to be below 1 MB (990 KB at most).", "picture_too_big")
 
 
 def _unreadable() -> Invalid:
@@ -95,7 +95,7 @@ def _written(image: Image.Image, kind: str, lossless: bool) -> bytes:
 def clean(data: bytes) -> Picture:
     if not data:
         raise Invalid("This file is empty.", "picture_empty")
-    if len(data) > MAX_PICTURE_BYTES:
+    if len(data) > MAX_UPLOAD_BYTES:
         raise too_big()
     kind = detect(data)
     if kind is None:

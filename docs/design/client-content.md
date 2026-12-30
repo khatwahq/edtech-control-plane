@@ -89,7 +89,7 @@ empty part is left out. The reader checks the signature over the bytes it was se
 same `{{placeholders}}` as the built-in text; no control or direction-override characters; links are `https` or a page
 of the site; pictures are PNG, JPEG or WebP, read from their first bytes, not from their name. **SVG is refused**: it
 can carry script. Today's caps stay: 1.5 MB a picture (1,500,000 bytes); 25 MB for all (25,000,000, a picture in two
-slots counted twice, as it is sent).
+slots counted twice, as it is sent). The panel takes an upload of 990 KB at most for now, below the proxies' 1 MB.
 
 The rules exactly, as the panel has them (`content/checks.py`):
 
@@ -203,9 +203,9 @@ Built: every route but `import/`, `publish/` and `restore/`, which do not exist 
 
 1. Platform: template A reads a content file, with the page unchanged to the pixel. Then the loader for `strings`,
    `contacts` and `assets`, and `content-catalog.json` in the release.
-2. Panel: tables, draft, pictures, versions, the shared test vector of the signed file (switch off). **Built.** Before
-   the switch goes on, the proxies must let a picture through: they stop a body at 1 MB on every route but the receipt
-   upload (`deploy/edge`, `deploy/nginx`, and the installed site file of a shared host).
+2. Panel: tables, draft, pictures, versions, the shared test vector of the signed file (switch off). **Built.**
+   A bigger upload than 990 KB needs the proxies changed too (`deploy/edge`, `deploy/nginx`, and the installed site
+   file of a shared host).
 3. Platform: `content install` and `content status`. Panel: signing and delivery.
 4. Platform: the preview build. Panel: the preview host and frame.
 5. Panel: the screens.

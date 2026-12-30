@@ -9,7 +9,7 @@ import pytest
 
 from audit.models import AuditEvent
 from content import catalog, services
-from content.models import MAX_PICTURE_BYTES, ContentAsset, ContentDraft
+from content.models import MAX_UPLOAD_BYTES, ContentAsset, ContentDraft
 from tests.accounts.conftest import new_client
 from tests.content.kit import LANDING, answer, drawn, path, refused, save, upload
 from tests.fleet.conftest import make_client
@@ -244,7 +244,7 @@ def test_an_upload_is_one_picture_and_nothing_else(editor, client_row):
     assert answer(editor.client.post(path(client_row, "assets/"), two)) == (400, "file_required")
     assert answer(upload(editor, client_row, drawn(), slot="logo")) == (400, "file_required")
     assert answer(upload(editor, client_row, b"<svg/>", name="logo.png")) == (400, "picture_type")
-    assert answer(upload(editor, client_row, b"\0" * (MAX_PICTURE_BYTES + 1))) == (400, "picture_too_big")
+    assert answer(upload(editor, client_row, b"\0" * (MAX_UPLOAD_BYTES + 1))) == (400, "picture_too_big")
 
 
 def test_new_pictures_are_limited_by_the_day(editor, client_row, monkeypatch):

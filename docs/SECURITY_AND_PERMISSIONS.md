@@ -2122,14 +2122,15 @@ three permissions at install; Owners do, as every permission. Routes are under `
 
 - **Text** is plain: no HTML, no Markdown, no hidden or direction-override character, the same placeholders as the
   built-in text. A link is `https` or a path of the site. Only the keys and slots the client's release offers.
-- **A picture** is a PNG, a JPEG or a WebP by its first bytes, never by its name; SVG is refused. At most 1.5 MB, 4096
+- **A picture** is a PNG, a JPEG or a WebP by its first bytes, never by its name; SVG is refused. At most 990 KB as uploaded, 4096
   pixels a side and 8 million pixels, read from its header before it is unpacked. The panel then writes it again from
   the pixels alone, so metadata, a colour profile and anything hidden after the picture are gone.
 - A refusal names the key and a code, never the text (`content_refused`). An audit event names keys, slots, hashes and
   sizes, never the words, an address or a number.
 - The app signs nothing, sends nothing and holds no key. `edtech-content/1` has a signing prefix of its own, so a
   features signature never verifies as content, or the reverse.
-- The proxies still stop a body at 1 MB on this route: they change before the switch goes on.
+- The proxies stop a body at 1 MB, so the panel takes a file of 990 KB at most: the form around it counts too. The two
+  are raised together, later.
 
 ## 7. Audit log
 

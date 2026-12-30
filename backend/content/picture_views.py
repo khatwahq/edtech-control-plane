@@ -17,7 +17,7 @@ from rest_framework.response import Response
 
 from . import pictures, services
 from .exceptions import Invalid
-from .models import MAX_PICTURE_BYTES
+from .models import MAX_UPLOAD_BYTES
 from .views import ContentView, picture_data
 
 
@@ -29,7 +29,7 @@ class PicturesView(ContentView):
         files = request.FILES.getlist("file")
         if len(files) != 1 or set(request.data) != {"file"}:
             raise Invalid("Send one picture, in the field file, and nothing else.", "file_required")
-        if files[0].size > MAX_PICTURE_BYTES:  # before it is read into memory
+        if files[0].size > MAX_UPLOAD_BYTES:  # before it is read into memory
             raise pictures.too_big()
         row, new = services.add_picture(request.user, pk, data=files[0].read(), request=request._request)
         return Response(picture_data(row), status=status.HTTP_201_CREATED if new else status.HTTP_200_OK)

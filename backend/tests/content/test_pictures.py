@@ -9,7 +9,7 @@ from PIL import Image, PngImagePlugin
 
 from content import pictures
 from content.exceptions import Invalid
-from content.models import MAX_PICTURE_BYTES
+from content.models import MAX_UPLOAD_BYTES
 from tests.content.kit import chunk, drawn, png_header
 
 MARK = b"30.0000N-31.0000E"
@@ -79,7 +79,7 @@ def test_no_other_type(data):
 
 def test_empty_broken_and_too_big():
     assert problem(b"") == "picture_empty"
-    assert problem(b"\xff\xd8\xff" + b"\0" * MAX_PICTURE_BYTES) == "picture_too_big"
+    assert problem(b"\xff\xd8\xff" + b"\0" * MAX_UPLOAD_BYTES) == "picture_too_big"
     good = drawn("png", (64, 64))
     for broken in (good[: len(good) // 2], good[:30], b"\xff\xd8\xff\xe0", b"RIFF\0\0\0\0WEBPVP8 "):
         assert problem(broken) == "picture_unreadable"
