@@ -86,6 +86,8 @@ export interface RecoveryServer {
   sealed_at: string | null;
   /** When the panel got the server's locked copy; null as long as it has none, which is no fault. */
   stored_at: string | null;
+  /** planned or provisioned: Prepare can still run on it; ready or maintenance: it cannot. Absent from an older server. */
+  status?: string;
 }
 
 export interface OnboardingDetail extends OnboardingSummary {
