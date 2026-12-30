@@ -166,8 +166,8 @@ export function AlertLimits({ serverId, canEdit }: { serverId: string; canEdit: 
         <div className={drift.length > 0 ? "border-t border-line" : undefined}>
           <StatusTable label={tx("Alert limits · section")} head={
             <>
-              {["Rule", "Warning", "Critical", "Sustained", "Now · state"].map((heading) => <th key={heading} scope="col" className={HEAD}>{tx(heading)}</th>)}
-              {canEdit && <th scope="col" className={HEAD}><span className="sr-only">{tx("Actions")}</span></th>}
+              {["Rule", "Warning", "Critical", "Sustained", "Now · state"].map((heading) => <th key={heading} role="columnheader" scope="col" className={HEAD}>{tx(heading)}</th>)}
+              {canEdit && <th role="columnheader" scope="col" className={HEAD}><span className="sr-only">{tx("Actions")}</span></th>}
             </>
           }>
             {data.results.map((rule) => {
@@ -176,20 +176,20 @@ export function AlertLimits({ serverId, canEdit }: { serverId: string; canEdit: 
               const badge = !state?.level ? null : state.muted ? "muted" : state.level === "ok" ? "healthy" : state.level;
               const name = statusName(rule.label, language);
               return (
-                <tr key={rule.key}>
-                  <td className={CELL}>
+                <tr role="row" key={rule.key}>
+                  <td role="cell" data-label={tx("Rule")} className={CELL}>
                     <span className="font-medium">{name}</span>{" "}
                     <span className="text-[12px] text-t3">({tx(`${source} · rule`)}{rule.editable ? "" : `${language === "ar" ? "،" : ","} ${tx("fixed · rule")}`})</span>
                   </td>
-                  <td className={CELL}>{show(rule.effective.warning, rule.unit)}</td>
-                  <td className={CELL}>{show(rule.effective.critical, rule.unit)}</td>
-                  <td className={CELL}>{show(rule.effective.sustained || null, "s")}</td>
-                  <td className={CELL}>
+                  <td role="cell" data-label={tx("Warning")} className={CELL}>{show(rule.effective.warning, rule.unit)}</td>
+                  <td role="cell" data-label={tx("Critical")} className={CELL}>{show(rule.effective.critical, rule.unit)}</td>
+                  <td role="cell" data-label={tx("Sustained")} className={CELL}>{show(rule.effective.sustained || null, "s")}</td>
+                  <td role="cell" data-label={tx("Now · state")} className={CELL}>
                     {badge ? <ValueBadge badge={badge} /> : "—"}
                     <span className="sr-only">{tx(`${state?.level ?? "no value"} · state`)}{state?.muted ? ` (${tx("muted · state")})` : ""}</span>
                   </td>
                   {canEdit && (
-                    <td className={CELL}>
+                    <td role="cell" data-label={tx("Actions")} className={CELL}>
                       {rule.editable && <Button type="button" variant="secondary" size="compact" onClick={() => setEditing(rule)} aria-label={fill("Change {rule}", { rule: name })}>{tx("Change")}</Button>}
                     </td>
                   )}

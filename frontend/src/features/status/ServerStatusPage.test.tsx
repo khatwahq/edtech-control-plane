@@ -321,6 +321,26 @@ describe("Server status page", () => {
     expect(deploy.getByText("Version 3 · 176 days left")).toBeInTheDocument();
   });
 
+  it("on a phone every table's row is a card: each value carries its column's name, and the routes keep their sort buttons", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, meWith("servers.view"), serve());
+    let seen = 0;
+    for (const tab of [/^Infrastructure/, /^App/, /^Backups/]) {
+      await openTab(user, tab);
+      for (const table of await screen.findAllByRole("table")) {
+        const heads = within(table).getAllByRole("columnheader").map((head) => head.textContent);
+        const cells = [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.getAttribute("data-label")));
+        for (const labels of cells) expect(labels).toEqual(heads);
+        seen += cells.length;
+        expect(table).toHaveClass("max-[760px]:[&_tbody_tr]:grid");
+        const sorts = within(table).queryAllByRole("button", { name: /^Sort by/ }).length > 0;
+        expect(table.classList.contains("max-[760px]:[&_thead]:not-sr-only")).toBe(sorts);
+        expect(table.classList.contains("max-[760px]:[&_thead]:sr-only")).toBe(!sorts);
+      }
+    }
+    expect(seen).toBeGreaterThan(5);
+  });
+
   it("is closed to a user without a server permission", async () => {
     renderApp(PATH, meWith("alerts.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeInTheDocument();

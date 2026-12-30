@@ -165,16 +165,22 @@ export const CELL = "px-3 py-3 text-start align-middle first:ps-5 last:pe-5";
 export const Figure = ({ children, className }: { children: ReactNode; className?: string }) =>
   <span dir="ltr" className={cn("whitespace-nowrap tabular-nums", className)}>{children}</span>;
 
-/** A table of the page. Where the card is narrower it scrolls sideways inside the card, with the fades that say so. */
-export function StatusTable({ label, head, children }: { label: string; head: ReactNode; children: ReactNode }) {
+const SORTS_ON_PHONE = "max-[760px]:[&_thead]:not-sr-only max-[760px]:[&_thead]:block max-[760px]:[&_thead]:border-b! max-[760px]:[&_thead_tr]:flex max-[760px]:[&_thead_tr]:flex-wrap max-[760px]:[&_thead_tr]:gap-x-4 max-[760px]:[&_thead_tr]:gap-y-2 max-[760px]:[&_thead_tr]:px-4! max-[760px]:[&_thead_tr]:py-2.5 max-[760px]:[&_th]:p-0!";
+
+/**
+ * A table of the page. Where the card is narrower it scrolls sideways inside the card, with the fades that say so; on a
+ * phone its rows are cards (PHONE_CARDS), so a cell carries its column's name in `data-label`. `sorts`: the heads are
+ * sort buttons, which a phone keeps, in a line above the cards.
+ */
+export function StatusTable({ label, head, sorts, children }: { label: string; head: ReactNode; sorts?: boolean; children: ReactNode }) {
   const [scroller, edges] = useScrollEdges<HTMLDivElement>();
   return (
     <div className="scroll-x-frame" {...edgeAttributes(edges)}>
       <div ref={scroller} role="group" aria-label={label} tabIndex={0}
         className="scroll-x-visible overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-        <table aria-label={label} className="border-collapse text-[13px] text-t1">
-          <thead className="border-b border-line bg-soft"><tr>{head}</tr></thead>
-          <tbody className="divide-y divide-line">{children}</tbody>
+        <table role="table" aria-label={label} className={cn("border-collapse text-[13px] text-t1 max-[760px]:[&_td:empty]:hidden", PHONE_CARDS, sorts && SORTS_ON_PHONE)}>
+          <thead role="rowgroup" className="border-b border-line bg-soft"><tr role="row">{head}</tr></thead>
+          <tbody role="rowgroup" className="divide-y divide-line">{children}</tbody>
         </table>
       </div>
     </div>

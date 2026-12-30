@@ -82,9 +82,9 @@ function DataTable({ label, headings, rows, empty, old = false }: { label: strin
   const tx = useBoardText();
   if (!rows.length) return <Nothing>{tx(empty)}</Nothing>;
   return (
-    <StatusTable label={tx(`${label} · section`)} head={headings.map((heading) => <th key={heading} scope="col" className={HEAD}>{tx(heading)}</th>)}>
+    <StatusTable label={tx(`${label} · section`)} head={headings.map((heading) => <th key={heading} role="columnheader" scope="col" className={HEAD}>{tx(heading)}</th>)}>
       {rows.map((cells, index) => (
-        <tr key={index} data-stale={old || undefined} className={old ? "[&_*]:text-t3!" : undefined}>{cells.map((cell, column) => <td key={column} className={CELL}>{cell}</td>)}</tr>
+        <tr role="row" key={index} data-stale={old || undefined} className={old ? "[&_*]:text-t3!" : undefined}>{cells.map((cell, column) => <td key={column} role="cell" data-label={tx(headings[column]!)} className={CELL}>{cell}</td>)}</tr>
       ))}
     </StatusTable>
   );
@@ -396,7 +396,7 @@ function DeployTab({ data, seesDeployments }: { data: ServerStatus; seesDeployme
           <DataTable label="Image digests" headings={["Image", "Digest"]} empty="No image reported."
             rows={data.release.images.map((image) => [
               <Figure>{image.name}</Figure>,
-              <code dir="ltr" className="block w-[20rem] whitespace-normal break-all text-start font-mono text-[12px] text-t2">{image.digest || "—"}</code>,
+              <code dir="ltr" className="block w-[20rem] max-w-full whitespace-normal break-all text-start font-mono text-[12px] text-t2">{image.digest || "—"}</code>,
             ])} />
         </Section>
         <Section id="features" title={tx("Features file")}

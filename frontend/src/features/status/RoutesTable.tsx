@@ -60,8 +60,8 @@ export function RoutesTable({ serverId, poll }: { serverId: string; poll: number
         </div>
       ) : (
         <>
-          <StatusTable label={tx("Slowest routes")} head={HEADINGS.map(([column, heading]) => (
-            <th key={column} scope="col" aria-sort={sort === column ? (order === "asc" ? "ascending" : "descending") : undefined} className={HEAD}>
+          <StatusTable sorts label={tx("Slowest routes")} head={HEADINGS.map(([column, heading]) => (
+            <th key={column} role="columnheader" scope="col" aria-sort={sort === column ? (order === "asc" ? "ascending" : "descending") : undefined} className={HEAD}>
               <Button type="button" variant="bare" size="bare" onClick={() => sortBy(column)} aria-label={fill("Sort by {column}", { column: tx(heading) })}
                 className="gap-1 text-[12.5px]! hover:text-t1">
                 {tx(heading)}
@@ -71,17 +71,17 @@ export function RoutesTable({ serverId, poll }: { serverId: string; poll: number
             </th>
           ))}>
             {data.results.length ? data.results.map((route) => (
-              <tr key={route.route}>
-                <td className={CELL}><Figure className="font-mono text-[12px]">{route.route}</Figure></td>
-                <td className={CELL}><Figure>{trim(route.requests, 0)}</Figure></td>
-                <td className={CELL}><Figure className="font-medium">{millis(route.p95_ms)}</Figure></td>
-                <td className={CELL}><Figure>{millis(route.mean_ms)}</Figure></td>
-                <td className={CELL}><Figure>{millis(route.max_ms)}</Figure></td>
-                <td className={CELL}><Figure>{route.http_4xx}</Figure></td>
-                <td className={CELL}><Figure className={route.http_5xx > 0 ? "font-semibold text-bad" : undefined}>{route.http_5xx}</Figure></td>
+              <tr role="row" key={route.route}>
+                <td role="cell" data-label={tx("Route")} className={CELL}><Figure className="font-mono text-[12px]">{route.route}</Figure></td>
+                <td role="cell" data-label={tx("Requests")} className={CELL}><Figure>{trim(route.requests, 0)}</Figure></td>
+                <td role="cell" data-label={tx("p95")} className={CELL}><Figure className="font-medium">{millis(route.p95_ms)}</Figure></td>
+                <td role="cell" data-label={tx("Mean")} className={CELL}><Figure>{millis(route.mean_ms)}</Figure></td>
+                <td role="cell" data-label={tx("Max")} className={CELL}><Figure>{millis(route.max_ms)}</Figure></td>
+                <td role="cell" data-label={tx("4xx")} className={CELL}><Figure>{route.http_4xx}</Figure></td>
+                <td role="cell" data-label={tx("5xx")} className={CELL}><Figure className={route.http_5xx > 0 ? "font-semibold text-bad" : undefined}>{route.http_5xx}</Figure></td>
               </tr>
             )) : (
-              <tr><td colSpan={HEADINGS.length} className="px-5 py-8 text-center text-t3">{tx("No route statistics in this period.")}</td></tr>
+              <tr role="row"><td role="cell" colSpan={HEADINGS.length} className="px-5 py-8 text-center text-t3">{tx("No route statistics in this period.")}</td></tr>
             )}
           </StatusTable>
           {data.count > 0 && (
