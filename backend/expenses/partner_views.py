@@ -13,6 +13,8 @@ Reading needs ``finance.partners.view`` or ``manage``; writing ``manage`` and a 
 
 from __future__ import annotations
 
+from django.contrib.postgres.aggregates import ArrayAgg
+from django.db.models import Q
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -37,7 +39,18 @@ def _scoped(model, user):
 
 
 def partner_data(row: Partner) -> dict:
-    return {"id": str(row.pk), "name": row.name, "active": row.active, "version": row.version}
+    return {
+        "id": str(row.pk),
+        "name": row.name,
+        "active": row.active,
+        "version": row.version,
+        "currencies": sorted(row.currencies),  # also those hidden in Settings now
+    }
+
+
+def _partners(user):
+    held = ArrayAgg("entries__currency", distinct=True, filter=Q(entries__isnull=False), default=[])
+    return _scoped(Partner, user).annotate(currencies=held)
 
 
 def _share_data(row: PartnerShare) -> dict:
@@ -76,24 +89,24 @@ def entry_data(row: PartnerEntry) -> dict:
 
 class PartnersView(PartnersBase):
     def get(self, request):
-        return _list(request, _scoped(Partner, request.user), partner_data)
+        return _list(request, _partners(request.user), partner_data)
 
     def post(self, request):
         partners.may_save(request.user, request=request._request)
         values, _ = _input(PartnerInput, request)
         row = partners.create(request.user, values, request=request._request)
-        return _one(_scoped(Partner, request.user), row.pk, partner_data, status.HTTP_201_CREATED)
+        return _one(_partners(request.user), row.pk, partner_data, status.HTTP_201_CREATED)
 
 
 class PartnerView(PartnersBase):
     def get(self, request, pk):
-        return _one(_scoped(Partner, request.user), pk, partner_data)
+        return _one(_partners(request.user), pk, partner_data)
 
     def patch(self, request, pk):
         partners.may_save(request.user, request=request._request)
         values, version = _input(PartnerInput, request)
         partners.update(request.user, pk, values, version=version, request=request._request)
-        return _one(_scoped(Partner, request.user), pk, partner_data)
+        return _one(_partners(request.user), pk, partner_data)
 
 
 def _on(params):

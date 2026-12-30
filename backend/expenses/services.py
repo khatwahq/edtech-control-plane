@@ -13,10 +13,12 @@ from __future__ import annotations
 import re
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
+from core.currencies import require_listed
 from core.periods import parse_period
 from rbac import services as rbac
 
@@ -173,6 +175,16 @@ def _billing_fields(values: dict, current: Vendor | None) -> dict:
     return cleaned
 
 
+def billed_in(vendor: Vendor, code: str) -> str | None:
+    """``code`` if it is this vendor's own currency, or one of its bills was in it or billed in it and paid in another:
+    hidden means not offered for new vendors, not that a real bill of an old one is refused (owner, 30 Dec)."""
+    # guard: not-a-secret: an ISO currency code
+    if code and code == vendor.currency:
+        return code
+    # guard: unscoped-ok: one fact about the locked vendor, for the currencies list's exception
+    return code if Expense.objects.filter(Q(currency=code) | Q(fx_currency=code), vendor=vendor).exists() else None
+
+
 def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     cleaned = {}
     if "name" in values:
@@ -188,6 +200,8 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
             cleaned["category"] = active_category(pk)
     if "currency" in values:
         cleaned["currency"] = currency(values["currency"]) if values["currency"] else ""
+        code = cleaned["currency"]
+        require_listed(code, "currency", kept=billed_in(current, code) if current is not None else None)
     if "paid_from" in values:
         cleaned["paid_from"] = paid_from(values["paid_from"])
     if "service" in values:

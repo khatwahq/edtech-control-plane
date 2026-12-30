@@ -12,6 +12,7 @@ import pytest
 from django.core.cache import cache
 
 from aireviewer import client as service
+from tests.currencies import placeholder_currencies  # noqa: F401  (autouse)
 from tests.fleet.conftest import make_client  # noqa: F401
 from tests.rbac.conftest import Actor, owner, sign_in  # noqa: F401
 

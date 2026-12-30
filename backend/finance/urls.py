@@ -114,6 +114,11 @@ urlpatterns = [
         name="finance-allocation-cancel",
     ),
     path(
+        "finance/clients/<uuid:pk>/currencies/",
+        payment_views.ClientCurrenciesView.as_view(),
+        name="finance-client-currencies",
+    ),
+    path(
         "finance/clients/<uuid:pk>/open-invoices/",
         payment_views.OpenInvoicesView.as_view(),
         name="finance-client-open-invoices",

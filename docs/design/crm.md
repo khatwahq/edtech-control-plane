@@ -199,7 +199,8 @@ A prospect is a private person who has not signed anything. The fields and their
 
 - **Estimate**: `Prospect.estimate_minor` (integer minor units, 0 to 999,999,999,999) and `estimate_currency` (three
   capital letters), both or neither (the service and a check constraint). Optional, set at creation or by an edit;
-  an edit may change the amount alone and keep the currency. It is a seller's guess: no contract, invoice or report
+  an edit may change the amount alone and keep the currency. A new currency must be on the currencies list in Settings,
+  Catalogs and not hidden (400 `currency_not_listed`); one the lead already has always stays. It is a seller's guess: no contract, invoice or report
   reads it.
 - **Pipeline totals** (`pipeline_totals` in `GET /api/crm/prospects/counts/`): one row per currency
   (`{currency, amount_minor, leads}`), never added together. They cover the **open** leads, the same rows as `open`:
