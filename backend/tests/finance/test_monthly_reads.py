@@ -113,7 +113,8 @@ def test_the_conflict_alert_reaches_finance_readers_and_owners_never_operators_o
         "both@example.test",
         "owner2@example.test",
     }
-    assert not any(amount in row.subject + row.body for row in rows for amount in AMOUNTS)
+    told = [without_random_values(row.subject + row.body) for row in rows]
+    assert not any(amount in text for text in told for amount in AMOUNTS)
 
     def listed(actor):
         return [a["id"] for a in actor.get(ALERTS).json()["results"]]

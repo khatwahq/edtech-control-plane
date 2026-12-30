@@ -16,8 +16,10 @@ Every report takes ``period`` (``core.periods``; default ``this_month``) and ``c
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from rest_framework import serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -58,16 +60,45 @@ def visible_client(user, params) -> Client | None:
     return found
 
 
-class MoneyView(APIView):
+def _period(params):
+    return parse_period(params) or parse_period({"period": "this_month"})
+
+
+class ReportView(APIView):
+    """One page. ``report`` answers it, and is what the page's file is made from (``library``)."""
+
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "head", "options"]
 
+    @staticmethod
+    def needs(user) -> None:
+        """Refuses a reader who lacks what the permission classes do not say, before the query is read."""
+
+    @classmethod
+    def allows(cls, user) -> bool:
+        """Whether the page opens for ``user``."""
+        asked = SimpleNamespace(user=user)
+        try:
+            cls.needs(user)
+        except APIException:
+            return False
+        return all(permission().has_permission(asked, None) for permission in cls.permission_classes)
+
+    def report(self, user, params) -> dict:
+        raise NotImplementedError
+
     def get(self, request):
-        key = expenses.may_read_profit_and_loss(request.user)  # refused before the query is read
-        period = parse_period(request.query_params) or parse_period({"period": "this_month"})
-        answer = Response(money.report(request.user, key, period, chosen_client(request.query_params)))
+        self.needs(request.user)
+        answer = Response(self.report(request.user, request.query_params))
         answer["Cache-Control"] = "no-store"
         return answer
+
+
+class MoneyView(ReportView):
+    needs = staticmethod(expenses.may_read_profit_and_loss)
+
+    def report(self, user, params) -> dict:
+        return money.report(user, expenses.may_read_profit_and_loss(user), _period(params), chosen_client(params))
 
 
 class _ReadsHealth(BasePermission):
@@ -81,29 +112,19 @@ class _ReadsNumbers(BasePermission):
         return rbac.effective_permissions(request.user).get("clients.business_metrics") == "all"
 
 
-class ClientHealthView(APIView):
+class ClientHealthView(ReportView):
     permission_classes = [IsAuthenticated, _ReadsHealth]
-    http_method_names = ["get", "head", "options"]
 
-    def get(self, request):
-        params = request.query_params
-        period = parse_period(params) or parse_period({"period": "this_month"})
-        answer = Response(health.report(request.user, period, chosen_client(params)))
-        answer["Cache-Control"] = "no-store"
-        return answer
+    def report(self, user, params) -> dict:
+        return health.report(user, _period(params), chosen_client(params))
 
 
-class KhatwaAiView(APIView):
+class KhatwaAiView(ReportView):
     permission_classes = [IsAuthenticated, _ReadsNumbers]
-    http_method_names = ["get", "head", "options"]
+    needs = staticmethod(ai.may_read_money)
 
-    def get(self, request):
-        ai.may_read_money(request.user)  # refused before the query is read
-        params = request.query_params
-        period = parse_period(params) or parse_period({"period": "this_month"})
-        answer = Response(khatwa_ai.report(request.user, period, chosen_client(params)))
-        answer["Cache-Control"] = "no-store"
-        return answer
+    def report(self, user, params) -> dict:
+        return khatwa_ai.report(user, _period(params), chosen_client(params))
 
 
 class _ReadsServers(BasePermission):
@@ -111,28 +132,19 @@ class _ReadsServers(BasePermission):
         return operations.server_key(request.user) is not None
 
 
-class OperationsView(APIView):
+class OperationsView(ReportView):
     permission_classes = [IsAuthenticated, _ReadsServers]
-    http_method_names = ["get", "head", "options"]
 
-    def get(self, request):
-        params, user = request.query_params, request.user
-        period = parse_period(params) or parse_period({"period": "this_month"})
-        answer = Response(operations.report(user, operations.server_key(user), period, visible_client(user, params)))
-        answer["Cache-Control"] = "no-store"
-        return answer
+    def report(self, user, params) -> dict:
+        period = _period(params)
+        return operations.report(user, operations.server_key(user), period, visible_client(user, params))
 
 
-class OverviewView(APIView):
+class OverviewView(ReportView):
     permission_classes = [IsAuthenticated, _ReadsNumbers]
-    http_method_names = ["get", "head", "options"]
 
-    def get(self, request):
-        params = request.query_params
-        period = parse_period(params) or parse_period({"period": "this_month"})
-        answer = Response(overview.report(request.user, period, chosen_client(params)))
-        answer["Cache-Control"] = "no-store"
-        return answer
+    def report(self, user, params) -> dict:
+        return overview.report(user, _period(params), chosen_client(params))
 
 
 class _ReadsLeads(BasePermission):
@@ -140,24 +152,15 @@ class _ReadsLeads(BasePermission):
         return sales.crm_key(request.user) is not None
 
 
-class SalesView(APIView):
+class SalesView(ReportView):
     """A lead is no client, so ``client`` is not read here."""
 
     permission_classes = [IsAuthenticated, _ReadsLeads]
-    http_method_names = ["get", "head", "options"]
 
-    def get(self, request):
-        user = request.user
-        period = parse_period(request.query_params) or parse_period({"period": "this_month"})
-        answer = Response(sales.report(user, sales.crm_key(user), period))
-        answer["Cache-Control"] = "no-store"
-        return answer
+    def report(self, user, params) -> dict:
+        return sales.report(user, sales.crm_key(user), _period(params))
 
 
 class CrmActivityView(SalesView):
-    def get(self, request):
-        user = request.user
-        period = parse_period(request.query_params) or parse_period({"period": "this_month"})
-        answer = Response(crm_activity.report(user, sales.crm_key(user), period))
-        answer["Cache-Control"] = "no-store"
-        return answer
+    def report(self, user, params) -> dict:
+        return crm_activity.report(user, sales.crm_key(user), _period(params))

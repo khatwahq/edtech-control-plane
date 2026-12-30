@@ -188,7 +188,7 @@ describe("describeCode", () => {
 const SERVER_PURGE_REASONS = [
   "wrong_client", "bad_request", "unknown_rows", "staff_in_registry", "users_would_change", "plan_changed", "backup_failed",
   "busy", "deploy_running", "command_missing", "not_uat", "real_lock_rule", "apply_failed", "plan_failed", "command_failed",
-  "config_error", "write_failed",
+  "config_error", "write_failed", "real_usage", "demo_data", "demo_check_failed",
 ];
 
 describe("the demo purge's failure codes", () => {
@@ -207,6 +207,7 @@ describe("the demo purge's failure codes", () => {
 
   const panelCodes = new Set([
     ...all(purge, /code = "([a-z_]+)"/g),
+    ...all(purge, /NOT_RUN = "([a-z_]+)"/g),
     ...all(purge, /return "([a-z_]+)", None/g),
     ...all(purge, /or "([a-z_]+)"\), None/g),
     ...all(purge, /return refusal or "([a-z_]+)"/g),
@@ -218,7 +219,7 @@ describe("the demo purge's failure codes", () => {
     ...["_gates", "finish"].flatMap((name) => all(body(golive, name), /_refuse\("([a-z_]+)"\)/g)),
     ...all(body(golive, "finish"), /code = "([a-z_]+)"/g),
     ...all(body(prechecks, "_check_server"), /refuse\("([a-z_]+)"\)/g),
-    ...["_purge", "set_stage_live", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
+    ...["_purge", "_set_stage", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
     // the bootstrap key's expiry is never checked for the purge's edtech-ops key
     ...all(body(remote, "_target"), /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => code !== "bootstrap_key_expired"),
     ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g),
@@ -244,7 +245,7 @@ describe("the demo purge's failure codes", () => {
   });
 
   it("reads in the asked language, with a general sentence for a server's new reason", () => {
-    expect(describePurgeCode("backup_failed", "en")).toBe("The database backup failed, so nothing was deleted.");
+    expect(describePurgeCode("backup_failed", "en")).toBe("The database backup failed, so this attempt deleted nothing on this server.");
     expect(describePurgeCode("backup_failed", "ar")).toBe(ar["purge.code.backup_failed"]);
     expect(describePurgeCode("a_new_reason", "en")).toBe("The demo data removal stopped (a_new_reason).");
     expect(describePurgeCode("a_new_reason", "ar")).toBe("حذف البيانات التجريبية وقف (a_new_reason).");

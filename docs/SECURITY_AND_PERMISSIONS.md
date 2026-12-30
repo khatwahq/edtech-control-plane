@@ -427,8 +427,22 @@ deployment of it is unfinished, `unknown` or `needs_human`; it has a server in s
 last run is `verified`, of the installed release, with a panel-verified signed `release.json`, and the server itself
 said it checked it (the gate); every such server has an ok off-site backup of the last 26 hours. The backup is a
 checklist item, not a hard block (owner, 2026-12-22): an Owner may override it with a written reason, which is kept on
-the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays. It
-writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
+the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays.
+**No demo data is deleted before every server proved it can finish**: each server in service must have answered the
+read-only `set-stage check` with `ready` in the last 24 hours (asked by `POST .../go-live/check/`, `clients.go_live`, no
+step-up), and the go-live job asks every server again, and does its dry run, before the first deletion on any of them. After the deletion each server is asked
+for a second dry run: only `nothing` counts (`demo_data_left` otherwise), it is audited (`client.demo_purge_verified`),
+and no server is told `set-stage live` before every server said it. Each of these tasks, when it starts, also compares
+the client's servers in service with those the run began with, and does nothing when one came or went
+(`servers_changed`). No answer, an old one or
+any other answer counts as no (`golive_scripts_too_old`), and nobody can override it. When the answer to a deletion is
+lost, the server's row says `may_have_removed` and the audit log has `client.demo_purge_unconfirmed`;
+`demo_data_removed` (yes, maybe, no) answers for every attempt so far, not the latest alone. Each server also has
+`applied` and `marked_live` (yes, maybe, no): the newest thing an attempt, or a check that a person asked for, learned of
+the server's stage, because one server can be Live already when the next one refuses. The client is then still in UAT,
+and the critical alert `clients.golive_partial` names those servers. It is looked at every minute outside a run: it is
+replaced when it would name others, and closes when a go-live ends well, when no server in service is or may be Live, or
+when the client is archived. It writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
 append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
 fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 
@@ -1960,7 +1974,7 @@ Excel sheet runs from right to left. Without one it keeps the API's column names
 | `leads` | `crm.export` and `crm.view` or `crm.manage` | the leads list, `GET /api/crm/prospects/`, in its order and under the caller's own scope (`own`: only theirs) | that list's, by the same names, its `sort` too: `search`, `stage`, `include_closed`, `next`, `never_contacted`, `assignee`, `source`, `subject`, `lost_reason`, `priority`, `created_from`, `created_to`, `activity_from`, `activity_to` |
 | `crm_activity` | the same as `leads` | the feed of every action on every lead, `GET /api/crm/activity/`, newest first and under the caller's own scope (`own`: the actions on their leads) | that feed's, by the same names: `seller`, `kind`, `outcome`, `stage`, `period` (with `from`, `to`) |
 
-- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`, and `reports.export` for the report files, 6.2zm) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
   amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
@@ -2036,8 +2050,10 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 | `GET /api/reports/sales/` | a CRM read permission; its scope decides the leads (`own`: those assigned to the reader). What a source's clients paid also needs `finance.revenue` and `clients.business_metrics` at scope all. No contact, note or activity text | 403; `collected` is `{"hidden": true}` |
 | `GET /api/reports/crm-activity/` | a CRM read permission; its scope decides the leads, and only what was done on them is counted | 403 |
 | `GET /api/reports/operations/` | a server read permission; rows are the servers its scope reaches. `deployments` also a deploy and a client read permission, `alerts` also an alert one | 403; for the two blocks `{"hidden": true}` |
+| `GET /api/reports/library/` | signed in: only the reports whose page opens for the reader, and when each was last downloaded (never by whom) | an empty list |
+| `POST /api/reports/library/`: a report as an Excel file | **`reports.export`** (dangerous) and what the report's own page needs, + step-up `exports.create` (last); 10 exports an hour. The file is made from the page's answer to the same reader; hidden blocks are named without a figure. Every attempt is audited (`reports.exported`): codes, the client's id and the sha256, never a figure or a name | 403 `permission_denied` |
 
-The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
+The pages have no permission of their own, so they can show nobody a figure they could not already read. Answers are `no-store`.
 Definitions: `docs/design/reports.md`.
 
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
@@ -2254,7 +2270,7 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
   on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on.
-  The window that lists the player's features and keyboard keys is off too; the keys still work. The student's watermark
+  The window that lists the player's features and keyboard keys is off too, as are its notes and repeat; the keys still work. The student's watermark
   is on (`watermark_enabled`) and small, so that the name, phone and date fit a phone; its settings are sent whole. The
   player's own `watermark` feature is not what draws it and is off, as in the set the platform tested on a real library.
   A library set up before any of these shows the difference at its next check, and an apply puts it right. The colour
@@ -2287,8 +2303,8 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
   Another, `video.settings_not_applied`: the service's answer to an apply or a create does not confirm the protection or
   player settings, so the lectures may be less protected than they must be. A setting that the answer shows as something
-  else counts, and so does an answer without `require_signed_urls`, the one of these settings that the service's document
-  promises to tell. It closes when an apply, a connect or a check shows as right that one and every setting an earlier
+  else counts, and so does an answer without `require_signed_urls` or `watermark_enabled`, the two of these settings that the
+  service is known to tell. It closes when an apply, a connect or a check shows as right those two and every setting an earlier
   job of the library found wrong (an answer that leaves one of them out closes nothing), or when the library is
   unlinked. A connect's test message that was not sent does not keep it open.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the

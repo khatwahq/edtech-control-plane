@@ -55,7 +55,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepare, ServerPrepareFile
+from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepare, ServerPrepareFile, StageCheck
 from features.models import FeatureFile, MacRotation, SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
@@ -85,6 +85,7 @@ __all__ = [
     "purge_demo_apply",
     "purge_demo_dry_run",
     "rotate_features",
+    "set_stage_check",
     "set_stage_live",
 ]
 
@@ -111,7 +112,8 @@ TIMEOUTS = {
     RemoteAction.ENDPOINTS_UPDATE: 5 * 60,
     RemoteAction.PURGE_DEMO_DRY_RUN: 3 * 60,
     RemoteAction.PURGE_DEMO_APPLY: 20 * 60,  # a database backup first
-    RemoteAction.SET_STAGE_LIVE: 2 * 60,
+    RemoteAction.SET_STAGE_LIVE: 4 * 60,  # the server asks its own dry run first
+    RemoteAction.SET_STAGE_CHECK: 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -921,15 +923,15 @@ def purge_demo_apply(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outco
     return _purge(server_id, row_id, apply=True)
 
 
-def set_stage_live(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
-    """``ssh edtech-ops@<server> set-stage live`` with ONE line on stdin (``actions.set_stage_stdin``): the server is
-    marked Live. ``row_id`` names the panel's record of the purge on this server, which must say it was purged
-    (``job_not_found``)."""
-    action = RemoteAction.SET_STAGE_LIVE
+def _set_stage(server_id, row_id, *, check: bool) -> transport.Outcome:
+    action = RemoteAction.SET_STAGE_CHECK if check else RemoteAction.SET_STAGE_LIVE
     try:
         _require_ssh_worker()
         # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
-        row = DemoPurgeServer.objects.filter(pk=row_id, server_id=server_id, purged=True).first()
+        row = DemoPurgeServer.objects.filter(pk=row_id, server_id=server_id, purged=not check).first()
+        if row is None and check:
+            # guard: unscoped-ok: the same, a check asked for before go-live
+            row = StageCheck.objects.filter(pk=row_id, server_id=server_id).first()
         if row is None:
             raise RemoteRefused("job_not_found")
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
@@ -938,10 +940,24 @@ def set_stage_live(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
         result = _connect_and_run(
-            target, action=action, username=actions.EDTECH_OPS_USER, command=actions.set_stage_command(), stdin=stdin,
+            target, action=action, username=actions.EDTECH_OPS_USER,
+            command=actions.set_stage_command(check=check), stdin=stdin,
         )  # fmt: skip
     except RemoteRefused as exc:
         _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
         raise
     _record_command(server_id, action, "", result=result)
     return result
+
+
+def set_stage_live(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> set-stage live`` with ONE line on stdin (``actions.set_stage_stdin``): the server is
+    marked Live. ``row_id`` names the panel's record of the purge on this server, which must say it was purged
+    (``job_not_found``)."""
+    return _set_stage(server_id, row_id, check=False)
+
+
+def set_stage_check(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> set-stage check``: whether the server can be marked Live. Read only. ``row_id`` names
+    a ``StageCheck``, or the panel's record of a purge that has not started on this server."""
+    return _set_stage(server_id, row_id, check=True)
