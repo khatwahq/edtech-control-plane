@@ -376,7 +376,7 @@ describe("Servers page: the host-key hold", () => {
     renderApp("/servers", meWith("servers.view", "servers.set_host_key"), serve(HELD));
     const panel = await openServer(user);
     const banner = within(panel.getByRole("region", { name: "Address or host key change on hold" }));
-    expect(banner.getByText("7 Jan 2030, 15:55")).toBeVisible(); // 13:55 UTC is 15:55 in Cairo
+    expect(banner.getByText(/^Until 7 Jan 2030, 15:55 \(Cairo time\)/)).toBeVisible(); // 13:55 UTC is 15:55 in Cairo
     expect(banner.getByText(/An Owner can revert/)).toBeVisible();
     const values = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("definition").map((value) => value.textContent);
     const labels = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("term").map((term) => term.textContent);
