@@ -64,9 +64,11 @@ PLAYER_COLOUR = "#64748B"
 # Off: what takes a lecture, or a picture of it, out of the player, where nobody has seen the student's watermark on it.
 # Full screen too: on an iPhone it opens the system's own player. The client's page has a full-screen button of its own.
 # And ``featuresModal``, the bar's window that lists the player's features and its keyboard keys; the keys themselves
-# (``shortcuts``) still work.
+# (``shortcuts``) still work. The owner wants no ``notes`` and no ``repeat`` either; from platform v1.4.3 on
+# the buttons of those two panels would not answer to the mouse.
 PLAYER_OFF = (
     "download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen", "featuresModal", "watermark",
+    "notes", "repeat",
 )  # fmt: skip
 # The student's name, phone and date come with the signed link, and ``watermark_enabled`` shows them. The player's own
 # ``watermark`` feature is not what draws them: the platform tested this whole set on a real library with it off. Small,
@@ -81,8 +83,8 @@ WATERMARK = {
 }
 # Named even where the service's default is the same: what a change does to an option it does not name is undocumented.
 PLAYER_ON = (
-    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl", "repeat",
-    "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
+    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl",
+    "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
     "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "shortcuts", "contextMenuBlock", "tokenRefresh",
 )  # fmt: skip
 CONTROLS = ("play", "volume", "speed", "captions", "quality", "seek")

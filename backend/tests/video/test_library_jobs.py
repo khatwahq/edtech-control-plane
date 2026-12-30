@@ -539,7 +539,7 @@ def test_the_player_never_lets_a_lecture_out_and_shows_a_short_bar():
     options = PLAYER["player_settings"]["features"]
     off = {name for name, on in options.items() if not on}
     out = {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
-    assert off == out | {"featuresModal", "watermark"} and options["shortcuts"] is True
+    assert off == out | {"featuresModal", "watermark", "notes", "repeat"} and options["shortcuts"] is True
     assert len(options) == 27  # all of them are named
     assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
 
