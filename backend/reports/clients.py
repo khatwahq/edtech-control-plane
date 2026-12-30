@@ -11,10 +11,12 @@ from fleet.models import Client, counted_from, in_totals
 
 def clients_of(client: Client | None, day: date | None = None) -> list[Client]:
     """The clients a report adds up, by name: those that count (on ``day``, when one is given), or only the one asked
-    for, counted or not. An archived one is in no report of numbers."""
+    for, counted or not, archived or not."""
+    if client is not None:
+        return [client]
     # guard: unscoped-ok: every client's name, for a reader of every client's numbers
     clients = Client.objects.exclude(status=Client.Status.ARCHIVED).order_by("name", "pk")
-    return list(in_totals(clients, day) if client is None else clients.filter(pk=client.pk))
+    return list(in_totals(clients, day))
 
 
 def client_since(client: Client) -> date:

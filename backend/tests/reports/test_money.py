@@ -19,7 +19,7 @@ from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.expenses.test_profit_loss import Books
 from tests.finance.test_revenue import credit
 from tests.finance.test_revenue import invoice as make_invoice
-from tests.fleet.conftest import live_client, make_client, make_server, uncounted_clients
+from tests.fleet.conftest import live_client, make_client, make_server, out_of_totals
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -219,7 +219,7 @@ def test_a_client_that_is_not_counted_changes_no_total_but_its_money_is_real(rea
     before = read(reader)["per_student"]
     assert before == {"amount_minor": 250, "collected_minor": 10_000, "students": 40, "measured": 1, "clients": 2}
     assert read(reader, "?period=last_month")["per_student"]["clients"] == 1  # it was not live yet
-    others = uncounted_clients()
+    others = out_of_totals()
     for client in others:
         students(client, TODAY, 1_000)
     assert read(reader)["per_student"] == before
@@ -238,7 +238,7 @@ def test_a_client_that_is_not_counted_changes_no_total_but_its_money_is_real(rea
 def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader, books):
     live = read(reader, f"?client={books.client.pk}")["client"]
     assert (live["counted"], live["counted_from"]) == (True, "2026-01-01")
-    for client in uncounted_clients():
+    for client in out_of_totals():
         students(client, TODAY, 20)
         books.client = client
         books.pay(date(2026, 12, 3), 3_000, "lms")

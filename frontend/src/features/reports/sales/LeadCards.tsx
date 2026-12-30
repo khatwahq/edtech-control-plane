@@ -14,7 +14,7 @@ import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { SalesReport } from "../reportsApi";
 import { amountText, countText, moneyText, percentOf } from "../words";
-import { parts } from "./words";
+import { parts, planName } from "./words";
 
 const LEADS_PATH = "/crm/leads";
 const mono = (text: string) => <span className="font-mono">{text}</span>;
@@ -81,9 +81,9 @@ export function PackagesCard({ report }: { report: SalesReport }) {
   const title = fill("What do they want to buy?");
   const rows = report.packages;
   if (report.new.count === 0) return <ReportCard title={title} chart={<CardNote>{fill("No lead came in during this period.")}</CardNote>} />;
-  const nameOf = (name: string | null) => name ?? fill("Not decided yet");
+  const nameOf = (name: string | null) => (name === null ? fill("Not decided yet") : planName(name, fill));
   const top = rows.find((row) => row.name !== null);
-  const sub = !top ? fill("Nobody chose a package yet.") : top.count * 2 > report.new.count ? fill("Most of them ask about {name}.", { name: top.name! }) : fill("The most asked for: {name}.", { name: top.name! });
+  const sub = !top ? fill("Nobody chose a package yet.") : top.count * 2 > report.new.count ? fill("Most of them ask about {name}.", { name: nameOf(top.name) }) : fill("The most asked for: {name}.", { name: nameOf(top.name) });
   return (
     <ReportCard title={title} sub={sub}
       chart={<Donut slices={parts(rows.map((row) => ({ key: row.name ?? "", name: nameOf(row.name), count: row.count })), fill("The rest")).map((one) => ({ key: one.key, label: one.name, fill: one.fill, value: one.count, short: countText(one.count) }))}>
