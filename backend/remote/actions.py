@@ -20,7 +20,9 @@ the result is checked again against the form the server accepts, so a bug in one
   form.
 - the root commands of the steps after the setup (§9 there), each the same unpack and check, then one script:
   :func:`prepare_app_command` (``server-app.sh`` for the client's folder) :func:`prepare_env_command` (``server-env.sh``
-  with four public values) and :func:`prepare_sites_command` (``server-sites.sh``).
+  with four public values) and :func:`prepare_sites_command` (``server-sites.sh``), and
+  :func:`prepare_harden_command` (``server-harden.sh``, then the panel's own root key line removed). Before the last one
+  the panel logs in as ``edtech-ops`` and sends ``ping``, which runs nothing.
 - ``panel-endpoints show`` and ``panel-endpoints set`` (GAP 15, deployments.endpoints; platform
   EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
   (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
@@ -90,6 +92,8 @@ class RemoteAction(models.TextChoices):
     PREPARE_APP = "prepare_app"  # after the setup: the deploy user, the app folder, the release's files
     PREPARE_ENV = "prepare_env"  # after the app step: the production env files, their secrets made on the server
     PREPARE_SITES = "prepare_sites"  # after the env files: the nginx sites and the certificate
+    PREPARE_PING = "prepare_ping"  # before the harden step: the panel's lasting login works, nothing else runs
+    PREPARE_HARDEN = "prepare_harden"  # the last step: the firewall, no root and no password login
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
     ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
     ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
@@ -480,6 +484,41 @@ def prepare_close_command(public_key: str) -> str:
     if not PREPARE_CLOSE_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
+
+
+# The harden step (§9), then, only when it ended well, the removal of the panel's own root key line in the SAME session:
+# root cannot log in again. The removal prints nothing (the script's result line stays the last one) and cannot fail the
+# step: the panel destroys the key right after, once the server refuses it.
+_HARDEN = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-harden.sh" </dev/null || rc=$?; cd /; rm -rf -- "$d"; [ "$rc" -eq 0 ] || exit "$rc"; '
+    "( f=/root/.ssh/authorized_keys; t=$(mktemp /root/.ssh/.cp-prepare.XXXXXX) && "
+    '{{ grep -v -F -- \'{blob}\' "$f" > "$t" || [ $? -eq 1 ]; }} && '
+    'chmod 600 "$t" && mv -f -- "$t" "$f" ) >/dev/null 2>&1 || true; exit 0'
+)
+PREPARE_HARDEN_FORM = re.compile(re.escape(_HARDEN.format(blob="@")).replace("@", KEY_BLOB.pattern))
+
+
+def prepare_harden_command(public_key: str) -> str:
+    command = _HARDEN.format(blob=key_blob(public_key))
+    if not PREPARE_HARDEN_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+PING = "ping"  # the dispatcher's no-op verb (platform EDTECH_OPS.md)
+PING_FAILED = "ops_login_failed"
+
+
+def ping_ok(lines: list[str]) -> bool:
+    """The dispatcher's own answer to :data:`PING`: the last line, exactly its result object."""
+    try:
+        data = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        return False
+    wanted = {"step": "result", "tool": "edtech-ops-dispatch", "status": "ok", "exit_code": 0, "verb": PING}
+    return isinstance(data, dict) and all(data.get(name) == value for name, value in wanted.items())
 
 
 def check_prepare_stdin(value) -> bytes:

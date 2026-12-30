@@ -13,13 +13,16 @@ hardening, the env files, nginx sites or the certificate.
 ## 1. Which key and which user
 
 - **A separate key pair, the existing per-server `ssh_bootstrap` credential** (fleet.ServerCredential: Ed25519,
-  generated in the ssh-worker by the Owner's host command `ssh_key generate --server <label> --kind bootstrap`,
-  encrypted with SSH_KEK at once, **destroyed 24 h after issue whatever happens**). Keys are still made only by the
-  host command (phase-3 §0: never an API). The panel **shows its public half only**, with its fingerprint and expiry,
+  generated in the ssh-worker, encrypted with SSH_KEK at once, **destroyed 24 h after issue whatever happens**).
+  - **Made from the panel** (owner, 17 Dec 2026; this replaces "never an API" of phase-3 §0 for these two keys): an Owner asks
+    with a step-up (`POST /api/servers/<id>/prepare/keys/`) and the ssh-worker makes what is missing. A private half never leaves it.
+  - Refused while the server is being prepared or deployed. The host command `ssh_key` still works, and is the only way to
+    rotate or destroy a key.
+  - The panel **shows its public half only**, with its fingerprint and expiry,
   for the Owner to give Contabo as the order's "SSH key" (or to add to root's `authorized_keys`).
 - **User `root`**, key login only (`PermitRootLogin prohibit-password`, what Contabo sets with an SSH key). The
   forced-command `ssh_edtech_ops` key keeps its narrow rights: it is only *written* to the server (`--pubkey`), never
-  used to log in during prepare. Both keys must exist before a prepare starts; the dialog names the two host commands.
+  used to log in during prepare. Both keys must exist before a prepare starts; the panel makes them.
 - **Root access ends as the last step, by the panel.** `edtech-ops-setup.sh` does not touch root's `authorized_keys`
   (read at platform `main` d3c3666), so after `status:"ok"` the panel runs one fixed root command that removes every
   line holding its own bootstrap key's base64 blob from `/root/.ssh/authorized_keys`, then checks that root now
@@ -59,7 +62,7 @@ hardening, the env files, nginx sites or the certificate.
 row locked at request); refused while the server has an active deployment.
 
 `requested` → (ssh-worker: host-key scan, no login) → `host_key_shown` → (Owner confirms) → `confirmed` → (Owner
-runs, after the pin's 1-hour hold) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
+runs; after the pin's 1-hour hold if the server was prepared before) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
 (ssh-worker, as root) → `closing` →
 **`ok`** | **`key_left`**; any step → **`failed`** with a fixed `failure_code`. Each step claims the row in its
 state, so a lost or repeated task does nothing. The beat tick fails a row stuck past its deadline (`timeout`).
@@ -75,13 +78,13 @@ status is 0. Anything else, a missing or unparsable last line included, is `fail
 
 The host key: the scan presents the server's Ed25519 fingerprint. If the server has no pin, the Owner compares it
 with the provider's console and confirms it: the panel pins it through `fleet.set_host_key` (the existing path:
-step-up `servers.set_host_key`, every Owner told, **the 1-hour hold**, any Owner can revert). If a pin exists and
+step-up `servers.set_host_key`, every Owner told; **a new server has no hold**, a server prepared before has the 1-hour hold). If a pin exists and
 matches, the job goes straight to `confirmed`; if it differs, the job fails `host_key_mismatch` with the critical
 host-key alert. Every later connection pins it before authentication; a pin changed after the confirmation refuses
 `host_key_changed`.
 
 On `ok`: the server moves `planned` → `provisioned` (it is fresh: no release, never deployed), audited.
-Events: `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
+Events: `server.ssh_keys_requested`, `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
 `remote.prepare_run` per SSH session (every root session told to all Owners); `server.prepare_finished` (outcome,
 code, result fields; alert `server.prepare_failed`, warning, resolved by a later `ok`); `server.prepare_key_left`
 (critical alert `server.prepare_root_key_left`). Never a key, stdin, the log or an address in the audit log.
@@ -89,7 +92,7 @@ code, result fields; alert `server.prepare_failed`, warning, resolved by a later
 ## 4. What the Owner sees (Servers sheet, Owner only: "Prepare server")
 
 1. The provisioning public key to add (copy-free: it is shown, selectable) with its fingerprint and expiry, or the
-   two host commands when a key is missing; the release (verified, with `server_scripts`); type the label; code.
+   a button that makes the missing keys; the release (verified, with `server_scripts`); type the label; code.
 2. The presented fingerprint, "compare it with the provider's console", Confirm (code); the hold's end.
 3. Run setup (label, code) → live progress (fetching, running, closing).
 4. `ok`: "Prepared. Next: First deploy with features file" → the client's deploy screen (#111's flow).
@@ -184,7 +187,7 @@ setup".
 
 The platform's signed release brings four more scripts since v1.3.1: `server-app.sh`, `server-env.sh`, `server-sites.sh`
 and `server-harden.sh`. Until now an Owner ran them by hand, and without them a first deploy cannot work. The panel runs
-them after the setup, one pull request each. **This section covers the frame they share and the first three.**
+them after the setup, one pull request each. **This section covers the frame they share and the four steps.**
 
 - **The frame** (`provisioning.STAGES`): a step has a state, a limit, the script's name in its result line, and the fields
   kept for the Owner. After the setup ended `ok`, the same ssh-worker job runs each step as a root session of its own with
@@ -229,9 +232,18 @@ them after the setup, one pull request each. **This section covers the frame the
   - **`sites_certificate_later`** (exit 4): Let's Encrypt did not answer or its limit was reached.
   - After both, **"Run again"** repeats the whole prepare: the earlier steps change nothing the second time. The one-time key
     lives 24 h; if DNS takes longer, a new key is needed. So: set the DNS records first, then prepare.
-- **One domain for each client.** The env files and the sites use the client's one recorded domain, so a client's second server
-  gets the same addresses. While that domain points to the other server, `sites` stops at `sites_dns_not_ready` and changes nothing.
-  A test server with a domain of its own needs a domain on the server's record: not built.
+- **One domain for each client.** The env files and the sites use the client's one recorded domain. A prepare of a client's second
+  server, while another of its servers is set up, is refused before anything runs: `second_server`. A test server with a domain of
+  its own needs a domain on the server's record: after 1 January 2027.
+- **`harden`** is the last step. `server-harden.sh` turns the firewall on (SSH limited, the web open) and root and password logins off.
+  - **Just before it**, the panel logs in with its lasting `edtech-ops` key and sends `ping`, which runs nothing. Without the right
+    answer the step does not start: `ops_login_failed`, and root's login stays on.
+  - The script checks by itself that a listed person's key works for `deploy`. If not, it changes nothing: `harden_lockout` (exit 5).
+  - **The panel's root key line goes in the same session**, only after a success: nobody can log in as root again. The closing step
+    then sees root refuse the key, which is the proof it needs, and destroys the key.
+  - The firewall drops more than five new SSH connections in 30 seconds from one address. From the `ping` to the end the panel opens
+    four.
+  - `harden_lost`: the server may be locked down already. "Run again" then cannot log in as root; the provider's console can.
 - **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
 - **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
   take no other, and a failure after the setup would come too late.
