@@ -153,7 +153,7 @@ describe("Client hub: People and support", () => {
       const user = userEvent.setup();
       await openTab(AR);
       await user.click(await screen.findByRole("button", { name: "الإجراءات: Pat Contact" }).catch(() => screen.findByRole("button", { name: /Pat Contact/ })));
-      await user.click(await screen.findByRole("menuitem", { name: "تعديل" }));
+      await user.click(await screen.findByRole("menuitem", { name: "عدّل" }));
       const dialog = await screen.findByRole("dialog", { name: "تعديل جهة اتصال" });
       expect(dialog.textContent).not.toMatch(ENGLISH);
       expect(latinWords(dialog.textContent ?? "")).toEqual([]);

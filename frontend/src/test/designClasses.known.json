@@ -140,10 +140,6 @@
  "components/ui/switch.tsx": {
   "bg-white": 1
  },
- "components/ui/tabs.tsx": {
-  "text-gray-600": 1,
-  "text-white": 1
- },
  "components/ui/tooltip.tsx": {
   "bg-gray-900": 1,
   "text-white": 1
@@ -508,13 +504,6 @@
  },
  "features/finance/Transactions.tsx": {
   "text-muted-foreground": 3
- },
- "features/fleet/BulkArchive.tsx": {
-  "bg-gray-50": 1,
-  "bg-red-50": 1,
-  "border-red-200": 1,
-  "text-gray-900": 1,
-  "text-white": 1
  },
  "features/fleet/ClientForm.tsx": {
   "mr-2": 1
