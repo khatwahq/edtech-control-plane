@@ -76,6 +76,7 @@ export function counted(n: number, language: Language, words: { en: [string, str
 }
 export const INVOICES = { en: ["invoice", "invoices"] as [string, string], ar: ["فاتورة واحدة", "فاتورتين", "فواتير", "فاتورة"] as [string, string, string, string] };
 export const CLIENTS = { en: ["client", "clients"] as [string, string], ar: ["عميل واحد", "عميلين", "عملاء", "عميل"] as [string, string, string, string] };
+export const STUDENTS = { en: ["student", "students"] as [string, string], ar: ["طالب واحد", "طالبين", "طلاب", "طالب"] as [string, string, string, string] };
 export const MONTHS = { en: ["month", "months"] as [string, string], ar: ["شهر", "شهرين", "شهور", "شهر"] as [string, string, string, string] };
 export const DAYS = { en: ["day", "days"] as [string, string], ar: ["يوم", "يومين", "أيام", "يوم"] as [string, string, string, string] };
 

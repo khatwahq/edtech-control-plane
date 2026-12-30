@@ -27,7 +27,7 @@ describe("Reports, Money", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
     expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);
     expect(await kpi("Not collected yet")).toHaveTextContent("EGP 1,850 of it is late");
-    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ their 7,940 students");
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ 7,940 students");
   });
 
   it("shows a chart and the same numbers as a table", async () => {
@@ -68,8 +68,14 @@ describe("Reports, Money", () => {
     open({ ...MONEY_REPORT, per_student: { amount_minor: null, students: null, measured: 0, clients: 11 } });
     expect(await kpi("Collected per student")).toHaveTextContent("Not measuredNo client sent its student numbers");
     const clients = await card("Money per client and month");
-    expect(row(clients, "Sample Client 09").at(-1)).toMatch(/^—This client sent no number of students, or it is not counted/);
+    expect(row(clients, "Sample Client 09").at(-1)).toMatch(/^—This client has no students yet, or sent no number of them, or it is not counted/);
     expect((await card("What should come in over the next 3 months?")).getByText(/^Not possible yet/)).toBeVisible();
+  });
+
+  it.each([["en", "Collected per student", "No students yet"], ["ar", "الإيراد لكل طالب", "لسه مفيش طلاب"]] as const)("does not say that nobody sent a number when it is zero (%s)", async (language, name, line) => {
+    const report = { ...MONEY_REPORT, per_student: { amount_minor: null, collected_minor: 0, students: 0, measured: 1, clients: 1 } };
+    if (language === "ar") arabic(report); else open(report);
+    expect((await kpi(name)).textContent).toMatch(new RegExp(`${line}$`));
   });
 
   it("warns about clients under half, and never hides the lowest behind the best", async () => {
@@ -106,14 +112,17 @@ describe("Reports, Money", () => {
     expect(await screen.findByRole("note")).toHaveTextContent("العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف. فلوسه بس هي المحسوبة.");
   });
 
-  it("says since when a client is counted, and nothing when the server does not say", async () => {
+  it("puts no go-live day beside the money: what was paid before it is in these numbers", async () => {
     const live = { ...MONEY_REPORT, client: { ...ONE, counted: true, counted_from: "2026-10-05" } };
     open(live, "/reports/money?client=c1");
-    expect(await screen.findByText("From the panel's own records: Sample Client 01 only. Counted from 5 Oct 2026.")).toBeVisible();
+    expect(await screen.findByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
+    expect(await kpi("Collected")).toBeVisible();
+    expect(plain()).not.toContain("5 Oct");
     expect(screen.queryByRole("note")).toBeNull();
     cleanup();
     arabic(live);
-    await waitFor(() => expect(plain()).toContain("محسوب من 5 أكتوبر 2026."));
+    expect(await kpi("اتحصّل")).toBeVisible();
+    expect(plain()).not.toContain("5 أكتوبر");
     cleanup();
     open({ ...MONEY_REPORT, client: ONE }, "/reports/money?client=c1");
     expect(await screen.findByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
@@ -123,14 +132,25 @@ describe("Reports, Money", () => {
   it("names the money that the students' figure is made of, not all that was collected", async () => {
     const report = { ...MONEY_REPORT, per_student: { amount_minor: 440, collected_minor: 3_493_600, students: 7940, measured: 9, clients: 11 } };
     open(report);
-    expect(await kpi("Collected per student")).toHaveTextContent("EGP 34,936 from 9 clients ÷ their 7,940 students");
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 34,936 from 9 clients ÷ 7,940 students");
     expect(screen.getByText("From the panel's own records: the money of every client.")).toBeVisible();
     cleanup();
     open({ ...report, per_student: { ...report.per_student, collected_minor: undefined } });
     expect(await kpi("Collected per student")).toHaveTextContent("Collected ÷ 7,940 students (9 clients)");
     cleanup();
     arabic(report);
-    await waitFor(() => expect(plain()).toContain("34,936 ج.م من 9 عملاء ÷ 7,940 طالب عندهم"));
+    await waitFor(() => expect(plain()).toContain("34,936 ج.م من 9 عملاء ÷ 7,940 طالب"));
+  });
+
+  it.each([
+    ["en", 1, 1, "EGP 50 from 1 client ÷ 1 student"], ["en", 2, 2, "EGP 50 from 2 clients ÷ 2 students"], ["en", 11, 11, "EGP 50 from 11 clients ÷ 11 students"],
+    ["ar", 1, 1, "50 ج.م من عميل واحد ÷ طالب واحد"], ["ar", 2, 2, "50 ج.م من عميلين ÷ طالبين"], ["ar", 3, 3, "50 ج.م من 3 عملاء ÷ 3 طلاب"], ["ar", 11, 11, "50 ج.م من 11 عميل ÷ 11 طالب"],
+  ] as const)("counts the clients and the students of that figure (%s, %i)", async (language, measured, students, line) => {
+    const report = { ...MONEY_REPORT, per_student: { amount_minor: Math.round(5000 / students), collected_minor: 5000, students, measured, clients: measured } };
+    if (language === "ar") arabic(report); else open(report);
+    const label = language === "ar" ? "الإيراد لكل طالب" : "Collected per student";
+    const text = (await kpi(label)).textContent!.replace(/[\u2066-\u2069]/g, "");
+    expect(text.endsWith(line)).toBe(true);
   });
 
   it("asks for one day for Today, and hides the changes when the comparison is off", async () => {
