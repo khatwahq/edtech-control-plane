@@ -267,7 +267,7 @@ describe("A client's finance page: the tabs", () => {
 
   it("links back to the client's page for a client reader", async () => {
     renderApp("/finance/contracts/c1?tab=contract", meWith("finance.view", "clients.view"), serve().handler);
-    expect(await screen.findByRole("link", { name: "Client page" })).toHaveAttribute("href", "/clients?client=c1");
+    expect(await screen.findByRole("link", { name: "Client page" })).toHaveAttribute("href", "/clients/c1");
   });
 });
 

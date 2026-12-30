@@ -1,8 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import type { ClientDetail } from "@/features/fleet/fleetApi";
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { BrandEditDetail, BrandEditSummary } from "./brandEditApi";
@@ -389,41 +388,4 @@ it("moves focus to the email field from the onboarding Brand step's problem coun
   await user.click(showFirst);
 
   expect(document.activeElement).toBe(email);
-});
-
-describe("the Brand link on the client sheet", () => {
-  const client: ClientDetail = {
-    ...CLIENT,
-    kind: "customer", stage: "uat", status: "active", support_policy: "stop",
-    support_until: null, contract_start: "2026-01-01", contract_end: null, notes: "", domain: "", version: 1,
-    pinned_release: null, pinned_release_tag: null, pin_attention: null,
-    update_eligibility: { allowed: true, reason: "support_active" },
-    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
-    contacts: [{ id: "p1", name: "Sample Contact", email: "sample@example.test", phone: OLD_PHONE, role_label: "Head teacher" }],
-  };
-
-  function serveClient(request: Request, url: URL): Response | undefined {
-    if (isEditList(request, url)) return list([]);
-    if (request.method !== "GET") return undefined;
-    if (url.pathname === "/api/clients/") {
-      const summary = Object.fromEntries(Object.entries(client).filter(([key]) => key !== "contacts"));
-      return Response.json(page([summary]));
-    }
-    if (url.pathname === "/api/clients/c1/") return Response.json(client);
-    return undefined;
-  }
-
-  it("links to the client's brand page for a brand editor", async () => {
-    renderApp("/clients?client=c1", meWith("clients.view", "clients.brand.edit"), serveClient);
-
-    const sheet = within(await screen.findByRole("dialog", { name: CLIENT.name }));
-    expect(sheet.getByRole("link", { name: "Brand" })).toHaveAttribute("href", BRAND_PAGE);
-  });
-
-  it("omits the Brand link for a client viewer without brand edit permission", async () => {
-    renderApp("/clients?client=c1", meWith("clients.view"), serveClient);
-
-    const sheet = within(await screen.findByRole("dialog", { name: CLIENT.name }));
-    expect(sheet.queryByRole("link", { name: "Brand" })).not.toBeInTheDocument();
-  });
 });
