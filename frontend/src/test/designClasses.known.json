@@ -501,10 +501,6 @@
  "features/finance/ServerTabs.tsx": {
   "text-muted-foreground": 3
  },
- "features/finance/Terms.tsx": {
-  "text-foreground": 1,
-  "text-muted-foreground": 2
- },
  "features/finance/Transactions.tsx": {
   "text-muted-foreground": 3
  },
