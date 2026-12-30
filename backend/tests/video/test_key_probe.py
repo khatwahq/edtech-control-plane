@@ -129,6 +129,30 @@ def test_a_clients_library_and_a_bad_address_are_refused_before_any_call(manager
     assert service == []
 
 
+@pytest.mark.parametrize(
+    "name", [KEY, ACCOUNT, SECRET, HOOK, KEY[:20], "abc", "A" * 64, "key_" + SECRET, "keyx", "KEY1"]
+)
+def test_a_secret_used_as_a_name_is_not_shown(name):
+    told = "\n".join(shape({name: "x", "data": {name: [{name: 1}]}}))
+    assert name not in told and f"<a name of {len(name)} characters>" in told
+
+
+def test_names_made_of_known_words_are_shown():
+    for name in ("api_key", "signingSecret", "library_uuids", "webhook_secret", "expires_at", "APIKey", "scopes"):
+        assert shape({name: None}) == [f"{name}: none"]
+
+
+def test_a_very_deep_answer_is_cut_and_an_echoed_account_key_is_no_new_one(service, monkeypatch):
+    deep: dict = {}
+    for _ in range(500):
+        deep = {"data": deep}
+    assert shape(deep)[-1].endswith("deeper than is shown")
+    own = "vsk_" + "acct_" + "Z3" * 16  # made up
+    monkeypatch.setenv("VSTREAM_ADMIN_KEY", own)
+    said = probe(*GOOD[:3], ok({"api_key": own}), ok({"data": ROW}))
+    assert "THE ACCOUNT'S OWN KEY IS IN THE ANSWER" in said and own[-4:] not in said and "LOOK IN THE DASHBOARD" in said
+
+
 def test_a_long_or_mixed_text_is_never_shown_even_under_a_harmless_name():
     for text in (SECRET, KEY, "A" * 8, "abc123", "x" * 21, "videos:read extra"):
         assert shape({"scopes": [text], "scope": text})[-1] == f"scope: text of {len(text)} characters"

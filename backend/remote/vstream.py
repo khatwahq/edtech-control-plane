@@ -21,6 +21,7 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 
+from core.security import constant_time_equals
 from video import services as video
 
 HOST = "api.v-stream.net"
@@ -339,6 +340,12 @@ def reaches(library_id: uuid.UUID, key: str) -> bool:
             return False
         raise
     return True
+
+
+def is_the_accounts(text: str) -> bool:
+    """Whether ``text`` is the account's own credential: one that an answer sends back is no new key."""
+    own = os.environ.get(KEY_ENV, "")
+    return bool(own) and constant_time_equals(own, text)
 
 
 def _object(data) -> dict:

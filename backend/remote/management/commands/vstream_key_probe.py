@@ -21,7 +21,135 @@ from video import services as video
 
 from ... import vstream
 
-_NAME = re.compile(r"[A-Za-z0-9_]{1,64}")
+# A field's name is shown only when every part of it is one of these words: a service could use a secret as a name. Any
+# other is told by its length, and its word is added here when it matters.
+_WORDS = frozenset(
+    [
+        "abilities",
+        "access",
+        "account",
+        "active",
+        "add",
+        "allowed",
+        "api",
+        "at",
+        "auto",
+        "base",
+        "bearer",
+        "client",
+        "code",
+        "connect",
+        "connected",
+        "count",
+        "created",
+        "credential",
+        "credentials",
+        "current",
+        "data",
+        "default",
+        "display",
+        "domain",
+        "domains",
+        "drm",
+        "embed",
+        "enabled",
+        "endpoint",
+        "error",
+        "errors",
+        "events",
+        "expires",
+        "expiry",
+        "exchange",
+        "hash",
+        "hook",
+        "host",
+        "id",
+        "ids",
+        "in",
+        "integration",
+        "is",
+        "key",
+        "keys",
+        "kind",
+        "label",
+        "last",
+        "level",
+        "libraries",
+        "library",
+        "limit",
+        "list",
+        "live",
+        "masked",
+        "message",
+        "meta",
+        "mode",
+        "name",
+        "origin",
+        "owner",
+        "permission",
+        "permissions",
+        "plain",
+        "plan",
+        "playback",
+        "player",
+        "policy",
+        "prefix",
+        "preset",
+        "primary",
+        "project",
+        "public",
+        "read",
+        "redeemed",
+        "ref",
+        "refresh",
+        "require",
+        "required",
+        "role",
+        "root",
+        "scope",
+        "scopes",
+        "secret",
+        "secrets",
+        "selected",
+        "session",
+        "settings",
+        "signed",
+        "signing",
+        "site",
+        "sites",
+        "status",
+        "success",
+        "sync",
+        "target",
+        "team",
+        "text",
+        "title",
+        "token",
+        "tokens",
+        "ttl",
+        "type",
+        "updated",
+        "url",
+        "urls",
+        "usage",
+        "used",
+        "user",
+        "uuid",
+        "uuids",
+        "value",
+        "vendor",
+        "version",
+        "video",
+        "videos",
+        "webhook",
+        "webhooks",
+        "wordpress",
+        "workspace",
+        "write",
+    ]
+)
+_PART = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
+_DEEPEST = 12
 _SITE = re.compile(r"https://[a-z0-9.-]{1,253}")
 # the fields whose words may be shown, and what such a word looks like: long or mixed text could be a secret
 _SAID = re.compile(r"(scopes?|abilities|permissions|library_access_mode|expires_at|expires_in|key_type)$")
@@ -40,25 +168,35 @@ def _kind(name: str, value) -> str:
     return f"text of {len(value)} characters"
 
 
-def shape(answer, at: str = "") -> list[str]:
+def _name(name: str) -> str:
+    parts = _PART.findall(name)
+    plain = "".join(parts) == name.replace("_", "") and all(part.lower() in _WORDS for part in parts)
+    return name if parts and plain and len(name) <= 64 else f"<a name of {len(name)} characters>"
+
+
+def shape(answer, at: str = "", deep: int = 0) -> list[str]:
     """One line for each field of an answer: its place, and its kind or length."""
+    if deep > _DEEPEST:
+        return [f"{at}: deeper than is shown"]
     if isinstance(answer, dict):
         lines = []
         for name, value in answer.items():
-            told = name if _NAME.fullmatch(name) else f"<a name of {len(name)} characters>"
-            lines += shape(value, f"{at}.{told}" if at else told)
+            told = _name(name)
+            lines += shape(value, f"{at}.{told}" if at else told, deep + 1)
         return lines or [f"{at}: empty"]
     if isinstance(answer, list):
-        lines = [line for value in answer[:_SHOWN_ITEMS] for line in shape(value, f"{at}[]")]
+        lines = [line for value in answer[:_SHOWN_ITEMS] for line in shape(value, f"{at}[]", deep + 1)]
         return [f"{at}: a list of {len(answer)}", *dict.fromkeys(lines)]
     return [f"{at}: {_kind(at.removesuffix('[]'), answer)}"]
 
 
-def texts(answer) -> list[str]:
+def texts(answer, deep: int = 0) -> list[str]:
+    if deep > _DEEPEST:
+        return []
     if isinstance(answer, dict):
-        return [text for value in answer.values() for text in texts(value)]
+        return [text for value in answer.values() for text in texts(value, deep + 1)]
     if isinstance(answer, list):
-        return [text for value in answer for text in texts(value)]
+        return [text for value in answer for text in texts(value, deep + 1)]
     return [answer] if isinstance(answer, str) else []
 
 
@@ -119,7 +257,10 @@ class Command(BaseCommand):
             raise CommandError(f"found {len(codes)} codes in the answer, expected one: nothing more was sent")
         self.asked = True
         given = vstream.redeem(codes[0], site)
-        keys = list(dict.fromkeys(text for text in texts(given) if _KEY.fullmatch(text)))
+        found = dict.fromkeys(text for text in texts(given) if _KEY.fullmatch(text))
+        keys = [text for text in found if not vstream.is_the_accounts(text)]
+        if len(keys) < len(found):
+            self.stdout.write("THE ACCOUNT'S OWN KEY IS IN THE ANSWER: this way is not safe to use")
         self.made = keys[0] if keys else None
         self._show("exchange", given)
         self.stdout.write(f"keys in the answer: {len(keys)}")
