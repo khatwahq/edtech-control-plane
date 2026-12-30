@@ -96,8 +96,7 @@ def _offsite_ok(server: Server) -> bool:
 
 
 def servers_of(client: Client, *, lock: bool = False) -> list[Server]:
-    # guard: unscoped-ok: the servers in service of a client the view found through for_user
-    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=prechecks.IN_SERVICE)
+    servers = purge.in_service(client.pk)
     if lock:
         servers = servers.select_for_update(no_key=True)
     return list(servers.order_by("pk"))
@@ -294,9 +293,14 @@ def finish(purge_id) -> str | None:
         rows = list(run.servers.select_related("server").order_by("server_id"))  # guard: unscoped-ok: the run's rows
         if run.state != DemoPurge.State.RUNNING or any(row.state in DemoPurgeServer.ACTIVE for row in rows):
             return None
-        failed = next((row for row in rows if row.state == DemoPurgeServer.State.FAILED), None)
+        stopped = [row for row in rows if row.state == DemoPurgeServer.State.FAILED]
+        # the server the run failed on, not one that was only left out because of it
+        # guard: not-a-secret: one of the fixed failure codes
+        failed = next((row for row in stopped if row.failure_code != purge.NOT_RUN), None)
         code, states, waived = "", [], False
-        if failed is not None:
+        if not purge.same_servers(run, rows) and failed is None:  # no server was marked Live after the change
+            code = "servers_changed"
+        elif failed is not None:
             code = failed.failure_code
         elif not all(row.purged for row in rows):  # never a live client with demo data left on a server
             code = "demo_data_left"

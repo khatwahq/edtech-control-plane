@@ -54,8 +54,10 @@ SSH_READY = "remote.purge_jobs.ready"
 SSH_RUN = "remote.purge_jobs.run"
 SSH_LIVE = "remote.purge_jobs.set_live"
 FINISH = "deployments.tasks.finish_golive"
+NOT_RUN = "aborted"  # the failure code of a server on which nothing ran, because the run ended elsewhere
 QUEUE_LIMIT = timedelta(hours=1)  # the ssh-worker runs one task at a time: a row may wait behind deploys
-RUN_LIMIT = timedelta(minutes=30)  # from the claim: a dry run and an apply with its backup
+RUN_LIMIT = timedelta(minutes=30)  # from the claim: two dry runs and an apply with its backup
+CHECK_WAIT = timedelta(minutes=10)  # how long a question may wait before it can be asked again (its task may be lost)
 CHECK_FRESH = timedelta(hours=24)  # how long a server's answer to the check counts
 DISPATCH_REJECTED = 126
 RESULT_STEP = "purge_demo"
@@ -223,21 +225,34 @@ def _purged(row: DemoPurgeServer) -> None:
     _end(row, S.PURGED)
 
 
+def in_service(client_id):
+    # guard: unscoped-ok: the servers in service of one client, for go-live's own rules
+    return Server.objects.filter(client_id=client_id, archived_at__isnull=True, status__in=prechecks.IN_SERVICE)
+
+
+def same_servers(purge: DemoPurge, rows: list[DemoPurgeServer]) -> bool:
+    return set(in_service(purge.client_id).values_list("pk", flat=True)) == {row.server_id for row in rows}
+
+
 def _advance(purge: DemoPurge) -> None:
     """With no server queued or running: the ready ones all start their purge, the purged ones are all told to go Live,
-    unless one failed (then they stay as they are, and the run ends). With nothing left, the default worker finishes.
-    The caller holds the client's lock."""
+    unless one failed or the client's servers are others by now (then the run ends: a ready one says that nothing ran on
+    it, a purged one stays purged and is not marked Live). With nothing left, the default worker finishes. The caller
+    holds the client's lock."""
     # guard: unscoped-ok: the rows of the purge (a system read)
     rows = list(purge.servers.order_by("server_id"))
     if any(row.state in (S.QUEUED, S.RUNNING) for row in rows):
         return
     waiting = [row for row in rows if row.state in (S.READY, S.PURGED)]
-    if waiting and not any(row.state == S.FAILED for row in rows):
+    if waiting and not any(row.state == S.FAILED for row in rows) and same_servers(purge, rows):
         # the servers of a run go through its three steps together: they are all ready, or all purged
         _next(waiting, SSH_RUN if waiting[0].state == S.READY else SSH_LIVE)
         return
     for row in waiting:
-        row.state = S.DONE
+        if row.purged:
+            row.state = S.DONE
+        else:
+            row.state, row.failure_code = S.FAILED, NOT_RUN
         row.save()
     transaction.on_commit(lambda: _send(FINISH, purge.pk))
 
@@ -270,7 +285,7 @@ def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
         code = ""
         # guard: unscoped-ok: the other servers of the same purge (a system read)
         if purge.state != P.RUNNING or purge.servers.filter(state=S.FAILED).exists():
-            code = "aborted"
+            code = NOT_RUN
         elif not _requester_may(purge.actor):
             code = "requester_not_allowed"
         elif server.client_id != purge.client_id:
@@ -419,7 +434,7 @@ def _newest_checks(client: Client, servers) -> dict:
 
 def _waiting(row: StageCheck | None) -> bool:
     open_ = row is not None and row.state in (StageCheck.State.QUEUED, StageCheck.State.RUNNING)
-    return open_ and row.created_at > timezone.now() - QUEUE_LIMIT
+    return open_ and row.created_at > timezone.now() - CHECK_WAIT
 
 
 def _fresh(row: StageCheck | None) -> bool:

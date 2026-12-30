@@ -721,12 +721,50 @@ def test_one_server_that_cannot_finish_keeps_every_servers_data(
     purged()
     assert_still_uat(world)
     assert server.sent == []
+    run = DemoPurge.objects.get()  # guard: unscoped-ok: test
+    states = {row.server_id: (row.state, row.failure_code) for row in run.servers.all()}
+    assert states == {world.server.pk: ("failed", "aborted"), other.pk: ("failed", "scripts_too_old")}
+    # guard: not-a-secret: one of the fixed failure codes
+    assert run.failure_code == "scripts_too_old" and other.label in notices[-1][1]
     server.by_address.clear()
     server.stages[other.address] = "live"  # Live already, and no run of ours purged it: refused before any purge
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
     # guard: not-a-secret: one of the fixed failure codes
     assert server.sent == [] and DemoPurge.objects.first().failure_code == "not_uat"  # guard: unscoped-ok: test
+
+
+def test_no_server_is_marked_live_when_the_clients_servers_changed(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    proven(clock, world, fake)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    real = purge.record_left
+
+    def one_more_server(*args, **kwargs):
+        second_server(world, monkeypatch)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(purge, "record_left", one_more_server)
+    purged()
+    assert_still_uat(world)
+    assert [mode for mode, _ in server.sent] == ["dry-run", "apply", "left"] and set(server.stages.values()) == {"uat"}
+    run = DemoPurge.objects.get()  # guard: unscoped-ok: test
+    assert run.failure_code == "servers_changed"  # guard: not-a-secret: one of the fixed failure codes
+
+
+def test_a_question_whose_task_was_lost_can_be_asked_again_after_ten_minutes(
+    clock, world, fake, fake_zot, django_capture_on_commit_callbacks, server
+):
+    proven(clock, world, fake)
+    boss, checks = owner_actor(clock), StageCheck.objects.all()  # guard: unscoped-ok: test
+    for _ in range(2):  # still waiting: the second time asks nothing more
+        assert ask(boss, world, django_capture_on_commit_callbacks).status_code == 202
+        assert checks.count() == 1
+    checks.update(created_at=timezone.now() - purge.CHECK_WAIT)
+    assert ask(boss, world, django_capture_on_commit_callbacks).status_code == 202
+    assert checks.count() == 2
 
 
 def test_who_may_ask_the_servers(clock, world, fake, fake_zot, django_capture_on_commit_callbacks, server, purged):

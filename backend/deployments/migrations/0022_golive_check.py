@@ -11,6 +11,9 @@ def unknown_applies(apps, schema_editor):
     them sent an apply was not recorded, so each one may have removed its demo data."""
     rows = apps.get_model("deployments", "DemoPurgeServer").objects.using(schema_editor.connection.alias)
     rows.filter(state="failed", purged=False).exclude(plan_sha256="").update(may_have_removed=True)
+    # a run in progress during the update: a server that is purged already goes on to be marked Live. One that is not
+    # was never asked whether it can finish: it stays unclaimed, nothing is deleted on it, and it times out
+    rows.filter(purged=True).update(ready=True)
 
 
 class Migration(migrations.Migration):
