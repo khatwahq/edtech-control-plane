@@ -100,6 +100,8 @@ export interface AiMoneyReport {
   totals: AiMoneyRow;
   cost_per_assessment_micro: number | null;
   seconds_per_assessment: number | null;
+  /** Teachers' recordings: in the totals and the client rows, but in neither average above. Absent from an older server; `cost_micro` is null while the server's cost is unknown. */
+  teacher_recordings?: { count: number; used_ms: number; cost_micro: number | null } | null;
   /** The period's minutes over all clients against the point where our own GPU is cheaper: a month's figure to show, and the same scaled to the period, which `reached` compares. */
   gpu: { used_ms: number | null; break_even_ms: number; break_even_month_ms: number; reached: boolean | null };
 }

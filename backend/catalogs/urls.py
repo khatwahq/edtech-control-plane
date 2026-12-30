@@ -9,7 +9,11 @@ urlpatterns = [
         route
         for name in services.KINDS
         for route in (
-            path(f"catalogs/{name}/", views.EntryCreateView.as_view(list_name=name), name=f"catalogs-{name}"),
+            path(
+                f"catalogs/{name}/",
+                (views.CurrenciesView if name in ("currencies",) else views.EntryCreateView).as_view(list_name=name),
+                name=f"catalogs-{name}",
+            ),
             path(
                 f"catalogs/{name}/order/", views.EntryOrderView.as_view(list_name=name), name=f"catalogs-{name}-order"
             ),
