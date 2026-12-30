@@ -18,7 +18,10 @@ import os
 import re
 import ssl
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
+
+from video import services as video
 
 HOST = "api.v-stream.net"
 LIBRARIES = "/api/v1/libraries"
@@ -27,10 +30,13 @@ TIMEOUT_SECONDS = 8
 MAX_BODY = 1024 * 1024
 MAX_PAGES = 40  # the list has 15 libraries on a page unless told otherwise
 MAX_DOMAINS = 200
+MAX_EVENTS = 50
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
 _ADMIN_KEY = re.compile(r"[\x21-\x7e]{16,255}")
 _WORD = re.compile(r"[a-z0-9_]{1,64}")
 _DOMAIN = re.compile(r"[\x21-\x7e]{1,253}")
+_URL = re.compile(r"[\x21-\x7e]{0,500}")
+_EVENT = re.compile(r"[a-z_.]{1,64}")
 
 NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, REJECTED, TOO_SOON, BAD_RESPONSE = (
     "not_configured",
@@ -64,7 +70,8 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200):
+def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200, read: bool = True):
+    """``read`` False: the status is the whole answer, and the body is not looked at."""
     admin_key = os.environ.get(KEY_ENV, "")
     if not _ADMIN_KEY.fullmatch(admin_key):
         raise ServiceError(NOT_CONFIGURED)
@@ -96,6 +103,8 @@ def _request(method: str, path: str, body: dict | None = None, *, expect: int = 
         raise ServiceError(REJECTED)
     if status != expect or len(data) > MAX_BODY:
         raise ServiceError(BAD_RESPONSE, unsure=True)  # a redirect included: it is never followed
+    if not read:
+        return None
     try:
         return json.loads(data.decode("utf-8"), parse_constant=_reject_constant)
     except (UnicodeDecodeError, ValueError, RecursionError):
@@ -131,6 +140,46 @@ def _domains(value) -> list[str]:
     return value
 
 
+def _url(value) -> str:
+    if not isinstance(value, str) or not _URL.fullmatch(value):
+        raise ValueError("url")
+    return value
+
+
+def _events(value) -> list[str]:
+    if not isinstance(value, list) or len(value) > MAX_EVENTS or not all(map(_is_event, value)):
+        raise ValueError("events")
+    return value
+
+
+def _is_event(value) -> bool:
+    return isinstance(value, str) and _EVENT.fullmatch(value) is not None
+
+
+def _player(value) -> dict:
+    """The options the panel sets, and no other: a logo's address or a new option is not its business."""
+    wanted = video.library_jobs.player("")["player_settings"]
+    if not isinstance(value, dict) or not isinstance(value.get("features", {}), dict):
+        raise ValueError("player")
+    found = {}
+    for name, like in wanted.items():
+        if name in value and name != "features":
+            found[name] = _like(value[name], like)
+    features = value.get("features", {})
+    found["features"] = {name: _yes_no(features[name]) for name in wanted["features"] if name in features}
+    return found
+
+
+def _like(value, like):
+    if isinstance(like, bool):
+        return _yes_no(value)
+    if isinstance(like, list):
+        if not isinstance(value, list) or len(value) > MAX_EVENTS:
+            raise ValueError("list")
+        return [_text(item, 64) for item in value]
+    return _text(value, 64)
+
+
 # The documentation names the two domain settings in no answer: one that is missing (or null) is left out, not guessed.
 _SETTINGS = {
     "require_signed_urls": _yes_no,
@@ -139,6 +188,24 @@ _SETTINGS = {
     "drm_policy": _word,
     "basic_drm_enabled": _yes_no,
 }
+# In no documented answer either, and their shape in one is a guess: what cannot be read is left out too. A create whose
+# library is there must not end as "not known" because of its player.
+_LOOSE = {
+    "player_settings_source": _word,
+    "player_settings": _player,
+    "webhook_url": _url,
+    "webhook_enabled": _yes_no,
+    "webhook_events": _events,
+}
+
+
+def _readable(row: dict) -> dict:
+    found = {}
+    for key, parse in _LOOSE.items():
+        with suppress(ValueError):
+            if row.get(key) is not None:
+                found[key] = parse(row[key])
+    return found
 
 
 def _identity(row) -> tuple[uuid.UUID, str]:
@@ -149,7 +216,7 @@ def _library(data) -> Library:
     row = data["data"]
     library_id, name = _identity(row)
     found = {key: parse(row[key]) for key, parse in _SETTINGS.items() if row.get(key) is not None}
-    return Library(library_id, name, found)
+    return Library(library_id, name, {**found, **_readable(row)})
 
 
 def _page(data) -> list[tuple[uuid.UUID, str]]:
@@ -205,3 +272,8 @@ def update_library(library_id: uuid.UUID, settings: dict) -> Library:
     """Changes the named settings. What the service does with one that is not named is undocumented."""
     path = f"{LIBRARIES}/{uuid.UUID(str(library_id))}"
     return _one(_request("PUT", path, settings), library_id=library_id)
+
+
+def send_test_webhook(library_id: uuid.UUID) -> None:
+    """The service sends a signed test message to the library's webhook. Whether it arrived is not in the answer."""
+    _request("POST", f"{LIBRARIES}/{uuid.UUID(str(library_id))}/webhooks/test", {}, read=False)

@@ -6,13 +6,13 @@
 | ``clients/``, ``clients/<id>/`` | GET | ``video.view`` |
 | ``clients/<id>/library/`` | PUT, DELETE (``?version=``) | ``video.manage``, step-up ``video.client`` |
 | ``clients/<id>/library/job/`` | GET the newest job | ``video.view`` |
-| ``clients/<id>/library/create/``, ``.../apply/`` | POST | ``video.manage``, step-up ``video.client`` |
+| ``.../library/create/``, ``.../apply/``, ``.../connect/`` | POST | ``video.manage``, step-up ``video.client`` |
 | ``clients/<id>/library/check/`` | POST | ``video.manage`` |
 | ``clients/<id>/plan/`` | POST a new version | ``video.manage``, step-up ``video.client`` |
 | ``rates/`` | GET | ``video.costs`` |
 | ``rates/`` | POST a new version | ``video.costs`` and an Owner, step-up ``video.rates`` |
 
-The four job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
+The five job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
 
 Money is whole millionths of a US dollar (``*_micro``), sizes are bytes. A markup or a package price is null for a
 reader with neither ``video.costs`` nor ``video.manage``; ``may_see_prices`` says so.
@@ -161,6 +161,9 @@ def _job(found: library_requests.Latest) -> dict:
     row = found.job
     return {
         "library_version": found.library_version,
+        "library_id": str(found.library_uuid) if found.library_uuid else None,  # linked now, whatever the job says
+        "connected_at": found.connected_at,
+        "server": found.server,
         "job": row
         and {
             "id": str(row.pk),
@@ -169,6 +172,7 @@ def _job(found: library_requests.Latest) -> dict:
             "failure_code": row.failure_code,
             "library_name": row.name,
             "domains": row.domains,
+            "test_sent": row.test_sent,
             "library_id": str(row.library_uuid) if row.library_uuid else None,
             "settings_before": row.settings_before,
             "settings": row.settings_found,

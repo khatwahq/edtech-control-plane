@@ -22,6 +22,11 @@ urlpatterns = [
         views.LibraryRequestView.as_view(action="apply"),
         name="video-library-apply",
     ),
+    path(
+        "video/clients/<uuid:pk>/library/connect/",
+        views.LibraryRequestView.as_view(action="connect"),
+        name="video-library-connect",
+    ),
     path("video/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="video-client-plan"),
     path("video/rates/", views.RatesView.as_view(), name="video-rates"),
 ]
