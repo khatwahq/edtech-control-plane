@@ -1,7 +1,8 @@
 import { configureStore } from "@reduxjs/toolkit";
 import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { Provider } from "react-redux";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, type RouteObject, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
 import { PreferencesProvider } from "@/i18n";
@@ -24,13 +25,13 @@ async function clientsList(request: Request, url: URL, handler: Handler): Promis
 }
 
 /**
- * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me`, `handler` answers the
+ * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me` (a write to it asks `handler` first), `handler` answers the
  * rest (a missing answer is a 404). Returns the router and the fetch mock.
  */
-export function renderApp(path: string, me: Me, handler: Handler = () => undefined) {
+export function renderApp(path: string, me: Me, handler: Handler = () => undefined, pages: RouteObject[] = routes) {
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
-    if (url.pathname === "/api/me/") return Response.json(me);
+    if (url.pathname === "/api/me/") return (request.method === "GET" ? undefined : await handler(request.clone(), url)) ?? Response.json(me);
     return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
@@ -38,7 +39,7 @@ export function renderApp(path: string, me: Me, handler: Handler = () => undefin
     reducer: { [api.reducerPath]: api.reducer },
     middleware: (getDefault) => getDefault().concat(api.middleware),
   });
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const router = createMemoryRouter(pages, { initialEntries: [path] });
   render(
     <Provider store={store}>
       <PreferencesProvider>
@@ -48,4 +49,9 @@ export function renderApp(path: string, me: Me, handler: Handler = () => undefin
     </Provider>,
   );
   return { router, fetch, store };
+}
+
+/** Renders one part of a page alone for `me`, with `fetch` answered as renderApp does. */
+export function renderPart(part: ReactElement, me: Me, handler?: Handler) {
+  return renderApp("/", me, handler, [{ path: "/", element: <Outlet context={me} />, children: [{ index: true, element: part }] }]);
 }
