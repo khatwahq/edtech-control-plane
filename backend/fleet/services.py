@@ -313,8 +313,9 @@ def _set_client_status(actor, client: Client, version, request, *, archive: bool
             )
         rbac.require_session(actor, request)
         client.status = Client.Status.ARCHIVED if archive else _restored_status(client)
+        client.archived_at = timezone.now() if archive else None
         client.version += 1
-        client.save(update_fields=["status", "version", "updated_at"])
+        client.save(update_fields=["status", "archived_at", "version", "updated_at"])
         if archive:
             _record("clients.archived", request, actor, target_type="client", target_id=client.pk)
         else:
