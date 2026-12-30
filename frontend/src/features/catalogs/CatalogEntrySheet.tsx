@@ -121,7 +121,8 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
   const complete = !!name.trim() && (!plan || (Number(vcpu) >= 1 && Number(ramGb) > 0 && Number(disk) >= 1));
   const number = (label: string, key: "vcpu" | "ramGb" | "disk", field: string) => (
     <Field label={fill(label)} error={wrong(field)} hint={savedNow(key)} required>
-      <Input type="number" min={field === "ram_mb" ? 0.5 : 1} step={field === "ram_mb" ? 0.5 : 1} dir="ltr" className="rtl:text-end" value={typed[key]} onChange={(event) => put({ [key]: event.target.value })} />
+      <Input type="number" min={field === "ram_mb" ? 0.5 : 1} step={field === "ram_mb" ? 0.5 : 1} dir="ltr" value={typed[key]}
+        className="[appearance:textfield] rtl:text-end [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none" onChange={(event) => put({ [key]: event.target.value })} />
     </Field>
   );
   return (
