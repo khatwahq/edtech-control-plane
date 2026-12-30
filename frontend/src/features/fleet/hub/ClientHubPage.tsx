@@ -116,7 +116,12 @@ export function ClientHubPage() {
         }
         actions={(
           <>
-            {canSuspend && <SuspendActions client={client} />}
+            {/* apart from Go live, so that nobody presses the wrong one: a gap and a line, and on a phone a row of its own at the end */}
+            {canSuspend && (
+              <div className="flex flex-wrap items-center gap-2 empty:hidden max-sm:order-last max-sm:w-full max-sm:border-t max-sm:border-line max-sm:pt-3 sm:me-4 sm:border-e sm:border-line sm:pe-6">
+                <SuspendActions client={client} />
+              </div>
+            )}
             {ownActions ?? (client.domain && (
               <Button variant="secondary" asChild>
                 <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">
