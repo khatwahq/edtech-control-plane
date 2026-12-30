@@ -84,6 +84,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Your role cannot read the packages, so the plan's name is typed.": "دورك مش مسموح له يشوف الباقات، فاسم الباقة بيتكتب بالإيد.",
   "There are no packages. Add one from the lists.": "مفيش باقات، ضيف من القوايم",
   "Manage this list": "إدارة القايمة",
+  "The contract's plan: {plan}": "باقة العقد: {plan}",
   "Could not load the packages.": "ما قدرناش نحمّل الباقات.",
   "It cannot be saved: there is no package to choose.": "مينفعش يتسجّل: مفيش باقة تختارها.",
   "It cannot be saved until the packages load.": "مينفعش يتسجّل لحد ما الباقات تتحمّل.",

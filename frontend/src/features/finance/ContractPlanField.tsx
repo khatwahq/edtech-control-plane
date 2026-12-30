@@ -55,6 +55,8 @@ export function ContractPlanField({ value, recorded, packages: { typed, packages
         <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-line bg-soft px-3 py-2.5 text-[13px] text-t2">
           {off === "failed" ? <QueryError compact title={tx("Could not load the packages.")} error={failure} retry={retry} /> : <><span role="status">{tx(NO_PACKAGES)}</span>{link}</>}
         </div>
+        {/* it stays in the form, though nothing can be picked now */}
+        {recorded?.plan && <p className="m-0 text-[12.5px] leading-[1.6] text-t2">{tx("The contract's plan: {plan}", { plan: recorded.plan })}</p>}
         <FormError message={error} />
       </div>
     );

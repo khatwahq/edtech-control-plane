@@ -487,6 +487,7 @@ describe("Contracts", () => {
       let answer = () => apiError(500, "server_error");
       const { dialog, user } = await openNew(language, () => answer());
       expect(await dialog.findByText(words.failed)).toBeVisible();
+      expect(dialog.queryByText(/contract's plan|باقة العقد/)).toBeNull(); // a new contract has none
       expect(dialog.queryByRole("textbox", { name: words.plan })).toBeNull();
       const save = dialog.getByRole("button", { name: words.save });
       expect(save).toBeDisabled();
@@ -497,9 +498,10 @@ describe("Contracts", () => {
       expect(save).toBeEnabled();
     });
 
-    it("a new version waits for the packages too, though it has a plan", async () => {
+    it("a new version waits for the packages too, and still shows the contract's own plan", async () => {
       const { dialog } = await open(() => apiError(500, "server_error"));
       expect(await dialog.findByText("Could not load the packages.")).toBeVisible();
+      expect(dialog.getByText("The contract's plan: Growth")).toBeVisible();
       expect(dialog.queryByRole("textbox", { name: "Plan" })).toBeNull();
       expect(dialog.getByRole("button", { name: "Record version" })).toBeDisabled();
     });
