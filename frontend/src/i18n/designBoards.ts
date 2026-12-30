@@ -1,5 +1,7 @@
 import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
+import { HOST_KEY_AR } from "./designBoardsHostKey";
+import { FORMS_AR } from "./designBoardsForms";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
@@ -799,8 +801,6 @@ const BASE_AR: Record<string, string> = {
  "No passwords, keys or other secrets: they never belong in the panel.": "من غير باسوردات أو مفاتيح أو أي أسرار: مكانها مش في اللوحة.",
  "Address": "العنوان",
  "A new server starts planned.": "السيرفر الجديد بيبدأ مخطط.",
- "Read only in this form. Change them with “Set address and host key” on the server's page: it asks for a fresh authenticator code and starts a 1-hour hold.": "للقراءة بس في الفورم دي. غيّرهم من «حدّد العنوان ومفتاح السيرفر» في صفحة السيرفر: هيطلب كود جديد من تطبيق المصادقة ويبدأ ساعة انتظار.",
- "Not set here. Once the server is created, set them with “Set address and host key” on its page: it asks for a fresh authenticator code and starts a 1-hour hold.": "مش بيتحددوا هنا. بعد ما السيرفر يتعمل، حددهم من «حدّد العنوان ومفتاح السيرفر» في صفحته: هيطلب كود جديد من تطبيق المصادقة ويبدأ ساعة انتظار.",
  "Read only. Only someone with servers.set_host_key can change them, with a fresh authenticator code.": "للقراءة بس. اللي معاه صلاحية servers.set_host_key بس يقدر يغيّرهم، بكود جديد من تطبيق المصادقة.",
  "Renewal date": "تاريخ التجديد",
  "Provider reference": "المرجع عند المزوّد",
@@ -914,4 +914,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...SERVER_OPS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
