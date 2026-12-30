@@ -19,7 +19,7 @@ from tests.aireviewer.conftest import (  # noqa: F401  (the shared fixtures)
     link,
     unthrottled_step_ups,
 )
-from tests.fleet.conftest import make_client, make_server
+from tests.fleet.conftest import live_client, make_server, uncounted_clients
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -42,8 +42,8 @@ def reader(db, clock):  # noqa: F811
     return sign_in(clock, "ai.reader@example.test", {**ALL_KEYS, "clients.business_metrics": "all"})
 
 
-def client_named(name: str):
-    row = make_client(name=name)
+def client_named(name: str, since: date = date(2026, 1, 1)):
+    row = live_client(since, name=name)
     row.server = make_server(client=row)
     return row
 
@@ -77,7 +77,7 @@ def test_the_platforms_numbers_and_the_same_days_before(reader):
     say(one, TODAY, 10, 10, 80.0, students=12, active=48)
     say(two, TODAY, 5, 0, None, students=3, active=52)
     data = read(reader)
-    assert data["minutes"] == {"count": 21, "previous": 10.5, "change_bp": 10_000}
+    assert data["minutes"] == {"count": 21, "previous": 10.5, "change_bp": 10_000, "compared_clients": 2}
     assert (data["attempts"]["count"], data["attempts"]["previous"]) == (40, 20)
     assert data["score"] == {"average": 65.0, "previous": 50.0}  # 30 recordings at 60 and 10 at 80
     assert data["students"] == {"count": 15, "share_of_active_bp": 1_500}
@@ -160,3 +160,60 @@ def test_a_long_period_is_by_month_only(reader):
     data = read(reader, "?period=this_year")
     assert data["by_day"] == [] and len(data["by_month"]) == 12
     assert read(reader, "?period=lifetime")["period"]["from"] == "2026-03-01"
+
+
+def test_a_client_that_is_not_counted_changes_no_total(reader):
+    one = client_named("One")
+    say(one, date(2026, 11, 3), 10, 20, 50.0)
+    say(one, TODAY, 20, 30, 60.0)
+    pages = ("", "?period=lifetime")
+    before = [read(reader, query) for query in pages]
+    for row in uncounted_clients():
+        row.server = make_server(client=row)
+        for day in (date(2025, 5, 1), date(2026, 11, 3), TODAY):  # a trial's first day begins no lifetime
+            say(row, day, 500, 700, 99.0, students=90, active=100)
+    assert [read(reader, query) for query in pages] == before
+
+
+def test_a_client_that_went_live_since_is_neither_growth_nor_its_trial_a_fall(reader):
+    one, newer = client_named("One"), client_named("Newer", date(2026, 12, 10))
+    say(one, date(2026, 11, 3), 10, 20, 50.0)
+    say(one, TODAY, 15, 30, 60.0)
+    say(newer, date(2026, 11, 3), 900, 900, 99.0)  # on trial
+    say(newer, date(2026, 12, 9), 900, 900, 99.0)
+    say(newer, date(2026, 12, 11), 100, 10, 60.0)
+    data = read(reader)
+    assert data["minutes"] == {"count": 115, "previous": 10, "change_bp": 5_000, "compared_clients": 1}
+    assert (data["attempts"]["count"], data["attempts"]["change_bp"]) == (40, 5_000)
+    assert data["score"] == {"average": 60.0, "previous": 50.0}
+    assert [row["minutes"] for row in data["by_month"]][-2:] == [10, 115]
+    assert {row["client"]["name"]: row["minutes"] for row in data["by_client"]} == {"One": 15, "Newer": 100}
+    then = read(reader, "?period=last_month")
+    assert [row["client"]["name"] for row in then["by_client"]] == ["One"]
+
+
+def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
+    for row in uncounted_clients():
+        row.server = make_server(client=row)
+        say(row, date(2026, 11, 3), 10, 20, 50.0)
+        say(row, TODAY, 15, 30, 60.0)
+        data = read(reader, f"?client={row.pk}")
+        assert (data["client"]["counted"], data["client"]["counted_from"]) == (False, None)
+        assert data["minutes"] == {"count": 15, "previous": 10, "change_bp": 5_000, "compared_clients": 1}
+        assert [(line["counted"], line["minutes"]) for line in data["by_client"]] == [(False, 15)]
+        assert read(reader, f"?client={row.pk}&period=lifetime")["period"]["from"] == "2026-11-03"
+
+
+def test_the_ai_money_of_a_client_that_is_not_counted_is_real(reader, clock, fake):  # noqa: F811
+    trial, quiet, _ = uncounted_clients()
+    for client in (trial, quiet):
+        made = link(reader, clock, client)
+        tenant = next(row for row in fake.tenants.values() if row["id"] == made["tenant"]["id"])
+        if client is trial:
+            fake.add_cost(tenant, speech=40 * USD, attempts=100, billed_ms=750 * MINUTE)
+    data = read(reader)
+    assert data["money"]["totals"]["provider_micro"] == 40 * USD
+    assert (data["subscribed"], data["minutes_left"]["clients"]) == (0, [])
+    rows = [(row["client"]["name"], row["counted"], row["minutes"]) for row in data["by_client"] if row["money"]]
+    assert rows == [("Trial", False, None)]
+    assert data["by_client"][0]["money"]["provider_micro"] == 40 * USD

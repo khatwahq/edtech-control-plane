@@ -11,6 +11,9 @@ permission and no write. Each page is one request that joins what the other apps
 | Comparison | always, in `compared_with`: this month and this year against the **same days** of the one before, last month against the whole month before it, the others against as many days right before. Lifetime: `null`. The page's switch only shows or hides it |
 | Change | `change_bp`, basis points; `null` when there was nothing above zero before |
 | Client | `client` = an id. What belongs to the whole company is then `null`, with `why` = `company_wide` |
+| Counted | A client counts in the totals only when it is a customer (`kind`), is live (`stage`) and has a go-live day (`went_live_at`), and only from that Cairo day on. Trials, our own clients and the days before go-live stay stored and are in no total, no month, no trend and no comparison. The rule is in one place, `fleet.models.in_totals` and `counted_days` |
+| Money | An amount that was invoiced or paid is real and stays in, whoever the client is. A ratio, as the money per student, has the same clients above and below the line |
+| One client that is not counted | Asked for by `client`, the report is of its own numbers, and `client.counted` is `false`. For a counted one `client.counted_from` is the day it went live |
 | Not known | `null` and never zero: the page says «مش متقاس». `why` or a count of clients (`measured` of `clients`) says the reason |
 | Permission | that of the pages the figures come from. Without it: 403, nothing partial |
 | Months | the period's own, and at least the last 6, ending with the period's last month; 24 at most |
@@ -29,7 +32,7 @@ in the figure but beside it, in `without_rate`, per currency.
 | --- | --- |
 | `collected`, `invoiced` | the period, the period before, the change. Collected: payments minus refunds by the day received. Invoiced: issued invoices minus credit notes by the day issued |
 | `owed` | open on invoices **today**, whatever the period; the late part, by age (0 to 30, 31 to 60, over 60 days after the due date), and the five latest invoices |
-| `per_student` | collected, over the students of the clients that reported a number in the week that ends with the period. All the money over the students that are known, as the board has it: `measured` of `clients` has to stand beside it |
+| `per_student` | collected over students, both of the clients that count and reported a number in the week that ends with the period (`collected_minor`, `students`): `measured` of `clients` has to stand beside it |
 | `by_month` | invoiced and collected |
 | `by_kind` | what came in, by what it was for: `upfront`, `revenue_share`, `khatwa_ai`, `vstream`, `other`, `untagged` (nobody said) |
 | `days_to_pay` | from the invoice's day to the day of the payment that settled it, for invoices issued in the months shown and fully paid; `unpaid` counts the others |
@@ -68,7 +71,7 @@ shows, a few points apart.
 - The invoice's **amount** does not change the score, only how late it is: the board names both, and an amount needs a scale nobody gave.
 - `reasons` are codes, the most urgent first: `no_report`, `no_students`, `active_fell`, `few_active`, `invoice_late`, `growing`, `steady`. The page writes the
   sentence from them and the row's numbers.
-- `by_month`: the same score at each month's end, with what was unpaid **then**. A client is counted from the month it was added.
+- `by_month`: the same score at each month's end, with what was unpaid **then**. A client is counted from the month it went live, and only its days since then are in any number: one live for less than 30 days has no growth, up or down.
 
 **Where the board shows what is not reported:** 4 of its 9 features (codes, community, parents, certificates) are in no report, so `features`
 names them in `not_reported` and the score counts the other 5. The AI column of the board is the minutes **left**, which only the Khatwa AI
@@ -84,6 +87,10 @@ Needs `clients.business_metrics` and what the Money tab of Khatwa AI needs. Two 
 | the Khatwa AI service and the plans kept here | `money` (the Money tab's own report: revenue, cost by provider, server, profit, margin) and `minutes_left`. In US dollars, never converted. When the service is off or silent: `null` and `why` |
 | the usage history kept here | `provider_cost_per_minute`, by the month a client's cycle started in, without the service's server |
 
+- The platforms' numbers are of the clients that count, from the day each went live. `change_bp` compares only the clients that were live
+  through both spans (`compared_clients`): one that went live since is not growth. `minutes_left` is of the clients that count today.
+- The money is the Money tab's own, of every client. One that is not counted and has money in the period keeps a row in `by_client`,
+  with `counted` = `false`, its money and no numbers.
 - The two count minutes apart: the platform by the length of a recording until its result is in, the service by what it charged. They can
   differ a little and are never added or mixed.
 - The average score is weighted by the recordings of each day.
@@ -98,6 +105,8 @@ and how often a student comes back. All three are planned in `edtech-learning/1`
 
 Needs a server read permission, and shows the servers in service that it reaches. `deployments` and `alerts` keep their own permissions; without
 them the block is `{"hidden": true}`.
+
+It is about the servers we run, so a trial's and our own servers are in it too: nothing here adds up clients.
 
 | Block | What it is |
 | --- | --- |

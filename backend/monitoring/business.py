@@ -36,7 +36,7 @@ from django.db.models.functions import Cast, TruncMonth
 from django.utils import timezone
 
 from core.periods import MAX_MONTHS, Period, months_between
-from fleet.models import Client, Server
+from fleet.models import Client, Server, counted_days, in_totals
 
 from .models import ACTIVITY_COUNTERS as COUNTERS
 from .models import ACTIVITY_FIELDS as FIELDS
@@ -328,14 +328,14 @@ MEASURED_DAYS = 7  # a client whose newest number is older than this is not meas
 
 def students_near(user, day: date, client=None) -> tuple[dict, int, int]:
     """``({client id: students}, clients measured, clients there are)`` at the end of ``day``: each client's newest
-    known total of the week that ends with it. Archived clients are not counted among those there are."""
+    known total of the week that ends with it, over the clients that count that day (``fleet.models.in_totals``).
+    ``client``: that one alone, counted or not. Archived clients are not counted among those there are."""
     # guard: unscoped-ok: the number of clients, for a reader of every client's business numbers
     clients = Client.objects.exclude(status=Client.Status.ARCHIVED)
-    rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(
+    clients = in_totals(clients, day) if client is None else clients.filter(pk=client.pk)
+    rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics")).filter(
         day__gt=day - timedelta(days=MEASURED_DAYS), day__lte=day, students_total__isnull=False
     )
-    if client is not None:
-        clients, rows = clients.filter(pk=client.pk), rows.filter(client=client)
     rows = rows.filter(client__in=clients).order_by("client_id", "-day").distinct("client_id")
     found = dict(rows.values_list("client_id", "students_total"))
     return found, len(found), clients.count()
@@ -359,8 +359,9 @@ HEALTH_FIELDS = (
 
 
 def daily_reports(user, clients: list, first: date, last: date) -> dict:
-    """``{client id: {day: its numbers}}``, read once for every day the caller asks about."""
-    rows = BusinessDay.objects.for_user(user, "clients.business_metrics")
+    """``{client id: {day: its numbers}}``, read once for every day the caller asks about. A day before a counted
+    client went live is not there; which clients count is the caller's choice (``fleet.models.in_totals``)."""
+    rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics"))
     rows = rows.filter(client__in=clients, day__range=(first, last)).order_by()
     found: dict = {}
     for row in rows.values("client_id", "day", *HEALTH_FIELDS):
@@ -369,7 +370,8 @@ def daily_reports(user, clients: list, first: date, last: date) -> dict:
 
 
 def last_report_days(user, clients: list, day: date) -> dict:
-    """``{client id: the last day it reported}``, ``day`` or before, however long ago."""
+    """``{client id: the last day it reported}``, ``day`` or before, however long ago: when it was last heard of, so a
+    day before it went live is one too."""
     rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(client__in=clients, day__lte=day)
     return dict(rows.order_by().values("client_id").annotate(seen=Max("day")).values_list("client_id", "seen"))
 
@@ -424,9 +426,14 @@ def newest_speaking(reports: dict, day: date) -> dict | None:
     return None
 
 
-def first_speaking_day(user) -> date | None:
-    rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(speaking_attempts__isnull=False)
-    return rows.aggregate(day=Min("day"))["day"]
+def first_speaking_day(user, client=None) -> date | None:
+    """The first day with Khatwa AI numbers of the clients that count, and of ``client``, counted or not."""
+    # guard: unscoped-ok: the ids of the clients that count, for a reader of every client's business numbers
+    mine = Q(client__in=in_totals(Client.objects.all()))
+    if client is not None:
+        mine |= Q(client=client.pk)
+    rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics")).filter(mine)
+    return rows.filter(speaking_attempts__isnull=False).aggregate(day=Min("day"))["day"]
 
 
 # --- the whole company -----------------------------------------------------------------------------------------------
