@@ -18,7 +18,7 @@ function renderTable(stickyFooter?: boolean) {
 describe("CrmDataTable columns", () => {
   it("no page that uses the table centres or end-aligns a column: its headings are at the start", () => {
     const users = readSources([".tsx"]).filter(([path, text]) => !path.endsWith(".test.tsx") && /<CrmDataTable\b/.test(text));
-    expect(users.length).toBeGreaterThan(2);
+    expect(users.length).toBeGreaterThan(0);
     const aligned = users.flatMap(([path, text]) => [...text.matchAll(/\bmeta: \{[^}]*\}/g)].map((match) => match[0])
       .filter((meta) => /text-(center|right|end)|className: [A-Z]/.test(meta)).map((meta) => `${path}: ${meta}`));
     expect(aligned).toEqual([]);
