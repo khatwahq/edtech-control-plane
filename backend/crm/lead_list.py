@@ -145,7 +145,7 @@ def narrow(user, params, prospects):
     if source := params.get("source"):
         prospects = prospects.filter(source_id=source)
     if assignee := params.get("assignee"):
-        prospects = _by_assignee(user, prospects, assignee)
+        prospects = by_assignee(user, prospects, assignee)
     if search := params.get("search", "").strip()[:SEARCH_MAX]:
         prospects = prospects.filter(Q(name__icontains=search) | Q(brand_name__icontains=search))
     if subject := params.get("subject", "").strip()[:SEARCH_MAX]:
@@ -162,7 +162,7 @@ def narrow(user, params, prospects):
     return prospects
 
 
-def _by_assignee(user, prospects, assignee: str):
+def by_assignee(user, prospects, assignee: str):
     if assignee == "me":
         return prospects.filter(assignee=user)
     # 'unassigned' and a person: only at scope 'all' (§9.2); under 'own' every visible prospect is the caller's
