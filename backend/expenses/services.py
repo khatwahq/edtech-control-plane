@@ -196,6 +196,7 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     if "currency" in values:
         cleaned["currency"] = currency(values["currency"]) if values["currency"] else ""
         code = cleaned["currency"]
+        # guard: not-a-secret: an ISO currency code
         had = current is not None and (code == current.currency or billed_in(current, code))
         require_listed(code, "currency", kept=code if had else None)
     if "paid_from" in values:
