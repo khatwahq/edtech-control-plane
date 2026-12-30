@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import type { PrepareRun, PrepareView } from "@/features/fleet/prepareApi";
+import type { PrepareRun, PrepareStage, PrepareView } from "@/features/fleet/prepareApi";
 import { PREPARE_FAILURE_TEXT, prepareFailureText } from "@/features/fleet/prepareCodes";
 import { BOARD_AR } from "@/i18n/designBoards";
 import { apiError, meWith, page } from "@/test/api";
@@ -20,7 +20,7 @@ const VIEW: PrepareView = {
 };
 const run = (over: Partial<PrepareRun>): PrepareRun => ({
   id: "p1", state: "requested", failure_code: "", release: { id: "r1", tag: "v1.4.0" }, presented_fingerprint: PIN, confirmed_fingerprint: "", created_at: "2026-12-27T09:00:00Z", confirmed_at: null, started_at: null, finished_at: null, deadline: null, exit_status: null, lost: false,
-  result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" }, log: "", baseline: null, baseline_exit_status: null, baseline_log: "", root_line_removed: false, app_dir: "/opt/edtech/example-co", version: 1, ...over,
+  result: { status: "", exit_code: null, changed: null, floor: "", release_key: "", reason: "" }, log: "", baseline: null, baseline_exit_status: null, baseline_log: "", stages: [], root_line_removed: false, app_dir: "/opt/edtech/example-co", version: 1, ...over,
 });
 
 function open(at: "server_confirm" | "prepare", first: PrepareView, me = OWNER, refuse?: Response) {
@@ -94,7 +94,29 @@ describe("the wizard's server steps", () => {
   it("follows the stages, and ends prepared", async () => {
     open("prepare", { ...VIEW, prepare: run({ state: "baseline" }) });
     const stages = within(await screen.findByRole("list", { name: "Stages" }));
-    expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "running now", "not started", "not started"]);
+    expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "running now", ...Array<string>(6).fill("not started")]);
+  });
+
+  const stage = (name: PrepareStage["name"], over: Partial<PrepareStage> = {}): PrepareStage => ({ name, started_at: "2026-12-30T09:00:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "", ...over });
+
+  it.each([["app", 3], ["env", 4], ["sites", 5], ["harden", 6]] as const)("says that the %s stage is the one running", async (state, at) => {
+    open("prepare", { ...VIEW, prepare: run({ state, stages: [stage(state)] }) });
+    const rows = within(await screen.findByRole("list", { name: "Stages" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(8);
+    expect(rows.findIndex((row) => row.getAttribute("aria-current") === "step")).toBe(at);
+  });
+
+  it("an older release has no later stages: they are not said to be done", async () => {
+    open("prepare", { ...VIEW, prepare: run({ state: "ok", root_line_removed: true }) });
+    expect(within(await screen.findByRole("list", { name: "Stages" })).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("a later stage that failed shows the server's reason in the open, and its log on demand", async () => {
+    const reason = "api.example.test has no A record";
+    open("prepare", { ...VIEW, prepare: run({ state: "failed", failure_code: "sites_dns_not_ready", stages: [stage("app", { log: "app log" }), stage("sites", { log: "sites log", summary: { status: "failed", exit_code: 3, changed: 0, reason } })] }) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fix the names listed below");
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByText("sites log")).not.toBeVisible();
   });
 
   it("asks for the step's line again as soon as the prepare moves on", async () => {

@@ -2,8 +2,9 @@
 export const STEP_UP_AR: Record<string, string> = {
   "step_up.test": "تجربة خطوة التأكيد", "clients.brand_edit": "بعت تعديل البراند ده للمنصة", "recovery_codes.regenerate": "تغيير أكواد الاسترجاع بتاعتك", "users.reset_totp": "إعادة ضبط تطبيق الأكواد لحد تاني",
   "rbac.dangerous_grant": "إدّاء صلاحية خطيرة", "users.invite": "دعوة حد بصلاحية خطيرة", "users.reinvite": "إعادة دعوة حد بصلاحية خطيرة", "users.deactivate": "إيقاف حساب حد من الفريق", "users.cancel_wait": "إنهاء فترة الانتظار لحد تاني",
-  "servers.set_host_key": "تغيير عنوان السيرفر أو بصمته", "servers.secrets": "إصدار أو تغيير أو إلغاء توكن التقارير بتاع السيرفر", "servers.endpoints": "توجيه السيرفرات للبانل ده",
+  "servers.set_host_key": "تغيير عنوان السيرفر أو بصمته", "servers.access": "تغيير مين يقدر يدخل على السيرفرات", "servers.secrets": "إصدار أو تغيير أو إلغاء توكن التقارير بتاع السيرفر", "servers.endpoints": "توجيه السيرفرات للبانل ده",
   "features.manage": "تعديل باقة مزايا، أو الباقة اللي المفروض تبقى عند العميل", "features.sign": "توقيع ملف مزايا", "features.hold_cancel": "إلغاء ملف مزايا مستني", "features.suspend_approve": "الموافقة على إيقاف مستني دلوقتي", "features.deliver": "توصيل ملف مزايا لسيرفرات العميل", "features.mac_rotation": "نقل عميل من مفتاح الماك لمفتاح البانل",
+  "video.client": "تغيير مكتبة الفيديو بتاعة العميل أو باقة الفيديو بتاعته", "video.rates": "تسجيل تكلفة خدمة الفيديو",
   "clients.domain_manage": "تعديل دومين العميل على حساب Cloudflare بتاع الشركة",
   "deploy.request": "طلب نشر إصدار على سيرفرات العميل", "deploy.confirm": "تأكيد نشر بعد التجربة", "deploy.reconcile": "إعادة تشغيل نشر ضاع أو مش واضح", "deploy.first_gated": "أول نشر على سيرفر جديد بملف المزايا بتاعه", "deploy.provision": "تجهيز سيرفر جديد، وبعدها مسح مفتاح البانل من عليه",
   "finance.contract": "تسجيل عقد عميل أو نسخة جديدة منه أو نهايته", "finance.settings": "تغيير إعدادات المالية", "finance.invoice": "إصدار أو إلغاء أو تعديل فاتورة، أو إصدار إشعار دائن", "finance.payment": "تسجيل دفعة أو استرداد لعميل، أو عكس واحدة", "finance.report_resolve": "اختيار الصح من تقريرين شهريين مختلفين",
