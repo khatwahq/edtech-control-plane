@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -35,6 +36,21 @@ def configured_tag() -> str:
         return age.recipient_tag(settings.ENV_BACKUP_RECIPIENT)
     except ValueError:
         return ""
+
+
+def recovery_key() -> dict | None:
+    """The company recovery key as the wizard names it: its public half's fingerprint, or None while it is not set."""
+    try:
+        return {"fingerprint": age.fingerprint(settings.ENV_BACKUP_RECIPIENT)}
+    except ValueError:
+        return None
+
+
+def newest_copies(server_ids) -> dict:
+    """``{server id: when its newest copy was stored}``, of the copies sealed to the key that is set now."""
+    # guard: unscoped-ok: a day for each server, for a caller that reads those servers; nothing of the copy
+    rows = SealedCopy.objects.filter(server_id__in=server_ids, recipient_tag=configured_tag()).order_by()
+    return dict(rows.values("server_id").annotate(at=Max("created_at")).values_list("server_id", "at"))
 
 
 def _require(permissions: dict, key: str) -> None:

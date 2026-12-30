@@ -56,6 +56,7 @@ def _detail(request, row: Onboarding) -> dict:
     problems = brand_form.problems(row.client.slug, row.brand, names, refused)
     return {
         **services.summary_of(row, progress),
+        **readiness.recovery(request.user, row.client_id),
         "version": row.version,
         "steps": services.steps_of(row, progress),
         "brand": brand_form.clean(row.brand),
