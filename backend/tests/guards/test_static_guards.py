@@ -117,6 +117,8 @@ def test_catalog_is_exactly_what_is_built():
         "finance.export",
         "activity.export",
         "crm.export",
+        # leads from a file (design/crm.md section 13)
+        "crm.import",
         "users.view",
         "users.manage",
         "roles.manage",
@@ -603,7 +605,7 @@ def test_only_the_named_backend_modules_hand_out_a_file():
         scanned.add(rel)
         violations += s.scan_backend_exports(_read(path), rel)
     assert violations == []
-    assert scanned >= s.FILE_ANSWERS | s.TABLE_WRITERS  # no stale name in the lists
+    assert scanned >= s.FILE_ANSWERS | s.TABLE_WRITERS | s.TABLE_READERS  # no stale name in the lists
 
 
 def test_proof_backend_export_guard_catches_bad_example():
@@ -616,6 +618,11 @@ return FileResponse(handle, as_attachment=True)
     found = s.scan_backend_exports(bad, "finance/views.py")
     assert [line.split(":")[1] for line in found] == ["1", "2", "3", "4", "5"]
     assert s.scan_backend_exports(bad, "exports/views.py") == []
+    # a reader of uploaded tables may import csv, and nothing more
+    found = s.scan_backend_exports(bad, "crm/import_files.py")
+    assert [line.split(":")[1] for line in found] == ["2", "3", "3", "4", "5"]
+    writes = "csv.writer(out)\ncsv.DictWriter(out, names)\nzipfile.ZipFile(out, 'w')\narchive.writestr(name, body)\n"
+    assert len(s.scan_backend_exports(writes, "crm/import_files.py")) == 4
 
 
 # 12b. the probe connects only to the checked target, verified, with no credential (decision 18) -----------------

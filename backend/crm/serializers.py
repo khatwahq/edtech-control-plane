@@ -270,6 +270,11 @@ class ActivitySerializer(StrictModelSerializer):
     assignee_name = serializers.SerializerMethodField()
     previous_assignee = serializers.UUIDField(source="previous_assignee_id", read_only=True, allow_null=True)
     previous_assignee_name = serializers.SerializerMethodField()
+    from_import = serializers.SerializerMethodField()
+
+    def get_from_import(self, obj) -> bool:
+        """On the ``created`` row: the lead came from a file (``crm.lead_import``), not from the form."""
+        return obj.lead_import_id is not None
 
     def get_author_name(self, obj) -> str | None:
         return _name(obj.author)
@@ -297,6 +302,7 @@ class ActivitySerializer(StrictModelSerializer):
             "assignee_name",
             "previous_assignee",
             "previous_assignee_name",
+            "from_import",
             "created_at",
         ]
         read_only_fields = fields
@@ -387,6 +393,20 @@ class _ProspectFields(ClosedSerializer):
 class ProspectCreateSerializer(_ProspectFields):
     stage = serializers.SlugField(max_length=40, required=False)
     assignee = serializers.UUIDField(required=False, allow_null=True)  # left out: the creator
+
+
+class LeadImportCheckSerializer(ClosedSerializer):
+    """The form beside the file: what every lead of it gets. ``assignee`` left out: the person who imports; empty:
+    unassigned. ``stage`` and ``source``: for the rows whose own cell is empty."""
+
+    assignee = serializers.UUIDField(required=False, allow_null=True)
+    stage = serializers.SlugField(max_length=40, required=False, allow_blank=True)
+    source = serializers.SlugField(max_length=40, required=False, allow_blank=True)
+
+
+class LeadImportSerializer(LeadImportCheckSerializer):
+    duplicates = serializers.ChoiceField(choices=["skip"])  # a lead there is already is never changed by a file
+    check_hash = serializers.RegexField(r"^[0-9a-f]{64}$")
 
 
 class ProspectUpdateSerializer(_ProspectFields):

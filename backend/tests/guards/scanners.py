@@ -1156,6 +1156,10 @@ def scan_frontend_export_dependencies(package_json: str, rel: str = "frontend/pa
 
 FILE_ANSWERS = {"exports/views.py", "envbackup/views.py", "onboarding/views.py", "expenses/receipt_views.py"}
 TABLE_WRITERS = {"exports/csvfile.py", "exports/xlsxfile.py", "exports/views.py"}
+# A file a person uploads is read here, never written: the ``csv`` module's reader and a zip opened to read.
+TABLE_READERS = {"crm/import_files.py"}
+_TABLE_READ = re.compile(r"^import csv$")
+_TABLE_WRITE = re.compile(r"\bwriter\b|\bDictWriter\b|\bwritestr\b|\bZipFile\([^)]*,|\bHttpResponse\b")
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)
 _TABLE_FILE = re.compile(
     r"^\s*(?:import|from)\s+(?:csv|openpyxl|xlsxwriter|xlwt)\b|text/csv|application/vnd\.(?:ms-excel|openxmlformats)"
@@ -1167,6 +1171,10 @@ def scan_backend_exports(text: str, rel: str) -> list[str]:
     for lineno, line in enumerate(text.splitlines(), start=1):
         if rel not in FILE_ANSWERS and _FILE_ANSWER.search(line):
             violations.append(f"{rel}:{lineno}: a file answer: data leaves through exports only (decision 56)")
+        if rel in TABLE_READERS and _TABLE_WRITE.search(line):
+            violations.append(f"{rel}:{lineno}: a module that only reads an uploaded table writes one (decision 56)")
+        if rel in TABLE_READERS and _TABLE_READ.search(line):
+            continue
         if rel not in TABLE_WRITERS and _TABLE_FILE.search(line):
             violations.append(f"{rel}:{lineno}: a CSV or spreadsheet: data leaves through exports only (decision 56)")
     return violations

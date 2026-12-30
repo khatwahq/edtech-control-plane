@@ -1416,7 +1416,7 @@ from a manual record.
 
 ### 6.2s As built in phase 4 PR C1 (crm: prospects, backend only)
 
-docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.py`; none is dangerous.
+docs/design/crm.md §4, PR C1. Six keys, registered by `crm/permission_catalog.py`; only `crm.import` is dangerous.
 
 | Permission | Scopes | What it opens |
 | --- | --- | --- |
@@ -1425,6 +1425,25 @@ docs/design/crm.md §4, PR C1. Five keys, registered by `crm/permission_catalog.
 | `crm.assign` | all | `/<id>/assign/` and the bulk `/api/crm/prospects/assign/` (at most 50, all or nothing); choosing an assignee other than oneself at creation |
 | `crm.erase` | all | reserved: erasure on request (PR C8), with a step-up at each use |
 | `pipeline.configure` | all | PR C7: `POST /api/crm/pipeline/<list>/` (add), `PATCH /<list>/<id>/` (rename, recolour, deactivate, reactivate), `POST /<list>/order/` (the full new order) for `stages`, `lost-reasons` and `sources`; also `GET /api/crm/options/`. Checked before the body or the row is read (403 before any 400 or 404) and again under the actor's lock |
+| `crm.import` (dangerous) | all | with `crm.manage`: `POST /api/crm/prospects/import/check/` and `import/`, a file of leads. At install only Owners hold it |
+
+- **Leads from a file** (design/crm.md §13; `crm/lead_import.py`, `crm/import_files.py`):
+  - **Who**: `crm.import` and `crm.manage`, checked before the file is read (403, recorded as refused) and again under the
+    actor's lock. An assignee other than oneself passes the three checks of an assignment. The import needs a step-up
+    (`crm.import`, single use); the check writes no lead and needs none.
+  - **The oracle**: a check says which of up to 1,000 contacts the panel knows, the caller's or not, and nothing about
+    whose they are. So it has the dangerous permission, a budget of its own (`crm_import`, 20 an hour for checks and
+    imports together, a refusal recorded) and an audit event of its own.
+  - **A hostile file**: its type comes from its bytes and must match its name. An `.xlsx` is unpacked to at most 10 MB, counted
+    while unpacking; its XML is streamed, and any document type is refused, so no entity expands and nothing outside is
+    read. No new dependency. Nothing is evaluated: text that starts with `= + - @` is text, and a cell with an Excel formula
+    is a problem (`formula`). Null bytes and encodings other than UTF-8 are refused. The file is never kept.
+  - **What was seen is what is saved**: `check_hash` covers the file, the choices and every row's result; a difference is
+    409 `check_changed`. One transaction, all or nothing. One file once (`LeadImport.file_sha256` is unique, append-only
+    by triggers; an advisory lock runs one import at a time), so two submits make the leads once.
+  - **Audit**: `crm.import_checked` and `crm.leads_imported`, one event for the file: counts, the assignee's id, the
+    stage's and source's slugs, the file's type and sha256. Never its name, a name, a contact or a value. There is no
+    `crm.prospect_created` for each lead: its timeline row names the import.
 
 - **`own` = the prospects whose `assignee` is the user** (§4.1 of the note; the creator is not an owner).
   `Prospect.objects.for_user` under the caller's widest reader key (`crm.view` or `crm.manage`) finds every prospect;

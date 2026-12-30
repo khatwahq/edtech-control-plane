@@ -51,6 +51,7 @@ STEP_UP_PURPOSES = {
     "aireviewer.key": "issue or revoke a client's AI Speaking Reviewer key",
     "aireviewer.extra": "approve or reject a request for extra speaking minutes",
     "exports.create": "export a data file (decision 56)",
+    "crm.import": "import leads from a file (docs/design/crm.md §13)",
     "session.ip_changed": "the network changed; confirm before the next write",
     "servers.set_host_key": "change a server's address or SSH host-key fingerprint once it is provisioned",
     "servers.access": "add or remove a person's SSH key for client servers",

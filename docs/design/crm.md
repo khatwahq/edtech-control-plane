@@ -544,7 +544,7 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
   - CQ5: (1), a conversion is not undone.
   - CQ6: (1), conversion needs no step-up.
   - CQ8: (1), no messaging from the panel.
-  - CQ9: (1), no import.
+  - CQ9: (1), no import. (Asked for again later as "bulk import": built as §13, waiting for the owner's confirmation.)
   - CQ10: (1), `own` means assigned to me.
   - CQ11: (1), Owner only at install; roles are created by hand.
   - CQ12: (1), no money on a prospect.
@@ -571,3 +571,43 @@ and gives the same rows, whole, with the phone masked.
 
 **In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
 `version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.
+
+## 13. Leads from a file (import)
+
+**Status.** The answer to CQ9 was "no import" (§11). The later scope asks for a bulk import, so the backend is built, and
+the owner confirms it before a screen opens it. At install only Owners hold its permission (`crm.import`, dangerous). What §9.4
+warns of (a list whose origin nobody can check, a file to parse, duplicates that slip in) is what the rules below answer.
+
+**Two requests, the same file in both** (`crm/lead_import.py`):
+
+1. `POST /api/crm/prospects/import/check/`: no lead is written. The answer has, for each row, its number in the file, the
+   values as they would be saved (each contact masked), its problems as fixed codes per field, and whether it is a
+   duplicate; and the totals, the columns that are not read, and a `check_hash`.
+2. `POST /api/crm/prospects/import/`: the file again, the same choices, `duplicates=skip` and the `check_hash`. The result
+   is worked out again under the locks. Any difference (another file, another choice, a lead added meanwhile) is 409
+   `check_changed` and nothing is written. Otherwise every row marked `create` becomes a lead, or none does.
+
+**The file.** CSV (UTF-8, with or without BOM; comma, semicolon or tab) or Excel `.xlsx`, the first sheet. At most 1,000 rows and
+900 KB (`settings.CRM_IMPORT`: the proxies let 1 MB through). It is read in memory and never kept. The first row holds the
+headings, in English or Arabic, in any order: those the leads export writes, and Phone, WhatsApp, Email and Notes, which it does not.
+Only Name is required. An unknown column is named in the answer. "Phone (masked)" is one: a masked number is no number.
+
+**A row** is checked by the form's own serializer and services. The cell of a stage, source or package names one that can
+be chosen now; an empty one takes the form's choice, then the first stage and no source. An estimate is in whole units
+("1,500.50"), with its currency. There is no assignee column: a name is not a person's id. One assignee is chosen for the
+whole file, by the rules of §4.1; left out, it is the person who imports.
+
+**Duplicates** are those of §2.6: another lead anywhere (lost and converted ones too), or an earlier row that will be
+created. The answer for another lead says only that there is one, also when it is the caller's own, as a single create
+does. They are skipped. A file never changes a lead. A row without a contact has no duplicate; the totals count these.
+
+**Once.** `LeadImport` keeps who, when, the counts and the file's sha256 (unique), never the file, its name or a value. The same
+request again answers what the first one did (200, `repeated`), without a new code. The same file with other choices, or
+from someone else, is 409 `already_imported`. To import the rows that were refused, correct them in the file: it is then
+another file, and the leads already there are skipped by their contacts. **A row without a contact cannot be recognised**:
+leave out the ones already imported, or they are created again.
+
+**The timeline**: the lead's `created` row has `from_import: true`.
+
+**Cost**: a fixed number of queries whatever the rows. 1,000 full rows: the check about 0.2 s, the import about 1 s (measured on a
+development Mac, 2026-12-30).

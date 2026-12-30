@@ -728,6 +728,12 @@ _register("crm.followup_cancelled", "Follow-up cancelled (automatic: the lead wa
 _register("crm.stage_saved", "Pipeline stage added or edited", "slug", "fields", "created")
 _register("crm.lost_reason_saved", "Lost reason added or edited", "slug", "fields", "created")
 _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "created")
+# A file of leads (§13): counts, ids and slugs, and the file's sha256; never its name or a value from a row. One event
+# for the import, not one per lead: each lead's timeline names the import. A check writes nothing, but it says which
+# contacts the panel knows, so it is recorded too.
+_IMPORT = ("file_type", "sha256", "rows", "duplicates", "invalid", "assignee_id", "stage", "source")
+_register("crm.import_checked", "File of leads checked before an import", "to_create", *_IMPORT)
+_register("crm.leads_imported", "Leads imported from a file", "created", *_IMPORT)
 # --- catalogs: the providers, regions and server plans a form offers (§6.2zk) ----------------------------------------
 # One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
 # entry's name or a plan's price.

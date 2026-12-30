@@ -13,7 +13,8 @@ def _clear_cache():
 # activities, a server's cost history, the sealed env backups and the go-live record refuse TRUNCATE (audit
 # migration 0002, finance migrations 0002, 0004, 0007, 0009, 0013, 0014 (exchange rates), 0017 (sales events),
 # 0018 (sales totals), 0022 (service charges), 0024 and 0025 (payment tags), 0027 (billed orders) and 0029 (payment
-# allocations), aireviewer migrations 0003 (usage history) and 0005 (plans, settings, budgets), crm migration 0004,
+# allocations), aireviewer migrations 0003 (usage history) and 0005 (plans, settings, budgets), crm migrations 0004 and
+# 0011 (lead imports),
 # fleet migration 0008, envbackup migration 0002, deployments migration 0014, expenses migrations 0004, 0006, 0008 and
 # 0010). A transactional test ends with Django's flush, which truncates every table: in the TEST database only, flush
 # disables those triggers around its TRUNCATE and puts the genesis chain head back. Production code never flushes, and
@@ -60,6 +61,7 @@ _PROTECTED_TABLES = (
     "aireviewer_aiproviderbudget",
     "aireviewer_aiwalletentry",
     "crm_prospectactivity",
+    "crm_leadimport",
     "fleet_servercostchange",
     "envbackup_sealedcopy",
     "envbackup_restoredrill",
