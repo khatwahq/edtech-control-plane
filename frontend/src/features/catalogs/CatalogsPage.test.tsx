@@ -28,7 +28,7 @@ describe("Settings, Catalogs", () => {
   it("is for those who manage servers: a viewer is turned away, and nothing is asked", async () => {
     const { fetch } = renderApp("/catalogs", meWith("servers.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Catalogs and packages" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Lists" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/catalogs"))).toEqual([]);
   });
 
