@@ -1,5 +1,6 @@
 import type { Severity } from "@/components/ui/severity";
 import { translate, type Language, type MessageKey } from "@/i18n/core";
+import { deployCodeAr, WARNING_AR } from "@/i18n/deployCodes";
 import { en } from "@/i18n/en";
 
 /**
@@ -256,6 +257,16 @@ export function describeCode(code: string): string {
     return `Settled by a reconcile re-run: ${Object.hasOwn(MAPPED_STATE_TEXT, rest) ? MAPPED_STATE_TEXT[rest] : rest.replaceAll("_", " ")}.`;
   }
   return `Refused or stopped: ${code.replaceAll("_", " ")}.`;
+}
+
+/** `describeCode` in the reader's language. */
+export function describeCodeIn(code: string, language: Language): string {
+  return (language === "ar" && deployCodeAr(code)) || describeCode(code);
+}
+
+/** A pre-check warning in the reader's language. */
+export function warningIn(code: string, language: Language): string {
+  return (language === "ar" && WARNING_AR[code]) || WARNING_TEXT[code] || `Pre-check warning: ${code.replaceAll("_", " ")}.`;
 }
 
 /**
