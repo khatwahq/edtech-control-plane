@@ -4,6 +4,7 @@ the masked phone, the saved filters with their counts, and the move in bulk."""
 from __future__ import annotations
 
 from datetime import timedelta
+from time import perf_counter
 
 import pytest
 from django.db import connection
@@ -11,6 +12,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from crm.contacts import hide_in_text
 from crm.models import ProspectActivity
 
 from .conftest import LEAD, SALES, error_of, fresh, make_followup, make_prospect, phone, sign_in, staff
@@ -82,6 +84,89 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
 def test_a_contact_typed_into_a_note_is_not_in_the_list(lead, body, text):
     act(make_prospect(lead.user, name="One"), body=body)
     assert listed(lead)["One"]["last_action"]["text"] == text
+
+
+RLM = "\u200f"
+ARABIC = {ord("0") + n: 0x660 + n for n in range(10)}  # the digits of Arabic text
+UNSEEN = "\u00ad\u061c\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff"
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [
+        ("0100:555:0123", "•••"),
+        ("0100|555|0123", "•••"),
+        ("0100 | 555 | 0123", "•••"),
+        ("+20:100:555:0123", "•••"),
+        ("20|100|555|0123", "•••"),
+        ("0100-555:0123", "•••"),
+        ("0100:555:0123".translate(ARABIC), "•••"),
+        ("tel:0100:555:0123", "tel:•••"),
+        ("At 09:30 0100:555:0123", "At 09:30 •••"),
+        ("0100:555:0123, 2027-01-05", "•••, 2027-01-05"),
+        (f"0100 {RLM}-{RLM} 555{RLM}{RLM}0123", "•••"),
+        (f"+{RLM}20{RLM}100{RLM}555{RLM}0123", "•••"),
+        *[(f"0100{mark}555{mark}0123", "•••") for mark in UNSEEN],
+    ],
+)
+def test_a_number_split_by_a_colon_a_bar_or_an_unseen_mark_is_hidden(typed, shown):
+    assert hide_in_text(typed) == shown
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "10:30",
+        "10:30:45",
+        "09:00-10:30, 12:00-13:30",
+        "09:00 - 10:30 | 11:00 - 12:30",
+        "08:00|09:30|11:00",
+        "2027-01-05 10:30",
+        "2027-01-05T10:30:00",
+        "05/01/2027|300|450",
+        "01|02|2027",
+        "02 | 2027-01-05",
+        "300 | 450 | 1200",
+        "45,000|1,250,000",
+        "1234:5678:9012",
+        "01|02|03|04|05",
+        "1:1200",
+        "09:30-10:45".translate(ARABIC),
+        f"10:30{RLM} - {RLM}11:45",
+        f"2027{RLM}-{RLM}01{RLM}-{RLM}05",
+        f"5{RLM}/1{RLM}/2027",
+        f"1{RLM},250{RLM},000 EGP",
+        f"{RLM}300 students{RLM}",
+    ],
+)
+def test_times_dates_prices_and_ids_stay(text):
+    assert hide_in_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [
+        "a",
+        "a@",
+        "1",
+        "0",
+        "+",
+        "0:",
+        "0|",
+        "05|",
+        "09:00-",
+        "1,234",
+        "2027-01-05 ",
+        RLM,
+        f"0{RLM}",
+        f"0100{RLM * 999}:",
+    ],
+)
+def test_a_long_text_is_read_quickly(piece):
+    text = (piece * 10_000)[:10_000] + "x"
+    started = perf_counter()
+    hide_in_text(text)
+    assert perf_counter() - started < 0.1  # a few milliseconds; one that looks back over the text takes far longer
 
 
 def test_never_contacted_is_no_call_message_or_meeting_whatever_was_noted(lead):

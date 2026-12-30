@@ -32,12 +32,40 @@ _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "0123
 _E164_DIGITS = re.compile(r"[1-9][0-9]{7,14}")
 _email = EmailValidator()
 # in written text: an address; and 7 digits or more (Arabic ones too) with what people type between them, every dash
-# and a comma right between two digits included, but no date and no amount written in thousands (1,250,000)
-_ADDRESS_IN_TEXT = re.compile(r"[^\s@<>(),;:]+@[^\s@<>(),;:]+")
-_NUMBER_IN_TEXT = re.compile(
-    r"(?P<keep>(?:(?:19|20)\d\d([-/.])\d\d?\2\d\d?|\d\d?([-/.])\d\d?\3(?:19|20)\d\d)(?![-/.]?\d)"
-    r"|(?<!\d)[1-9\u0661-\u0669]\d{0,2}(?:[,\u066c]\d{3})+(?![,\u066c]?\d))"
-    r"|\+?\d(?:(?:[\s\-\u2010-\u2015\u2212_()./]{0,3}|[,\u060c\u066c])\d){6,}"
+# and a comma right between two digits included, but no date and no amount written in thousands (1,250,000). Characters
+# nobody sees (direction marks, zero-width ones) may stand anywhere in all of these: Arabic text is full of them
+_ADDRESS_IN_TEXT = re.compile(r"(?<![^\s@<>(),;:])[^\s@<>(),;:]++@[^\s@<>(),;:]+")
+_UNSEEN = r"[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]*+"
+# a date; ~ is _UNSEEN, {0} and {1} are the numbers of its two groups
+_DATE = (
+    r"(?:(?:19|20)\d\d~([-/.])~\d\d?~\{0}~\d\d?"
+    r"|\d\d?~([-/.])~\d\d?~\{1}~(?:19|20)\d\d)(?!~[-/.]?~\d)"
+)
+
+
+def _in_text(pattern: str) -> re.Pattern:
+    return re.compile(pattern.replace("~", _UNSEEN))
+
+
+_NUMBER_IN_TEXT = _in_text(
+    r"(?P<keep>" + _DATE.format(2, 3) + r"|(?<!\d)[1-9\u0661-\u0669]\d{0,2}(?:~[,\u066c]~\d{3})+(?!~[,\u066c]?~\d))"
+    r"|(?:\+~)?\d(?:~(?:(?:[\s\-\u2010-\u2015\u2212_()./]~){0,3}|[,\u060c\u066c]~)\d){6,}"
+)
+# a colon or a bar also stands in times, tables and ids, so with one of them only what starts as a phone number does is
+# one: +, 0 or Egypt's 20 1.., with as many digits as such a number has. A time and a date are stepped over whole, and
+# a number ends before a date
+_GAP = (
+    r"~(?:(?:[\s\-\u2010-\u2015\u2212_()./:|]~){0,3}|[,\u060c\u066c]~)"
+    r"(?!(?:(?:19|20)\d\d~[-/.]~\d\d?~[-/.]~\d\d?|\d\d?~[-/.]~\d\d?~[-/.]~(?:19|20)\d\d)(?!\d))"
+)
+_START = r"(?<!\d)(?<!\d[,\u066c])"  # not inside a number, nor in the thousands of an amount
+_ZERO, _ONE, _TWO = "[0\u0660\u06f0]", "[1\u0661\u06f1]", "[2\u0662\u06f2]"
+_SPLIT_NUMBER_IN_TEXT = _in_text(
+    r"(?P<keep>(?<!\d)(?:" + _DATE.format(2, 3) + r"|\d\d?~([:|])~\d\d?~\4~(?:19|20)\d\d(?!~[:|]?~\d)"
+    r"|\d\d?~:~\d\d(?:~:~\d\d)?(?!~:?~\d)))"
+    rf"|\+~\d(?:{_GAP}\d){{7,}}"
+    rf"|{_START}(?={_ZERO}~\d(?:~\d|{_GAP}\d{{3}}))\d(?:{_GAP}\d){{9,}}"
+    rf"|{_START}(?={_TWO}~{_ZERO}{_GAP}{_ONE}~\d~\d)\d(?:{_GAP}\d){{11,}}"
 )
 
 
@@ -143,4 +171,11 @@ def hide_in_text(text: str) -> str:
     """``text`` with every phone number and email address in it replaced by ``•••``: for a list of many leads, where a
     contact somebody typed into a note would be read outside the reveal, its budget and its audit event."""
     text = _ADDRESS_IN_TEXT.sub(MASK * 3, text)
-    return _NUMBER_IN_TEXT.sub(lambda found: found.group("keep") or MASK * 3, text)
+    patterns = (_NUMBER_IN_TEXT, _SPLIT_NUMBER_IN_TEXT)
+    spans = sorted(hit.span() for one in patterns for hit in one.finditer(text) if hit.group("keep") is None)
+    parts, end = [], 0
+    for start, stop in spans:
+        if start >= end:
+            parts += [text[end:start], MASK * 3]
+        end = max(end, stop)
+    return "".join(parts) + text[end:]
