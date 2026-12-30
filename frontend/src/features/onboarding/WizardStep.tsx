@@ -134,6 +134,13 @@ function Prepare({ detail, part, onStep }: { detail: OnboardingDetail; part: "co
   );
 }
 
+/** The library's own card is on the client's Platform tab, for whoever may see the libraries. */
+function VideoLibrary({ detail }: { detail: OnboardingDetail }) {
+  const tx = useBoardText();
+  const reads = useReads();
+  return reads(clientReaders) && reads(["video.view"]) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the video library")}</Go></Actions> : null;
+}
+
 /** The list is one for every client, in Settings; only its keepers may open it (backend fleet/access_keys.py). */
 function TeamAccess() {
   const tx = useBoardText();
@@ -167,6 +174,7 @@ export function StepBody({ step, detail, draft, onStep }: { step: string; detail
     case "server_setup": return <ServersOf detail={detail} />;
     case "server_confirm": case "prepare": return <Prepare key={step} detail={detail} part={step === "prepare" ? "prepare" : "confirm"} onStep={onStep} />;
     case "domain": return <DomainSetup clientId={detail.client.id} />;
+    case "video": return <VideoLibrary detail={detail} />;
     case "team_access": return <TeamAccess />;
     case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
     case "deploy": return <Deploy detail={detail} />;

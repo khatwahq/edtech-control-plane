@@ -27,7 +27,8 @@ function Mark({ done, open }: { done: boolean; open: boolean }) {
 function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: number; onOpen: (key: string) => void }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
-  const done = steps.filter((step) => step.state === "done").length;
+  const must = steps.filter((step) => !step.optional);
+  const done = must.filter((step) => step.state === "done").length;
   // on a narrow screen the steps are one row: bring the open one into it, never moving the page
   const row = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -36,7 +37,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: numb
   }, [open]);
   return (
     <nav aria-label={tx("Wizard steps")} className="min-w-0 max-w-full rounded-xl border border-line p-2.5 min-[1100px]:w-[300px] min-[1100px]:flex-none">
-      <p className="m-0 px-3 pb-2.5 pt-2 text-[12.5px] font-medium text-t3">{fill("Setting up the client · {done} of {total} done", { done, total: steps.length })}</p>
+      <p className="m-0 px-3 pb-2.5 pt-2 text-[12.5px] font-medium text-t3">{fill("Setting up the client · {done} of {total} done", { done, total: must.length })}</p>
       <ol ref={row} className="relative m-0 flex list-none gap-0.5 overflow-x-auto p-0 min-[1100px]:flex-col">
         {steps.map((step, index) => {
           const words = wordsOf(step);
@@ -48,7 +49,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: numb
                 <Mark done={step.state === "done"} open={isOpen} />
                 <span className="flex min-w-0 flex-col gap-px">
                   <span className={cn("text-[13.5px]", isOpen ? "font-semibold text-t1" : step.state === "done" ? "font-medium text-t1" : "font-medium text-t3")}>{tx(words.name)}{step.state === "done" && <span className="sr-only">, {tx("done")}</span>}</span>
-                  <span className="text-[12px] font-normal text-t3">{tx(words.line)}</span>
+                  <span className="text-[12px] font-normal text-t3">{step.optional && `${tx("Optional")} · `}{tx(words.line)}</span>
                 </span>
               </Button>
             </li>
@@ -119,7 +120,7 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
       <StepList steps={steps} open={open} onOpen={(key) => void go(key)} />
       <section aria-labelledby="wizard-step" className="flex min-w-0 flex-1 flex-col gap-5 rounded-xl border border-line p-6 max-[640px]:p-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] text-t3">{fill("Step {n} of {total}", { n: open + 1, total: steps.length })}</span>
+          <span className="text-[12.5px] text-t3">{step.optional ? tx("Optional step") : fill("Step {n} of {total}", { n: step.number ?? open + 1, total: step.number == null ? steps.length : detail.steps_total })}</span>
           <h2 id="wizard-step" ref={heading} tabIndex={-1} className="m-0 text-[20px] font-semibold text-t1 outline-none en:tracking-[-0.02em]">{tx(words.title)}</h2>
         </div>
         <div className="flex flex-col gap-3.5 rounded-xl bg-soft p-4"><Explain title={tx("What happens")}>{tx(words.happens)}</Explain>{words.todo && <Explain title={tx("What you do")}>{tx(words.todo)}</Explain>}</div>
@@ -135,7 +136,7 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
 }
 
 /**
- * One client's setup, `/onboarding/<id>` (panel v2 boards "Wizard"): the 12 steps beside the open one. A step is done when
+ * One client's setup, `/onboarding/<id>` (panel v2 boards "Wizard"): the 12 steps, and an optional one where the panel offers it, beside the open one. A step is done when
  * the panel's own records say so, read each time, so nothing here marks a step by hand and any step can be opened.
  */
 export function OnboardingPage() {

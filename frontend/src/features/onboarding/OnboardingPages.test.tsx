@@ -166,6 +166,32 @@ describe("the onboarding wizard (W-1)", () => {
     expect(screen.getByText("The company recovery key is set.")).toBeVisible();
   });
 
+  it("an optional video step has no number, moves no other number, and leads to the client's Platform tab", async () => {
+    const user = userEvent.setup();
+    const base = detail();
+    const at = STEP_KEYS.indexOf("domain") + 1;
+    const numbered = base.steps.map((step, index) => ({ ...step, number: index + 1, optional: false }));
+    const video = { ...numbered[at]!, key: "video", title: "Video library", state: "current" as const, number: null, optional: true };
+    const d = detail({ resume_step: "video", steps: [...numbered.slice(0, at), video, ...numbered.slice(at)] });
+    const found = { results: [...checks().results, { step: "video", code: "library_missing", status: "warn" }] };
+    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view", "video.view"), wizard(d, found));
+    const steps = within(await screen.findByRole("navigation", { name: "Wizard steps" }));
+    expect(steps.getByText("Setting up the client · 2 of 12 done")).toBeVisible();
+    expect(steps.getByRole("button", { current: "step" })).toHaveTextContent("Video libraryOptional · The client's own video library.");
+    expect(screen.getByText("Optional step")).toBeVisible();
+    expect(await screen.findByText("The client has no library yet. You can continue without it.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the video library" })).toHaveAttribute("href", "/clients/c1?tab=platform");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText("Step 8 of 12")).toBeVisible(); // team access, its place without the video step
+  });
+
+  it("the video step offers no link to someone who may not see the libraries", async () => {
+    const base = detail();
+    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view"), wizard(detail({ resume_step: "video", steps: [...base.steps, { ...base.steps[0]!, key: "video", number: null, optional: true }] }), { results: [{ step: "video", code: "hidden", status: "off" }] }));
+    expect(await screen.findByText("Only someone who may see the video libraries sees where this stands.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open the video library" })).toBeNull();
+  });
+
   it("offers a step's own action only to who may do it, and says who else can", async () => {
     const user = userEvent.setup();
     const server = { id: "s1", label: "client-1", address: "", status: "planned", archived_at: null, client: "c1" };
