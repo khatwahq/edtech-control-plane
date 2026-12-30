@@ -183,6 +183,24 @@ describe("Fleet status page", () => {
     expect(scroller).not.toContainElement(screen.getByRole("combobox", { name: "Reachability" }));
   });
 
+  it("says the stage and the cost in Arabic", async () => {
+    const rows = [
+      fleetRow({ id: "s1", label: "web-1", stage: "live", monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } }),
+      fleetRow({ id: "s2", label: "web-2", stage: "uat", monthly_cost: { amount: "26.99", currency: "EUR", period: "month", billed: "26.99" } }),
+    ];
+    renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true, rows));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    const plain = (element: Element) => element.textContent!.replaceAll(/[\u2066-\u2069]/g, "");
+    const [live, uat] = within(table).getAllByRole("row").slice(1).map(plain);
+    expect(live).toContain("لايف");
+    expect(live).toMatch(/45\.00 دولار.*540\.00 دولار/);
+    expect(uat).toContain("تجربة");
+    expect(uat).toContain("26.99 يورو");
+    const total = plain(screen.getByLabelText("التكلفة الشهرية بكل عملة"));
+    expect(total).toContain("26.99 يورو · 45.00 دولار");
+    expect(plain(table) + total).not.toMatch(/Live|UAT|USD|EUR/);
+  });
+
   it("on a phone every value is on the server's card under its column's name, in Arabic too", async () => {
     renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true));
     const table = await screen.findByRole("table", { name: "حالة السيرفرات" });

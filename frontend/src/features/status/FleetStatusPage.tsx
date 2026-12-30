@@ -8,7 +8,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { RelativeTime } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { STAGE_LABELS, labelOf } from "@/features/fleet/labels";
 import { useFilterSet } from "@/lib/useFilterSet";
 import { useT } from "@/i18n";
 import { statusText } from "@/i18n/statusRows";
@@ -16,8 +15,9 @@ import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { millis, money, OUT_OF_TOUCH, percent, PERIOD_LABELS, REFRESH_OPTIONS, STATE_LABELS, totalsByCurrency, worstSeverity } from "./format";
+import { millis, OUT_OF_TOUCH, percent, PERIOD_LABELS, REFRESH_OPTIONS, STAGE_TEXT, STATE_LABELS, totalsByCurrency, worstSeverity } from "./format";
 import { MaybeStale, PHONE_CARDS, StateBadge, WorstBadge } from "./parts";
+import { useCostText } from "./costText";
 import { type FleetRow, type HealthState, useGetFleetStatusQuery } from "./statusApi";
 
 const FILTERS = ["state", "client", "provider"] as const;
@@ -61,12 +61,13 @@ function WorstAlertCell({ row }: { row: FleetRow }) {
 
 function CostCell({ cost }: { cost: FleetRow["monthly_cost"] }) {
   const tx = useBoardText();
+  const costText = useCostText();
   if (!cost) return <span className="text-t3">—</span>;
   return (
     <>
-      <Figure>{money(cost.amount, cost.currency)}</Figure>
+      <Figure>{costText(cost.amount, cost.currency)}</Figure>
       {cost.period !== "month" && (
-        <p className="m-0 max-w-[6rem] text-[12px] text-t3">{tx(`billed ${PERIOD_LABELS[cost.period] ?? cost.period}:`)} <bdi dir="ltr" className="font-sans">{money(cost.billed, cost.currency)}</bdi></p>
+        <p className="m-0 max-w-[6rem] text-[12px] text-t3">{tx(`billed ${PERIOD_LABELS[cost.period] ?? cost.period}:`)} <bdi dir="ltr" className="font-sans">{costText(cost.billed, cost.currency)}</bdi></p>
       )}
     </>
   );
@@ -168,7 +169,7 @@ export function FleetStatusPage() {
                             <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary-text hover:underline"><bdi dir="ltr" className="font-sans">{row.label}</bdi></Link>
                             <p className="m-0 min-w-[9rem] whitespace-normal text-[12px] text-t3">
                               {row.client_name ? <span dir="auto">{row.client_name}</span> : tx("No client")}
-                              {row.stage && <> · {tx(labelOf(STAGE_LABELS, row.stage))}</>}{row.provider && <> · <span dir="auto">{row.provider}</span></>}
+                              {row.stage && <> · {tx(STAGE_TEXT[row.stage] ?? row.stage)}</>}{row.provider && <> · <span dir="auto">{row.provider}</span></>}
                             </p>
                           </td>
                           <td role="cell" data-label={tx("Worst alert")} className={CELL}><WorstAlertCell row={row} /></td>
@@ -212,12 +213,13 @@ export function FleetStatusPage() {
  */
 function CostTotals({ rows }: { rows: FleetRow[] }) {
   const tx = useBoardText();
+  const costText = useCostText();
   const totals = totalsByCurrency(rows.flatMap((row) => (row.monthly_cost ? [row.monthly_cost] : [])));
   if (!totals.length) return null;
   return (
     <p aria-label={tx("Monthly cost by currency")} className="m-0 flex flex-wrap items-baseline gap-x-2 border-t border-line px-3 py-3 text-[13px] text-t3">
       <span>{tx("Monthly cost of these servers, by currency (not converted):")}</span>
-      <Figure className="whitespace-normal font-semibold text-t1">{totals.map((total) => money(total.amount, total.currency)).join(" · ")}</Figure>
+      <span className="font-semibold tabular-nums text-t1">{totals.map((total) => costText(total.amount, total.currency)).join(" · ")}</span>
     </p>
   );
 }
