@@ -21,10 +21,12 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 
+from core.security import constant_time_equals
 from video import services as video
 
 HOST = "api.v-stream.net"
 LIBRARIES = "/api/v1/libraries"
+CONNECT = "/api/v1/integrations/wordpress/connect-sessions"
 KEY_ENV = "VSTREAM_ADMIN_KEY"
 TIMEOUT_SECONDS = 8
 MAX_BODY = 1024 * 1024
@@ -50,6 +52,9 @@ NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, REJECTED, TOO_SOON, BAD_RESPON
 )
 
 
+ANONYMOUS = object()
+
+
 class ServiceError(Exception):
     """A failed call. Its text is the fixed code only. ``unsure``: the request was sent and nothing says it was
     refused, so a create or a change may have been made."""
@@ -71,12 +76,15 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200, read: bool = True):
-    """``read`` False: the status is the whole answer, and the body is not looked at."""
-    admin_key = os.environ.get(KEY_ENV, "")
-    if not _ADMIN_KEY.fullmatch(admin_key):
-        raise ServiceError(NOT_CONFIGURED)
-    headers = {"Accept": "application/json", "User-Agent": "control-plane", "Authorization": f"Bearer {admin_key}"}
+def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200, read: bool = True, key=None):
+    """``read`` False: the status is the whole answer, and the body is not looked at. ``key``: another credential than
+    the account's; ``ANONYMOUS``: none, for the one call that is made without."""
+    headers = {"Accept": "application/json", "User-Agent": "control-plane"}
+    if key is not ANONYMOUS:
+        used = os.environ.get(KEY_ENV, "") if key is None else key
+        if not _ADMIN_KEY.fullmatch(used):
+            raise ServiceError(NOT_CONFIGURED)
+        headers["Authorization"] = f"Bearer {used}"
     payload = None
     if body is not None:
         payload = json.dumps(body).encode("ascii")
@@ -291,3 +299,56 @@ def update_library(library_id: uuid.UUID, settings: dict) -> Library:
 def send_test_webhook(library_id: uuid.UUID) -> None:
     """The service sends a signed test message to the library's webhook. Whether it arrived is not in the answer."""
     _request("POST", f"{LIBRARIES}/{uuid.UUID(str(library_id))}/webhooks/test", {}, read=False)
+
+
+# --- a credential of one library (Quick-Connect) --------------------------------------------------------------------
+#
+# The API makes no key of a library, except by the way its plugin takes: the account asks for a code that lives five
+# minutes and is bound to one site, and the code is changed for credentials. Every answer here holds secrets: it goes
+# to its caller as it came, and to nothing else.
+
+
+def connect_code(library_id: uuid.UUID, site_url: str) -> dict:
+    """Asks for a code for this library alone. The service must not add the site to the library's domains by itself:
+    the panel sets those."""
+    chosen = str(uuid.UUID(str(library_id)))
+    body = {
+        "site_url": site_url,
+        "library_access_mode": "selected",
+        "library_uuids": [chosen],
+        "default_library_uuid": chosen,
+        "auto_add_domain": False,
+    }
+    return _object(_request("POST", f"{CONNECT}", body, expect=201))
+
+
+def redeem(code: str, site_url: str) -> dict:
+    """The code for the credentials. The service takes it without a credential, once."""
+    return _object(_request("POST", f"{CONNECT}/exchange", {"connect_code": code, "site_url": site_url}, key=ANONYMOUS))
+
+
+def signing_credentials(library_id: uuid.UUID) -> dict:
+    return _object(_request("GET", f"{LIBRARIES}/{uuid.UUID(str(library_id))}/signing-credentials"))
+
+
+def reaches(library_id: uuid.UUID, key: str) -> bool:
+    """Whether ``key`` can read this library: the test that a credential is of one library and no other."""
+    try:
+        _request("GET", f"{LIBRARIES}/{uuid.UUID(str(library_id))}", read=False, key=key)
+    except ServiceError as exc:
+        if exc.code in (UNAUTHORIZED, NOT_FOUND):
+            return False
+        raise
+    return True
+
+
+def is_the_accounts(text: str) -> bool:
+    """Whether ``text`` is the account's own credential: one that an answer sends back is no new key."""
+    own = os.environ.get(KEY_ENV, "")
+    return bool(own) and constant_time_equals(own, text)
+
+
+def _object(data) -> dict:
+    if not isinstance(data, dict):
+        raise ServiceError(BAD_RESPONSE, unsure=True)
+    return data

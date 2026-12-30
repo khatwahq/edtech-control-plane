@@ -254,10 +254,12 @@ source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet
 forbidden_modules = ["video.usage_client", "video.usage_reader"]
 
 [[tool.importlinter.contracts]]
-name = "only the ssh-worker's remote.video_jobs reaches the hosted-video service (remote.vstream), whose account credential can delete every client's library: nothing a request runs imports it"
+name = "only the ssh-worker's remote.video_jobs, and the probe a person runs in it, reach the hosted-video service (remote.vstream), whose account credential can delete every client's library: nothing a request runs imports it"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.deploy_jobs", "remote.endpoint_jobs", "remote.feature_jobs", "remote.keys", "remote.live_steps", "remote.management", "remote.prepare_jobs", "remote.purge_jobs", "remote.registry", "remote.services", "remote.tasks", "remote.transport", "remote.zot", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports", "clientlist", "catalogs", "learning", "video"]
 forbidden_modules = ["remote.vstream"]
+# a person runs it by hand in the ssh-worker, once, on a library of no client
+ignore_imports = ["remote.management.commands.vstream_key_probe -> remote.vstream"]
 
 [[tool.importlinter.contracts]]
 name = "only the default worker reaches the host's self-update folders (decision 53): nothing a request runs imports selfupdate.worker or selfupdate.spool"

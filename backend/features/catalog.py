@@ -13,6 +13,8 @@ Each entry keeps the platform's fields:
 - ``requires``: the keys this one needs (a package that enables it without them is refused);
 - ``released``: shipped and ready to sell; ``gated_since``: the first platform release whose code checks the key
   (empty while nothing reads it: the "released in" of the key);
+- ``opt_in``: released, but only for a client someone chose it for (a paid extra). Nothing that means "every module"
+  has it (``included``), as the platform's ``sign --all`` leaves it out;
 - ``control``: a control switch, not a product feature (``suspended_mode``). It is never in a package or a custom set:
   ``suspended_mode`` follows ``Client.status`` only, through the suspension of §4 (§3.5);
 - ``core``: a key that every package must include. The design keeps the core **outside** the catalog (§3.8 item 2:
@@ -52,6 +54,7 @@ class Feature:
     control: bool = False
     core: bool = False
     gated_since: str = ""
+    opt_in: bool = False
     group: str = ""  # a key of GROUPS; ``problems`` refuses a feature without one
 
 
@@ -83,6 +86,9 @@ FEATURES: tuple[Feature, ...] = (
         "AI speaking review",
         "AI review of a student's recorded speaking answer.",
         requires=("exams",),
+        released=True,
+        gated_since="v1.4.0",  # the first platform release with AI speaking
+        opt_in=True,  # a paid extra, chosen for each client
         group="learning",
     ),
     Feature(
@@ -182,6 +188,8 @@ def problems(features: tuple[Feature, ...]) -> list[str]:
             found.append(f"{feature.key}: gated_since must be empty or vX.Y.Z")
         if feature.control and (feature.released or feature.core or feature.requires):
             found.append(f"{feature.key}: a control switch is never released, core, or dependent")
+        if feature.opt_in and (not feature.released or feature.core):
+            found.append(f"{feature.key}: only a released feature that is not core can be opt-in")
         for need in feature.requires:
             if need == feature.key:
                 found.append(f"{feature.key}: requires itself")
@@ -191,6 +199,8 @@ def problems(features: tuple[Feature, ...]) -> list[str]:
                 found.append(f"{feature.key}: requires a control switch")
             elif feature.released and not catalog[need].released:
                 found.append(f"{feature.key}: released but requires unreleased {need!r}")
+            elif feature.released and not feature.opt_in and catalog[need].opt_in:
+                found.append(f"{feature.key}: requires opt-in {need!r}, so it must be opt-in too")
             elif feature.core and not catalog[need].core:
                 found.append(f"{feature.key}: core but requires {need!r}, which is not core")
 
@@ -219,6 +229,12 @@ def ordered(keys) -> list[str]:
 def choosable() -> list[Feature]:
     """The keys a package or a custom set may name: released product features (never a control switch)."""
     return [feature for feature in FEATURES if feature.released and not feature.control]
+
+
+def included() -> list[Feature]:
+    """What "every released module" means: the choosable features without the opt-in ones. ``problems`` keeps each
+    one's requirements in it."""
+    return [feature for feature in choosable() if not feature.opt_in]
 
 
 _problems = problems(FEATURES)
