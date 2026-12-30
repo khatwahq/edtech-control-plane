@@ -44,7 +44,7 @@ export function ContractPlanField({ value, recorded, packages: { typed, packages
       </Field>
     );
   }
-  // swap for the shared ManageListLink (features/lists) once #484 is in main
+  // swap for the shared ManageListLink (features/lists) once the lists page is in main
   const link = (
     <Link to="/packages" target="_blank" className="w-fit text-[12px] text-t3 underline underline-offset-2 hover:text-t1">{tx(empty ? "Manage this list" : "Add a package in Settings")}</Link>
   );
