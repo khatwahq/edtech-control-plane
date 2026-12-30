@@ -53,6 +53,23 @@ describe("Reports, Overview", () => {
     expect(name.parentElement).not.toHaveAttribute("dir");
   });
 
+  it("joins names in Arabic with a word after «و»: it never touches a Latin name or a number", async () => {
+    const rows = ["A", "B", "C"].map((name) => ({ client: { id: name, name }, growth_bp: -2000 }));
+    const { collected } = OVERVIEW_REPORT.week;
+    if (collected.hidden) throw new Error("the sample has its money");
+    const report = { ...OVERVIEW_REPORT,
+      attention: { ...OVERVIEW_REPORT.attention, items: [{ code: "losing_students" as const, count: 7, rows }, ...OVERVIEW_REPORT.attention.items.filter((item) => item.code === "no_report")] },
+      week: { ...OVERVIEW_REPORT.week, collected: { ...collected, clients: 2, rows: ["A", "B"].map((name) => ({ ...collected.rows[0]!, client: { id: name, name } })) } },
+      students: { ...OVERVIEW_REPORT.students, by_week: OVERVIEW_REPORT.students.by_week.map((week, index) => ({ ...week, measured: index === 0 ? 5 : 9 })) } };
+    renderApp("/reports/overview", { ...meWith(...ALL), language: "ar" }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? report : { results: [], count: 0, next: null, previous: null }));
+    await kpi("عملاء لايف");
+    const page = (document.querySelector("main") ?? document.body).textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of ["A نزل 20%، B نزل 20%، وكمان 5 غيرهم", "Sample Client 09 من 9 أيام، وكمان Sample Client 11 من 8 أيام", "أكترهم عند Sample Client 14 وعند Sample Client 03.", "من A ومن B.",
+      "اللي بعتوا تقرير كانوا 5 عملاء في أول أسبوع، وبقوا 9 في الأخير"]) expect(page).toContain(text);
+    expect(page.match(/(?<![\p{Script=Arabic}\p{M}])و\s*[A-Za-z0-9].{0,20}/gu)).toBeNull();
+  });
+
   it("lists what needs a person, each with the page where it is dealt with", async () => {
     open();
     const needs = await card("Needs you");
