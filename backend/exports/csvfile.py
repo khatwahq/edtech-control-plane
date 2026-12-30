@@ -40,12 +40,13 @@ def cell(value) -> str:
     return f"'{text}" if _is_formula(text) else text
 
 
-def render(columns: tuple[str, ...], rows: list[dict]) -> bytes:
-    """``columns`` in this order and nothing else: a key of a row that is not a column is never written. Every cell is
-    quoted, so a separator inside a value does not start another cell."""
+def render(columns, rows: list[dict], headings=None) -> bytes:
+    """``columns`` in this order and nothing else: a key of a row that is not a column is never written. ``headings``
+    stand in for the column names, when given. Every cell is quoted, so a separator inside a value does not start
+    another cell."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
-    writer.writerow(columns)
+    writer.writerow([cell(name) for name in headings or columns])
     for row in rows:
         writer.writerow([cell(row.get(column)) for column in columns])
     return (_BOM + buffer.getvalue()).encode()

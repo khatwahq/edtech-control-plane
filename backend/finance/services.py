@@ -32,10 +32,12 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from . import (  # noqa: F401  (signed_channel: for learning)
+    contract_list,
     report_keys,
     report_money,
     revenue,
     settlement,
+    share_overview,
     signed_channel,
 )
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -46,6 +48,7 @@ from .models import (
     READERS,
     REVENUE,
     SALES_LINES,
+    VIEW,
     CommissionTerms,
     Contract,
     ContractVersion,
@@ -573,3 +576,20 @@ def charges_standing(source: str, refs) -> dict[str, str]:
     from . import charges
 
     return charges.standing(source, refs)
+
+
+# --- the tabs of the Finance page, whole, for the exports (decision 56) ----------------------------------------------
+
+
+def contracts_as_listed(user, status: str, client_id, limit: int) -> list[tuple[Contract, dict]]:
+    """The Contracts tab's rows (``contract_list``), up to ``limit``, each with its derived status and version."""
+    rows = Contract.objects.for_user(user, VIEW).select_related("client")
+    if client_id is not None:
+        rows = rows.filter(client_id=client_id)
+    found = contract_list.page(user, VIEW, rows, {"status": status}, size=limit)
+    return [(row, found.extra[str(row.pk)]) for row in found.contracts]
+
+
+def revenue_share_of(user, month) -> dict:
+    """The Revenue tab of ``month`` (``share_overview.month_view``). The caller has checked who may read it."""
+    return share_overview.month_view(user, month)
