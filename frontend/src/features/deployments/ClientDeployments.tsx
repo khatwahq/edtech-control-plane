@@ -3,6 +3,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { serverReaders } from "@/components/layout/navigation";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { DeployDialog } from "./DeployDialog";
 import { useGetClientDeploymentsQuery } from "./deploymentsApi";
@@ -16,6 +17,7 @@ import { permissionFor } from "./logic";
  */
 export function ClientDeployments({ client }: { client: ClientDetail }) {
   const me = useMe();
+  const tx = useBoardText();
   const data = useGetClientDeploymentsQuery(client.id);
   const canDeploy = hasPermission(me, permissionFor(client.stage)) && serverReaders.some((key) => hasPermission(me, key))
     && client.status !== "archived";
@@ -23,7 +25,7 @@ export function ClientDeployments({ client }: { client: ClientDetail }) {
   return (
     <section aria-labelledby="client-deployments-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="client-deployments-heading" className="text-base font-semibold">Deployments</h3>
+        <h3 id="client-deployments-heading" className="m-0 text-[14px] font-semibold text-t1">{tx("Deployments")}</h3>
         {canDeploy && (
           <DeployDialog client={client} releases={data.currentData?.eligible_releases} warnings={data.currentData?.server_warnings} />
         )}
@@ -33,7 +35,7 @@ export function ClientDeployments({ client }: { client: ClientDetail }) {
         rows={rows}
         loading={!data.currentData && !data.isError}
         fetching={data.isFetching}
-        error={data.isError && <QueryError title="Could not load this client's deployments" error={data.error} retry={data.refetch} />}
+        error={data.isError && <QueryError title={tx("Could not load this client's deployments")} error={data.error} retry={data.refetch} />}
       />
     </section>
   );
