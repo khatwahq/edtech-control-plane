@@ -432,7 +432,9 @@ the go-live record (never in the audit log) and marks the client `offsite_backup
 read-only `set-stage check` with `ready` in the last 24 hours (asked by `POST .../go-live/check/`, `clients.go_live`, no
 step-up), and the go-live job asks every server again, and does its dry run, before the first deletion on any of them. After the deletion each server is asked
 for a second dry run: only `nothing` counts (`demo_data_left` otherwise), it is audited (`client.demo_purge_verified`),
-and no server is told `set-stage live` before every server said it. No answer, an old one or
+and no server is told `set-stage live` before every server said it. Each of these tasks, when it starts, also compares
+the client's servers in service with those the run began with, and does nothing when one came or went
+(`servers_changed`). No answer, an old one or
 any other answer counts as no (`golive_scripts_too_old`), and nobody can override it. When the answer to a deletion is
 lost, the server's row says `may_have_removed` and the audit log has `client.demo_purge_unconfirmed`;
 `demo_data_removed` (yes, maybe, no) answers for every attempt so far, not the latest alone. It writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is

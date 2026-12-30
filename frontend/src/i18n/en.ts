@@ -396,7 +396,7 @@ export const en = {
   "purge.code.servers_changed": "The client's servers changed while the demo data was being removed. Ask for go-live again.",
   "purge.code.offsite_backup_missing": "A server has no successful off-site backup in the last 26 hours.",
   "purge.code.not_uat": "The server is not marked as a test (UAT) environment, so demo data cannot be removed.",
-  "purge.code.real_usage": "Removing the demo data would also delete something a real person did on the platform, so the server refused. This attempt changed nothing.",
+  "purge.code.real_usage": "Removing the demo data would also delete something a real person did on the platform, so the server refused. This attempt changed nothing on it.",
   "purge.code.demo_data": "The server still has demo data, so it refused to be marked live.",
   "purge.code.demo_check_failed": "The server could not check whether demo data is left, so it was not marked live.",
   "purge.code.real_lock_rule": "A real lock rule is controlled by a demo exam: change or delete it first.",

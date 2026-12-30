@@ -278,8 +278,9 @@ class Claim:
 
 def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
     """The ssh-worker takes a queued row once: the purge still running and no server of it failed, the requester still
-    allowed, the server still the client's with a usable channel. ``ready`` and ``purged``: which of the row's three
-    tasks asks, the check with the dry run (neither), the purge (``ready``) or ``set-stage live`` (both)."""
+    allowed, the server still the client's with a usable channel, and the client's servers those of the run. ``ready``
+    and ``purged``: which of the row's three tasks asks, the check with the dry run (neither), the purge (``ready``) or
+    ``set-stage live`` (both)."""
     with transaction.atomic():
         row = _lock(row_id)
         if row is None or row.state != S.QUEUED or (row.ready, row.purged) != (ready, purged):
@@ -298,6 +299,10 @@ def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
                 prechecks.check_channel(purge.client, server)
             except prechecks.CheckRefused as exc:
                 code = exc.code
+        # a server may come or go while this task waits: one that proved nothing must stop the others here too
+        # guard: unscoped-ok: the rows of the same purge (a system read)
+        if not code and not same_servers(purge, list(purge.servers.all())):
+            code = "servers_changed"
         if code:
             _end(row, S.FAILED, code)
             return None
