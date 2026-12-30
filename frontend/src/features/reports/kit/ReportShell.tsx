@@ -5,7 +5,6 @@ import { Link } from "react-router";
 import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { PeriodSegments } from "@/components/ui/period-filter";
-import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { useMe } from "@/features/auth/useMe";
 import { Soon } from "@/features/finance/expenses/bits";
@@ -17,6 +16,7 @@ import { REPORT_TABS, type ReportTab } from "../paths";
 import type { AskedClient, ClientRef, Span } from "../reportsApi";
 import { REPORT_PERIODS, type ReportFilters } from "../useReportFilters";
 import { periodSentence } from "../words";
+import { ClientFilter } from "./ClientFilter";
 
 const PERIOD_LABEL: Record<(typeof REPORT_PERIODS)[number], string> = {
   today: "Today · report", "7d": "7 days · report", "30d": "30 days · report", this_month: "This month", last_month: "Last month", this_year: "Year · report", custom: "Custom · report",
@@ -68,10 +68,7 @@ export function ReportShell({ current, filters, clients, period, before, source,
       <div className="flex flex-wrap items-center gap-2.5">
         <PeriodSegments value={filters.period} custom={filters.custom} options={REPORT_PERIODS.map((value) => ({ value, label: tx(PERIOD_LABEL[value]) }))}
           onSelect={filters.setPeriod} onCustom={filters.setCustom} />
-        {clients && (
-          <SelectField aria-label={tx("Client · section")} value={filters.client} onValueChange={filters.setClient} className="h-8 w-[170px]"
-            options={[{ value: "", label: tx("Client: all") }, ...clients.map((client) => ({ value: client.id, label: client.name }))]} />
-        )}
+        {clients && <ClientFilter clients={clients} value={filters.client} onChange={filters.setClient} />}
         <label className="ms-auto inline-flex cursor-pointer items-center gap-2 text-[13px] text-t2">
           <Switch checked={filters.compare} onCheckedChange={filters.setCompare} />{tx("Compare with the period before")}
         </label>
