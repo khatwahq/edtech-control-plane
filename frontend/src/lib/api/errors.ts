@@ -11,7 +11,7 @@ export interface ApiError {
   /** Only on `409 stale_version`: the current version and the current state of what the write would have replaced. */
   version?: number;
   current?: unknown;
-  /** Only on `429 throttled` from a cooldown (release polling): seconds until the next attempt is accepted. */
+  /** Only on `429 throttled` from a cooldown (release polling) or a CRM contact budget: seconds until the next attempt is accepted. */
   retry_after?: number;
   /** Only on the CRM's `409 already_converted`, to a caller who may see clients: the client it became (PR C6). */
   client_id?: string;
@@ -85,7 +85,9 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         ...(firstGatedAvailable === true && isOffer(firstGated) ? { first_gated: firstGated } : {}),
       };
     }
-    return { status: error.status, code: "http_error", message: "The server returned an unexpected response.", fields: {} };
+    // the panel's own sentence, in the screen's language (PreferencesProvider sets it on <html>)
+    const message = document.documentElement.lang === "ar" ? "رد السيرفر مش مفهوم." : "The server returned an unexpected response.";
+    return { status: error.status, code: "http_error", message, fields: {} };
   }
   // FETCH_ERROR, PARSING_ERROR, TIMEOUT_ERROR, CUSTOM_ERROR: no HTTP status
   const message =

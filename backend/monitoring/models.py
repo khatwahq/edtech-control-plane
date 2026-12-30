@@ -371,6 +371,38 @@ class _BusinessScoped(ScopedQuerySet):
     scope_permissions = frozenset(BUSINESS_READERS)
 
 
+# The numbers of a ``BusinessDay``. Totals: a month's is its last day's. Counters: of the day, added over days.
+ACTIVITY_TOTALS = (
+    "students_total",
+    "active_7d",
+    "active_30d",
+    "paying_students",
+    "courses_published",
+    "enrollments_total",
+    "speaking_students_30d",
+    "speaking_students_month",
+    "speaking_students_total",
+)
+ACTIVITY_COUNTERS = (
+    "registrations",
+    "watch_hours",
+    "exam_attempts",
+    "interactive_answers",
+    "daily_actions",
+    "enrollments",
+    "lectures_watched",
+    "lecture_completions",
+    "exam_submissions",
+    "speaking_attempts",
+    "speaking_minutes",
+    "speaking_refused_no_minutes",
+    "speaking_refused_service",
+)
+# Of one day only: distinct students of two days, or two averages, cannot be added. In no month.
+ACTIVITY_DAILY = ("active_1d", "speaking_students", "speaking_score_avg")
+ACTIVITY_FIELDS = (*ACTIVITY_TOTALS, *ACTIVITY_COUNTERS, *ACTIVITY_DAILY)
+
+
 class BusinessDay(models.Model):
     """One client's business numbers on one day (design/observability.md §2.2, §4, §7.3): counts and sums only, never
     a per-person row, a name, a phone or an email. Written by the ingest from the client's business source server

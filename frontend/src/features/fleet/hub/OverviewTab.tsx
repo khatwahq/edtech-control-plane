@@ -14,6 +14,7 @@ import { Mono } from "@/pages/designV2/Board";
 import { useT } from "@/i18n";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
+import { ClientEditor } from "../ClientForm";
 import { type ClientDetail, useGetServersQuery } from "../fleetApi";
 import { SERVER_STATUS_LABELS, STAGE_LABELS, labelOf } from "../labels";
 import { activityText } from "./activityText";
@@ -21,6 +22,7 @@ import { HEALTH_TEXT, ROLE_BOARD_TEXT, healthOf, initialsOf, ownerOf, useClientH
 import { BalanceStat, NextStepBanner, StudentsStat, SupportStat } from "./OverviewData";
 import { inForce, shareText } from "./money";
 import { Card, Cut, NotAvailable, PackageBadge, Row, Stat, StatStrip, TextLink } from "./parts";
+import { SupportCard } from "./SupportCard";
 
 /** A package the panel knows by name shows its Arabic label; any other keeps the name as stored. */
 const KNOWN_PACKAGES: Record<string, string> = { "lifetime deal": "Lifetime deal", lifetime: "Lifetime deal" };
@@ -130,9 +132,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
         </Card>
       </div>
       <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
-        <Card title={tx("Details")}>
+        <Card title={tx("Details")} action={hasPermission(me, "clients.manage") && client.status !== "archived" && <ClientEditor client={client} />}>
           <div className="flex flex-col">
-            <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
+            <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{tx(labelOf(STAGE_LABELS, client.stage))}</StatusBadge></Row>
             <Row label={tx("Package")}>{packageName ? <PackageBadge>{packageLabel(packageName, tx)}</PackageBadge> : noPlan}</Row>
             <Row label={tx("Domain")}>{client.domain ? <Cut className="text-[12px] text-t3">{client.domain}</Cut> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Owner")}>{owner ? <span className="break-words text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>
@@ -143,6 +145,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
             <Row label={tx("Revenue share")}>{share ? <bdi dir="ltr" className="text-[12.5px] text-t3">{share}</bdi> : noPlan}</Row>
           </div>
         </Card>
+        <SupportCard client={client} />
         <Card title={tx("People")}>
           {client.contacts.length === 0 ? <NotAvailable>{tx("No contacts yet")}</NotAvailable> : client.contacts.map((contact) => (
             <div key={contact.id} className="flex items-center gap-2.5">

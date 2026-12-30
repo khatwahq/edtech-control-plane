@@ -21,13 +21,15 @@ export interface Me {
   /** The user's own display settings, kept on the server; null = follow the browser (language) or the system (theme). */
   language?: "ar" | "en" | null;
   theme?: "light" | "dark" | null;
+  /** The sidebar as this user left it, on every computer; null = never chosen, so open. */
+  sidebar?: "open" | "closed" | null;
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */
 export const api = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Me", "Sessions", "Devices", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "Inbox", "ReportTokens", "ReportKeys", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Expenses", "ExpenseVendors", "ExpenseCategories", "Onboarding", "BrandEdits", "KhatwaAi"],
+  tagTypes: ["Me", "Sessions", "Devices", "Roles", "Users", "Permissions", "Clients", "Servers", "Releases", "ReleasePoll", "ReleaseRebuilds", "Alerts", "Inbox", "ReportTokens", "ReportKeys", "Limits", "Status", "Packages", "ChosenPackage", "Signing", "Deployments", "Suspension", "Prepare", "Endpoints", "Prospects", "Pipeline", "Contracts", "FinanceSettings", "FinanceConflicts", "Invoices", "Payments", "FxRates", "Expenses", "ExpenseVendors", "ExpenseCategories", "Onboarding", "BrandEdits", "KhatwaAi", "VideoLibrary"],
   endpoints: (build) => ({
     getMe: build.query<Me, void>({
       query: () => "me/",

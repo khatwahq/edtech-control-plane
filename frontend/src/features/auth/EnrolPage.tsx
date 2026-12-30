@@ -30,7 +30,7 @@ import { QrCode } from "./QrCode";
 import { RecoveryCodes } from "./RecoveryCodes";
 
 function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () => void }) {
-  const { t } = useT();
+  const { language, t } = useT();
   const authErrorMessage = useAuthError();
   const linkError = t("auth.enrol.linkError");
   const [invited, setInvited] = useState(true);
@@ -63,7 +63,7 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
     if (!result.error) return onSuccess();
     if (invited && "status" in result.error && result.error.status === 400 && result.error.code !== "invalid_link") {
       const messages = fieldErrors(result.error).new_password;
-      if (messages?.length) return setPasswordError(passwordProblem(messages, t));
+      if (messages?.length) return setPasswordError(passwordProblem(messages, t, language));
     }
     const { status, code } = result.error as { status?: number; code?: string };
     // Throttling, a network failure or an expired page say so; every other refusal is the one generic message,

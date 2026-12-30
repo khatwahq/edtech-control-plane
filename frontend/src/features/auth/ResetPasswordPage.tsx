@@ -17,7 +17,7 @@ import { passwordProblem } from "./passwordProblem";
 
 /** Sets a new password from a single-use link. Every session of the account is signed out afterwards. */
 export function ResetPasswordPage() {
-  const { t } = useT();
+  const { language, t } = useT();
   const authErrorMessage = useAuthError();
   useCsrfQuery();
   const [token] = useState(takeLinkToken);
@@ -38,7 +38,7 @@ export function ResetPasswordPage() {
     const result = await confirm({ token: token ?? "", new_password: password, code: String(form.get("code")).trim() });
     if (!result.error) return setDone(true);
     const fields = (result.error as Partial<ApiError>).fields;
-    setError((fields?.new_password && passwordProblem(fields.new_password, t)) ?? authErrorMessage(result.error));
+    setError((fields?.new_password && passwordProblem(fields.new_password, t, language)) ?? authErrorMessage(result.error));
   }
 
   if (!token) {

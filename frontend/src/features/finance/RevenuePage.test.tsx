@@ -94,9 +94,9 @@ describe("the revenue dashboard", () => {
     expect(row).toHaveTextContent("XXX 1,500.00XTS 5.00"); // two currencies, never added
     expect(row).toHaveTextContent("XXX -25.00"); // credit notes above a month's invoices
     expect(row).toHaveTextContent("XXX 1,475.00");
-    const page = screen.getByRole("heading", { name: "Revenue", level: 2 }).closest(".container")!;
+    const page = screen.getByRole("heading", { name: "Revenue per month", level: 1 }).closest(".container")!;
     expect(page).not.toHaveTextContent(/cost|margin|no rate|provider/i);
-    expect(screen.getByText(/Paid \/ outstanding: not available until payments are linked to invoices\./)).toBeVisible();
+    expect(screen.getByText(/Paid and outstanding show here once payments are linked to invoices\./)).toBeVisible();
     expect(screen.getByRole("group", { name: "Revenue, 12 months (XXX): XXX 1,475.00" })).toBeVisible();
     expect(screen.getByRole("group", { name: "Revenue, 12 months (XTS): XTS 5.00" })).toBeVisible();
     // charts drawn in the page, one per currency
@@ -121,23 +121,39 @@ describe("the revenue dashboard", () => {
     expect(within(providers).getAllByRole("row").slice(1).map((row) => row.firstChild?.textContent)).toEqual(["Provider A", "Provider B"]);
     expect(screen.getByRole("group", { name: "Server cost, 12 months (XTS): XTS 27.00" })).toBeVisible();
     expect(await screen.findByRole("figure", { name: "Server cost per month by provider (XTS)" })).toHaveTextContent("Provider A XTS 10.00; Provider B XTS 7.00");
-    const page = screen.getByRole("heading", { name: "Revenue", level: 2 }).closest(".container") as HTMLElement;
+    const page = screen.getByRole("heading", { name: "Revenue per month", level: 1 }).closest(".container") as HTMLElement;
     expect(within(page).getByRole("link", { name: "Exchange rates" })).toHaveAttribute("href", "/finance/rates");
   });
 
-  it("keeps the Client column fixed and opaque over the scrolled months, in both themes and on hover", async () => {
+  it("keeps the Client column fixed and opaque over the scrolled months, so nothing shows through", async () => {
     renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), serve(WITH_COSTS));
     const table = await screen.findByRole("table", { name: "Revenue per client and month" });
     const fixed = [within(table).getByRole("columnheader", { name: "Client" }), within(table).getByRole("rowheader", { name: /Client A/ })];
-    for (const cell of fixed) {
-      for (const name of ["sticky", "left-0", "z-10", "rounded-none", "bg-white", "hover:bg-white", "dark:bg-gray-900", "dark:hover:bg-gray-900"]) {
-        expect(cell).toHaveClass(name);
-      }
-      expect(cell.className).not.toMatch(/rounded-t-|bg-transparent|\/\d+\b/);  // no rounded corner, no see-through colour
-      expect(cell).toHaveClass("max-[480px]:static");  // under 480 px the names would hold ~60% of the phone: not fixed
-    }
-    const name = within(table).getByTitle("Client A");  // under 480 px the name is cut, its full text in title
-    expect(name).toHaveClass("max-[480px]:truncate", "max-[480px]:max-w-[28vw]");
+    for (const cell of fixed) expect(cell).toHaveClass("sticky", "start-0", "z-10", "bg-surface");
+    expect(within(table).getByTitle("Client A")).toHaveClass("truncate"); // a long name is cut, its full text in title
+  });
+
+  it("over a long period names some months, each under its own bar, and leaves out an amount too near zero to be read", async () => {
+    const months = Array.from({ length: 38 }, (_, index) => `${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`);
+    const amounts = (index: number) => [{ currency: "XXX", amount_minor: index === 20 ? -20_000 : 1_540_000, exponent: 2 }];
+    renderApp("/finance/revenue/by-month", meWith("finance.revenue", "clients.business_metrics", "finance.view"),
+      serve({ ...REVENUE_ONLY, months, fleet: { revenue: months.map((month, index) => ({ month, amounts: amounts(index) })) } }));
+    const chart = await screen.findByRole("figure", { name: /Revenue per month/ });
+    const named = within(chart).getAllByText(/^\d{2}\/\d{2}$/);
+    expect(named).toHaveLength(10);
+    expect(named[0]!.parentElement!.parentElement!.children).toHaveLength(38); // one place per month, as the bars have
+    expect(named.filter((name) => !name.classList.contains("hidden"))).toHaveLength(4); // on a narrow chart
+    expect(within(chart).queryByText("-200")).toBeNull();
+    expect(within(chart).getByText("0")).toBeInTheDocument();
+  });
+
+  it("reads in Arabic, with a month below zero drawn and said", async () => {
+    renderApp("/finance/revenue/by-month", { ...meWith("finance.revenue", "clients.business_metrics", "servers.costs", "finance.view"), language: "ar" }, serve({ ...WITH_COSTS, fleet: { ...WITH_COSTS.fleet, revenue: REVENUE_ONLY.fleet.revenue } }));
+    const table = within(await screen.findByRole("table", { name: "الإيرادات لكل عميل كل شهر" }));
+    expect(table.getAllByRole("columnheader").slice(-2).map((cell) => cell.textContent)).toEqual(["إجمالي الإيرادات", "إجمالي التكلفة"]);
+    expect(table.getByRole("row", { name: /سيرفرات من غير عميل/ })).toHaveTextContent("الهامش");
+    expect(screen.getByRole("figure", { name: /الإيرادات.*XXX/ })).toHaveTextContent(/-25\.00/);
+    expect(screen.getByRole("heading", { name: "الإيرادات كل شهر", level: 1 })).toBeVisible();
   });
 
   it("says so when there is nothing yet", async () => {
@@ -230,7 +246,7 @@ describe("the revenue dashboard", () => {
         ["Client", "Oct 2026", "Nov 2026", "Dec 2026", "Total revenue", "Total cost"],
       );
       expect(within(table).getByRole("row", { name: /Client A/ })).toHaveTextContent("XXX 6.00");
-      expect(screen.getByText("Cost and margin only for complete months.")).toBeVisible();
+      expect(screen.getByText(/Cost and margin only for complete months\./)).toBeVisible();
       expect(screen.getByText("3 Oct to 24 Dec 2026")).toBeVisible();
       expect(screen.getByRole("group", { name: "Server cost, selected period (XTS): XTS 0.30" })).toBeVisible();
       // the provider table keeps its columns under the same months

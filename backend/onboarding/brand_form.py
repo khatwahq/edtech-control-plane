@@ -310,6 +310,27 @@ def _luminance_ratio(a: str, b: str) -> float:
     return brand_rules.contrast(expand(a), expand(b))
 
 
+def _mix(colour: str, toward: str, amount: float) -> str:
+    out = "#"
+    for i in (1, 3, 5):
+        a, b = int(colour[i : i + 2], 16), int(toward[i : i + 2], 16)
+        out += f"{int(a + (b - a) * amount + 0.5):02x}"
+    return out
+
+
+def on_dark_bar(colour: str) -> str:
+    """The nearest shade that is seen on a video player's dark bar and carries its white icons, 3:1 each. The same rule
+    as the platform's players (``onDarkBar`` there), so that both choose the same shade."""
+    colour = "#" + (colour[1:] if len(colour) == 7 else "".join(c * 2 for c in colour[1:])).lower()
+    shade = colour
+    for toward, against in (("#ffffff", "#000000"), ("#000000", "#ffffff")):
+        for step in range(1, 21):
+            if brand_rules.contrast(shade, against) >= 3:
+                break
+            shade = _mix(colour, toward, step / 20)
+    return shade
+
+
 def contrast_problems(draft: dict) -> dict[str, list[str]]:
     d = clean(draft)
     colours = {
