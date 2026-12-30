@@ -42,14 +42,14 @@ so code review stays mandatory.
 
 | App | Owns | Does not |
 | --- | --- | --- |
-| `core` | base model (UUID pk, timestamps), `ScopedQuerySet` (every manager requires a user), base serializer that forbids `__all__`/`exclude`, request id | business rules |
+| `core` | base model (UUID pk, timestamps), `ScopedQuerySet` (every manager requires a user), base serializer that forbids `__all__`/`exclude`, request id, the question "may new money use this currency" (`core.currencies`, answered by `catalogs`) | business rules |
 | `accounts` | `StaffUser`, `ClientUser` (separate tables and auth backends), `UserSession`, TOTP, recovery codes, login throttling, step-up | roles |
 | `rbac` | permission catalog (code), `Role`, `RolePermission`, `UserRole`, grant and separation-of-duty rules | — |
 | `audit` | `AuditEvent` (append-only, hash-chained), `audit.record()`, the off-host shipper | nothing else writes the table |
 | `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money (but for a lead's own estimate, a guess nothing else reads) |
 | `finance` (replaces the planned `commercial`; design/finance.md) | `Contract`, `ContractVersion` and `CommissionTerms` (append-only, PR F1); later the monthly report, invoices, payments (manual), server cost history and the revenue dashboard (PRs F2 to F8). Writes only its own tables and, through `fleet.services`, the client's mirrored contract dates. `SupportPeriod` stays with `fleet` (`support_until`, `support_policy`) | gateways (decision 5); any outbound call (decision 18); suspending a client (it only proposes one: it never imports `features`, `remote` or `deployments`, import-linter) |
 | `expenses` | `Vendor`, `ExpenseCategory`, `Expense` and `ExpenseAllocation`; and, never part of a report, `Partner`, `PartnerShare` and `PartnerEntry` (design/partners.md). Its profit and loss report reads the money received through `finance.services` (design/profit-and-loss.md) | revenue and payments (`finance`, which never imports it); any network or server |
-| `catalogs` | `Provider`, `Region` and `Plan`: the choices a form offers for a server, with a count of the servers whose text matches | changing a server; `fleet` never imports it |
+| `catalogs` | `Provider`, `Region`, `Plan` and `OSImage`: the choices a form offers for a server, with a count of the servers whose text matches; `Currency`: the currencies any form offers and new money must use | changing a server or money already recorded; being imported by `fleet`, `finance`, `expenses` or `crm`: they ask `core.currencies` |
 | `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
@@ -57,6 +57,7 @@ so code review stays mandatory.
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
+| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPlan`: which library of the hosted-video service is whose, what the service costs us and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service; reading use, months and charges (not built yet); a price in code or settings |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |

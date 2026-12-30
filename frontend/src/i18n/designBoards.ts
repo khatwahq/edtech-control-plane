@@ -503,6 +503,7 @@ const BASE_AR: Record<string, string> = {
  "Confirmation with your authenticator is required. Try again and enter a code.": "لازم تأكيد من تطبيق المصادقة. جرّب تاني وادخل الكود.",
  "You don't have permission to do this.": "معندكش صلاحية تعمل ده.",
  "Too many requests. Wait a little and try again.": "طلبات كتير أوي. استنى شوية وجرّب تاني.",
+ "Choose a currency from the list in Settings, Catalogs.": "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
  "It no longer exists. Reload the page.": "ده مبقاش موجود. حمّل الصفحة تاني.",
  "Some fields are not part of this form.": "في خانات مش من الفورم ده.",
  "Send the values as text.": "ابعت القيم كنص.",

@@ -221,9 +221,11 @@ with object lock or an append-only key would prevent the deletion; PHASES.md).
   creation too). A mismatch fails closed with a critical alert (`server.host_key_mismatch`, one per server, reason
   and presented key: another presented key is a new alert), before authentication. The ssh-worker re-reads the
   address and the pin at connect time.
-- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key, the first pin of
-  a planned server included (`servers.set_host_key`, step-up each time), notifies every Owner and starts a 1-hour
-  hold, during which the
+- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key
+  (`servers.set_host_key`, step-up each time) notifies every Owner. **A server that was never prepared or deployed**
+  (status `planned`, no installed release; no status leads back to `planned`) takes it at once: nothing of ours is on it
+  (owner, 17 Dec 2026), and only Prepare may connect to it. Marking it as set up by hand, without Prepare, starts the hold at
+  that moment. For every other server it starts a 1-hour hold, during which the
   ssh-worker refuses every connection to that server (`host_hold`). The values before the change are kept. A change
   during a hold keeps those values and restarts the hour (A → B → C: still revertible to A, the hold ends an hour
   after C). Setting a value back is a change like any other (A → B → A starts a new hold). Only an Owner can end a hold
@@ -841,6 +843,9 @@ Added after review:
 | `aireviewer.manage` (set a client up, minutes, cycle day, suspend, plans and packs with their prices, approve or reject extra minutes, the Money tab's server cost and GPU break-even, the standard plan and the default pack, a provider's monthly budget, reconcile a provider's balance; step-up `aireviewer.tenant` / `aireviewer.extra` on every write; test a provider's connection, no step-up, one a minute per provider; record a provider's top-up, which also needs `finance.expenses.manage` and its step-up `finance.expenses`, because it is an expense) | all | **yes** |
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
 | `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
+| `video.view` (clients' video libraries and plans, without prices; as built §6.2zn) | all | |
+| `video.manage` (link or unlink a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
+| `video.costs` (what the video service costs us, and what each client pays; a new cost list also needs an Owner and the step-up `video.rates`) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -1992,24 +1997,50 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
-### 6.2zk Settings, Catalogs: providers, regions and server plans (`catalogs/`)
+### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
-What a form may offer for a server. No new permission key and nothing seeded: the lists start empty.
+What a form may offer, and which currencies new money may use. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
+and GBP); the other lists start empty.
 
 | Action | Who | Server checks |
 | --- | --- | --- |
-| read the three lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| read the five lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| read the currencies alone (`GET /api/catalogs/currencies/`) | any signed-in staff member: a list of codes is no secret, and finance people may hold no server permission | hidden entries included, without the use count |
 | add (`POST /api/catalogs/<list>/`), edit, hide, show, make default (`PATCH .../<id>/`), order (`POST .../order/`) | `servers.manage` | checked first (403, audited); closed input; an edit names its version, an order the version of every entry of one list (428 `version_required`, 409 `stale_version`); a name once per list (409 `name_taken`); 100 entries a list (409 `list_full`) |
 | read or write a plan's `monthly_price_minor` and `currency` | the above **and** `servers.costs` | without it the two fields are absent from every answer, and a request that names one is refused (403, audited); both or neither (400 `price_incomplete`) |
 
 - **No step-up**, like the pipeline's lists (`pipeline.configure`) and a server's own cost.
 - **Nothing is deleted**: there is no DELETE route, an entry is hidden (`is_active` false). A region or a plan stays
   with its provider.
-- **One default** among the providers, and one among each provider's regions and plans; never a hidden one
+- **One default** among the providers, one among the OS images, one among the currencies, and one among each provider's regions and plans; never a hidden one
   (409 `default_hidden`). A new default clears the old one.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
-  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
+  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.
+- **New money uses a listed currency.** A currency a person chooses must be on the list and not hidden, else 400
+  `currency_not_listed` with the field's name and one sentence that says where the list is. Checked for: a contract
+  version and its commission terms, a payment or refund, a month's exchange rate (both sides), an expense and its rate's
+  currency (an AI wallet top-up is one), a partner entry, a vendor's default, the default commission terms, a lead's
+  estimate, a server's cost and a server plan's price.
+- **What keeps its currency is never blocked by the list.** An edit, a contract's next version in the same currency, a
+  corrected exchange rate for the same month and pair, a reversal, a credit note, an adjustment and a payment's link to
+  an invoice all keep the currency they have, even if it is hidden now. So does everything the panel computes (drafts,
+  service charges at a price already approved, cost months) and everything a client's server reports: those keep their
+  own checks. Reading, filtering and exporting never ask the list.
+- **Money already owed or in the books is never blocked either.** A payment or refund of a client that already has a
+  contract, an invoice or a payment in the currency; the repayment of a loan in it; and a new month's exchange rate for a
+  currency that a rate or a payment already holds. What really happened can always be recorded.
+- **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
+  `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
+  transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency
+  whose hiding was saved before that read is refused; a write that read first is kept, even if it is saved after the
+  hiding. A plan's price holds the catalogs' own lock, so there the two never overlap.
+- **A currency has no use count** (null, never 0): no honest count is possible without reading `finance`, which
+  `catalogs` may not import, and money its readers may not see.
+- **Which currencies the list takes.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
+  A code with three (KWD, BHD, JOD) or none (JPY) is refused (400 `currency_not_two_decimals`): a server's cost, its
+  text on the status pages, and the orders of the client activity page and file still write two decimals for every
+  currency, so an amount could be recorded or shown wrongly.
 - Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
 
 ### 6.2zl Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
@@ -2079,6 +2110,25 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   state is taken once (`state_twice`), and no day before 2024 is taken, since a document cannot be removed.
 - More than 31 revisions of a day open an alert; from 100 on the day is refused. No figure stands in an alert, an audit
   event or a log line.
+
+### 6.2zn Video billing: libraries, rates and plans (`video/`; no screen; off by default, `VIDEO_BILLING_ENABLED`)
+
+While the switch is off, every route answers `404` to whoever is signed in (and `401` to anyone else), and nothing is
+read or written.
+
+| action | who | checks |
+|---|---|---|
+| see the clients with a library or a plan, and one client (`GET /api/video/clients/`, `clients/<id>/`) | `video.view` | read only. A markup or a package price is null without `video.costs` or `video.manage` (`may_see_prices`), as for the AI plans (decision 57) |
+| link a library (`PUT clients/<id>/library/`) | `video.manage` | step-up `video.client`; the version; not an archived client; the client has no library now (`already_linked`), and the library no client (`library_taken`) |
+| unlink it (`DELETE clients/<id>/library/?version=`) | `video.manage` | step-up `video.client`; the version. The row stays, dated |
+| record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead |
+| see the cost list (`GET rates/`) | `video.costs` | read only |
+| record a cost list (`POST rates/`) | an Owner | step-up `video.rates`; the version; the same bounds of the first day |
+
+- A write without a version answers `428 version_required`; one made on an older version, `409 stale_version`.
+- Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice. Never a price,
+  a markup, a limit or a rate.
+- No price stands in the code or in a setting. The app calls no server and holds no credential.
 
 ## 7. Audit log
 

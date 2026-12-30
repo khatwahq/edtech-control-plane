@@ -17,6 +17,7 @@ from django.db import IntegrityError, transaction
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
+from core.currencies import require_listed
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -187,6 +188,7 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
             cleaned["category"] = active_category(pk)
     if "currency" in values:
         cleaned["currency"] = currency(values["currency"]) if values["currency"] else ""
+        require_listed(cleaned["currency"], "currency", kept=current.currency if current else None)
     if "paid_from" in values:
         cleaned["paid_from"] = paid_from(values["paid_from"])
     if "service" in values:

@@ -214,6 +214,7 @@ export const AI_AR: Record<string, string> = {
   "A subscription cannot start on a future day yet.": "الاشتراك مينفعش يبدأ في يوم جاي لسه.",
   "The minutes may have changed, but the subscription was not saved. Save it again.": "الدقايق ممكن تكون اتغيّرت، بس الاشتراك متحفظش. احفظه تاني.",
   "This was tested a moment ago. Wait a minute and try again.": "ده اتجرّب من شوية. استنى دقيقة وجرّب تاني.",
+  "Choose a currency from the list in Settings, Catalogs.": "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
   "Something went wrong. Try again.": "حصلت مشكلة. جرّب تاني.", "Could not reach the server.": "مقدرناش نوصل للسيرفر.",
   "You don't have permission to do this.": "معندكش صلاحية تعمل ده.", "This no longer exists. Reload the page.": "ده مبقاش موجود. حمّل الصفحة تاني.",
   "Confirmation with your authenticator is required. Try again and enter a code.": "لازم تأكيد من تطبيق المصادقة. جرّب تاني واكتب الكود.",
@@ -278,6 +279,7 @@ const REFUSALS: Record<string, string> = {
   credit_required: "Write how many dollars the provider added.",
   in_balance_required: "The balance was matched on that same day. Say whether it already had this top-up.",
   not_in_balance: "No balance was matched on or after that day, so this top-up cannot be in it.",
+  currency_not_listed: "Choose a currency from the list in Settings, Catalogs.",
   fetch_error: "Could not reach the server.",
 };
 

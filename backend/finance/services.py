@@ -27,6 +27,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.currencies import require_listed
 from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
@@ -242,6 +243,17 @@ def _terms_for(terms: dict | None, from_settings: bool, version_currency: str) -
     return _default_terms(version_currency)
 
 
+def _check_terms_currency(terms: dict | None, copied: bool, version_currency: str, newest=None) -> None:
+    """The terms' currency is the new version's own (already checked), the one the previous version's terms had, or a
+    listed one. Copied terms name ``commission_from_settings``: the request holds no currency of theirs."""
+    if terms is None or terms["currency"] == version_currency:
+        return
+    # guard: unscoped-ok: the terms of the locked contract's newest version
+    before = CommissionTerms.objects.filter(contract_version=newest).first() if newest is not None else None
+    field = "commission_from_settings" if copied else "commission_terms.currency"
+    require_listed(terms["currency"], field, kept=before.currency if before is not None else None)
+
+
 def _create_terms(actor, version: ContractVersion, terms: dict | None) -> CommissionTerms | None:
     if terms is None:
         return None
@@ -337,6 +349,8 @@ def create_contract(
         _check_package(first.get("package"))
         copied = terms is None and from_settings
         terms = _terms_for(terms, from_settings, first["currency"])
+        require_listed(first["currency"], "first_version.currency")
+        _check_terms_currency(terms, copied, first["currency"])
         # checked before the step-up is spent: the mirror would be refused
         if client.support_until is not None and client.support_until < first["starts_on"]:
             raise Conflict(
@@ -401,6 +415,9 @@ def add_version(
         _check_package(data.get("package"))
         copied = terms is None and from_settings
         terms = _terms_for(terms, from_settings, data["currency"])
+        # a version that keeps the contract's currency is a renewal: never refused, even if the currency is hidden now
+        require_listed(data["currency"], "currency", kept=newest.currency if newest is not None else None)
+        _check_terms_currency(terms, copied, data["currency"], newest)
         _step_up(actor, request)
         created = _create_version(actor, contract, newest, data)
         stored_terms = _create_terms(actor, created, terms)

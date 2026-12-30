@@ -68,6 +68,7 @@ from rest_framework.exceptions import ValidationError
 
 from accounts.models import StaffUser
 from audit import services as audit
+from core.currencies import require_listed
 from core.querysets import ALL, OWN
 from fleet import services as fleet
 from fleet.models import CLIENT_READERS, Client
@@ -232,13 +233,14 @@ def _package(package_id, current=None):
 
 def _estimate(data: dict, prospect: Prospect | None = None) -> dict:
     """The estimate after ``data`` (what it leaves out stays as on ``prospect``): an amount and its currency, or
-    neither."""
+    neither. A currency the lead does not have yet must be on the list (``core.currencies``)."""
     amount = data.get("estimate_minor", prospect.estimate_minor if prospect else None)
     currency = data.get("estimate_currency", prospect.estimate_currency if prospect else "") or ""
     if amount is None and currency:
         raise ValidationError({"estimate_minor": ["Give the amount and its currency together, or neither."]})
     if amount is not None and not currency:
         raise ValidationError({"estimate_currency": ["Give the amount and its currency together, or neither."]})
+    require_listed(currency, "estimate_currency", kept=prospect.estimate_currency if prospect else None)
     return {"estimate_minor": amount, "estimate_currency": currency}
 
 
@@ -512,24 +514,29 @@ def mark_lost(
         lost_reason = _lost_reason(reason, description)
         followups = _lock_open_followups(Q(prospect_id=prospect.pk))  # its open follow-ups end with it (§2.4)
         rbac.require_session(actor, request)
-        previous = prospect.stage_id
-        prospect.stage_id = LOST
-        prospect.lost_reason = lost_reason
-        prospect.lost_description = description.strip()
-        prospect.lost_at = timezone.now()
-        prospect.version += 1
-        prospect.save(update_fields=["stage", "lost_reason", "lost_description", "lost_at", "version", "updated_at"])
-        _system(prospect, "lost", actor, from_stage=previous, to_stage=LOST)
-        for followup in followups:
-            _cancel(actor, followup, request, automatic=True)
-        _record(
-            "crm.prospect_lost",
-            request,
-            actor,
-            prospect.pk,
-            {"reason": lost_reason.slug, "from_stage": previous, "description_given": bool(prospect.lost_description)},
-        )
+        _lose(actor, prospect, lost_reason, description, followups, request)
     return prospect
+
+
+def _lose(actor, prospect: Prospect, reason: LostReason, description: str, followups, request) -> None:
+    """Marks an open prospect (locked, checked) lost and cancels ``followups``, its open ones."""
+    previous = prospect.stage_id
+    prospect.stage_id = LOST
+    prospect.lost_reason = reason
+    prospect.lost_description = description.strip()
+    prospect.lost_at = timezone.now()
+    prospect.version += 1
+    prospect.save(update_fields=["stage", "lost_reason", "lost_description", "lost_at", "version", "updated_at"])
+    _system(prospect, "lost", actor, from_stage=previous, to_stage=LOST)
+    for followup in followups:
+        _cancel(actor, followup, request, automatic=True)
+    _record(
+        "crm.prospect_lost",
+        request,
+        actor,
+        prospect.pk,
+        {"reason": reason.slug, "from_stage": previous, "description_given": bool(prospect.lost_description)},
+    )
 
 
 @audit.refusals("crm.prospect_reopened", target_type="prospect", target_arg="prospect")
@@ -638,6 +645,7 @@ def reveal(actor, prospect: Prospect, *, field: str, request=None) -> str:
         value = contacts.unseal(prospect, field)
         if value is None:
             raise NotFound("This prospect has no such contact.", "contact_not_set")
+        _system(prospect, "revealed", actor, outcome=field)  # on the lead's timeline too: who saw the number, when
         _record("crm.contact_revealed", request, actor, prospect.pk, {"field": field})
     return value
 
@@ -700,13 +708,17 @@ def log_activity(
     version: int | None = None,
     completes: tuple | None = None,
     next_followup: dict | None = None,
+    lost: dict | None = None,
     request=None,
 ) -> dict:
     """Logs what a person did (``data``: ``kind``, ``outcome``, ``occurred_at``, ``duration_minutes``, ``body``) and,
     in the same transaction (the Deal CRM's "action with a reminder date", §2.3): moves the stage (``stage``, with the
     prospect's ``version``), completes one open follow-up of the prospect (``completes``: ``(id, version)``) and sets
-    the next one (``next_followup``: as ``set_followup``'s ``data``). Returns ``activity``, ``completed`` and
-    ``next_followup``."""
+    the next one (``next_followup``: as ``set_followup``'s ``data``). ``lost`` (``reason``, ``description``; with the
+    prospect's ``version``) marks it lost instead: then there is no stage to move to and no next step, and its other
+    open follow-ups are cancelled. Returns ``activity``, ``completed`` and ``next_followup``."""
+    if lost is not None and (stage is not None or next_followup is not None):
+        raise ValidationError({"lost": ["A lost prospect has no next stage and no next follow-up."]})
     target = _followup_target(next_followup)
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor, others=[target.pk] if target else [])
@@ -715,7 +727,7 @@ def log_activity(
         if next_followup is not None:  # an authorization check: before the versions
             assignee = _followup_assignee(permissions, actor, prospect, target)
         done = _lock_followup(prospect, completes[0]) if completes else None
-        if stage is not None:
+        if stage is not None or lost is not None:
             _check_version(version, prospect.version)
         if done is not None:
             _check_version(completes[1], done.version)
@@ -725,16 +737,26 @@ def log_activity(
         if stage is not None:
             _require_open(prospect)
             moved_to = _open_stage(stage)
+        if lost is not None:
+            _require_open(prospect)
+            lost_reason = _lost_reason(lost["reason"], lost.get("description") or "")
+            ended = _lock_open_followups(Q(prospect_id=prospect.pk))
         if done is not None:
             _require_followup_open(done)
         if next_followup is not None:
             followup_values = _check_followup(next_followup, now)
         rbac.require_session(actor, request)
+        going = moved_to.slug if stage is not None else LOST if lost is not None else prospect.stage_id
+        if going != prospect.stage_id:  # the move is on the action too, so the feed shows them as one
+            values |= {"from_stage": prospect.stage_id, "to_stage": going}
         activity = _append_activity(actor, prospect, values, request)
         if stage is not None:
             _move(actor, prospect, moved_to, request)
         if done is not None:
             _complete(actor, done, request, activity=activity)
+        if lost is not None:
+            left = [row for row in ended if done is None or row.pk != done.pk]
+            _lose(actor, prospect, lost_reason, lost.get("description") or "", left, request)
         created = None
         if next_followup is not None:
             created = _create_followup(actor, prospect, assignee, followup_values, request)

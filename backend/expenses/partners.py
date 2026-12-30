@@ -23,6 +23,7 @@ from django.db.models import BigIntegerField, Case, F, Sum, When
 from django.utils import timezone
 
 from audit import services as audit
+from core.currencies import require_listed
 from core.periods import EARLIEST
 from finance.services import cairo_today
 from rbac import services as rbac
@@ -271,6 +272,8 @@ def record(
         if row is None:
             raise Invalid("This partner does not exist.", "unknown_partner")
         repays = kind == Kind.LOAN_REPAYMENT
+        if not repays:  # a repayment needs a loan in its currency (below), and a loan can always be repaid
+            require_listed(values["currency"], "currency")
         if not row.active and not repays:  # what the company still owes can always be repaid
             raise Invalid("This partner is switched off.", "inactive_partner")
         if repays and not _loans_cover(row.pk, values["currency"], happened_on, -values["amount_minor"]):
