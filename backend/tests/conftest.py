@@ -32,6 +32,8 @@ _PROTECTED_TABLES = (
     "finance_paymentservicetag",
     "finance_paymentpurposetag",
     "finance_paymentallocation",
+    "finance_paymentreceipt",
+    "finance_paymentreceiptwithdrawal",
     "finance_invoice",
     "finance_invoiceline",
     "finance_creditnote",
@@ -68,6 +70,7 @@ _PROTECTED_TABLES = (
     "learning_learningdocument",
     "video_videolibrary",
     "video_videorate",
+    "video_videoprice",
     "video_videoplan",
 )
 
