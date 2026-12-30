@@ -220,6 +220,9 @@ _register(
     "hold_until",
     "reverted",
 )
+# the people who may log in to client servers (O4): the public fingerprint and how many servers have the key, no name
+_register("server_access.added", "SSH key added to the server access list", "fingerprint", "servers")
+_register("server_access.removed", "SSH key removed from the server access list", "fingerprint", "servers")
 _register(
     "server.host_key_mismatch",
     "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",
@@ -228,9 +231,8 @@ _register(
     "reason",
     "command",
 )
-_register(
-    "server.ssh_key_generated", "Server SSH key generated (host)", "credential_id", "kind", "fingerprint", "expires_at"
-)
+_register("server.ssh_keys_requested", "Server SSH keys requested", "request_id", "replace")
+_register("server.ssh_key_generated", "Server SSH key generated", "credential_id", "kind", "fingerprint", "expires_at")
 _register(
     "server.ssh_key_rotated",
     "Server SSH key rotated (host)",
@@ -277,7 +279,10 @@ _register(
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
-    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
+    "baseline_status", "baseline_exit", "baseline_changed",
+    "app_status", "app_exit", "app_changed", "env_status", "env_exit",
+    "env_changed", "sites_status", "sites_exit", "sites_changed",
+    "harden_status", "harden_exit", "harden_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
@@ -1091,7 +1096,24 @@ _register("aireviewer.budget_set", "AI provider budget changed", "provider", "bu
 # a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
 _register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
 _register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
+# the service's own runtime settings: which of them changed, never a value (some are prices)
+_register(
+    "aireviewer.service_settings_changed",
+    "Khatwa AI service settings changed",
+    "phase",
+    "from_version",
+    "settings_version",
+    "changed",
+)
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
+
+# --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
+_register("video.library_linked", "Video library linked to a client", "library_ref", "version")
+_register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register(
+    "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
+)
+_register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.

@@ -310,11 +310,12 @@ function HealthCell({ client }: { client: ClientSummary }) {
 }
 
 function VersionCell({ client }: { client: ClientSummary }) {
+  const tx = useBoardText();
   if (client.version_running.hidden) return <NotAllowed />;
   const { running, versions } = client.version_running;
-  const more = versions.length - 1;
-  if (!running) return DASH;
-  return <span title={more > 0 ? versions.join(", ") : running} className="flex min-w-0 max-w-full items-baseline gap-1"><Mono className="min-w-0 truncate text-[12px] text-t2">{running}</Mono>{more > 0 && <Mono className="text-[11px] text-t3">{`+${more}`}</Mono>}</span>;
+  // running is the one version they all run: null when they run several, which is not the same as none
+  if (!running) return versions.length > 1 ? <span title={versions.join(", ")} className="truncate text-[12px] text-t2">{tx("Several versions")}</span> : DASH;
+  return <span title={running} className="flex min-w-0 max-w-full"><Mono className="min-w-0 truncate text-[12px] text-t2">{running}</Mono></span>;
 }
 
 function SupportCell({ client }: { client: ClientSummary }) {
@@ -432,7 +433,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
           <PendingSuspension client={client} />
           <span className="flex flex-wrap items-center gap-x-2 min-[1180px]:hidden">
             <span className="min-[640px]:hidden"><HealthCell client={client} /></span>
-            {shown.includes("version") && !client.version_running.hidden && client.version_running.running && <VersionCell client={client} />}
+            {shown.includes("version") && !client.version_running.hidden && client.version_running.versions.length > 0 && <VersionCell client={client} />}
             {shown.includes("package") && !client.package.hidden && (client.package.package || client.package.custom) && <PackageCell client={client} />}
           </span>
         </div>
