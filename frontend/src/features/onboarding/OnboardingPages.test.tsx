@@ -39,6 +39,15 @@ describe("the onboarding wizard (W-1)", () => {
     expect(nav.querySelectorAll("li")[1]).toHaveTextContent("Optional");
   });
 
+  it("says in Arabic that a step is optional", async () => {
+    const d = detail();
+    const steps = d.steps.map((step, index) => ({ ...step, optional: index === 1 }));
+    renderApp("/onboarding/o1", { ...meWith("clients.onboard"), language: "ar" as const }, (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json({ ...d, steps }) : undefined));
+    const step = (await screen.findByText("2. Step contract")).closest("li")!;
+    expect(step).toHaveTextContent("اختيارية");
+    expect(step).not.toHaveTextContent("Optional");
+  });
+
   it("lists the onboardings in progress and lets a person resume one", async () => {
     const d = detail();
     renderApp("/onboarding", meWith("clients.onboard"), (_request, url) => {

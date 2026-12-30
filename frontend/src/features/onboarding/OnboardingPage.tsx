@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 import { cn } from "@/lib/utils";
 
 import { BrandStep } from "./BrandStep";
@@ -22,6 +23,7 @@ function StepIcon({ state }: { state: OnboardingStep["state"] }) {
 
 /** The steps of the flow, in order, each done, current or next. Only the live steps can be opened here. */
 function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: string; onOpen: (key: string) => void }) {
+  const tx = useBoardText();
   return (
     <nav aria-label="Onboarding steps">
       <ol className="space-y-1">
@@ -33,7 +35,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: stri
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{step.number === undefined ? `${index + 1}. ` : step.number !== null && `${step.number}. `}{step.title}</span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  {step.live ? STATE_TEXT[step.state] : "Coming next"}{step.optional && " · Optional"}
+                  {step.live ? STATE_TEXT[step.state] : "Coming next"}{step.optional && ` · ${tx("Optional")}`}
                 </span>
               </span>
             </Button>
