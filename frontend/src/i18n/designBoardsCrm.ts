@@ -1,5 +1,17 @@
 /** Arabic of the leads (features/crm/leads and the lead's form), from boards 70 to 74. The key is the English on the screen. */
 export const CRM_AR: Record<string, string> = {
+  // the board
+  "Show as a list": "اعرضهم كجدول", "The lead": "العميل", "{name} moved to {stage}.": "{name} اتنقل لمرحلة {stage}.",
+  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وEscape بيلغي.",
+  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وEscape بيلغي.",
+  "{name} is not over a stage.": "{name} مش فوق أي مرحلة.", "{name} is over {stage}.": "{name} فوق مرحلة {stage}.", "{name} was not moved.": "{name} متنقلش.",
+  "{name} was dropped on {stage}: choose the lost reason.": "{name} اتحط في {stage}: اختار سبب الخسارة.", "{name} was dropped on {stage}.": "{name} اتحط في {stage}.",
+  "Moving {name} was cancelled. It stays where it was.": "نقل {name} اتلغى. فضل مكانه.",
+  "To move this lead to another stage, press Space, then Left or Right to choose the stage, and Space again to drop it there. Escape cancels.": "عشان تنقل العميل لمرحلة تانية، دوس مسافة، واختار المرحلة بالسهم يمين أو شمال، ودوس مسافة تاني. Escape بيلغي.",
+  "1 lead": "عميل واحد", "{count} leads": "العملاء: {count}", "{stage} leads": "العملاء في {stage}", "Hide {stage}": "اخفي {stage}", "Show {stage}": "اظهر {stage}", "Hide · control": "اخفي",
+  "Read-only. Drop a card here to mark it lost.": "للقراءة بس. اسحب كارت هنا عشان تسجّله خسرناه.", "Read-only. Only a conversion moves a lead here.": "للقراءة بس. العميل بيوصل هنا لما يتعاقد بس.",
+  "Someone else changed this lead meanwhile. It has been reloaded: try again.": "حد تاني عدّل العميل في الوقت ده. اتحمّل تاني، جرّب.",
+  "No leads": "مفيش عملاء", "Show more in {stage}": "اعرض أكتر في {stage}", "draggable lead": "عميل بيتسحب", "Move {name}": "انقل {name}",
   // the list
   "Leads pages": "صفحات العملاء المحتملين", "All leads": "كل العملاء", "Today · control": "النهارده", "Lead views": "عروض العملاء",
   "Mine": "بتوعي", "Follow up today": "متابعة النهارده", "Never contacted": "متكلّمش لسه", "Export Excel": "تصدير Excel",
