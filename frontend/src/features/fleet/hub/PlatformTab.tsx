@@ -10,6 +10,7 @@ import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
 import { STATE_INFO } from "@/features/deployments/codes";
 import { useGetServerStatusQuery } from "@/features/status/statusApi";
+import { VideoLibraryCard } from "@/features/video/VideoLibraryCard";
 import { HEALTH_TEXT, healthOf, useClientHealth } from "./hubData";
 import { cairoDayOf, cairoToday, formatClock, formatInstantDayIn, formatInstantDayShortIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
@@ -129,20 +130,24 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
           </Row>
         </div>
       </Card>
-      <DataVideoCard serverId={readsStatus ? certServer?.id : undefined} />
+      <DataVideoCard clientId={client.id} serverId={readsStatus ? certServer?.id : undefined} />
     </>
   );
 }
 
 const BOX = "rounded-xl border border-line p-[18px]";
 
-/** The Platform tab: what the board draws, then the release the client is held at and its own deployments, with Deploy. */
-export function PlatformTab({ client, readsServers }: { client: ClientDetail; readsServers: boolean }) {
+/**
+ * The Platform tab: what the board draws, then the release the client is held at and its own deployments, with Deploy.
+ * Someone who only reads the video library sees that card and nothing else (`readsRelease` false).
+ */
+export function PlatformTab({ client, readsServers, readsRelease }: { client: ClientDetail; readsServers: boolean; readsRelease: boolean }) {
   const me = useMe();
   return (
     <div className="flex flex-col gap-5">
       {readsServers && <ServersAndDomain client={client} />}
-      <div className={`${BOX} [&>section]:border-t-0 [&>section]:pt-0`}><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
+      <VideoLibraryCard client={client} />
+      {readsRelease && <div className={`${BOX} [&>section]:border-t-0 [&>section]:pt-0`}><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>}
       {deployReaders.some((key) => hasPermission(me, key)) && <div className={BOX}><ClientDeployments client={client} /></div>}
     </div>
   );
