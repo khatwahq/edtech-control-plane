@@ -437,7 +437,7 @@ own list; that number is given in brackets. References in the code and docs use 
     key is refused (with `auto` everything is then paid); and one after five "too many requests" answers in 24 hours.
     The tier itself is one of the service's own settings (below).
     **The service's own settings** (`aireviewer/service_settings.py`; contract: the service's main at
-    7e2298b45337e24660f88089488e6ef2fff6d60b, to ship as its v1.1.0): the panel reads them, changes them and shows their
+    7e2298b45337e24660f88089488e6ef2fff6d60b, to ship as its v1.2.0): the panel reads them, changes them and shows their
     history; the service keeps both. A change names the version it was made on, and is all or nothing. The service marks
     the settings that are for Owners alone and does not check who the person is, so the refusal is the panel's: it
     reads the mark in the same request and refuses a setting it cannot read. The service gets the person's opaque id,
