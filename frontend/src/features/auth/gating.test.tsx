@@ -88,9 +88,9 @@ describe("protected layout", () => {
   it.each([
     ["/staff", "Staff", "users.view", "Settings", "Team and roles"],
     ["/staff", "Staff", "users.manage", "Settings", "Team and roles"],
-    ["/roles", "Roles", "users.view", "Roles", "Settings"],
-    ["/roles", "Roles", "users.manage", "Roles", "Settings"],
-    ["/roles", "Roles", "roles.manage", "Roles", "Settings"],
+    ["/roles", "Roles", "users.view", "Roles", "Team and roles"],
+    ["/roles", "Roles", "users.manage", "Roles", "Team and roles"],
+    ["/roles", "Team and roles", "roles.manage", "Roles", "Settings"],
   ])("opens %s and shows its %s link with %s", async (path, label, permission, title, menu) => {
     renderAt(path, 200, { ...ME, permissions: { [permission]: "all" } });
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
