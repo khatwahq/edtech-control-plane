@@ -26,4 +26,9 @@ describe("the words of the pipeline and the expense categories", () => {
       expect(BOARD_AR[english], english).toBe(arabic);
     }
   });
+
+  it("says «ضيف» for Add, and never glues «و» to a digit", () => {
+    expect(Object.values(LISTS_AR).filter((text) => text.includes("أضف") || /(^|\s)و\d/.test(text))).toEqual([]);
+    expect(LISTS_AR["Add stage"]).toBe("ضيف مرحلة");
+  });
 });
