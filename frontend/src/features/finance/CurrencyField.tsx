@@ -9,8 +9,8 @@ import { useFinanceText } from "./text";
  * when the form opened, or what the client the money is from already uses; it stays offered, marked, when the list hides
  * it. `none`: the words of the empty choice.
  */
-export function CurrencyField({ value, own = [], onChange, error, label, hint, none, without, required = true }: {
-  value: string; own?: string | readonly string[]; onChange: (value: string) => void; error?: string | null; label?: string; hint?: string; none?: string; /** A currency this field never takes. */ without?: string; required?: boolean;
+export function CurrencyField({ value, own = [], onChange, error, label, hint, none, required = true }: {
+  value: string; own?: string | readonly string[]; onChange: (value: string) => void; error?: string | null; label?: string; hint?: string; none?: string; required?: boolean;
 }) {
   const { tx } = useFinanceText();
   const list = useCurrencies(...[own].flat(), value);
@@ -18,7 +18,7 @@ export function CurrencyField({ value, own = [], onChange, error, label, hint, n
   const empty = required && value ? [] : [{ value: "", label: list.loading ? tx("Loading") : none ?? tx("Choose"), disabled: required }];
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <LabeledSelect label={label ?? tx("Currency")} hint={hint} error={error} required={required} value={value} onValueChange={onChange} options={[...empty, ...list.options.filter((option) => option.value !== without)]} />
+      <LabeledSelect label={label ?? tx("Currency")} hint={hint} error={error} required={required} value={value} onValueChange={onChange} options={[...empty, ...list.options]} />
       <CurrenciesUnread from={list} />
     </div>
   );

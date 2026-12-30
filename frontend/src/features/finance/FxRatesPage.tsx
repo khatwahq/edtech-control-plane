@@ -75,7 +75,7 @@ function RateForm({ rates, inUse, onDone }: { rates: FxRate[]; inUse: string[]; 
   const { offered } = useCurrencies();
   const [typed, setDraft] = useState<Omit<Draft, "to"> & { to: string | null }>({ month: "", from: "", to: null, value: "", note: "" });
   const draft: Draft = { ...typed, to: typed.to ?? offered(HOME) };
-  // a currency money is already in needs each month's rate, hidden or not; what a rate starts from is never the pound
+  // a currency money is already in needs each month's rate, hidden or not
   const used = [...rates.flatMap((rate) => [rate.from_currency, rate.to_currency]), ...inUse];
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
@@ -111,7 +111,7 @@ function RateForm({ rates, inUse, onDone }: { rates: FxRate[]; inUse: string[]; 
         options={[{ value: "", label: tx("Choose a month · control"), disabled: true }, ...recentMonths().map((value) => ({ value, label: monthName(value) }))]} />
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <CurrencyField required={false} label={tx("From currency")} hint={tx("What the cost is in, for example USD.")} error={problem(shown.from, fields.from_currency)}
-          value={draft.from} own={used} without={HOME} onChange={(from) => set({ from })} />
+          value={draft.from} own={used} onChange={(from) => set({ from })} />
         <CurrencyField required={false} label={tx("To currency")} hint={tx("What the client's invoices are in.")} error={problem(shown.to, fields.to_currency)}
           value={draft.to} own={used} onChange={(to) => set({ to })} />
       </div>

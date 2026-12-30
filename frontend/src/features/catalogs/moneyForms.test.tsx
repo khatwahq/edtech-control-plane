@@ -227,7 +227,7 @@ const FORMS: Record<string, Form> = {
     },
   },
   "an exchange rate": {
-    save: "Save rate", label: "From currency", starts: "GBP", offers: ["USD", "GBP"], refusals: [["from_currency", "From currency"], ["to_currency", "To currency"]],
+    save: "Save rate", label: "From currency", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["from_currency", "From currency"], ["to_currency", "To currency"]],
     open: async (user, language, handler) => {
       renderApp("/finance/rates", as(language, "finance.manage"), handler);
       await press(user, language, "Enter a rate");
@@ -324,7 +324,7 @@ describe.each(BOTH)("the currencies a client already deals in (%s)", (language) 
 
 // The first rate of a currency that money is already in, though the list hides it (`currencies_in_use` of the rates' answer).
 describe.each(BOTH)("the first exchange rate of a hidden currency in use (%s)", (language) => {
-  it.each([[["EGP", "GBP"], ["USD", "GBP"]], [undefined, ["USD"]]] as const)("in use: %s", async (inUse, from) => {
+  it.each([[["EGP", "GBP"], ["EGP", "USD", "GBP"]], [undefined, ["EGP", "USD"]]] as const)("in use: %s", async (inUse, from) => {
     const user = userEvent.setup();
     const rest = api();
     renderApp("/finance/rates", as(language, "finance.manage"), (request, url) => (request.method === "GET" && url.pathname === "/api/finance/fx-rates/"

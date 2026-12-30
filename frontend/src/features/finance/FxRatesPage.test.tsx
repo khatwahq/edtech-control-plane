@@ -54,6 +54,15 @@ async function fill(user: ReturnType<typeof userEvent.setup>, values: { month: s
 }
 
 describe("Exchange rates", () => {
+  it("enters a rate from EGP: a cost in pounds for a client invoiced in dollars", async () => {
+    const user = userEvent.setup();
+    const { handler, bodies } = serve([]);
+    renderApp("/finance/rates", meWith("finance.manage"), handler);
+    await fill(user, { month: "Nov 2026", from: "EGP", to: "USD", rate: "0.02" });
+    await confirmStepUp(user);
+    await waitFor(() => expect(bodies).toEqual([{ month: "2026-11", from_currency: "EGP", to_currency: "USD", rate: "0.02", source_note: "", replaces: null }]));
+  });
+
   it("is refused without a finance reader permission, even with the revenue permissions", async () => {
     const { fetch } = renderApp("/finance/rates", meWith("finance.revenue", "clients.business_metrics", "servers.costs"));
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
@@ -100,7 +109,7 @@ describe("Exchange rates", () => {
 
   it.each([
     [{ month: "", from: "USD", to: "EGP", rate: "1" }, "Choose the month."],
-    [{ month: "Nov 2026", from: "USD", to: "USD", rate: "1" }, "A rate converts between two different currencies."],
+    [{ month: "Nov 2026", from: "EGP", to: "EGP", rate: "1" }, "A rate converts between two different currencies."],
     [{ month: "Nov 2026", from: "USD", to: "EGP", rate: "1,5" }, "Write the rate in digits, with at most one dot."],
   ])("checks the form before anything is sent (%j)", async (values, message) => {
     const user = userEvent.setup();
