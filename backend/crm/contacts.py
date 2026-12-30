@@ -73,27 +73,30 @@ _GROUP = re.compile(r"\d+")
 _ONLY_SIGNS = _in_text(_SIGNS)
 # an Egyptian mobile, with its 0, 20 or 0020; a number with the 0 of its area (03 123 4567); 00 and a country
 _WHOLE_NUMBER = re.compile(r"(?:(?:00)?20)?01[0125]\d{8}|(?:00)?201[0125]\d{8}|0[2-9]\d{7,8}|00[1-9]\d{8,13}")
-_LONGEST = 16
+_SHORTEST, _LONGEST = 9, 16
 
 
 def _numbers_in_groups(text: str, kept: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Where groups of digits with nothing but signs between them are one phone number when read together, however it
     is cut: 0100 | 555 | 0123. ``kept``: the times and dates, whose digits are in no number."""
-    groups = [hit.span() for hit in _GROUP.finditer(text)]
     inside = {place for start, end in kept for place in range(start, end)}
+    groups = []  # its place, its digits, and whether nothing but signs stands between it and the group before
+    before = None
+    for hit in _GROUP.finditer(text):
+        start, end = hit.span()
+        joined = before is not None and _ONLY_SIGNS.fullmatch(text, before, start) is not None
+        # a longer one is in no phone number: its digits are not read
+        digits = "".join(str(int(one)) for one in hit.group()) if end - start <= _LONGEST else ""
+        groups.append((start, end, digits, joined))
+        before = end
     found = []
-    for first, (begin, _) in enumerate(groups):
-        digits, before = "", begin
-        for start, end in groups[first:]:
-            if (
-                start in inside
-                or len(digits) + end - start > _LONGEST
-                or not _ONLY_SIGNS.fullmatch(text, before, start)
-            ):
+    for first, (begin, _, _, _) in enumerate(groups):
+        whole = ""
+        for start, end, digits, joined in groups[first : first + _LONGEST]:
+            if start in inside or not digits or len(whole) + len(digits) > _LONGEST or (whole and not joined):
                 break
-            digits += "".join(str(int(one)) for one in text[start:end])
-            before = end
-            if _WHOLE_NUMBER.fullmatch(digits):
+            whole += digits
+            if len(whole) >= _SHORTEST and _WHOLE_NUMBER.fullmatch(whole):
                 found.append((begin, end))
     return found
 
