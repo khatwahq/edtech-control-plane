@@ -76,9 +76,9 @@ describe("Reports, Client health", () => {
   });
 
   it.each([
-    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Counted from 5 Oct 2026."],
-    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "محسوب من 5 أكتوبر 2026."],
-  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since) => {
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Its students and use are counted from", "5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "طلابه واستخدامه محسوبين من", "5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since, day) => {
     const show = (client: HealthReport["client"]) => renderApp("/reports/client-health?client=c1", { ...meWith(...MAY), language }, (_request, url) => Response.json(url.pathname === "/api/reports/client-health/"
       ? { ...HEALTH_REPORT, client, clients: 1, measured: 1, rows: HEALTH_REPORT.rows.slice(0, 1) } : { results: [], count: 0, next: null, previous: null }));
     const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
@@ -88,12 +88,12 @@ describe("Reports, Client health", () => {
     expect(plain()).not.toContain(since);
     cleanup();
     show({ ...one, counted: true, counted_from: "2026-10-05" });
-    await waitFor(() => expect(plain()).toContain(since));
+    await waitFor(() => expect(plain()).toContain(`${since} ${day}`));
     expect(screen.queryByRole("note")).toBeNull();
     cleanup();
     show(one);
-    await screen.findAllByRole("region");
-    expect(plain()).not.toContain(since.split(" ")[0]);
+    await screen.findByRole("table"); // not a region: the toasts' one is there before the numbers are
+    expect(plain()).not.toContain(since);
     expect(screen.queryByRole("note")).toBeNull();
   });
 

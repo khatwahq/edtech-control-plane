@@ -24,7 +24,7 @@ export function AiClientsCard({ report }: { report: AiReport }) {
   const number = (value: number | null) => (value === null ? <NotMeasuredBox /> : <span className="font-mono text-[12.5px]">{countText(value)}</span>);
   // a client that is not counted has its money here and none of its numbers; asked for alone, it has them
   const use = (row: AiReport["by_client"][number], value: number | null) => (row.counted === false && !report.client && value === null
-    ? <span className="text-[12.5px]"><Dash why={fill("Not counted in this period: a trial, our own, or not live yet. Only its money is here.")} /></span> : number(value));
+    ? <span className="text-[12.5px]"><Dash why={fill("Not counted in this period: a trial, our own, archived, or not live yet. Only its money is here.")} /></span> : number(value));
   const dollars = (micro: number | null | undefined, className?: string) => (micro === null || micro === undefined ? <NotMeasuredBox />
     : <bdi dir="ltr" className={cn("font-mono text-[12.5px]", micro < 0 && "text-bad", className)}>{micro < 0 ? "−" : ""}${amountDigits(Math.abs(micro), Math.abs(micro) < 1_000_000 && micro !== 0 ? 2 : 0)}</bdi>);
   const makers = MAKERS.filter(([key]) => [money.totals, ...rows.map((row) => row.money)].some((one) => (one?.llm[key] ?? 0) > 0));
