@@ -71,7 +71,7 @@ shows, a few points apart.
 - The invoice's **amount** does not change the score, only how late it is: the board names both, and an amount needs a scale nobody gave.
 - `reasons` are codes, the most urgent first: `no_report`, `no_students`, `active_fell`, `few_active`, `invoice_late`, `growing`, `steady`. The page writes the
   sentence from them and the row's numbers.
-- `by_month`: the same score at each month's end, with what was unpaid **then**. A client is counted from the month it was added.
+- `by_month`: the same score at each month's end, with what was unpaid **then**. A client is counted from the month it went live, and only its days since then are in any number: one live for less than 30 days has no growth, up or down.
 
 **Where the board shows what is not reported:** 4 of its 9 features (codes, community, parents, certificates) are in no report, so `features`
 names them in `not_reported` and the score counts the other 5. The AI column of the board is the minutes **left**, which only the Khatwa AI

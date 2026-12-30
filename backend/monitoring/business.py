@@ -357,8 +357,9 @@ HEALTH_FIELDS = (
 
 
 def daily_reports(user, clients: list, first: date, last: date) -> dict:
-    """``{client id: {day: its numbers}}``, read once for every day the caller asks about."""
-    rows = BusinessDay.objects.for_user(user, "clients.business_metrics")
+    """``{client id: {day: its numbers}}``, read once for every day the caller asks about. A day before a counted
+    client went live is not there; which clients count is the caller's choice (``fleet.models.in_totals``)."""
+    rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics"))
     rows = rows.filter(client__in=clients, day__range=(first, last)).order_by()
     found: dict = {}
     for row in rows.values("client_id", "day", *HEALTH_FIELDS):
@@ -367,7 +368,8 @@ def daily_reports(user, clients: list, first: date, last: date) -> dict:
 
 
 def last_report_days(user, clients: list, day: date) -> dict:
-    """``{client id: the last day it reported}``, ``day`` or before, however long ago."""
+    """``{client id: the last day it reported}``, ``day`` or before, however long ago: when it was last heard of, so a
+    day before it went live is one too."""
     rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(client__in=clients, day__lte=day)
     return dict(rows.order_by().values("client_id").annotate(seen=Max("day")).values_list("client_id", "seen"))
 

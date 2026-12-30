@@ -2,7 +2,25 @@
 
 from __future__ import annotations
 
-from fleet.models import Client, counted_from
+from datetime import date
+
+from django.utils import timezone
+
+from fleet.models import Client, counted_from, in_totals
+
+
+def clients_of(client: Client | None, day: date | None = None) -> list[Client]:
+    """The clients a report adds up, by name: those that count (on ``day``, when one is given), or only the one asked
+    for, counted or not. An archived one is in no report of numbers."""
+    # guard: unscoped-ok: every client's name, for a reader of every client's numbers
+    clients = Client.objects.exclude(status=Client.Status.ARCHIVED).order_by("name", "pk")
+    return list(in_totals(clients, day) if client is None else clients.filter(pk=client.pk))
+
+
+def client_since(client: Client) -> date:
+    """The first day it is a client in the months of a report: the day it went live, or for one that is not counted
+    (asked for alone) the day it was added."""
+    return counted_from(client) or timezone.localdate(client.created_at)
 
 
 def asked_client(client: Client | None) -> dict | None:
