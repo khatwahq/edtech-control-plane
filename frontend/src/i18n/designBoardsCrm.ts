@@ -2,8 +2,8 @@
 export const CRM_AR: Record<string, string> = {
   // the board
   "Show as a list": "اعرضهم كجدول", "The lead": "العميل", "{name} moved to {stage}.": "{name} اتنقل لمرحلة {stage}.",
-  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وEscape بيلغي.",
-  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وEscape بيلغي.",
+  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، و Escape بيلغي.",
+  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، و Escape بيلغي.",
   "{name} is not over a stage.": "{name} مش فوق أي مرحلة.", "{name} is over {stage}.": "{name} فوق مرحلة {stage}.", "{name} was not moved.": "{name} متنقلش.",
   "{name} was dropped on {stage}: choose the lost reason.": "{name} اتحط في {stage}: اختار سبب الخسارة.", "{name} was dropped on {stage}.": "{name} اتحط في {stage}.",
   "Moving {name} was cancelled. It stays where it was.": "نقل {name} اتلغى. فضل مكانه.",
