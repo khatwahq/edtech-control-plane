@@ -1,18 +1,21 @@
 """Reports, Sales (docs/design/reports.md §7, Screen 80): the leads the reader may see, from the CRM.
 
 Two sets are never mixed. **Came in**: the leads added in the period, followed to where they are now (the funnel, the
-conversion, the sources, packages and subjects). **Ended**: the leads won or lost in the period, whenever they came."""
+conversion, the sources, packages and subjects). **Ended**: the leads won or lost in the period, whenever they came.
+
+The leads are added up in the database (``crm.report_rows``): only won ones and the few named are read."""
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
-from core.periods import Period, compared_with, last_months, month_of
+from core.periods import Period, compared_with, last_months
 from crm import services as crm
-from crm.models import LOST, PROSPECT_READERS, WON
+from crm.models import PROSPECT_READERS, WON
 from finance import services as finance
 from rbac import services as rbac
 
@@ -27,8 +30,9 @@ NOT_RECORDED = ("student_count", "source_spend")
 
 
 def crm_key(user) -> str | None:
+    """The CRM reader permission with the widest scope the caller holds, or ``None``."""
     held = rbac.effective_permissions(user)
-    return next((key for key in PROSPECT_READERS if key in held), None)
+    return crm.reader_key(user) if any(key in held for key in PROSPECT_READERS) else None
 
 
 def _now() -> datetime:
@@ -47,96 +51,76 @@ def _mean(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 1) if values else None
 
 
-class _Book:
-    """The leads with what their moves say."""
-
-    def __init__(self, leads: list, stages: list, names: dict):
-        self.leads, self.stages, self.names = leads, stages, names
-        self.order = {stage.slug: n for n, stage in enumerate(stages)}
-
-    def reached(self, lead) -> int:
-        """The furthest open stage it was ever in, as a place in the pipeline; a won lead passed them all."""
-        if lead.won:
-            return len(self.stages)
-        seen = [lead.stage, *(slug for move in lead.moves for slug in (move.from_stage, move.to_stage))]
-        return max((self.order[slug] for slug in seen if slug in self.order), default=0)
-
-    def stays(self, lead) -> dict[str, float]:
-        """Days in each open stage until it was won. The time it was lost, before it was reopened, is in none."""
-        found: dict[str, float] = defaultdict(float)
-        at, stage = lead.created_at, None
-        for move in lead.moves:
-            stage = move.from_stage or stage
-            if stage in self.order:
-                found[stage] += max((move.at - at).total_seconds(), 0) / 86_400
-            at, stage = max(move.at, at), move.to_stage
-        return dict(found)
-
-    def days_to_win(self, lead) -> float:
-        return sum(self.stays(lead).values())
+def _stays(lead, slugs: set[str]) -> dict[str, float]:
+    """Days in each open stage until it was won. The time it was lost, before it was reopened, is in none."""
+    found: dict[str, float] = defaultdict(float)
+    at, stage = lead.created_at, None
+    for move in lead.moves:
+        stage = move.from_stage or stage
+        if stage in slugs:
+            found[stage] += max((move.at - at).total_seconds(), 0) / 86_400
+        at, stage = max(move.at, at), move.to_stage
+    return found
 
 
 def report(user, key: str, period: Period) -> dict:
     now = _now()
     last = min(period.last, _day(now))
-    book = _Book(crm.report_leads(user, key), crm.report_stages(), crm.report_names())
-    first = period.since(_day(book.leads[0].created_at) if book.leads else None)
+    stages, names = crm.report_stages(), crm.report_names()
+    leads = crm.report_leads(user, key, [stage.slug for stage in stages])
+    first = period.since(leads.first_day() if period.first is None else None)
     before = compared_with(period)
     months = last_months(first, last, SERIES)[-SERIES_MAX:]
 
-    def within(name: str, span: Period | None, start: date | None = None) -> list | None:
-        if span is None:
-            return None
-        begins = start or span.first
-        return [row for row in book.leads if (at := getattr(row, name)) and begins <= _day(at) <= span.last]
-
-    came, won, lost = (within(name, period, first) for name in ("created_at", "converted_at", "lost_at"))
-    came_before, won_before = within("created_at", before), within("converted_at", before)
-    still_open = [row for row in book.leads if not row.won and not row.lost]
+    came, won = (crm.report_within(name, first, period.last) for name in ("created_at", "converted_at"))
+    is_won = Q(stage_id=WON)
+    conditions = {"new": came, "won": won, "new_won": came & is_won}
+    if before:
+        came_then, won_then = (
+            crm.report_within(name, before.first, before.last) for name in ("created_at", "converted_at")
+        )
+        conditions |= {"new_then": came_then, "won_then": won_then, "new_won_then": came_then & is_won}
+    counts = leads.counts(**conditions)
+    open_worth = leads.open_worth()
+    in_stage, to_win = _won_days(leads, came, won, first, period.last)
     return {
         "period": period.data(first),
         "compared_with": before.data(before.first) if before else None,
         "scope": rbac.effective_permissions(user)[key],
         "currency": CURRENCY,
         "exponent": finance.exponent(CURRENCY),
-        "new": _card(came, came_before),
-        "won": _card(won, won_before),
-        "conversion": _conversion(came, came_before),
-        "open": {"count": len(still_open), **_worth(still_open)},
-        "new_by_month": _by_month(book, months, last),
-        "funnel": _funnel(book, came),
-        "stage_days": _stage_days(book, won),
-        "forecast": _forecast(book, still_open),
-        "stuck": _stuck(book, still_open, now),
-        "lost": _lost(book, lost),
-        "packages": _groups(came, lambda row: row.package),
-        "subjects": _subjects(came),
-        "sources": _sources(user, key, book, came),
+        "new": _card(counts["new"], counts.get("new_then")),
+        "won": _card(counts["won"], counts.get("won_then")),
+        # of the leads that came in, how many are won **by now**: the newest had less time to be won than the older
+        "conversion": {
+            "won": counts["new_won"],
+            "of": counts["new"],
+            "bp": _bp(counts["new_won"], counts["new"]),
+            "previous_bp": _bp(counts["new_won_then"], counts["new_then"]) if before else None,
+        },
+        "open": _counted_worth([row for held in open_worth.values() for row in held]),
+        "new_by_month": _by_month(leads, months, last),
+        "funnel": _funnel(leads, came, stages, names["stages"][WON]),
+        "stage_days": _stage_days(stages, in_stage),
+        "forecast": _forecast(stages, leads.ended_places(), open_worth),
+        "stuck": _stuck(leads, names["stages"], now),
+        "lost": _lost(leads.lost(first, period.last), stages, names["lost_reasons"]),
+        "packages": _groups(leads.groups(came, "package__name"), counts["new"]),
+        "subjects": _subjects(leads.groups(came, "subject"), counts["new"]),
+        "sources": _sources(user, leads, came, names["sources"], to_win),
         "not_recorded": list(NOT_RECORDED),
     }
 
 
-def _card(now: list, then: list | None) -> dict:
-    previous = None if then is None else len(then)
-    return {"count": len(now), "previous": previous, "change_bp": change_bp(len(now), previous)}
+def _card(now: int, then: int | None) -> dict:
+    return {"count": now, "previous": then, "change_bp": change_bp(now, then)}
 
 
-def _conversion(came: list, before: list | None) -> dict:
-    """Of the leads that came in, how many are won **by now**. The newest had less time to be won than the older."""
-    won = sum(row.won for row in came)
-    return {
-        "won": won,
-        "of": len(came),
-        "bp": _bp(won, len(came)),
-        "previous_bp": _bp(sum(row.won for row in before), len(before)) if before is not None else None,
-    }
-
-
-def _worth(leads: list) -> dict:
+def _worth(rows: list) -> dict:
     """What the sellers expect, in EGP. Another currency stands beside it: a lead has no rate, so none is guessed."""
     sums: Counter = Counter()
-    for row in leads:
-        if row.amount is not None:
+    for row in rows:
+        if row.known:
             sums[row.currency] += row.amount
     total = sums.pop(CURRENCY, 0)
     others = [
@@ -146,15 +130,18 @@ def _worth(leads: list) -> dict:
     return {
         "amount_minor": total,
         "without_rate": others,
-        "without_estimate": sum(row.amount is None for row in leads),
+        "without_estimate": sum(row.count - row.known for row in rows),
     }
 
 
-def _by_month(book: _Book, months: list[date], last: date) -> list[dict]:
+def _counted_worth(rows: list) -> dict:
+    return {"count": sum(row.count for row in rows), **_worth(rows)}
+
+
+def _by_month(leads, months: list[date], last: date) -> list[dict]:
     found: dict = defaultdict(Counter)
-    for row in book.leads:
-        if months[0] <= (day := _day(row.created_at)) <= last:
-            found[month_of(day)][row.source or ""] += 1
+    for month, source, n in leads.by_month_and_source(months[0], last):
+        found[month][source or ""] += n
     return [
         {
             "month": f"{month:%Y-%m}",
@@ -165,15 +152,15 @@ def _by_month(book: _Book, months: list[date], last: date) -> list[dict]:
     ]
 
 
-def _funnel(book: _Book, came: list) -> list[dict]:
+def _funnel(leads, came, stages: list, won_name: str) -> list[dict]:
     """How many of the leads that came in got to each stage **or past it**, and the share of the step before."""
-    reached = [book.reached(row) for row in came]
+    reached, held = leads.places(came), leads.stages_of(came)
     steps = [
-        (stage.slug, stage.name, sum(place >= n for place in reached))
-        for n, stage in enumerate(book.stages)
-        if stage.is_active or any(row.stage == stage.slug for row in came)
+        (stage.slug, stage.name, sum(count for place, count, _ in reached if place >= n))
+        for n, stage in enumerate(stages)
+        if stage.is_active or stage.slug in held
     ]
-    steps.append((WON, book.names["stages"][WON], sum(row.won for row in came)))
+    steps.append((WON, won_name, sum(won for _, _, won in reached)))
     previous = [None, *(count for _, _, count in steps)]
     return [
         {"stage": slug, "name": name, "count": count, "of_previous_bp": None if n is None else _bp(count, n)}
@@ -181,32 +168,44 @@ def _funnel(book: _Book, came: list) -> list[dict]:
     ]
 
 
-def _stage_days(book: _Book, won: list) -> dict:
+def _won_days(leads, came, won, first: date, last: date) -> tuple[list[dict], list[tuple[str | None, float]]]:
+    """The days in each stage of the leads won in the period, and ``(source, days to win)`` of those that came in then
+    and are won by now. Only won leads are read, as a stream."""
+    slugs, in_stage, to_win = set(leads.stages), [], []
+    for lead in leads.won_moves(won | (came & Q(stage_id=WON))):
+        days = _stays(lead, slugs)
+        if lead.converted_at and first <= _day(lead.converted_at) <= last:
+            in_stage.append(days)
+        if lead.won and first <= _day(lead.created_at) <= last:
+            to_win.append((lead.source, sum(days.values())))
+    return in_stage, to_win
+
+
+def _stage_days(stages: list, stays: list[dict]) -> dict:
     """How long the leads won in the period stayed in each stage, on average: the parts add up to the whole."""
-    stays = [book.stays(row) for row in won]
     return {
-        "leads": len(won),
+        "leads": len(stays),
         "days": _mean([sum(row.values()) for row in stays]),
         "stages": [
             {"stage": stage.slug, "name": stage.name, "days": _mean([row.get(stage.slug, 0) for row in stays])}
-            for stage in book.stages
+            for stage in stages
             if stage.is_active or any(stage.slug in row for row in stays)
         ],
     }
 
 
-def _forecast(book: _Book, still_open: list) -> dict:
+def _forecast(stages: list, closed: list[tuple[int, int, int]], open_worth: dict) -> dict:
     """The open leads by stage, and what of their worth to expect. A stage's chance is **measured**: of all leads that
     reached it and have ended, the share that was won. With fewer than ``MIN_CLOSED`` of them it is ``None``."""
-    closed = [(book.reached(row), row.won) for row in book.leads if row.won or row.lost]
     rows, expected, known = [], 0, True
-    for n, stage in enumerate(book.stages):
-        held = [row for row in still_open if row.stage == stage.slug]
+    for n, stage in enumerate(stages):
+        held = open_worth.get(stage.slug, [])
         if not stage.is_active and not held:
             continue
-        ends = [won for place, won in closed if place >= n]
-        chance = _bp(sum(ends), len(ends)) if len(ends) >= MIN_CLOSED else None
-        worth = _worth(held)
+        ends = sum(count for place, count, _ in closed if place >= n)
+        won = sum(count for place, _, count in closed if place >= n)
+        chance = _bp(won, ends) if ends >= MIN_CLOSED else None
+        worth = _counted_worth(held)
         part = None if chance is None else round(worth["amount_minor"] * chance / 10_000)
         if part is not None:
             expected += part
@@ -216,97 +215,85 @@ def _forecast(book: _Book, still_open: list) -> dict:
             {
                 "stage": stage.slug,
                 "name": stage.name,
-                "count": len(held),
                 **worth,
                 "chance_bp": chance,
-                "closed": len(ends),
+                "closed": ends,
                 "expected_minor": part,
             }
         )
     return {"expected_minor": expected if known else None, "min_closed": MIN_CLOSED, "stages": rows}
 
 
-def _stuck(book: _Book, still_open: list, now: datetime) -> dict:
+def _stuck(leads, names: dict, now: datetime) -> dict:
     """The open leads that have been in their stage for more than ``STUCK_DAYS`` days, the longest first."""
-    rows = []
-    for row in still_open:
-        since = max([move.at for move in row.moves], default=row.created_at)
-        if (days := (now - since).days) > STUCK_DAYS:
-            rows.append((days, row))
-    rows.sort(key=lambda item: (-item[0], item[1].name.casefold()))
-    names = book.names["stages"]
+    worth, rows = leads.stuck(now, STUCK_DAYS, STUCK_NAMED)
     return {
         "after_days": STUCK_DAYS,
-        "count": len(rows),
-        **_worth([row for _, row in rows]),
+        **_counted_worth(worth),
         "rows": [
             {
-                "id": str(row.id),
-                "name": row.name,
-                "brand_name": row.brand_name,
-                "stage": {"slug": row.stage, "name": names[row.stage]},
-                "days": days,
-                "amount_minor": row.amount,
-                "currency": row.currency or None,
-                "assignee": row.assignee,
+                "id": str(row["pk"]),
+                "name": row["name"],
+                "brand_name": row["brand_name"],
+                "stage": {"slug": row["stage_id"], "name": names[row["stage_id"]]},
+                "days": row["days"],
+                "amount_minor": row["estimate_minor"],
+                "currency": row["estimate_currency"] or None,
+                "assignee": row["assignee__name"],
             }
-            for days, row in rows[:STUCK_NAMED]
+            for row in rows
         ],
     }
 
 
-def _lost(book: _Book, lost: list) -> dict:
+def _lost(lost: list[tuple[str, str, int]], stages: list, names: dict) -> dict:
     """Why, and from which stage, the most common reason first."""
-    names, counts = book.names["lost_reasons"], defaultdict(Counter)
-    for row in lost:
-        left = [move.from_stage for move in row.moves if move.to_stage == LOST]
-        counts[row.lost_reason][left[-1] if left else ""] += 1
+    order, counts = {stage.slug: n for n, stage in enumerate(stages)}, defaultdict(Counter)
+    for reason, left, n in lost:
+        counts[reason][left] += n
+    total = sum(found.total() for found in counts.values())
     rows = [
         {
             "reason": slug,
             "name": names[slug],
             "count": found.total(),
-            "share_bp": _bp(found.total(), len(lost)),
+            "share_bp": _bp(found.total(), total),
             "from_stages": [
                 {"stage": stage or None, "count": n}
-                for stage, n in sorted(found.items(), key=lambda item: book.order.get(item[0], -1))
+                for stage, n in sorted(found.items(), key=lambda item: (order.get(item[0], -1), item[0]))
             ],
         }
         for slug, found in counts.items()
     ]
-    return {"count": len(lost), "reasons": sorted(rows, key=lambda row: (-row["count"], row["name"].casefold()))}
+    return {"count": total, "reasons": sorted(rows, key=lambda row: (-row["count"], row["name"].casefold()))}
 
 
-def _groups(came: list, name_of) -> list[dict]:
+def _groups(found: list[tuple[str | None, int, int]], came: int) -> list[dict]:
     """The leads that came in by a value of theirs, and how many were won; ``None``: nobody said."""
-    found: dict = defaultdict(list)
-    for row in came:
-        found[name_of(row) or None].append(row)
+    sums: dict = defaultdict(lambda: [0, 0])
+    for name, count, won in found:
+        sums[name or None][0] += count
+        sums[name or None][1] += won
     rows = [
-        {
-            "name": name,
-            "count": len(held),
-            "share_bp": _bp(len(held), len(came)),
-            "won": sum(row.won for row in held),
-            "won_bp": _bp(sum(row.won for row in held), len(held)),
-        }
-        for name, held in found.items()
+        {"name": name, "count": count, "share_bp": _bp(count, came), "won": won, "won_bp": _bp(won, count)}
+        for name, (count, won) in sums.items()
     ]
-    return sorted(rows, key=lambda row: (row["name"] is None, -row["count"], (row["name"] or "").casefold()))
+    return sorted(
+        rows, key=lambda row: (row["name"] is None, -row["count"], (row["name"] or "").casefold(), row["name"] or "")
+    )
 
 
-def _subjects(came: list) -> dict:
+def _subjects(found: list[tuple[str, int, int]], came: int) -> dict:
     """The subject is free text: two spellings are one only when they differ in capitals or spaces, and the one written
     most often is shown."""
-    spelled = Counter(" ".join(row.subject.split()) for row in came)
+    spelled: Counter = Counter()
+    for text, count, _ in found:
+        spelled[" ".join(text.split())] += count
     shown: dict[str, str] = {}
     for text in sorted(spelled, key=lambda text: (-spelled[text], text)):
         shown.setdefault(text.casefold(), text)
 
-    def name_of(row) -> str:
-        return shown[" ".join(row.subject.split()).casefold()]
-
-    rows = _groups(came, name_of)
+    rows = _groups([(shown[" ".join(text.split()).casefold()], count, won) for text, count, won in found], came)
     named = [row for row in rows if row["name"] is not None]
     kept = named[:SUBJECTS]
     others = named[SUBJECTS:]
@@ -317,33 +304,41 @@ def _subjects(came: list) -> dict:
     }
 
 
-def _sources(user, key: str, book: _Book, came: list) -> dict:
+def _sources(user, leads, came, names: dict, to_win: list[tuple[str | None, float]]) -> dict:
     """Each source's leads that came in, how they went, and what the clients they became have paid **so far**: only for
     a reader of the revenue, else ``collected`` is hidden."""
-    demos, paid = crm.leads_with_a_demo(user, key), _paid(user)
-    names = book.names["sources"]
-    found: dict = defaultdict(list)
-    for row in came:
-        found[row.source].append(row)
+    paid, found = _paid(user), leads.sources(came)
+    clients = [] if paid is None else leads.won_clients(came)
 
-    def figures(held: list) -> dict:
-        won = [row for row in held if row.won]
-        money = (
-            None if paid is None else Amount(payment for row in won for payment in paid.get(row.client_id, ())).data()
-        )
+    def figures(held: list, days: list[float], ids: list) -> dict:
+        count, won, demos = (sum(row[place] for row in held) for place in (1, 2, 3))
+        money = None if paid is None else Amount(payment for pk in ids for payment in paid.get(pk, ())).data()
         return {
-            "count": len(held),
-            "demos": sum(row.id in demos for row in held),
-            "won": len(won),
-            "won_bp": _bp(len(won), len(held)),
-            "days_to_win": _mean([book.days_to_win(row) for row in won]),
+            "count": count,
+            "demos": demos,
+            "won": won,
+            "won_bp": _bp(won, count),
+            "days_to_win": _mean(days),
             "collected_minor": money and money["amount_minor"],
             "without_rate": money and money["without_rate"],
         }
 
-    rows = [{"source": slug, "name": names.get(slug), **figures(held)} for slug, held in found.items()]
-    rows.sort(key=lambda row: (row["source"] is None, -row["count"], row["name"] or ""))
-    return {"collected": {"hidden": paid is None}, "rows": rows, "total": figures(came)}
+    rows = [
+        {
+            "source": slug,
+            "name": names.get(slug),
+            **figures(
+                [row],
+                [days for source, days in to_win if source == slug],
+                [pk for source, pk in clients if source == slug],
+            ),
+        }
+        for row in found
+        for slug in (row[0],)
+    ]
+    rows.sort(key=lambda row: (row["source"] is None, -row["count"], row["name"] or "", row["source"] or ""))
+    total = figures(found, [days for _, days in to_win], [pk for _, pk in clients])
+    return {"collected": {"hidden": paid is None}, "rows": rows, "total": total}
 
 
 def _paid(user) -> dict | None:
