@@ -1165,7 +1165,7 @@ FILE_ANSWERS = {
     "expenses/receipt_views.py",
     "finance/payment_receipt_views.py",
 }
-TABLE_WRITERS = {"exports/csvfile.py", "exports/views.py"}
+TABLE_WRITERS = {"exports/csvfile.py", "exports/xlsxfile.py", "exports/views.py"}
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)
 _TABLE_FILE = re.compile(
     r"^\s*(?:import|from)\s+(?:csv|openpyxl|xlsxwriter|xlwt)\b|text/csv|application/vnd\.(?:ms-excel|openxmlformats)"
