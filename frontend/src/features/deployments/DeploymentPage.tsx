@@ -55,7 +55,7 @@ function Summary({ row }: { row: Deployment }) {
         {row.kind !== "update" && <StatusBadge>{fill(row.kind === "first" ? "First deploy" : "A check of an unclear deployment")}</StatusBadge>}
       </Row>
       <Row term={fill("Server")}><Mono className="max-w-full truncate text-[13px]">{row.server_label}</Mono></Row>
-      <Row term={fill("Stage")}><StatusBadge dot tone={row.stage === "live" ? "ok" : "warn"}>{row.stage === "live" ? "Live" : "UAT"}</StatusBadge></Row>
+      <Row term={fill("Stage")}><StatusBadge dot tone={row.stage === "live" ? "ok" : "warn"}>{fill(row.stage === "live" ? "Live" : "UAT")}</StatusBadge></Row>
       <Row term={fill("Safety check")}>
         {row.state === "dry_running" ? <StatusBadge dot tone="blue">{fill("Running now")}</StatusBadge> : <StatusBadge dot tone={row.backup_unverified_no_agent ? "warn" : "ok"}>{fill(row.backup_unverified_no_agent ? "Passed, with a warning" : "Passed automatically")}</StatusBadge>}
       </Row>

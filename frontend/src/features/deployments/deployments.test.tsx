@@ -423,6 +423,12 @@ describe("The deployment page", () => {
     expect((screen.getByRole("main").textContent ?? "").replaceAll(known, "").match(/[A-Za-z]{3,}/g) ?? []).toEqual([]);
   });
 
+  it("says a live client's stage in Arabic", async () => {
+    renderApp("/deployments/d1", { ...meWith(...DEPLOYER), language: "ar" }, servePage(deployment({ stage: "live" })).handler);
+    expect(await screen.findByText("لايف")).toBeVisible();
+    expect(within(screen.getByRole("main")).queryByText("Live")).toBeNull();
+  });
+
   it("lists the pre-checks, and skips those a first deploy and a reconcile do not run", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ kind: "first", state: "cancelled" })).handler);
     await openDetails();
