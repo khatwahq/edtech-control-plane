@@ -1,9 +1,12 @@
+import { CONFLICT_AR } from "./designBoardsConflict";
+
 /**
  * Arabic of a client's finance page (features/finance: its Contract, Plan, Servers, Releases, Transactions and Invoices
  * tabs and their dialogs; the Payments tab is in designBoardsPayments.ts). The key is the English on the screen.
  * `{n:one:few}` is a counted word: the number, then `few` for 3 to 10 and `one` for the rest, as Arabic counts.
  */
 export const FINANCE_PAGE_AR: Record<string, string> = {
+  ...CONFLICT_AR,
   // the page
   "{client}: finance": "{client}: المالية",
   "Client finance": "مالية العميل",
@@ -74,8 +77,21 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Choose the client.": "اختار العميل.",
   "Give the contract's number.": "اكتب رقم العقد.",
   "Choose the day this version starts.": "اختار اليوم اللي النسخة دي بتبدأ فيه.",
-  "Give the plan's name.": "اكتب اسم الباقة.",
+  "Choose or write the plan.": "اختار الباقة أو اكتبها.",
+  "Choose the plan": "اختار الباقة",
+  "Loading packages…": "بنحمّل الباقات…",
+  "Add a package in Settings": "ضيف باقة من الإعدادات",
+  "Your role cannot read the packages, so the plan's name is typed.": "دورك مش مسموح له يشوف الباقات، فاسم الباقة بيتكتب بالإيد.",
+  "There are no packages in Settings yet, so the plan's name is typed.": "لسه مفيش باقات في الإعدادات، فاسم الباقة بيتكتب بالإيد.",
+  "The packages can be read now: leave this field to pick one.": "الباقات ظهرت دلوقتي: اطلع من الخانة عشان تختار واحدة.",
+  "The packages could not be loaded, so the plan's name is typed.": "ما قدرناش نحمّل الباقات، فاسم الباقة بيتكتب بالإيد.",
   "Choose the commission terms.": "اختار شروط نسبة الإيراد.",
+  // the server's word about one field of the form
+  "This field may not be blank.": "الخانة دي مينفعش تبقى فاضية.",
+  "This field is required.": "الخانة دي مطلوبة.",
+  "The server refused part of this contract. Check the plan, the dates, the amounts and the terms.": "السيرفر رفض حاجة في العقد ده. راجع الباقة والتواريخ والمبالغ والشروط.",
+  "Ensure this field has no more than 100 characters.": "أقصى طول للخانة دي 100 حرف.",
+  "Ensure this field has no more than 40 characters.": "أقصى طول للخانة دي 40 حرف.",
   "Could not load the finance settings:": "معرفناش نحمّل إعدادات المالية:",
   "The finance settings have no default commission terms yet. Give this version its own terms, or none.": "إعدادات المالية لسه مفيهاش شروط افتراضية لنسبة الإيراد. حط للنسخة دي شروط خاصة بيها، أو سيبها من غير.",
   "The default terms to copy": "الشروط الافتراضية اللي هتتنسخ",
@@ -344,6 +360,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
 
 /** Arabic of the shared pieces that page uses: health and deployment badges, the data table, a failed read. */
 export const SHARED_PIECES_AR: Record<string, string> = {
+  "Live": "لايف",
   "Up": "شغال",
   "Degraded": "شغال بمشاكل",
   "Down": "واقع",
