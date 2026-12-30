@@ -43,6 +43,11 @@ def uncounted_clients() -> list[Client]:
     ]
 
 
+def out_of_totals() -> list[Client]:
+    """Every kind of client that is in no total of a report: those above, and one that was live and is archived."""
+    return [*uncounted_clients(), live_client(name="Gone", status=Client.Status.ARCHIVED)]
+
+
 def make_contact(client: Client, **fields) -> ClientContact:
     defaults = {"name": "Contact Person", "email": "contact.person@example.test", "phone": "+10000000000"}
     return ClientContact.objects.create(client=client, **{**defaults, **fields})
