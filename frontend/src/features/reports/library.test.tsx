@@ -39,7 +39,7 @@ describe("Reports, the library", () => {
     expect((await cells("Client health"))[3]).toBe("Yesterday");
     expect((await cells("Khatwa AI use and margin"))[3]).toBe("5 days ago");
     expect((await cells("CRM sales"))[3]).toBe("1 Dec 2024");
-    expect((await cells("Profit and loss"))[3]).toBe("Not once");
+    expect((await cells("Profit and loss"))[3]).toBe("Never");
     expect(screen.getAllByRole("rowheader")).toHaveLength(10);
   });
 
@@ -104,7 +104,9 @@ describe("Reports, the library", () => {
     const said = vi.spyOn(toast, "error");
     const { asked } = open({ language, answer: () => apiError(403, "step_up_required", { purpose: "exports.create" }) });
     await userEvent.click(within(await row(name)).getByRole("button"));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: cancel }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(language === "ar" ? "تصدير ملف بيانات" : "Export a data file");
+    await userEvent.click(within(dialog).getByRole("button", { name: cancel }));
     await waitFor(() => expect(said).toHaveBeenCalledWith(words));
     expect(asked).toHaveLength(1);
   });

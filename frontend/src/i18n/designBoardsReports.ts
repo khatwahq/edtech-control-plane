@@ -621,13 +621,13 @@ export const REPORTS_AR: Record<string, string> = {
   "Outages": "مرات الوقوع",
   // The library (Screen 82) and the files
   "Report library": "مكتبة التقارير",
-  "An export follows the days and the client you chose. No student's name is in any of them.": "التصدير بيمشي على التاريخ والعميل اللي مختارهم. مفيش أسماء طلاب خالص.",
+  "An export follows the days and the client you chose. It never holds a student's name.": "التصدير بيمشي على التاريخ والعميل اللي مختارهم. مفيش أسماء طلاب خالص.",
   "Search the reports": "دوّر في التقارير",
   "Report · report": "التقرير",
   "Answers · report": "بيجاوب على",
   "Page · report": "الصفحة",
   "Last exported": "آخر تصدير",
-  "Not once · report": "ولا مرة",
+  "Never · report": "ولا مرة",
   "{days} ago": "من {days}",
   "How is the company doing today?": "الشركة ماشية إزاي النهارده؟",
   "How much came in, and what are we still owed?": "دخل كام ولسه لينا كام؟",
@@ -656,4 +656,5 @@ export const REPORTS_AR: Record<string, string> = {
   "We could not ask what you may export.": "معرفناش نتأكد إيه اللي تقدر تصدّره.",
   "The file could not be made. Try again.": "الملف متعملش. جرّب تاني.",
   "The file was saved.": "الملف اتحفظ.",
+  "Export a data file": "تصدير ملف بيانات",
 };

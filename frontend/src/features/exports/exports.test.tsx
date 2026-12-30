@@ -112,7 +112,7 @@ describe("The Export button of the Finance pages", () => {
       return new Response("made by the server", { headers: { "Content-Disposition": 'attachment; filename="report-profit-2026-12-30.xlsx"' } });
     });
     const row = async () => (await screen.findByRole("rowheader", { name: "Profit and loss" })).closest<HTMLElement>("[role=row]")!;
-    expect(await row()).toHaveTextContent("Not once");
+    expect(await row()).toHaveTextContent("Never");
     await userEvent.click(within(await row()).getByRole("button", { name: "Export: Profit and loss" }));
     await waitFor(async () => expect(await row()).toHaveTextContent("Today"));
     expect(saved).toHaveLength(1);

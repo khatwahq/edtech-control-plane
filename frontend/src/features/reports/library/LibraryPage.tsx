@@ -10,7 +10,6 @@ import { cairoDayOf, cairoToday, formatDayIn, formatDayShortIn, formatExactIn } 
 import type { ApiError } from "@/lib/api/errors";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ReportCard } from "../kit/ReportCard";
 import { ReportExport } from "../kit/ReportExport";
 import { ReportShell } from "../kit/ReportShell";
 import { ReportEmpty, ReportSkeleton } from "../kit/ReportStates";
@@ -38,7 +37,7 @@ const ANSWERS: Record<string, string> = {
 function LastExported({ at }: { at: string | null }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  if (!at) return <span className="text-[12.5px] text-t3">{fill("Not once · report")}</span>;
+  if (!at) return <span className="text-[12.5px] text-t3">{fill("Never · report")}</span>;
   const [day, today] = [cairoDayOf(at), cairoToday()];
   const ago = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
   const text = ago <= 0 ? fill("Today · report") : ago === 1 ? fill("Yesterday") : ago < 7 ? fill("{days} ago", { days: counted(ago, language, DAYS) })
@@ -72,9 +71,9 @@ export function LibraryPage() {
   ].filter(Boolean).join(" ");
 
   const find = (
-    <label className="flex h-8 w-[220px] items-center rounded-md border border-line-panel bg-surface px-2.5 focus-within:border-primary focus-within:shadow-field-focus max-sm:w-full">
+    <label className="ms-auto flex h-8 w-[220px] items-center rounded-md border border-line-panel bg-surface px-2.5 focus-within:border-primary focus-within:shadow-field-focus max-sm:w-full">
       <input type="search" aria-label={fill("Search the reports")} placeholder={fill("Search the reports")} value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)}
-        className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-t1 outline-none placeholder:text-t3 [&::-webkit-search-cancel-button]:hidden" />
+        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 leading-[1.7] text-[13.5px] text-t1 outline-none placeholder:text-t3 [&::-webkit-search-cancel-button]:hidden" />
     </label>
   );
 
@@ -83,8 +82,15 @@ export function LibraryPage() {
       {failed ? <ErrorBanner title={fill("We could not load the list of reports")} since={null} retrying={!refused} onRetry={() => void library.refetch()} />
         : !library.data ? <ReportSkeleton text={fill("Getting the reports…")} />
           : all.length === 0 ? <ReportEmpty icon={ReportsIcon} title={fill("No report opens for your role")} text={fill("A report shows here when your role can open its page.")} /> : (
-            <ReportCard title={fill("Report library")} sub={fill("An export follows the days and the client you chose. No student's name is in any of them.")} action={find} foot={foot || undefined}
-              table={rows.length === 0 ? (
+            <section aria-label={fill("Report library")} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line p-4">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <h2 className="m-0 text-[14.5px] font-semibold text-t1">{fill("Report library")}</h2>
+                  <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill("An export follows the days and the client you chose. It never holds a student's name.")}</p>
+                </div>
+                {find}
+              </div>
+              {rows.length === 0 ? (
                 <ReportEmpty icon={FileSearch} title={fill("No report has these words")} text={fill("Try another word, or see them all.")}>
                   <Button size="compact" className="h-7 px-3" onClick={() => setSearch("")}>{fill("Show all the reports")}</Button>
                 </ReportEmpty>
@@ -96,12 +102,14 @@ export function LibraryPage() {
                     ANSWERS[row.report] ? fill(ANSWERS[row.report]!) : "—",
                     <span key="page" className="inline-flex h-5 items-center whitespace-nowrap rounded-[5px] border border-line-panel bg-soft px-[7px] text-[12px] font-medium text-t2">{pageOf(row)}</span>,
                     <LastExported key="last" at={row.last_exported_at} />,
-                    <span key="export" className="flex flex-col gap-1 py-1">
+                    <span key="export" className="flex flex-col items-start gap-1 py-1">
                       <ReportExport small report={row.report} name={row.name[language]} params={ABOUT_LEADS.includes(row.page) ? { ...filters.params, client: undefined } : filters.params} />
                       {!row.ready && <span className="text-[12px] leading-[1.5] text-t3">{fill(whyNot(row)!)}</span>}
                     </span>,
                   ] }))} />
-              )} />
+              )}
+              {foot && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{foot}</p>}
+            </section>
           )}
     </ReportShell>
   );
