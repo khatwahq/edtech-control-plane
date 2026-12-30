@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import type { Device } from "@/features/auth/authApi";
 import type { Me } from "@/lib/api/api";
-import { requestsOf } from "@/test/api";
+import { apiError, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 const me: Me = { id: "u1", email: "ann@example.test", name: "Ann", permissions: {} };
@@ -46,32 +46,40 @@ function accountServer(initialDevices: Device[] = []) {
 }
 
 describe("Account page", () => {
-  it("lists the effective permissions (moved here from Overview), sorted, ignoring unknown scopes", async () => {
+  it("says each effective permission in a sentence, in its group, ignoring unknown scopes", async () => {
     renderApp("/account", {
       ...me,
-      permissions: { "users.view": "own", "audit.view": "all", "roles.manage": "everything" } as unknown as Me["permissions"],
+      permissions: { "users.view": "own", "audit.view": "all", "brand.new": "all", "roles.manage": "everything" } as unknown as Me["permissions"],
     }, accountServer());
-    const permissions = within(await screen.findByRole("list", { name: "Effective permissions" }));
-    expect(permissions.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["audit.viewall", "users.viewown"]);
+    const permissions = within(await screen.findByRole("region", { name: "Your permissions" }));
+    expect(within(permissions.getByRole("list", { name: "Team" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["See the team and their rolesOnly yours"]);
+    expect(within(permissions.getByRole("list", { name: "Other" })).getByText("brand.new")).toBeVisible(); // no sentence yet: its key
+    expect(permissions.getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("says so when the user has no permission yet", async () => {
     renderApp("/account", me, accountServer());
     expect(await screen.findByText("You have no permissions yet. Ask an Owner for a role.")).toBeVisible();
-    expect(screen.queryByRole("list", { name: "Effective permissions" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Your permissions" })).queryByRole("listitem")).toBeNull();
   });
 
   it("shows only what the API supports: profile, sessions, recovery codes, step-up test", async () => {
     renderApp("/account", me, accountServer());
     expect(await screen.findByRole("heading", { name: "My account and security" })).toBeVisible();
-    expect(screen.getByText("ann@example.test", { selector: "dd" })).toBeInTheDocument();
+    expect(screen.getByText("ann@example.test", { selector: "dd *" })).toBeInTheDocument();
     for (const missing of [/change (my )?password/i, /edit profile/i, /change email/i, /sign out all/i]) {
       expect(screen.queryByRole("button", { name: missing })).toBeNull();
     }
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     const list = await screen.findByRole("list", { name: "Signed-in sessions" });
     expect(within(list).getAllByRole("button", { name: "Sign out" })).toHaveLength(1); // not the current session
-    expect(within(list).getByText(/Signed in 3 Dec 2026, 11:00 · last seen 3 Dec 2026, 12:00/)).toBeInTheDocument(); // Cairo time
+    expect(list).toHaveTextContent("Signed in 3 Dec 2026, 11:00 · last seen 3 Dec 2026, 12:00"); // Cairo time
+  });
+
+  it.each([["en", "Signed-in sessions", "last seen 3 Dec 2026, 12:00"], ["ar", "الأماكن اللي مسجّل منها", "آخر ظهور 3 ديسمبر 2026، 12:00"]] as const)("in %s, on a phone the two times take a line each, with no dot left between them", async (language, name, last) => {
+    renderApp("/account", { ...me, language }, accountServer());
+    const seen = within(await screen.findByRole("list", { name })).getAllByText(last, { exact: false }).find((part) => part.tagName === "SPAN" && part.classList.contains("max-[640px]:block"))!;
+    expect(within(seen).getByText("·")).toHaveClass("max-[640px]:hidden");
   });
 
   it("signs out another session", async () => {
@@ -80,6 +88,46 @@ describe("Account page", () => {
     const list = await screen.findByRole("list", { name: "Signed-in sessions" });
     await user.click(within(list).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(fetch.mock.calls.some(([request]) => new URL((request as Request).url).pathname === "/api/auth/sessions/s-other/revoke/")).toBe(true));
+  });
+
+  it("says why another session could not be signed out", async () => {
+    const serve = accountServer();
+    renderApp("/account", me, (request, url) => url.pathname.endsWith("/s-other/revoke/") ? apiError(429, "throttled") : serve(request, url));
+    await userEvent.setup().click(within(await screen.findByRole("list", { name: "Signed-in sessions" })).getByRole("button", { name: "Sign out" }));
+    expect(await within(screen.getByRole("region", { name: "Signed-in sessions" })).findByRole("alert")).toBeVisible();
+  });
+
+  it("has no English left in Arabic, and is the Security tab of Settings", async () => {
+    renderApp("/account", { ...me, language: "ar", permissions: { "users.view": "own" }, dangerous_suspended_until: "2026-12-04T09:00:00Z" }, accountServer(trustedDevices));
+    await screen.findByText("Chrome on Android");
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("link", { name: "الأمان" })).toHaveAttribute("aria-current", "page");
+    const words = (main.textContent ?? "").replace(/Firefox on Mac|Chrome on Android|ann@example\.test|Ann|Owner/g, "").match(/[A-Za-z]{2,}/g) ?? [];
+    expect(words).toEqual([]);
+  });
+
+  it.each([
+    ["en", "Permissions that start later", /\(everyone's, not only yours\): starts on 4 Dec 2026, 12:00\.$/, /\(only yours\): starts on 5 Dec 2026, 12:00\.$/, "Only yours"],
+    ["ar", "صلاحيات هتبدأ بعدين", /\(للكل مش بتاعك بس\): هتبدأ 4 ديسمبر 2026، 12:00\.$/, /\(بتاعك بس\): هتبدأ 5 ديسمبر 2026، 12:00\.$/, "بتاعك بس"],
+  ] as const)("says which permissions start later, by name and reach, also when a narrower one is held now (%s)", async (language, title, wider, own, held) => {
+    renderApp("/account", { ...me, language, permissions: { "users.manage": "own" }, pending_permissions: [
+      { key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }, { key: "a.later_one", scope: "own", effective_at: "2026-12-05T10:00:00Z" }] }, accountServer());
+    const rows = within(await screen.findByRole("list", { name: title })).getAllByRole("listitem");
+    expect(rows[0]!.textContent).toMatch(wider);
+    expect(rows[0]).not.toHaveTextContent("users.manage");
+    expect(rows[1]!.textContent).toMatch(own);
+    expect(screen.getByText(held)).toBeVisible();
+  });
+
+  it("does not say that a person has no permissions above the ones that start later", async () => {
+    renderApp("/account", { ...me, permissions: {}, pending_permissions: [{ key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }] }, accountServer());
+    await screen.findByRole("list", { name: "Permissions that start later" });
+    expect(screen.queryByText(/You have no permissions yet/)).toBeNull();
+  });
+
+  it.each([["en", "Roles", "Owner, Support"], ["ar", "الأدوار", "مالك، Support"]] as const)("names the person's roles (%s)", async (language, label, names) => {
+    renderApp("/account", { ...me, language, roles: [{ id: "r1", name: "Owner", is_system: true }, { id: "r2", name: "Support" }] }, accountServer());
+    expect((await screen.findByText(label, { selector: "dt" })).nextSibling).toHaveTextContent(names);
   });
 
   it("lists trusted devices and refreshes the list after individual and bulk revocation", async () => {

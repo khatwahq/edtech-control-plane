@@ -2,8 +2,9 @@
 
 | Route | GET | POST | PATCH |
 | --- | --- | --- | --- |
-| ``/api/catalogs/`` (the three lists, hidden entries included) | a server reader | | |
-| ``/api/catalogs/<list>/`` (``providers``, ``regions``, ``plans``) | | servers.manage (add) | |
+| ``/api/catalogs/`` (the five lists, hidden entries included) | a server reader | | |
+| ``/api/catalogs/<list>/`` (``<list>``: a name in ``services.KINDS``) | | servers.manage (add) | |
+| ``/api/catalogs/currencies/`` (also read alone, without use counts) | any signed-in staff | servers.manage | |
 | ``/api/catalogs/<list>/<id>/`` | | | servers.manage |
 | ``/api/catalogs/<list>/order/`` (one list's full new order) | | servers.manage | |
 
@@ -73,6 +74,13 @@ class EntryCreateView(_WriteView):
         values = self._input(s.INPUTS[self.list_name][0], request)
         row = services.create(request.user, self.kind, values=values, request=request._request)
         return Response(self._entry(request, row.pk), status=status.HTTP_201_CREATED)
+
+
+class CurrenciesView(EntryCreateView):
+    """The currencies alone, for every form that offers one: whoever records money may hold no server permission."""
+
+    def get(self, request):
+        return Response({"results": [s.entry_data(self.kind, row) for row in services.currencies()]})
 
 
 class EntryDetailView(_WriteView):

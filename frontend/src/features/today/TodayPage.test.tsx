@@ -221,10 +221,9 @@ describe("Today: empty, loading and failing", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("says so when the role has no section at all, and points to the overview", async () => {
+  it("says so when the role has no section at all", async () => {
     open({ sections: {} }, { ...ME, permissions: {} });
     expect(await screen.findByText("Nothing assigned to you here")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open the overview" })).toHaveAttribute("href", "/overview");
   });
 
   it("shows a loading line, then an error with Try again when the read fails", async () => {
@@ -699,14 +698,12 @@ describe("Today: the fleet (the Servers block)", () => {
 });
 
 describe("Today: the sidebar", () => {
-  it("lists Today first; the Overview is not a sidebar entry but keeps its page, in the command search", async () => {
-    const { router } = open(FULL);
-    const today = await screen.findByRole("link", { name: "Today" });
-    expect(today).toHaveAttribute("href", "/");
-    expect(screen.queryByRole("link", { name: "Overview" })).toBeNull();
+  it("lists Today first, and there is no Overview page any more", async () => {
+    open(FULL);
+    expect(await screen.findByRole("link", { name: "Today" })).toHaveAttribute("href", "/");
     const user = userEvent.setup();
     await user.keyboard("{Control>}k{/Control}");
-    await user.click(await screen.findByRole("option", { name: /Overview/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/overview"));
+    expect(await screen.findByRole("option", { name: /Today/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Overview/ })).toBeNull();
   });
 });

@@ -96,3 +96,32 @@ def parse_period(params, today: date | None = None) -> Period | None:
         "this_year": date(today.year, 1, 1),
     }[name]
     return Period(name, first, today)
+
+
+def last_months(first: date, last: date, at_least: int) -> list[date]:
+    """The months of a report's series, oldest first: those of the days given, and never fewer than ``at_least``,
+    ending with the last day's."""
+    months = months_between(first, last)
+    while len(months) < at_least:
+        months.insert(0, month_of(months[0] - timedelta(days=1)))
+    return months
+
+
+def compared_with(period: Period) -> Period | None:
+    """The period to compare with, always as many days as the period itself had so far:
+
+    - this month (or this year): the same days of the month (or year) before, to its last day when that is shorter;
+    - last month: the whole month before it;
+    - 7 days, 30 days, custom: the same number of days right before;
+    - lifetime: nothing is before it."""
+    if period.first is None:
+        return None
+    before = period.first - timedelta(days=1)
+    if period.name == "last_month":
+        return Period(period.name, month_of(before), before)
+    if period.name == "this_month":
+        return Period(period.name, month_of(before), min(before, month_of(before) + (period.last - period.first)))
+    if period.name == "this_year":
+        day = min(period.last.day, 28) if period.last.month == 2 else period.last.day
+        return Period(period.name, date(before.year, 1, 1), period.last.replace(year=before.year, day=day))
+    return Period(period.name, before - (period.last - period.first), before)

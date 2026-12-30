@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/useMe";
 import { useCancelSigningRequestMutation } from "@/features/packages/signerApi";
 import { refusalText } from "@/features/packages/refusals";
+import { fileVersionText } from "@/features/packages/words";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { requestStepUp } from "@/lib/api/stepUp";
@@ -87,10 +88,10 @@ function pendingReasons(state: Suspension, tx: FilledText, language: "en" | "ar"
   } else if (state.file?.state === "failed") {
     lines.push(tx(suspend
       ? "Version {version} failed: no server holds it. Suspend the client again to sign a new one."
-      : "Version {version} failed: no server holds it. Un-suspend the client again to sign a new one.", { version: state.file.version }));
+      : "Version {version} failed: no server holds it. Un-suspend the client again to sign a new one.", { version: fileVersionText(state.file.version, language) }));
   } else {
     lines.push(tx("Version {version} is installed on {installed} of {servers} server(s) in service. The panel sends it again every hour until each one has installed it.",
-      { version: state.file?.version ?? "—", installed: state.servers_installed, servers: state.servers }));
+      { version: state.file ? fileVersionText(state.file.version, language) : "—", installed: state.servers_installed, servers: state.servers }));
   }
   if (state.servers_disagreeing.length) {
     const servers = state.servers_disagreeing.join(language === "ar" ? "، " : ", ");

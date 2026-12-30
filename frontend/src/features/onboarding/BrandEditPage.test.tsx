@@ -154,6 +154,33 @@ describe("editing a client's brand", () => {
     ]);
   });
 
+  it("a client's brand that someone else saved meanwhile is not put back to the old values", async () => {
+    let latest = edit();
+    const phones: unknown[] = [];
+    const user = userEvent.setup();
+    renderApp(BRAND_PAGE, BRAND_EDITOR, async (request, url) => {
+      if (request.method === "PUT" && url.pathname.endsWith("/brand/")) {
+        const body = (await request.json()) as { version: number; values: Record<string, string> };
+        phones.push(body);
+        if (phones.length === 1) {
+          latest = { ...latest, version: latest.version + 1, brand: { ...latest.brand, email: "other@example.test" } };
+          return apiError(409, "stale_version");
+        }
+        latest = { ...latest, version: latest.version + 1, brand: { ...latest.brand, ...body.values } };
+        return Response.json(latest);
+      }
+      return readEdit(request, url, latest);
+    });
+    const name = await screen.findByLabelText("Brand name");
+    await user.type(name, " Two");
+    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    expect(await screen.findByDisplayValue("other@example.test")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    expect(await screen.findByText("Saved. You can leave and come back later.")).toBeVisible();
+    expect(phones[1]).toEqual({ version: latest.version - 1, values: { name_primary: latest.brand.name_primary } });
+    expect(latest.brand.email).toBe("other@example.test");
+  });
+
   it("shows both header previews and the changes before sending the reviewed version", async () => {
     const user = userEvent.setup();
     const draft = edit();
@@ -260,6 +287,27 @@ describe("editing a client's brand", () => {
     expect(screen.getByRole("link", { name: "Pull request #41" })).toHaveAttribute("href", PR.url);
   });
 
+  it("the first refused review already moves focus to the field the save found wrong", async () => {
+    const user = userEvent.setup();
+    let latest = edit();
+    renderApp(BRAND_PAGE, BRAND_EDITOR, async (request, url) => {
+      if (request.method === "PUT" && url.pathname === `${EDIT_API}brand/`) {
+        latest = { ...latest, brand: { ...latest.brand, phone: "abc" }, version: 6, problems: { phone: ["Use digits and spaces only."] } };
+        return Response.json(latest);
+      }
+      if (request.method === "POST" && url.pathname === `${EDIT_API}preview/`) return apiError(400, "brand_has_problems");
+      return readEdit(request, url, latest);
+    });
+
+    const phone = await screen.findByRole("textbox", { name: "Phone" });
+    await user.clear(phone);
+    await user.type(phone, "abc");
+    await user.click(screen.getByRole("button", { name: "Review the change" }));
+
+    expect(await screen.findByText("Some fields need a look first. They are marked below.")).toBeVisible();
+    expect(document.activeElement).toBe(phone);
+  });
+
   it("moves focus to the phone field from the draft's problem count", async () => {
     const user = userEvent.setup();
     const latest = edit({ problems: { phone: ["Use digits and spaces only."] } });
@@ -270,6 +318,34 @@ describe("editing a client's brand", () => {
     await user.click(showFirst);
 
     expect(document.activeElement).toBe(phone);
+  });
+});
+
+describe("a client's brand edit in Arabic", () => {
+  const ARABIC = { ...BRAND_EDITOR, language: "ar" as const };
+
+  it("names the page, the changes and the buttons in Arabic", async () => {
+    const latest = edit({
+      previewed: true, replaced: ["logo"], diff: [{ field: "phone", label: "Phone", before: OLD_PHONE, after: "" }],
+      files: [{ path: "clients/example-co/brand.json", change: "changed" }],
+    });
+    renderApp(BRAND_PAGE, ARABIC, (request, url) => readEdit(request, url, latest));
+
+    expect(await screen.findByRole("button", { name: "أكّد وابعت" })).toBeEnabled();
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["الخانة", "دلوقتي", "بعد التعديل"]);
+    const [, phone, logo] = screen.getAllByRole("row");
+    expect(within(phone!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([OLD_PHONE, "(فاضية)"]);
+    expect(within(logo!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["الصورة الحالية", "صورة جديدة"]);
+  });
+
+  it.each([
+    ["needs_person", "One of the platform's checks failed. A person must look at the pull request.", "واحد من فحوصات المنصة فشل. لازم حد يراجع طلب الدمج."],
+    ["refused", "The platform's folder for this client has no file public/student/logo.png. Ask the owner.", "ملفات العميل ده على المنصة ناقصها الملف \u2068public/student/logo.png\u2069. اسأل المالك."],
+  ] as const)("says why a %s edit stopped", async (state, reason, words) => {
+    renderApp(BRAND_PAGE, ARABIC, (request, url) => (isEditList(request, url) ? list([edit({ state, reason })]) : undefined));
+
+    expect(await screen.findByText(words)).toBeVisible();
+    expect(screen.getByRole("button", { name: "ابدأ تعديل جديد" })).toBeEnabled();
   });
 });
 
@@ -284,6 +360,7 @@ it("moves focus to the email field from the onboarding Brand step's problem coun
     brand_done: false,
     steps_done: 0,
     steps_total: stepKeys.length,
+    resume_step: "brand",
     created_at: draft.created_at,
     updated_at: draft.updated_at,
     version: 3,

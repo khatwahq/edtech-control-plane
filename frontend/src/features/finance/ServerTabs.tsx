@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/when";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
-import { DeploymentsTable } from "@/features/deployments/DeploymentsPage";
+import { DeploymentsTable } from "@/features/deployments/DeploymentsTable";
 import { useGetClientRunningQuery } from "@/features/fleet/fleetApi";
 import { ATTENTION_TEXT, SERVER_STATUS_LABELS, STAGE_LABELS } from "@/features/fleet/labels";
 import { StateBadge } from "@/features/status/parts";
@@ -66,7 +66,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
           <TableRow>
             <TableHead>{tx("Server")}</TableHead><TableHead>{tx("Stage")}</TableHead><TableHead>{tx("Status")}</TableHead><TableHead>{tx("Release")}</TableHead>
             <TableHead>{tx("Health")}</TableHead><TableHead>{tx("Last report")}</TableHead>
-            {costs && <TableHead className="text-end">{tx("Monthly cost")}</TableHead>}
+            {costs && <TableHead>{tx("Monthly cost")}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -81,7 +81,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
                 <RelativeTime value={row.last_report_at} now={fleet.currentData!.now} />
                 {!row.report_fresh && row.last_report_at && <span className="block text-xs text-muted-foreground">{tx("stale")}</span>}
               </TableCell>
-              {costs && <TableCell className="text-end"><MonthlyCost cost={row.monthly_cost} /></TableCell>}
+              {costs && <TableCell><MonthlyCost cost={row.monthly_cost} /></TableCell>}
             </TableRow>
           ))}
         </TableBody>
@@ -160,7 +160,6 @@ function History({ clientId }: { clientId: string }) {
     <section aria-labelledby="releases-history" className="space-y-3">
       <h3 id="releases-history" className="text-base font-semibold">{tx("Deploy history")}</h3>
       <DeploymentsTable
-        compact
         rows={rows}
         loading={!data.currentData && !data.isError}
         fetching={data.isFetching}

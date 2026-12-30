@@ -33,8 +33,8 @@ export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, tit
   run: (version: number) => Promise<{ error?: unknown }>;
   /** A refusal in words: a feature with its own codes (the CRM) passes its map; the panel's usual words otherwise. */
   describe?: (error: unknown) => string;
-  /** The trigger's size: sm in a side sheet's header, the default in a page's action bar. */
-  size?: "sm" | "default";
+  /** The trigger's size: compact in a table's row, sm in a side sheet's header, the default in a page's action bar. */
+  size?: "compact" | "sm" | "default";
 }) {
   const tx = useBoardText(); // English stays as written; Arabic only where the board export has the words
   const [innerOpen, setInnerOpen] = useState(false);
@@ -43,6 +43,13 @@ export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, tit
   const [seen, setSeen] = useState(version);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // opened from elsewhere (a row's menu or switch), where the dialog's own onOpenChange never runs: the version on
+  // screen at that moment, not the one of the first render
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) { setSeen(version); setError(null); }
+  }
 
   async function confirm() {
     setBusy(true);
@@ -60,7 +67,7 @@ export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, tit
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => { setError(null); if (next) setSeen(version); setOpen(next); }}>
+    <AlertDialog open={open} onOpenChange={setOpen}>
       {trigger && (
         <AlertDialogTrigger asChild>
           <Button variant={danger ? "danger" : "secondary"} size={size}>{tx(trigger)}</Button>

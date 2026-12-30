@@ -46,6 +46,12 @@ export interface OnboardingStep {
   hint: string;
   live: boolean;
   state: "done" | "current" | "next";
+  /** false: whether it is done is not known (no check yet, or not for this person). */
+  checked?: boolean;
+  /** It may be skipped; absent from an older server. */
+  optional?: boolean;
+  /** Its place among the steps that must be done, out of `steps_total`; null for an optional one; absent from an older server. */
+  number?: number | null;
   link: string | null;
 }
 
@@ -54,6 +60,10 @@ export interface OnboardingCheck {
   step: string;
   code: string;
   status: "ok" | "blocked" | "warn" | "off";
+  /** Its step may be skipped, so it never holds the client up; absent from an older server. */
+  optional?: boolean;
+  /** Its step's number, as the step's own `number`. */
+  number?: number | null;
 }
 
 export interface OnboardingSummary {
@@ -62,6 +72,8 @@ export interface OnboardingSummary {
   brand_done: boolean;
   steps_done: number;
   steps_total: number;
+  /** The step to open: where the person left, or the first one not done; null when nothing known is left. */
+  resume_step?: string | null;
   updated_at: string;
   created_at: string;
 }
@@ -112,6 +124,12 @@ const onboardingApi = api.injectEndpoints({
       query: onboardingPath,
       providesTags: ["Onboarding"],
     }),
+    // where the person left the wizard, for the next visit; it says nothing about what is done
+    keepStep: build.mutation<OnboardingDetail, { id: string; step: string; version: number }>({
+      query: ({ id, ...body }) => ({ url: `${onboardingPath(id)}step/`, method: "PUT", body }),
+      invalidatesTags: ["Onboarding"],
+      extraOptions: { silent: true },
+    }),
     startOnboarding: build.mutation<OnboardingDetail, { client: string }>({
       query: (body) => ({ url: "onboarding/", method: "POST", body }),
       invalidatesTags: ["Onboarding"],
@@ -156,6 +174,7 @@ export const {
   useGetOnboardingClientsQuery,
   useGetOnboardingQuery,
   useGetOnboardingChecksQuery,
+  useKeepStepMutation,
   useStartOnboardingMutation,
   useSaveBrandMutation,
   useFinishBrandMutation,
