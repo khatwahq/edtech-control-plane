@@ -21,14 +21,15 @@ export function RecoveryKey({ detail }: { detail: OnboardingDetail }) {
         <ul aria-label={fill("The key on this client's servers")} className="m-0 flex list-none flex-col gap-2 p-0">
           {recovery.servers.map((server) => {
             const Icon = server.sealed_at ? CircleCheck : CircleDashed;
-            const { title, note } = serverWords(server);
+            const { title, beside, note } = serverWords(server);
             return (
               <li key={server.server} className={`flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.6] ${server.sealed_at ? "bg-ok-tint" : "bg-soft"}`}>
                 <Icon aria-hidden="true" strokeWidth={1.75} className={`mt-[3px] size-4 flex-none ${server.sealed_at ? "text-ok-text" : "text-t3"}`} />
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium text-t1">{fill(title)}</span>
+                  {title && <span className="font-medium text-t1">{fill(title)}</span>}
                   <span className="flex flex-wrap items-baseline gap-x-2.5 text-t2">
                     <Mono className="whitespace-normal break-all text-[12.5px]">{server.label}</Mono>
+                    {beside && <span>{fill(beside)}</span>}
                     {server.sealed_at && <time dateTime={server.sealed_at}>{formatInstantDayIn(server.sealed_at, language)}</time>}
                   </span>
                   {note && <span className="text-[12.5px] text-t3">{fill(note)}</span>}

@@ -205,8 +205,8 @@ describe("the onboarding wizard (W-1)", () => {
     const SAVED: [string, string] = ["recovery_key_set", "ok"];
 
     it.each([
-      ["planned", "Prepare adds it to this server by itself", null],
-      ["provisioned", "Prepare adds it to this server by itself", null],
+      ["planned", null, "It is added with Prepare"],
+      ["provisioned", null, "It is added with Prepare"],
       ["ready", "Not recorded yet for this server", "It was prepared before the panel started to record this."],
       ["maintenance", "Not recorded yet for this server", "It was prepared before the panel started to record this."],
       [undefined, "Not recorded yet for this server", null],
@@ -215,7 +215,7 @@ describe("the onboarding wizard (W-1)", () => {
       const steps = detail().steps.map((row) => (row.key === "recovery_key" ? { ...row, state: "done" as const } : row));
       const step = await open({ recovery_key: KEY, recovery_servers: [{ ...SERVER("example-co-prod", null), status }], steps }, SAVED);
       const row = await step.findByRole("listitem");
-      expect(row.textContent).toBe(`${say(title)}example-co-prod${note ? say(note) : ""}`);
+      expect(row.textContent).toBe(`${title ? say(title) : ""}example-co-prod${note ? say(note) : ""}`);
       expect(row).toHaveClass("bg-soft");
       expect(row.querySelector("[class*=warn], [class*=bad]")).toBeNull();
       expect(step.getByText(SET[language])).toBeVisible();
