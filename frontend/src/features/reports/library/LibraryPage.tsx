@@ -73,7 +73,7 @@ export function LibraryPage() {
   const find = (
     <label className="ms-auto flex h-8 w-[220px] items-center rounded-md border border-line-panel bg-surface px-2.5 focus-within:border-primary focus-within:shadow-field-focus max-sm:w-full">
       <input type="search" aria-label={fill("Search the reports")} placeholder={fill("Search the reports")} value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)}
-        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 leading-[1.7] text-[13.5px] text-t1 outline-none placeholder:text-t3 [&::-webkit-search-cancel-button]:hidden" />
+        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 leading-[1.7] text-[13.5px] text-t1 outline-none placeholder:overflow-visible placeholder:text-t3 [&::-webkit-search-cancel-button]:hidden" />
     </label>
   );
 
