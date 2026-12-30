@@ -100,7 +100,7 @@ export function ClientHubPage() {
             <HealthChip clientId={client.id} className={BADGE} />
             {/* one piece: on a narrow screen the dot goes to the next line with the words around it */}
             <span className="flex min-w-0 max-w-full items-center gap-2 whitespace-nowrap">
-              {client.pinned_release_tag && <Mono className="min-w-0 truncate text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
+              {client.pinned_release_tag && <span title={client.pinned_release_tag} className="min-w-0 truncate"><Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono></span>}
               {client.pinned_release_tag && <span className="text-t3">·</span>}
               <span className="text-meta text-t3">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
             </span>

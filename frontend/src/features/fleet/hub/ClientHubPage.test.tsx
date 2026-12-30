@@ -47,6 +47,7 @@ describe("Client hub", () => {
     const piece = (await screen.findByText(since)).parentElement!;
     expect(piece).toHaveTextContent(`v1.3.1·${since}`);
     expect(piece).toHaveClass("whitespace-nowrap");
+    expect(within(piece).getByTitle("v1.3.1")).toHaveClass("truncate"); // a long tag is cut: the whole of it on hover
   });
 
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
