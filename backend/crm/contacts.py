@@ -40,6 +40,17 @@ _ADDRESS_IN_TEXT = re.compile(
     r"(?:[@\uff20][^\s@\uff20<>(),;:]+"
     r"|\s{0,3}(?:[@\uff20]|[(\[]\s?(?i:at)\s?[)\]])\s{0,3}[^\s@\uff20<>(),;:.]+\.[^\s@\uff20<>(),;:]+)"
 )
+# an address written to be read by people only: "name [at] site [dot] com", "name at site dot com", or in Arabic.
+# A site always has its dot ("Look (at) this" is none). Without brackets "at" is a plain word, so
+# there the dot must be spelled out too
+_AT, _DOT = r"(?:at|آت|أت|ات)", r"(?:dot|دوت|نقطة|نقطه)"
+_OPEN, _CLOSE = r"\s{0,3}[\[({<]\s{0,3}", r"\s{0,3}[\])}>]\s{0,3}"
+_SPELLED_DOT = rf"(?:{_OPEN}{_DOT}{_CLOSE}|\s{{1,3}}{_DOT}\s{{1,3}})"
+_SPELLED_ADDRESS = re.compile(
+    rf"(?<![\w.+-])[\w.+-]+(?:{_OPEN}{_AT}{_CLOSE}[\w-]+(?:(?:{_SPELLED_DOT}|\.)[\w-]+)+"
+    rf"|\s{{1,3}}{_AT}\s{{1,3}}[\w-]+(?:{_SPELLED_DOT}[\w-]+)+)",
+    re.IGNORECASE,
+)
 _UNSEEN = r"[\u00ad\u061c\u0640\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufe00-\ufe0f\ufeff]*+"
 # a date; ~ is _UNSEEN, {0} and {1} are the numbers of its two groups
 _DATE = (
@@ -200,10 +211,13 @@ def mask(field: str, value: str | None) -> str | None:
 
 
 def hide_in_text(text: str) -> str:
-    """``text`` with every phone number and email address in it replaced by ``•••``: for a list of many leads, where a
-    contact somebody typed into a note would be read outside the reveal, its budget and its audit event."""
+    """``text`` with every phone number and email address in it, one spelled out ("name [at] site [dot] com") too,
+    replaced by ``•••``: for a list of many leads, where a contact somebody typed into a note would be read outside the
+    reveal, its budget and its audit event."""
     # all of them on the text as written: one that hides first would leave half of what another finds (0100@555@0123)
-    spans, kept = [hit.span() for hit in _ADDRESS_IN_TEXT.finditer(text)], []
+    spans, kept = [], []
+    for one in (_ADDRESS_IN_TEXT, _SPELLED_ADDRESS):
+        spans += [hit.span() for hit in one.finditer(text)]
     for one in (_NUMBER_IN_TEXT, _SPLIT_NUMBER_IN_TEXT):
         for hit in one.finditer(text):
             (spans if hit.group("keep") is None else kept).append(hit.span())

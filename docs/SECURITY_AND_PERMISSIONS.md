@@ -2171,6 +2171,7 @@ read or written.
 | link a library (`PUT clients/<id>/library/`) | `video.manage` | step-up `video.client`; the version; not an archived client; the client has no library now (`already_linked`), and the library no client (`library_taken`) |
 | unlink it (`DELETE clients/<id>/library/?version=`) | `video.manage` | step-up `video.client`; the version. The row stays, dated |
 | record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead. A plan with no margin: an Owner and a reason (below) |
+| type a client's GPU minutes of a month (`POST clients/<id>/months/<yyyy-mm>/extra/`) | `video.manage` | the version (of that month); not an archived client; a month that has begun. No step-up: it changes no plan, price or library |
 | see the cost list (`GET rates/`) | `video.costs` | read only |
 | record a cost list (`POST rates/`) | an Owner | step-up `video.rates`; the version; the same bounds of the first day |
 | see the selling prices (`GET prices/`) | `video.costs` | read only. `at_or_below_cost` names the items that today's list sells at or below today's cost |
@@ -2191,7 +2192,7 @@ read or written.
 - A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
   shows it. No plan is put on that price list (`409 price_list_too_low`) unless an Owner had recorded the list with a
   reason. Plans already on it stay.
-- A package price above 0 is not compared with a cost: the cost depends on the use, which is not read yet.
+- A package price above 0 is not compared with a cost: the cost depends on the use.
 - Check constraints hold the same shapes. The one for the plan's reason was added as `NOT VALID` (migration 0006):
   Postgres checks every new row and leaves the older ones, which are append-only and cannot get a reason. So a plan
   with no margin and no reason is older than the rule. The comparison with the cost is the service's alone.
@@ -2200,7 +2201,28 @@ read or written.
 - A write without a version answers `428 version_required`; one made on an older version, `409 stale_version`.
 - Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice, and the reason's
   code. Never a price, a markup, a limit, a rate or the note.
-- No price stands in the code or in a setting. The app calls no server and holds no credential.
+- No price stands in the code or in a setting. The app calls no server but for the hourly reading below.
+
+**Reading the use** (`video/usage_client.py`, `video/usage_reader.py`, `video/usage.py`; the command `video_usage_read`,
+hourly in `web`, deploy/RUNBOOK.md step 16c).
+
+- **The credential.** `VSTREAM_ACCOUNT_KEY` is a separate key of the service with the scope `analytics:read`, so it can
+  change nothing there. Only `web` has it: compose hands it to no other service, and production settings stop the
+  default worker, the ssh-worker or the signer that holds it. `beat` and `migrate` cannot be told from `web` by a
+  setting; a test reads the compose files. `check-env.sh` refuses the account-wide key in its place. It is never in the
+  database, an error, an audit event or a log. No request of the panel's API reaches this code (import contract).
+- **The client**: one fixed `https` host, certificates checked, no redirect, no retry, 8 seconds, 1 MB, `GET` only,
+  strict parsing, fixed error codes. A value of a wrong type fails the whole reading. A missing one is kept as null.
+- **What is kept**: a row for today at every run, and a row for another day of the trend when a value is new or changed.
+  Nothing is changed or deleted. One library's failure stops no other. A second run at the same time reads nothing.
+- **Whose day**: the client's that had the library on it. On the day a library moves, the new client's alone.
+- **In the answer** (`use` of `GET clients/<id>/`): this month so far and up to twelve ended months, each with the mean
+  storage, the delivery and the typed GPU minutes, the days read and the ended days missing. A value that is not known
+  is null with a reason (`no_library`, `not_read`, `not_typed`). No cost is worked out yet.
+- **Alert** `video.reading_missing`: a library linked for 26 hours or more with no storage read in the last 26 hours. One
+  per client, opened and closed by the default worker's tick.
+- Audit: `video.extra_usage_recorded` with the month and the version, never the minutes. A reading by the command is no
+  audit event: the row itself is the record.
 
 **A client's library at the service** (`video/library_jobs.py`, `video/library_requests.py`, `remote/video_jobs.py`,
 `remote/vstream.py`; no screen; off by default). These routes answer `404` unless `VIDEO_LIBRARY_ENABLED` is on too.
@@ -2226,8 +2248,12 @@ read or written.
   A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
-  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
-  colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
+  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on.
+  The window that lists the player's features and keyboard keys is off too; the keys still work. The student's watermark
+  is on (`watermark_enabled`) and small, so that the name, phone and date fit a phone; its settings are sent whole. The
+  player's own `watermark` feature is not what draws it and is off, as in the set the platform tested on a real library.
+  A library set up before any of these shows the difference at its next check, and an apply puts it right. The colour
+  is the client's main brand colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
   the player's dark bar: the same rule as the platform's own players. A client with no finished brand in the panel gets
   a neutral grey. A job keeps the colour it was asked with. After a brand change a check shows the difference and an
   apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If

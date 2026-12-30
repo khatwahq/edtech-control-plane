@@ -551,7 +551,9 @@ describe("The client's video library: words and rules", () => {
     const backend = import.meta.glob<string>("../../../../backend/video/library_jobs.py", { query: "?raw", import: "default", eager: true });
     const source = Object.values(backend)[0]!;
     const names = (block: string) => [...(new RegExp(`^${block} = \\(([^)]*)\\)`, "m").exec(source)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1]!);
-    const options = [...names("PLAYER_ON"), ...names("PLAYER_OFF"), "primary_color", "controls", "preset", "logo_enabled", "logo_position"];
+    const watermark = [...(/^WATERMARK = \{([^}]*)\}/m.exec(source)?.[1] ?? "").matchAll(/^ {4}"(\w+)":/gm)].map((match) => match[1]!);
+    expect(watermark.length).toBeGreaterThan(5);
+    const options = [...watermark, ...names("PLAYER_ON"), ...names("PLAYER_OFF"), "primary_color", "controls", "preset", "logo_enabled", "logo_position"];
     expect(options.length).toBeGreaterThan(30);
     expect(options.filter((name) => !(name in OPTION_TEXT))).toEqual([]);
     expect(names("CONTROLS").length).toBeGreaterThan(5);

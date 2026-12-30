@@ -191,7 +191,7 @@ forbidden_modules = ["releases.mirror"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address), monitoring.contabo (Contabo, read only; decision 49) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and aireviewer.client (the AI Speaking Reviewer's admin API; decision 52) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and cloudflare.api (api.cloudflare.com; decision 50); and remote.vstream (the hosted-video service's library API)"
+name = "network clients only in releases.github (GitHub), notifications.telegram (Telegram), monitoring.probes (client servers; decision 18), remote.transport (SSH, decision 25), remote.zot (the registry's internal address), monitoring.contabo (Contabo, read only; decision 49) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and aireviewer.client (the AI Speaking Reviewer's admin API; decision 52) and releases.mirror (the worker's GHCR mirror: api.github.com, release-assets.githubusercontent.com, and through skopeo ghcr.io and pkg-containers.githubusercontent.com; decision 34); and cloudflare.api (api.cloudflare.com; decision 50); and remote.vstream (the hosted-video service's library API) and video.usage_client (the same service, read only)"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports", "clientlist", "catalogs", "reports", "learning", "video"]
 forbidden_modules = ["socket", "ssl", "http", "urllib3", "requests", "httpx", "aiohttp", "smtplib", "ftplib", "xmlrpc"]
@@ -214,6 +214,8 @@ ignore_imports = [
     "cloudflare.api -> ssl",
     "remote.vstream -> http",
     "remote.vstream -> ssl",
+    "video.usage_client -> http",
+    "video.usage_client -> ssl",
 ]
 allow_indirect_imports = true
 
@@ -238,11 +240,18 @@ forbidden_modules = ["aireviewer.client"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "video only keeps libraries, rates and plans: no server, signer, suspension, ledger or network"
+name = "video only keeps libraries, rates, plans and readings: no server, signer, suspension or ledger, and no network but video.usage_client (the hourly read)"
 type = "forbidden"
 source_modules = ["video"]
 forbidden_modules = ["remote", "deployments", "monitoring", "features", "finance", "expenses", "vault", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
+ignore_imports = ["video.usage_client -> http", "video.usage_client -> ssl"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "only video.usage_reader and its command reach the network code that reads the video service (video.usage_client): nothing a request or a worker runs does"
+type = "forbidden"
+source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports", "clientlist", "catalogs", "learning", "video.views", "video.services", "video.usage", "video.models", "video.serializers", "video.urls", "video.tasks", "video.library_jobs", "video.library_requests"]
+forbidden_modules = ["video.usage_client", "video.usage_reader"]
 
 [[tool.importlinter.contracts]]
 name = "only the ssh-worker's remote.video_jobs reaches the hosted-video service (remote.vstream), whose account credential can delete every client's library: nothing a request runs imports it"

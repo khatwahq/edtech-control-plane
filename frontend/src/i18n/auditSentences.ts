@@ -60,6 +60,9 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "client.demo_purge_dry_run": ["Checked which demo data would be removed[ for {t}]", "راجع بيانات الديمو اللي هتتمسح[ للعميل {t}]"],
   "client.demo_purge_applied": ["Removed the demo data[ of {t}] after a backup", "مسح بيانات الديمو[ بتاعة {t}] بعد نسخة احتياطية"],
   "client.demo_purge_failed": ["Going Live stopped: the demo data was not all removed[ for {t}]", "الإطلاق وقف: بيانات الديمو متمسحتش كلها[ للعميل {t}]"],
+  "client.golive_servers_checked": ["Asked the servers whether they can be marked Live[ for {t}]", "سأل السيرفرات لو جاهزة تبقى Live[ للعميل {t}]"],
+  "client.demo_purge_verified": ["A server confirmed that no demo data is left[ for {t}]", "السيرفر أكّد إن مفيش بيانات ديمو فاضلة[ للعميل {t}]"],
+  "client.demo_purge_unconfirmed": ["Demo data may have been removed[ for {t}]: the server's answer was not clear", "بيانات الديمو يمكن اتمسحت[ للعميل {t}]: رد السيرفر مكانش واضح"],
   "client.server_marked_live": ["Marked a server as Live[ for {t}]", "علّم سيرفر إنه Live[ للعميل {t}]"],
   "clients.contact_added": ["Added a contact[ for {t}]", "ضاف جهة اتصال[ للعميل {t}]"],
   "clients.contact_updated": ["Edited a contact[ of {t}]", "عدّل جهة اتصال[ عند {t}]"],
@@ -133,6 +136,7 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "video.plan_recorded": ["Recorded the video plan[ of {t}]", "سجّل باقة الفيديو[ بتاعة {t}]"],
   "video.rates_recorded": ["Recorded what the video service costs us", "سجّل تكلفة خدمة الفيديو"],
   "video.prices_recorded": ["Recorded what we sell the video service for", "سجّل أسعار بيع خدمة الفيديو"],
+  "video.extra_usage_recorded": ["Recorded a client's GPU minutes[ for {month}]", "سجّل دقايق الـ GPU بتاعة عميل[ لشهر {month}]"],
   "learning.key_refused": ["Refused a learning report from the server[ {t}]: its key is not trusted", "رفض تقرير تعليم من السيرفر[ {t}]: مفتاحه مش موثوق"],
   "learning.conflict": ["Refused a second, different learning report[ of {t}] for the same day, and kept the first", "رفض تقرير تعليم تاني مختلف[ للعميل {t}] لنفس اليوم، وساب الأول"],
   "learning.collection_changed": ["Turned the collecting of learning reports on or off[ for {t}]", "شغّل أو قفل تجميع تقارير التعليم[ للعميل {t}]"],
@@ -329,6 +333,7 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "notification.told": ["Told the team that a job ended well", "بلّغ الفريق إن شغل خلص تمام"],
   "notification.test_queued": ["Sent a test message", "بعت رسالة تجربة"],
   "audit.anchor_queued": ["Sent the log's daily seal to Telegram", "بعت ختم السجل اليومي على Telegram"],
+  "reports.exported": ["Downloaded a report as an Excel file", "نزّل تقرير Excel"],
   "exports.created": ["Exported a file of data[ ({row_count} rows)]", "صدّر ملف بيانات[ ({row_count} سطر)]"],
 };
 
