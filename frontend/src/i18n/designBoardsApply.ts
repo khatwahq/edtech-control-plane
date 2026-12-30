@@ -4,6 +4,8 @@ export const APPLY_AR: Record<string, string> = {
   "What runs on this client's servers now is not known, so its modules cannot be switched here.": "مش معروف إيه اللي شغال على سيرفرات العميل دلوقتي، فمينفعش تفتح أو تقفل مزايا من هنا.",
   "The panel has not sent these servers a features file yet. If they run an older one, its modules are not known here.": "اللوحة لسه مبعتتش ملف مزايا للسيرفرات دي. لو شغالين بملف أقدم، مزاياه مش معروفة هنا.",
   "Checking what runs on the servers now…": "بنشوف إيه اللي شغال على السيرفرات دلوقتي…",
+  "The recorded choice is not on the server. Applying it takes away: {modules}.": "الاختيار المتسجّل مش على السيرفر. لو اتطبّق هيشيل: {modules}.",
+  "Go back to what runs now": "ارجع للي شغال دلوقتي",
   "This takes away: {modules}": "ده هيشيل: {modules}",
   "What runs on the servers now is not known, so this cannot say which modules it takes away.": "مش معروف إيه اللي شغال على السيرفرات دلوقتي، فمش هنقدر نقول المزايا اللي هتتشال.",
   "{name} (version {version})": "{name} (نسخة {version})",

@@ -17,7 +17,7 @@ import { CUSTOM, ChooseForm, ReapplyForm } from "@/features/packages/ClientPacka
 import { deliverable, deliveriesOf } from "@/features/packages/deliveryRules";
 import { DeliverDialog, FeaturesFileSection, HeldBanner, SignForm } from "@/features/packages/FeaturesFile";
 import { MacRotationStatus } from "@/features/packages/MacRotation";
-import { missingRequirements } from "@/features/packages/featureRules";
+import { featureLabel, missingRequirements } from "@/features/packages/featureRules";
 import {
   type CatalogFeature,
   useGetCatalogQuery,
@@ -36,9 +36,10 @@ import {
   useGetSignableQuery,
   useGetSigningRequestsQuery,
 } from "@/features/packages/signerApi";
+import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "../fleetApi";
 import { Card, Row } from "./parts";
@@ -110,6 +111,8 @@ function ApplyDialog({ open, onOpenChange, clientId, needsChoose, dirty, draft, 
  */
 export function FeaturesTab({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const me = useMe();
   const canManage = hasPermission(me, "features.manage");
   const canSign = hasPermission(me, "features.sign");
@@ -148,6 +151,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
 
   const chosenChoice = chosen?.package?.id ?? (chosen?.custom ? CUSTOM : "");
   const choice = draft?.choice ?? chosenChoice;
+  const live = deliveries?.confirmed ? files.find((file) => file.id === deliveries.confirmed?.file) : undefined;
   // with no package chosen the switches start from what the servers run, never from "nothing": a set built on an empty
   // list would take every module away from people who use them
   const running = runningOf(deliveries, filesQuery.currentData?.results);
@@ -174,6 +178,19 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const missing = catalog ? missingRequirements(catalog, features) : [];
   const canEdit = canManage && !archived && catalog !== undefined && !reading && !notKnown;
 
+  // recorded, with no request on its way, and short of modules that run now (a cancelled request leaves it so): the
+  // switches show that choice, so the tab says what it would take away before anybody applies it
+  const runningNow = running.state === "known" ? running.modules : [];
+  const lost = chosen && requestsQuery.currentData && !undecided ? runningNow.filter((key) => !chosen.features.includes(key)) : [];
+  const restorable = choosableOf(lost, catalog);
+  const showLost = lost.length > 0 && (!draft || restorable.some((key) => !features.includes(key)));
+  function goBack() {
+    const runs = choosableOf(runningNow, catalog);
+    // the package again only when what runs is that package as it is now; else a set of its own
+    const same = [live?.package, chosen?.package?.id].map((id) => packageOf(id ?? "")).find((item) => item && sameSet(item.features, runs));
+    setDraft({ choice: same?.id ?? CUSTOM, features: runs });
+  }
+
   function pick(value: string) {
     if (value === CUSTOM) return setDraft({ choice: CUSTOM, features });
     setDraft({ choice: value, features: packageOf(value)?.features ?? [] });
@@ -191,7 +208,6 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
 
   const newest = newestFile(files);
   const { phase, reason } = phaseOf(requests, newest, deliveries);
-  const live = deliveries?.confirmed ? files.find((file) => file.id === deliveries.confirmed?.file) : undefined;
   const toDeliver = canSign && !archived ? deliverable(files, deliveries, owner) : undefined;
   const held = requests.filter((row) => row.state === "held");
   const shownRotation = rotations?.[0] && rotations[0].state !== "cancelled" ? rotations[0] : undefined;
@@ -290,6 +306,14 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               ) : deliveries!.servers.length > 0 ? (
                 <p className="m-0 text-meta leading-[1.65] text-t3">{tx("The panel has not sent these servers a features file yet. If they run an older one, its modules are not known here.")}</p>
               ) : null
+            )}
+            {showLost && (
+              <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warn-tint px-3.5 py-2.5 text-[13px] leading-[1.65] text-warn-text">
+                <span className="min-w-0 flex-1 basis-[260px]">
+                  {fill("The recorded choice is not on the server. Applying it takes away: {modules}.", { modules: lost.map((key) => tx(featureLabel(catalog, key))).join(language === "ar" ? "، " : ", ") })}
+                </span>
+                {canEdit && restorable.length > 0 && <Button variant="secondary" size="compact" onClick={goBack}>{tx("Go back to what runs now")}</Button>}
+              </div>
             )}
             {reading ? (
               <div role="status" aria-busy="true" aria-label={tx("Loading")} className="flex flex-col gap-3.5">
