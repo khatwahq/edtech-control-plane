@@ -260,6 +260,14 @@ describe("Client hub Features tab", () => {
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
   });
 
+  it("never calls a delivery without an answer a failure: the file may be on the server", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ deliveries: { ...LIVE, results: [delivery({ state: "unknown", result: "lost" })] } }));
+    const now = within((await screen.findByRole("heading", { name: "Right now" })).closest("section")!);
+    expect(await now.findByText("Not known if it was applied")).toBeVisible();
+    expect(now.queryByText("Could not apply")).toBeNull();
+    expect(screen.getByText("No clear answer came from the server. It may have been applied.")).toBeVisible();
+  });
+
   it("says so when the delivery failed, with the reason and a Try again that delivers", async () => {
     renderApp(URL_FEATURES, MANAGER, serve({
       deliveries: { ...LIVE, results: [delivery({ state: "refused", result: "installer_refused" })] },

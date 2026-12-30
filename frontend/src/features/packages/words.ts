@@ -2,6 +2,8 @@ import type { Language } from "@/i18n/core";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
+import { DELIVERY_TEXT } from "./refusals";
+
 /** How many clients need a package's newest version, as a sentence of the list. */
 export function needText(n: number, language: Language): string {
   if (language === "en") return `${n} ${n === 1 ? "client needs" : "clients need"} the update`;
@@ -34,7 +36,33 @@ export const PACKAGE_REFUSALS: Record<string, string> = {
   stale_version: "Someone else changed this meanwhile. Look at it again, then save.",
 };
 
-export function packageErrorText(error: unknown): string {
+/** Why the server refused to sign or to deliver a client's features file (backend features.signing and deployments.delivery). */
+export const SIGN_REFUSALS: Record<string, string> = {
+  stale_version: "The client's choice changed meanwhile. Look at it again, then send it.",
+  archived: "This client is archived: nothing is signed or sent for it.",
+  client_archived: "This client is archived: nothing is signed or sent for it.",
+  suspension_waiting: "A suspension of this client, or its end, is still waiting for the signer and goes first. Ask for the file after it.",
+  end_suspension_first: "This client is suspended. End the suspension first, then ask for the file.",
+  no_chosen_package: "Choose a package for this client first.",
+  file_not_current: "A newer file was signed since. Send that one.",
+  file_expired: "This file has expired. Ask the signer for a new one.",
+  reader_required: "You need to be able to see clients and servers to send the file.",
+  no_server: "This client has no server in service to send the file to.",
+  nothing_to_deliver: "Every server already has this file, or is receiving it now.",
+  server_busy: "Another job is running on the server. Try again when it ends.",
+};
+
+const say = (map: Record<string, string>) => (error: unknown): string => {
   const code = (error as Partial<ApiError> | null)?.code ?? "";
-  return Object.hasOwn(PACKAGE_REFUSALS, code) ? PACKAGE_REFUSALS[code]! : describeApiError(error);
+  return Object.hasOwn(map, code) ? map[code]! : describeApiError(error);
+};
+
+export const packageErrorText = say(PACKAGE_REFUSALS);
+export const signErrorText = say(SIGN_REFUSALS);
+
+/** A refused delivery: the server's pre-checks answer with the codes a delivery also ends with, so their words are shared. */
+export function deliverErrorText(error: unknown): string {
+  const code = (error as Partial<ApiError> | null)?.code ?? "";
+  // DELIVERY_TEXT speaks of "the person who asked" here; in the dialog that person is the reader
+  return !Object.hasOwn(SIGN_REFUSALS, code) && code !== "permission_denied" && Object.hasOwn(DELIVERY_TEXT, code) ? DELIVERY_TEXT[code]! : signErrorText(error);
 }
