@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+import { CurrencyField } from "./CurrencyField";
 import type { CommissionTerms } from "./financeApi";
 import { MODEL_HINT, MODEL_TEXT, NEW_MODELS, minimumLabel, modelUses } from "./format";
 import { MAX_BANDS, type TermsDraft } from "./termsDraft";
@@ -22,10 +23,12 @@ function ZeroNote({ children }: { children: string }) {
  * The commission terms fields (design/finance.md §11.1): the model, then only the numbers it uses. Every number starts
  * empty unless the terms being changed already carry it: the panel never offers a rate of its own.
  */
-export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel, models = NEW_MODELS }: {
+export function TermsFields({ draft, onChange, errors, withCurrency, ownCurrency, emptyLabel, models = NEW_MODELS }: {
   draft: TermsDraft;
   onChange: (next: TermsDraft) => void;
   errors: Record<string, string>;
+  /** The currency the default terms have now: it stays offered when the list hides it. */
+  ownCurrency?: string | null;
   /** The Settings' default has its own currency (optional); a contract's terms take the version's. */
   withCurrency?: boolean;
   /** When given, "" is a choice of its own ("No default terms"); else the model must be chosen. */
@@ -125,11 +128,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
       )}
       {withCurrency && draft.model && (
         <>
-          <Field label={tx("Currency")} hint={tx("Its three-letter code, in capitals. Leave empty to use each contract version's currency.")}>
-            <Input maxLength={3} autoCapitalize="characters" value={draft.currency}
-              onChange={(event) => set({ currency: event.target.value.toUpperCase() })} />
-          </Field>
-          <FormError message={say(errors.currency)} />
+          <CurrencyField required={false} hint={tx("Leave empty to use each contract version's currency.")} none={tx("Each version's currency")}
+            value={draft.currency} own={ownCurrency ?? ""} onChange={(currency) => set({ currency })} error={say(errors.currency)} />
         </>
       )}
     </div>

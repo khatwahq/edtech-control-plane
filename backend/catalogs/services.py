@@ -1,17 +1,26 @@
-"""Settings, Catalogs: what a form may offer for a server (SECURITY_AND_PERMISSIONS.md §6.2zk).
+"""Settings, Catalogs: what a form may offer (SECURITY_AND_PERMISSIONS.md §6.2zk).
 
-**Who.** Reading needs a server reader; every write needs ``servers.manage``. A plan's price is a server cost: it is
-read and written only by someone who also holds ``servers.costs``. No step-up, like the pipeline's lists
-(``crm.pipeline``) and a server's own cost (``fleet.services.set_cost``).
+**Who.** Reading needs a server reader (the currencies alone: any signed-in staff member, ``currencies()``); every
+write needs ``servers.manage``. A plan's price is a server cost: it is read and written only by someone who also holds
+``servers.costs``. No step-up, like the pipeline's lists (``crm.pipeline``) and a server's own cost
+(``fleet.services.set_cost``).
 
 **The rules.** Nothing is deleted: an entry is hidden (``is_active`` false) and stays readable. A region or a plan
 belongs to one provider for good. A name is used once in its list, whatever its case (the regions of one provider are
 one list, and so are its plans). At most one default per list, never a hidden one (409 ``default_hidden``); choosing a
 new default clears the old one, which gets a new version and its own event. A reorder names the whole list.
 
+**Currencies.** A name is an ISO 4217 code with two decimals (``catalogs.currencies`` says why). Money a
+person records in ``fleet``, ``finance``, ``expenses``, ``crm`` or a plan here must use a currency that is on the list
+and not hidden (400 ``currency_not_listed``, through ``core.currencies``, which says what is asked and when). A row that
+already holds a currency keeps it: hiding one never stops its edit, correction or reversal, nor a read.
+
 **Use count.** Servers keep free text. An entry counts the servers, archived ones left out, whose text equals its name
-once case and spaces are evened out: the provider for a provider; provider and region, or provider and plan, for the
-others. Nothing is stored, so renaming an entry stops it matching servers that hold the old name.
+once case and spaces are evened out: the provider for a provider; the OS for an OS image; provider and region, or
+provider and plan, for the other two. Nothing is stored, so renaming an entry stops it matching servers that hold the
+old name. A currency is not counted (null, never 0): contracts, payments, invoices, rates, expenses and leads each hold
+their own code. Most are in ``finance``, which this app may not import, and behind permissions its readers may not
+hold.
 
 **Locks** (DEVELOPMENT.md, "Lock order"): the actor (step 1), one advisory lock for all the catalogs (their lists may
 hold no row to lock), the session (step 3), the rows, and the audit events last.
@@ -26,18 +35,23 @@ from dataclasses import dataclass
 from django.db import IntegrityError, connection, transaction
 
 from audit import services as audit
+from core.currencies import TOTALS, require_listed
 from core.querysets import ALL
 from fleet.models import SERVER_READERS, Server
 from rbac import services as rbac
 
+from .currencies import OTHER_DECIMALS, TWO_DECIMALS
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import NAME_MAX, Plan, Provider, Region
+from .models import NAME_MAX, Currency, OSImage, Plan, Provider, Region
 
 MANAGE = "servers.manage"
 COSTS = "servers.costs"
 PRICE_FIELDS = ("monthly_price_minor", "currency")
 LIST_MAX = 100  # entries in one list
-NAME_ONCE = ("catalogs_provider_name_once", "catalogs_region_name_once", "catalogs_plan_name_once")
+NAME_ONCE = (
+    "catalogs_provider_name_once", "catalogs_region_name_once",
+    "catalogs_plan_name_once", "catalogs_os_image_name_once", "catalogs_currency_name_once",
+)  # fmt: skip
 LOCK = 734_601  # pg advisory lock: one change of the catalogs at a time
 
 
@@ -49,13 +63,15 @@ class Kind:
 
     @property
     def of_provider(self) -> bool:
-        return self.model is not Provider
+        return self.model in (Region, Plan)
 
 
 PROVIDERS = Kind("providers", Provider)
 REGIONS = Kind("regions", Region)
 PLANS = Kind("plans", Plan, ("vcpu", "ram_mb", "disk_gb", *PRICE_FIELDS))
-KINDS = {kind.name: kind for kind in (PROVIDERS, REGIONS, PLANS)}
+OS_IMAGES = Kind("os_images", OSImage)
+CURRENCIES = Kind("currencies", Currency)
+KINDS = {kind.name: kind for kind in (PROVIDERS, REGIONS, PLANS, OS_IMAGES, CURRENCIES)}
 
 
 # --- reads ------------------------------------------------------------------------------------------------------------
@@ -78,6 +94,19 @@ def entries(user, kind: Kind):
     return rows.select_related("provider").order_by("provider__order", "provider_id", "order", "id")
 
 
+def currencies():
+    """The currencies in their order, hidden ones included, for any signed-in staff member (the view checks that)."""
+    # guard: unscoped-ok: a list of ISO codes, no secret; finance people read it without a server permission
+    return Currency.objects.all()
+
+
+def offered(code: str) -> bool:
+    """Whether the list has this currency and it is not hidden: the answer behind ``core.currencies``. Read only, with
+    no lock: a write of money never waits for an edit of the lists."""
+    # guard: unscoped-ok: a yes or no about one ISO code; the caller checked its own permission
+    return Currency.objects.filter(name=code, is_active=True).exists()
+
+
 def tidy(value: str) -> str:
     return " ".join(value.split())
 
@@ -91,16 +120,21 @@ class UseCount:
 
     def __init__(self, user):
         servers = Server.objects.for_user(user, reader_key(user)).filter(archived_at__isnull=True)
-        self.providers, self.regions, self.plans = Counter(), Counter(), Counter()
-        for provider, region, plan in servers.values_list("provider", "region", "plan"):
+        self.providers, self.regions, self.plans, self.os_images = Counter(), Counter(), Counter(), Counter()
+        for provider, region, plan, os_name in servers.values_list("provider", "region", "plan", "os"):
+            self.os_images[_same(os_name)] += 1
             provider = _same(provider)
             self.providers[provider] += 1
             self.regions[provider, _same(region)] += 1
             self.plans[provider, _same(plan)] += 1
 
-    def of(self, row) -> int:
+    def of(self, row) -> int | None:
+        if isinstance(row, Currency):
+            return None  # not counted: see "Use count" above
         if isinstance(row, Provider):
             return self.providers[_same(row.name)]
+        if isinstance(row, OSImage):
+            return self.os_images[_same(row.name)]
         counts = self.regions if isinstance(row, Region) else self.plans
         return counts[_same(row.provider.name), _same(row.name)]
 
@@ -149,8 +183,21 @@ def _check_version(seen: int | None, current: int) -> None:
         raise StaleVersion()
 
 
-def _checked_name(rows: list, value: str, row=None) -> str:
+def _check_currency(code: str) -> None:
+    if code in OTHER_DECIMALS:
+        raise Invalid(
+            f"{code} does not have two decimals. Parts of the panel still write every amount with two, so an amount in "
+            "it could be recorded or shown wrongly.",
+            "currency_not_two_decimals",
+        )
+    if code not in TWO_DECIMALS:
+        raise Invalid("Give an ISO 4217 currency code, three capital letters, like EGP.", "invalid_currency")
+
+
+def _checked_name(kind: Kind, rows: list, value: str, row=None) -> str:
     name = tidy(value)
+    if kind is CURRENCIES:
+        _check_currency(name)
     if not name or len(name) > NAME_MAX:
         raise Invalid(f"A name of 1 to {NAME_MAX} characters.", "invalid_name")
     if any(_same(other.name) == _same(name) for other in rows if other is not row):
@@ -222,7 +269,8 @@ def create(actor, kind: Kind, *, values: dict, request=None):
             rows, row = _list_of(kind), kind.model()
         if len(rows) >= LIST_MAX:
             raise Conflict(f"A list holds at most {LIST_MAX} entries.", "list_full")
-        values["name"] = _checked_name(rows, values["name"])
+        values["name"] = _checked_name(kind, rows, values["name"])
+        require_listed(values.get("currency"), "currency")
         for field, value in values.items():
             setattr(row, field, value)
         row.order = max((other.order for other in rows), default=0) + 10
@@ -249,8 +297,13 @@ def update(actor, kind: Kind, row, *, changes: dict, version: int | None, reques
         _check_version(version, row.version)
         changes = dict(changes)
         if "name" in changes:
-            changes["name"] = _checked_name(rows, changes["name"], row)
+            changes["name"] = _checked_name(kind, rows, changes["name"], row)
+        if "currency" in changes:
+            require_listed(changes["currency"], "currency", kept=row.currency)
         fields = [field for field, value in changes.items() if getattr(row, field) != value]
+        gone = "name" in fields or ("is_active" in fields and not changes["is_active"])
+        if gone and isinstance(row, Currency) and row.name == TOTALS:
+            raise Conflict(f"Every total is in {TOTALS}: it stays on the list, with its code.", "currency_of_totals")
         for field in fields:
             setattr(row, field, changes[field])
         _check_entry(row)

@@ -41,7 +41,7 @@ const C: Contract = {
 };
 const SETTINGS: FinanceSettings = {
   commission: "shown", commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: null },
-  student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, version: 1, updated_at: "2026-12-08T10:00:00Z",
+  student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30, company_name: null, invoice_footer: null, version: 1, updated_at: "2026-12-08T10:00:00Z",
 };
 
 interface Options {
@@ -117,6 +117,12 @@ describe("Contracts", () => {
     const links = screen.queryAllByRole("link", { name: "Business numbers" }).filter((link) => link.getAttribute("href") === "/clients/c1/business");
     expect(links.length).toBe(business ? 1 : 0);
     expect(requestsOf(fetch).filter((line) => line.includes("/business"))).toEqual([]);
+  });
+
+  it("a contract whose end is still ahead says it ends then, not that it ended", async () => {
+    const ended = serve().state.contracts[1]!;
+    renderApp("/finance/contracts/c2", meWith("finance.manage"), serve({ contracts: [{ ...ended, ends_on: "2999-12-31" }] }).handler);
+    expect(await screen.findByRole("note")).toHaveTextContent("Ends on 31 Dec 2999: Moved to another plan");
   });
 
   it("an ended contract shows its end and reason, and takes no new version", async () => {
@@ -356,6 +362,36 @@ describe("Contracts", () => {
       client: "c9", number: "D-001",
       first_version: { starts_on: "2027-01-01", plan: "Starter", base_fee_minor: null, currency: "USD", billing_period: "month", signed_on: null },
     }]);
+  });
+
+  it("a new version keeps offering the hidden currency the contract has, after another is picked and after a reload too", async () => {
+    const user = userEvent.setup();
+    let contract: Contract = { ...A, versions: [VERSION({ id: "v1", currency: "GBP" })] };
+    const row = (name: string, is_active: boolean) => ({ id: name, name, order: 1, is_active, is_default: name === "EGP", version: 1 });
+    const { store } = renderApp("/finance/contracts/c1", meWith("finance.manage"), (request, url) => (
+      url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: [row("EGP", true), row("USD", true), row("GBP", false)] }) : serve({ contracts: [contract] }).handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "New version" }));
+    const field = within(await screen.findByRole("dialog", { name: /^New version of contract/ })).getByRole("combobox", { name: "Currency" });
+    expect(field).toHaveTextContent("GBP");
+    await chooseOption(user, field, "USD");
+    contract = { ...contract, version: contract.version + 1, versions: [...contract.versions, VERSION({ id: "v2", version: 2, currency: "EGP", plan: "Reloaded" })] };
+    store.dispatch(api.util.invalidateTags(["Contracts"])); // as a refused save does
+    expect(await screen.findAllByText("Reloaded")).not.toHaveLength(0);
+    expect(field).toHaveTextContent("USD");
+    await user.click(field);
+    await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["EGP", "USD", "GBP · Hidden"]));
+  });
+
+  it("a new contract starts on the company's default currency and never offers a hidden one", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve();
+    const listed = [{ id: "s", name: "SAR", order: 1, is_active: true, is_default: true, version: 1 }, { id: "u", name: "USD", order: 2, is_active: true, is_default: false, version: 1 }, { id: "e", name: "EGP", order: 3, is_active: false, is_default: false, version: 1 }];
+    renderApp("/finance/contracts", meWith("finance.manage", "clients.view"), (request, url) => (url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: listed }) : handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "New contract" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New contract" }));
+    await waitFor(() => expect(dialog.getByRole("combobox", { name: "Currency" })).toHaveTextContent("SAR"));
+    await user.click(dialog.getByRole("combobox", { name: "Currency" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["SAR", "USD"]);
   });
 
   describe("the plan is picked from the packages in Settings", () => {

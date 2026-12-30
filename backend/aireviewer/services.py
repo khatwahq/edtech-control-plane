@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -23,6 +23,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from accounts import services as accounts
 from audit import services as audit
+from core.periods import month_of
 from fleet.models import Client
 from rbac import services as rbac
 
@@ -429,3 +430,71 @@ def decide_extra(
         return row, link, True
     _record("aireviewer.extra_decided", actor, request, link.client_id, {**details, "phase": "done"})
     return decided, link, False
+
+
+# --- for the Reports section (docs/design/reports.md §4) -------------------------------------------------------------
+# The money and the clients tab import this module, so they are imported when called. A service that is off or does not
+# answer is a reason beside ``None``, not an error: the report has other figures to show.
+
+
+def may_read_money(actor) -> None:
+    from . import money
+
+    money.may_read(actor)
+
+
+def linked_clients(actor) -> set:
+    """The ids of the clients linked to the service."""
+    return set(AiTenant.objects.for_user(actor, VIEW).values_list("client_id", flat=True))
+
+
+def money_report(actor, period) -> tuple[dict | None, str | None]:
+    """``(money.report, None)``, or ``(None, why)``."""
+    from . import money
+
+    try:
+        return money.report(actor, period), None
+    except (Conflict, ServiceFailed) as exc:
+        return None, exc.code
+
+
+def minutes_now(actor) -> tuple[list[dict] | None, str | None]:
+    """Each linked client's minutes in the cycle it is in today, or ``(None, why)``. ``runs_out_on``: the day they are
+    used up at the pace of the cycle so far, when that is before the cycle renews."""
+    from . import clients_tab
+
+    try:
+        lines = clients_tab.overview(actor).lines
+    except (Conflict, ServiceFailed) as exc:
+        return None, exc.code
+    today, found = clients_tab.service_today(), []
+    for line in lines:
+        if line.tenant is None or line.use is None:
+            continue
+        left = max(line.use.limit_ms - line.use.used_ms, 0)
+        passed = (today - line.cycle_start).days + 1
+        ends = today + timedelta(days=left * passed // line.use.used_ms) if line.use.used_ms else None
+        found.append(
+            {
+                "client": line.link.client_id,
+                "used_ms": line.use.used_ms,
+                "limit_ms": line.use.limit_ms,
+                "left_ms": left,
+                "renews_on": line.renews_on.isoformat(),
+                "runs_out_on": ends.isoformat() if ends and ends < line.renews_on else None,
+            }
+        )
+    return found, None
+
+
+def provider_cost_by_month(actor, client_id=None) -> dict:
+    """``{month: (what the providers charged in millionths of a dollar, milliseconds used)}`` by the month a cycle
+    started in, from the panel's own history of the usage."""
+    rows = AiUsageMonth.objects.for_user(actor, VIEW)
+    if client_id is not None:
+        rows = rows.filter(client_id=client_id)
+    found: dict = {}
+    for start, cost, used in rows.latest_per_cycle().values_list("period_start", "cost_micro_usd", "billed_ms"):
+        before = found.get(month_of(start), (0, 0))
+        found[month_of(start)] = (before[0] + cost, before[1] + used)
+    return found

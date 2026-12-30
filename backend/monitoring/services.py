@@ -764,3 +764,98 @@ def client_states(user, key: str, client_ids=None, *, now: datetime | None = Non
     from . import client_health  # client_health imports this module
 
     return client_health.client_states(user, key, client_ids, now=now)
+
+
+# --- the Reports section (docs/design/reports.md) --------------------------------------------------------------------
+
+
+def students_near(user, day, client=None) -> tuple[dict, int, int]:
+    """``business.students_near``: the caller holds ``clients.business_metrics``."""
+    from . import business
+
+    return business.students_near(user, day, client)
+
+
+def daily_reports(user, clients: list, first, last) -> dict:
+    from . import business
+
+    return business.daily_reports(user, clients, first, last)
+
+
+def last_report_days(user, clients: list, day) -> dict:
+    from . import business
+
+    return business.last_report_days(user, clients, day)
+
+
+def newest_report(reports: dict, day) -> dict | None:
+    from . import business
+
+    return business.newest_report(reports, day)
+
+
+def features_used(reports: dict, day, days: int) -> dict:
+    from . import business
+
+    return business.features_used(reports, day, days)
+
+
+def speaking_minutes(reports: dict, day, days: int) -> float | None:
+    from . import business
+
+    return business.speaking_minutes(reports, day, days)
+
+
+def newest_speaking(reports: dict, day) -> dict | None:
+    from . import business
+
+    return business.newest_speaking(reports, day)
+
+
+def first_speaking_day(user, client=None):
+    from . import business
+
+    return business.first_speaking_day(user, client)
+
+
+def uptime_of(user, key: str, servers: list, first, last) -> dict:
+    from . import report_operations
+
+    return report_operations.uptime(user, key, servers, first, last)
+
+
+def outages_of(user, key: str, servers: list, start, end) -> list:
+    from . import report_operations
+
+    return report_operations.outages(user, key, servers, start, end)
+
+
+def daily_means_of(user, key: str, servers: list, first, last) -> dict:
+    from . import report_operations
+
+    return report_operations.daily_means(user, key, servers, first, last)
+
+
+def first_probed_day(user, key: str):
+    from . import report_operations
+
+    return report_operations.first_probed_day(user, key)
+
+
+def disk_outlook(points: list, now_pct: float | None, age: int) -> dict:
+    """``server_page.disk_outlook``: when the fullest disk passes the limit."""
+    from . import server_page
+
+    return server_page.disk_outlook(points, now_pct, age)
+
+
+def last_good_backups(user, key: str, servers: list) -> dict:
+    from . import report_operations
+
+    return report_operations.last_good_backups(user, key, servers)
+
+
+def backup_alert_kinds() -> tuple[str, ...]:
+    from . import rules
+
+    return rules.BACKUP_KINDS

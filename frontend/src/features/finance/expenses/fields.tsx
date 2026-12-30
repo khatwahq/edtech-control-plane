@@ -1,17 +1,18 @@
 import { Check, ChevronDown } from "lucide-react";
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from "react";
 
+import { LabelRow } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /** The boards' field: a 12.5 px label (a muted star when required), the control, then a hint or the problem under it. */
-export function V2Field({ label, required, hint, error, htmlFor, children, className }: {
-  label: ReactNode; required?: boolean; hint?: ReactNode; error?: string | null; htmlFor?: string; children: ReactNode; className?: string;
+export function V2Field({ label, required, hint, error, htmlFor, manage, children, className }: {
+  label: ReactNode; required?: boolean; hint?: ReactNode; error?: string | null; htmlFor?: string; /** At the end of the label's row: the link to the list the choices are kept in. */ manage?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
     <div className={cn("flex w-full min-w-0 flex-col gap-1.5", className)}>
-      <label htmlFor={htmlFor} className="text-[12.5px] font-medium text-t2">{label}{required && <span className="ms-1 text-t3">*</span>}</label>
+      <LabelRow end={manage}><label htmlFor={htmlFor} className="text-[12.5px] font-medium text-t2">{label}{required && <span className="ms-1 text-t3">*</span>}</label></LabelRow>
       {children}
       {error ? <p role="alert" className="m-0 text-[12.5px] leading-[1.5] text-bad">{error}</p> : hint ? <p className="m-0 text-[12.5px] leading-[1.5] text-t3">{hint}</p> : null}
     </div>
@@ -33,11 +34,11 @@ export function V2Select({ value, onValueChange, options, placeholder, label, in
   const chosen = options.find((option) => option.value === value);
   return (
     <Select dir={dir} value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger id={id} aria-label={label} aria-invalid={invalid || undefined} className={cn(FIELD, "justify-between py-0 shadow-none [&>svg]:hidden")}>
+      <SelectTrigger id={id} aria-label={label} aria-invalid={invalid || undefined} className={cn(FIELD, "justify-between py-0 shadow-none [&>span:first-child]:min-w-0 [&>svg]:hidden")}>
         <SelectValue placeholder={<span className="text-t3">{placeholder}</span>}>
-          <span className="flex items-center gap-2">{icon}{chosen?.label}</span>
+          <span className="flex min-w-0 items-center gap-2">{icon}<span dir="auto" className="min-w-0 truncate">{chosen?.label}</span></span>
         </SelectValue>
-        <span className="ms-auto inline-flex"><ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t3" /></span>
+        <span className="ms-auto inline-flex shrink-0"><ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t3" /></span>
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}

@@ -149,9 +149,11 @@ def _matches(status: str, asked: str) -> bool:
     return not asked or status == asked or (asked == ACTIVE and status == AWAITING)
 
 
-def page(user, reader: str, rows, params) -> Page:
+def page(user, reader: str, rows, params, size: int | None = None) -> Page:
     """``rows``: the contracts the reader may see, through ``for_user`` with ``reader``, narrowed to a client if asked.
-    ``plans``, the plans to choose from, are the current plans of all of them, whatever the search and the filters."""
+    ``plans``, the plans to choose from, are the current plans of all of them, whatever the search and the filters.
+    ``size``: how many rows to give, ``PAGE`` when not said."""
+    size = size or PAGE
     asked = list_params.choice(params, "status", STATUSES)
     name = list_params.search(params)
     plan = params.get("plan", "")
@@ -181,7 +183,7 @@ def page(user, reader: str, rows, params) -> Page:
     counts[ACTIVE] += counts[AWAITING]
 
     chosen = [row for row in kept if _matches(statuses[row.pk][0], asked)]
-    shown = chosen[offset : offset + PAGE]
+    shown = chosen[offset : offset + size]
     extra = {
         str(row.pk): {
             "status": statuses[row.pk][0],
@@ -191,7 +193,7 @@ def page(user, reader: str, rows, params) -> Page:
         for row in shown
     }
     summary = {
-        "more": len(chosen) > offset + PAGE,
+        "more": len(chosen) > offset + size,
         "total": len(chosen),
         "counts": counts,
         "plans": sorted(set(plan_of.values()), key=lambda value: (value.casefold(), value)),

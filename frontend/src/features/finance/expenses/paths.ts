@@ -1,3 +1,3 @@
 export const EXPENSES_PATH = "/finance/expenses";
-export const VENDORS_PATH = "/finance/vendors";
+export { VENDORS_PATH } from "@/components/layout/navigation";
 export const PROFIT_PATH = "/finance/profit-and-loss";

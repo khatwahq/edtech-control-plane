@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useUpdatePreferencesMutation } from "@/features/account/preferencesApi";
 
@@ -30,7 +30,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const language = preferences.language ?? browserLanguage();
   const theme: Theme = preferences.theme ?? (systemIsDark ? "dark" : "light");
 
-  useEffect(() => {
+  // before the pages' own effects, so one that measures or scrolls finds the page in its final direction
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.lang = language;
     root.dir = directionOf(language);

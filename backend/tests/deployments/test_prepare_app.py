@@ -37,6 +37,7 @@ from .test_prepare import (  # noqa: F401  (fixtures: boss, fetched, scan, world
     boss,
     current,
     fetched,
+    move,
     release_json,
     run_setup,
     scan,
@@ -206,7 +207,8 @@ def test_the_app_step_runs_after_the_setup_with_the_signed_files(boss, clock, ap
 
 def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake):  # noqa: F811
     to_running(boss, clock, apps, scan, fetched)
-    assert boss.get(url(apps)).json()["prepare"]["stages"] == []
+    before = boss.get(url(apps)).json()["prepare"]
+    assert before["stages"] == [] and before["steps_after_setup"] is True  # told before the first of them starts
     run(fake, apps)
     (shown, _env, _sites, _harden) = boss.get(url(apps)).json()["prepare"]["stages"]
     assert shown["name"] == "app" and shown["exit_status"] == 0 and not shown["lost"]
@@ -226,6 +228,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
 
 def test_an_older_release_ends_after_the_setup_as_before(boss, clock, world, scan, fetched, fake):  # noqa: F811
     to_running(boss, clock, world, scan, fetched)
+    assert boss.get(url(world)).json()["prepare"]["steps_after_setup"] is False
     row = run_setup(fake, world)
     assert row.state == P.OK and len(fake.calls) == 3
     assert not ServerPrepareStage.objects.exists()  # guard: unscoped-ok: test
@@ -682,3 +685,19 @@ def test_a_first_deploy_is_warned_of_an_unfinished_prepare_until_one_ends_well(b
     provisioning.fetch(current(apps).pk)
     run(fake, apps)
     assert not warned()
+
+
+def test_a_moved_server_is_not_even_pinged(boss, clock, apps, scan, fetched, fake, monkeypatch):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    claim = provisioning.claim_stage
+
+    def then_moved(prepare_id, name):
+        claimed = claim(prepare_id, name)
+        if name == "harden":
+            move(boss, apps.server)
+        return claimed
+
+    monkeypatch.setattr(provisioning, "claim_stage", then_moved)
+    row = run(fake, apps)
+    assert row.state == P.FAILED and row.failure_code == "client_changed"  # guard: not-a-secret: a fixed code
+    assert len(fake.calls) == 5  # the baseline, the setup, the app folder, the env files and the web addresses

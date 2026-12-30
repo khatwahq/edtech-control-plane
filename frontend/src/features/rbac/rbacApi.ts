@@ -54,7 +54,8 @@ type UserRoles = { id: string; roles: string[] };
 const mutationOptions = {
   extraOptions: { silent: true },
   invalidatesTags: (_result: unknown, error: ApiError | undefined) =>
-    error ? [] : ["Roles", "Users", "Me"] as const,
+    // "escalation": the role, or this person, no longer holds what the page shows, so both are read again
+    !error ? ["Roles", "Users", "Me"] as const : error.code === "escalation" ? ["Roles", "Me"] as const : [],
 };
 const userPath = (id: string) => `users/${encodeURIComponent(id)}/`;
 const rolePath = (id: string) => `roles/${encodeURIComponent(id)}/`;

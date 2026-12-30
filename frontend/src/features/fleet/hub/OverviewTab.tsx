@@ -112,7 +112,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
             </div>
           )}
         </Card>
-        <Card title={tx("Recent activity")} action={readsAudit ? <TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}`}>{tx("See all")}</TextLink> : undefined}>
+        <Card title={tx("Recent activity")} action={readsAudit ? <TextLink to={`/audit?target_id=${encodeURIComponent(client.id)}&period=all`}>{tx("See all")}</TextLink> : undefined}>
             {!readsAudit ? (
               <NotAvailable>{tx("Not available for your role")}</NotAvailable>
             ) : audit.isError ? (
@@ -134,7 +134,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
       <div className="grid min-w-0 grid-cols-1 items-start gap-5 min-[900px]:grid-cols-2 min-[1360px]:grid-cols-1">
         <Card title={tx("Details")} action={hasPermission(me, "clients.manage") && client.status !== "archived" && <ClientEditor client={client} />}>
           <div className="flex flex-col">
-            <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge></Row>
+            <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{tx(labelOf(STAGE_LABELS, client.stage))}</StatusBadge></Row>
             <Row label={tx("Package")}>{packageName ? <PackageBadge>{packageLabel(packageName, tx)}</PackageBadge> : noPlan}</Row>
             <Row label={tx("Domain")}>{client.domain ? <Cut className="text-[12px] text-t3">{client.domain}</Cut> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Owner")}>{owner ? <span className="break-words text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>

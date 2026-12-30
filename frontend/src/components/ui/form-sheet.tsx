@@ -55,13 +55,15 @@ export function SheetFooter({ children }: { children: ReactNode }) {
 }
 
 /** A sheet's form: the fields scroll; the refusal, the note with the lock, Cancel and the action stay in view. */
-export function SheetForm({ onSubmit, note, error, submit, busy, blocked, children }: {
+export function SheetForm({ onSubmit, note, error, submit, busy, disabled, blocked, children }: {
   onSubmit: (event: FormEvent) => void;
   /** What saving means, beside the lock: it cannot be edited, it asks for a code. */
-  note: ReactNode;
+  note?: ReactNode;
   error?: string | null;
   submit: ReactNode;
   busy?: boolean;
+  /** Nothing to save yet. */
+  disabled?: boolean;
   /** Why it cannot be saved now: the action is off, and this is said beside it. */
   blocked?: string;
   children?: ReactNode;
@@ -73,13 +75,15 @@ export function SheetForm({ onSubmit, note, error, submit, busy, blocked, childr
       <SheetBody>{children}</SheetBody>
       <SheetFooter>
         <FormError message={error} />
-        <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
-          <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" /><div className="min-w-0">{note}</div>
-        </div>
+        {note && (
+          <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
+            <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" /><div className="min-w-0">{note}</div>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {blocked && <p id={why} className="m-0 me-auto text-[12.5px] leading-[1.6] text-warn-text">{blocked}</p>}
           <DialogPrimitive.Close asChild><Button type="button" variant="secondary" size="large">{t("common.cancel")}</Button></DialogPrimitive.Close>
-          <Button type="submit" size="large" disabled={busy || Boolean(blocked)} aria-describedby={blocked ? why : undefined}>{submit}</Button>
+          <Button type="submit" size="large" disabled={busy || disabled || Boolean(blocked)} aria-describedby={blocked ? why : undefined}>{submit}</Button>
         </div>
       </SheetFooter>
     </form>

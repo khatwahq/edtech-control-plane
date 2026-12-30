@@ -122,7 +122,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
           <TableHeader>
             <TableRow>
               <TableHead>{tx("Date")}</TableHead><TableHead>{tx("Kind")}</TableHead><TableHead>{tx("Reference")}</TableHead>
-              <TableHead className="text-end">{tx("Amount")}</TableHead><TableHead><span className="sr-only">{tx("Open")}</span></TableHead>
+              <TableHead>{tx("Amount")}</TableHead><TableHead><span className="sr-only">{tx("Open")}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -131,7 +131,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
                 <TableCell className="whitespace-nowrap"><Day value={entry.day} /></TableCell>
                 <TableCell><Badge variant={KIND_BADGE[entry.kind]}>{tx(KIND_TEXT[entry.kind])}</Badge></TableCell>
                 <TableCell className="break-all">{entry.kind === "credit_note" ? entry.reference : <span dir="auto">{entry.reference}</span>}</TableCell>
-                <TableCell className={entry.amount === null ? "whitespace-nowrap text-end text-muted-foreground" : "whitespace-nowrap text-end tabular-nums"}>
+                <TableCell className={entry.amount === null ? "whitespace-nowrap text-muted-foreground" : "whitespace-nowrap tabular-nums"}>
                   {amountText(entry, text)}
                 </TableCell>
                 <TableCell>
