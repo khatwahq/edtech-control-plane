@@ -50,6 +50,7 @@ export const PERMISSION_GROUPS: { title: string; texts: Record<string, string> }
       "servers.view": "View the servers",
       "servers.manage": "Create, edit and assign servers, and put them in maintenance",
       "servers.set_host_key": "Change a server's address or its key",
+      "servers.access.manage": "See and change whose SSH keys are put on new servers",
       "servers.secrets": "Issue and revoke a server's report key",
       "servers.costs": "See and edit what each server costs",
       "servers.provider": "See what the hosting company says about the servers",
