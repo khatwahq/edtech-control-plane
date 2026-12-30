@@ -7,6 +7,7 @@ export const APPLY_AR: Record<string, string> = {
   "The recorded choice is not on the server. Applying it takes away: {modules}.": "الاختيار المتسجّل مش على السيرفر. لو اتطبّق هيشيل: {modules}.",
   "Go back to what runs now": "ارجع للي شغال دلوقتي",
   "This takes away: {modules}": "ده هيشيل: {modules}",
+  "This takes away, from a file on its way to the server: {modules}": "ده هيشيل، من ملف في الطريق للسيرفر: {modules}",
   "What runs on the servers now is not known, so this cannot say which modules it takes away.": "مش معروف إيه اللي شغال على السيرفرات دلوقتي، فمش هنقدر نقول المزايا اللي هتتشال.",
   "{name} (version {version})": "{name} (نسخة {version})",
   "Modules": "المزايا",

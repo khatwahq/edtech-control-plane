@@ -45,6 +45,7 @@ import {
   useSignFeaturesMutation,
 } from "./signerApi";
 import { TakesAway } from "./TakesAway";
+import { useRunsNow } from "./useRunsNow";
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
@@ -117,6 +118,7 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
   const [version, setVersion] = useState<number | null>(null);
   const [sign, sending] = useSignFeaturesMutation();
   const [error, setError] = useState<unknown>(null);
+  const now = useRunsNow(clientId);
   const fill = useFilledBoardText();
   const fields = fieldErrors(error);
   if (loadError) return <QueryError title={fill("Could not load the chosen package")} error={loadError} retry={refetch} />;
@@ -126,11 +128,12 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending.isLoading || !reason.trim()) return;
+    if (sending.isLoading || now.checking || !reason.trim()) return;
     setError(null);
     const result = await sign({ clientId, version: seen, reason });
     if (result.error) {
       setError(result.error);
+      now.recheck();
       const latest = staleVersion(result.error);
       if (latest !== undefined) setVersion(latest);
       return;
@@ -154,14 +157,14 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
           <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
         </div>
       </dl>
-      <TakesAway clientId={clientId} catalog={catalog} features={chosen.features} />
+      <TakesAway now={now} catalog={catalog} features={chosen.features} />
       <Field label={fill("Reason")} hint={fill("Why this client's file is signed now. Every Owner sees it if the file is held.")}>
         <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
       <FormError message={error && !fields.reason ? describeApiError(error) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={sending.isLoading || !reason.trim()}>{fill("Ask the signer to sign")}</Button>
+        <Button type="submit" disabled={sending.isLoading || now.checking || !reason.trim()}>{fill("Ask the signer to sign")}</Button>
       </DialogFooter>
     </form>
   );

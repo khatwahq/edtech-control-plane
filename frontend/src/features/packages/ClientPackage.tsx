@@ -19,6 +19,7 @@ import {
   useReapplyPackageMutation,
 } from "./packagesApi";
 import { TakesAway } from "./TakesAway";
+import { useRunsNow } from "./useRunsNow";
 
 export const CUSTOM = "__custom__";
 
@@ -42,17 +43,19 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
   const [version, setVersion] = useState(data.version);
   const [choose, saving] = useChoosePackageMutation();
   const [error, setError] = useState<unknown>(null);
+  const now = useRunsNow(clientId);
   const fill = useFilledBoardText();
   const fields = fieldErrors(error);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.isLoading || !choice) return;
+    if (saving.isLoading || now.checking || !choice) return;
     setError(null);
     const body = choice === CUSTOM ? { features } : { package: choice };
     const result = await choose({ clientId, version, reason, ...body });
     if (result.error) {
       setError(result.error);
+      now.recheck();
       const latest = staleVersion(result.error);
       if (latest !== undefined) setVersion(latest);
       return;
@@ -79,14 +82,14 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
       {choice && choice !== CUSTOM && (
         <FeatureBadges catalog={catalog} features={packages.find((item) => item.id === choice)?.features ?? []} />
       )}
-      {choice && <TakesAway clientId={clientId} catalog={catalog} features={choice === CUSTOM ? features : packages.find((item) => item.id === choice)?.features} />}
+      {choice && <TakesAway now={now} catalog={catalog} features={choice === CUSTOM ? features : packages.find((item) => item.id === choice)?.features} />}
       <Field label={fill("Reason")} hint={fill("Why this client gets this set. It is kept with the choice.")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
       <FormError message={error && !fields.reason ? describeApiError(error) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !choice || !reason.trim()}>{fill("Confirm and record")}</Button>
+        <Button type="submit" disabled={saving.isLoading || now.checking || !choice || !reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
@@ -100,15 +103,17 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
   const [version, setVersion] = useState(data.version);
   const [reapply, saving] = useReapplyPackageMutation();
   const [error, setError] = useState<unknown>(null);
+  const now = useRunsNow(clientId);
   const fill = useFilledBoardText();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.isLoading) return;
+    if (saving.isLoading || now.checking) return;
     setError(null);
     const result = await reapply({ clientId, version, reason });
     if (result.error) {
       setError(result.error);
+      now.recheck();
       const latest = staleVersion(result.error);
       if (latest !== undefined) setVersion(latest);
       return;
@@ -119,13 +124,13 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <TakesAway clientId={clientId} catalog={catalog} features={newer} />
+      <TakesAway now={now} catalog={catalog} features={newer} />
       <Field label={fill("Reason")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={error ? describeApiError(error) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !reason.trim()}>{fill("Confirm and record")}</Button>
+        <Button type="submit" disabled={saving.isLoading || now.checking || !reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
