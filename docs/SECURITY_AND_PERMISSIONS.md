@@ -2226,8 +2226,12 @@ read or written.
   A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
-  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
-  colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
+  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on.
+  The window that lists the player's features and keyboard keys is off too; the keys still work. The student's watermark
+  is on (`watermark_enabled`) and small, so that the name, phone and date fit a phone; its settings are sent whole. The
+  player's own `watermark` feature is not what draws it and is off, as in the set the platform tested on a real library.
+  A library set up before any of these shows the difference at its next check, and an apply puts it right. The colour
+  is the client's main brand colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
   the player's dark bar: the same rule as the platform's own players. A client with no finished brand in the panel gets
   a neutral grey. A job keeps the colour it was asked with. After a brand change a check shows the difference and an
   apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If
