@@ -368,7 +368,7 @@ describe("Contracts", () => {
     const field = within(await screen.findByRole("dialog", { name: /^New version of contract/ })).getByRole("combobox", { name: "Currency" });
     expect(field).toHaveTextContent("GBP");
     await chooseOption(user, field, "USD");
-    contract = { ...contract, version: contract.version + 1, versions: [VERSION({ id: "v1", currency: "EGP", plan: "Reloaded" })] };
+    contract = { ...contract, version: contract.version + 1, versions: [...contract.versions, VERSION({ id: "v2", version: 2, currency: "EGP", plan: "Reloaded" })] };
     store.dispatch(api.util.invalidateTags(["Contracts"])); // as a refused save does
     expect(await screen.findAllByText("Reloaded")).not.toHaveLength(0);
     expect(field).toHaveTextContent("USD");

@@ -11,6 +11,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
 import { useCurrencies } from "@/features/catalogs/currencies";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
@@ -19,6 +20,8 @@ import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
 import { ContractPlanField, type PlanChoice } from "./ContractPlanField";
+import { ClientCurrenciesNote } from "./ClientCurrenciesNote";
+import { useClientCurrencies } from "./clientCurrencies";
 import { CurrencyField } from "./CurrencyField";
 import { financeErrorText, isStale } from "./codes";
 import {
@@ -182,9 +185,13 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
 }) {
   const { tx } = useFinanceText();
   const [typed, setDraft] = useState(() => toDraft(contract, clientId));
-  const [recorded] = useState(typed.currency); // stays offered, hidden or not, also after another one is picked
-  const { preselect } = useCurrencies();
-  const draft = { ...typed, currency: typed.currency || preselect };
+  // a client may have a contract in a currency it already deals in, hidden or not (its contracts' own among them)
+  const dealtIn = useClientCurrencies(contract?.client.id ?? typed.client);
+  const own = [...(contract?.versions.map((version) => version.currency) ?? []), ...dealtIn.codes];
+  const list = useCurrencies(...own);
+  const { terms } = typed;
+  const inCurrency = useAmountCurrency({ list, amount: `${typed.fee}${terms.minimum}${terms.perOrder}${terms.cap}`, automatic: list.preselect, starts: typed.currency, pending: dealtIn.loading });
+  const draft = { ...typed, currency: inCurrency.currency };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [create, creating] = useCreateContractMutation();
@@ -192,8 +199,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   const dispatch = useAppDispatch();
   const saving = creating.isLoading || adding.isLoading;
   const fields = fieldErrors(error);
-  // an amount is typed in the currency shown: the default arriving late does not change it
-  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...(("fee" in patch || "terms" in patch) && { currency: draft.currency }), ...patch }));
+  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -221,7 +227,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   const unmarked = !unlisted && Object.keys(fields).some((name) => !MARKED.includes(name));
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   return (
-    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
+    <SheetForm onSubmit={submit} busy={saving} disabled={inCurrency.blocked} submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
       note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
       {!contract && pickClient && <><ClientPicker value={draft.client} onChange={(client) => set({ client })} error={errorFor("client")} /></>}
       {!contract && (
@@ -240,8 +246,11 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencyField value={draft.currency} own={[recorded, contract?.versions.at(-1)?.currency ?? ""]} onChange={(currency) => set({ currency })}
-          error={errorFor("currency") ?? errorFor("first_version.currency") ?? errorFor("commission_terms.currency")} />
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <CurrencyField value={draft.currency} own={own} pending={dealtIn.loading} onChange={inCurrency.choose}
+            error={inCurrency.asks ? tx(ASK_CURRENCY) : errorFor("currency") ?? errorFor("first_version.currency") ?? errorFor("commission_terms.currency")} />
+          <ClientCurrenciesNote from={dealtIn} />
+        </div>
       </FieldPair>
       {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}
       <div className="flex flex-col items-start gap-1.5">

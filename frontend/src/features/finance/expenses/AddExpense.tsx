@@ -111,13 +111,14 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [record, saving] = useRecordExpenseMutation();
   const [createVendor] = useCreateVendorMutation();
 
-  const [vendor, setVendor] = useState<Vendor | null>(null);
+  const [pickedVendor, setVendor] = useState<Vendor | null>(null);
+  const vendor = vendors.currentData?.results.find((row) => row.id === pickedVendor?.id) ?? pickedVendor;
   const [spentOn, setSpentOn] = useState(cairoToday());
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
   const rateNote = useId();
-  // a hidden currency only for a vendor already billed in it; until one is picked, the vendor's own or the list's default
-  const currencies = useCurrencies(...(vendor?.billed_in ?? []));
+  // a hidden currency only for a vendor whose own it is, or that was billed in it (expenses/services.py billed_in)
+  const currencies = useCurrencies(vendor?.currency, ...(vendor?.billed_in ?? []));
   const money = useAmountCurrency({ list: currencies, amount, automatic: vendor?.currency ? currencies.offered(vendor.currency) : currencies.preselect });
   const { currency } = money;
   const foreign = currency !== "" && currency !== HOME;

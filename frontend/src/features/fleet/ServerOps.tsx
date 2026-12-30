@@ -8,6 +8,7 @@ import { Field } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { CurrencyField } from "@/features/finance/CurrencyField";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { useT } from "@/i18n";
@@ -107,7 +108,8 @@ export function CostEditor({ server }: { server: Server }) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(server.cost_amount ?? "");
   const [currency, setCurrency] = useState(server.cost_currency ?? "");
-  const [recorded, setRecorded] = useState(currency); // stays offered, hidden or not, also after another one is picked
+  const own = [...(server.cost_currencies ?? []), server.cost_currency ?? ""]; // what it cost in before, and does now
+  const { offered } = useCurrencies(...own);
   const [period, setPeriod] = useState<CostPeriod | "">(server.cost_period ?? "");
   const [version, setVersion] = useState(server.version);
   const [save, state] = useSetCostMutation();
@@ -153,19 +155,19 @@ export function CostEditor({ server }: { server: Server }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { reset(server); setRecorded(server.cost_currency ?? ""); setError(null); setShown({}); } }}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { reset(server); setError(null); setShown({}); } }}>
       <DialogTrigger asChild>
         <Button type="button" variant="secondary" size="sm">{fill("Edit cost")}</Button>
       </DialogTrigger>
       {open && (
         <SheetFrame title={fill("Cost of {name}", { name: server.label })} description={fill("Only people who may see server costs see and change this.")}>
-          <SheetForm onSubmit={(event) => submit(event)} busy={state.isLoading} disabled={!amount.trim() || !currency.trim() || !period} submit={fill("Save cost")}
+          <SheetForm onSubmit={(event) => submit(event)} busy={state.isLoading} disabled={!amount.trim() || !offered(currency) || !period} submit={fill("Save cost")}
             note={fill("Only people who may see server costs see and change this.")} error={error && !Object.keys(fields).length ? fill(describeApiError(error)) : null}>
             <FieldPair>
               <Field required label={fill("Amount")} error={wrong("cost_amount")}>
                 <Input required inputMode="decimal" maxLength={11} dir="ltr" className="font-mono tabular-nums" value={amount} onChange={(event) => setAmount(latinAmount(event.target.value))} />
               </Field>
-              <CurrencyField error={wrong("cost_currency")} value={currency} own={[recorded, server.cost_currency ?? "", ...(server.cost_currencies ?? [])]} onChange={setCurrency} />
+              <CurrencyField error={wrong("cost_currency")} value={currency} own={own} onChange={setCurrency} />
             </FieldPair>
             <LabeledSelect label={fill("Period")} value={period} error={wrong("cost_period")} onValueChange={(value) => setPeriod(value as CostPeriod)} options={PERIODS.map(({ value, label }) => ({ value, label: fill(label) }))} />
             {server.cost_amount != null && (

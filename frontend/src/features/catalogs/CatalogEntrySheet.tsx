@@ -71,7 +71,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   const { language } = useT();
   const [entry, setEntry] = useState(opened);
   const [typed, setTyped] = useState(() => typedOf(opened));
-  const { preselect } = useCurrencies();
+  const { preselect, offered } = useCurrencies(entry?.currency); // its price may stay in the currency saved now
   const { name, vcpu, ramGb, disk, price, active, isDefault } = typed;
   const currency = typed.currency || preselect;
   const put = (patch: Partial<Typed>) => setTyped((now) => ({ ...now, ...patch }));
@@ -138,6 +138,8 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
     onClose();
   }
 
+  // a price waits for a currency the server takes: the field asks for it
+  const unpriced = plan && prices && !!price.trim() && currency !== "" && !offered(currency);
   const complete = !!name.trim() && (!plan || (Number(vcpu) >= 1 && Number(ramGb) > 0 && Number(disk) >= 1));
   const number = (label: string, key: "vcpu" | "ramGb" | "disk", field: string) => (
     <Field label={fill(label)} error={wrong(field)} hint={savedNow(key)} required>
@@ -147,7 +149,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetFrame title={title} description={title}>
-        <SheetForm onSubmit={(event) => void submit(event)} error={refusal} busy={busy || !complete}
+        <SheetForm onSubmit={(event) => void submit(event)} error={refusal} busy={busy || !complete || unpriced}
           submit={fill(words.save)}
           note={fill(plan ? "Editing a plan changes new servers only. Servers made earlier keep the specs they were made with."
             : money ? "This changes what new forms offer. What is already recorded keeps its currency." : "Editing this changes new forms only. Servers made earlier keep what they were made with.")}>
@@ -174,7 +176,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
                     <Input inputMode="decimal" dir="ltr" className="rtl:text-end" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
-                  <CurrencyField value={currency} own={[opened?.currency ?? "", entry?.currency ?? ""]} onChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
+                  <CurrencyField value={currency} own={entry?.currency ?? ""} onChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
                 </FieldPair>
               )}
             </>

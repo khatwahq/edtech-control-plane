@@ -189,7 +189,7 @@ export interface AiTopUpInput {
   in_balance?: boolean;
 }
 /** The parts of a vendor (Finance, Vendors) a top-up needs. */
-export interface AiVendor { /** The currencies of its bills so far (expensesApi.ts, Vendor). */ billed_in?: string[]; /** What it usually bills in; "" when none is set. */ currency?: string; id: string; name: string; paid_from: string; active: boolean }
+export interface AiVendor { /** The currencies of its bills so far (expensesApi.ts, Vendor). */ billed_in?: string[]; /** What it usually bills in. */ currency?: string | null; id: string; name: string; paid_from: string; active: boolean }
 /** The part of profit and loss (finance/profit-and-loss/) the cash card shows: money received less expenses recorded. */
 export interface AiCash { converted: { currency: string; total: { rates_missing: boolean; services: { khatwa_ai: { revenue_minor: number; expenses_minor: number; profit_minor: number } } } } }
 

@@ -20,7 +20,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
 import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
 import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
@@ -33,9 +32,11 @@ import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import { ClientPicker } from "./ContractDialogs";
+import { ClientCurrenciesNote } from "./ClientCurrenciesNote";
+import { useClientCurrencies } from "./clientCurrencies";
 import { CurrencyField } from "./CurrencyField";
 import {
-  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientCurrenciesQuery, useGetClientPaymentsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
+  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
 import { amountText, parseAmount } from "./format";
@@ -267,11 +268,11 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
   // money for a client, or back to it, can always be in a currency it already deals in, hidden or not
-  const dealtIn = useGetClientCurrenciesQuery(clientId, { skip: !clientId });
-  const own = [invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...(dealtIn.currentData?.currencies ?? [])];
+  const dealtIn = useClientCurrencies(clientId);
+  const own = [invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...dealtIn.codes];
   const list = useCurrencies(...own);
   const [typedDraft, setDraft] = useState<Omit<Draft, "currency" | "fx_rate">>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", received_on: "", reference: "", note: "" });
-  const unread = [dealtIn, theirs].some((query) => query.isFetching && !query.currentData);
+  const unread = dealtIn.loading || (theirs.isFetching && !theirs.currentData);
   const inCurrency = useAmountCurrency({ list, amount: typedDraft.amount, automatic: list.preselect, starts: invoice?.currency || currency, pending: unread });
   const draft: Draft = { ...typedDraft, currency: inCurrency.currency, fx_rate: inCurrency.rate };
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -406,9 +407,8 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
         </Field>
         <div className="flex min-w-0 flex-col gap-1.5">
-          <CurrencyField value={draft.currency} own={own} onChange={(next) => set({ currency: next })} error={inCurrency.asks ? tx(ASK_CURRENCY) : errorFor("currency")} />
-          {dealtIn.isFetching && !dealtIn.currentData && <p role="status" className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("Loading the client's other currencies")}</p>}
-          {!dealtIn.currentData && <CurrenciesUnread title="Could not load the client's other currencies" from={{ error: dealtIn.error, retry: () => void dealtIn.refetch() }} />}
+          <CurrencyField value={draft.currency} own={own} pending={unread} onChange={(next) => set({ currency: next })} error={inCurrency.asks ? tx(ASK_CURRENCY) : errorFor("currency")} />
+          <ClientCurrenciesNote from={dealtIn} />
         </div>
       </FieldPair>
       {foreign && (

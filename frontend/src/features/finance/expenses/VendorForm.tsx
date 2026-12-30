@@ -51,8 +51,9 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [day, setDay] = useState(vendor?.due_day ? String(vendor.due_day) : "");
   const [month, setMonth] = useState(vendor?.due_month ? String(vendor.due_month) : "");
   const [currency, setCurrency] = useState(vendor?.currency ?? "");
-  const [recorded] = useState(currency); // stays offered with those it was billed in, hidden or not, also after another one is picked
-  const currencies = useCurrencies(recorded, ...(vendor?.billed_in ?? []), currency);
+  // its own and those it was billed in stay offered, hidden or not, also after another one is picked
+  const currencies = useCurrencies(vendor?.currency, ...(vendor?.billed_in ?? []));
+  const lost = currency !== "" && !currencies.offered(currency); // hidden in Settings since it was picked
   const [card, setCard] = useState(vendor?.paid_from ?? "");
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");
@@ -100,8 +101,8 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
     </V2Field>
   );
   const currencyField = (
-    <V2Field label={tx("Currency")} error={problem.currency}>
-      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={Boolean(problem.currency)} options={currencies.options} />
+    <V2Field label={tx("Currency")} error={lost ? tx("Choose a currency.") : problem.currency}>
+      <V2Select label={tx("Currency")} value={currencies.offered(currency)} onValueChange={setCurrency} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={lost || Boolean(problem.currency)} options={currencies.options} />
       <CurrenciesUnread from={currencies} />
     </V2Field>
   );
@@ -145,7 +146,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
             {problem.form && <p role="alert" className="m-0 text-[12.5px] leading-[1.5] text-bad">{problem.form}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
-              <Button type="submit" loading={creating.isLoading || updating.isLoading}>{tx("Save vendor")}</Button>
+              <Button type="submit" loading={creating.isLoading || updating.isLoading} disabled={lost}>{tx("Save vendor")}</Button>
             </div>
           </div>
         </form>

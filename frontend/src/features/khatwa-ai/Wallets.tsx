@@ -195,8 +195,8 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
 
   const guess = list.find((row) => row.id === wallet.vendor) ?? list.find((row) => row.name.toLowerCase().includes(wallet.id));
   const vendor = list.find((row) => row.id === picked) ?? guess;
-  // dollars, as the provider bills, unless the list in Settings hides them and this vendor was never billed in them
-  const currencies = useCurrencies(...(vendor?.billed_in ?? []));
+  // dollars, as the provider bills, unless the list in Settings hides them and this vendor has nothing in them
+  const currencies = useCurrencies(vendor?.currency, ...(vendor?.billed_in ?? []));
   const money = useAmountCurrency({ list: currencies, amount, automatic: currencies.offered("USD") });
   const { currency } = money;
   const foreign = currency !== "" && currency !== HOME;

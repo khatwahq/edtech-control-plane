@@ -756,7 +756,7 @@ describe("Khatwa AI: the providers' balances", () => {
 
     describe("a typed amount keeps its currency", () => {
       const LIST = [row("EGP"), row("USD"), row("GBP", false)];
-      const HELD = [{ ...VENDORS[0], billed_in: ["GBP"] }, { ...VENDORS[1], billed_in: [], currency: "" }, { ...VENDORS[1], id: "v3", name: "Pound biller", billed_in: ["EGP"], currency: "EGP" }];
+      const HELD = [{ ...VENDORS[0], billed_in: ["GBP"] }, { ...VENDORS[1], billed_in: [], currency: "" }, { ...VENDORS[1], id: "v3", name: "Pound biller", billed_in: ["EGP"], currency: "EGP" }, { ...VENDORS[1], id: "v4", name: "Pound sterling", billed_in: [], currency: "GBP" }];
       const RATE = (code: string) => (code === "USD" ? say("Pounds for one dollar") : say("Exchange rate ({currency} to EGP)").replace("{currency}", code));
       async function start() {
         const sent: Record<string, unknown>[] = [];
@@ -806,6 +806,17 @@ describe("Khatwa AI: the providers' balances", () => {
         await user.click(save);
         await waitFor(() => expect(sent).toHaveLength(1));
         expect(sent[0]).toMatchObject({ vendor: "v3", amount_minor: 10_000, currency: "USD" });
+      });
+
+      it("offers a vendor's own currency before its first bill, though the list hides it", async () => {
+        const { user, box, sent, choose, amount, save } = await start();
+        await choose("Vendor", /Pound sterling/);
+        await choose("Currency", /GBP/);
+        await user.type(amount, "100");
+        await user.type(box.getByLabelText(say("Dollars the provider added")), "130");
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v4", amount_minor: 10_000, currency: "GBP" });
       });
 
       it("keeps a currency that is still offered, and its rate", async () => {
