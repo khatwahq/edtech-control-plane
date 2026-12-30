@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, requestsOf } from "@/test/api";
@@ -103,7 +103,30 @@ describe("Server page: overview", () => {
 
   it("actions nothing backs yet are in place and say Soon", async () => {
     renderApp("/servers/s1", VIEWER, serve());
-    for (const name of ["Deploy…", "Restart services", "Open in Contabo"]) expect(await screen.findByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+    for (const name of ["Deploy…", "Restart services"]) expect(await screen.findByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it.each([
+    ["Contabo", "en", "Open in Contabo", "https://my.contabo.com/"],
+    [" contabo ", "ar", "افتح في Contabo", "https://my.contabo.com/"],
+    ["Hetzner", "ar", "افتح في Hetzner", "https://console.hetzner.com/"],
+    ["DigitalOcean", "en", "Open in DigitalOcean", "https://cloud.digitalocean.com/"],
+  ] as const)("the provider %j opens its own console (%s)", async (provider, language, name, url) => {
+    renderApp("/servers/s1", { ...VIEWER, language }, serve({ ...DATA, server: { ...DATA.server, provider } }));
+    const link = await screen.findByRole("link", { name: (text) => text.replace(/[\u2068\u2069]/g, "") === name });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it.each([null, "", "Some host", "https://evil.example", "constructor"])("the provider %j is not known: no button, in either language", async (provider) => {
+    for (const language of ["en", "ar"] as const) {
+      renderApp("/servers/s1", { ...VIEWER, language }, serve({ ...DATA, server: { ...DATA.server, provider } }));
+      expect(await screen.findByRole("heading", { name: "client-01-prod" })).toBeVisible();
+      expect(screen.queryByRole("link", { name: /^(Open in|افتح في)/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^(Open in|افتح في)/ })).toBeNull();
+      cleanup();
+    }
   });
 
   it("a server that cannot be loaded offers to try again", async () => {

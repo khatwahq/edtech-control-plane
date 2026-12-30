@@ -24,6 +24,7 @@ import { ServerSheet } from "../ServerSheet";
 import { healthOf } from "../serversBoardData";
 import { HealthChecks, Identity, Resources } from "./ServerOverview";
 import { ActivityTab, BackupsTab, DangerTab, DeploymentsTab, MonitoringTab, SecurityTab } from "./ServerTabs";
+import { consoleOf } from "./providerConsole";
 import { type ServerPageData, useGetServerPageQuery } from "./serverPageApi";
 import { isRecent, lasted } from "./serverWords";
 
@@ -85,6 +86,7 @@ export function ServerPage() {
   const tx = useBoardText();
   const { language } = useT();
   const me = useMe();
+  const fill = useFilledBoardText();
   const [managing, setManaging] = useState(false);
   const page = useGetServerPageQuery(id, { pollingInterval: REFRESH_MS });
   const data = page.currentData;
@@ -97,6 +99,7 @@ export function ServerPage() {
 
   if (page.isError && !data) return <section className="container"><QueryError title={tx("This server could not be loaded")} error={page.error} retry={page.refetch} /></section>;
   const server = data?.server;
+  const providerConsole = consoleOf(server?.provider);
   const state = data && stateOf(data);
   const version = data?.health.platform.reported_version ?? server?.installed_release_tag;
   return (
@@ -120,7 +123,11 @@ export function ServerPage() {
             <>
               <SoonButton variant="default">{tx("Deploy…")}</SoonButton>
               <SoonButton>{tx("Restart services")}</SoonButton>
-              <SoonButton><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open in Contabo")}</SoonButton>
+              {providerConsole && (
+                <Button asChild variant="secondary">
+                  <a href={providerConsole.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{fill("Open in {provider}", { provider: providerConsole.name })}</a>
+                </Button>
+              )}
             </>
           )}
           tabs={(
