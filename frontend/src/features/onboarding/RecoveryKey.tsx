@@ -21,7 +21,7 @@ export function RecoveryKey({ detail }: { detail: OnboardingDetail }) {
         <ul aria-label={fill("The key on this client's servers")} className="m-0 flex list-none flex-col gap-2 p-0">
           {recovery.servers.map((server) => {
             const Icon = server.sealed_at ? CircleCheck : CircleDashed;
-            const { title, beside, note } = serverWords(server);
+            const { title, beside } = serverWords(server);
             return (
               <li key={server.server} className={`flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.6] ${server.sealed_at ? "bg-ok-tint" : "bg-soft"}`}>
                 <Icon aria-hidden="true" strokeWidth={1.75} className={`mt-[3px] size-4 flex-none ${server.sealed_at ? "text-ok-text" : "text-t3"}`} />
@@ -32,7 +32,6 @@ export function RecoveryKey({ detail }: { detail: OnboardingDetail }) {
                     {beside && <span>{fill(beside)}</span>}
                     {server.sealed_at && <time dateTime={server.sealed_at}>{formatInstantDayIn(server.sealed_at, language)}</time>}
                   </span>
-                  {note && <span className="text-[12.5px] text-t3">{fill(note)}</span>}
                   {server.stored_at && <span className="text-[12.5px] text-t3">{fill("Its locked copy is in the panel since {day}", { day: formatInstantDayIn(server.stored_at, language) })}</span>}
                 </div>
               </li>

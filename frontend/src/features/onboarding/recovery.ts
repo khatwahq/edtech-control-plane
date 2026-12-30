@@ -19,12 +19,12 @@ export function recoveryCheck(detail: OnboardingDetail, check: OnboardingCheck |
 export const isKeyOnServers = (detail: OnboardingDetail) => Boolean(recoveryOf(detail)?.servers.some((server) => server.sealed_at));
 
 /**
- * What a server's line says: a title over its name, or a few words `beside` it. With no day it is one that Prepare has not reached yet, or one prepared before the panel
- * recorded this; only its status tells. Without a status it says that nothing is recorded, never that the key is missing.
+ * What a server's line says: a title over its name, or a few words `beside` it. With no day it is one that Prepare has not
+ * reached yet, or one in use whose key is not known here: prepared before the panel recorded this, or sealed to an earlier
+ * company key. The answer does not tell which, so the line gives no reason, and never says that the key is missing.
  */
-export function serverWords({ sealed_at, status }: RecoveryServer): { title?: string; beside?: string; note?: string } {
+export function serverWords({ sealed_at, status }: RecoveryServer): { title?: string; beside?: string } {
   if (sealed_at) return { title: "The company recovery key was added to this server" };
   if (status === "planned" || status === "provisioned") return { beside: "It is added with Prepare" };
-  const prepared = status === "ready" || status === "maintenance";
-  return { title: "Not recorded yet for this server", note: prepared ? "It was prepared before the panel started to record this." : undefined };
+  return { title: "Not recorded yet for this server" };
 }
