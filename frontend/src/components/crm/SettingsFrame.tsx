@@ -11,7 +11,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 /** The board's tabs and the pages each one holds, its first page first. A tab with no page yet is "Soon". */
 const TABS = [
   { id: "general", label: "General", paths: [SETTINGS_PATH] },
-  { id: "team", label: "Team and roles", paths: ["/staff", "/roles"] },
+  { id: "team", label: "Team and roles", paths: ["/staff", "/roles", "/server-access"] },
   { id: "catalogs", label: "Catalogs and packages", paths: ["/packages", "/pipeline", EXPENSE_CATEGORIES_PATH] },
   { id: "integrations", label: "Integrations", paths: [] },
   { id: "security", label: "Security", paths: ["/account"] },
