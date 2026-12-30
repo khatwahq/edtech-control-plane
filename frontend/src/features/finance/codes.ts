@@ -229,6 +229,16 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   exceeds_open: "This is more than the invoice has open.",
   already_cancelled: "This link has already been cancelled.",
   cannot_cancel_cancellation: "A cancellation is not cancelled. Link the payment again instead.",
+  file_required: "Choose one file.",
+  receipt_empty: "This file is empty.",
+  receipt_too_big: "This file is too big. A receipt can be up to 5 MB.",
+  receipt_type: "Use a PDF, PNG, JPG or WebP file.",
+  receipt_mismatch: "The file is not the type its name says. Export it again.",
+  receipt_mixed: "This file holds more than one format. Export it again.",
+  receipt_repeated: "This file is already a receipt of this payment.",
+  receipt_on_reversal: "A receipt goes with the payment, not with its reversal.",
+  too_many_receipts: "This payment cannot take more receipts.",
+  already_withdrawn: "This receipt has already been withdrawn.",
 };
 
 export function paymentErrorText(error: unknown): string {

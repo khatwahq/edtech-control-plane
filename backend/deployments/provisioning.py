@@ -89,6 +89,7 @@ FROM_SETTING = "REMOTE_PREPARE_FROM"
 FAILURE_CODES = (
     # the job itself
     "cancelled", "timeout", "lost", "no_result_line", "setup_failed", "host_key_mismatch", "host_key_changed",
+    "client_changed",
     "requester_not_owner", "server_state", "worker_error",
     # the baseline before the setup (GAP 4b): its result line decides, as the setup's does
     "baseline_missing", "baseline_failed", "baseline_no_result", "baseline_lost",
@@ -392,15 +393,24 @@ def _row_of(server: Server, prepare: ServerPrepare, states) -> ServerPrepare:
     return row
 
 
+def _check_client(server: Server, row: ServerPrepare) -> None:
+    """A prepare belongs to the client it was asked for: every step works in that client's folder, with its name and
+    domain, and the open page names that client."""
+    if server.client_id != row.client_id:
+        raise Conflict("The server moved to another client: start a new prepare.", "client_changed")
+
+
 @audit.refusals("server.prepare_host_key_confirmed", target_type="server", target_arg="server")
 def confirm_host_key(actor, server: Server, prepare: ServerPrepare, *, fingerprint: str, request=None) -> ServerPrepare:
     """The Owner confirms the presented host key (compared with the provider's console): it is pinned through
-    ``fleet.set_host_key`` (step-up ``servers.set_host_key``, every Owner told, the 1-hour hold, revertable)."""
+    ``fleet.set_host_key`` (step-up ``servers.set_host_key``, every Owner told; the 1-hour hold only when the server
+    was prepared before)."""
     with transaction.atomic():
         actor, _permissions = rbac.lock_actor(actor)
         _owner(actor)
         server = _lock_server(server.pk)
         row = _row_of(server, prepare, (P.HOST_KEY_SHOWN,))
+        _check_client(server, row)
         _check_server(server)
         if not row.presented_fingerprint or (fingerprint or "").strip() != row.presented_fingerprint:
             raise Invalid("The fingerprint does not match the one the server presented.", "fingerprint_mismatch")
@@ -431,6 +441,7 @@ def run(actor, server: Server, prepare: ServerPrepare, *, confirm_label: str, re
         _owner(actor)
         server = _lock_server(server.pk)
         row = _row_of(server, prepare, (P.CONFIRMED,))
+        _check_client(server, row)
         _label(server, confirm_label)
         _check_server(server)
         if server.ssh_host_key_fingerprint != row.confirmed_fingerprint or not row.confirmed_fingerprint:
@@ -669,7 +680,8 @@ def fetch(prepare_id) -> None:
 
 def _claim_root_step(prepare_id, state, limit) -> Claim | None:
     """The ssh-worker takes a root step (the baseline, then the setup) once: the state, the requester still an Owner,
-    the server still preparable, and the pin still the one the Owner confirmed (else ``host_key_changed``)."""
+    the server still preparable and still the client's (else ``client_changed``), and the pin still the one the
+    Owner confirmed (else ``host_key_changed``)."""
     with transaction.atomic():
         row = _lock(prepare_id)
         if row is None or row.state != state or row.claimed_at is not None:
@@ -680,6 +692,8 @@ def _claim_root_step(prepare_id, state, limit) -> Claim | None:
             code = "requester_not_owner"
         elif server.archived_at is not None or server.status not in STATES:
             code = "server_state"
+        elif server.client_id != row.client_id:
+            code = "client_changed"
         elif not row.confirmed_fingerprint or server.ssh_host_key_fingerprint != row.confirmed_fingerprint:
             code = "host_key_changed"
         if code:
