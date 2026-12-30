@@ -38,6 +38,25 @@ describe("Reports, Money", () => {
     expect(row(billed, "Sep")).toEqual(["Sep", "EGP11,300", "EGP9,500"]);
   });
 
+  it.each([
+    ["en", "Money per client and month", "Client", "Paid in all"],
+    ["ar", "الإيراد لكل عميل وشهر · قيمة العميل على طول", "العميل", "إجمالي ما دفع"],
+  ] as const)("on a phone a wide table is a card for each row, every value under its column's name (%s)", async (language, title, client, paid) => {
+    renderApp("/reports/money", { ...meWith(...MAY), language }, (_request, url) => Response.json(url.pathname === "/api/reports/money/" ? MONEY_REPORT : { results: [], count: 0, next: null, previous: null }));
+    const wide = await card(title);
+    const table = wide.getByRole("table");
+    expect(table).toHaveClass("max-[760px]:min-w-0!"); // over its least width: nothing to scroll sideways
+    const [heads, ...rows] = wide.getAllByRole("row");
+    expect(heads).toHaveClass("max-[760px]:sr-only");
+    const names = [...heads!.children].map((head) => head.textContent);
+    expect(names).toEqual(expect.arrayContaining([client, paid]));
+    for (const one of rows) {
+      expect(one).toHaveClass("max-[760px]:grid-cols-2!");
+      expect([...one.children].map((cell) => cell.getAttribute("data-label"))).toEqual(names);
+      for (const cell of one.children) expect(cell).toHaveClass("text-start", "max-[760px]:data-label:before:content-[attr(data-label)]");
+    }
+  });
+
   it("names the month that lost money, and keeps the loss in the table", async () => {
     open();
     const profit = await card("Profit and loss: cash in and out");
