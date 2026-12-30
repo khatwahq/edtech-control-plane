@@ -245,7 +245,7 @@ describe("the demo purge's failure codes", () => {
   });
 
   it("reads in the asked language, with a general sentence for a server's new reason", () => {
-    expect(describePurgeCode("backup_failed", "en")).toBe("The database backup failed, so this attempt deleted nothing.");
+    expect(describePurgeCode("backup_failed", "en")).toBe("The database backup failed, so this attempt deleted nothing on this server.");
     expect(describePurgeCode("backup_failed", "ar")).toBe(ar["purge.code.backup_failed"]);
     expect(describePurgeCode("a_new_reason", "en")).toBe("The demo data removal stopped (a_new_reason).");
     expect(describePurgeCode("a_new_reason", "ar")).toBe("حذف البيانات التجريبية وقف (a_new_reason).");

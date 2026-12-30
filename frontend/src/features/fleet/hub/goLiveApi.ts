@@ -15,7 +15,21 @@ export interface DemoPurge {
   failure_code: string;
   created_at: string;
   finished_at: string | null;
-  servers: { server: string; label: string; state: string; failure_code: string }[];
+  servers: DemoPurgeServer[];
+}
+
+/** One server in that attempt. The last three say what became of its data; absent from an older panel, so not known. */
+export interface DemoPurgeServer {
+  server: string;
+  label: string;
+  state: string;
+  failure_code: string;
+  /** Rows deleted, by kind: filled only when the server said that it removed its demo data. */
+  deleted?: Record<string, number>;
+  /** The backup the server took before removing: also there when its answer was then refused. */
+  backup_id?: string;
+  /** The removal may have run and nobody can tell. */
+  may_have_removed?: boolean;
 }
 
 /** The latest read-only question to a server: can it be marked live? (`none`: never asked). */

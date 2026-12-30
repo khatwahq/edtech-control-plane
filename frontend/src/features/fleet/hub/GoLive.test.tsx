@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -378,18 +378,60 @@ describe("Go live: the demo data", () => {
     expect(screen.getAllByLabelText("Passed")).toHaveLength(6);
   });
 
-  it.each([
-    ["yes", "Demo data was already removed from at least one server."], ["no", "No demo data was removed."], ["maybe", "Demo data may already be gone from a server"],
-    [undefined, "Demo data may already be gone from a server"], ["a_word_from_later", "Demo data may already be gone from a server"],
-  ])("a failed attempt tells what the server knows of all attempts (%s), and speaks of itself alone", async (demo_data_removed, text) => {
-    const user = userEvent.setup();
-    const failed = { ...RUNNING, state: "failed", failure_code: "backup_failed", servers: [{ ...RUNNING.servers[0]!, state: "failed", failure_code: "backup_failed" }] };
-    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_data_removed, demo_purge: failed }).handler);
-    await user.click(await screen.findByRole("button", { name: "Go live" }));
+  /** A server's part of an attempt, as backend deployments.purge.data gives it. */
+  const ROW = (label: string, extra: object = {}) => ({ server: label, label, state: "failed", failure_code: "", planned: {}, deleted: {}, kept: 0, backup_id: "", may_have_removed: false, ...extra });
+  const APPLIED = ROW("srv-a", { state: "done", deleted: { "courses.course": 3 }, backup_id: "b1" });
+  const STOPPED = { en: "The last go-live stopped. The client is still in UAT, and you can try again.", ar: "آخر محاولة وقفت. العميل لسه في UAT، وتقدر تحاول تاني." };
+
+  /** The headline and each server's line of a failed attempt, without the invisible direction marks. */
+  async function failure(language: "en" | "ar", code: string, servers: object[], demo_data_removed?: string) {
+    const purge = { ...RUNNING, state: "failed", failure_code: code, servers };
+    renderApp("/clients/c1", { ...ME("clients.go_live"), language }, serveRun({}, 0, { ...STATE(true), demo_data_removed, demo_purge: purge }).handler);
+    await userEvent.setup().click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(text);
-    expect(alert).toHaveTextContent("so this attempt deleted nothing");
-    expect(alert).not.toHaveTextContent(/nothing was deleted/);
+    const plain = (node: Element) => node.textContent!.replace(/[\u2066-\u2069]/g, "");
+    return { headline: plain(alert.querySelector("p")!), rows: within(alert).queryAllByRole("listitem").map(plain) };
+  }
+
+  it.each([
+    ["one server fails before anything", "backup_failed", [ROW("srv-a", { failure_code: "backup_failed" })], "no",
+      "No demo data was removed.", ["srv-aThe database backup failed, so this attempt deleted nothing on this server."],
+      "مفيش داتا تجريبية اتمسحت.", ["srv-aالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
+    ["one removed its data, the other failed", "backup_failed", [APPLIED, ROW("srv-b", { failure_code: "backup_failed" })], "yes",
+      "This attempt removed demo data from: srv-a.", ["srv-aDemo data removed", "srv-bThe database backup failed, so this attempt deleted nothing on this server."],
+      "المحاولة دي مسحت الداتا التجريبية من: srv-a.", ["srv-aالداتا التجريبية اتمسحت", "srv-bالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
+    ["one may have removed it, the other failed", "lost", [ROW("srv-a", { failure_code: "lost", may_have_removed: true }), ROW("srv-b", { failure_code: "backup_failed" })], "maybe",
+      "This attempt may have removed demo data from: srv-a. The panel cannot be sure.", ["srv-aThe SSH session with this server was lost. Asking for go-live again checks it first.", "srv-bThe database backup failed, so this attempt deleted nothing on this server."],
+      "المحاولة دي يمكن تكون مسحت الداتا التجريبية من: srv-a. اللوحة مش قادرة تتأكد.", ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
+    ["one removed it, the other may have", "lost", [APPLIED, ROW("srv-b", { failure_code: "lost", may_have_removed: true })], "yes",
+      "This attempt removed demo data from: srv-a. It may also have removed demo data from: srv-b.", ["srv-aDemo data removed", "srv-bThe SSH session with this server was lost. Asking for go-live again checks it first."],
+      "المحاولة دي مسحت الداتا التجريبية من: srv-a. ويمكن تكون مسحتها كمان من: srv-b.", ["srv-aالداتا التجريبية اتمسحت", "srv-bاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول."]],
+    ["an earlier attempt removed it, this one stopped at the checks", "unreachable", [ROW("srv-a", { failure_code: "aborted" }), ROW("srv-b", { failure_code: "unreachable" })], "yes",
+      "This attempt removed no demo data, but an earlier one already removed it from at least one server.", ["srv-aNot finished on this server: the go-live stopped before its turn.", "srv-bThe server could not be reached."],
+      "المحاولة دي ما مسحتش داتا تجريبية، بس محاولة قبلها مسحتها من سيرفر واحد على الأقل.", ["srv-aما كملش على السيرفر ده: المحاولة وقفت قبل دوره.", "srv-bمقدرناش نوصل للسيرفر."]],
+    ["a server refuses because of real usage", "real_usage", [ROW("srv-a", { failure_code: "real_usage" })], "no",
+      "No demo data was removed.", ["srv-aRemoving the demo data would also delete something a real person did on this server, so the server refused the removal."],
+      "مفيش داتا تجريبية اتمسحت.", ["srv-aمسح البيانات التجريبية كان هيمسح معاه حاجة عملها شخص حقيقي على السيرفر ده، فالسيرفر رفض الحذف."]],
+    ["the client's servers changed after one removed its data", "servers_changed", [APPLIED, ROW("srv-b", { state: "done" })], "yes",
+      "The client's servers changed during the go-live. Ask for go-live again. This attempt removed demo data from: srv-a.", ["srv-aDemo data removed", "srv-bNo demo data on it"],
+      "سيرفرات العميل اتغيرت أثناء المحاولة. اطلب الانتقال للايف تاني. المحاولة دي مسحت الداتا التجريبية من: srv-a.", ["srv-aالداتا التجريبية اتمسحت", "srv-bمفيش عليه داتا تجريبية"]],
+  ] as const)("a failed attempt: %s", async (_case, code, servers, overall, en, enRows, ar, arRows) => {
+    expect(await failure("en", code, [...servers], overall)).toEqual({ headline: `${STOPPED.en} ${en}`, rows: enRows });
+    cleanup();
+    expect(await failure("ar", code, [...servers], overall)).toEqual({ headline: `${STOPPED.ar} ${ar}`, rows: arRows });
+  });
+
+  it.each([
+    ["what earlier attempts did is not known", [ROW("srv-a", { failure_code: "busy" })], undefined, /This attempt removed no demo data, but an earlier one may have/],
+    ["the panel says a word from later", [ROW("srv-a", { failure_code: "busy" })], "a_word_from_later", /an earlier one may have: the panel cannot be sure/],
+    ["an older panel says nothing of its servers' data", [{ server: "s1", label: "srv-a", state: "failed", failure_code: "busy" }], "yes", /may have removed demo data from: srv-a.*already removed from at least one server/],
+    ["it removed the data and then stopped", [ROW("srv-a", { failure_code: "users_would_change", deleted: { "courses.course": 3 }, backup_id: "b1" })], "yes", /This attempt removed demo data from: srv-a/],
+    ["the backup is there but not what was deleted", [ROW("srv-a", { failure_code: "timeout", backup_id: "b1" })], "yes", /may have removed demo data from: srv-a/],
+    ["it has no servers", [], "maybe", /Demo data may already be gone from a server: the panel cannot be sure/],
+  ])("a failed attempt never says that nothing was removed when %s", async (_case, servers, overall, text) => {
+    const { headline } = await failure("en", "busy", servers, overall);
+    expect(headline).toMatch(text);
+    expect(headline).not.toContain("No demo data was removed.");
   });
 
   it.each([["is still on its way", "hang", "Reading the checks again…"], ["failed", "fail", "The checks could not be loaded"]])("reopened while the new read %s: the old passing checks do not allow Go live", async (_name, how, text) => {

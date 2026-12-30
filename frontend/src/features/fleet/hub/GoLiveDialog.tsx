@@ -13,7 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useMe } from "@/features/auth/useMe";
 import { REFUSAL_TEXT } from "@/features/deployments/codes";
 import { describeApiError } from "@/lib/api/errorMessages";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { type FilledText, useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { hasPermission } from "@/features/auth/permissions";
 import { serverReaders } from "@/components/layout/navigation";
@@ -24,7 +24,7 @@ import { type ClientDetail } from "../fleetApi";
 import { type Language, useT } from "@/i18n";
 import { describePurgeCode } from "@/features/deployments/codes";
 import { useNextStep } from "./hubData";
-import { type DemoPurge, goLiveApi, type GoLiveServerCheck, type GoLiveState, useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
+import { type DemoPurge, type DemoPurgeServer, goLiveApi, type GoLiveServerCheck, type GoLiveState, useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
 
 /** What each check says, in words (the codes are the backend's `golive.checklist`). */
 const CHECKS: Record<string, string> = {
@@ -62,15 +62,60 @@ const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_p
 /** Where one server is, in words. `ready`: it can be marked live and nothing is removed yet. `purged`: no demo data is on it (removed, or there was none) and it waits for the others before it is marked live. */
 const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", ready: "Checked, waiting for the other servers", purged: "No demo data left, waiting for the other servers", done: "Done", failed: "Failed" };
 
+/** What became of one server's demo data in this attempt. Not known counts as `maybe`: only a server's own word makes `none`. */
+function dataOn(row: DemoPurgeServer): "removed" | "maybe" | "none" {
+  if (Object.values(row.deleted ?? {}).some((count) => count > 0) || (row.backup_id && !row.failure_code)) return "removed";
+  return row.may_have_removed !== false || row.backup_id ? "maybe" : "none";
+}
+
 /**
- * What a failed go-live says of the demo data, from the server's answer over all the client's attempts. One attempt cannot
- * tell: a second try finds nothing left to delete. Without that answer, or with one from later, the data may be gone.
+ * What a failed go-live says of the demo data: first what this attempt did, from every one of its servers, then what the
+ * server knows of all attempts (`overall`: a second try finds nothing left to delete). It says that nothing was removed
+ * only when each server of the attempt says so, and never from an answer that is not `fresh`.
  */
-const DATA_REMOVED: Record<string, string> = {
-  no: "No demo data was removed.",
-  yes: "Demo data was already removed from at least one server.",
-  maybe: "Demo data may already be gone from a server: the panel cannot be sure.",
-};
+function dataSentence(purge: DemoPurge, overall: string | undefined, fresh: boolean, fill: FilledText, language: Language): string {
+  const on = (what: string) => purge.servers.filter((row) => dataOn(row) === what).map((row) => row.label).join(language === "ar" ? "، " : ", ");
+  const removed = on("removed");
+  const maybe = on("maybe");
+  if (removed) return [fill("This attempt removed demo data from: {servers}.", { servers: removed }), maybe && fill("It may also have removed demo data from: {servers}.", { servers: maybe })].filter(Boolean).join(" ");
+  const unsure = "Demo data may already be gone from a server: the panel cannot be sure.";
+  if (!fresh) return fill(unsure);
+  if (overall === "no" && !purge.servers.some((row) => row.may_have_removed)) return fill("No demo data was removed.");
+  const before = "Demo data was already removed from at least one server.";
+  if (purge.servers.length === 0) return fill(overall === "yes" ? before : unsure);
+  if (maybe) return [fill("This attempt may have removed demo data from: {servers}. The panel cannot be sure.", { servers: maybe }), overall === "yes" && fill(before)].filter(Boolean).join(" ");
+  return fill(overall === "yes" ? "This attempt removed no demo data, but an earlier one already removed it from at least one server."
+    : "This attempt removed no demo data, but an earlier one may have: the panel cannot be sure.");
+}
+
+/** Why the last go-live stopped: one headline over all its servers, then each server by name with its own reason. */
+function PurgeFailure({ purge, overall, fresh }: { purge: DemoPurge; overall?: string; fresh: boolean }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  // a reason of the whole attempt; one that a server gave stands beside that server's name
+  const own = purge.failure_code && !purge.servers.some((row) => row.failure_code === purge.failure_code);
+  return (
+    <div role="alert" className="flex flex-col gap-2 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
+      <p className="m-0">
+        {fill("The last go-live stopped. The client is still in UAT, and you can try again.")}
+        {own ? <> {describePurgeCode(purge.failure_code, language)}</> : null}
+        {" "}{dataSentence(purge, overall, fresh, fill, language)}
+      </p>
+      {purge.servers.length > 0 && (
+        <ul aria-label={fill("What happened on each server")} className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {purge.servers.map((row) => (
+            <li key={row.server} className="flex flex-wrap items-baseline gap-x-2.5">
+              <bdi dir="ltr" className="font-mono text-[12.5px] text-t1">{row.label}</bdi>
+              <span className={row.failure_code ? "" : "text-t2"}>
+                {row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
 
@@ -179,7 +224,6 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
-  const dataRemoved = DATA_REMOVED[(state.fresh && state.currentData?.demo_data_removed) || "maybe"] ?? DATA_REMOVED.maybe!;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -193,13 +237,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
         {state.error && !state.currentData ? <QueryError title={tx("The checks could not be loaded")} error={state.error} retry={() => state.refetch()} /> : !state.currentData ? <Spinner /> : (
           running ? <PurgeProgress purge={latest!} stale={state.isError} tx={tx} onClose={onClose} /> :
           <form onSubmit={submit} className="flex flex-col gap-4">
-            {latest?.state === "failed" && (
-              <p role="alert" className="m-0 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
-                {tx("The last go-live stopped. The client is still in UAT, and you can try again.")}
-                {latest.failure_code ? <> {describePurgeCode(latest.failure_code, language)}</> : null}
-                {" "}{tx(dataRemoved)}
-              </p>
-            )}
+            {latest?.state === "failed" && <PurgeFailure purge={latest} overall={state.currentData.demo_data_removed} fresh={state.fresh} />}
             <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
               {checks.map((check, index) => (
                 <li key={check.code} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
