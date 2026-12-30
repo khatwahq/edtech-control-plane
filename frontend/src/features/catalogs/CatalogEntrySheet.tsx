@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { amountText, parseAmount } from "@/features/finance/format";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { useT } from "@/i18n";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
@@ -162,7 +163,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
                     <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
-                  <LabeledSelect label={fill("Currency")} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
+                  <LabeledSelect label={fill("Currency")} manage={<ManageListLink list="currencies" />} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
                     options={codes.map((value) => ({ value, label: currencyLabel(value, language) }))} />
                 </FieldPair>
               )}

@@ -57,7 +57,7 @@ export function PackagesPage() {
   const keys = useListKeys({ count: rows.length, onOpen: (index) => { const item = rows[index]; if (item) void open(item); } });
   const now = new Date();
   return (
-    <SettingsFrame at="/packages" title={fill("Packages")} sub={list.currentData && <Mono>{rows.length}</Mono>}
+    <SettingsFrame at="/packages" list="packages" title={fill("Packages")} sub={list.currentData && <Mono>{rows.length}</Mono>}
       action={<Button asChild><Link to="/packages/new"><PlusMark />{fill("New package")}</Link></Button>}>
       <SegmentedControl label={fill("Packages shown")} value={tab} onValueChange={setScope} className="w-fit"
         options={[{ value: "false", label: fill("Active · section") }, { value: "true", label: fill("Archived · section") }]} />

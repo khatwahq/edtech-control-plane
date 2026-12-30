@@ -282,7 +282,7 @@ export const khatwaAiApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
-    getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), extraOptions: { silent: true } }),
+    getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), providesTags: ["ExpenseVendors"], extraOptions: { silent: true } }),
     getAiCash: build.query<AiCash, void>({ query: () => ({ url: "finance/profit-and-loss/", params: { period: "this_month" } }), providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
     testAiProvider: build.mutation<{ status: AiProvider["status"]; /** "waiting": Azure's free tier has no place or minutes now, which is no fault */ code?: string | null }, AiProviderId>({
       query: (provider) => ({ url: `ai-reviewer/providers/${id(provider)}/test/`, method: "POST", body: {} }),

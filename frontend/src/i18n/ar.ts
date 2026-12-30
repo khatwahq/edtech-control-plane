@@ -69,6 +69,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "nav.followUps": "متابعاتي",
   "nav.businessNumbers": "أرقام الشغل",
   "nav.packages": "باقات المميزات",
+  "nav.lists": "القوايم",
   "nav.catalogs": "قوايم السيرفرات",
   "nav.group.finance": "المالية",
   "nav.contracts": "العقود",

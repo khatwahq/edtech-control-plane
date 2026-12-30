@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -97,7 +98,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
     </V2Field>
   );
   const currencyField = (
-    <V2Field label={tx("Currency")}>
+    <V2Field label={tx("Currency")} manage={<ManageListLink list="currencies" />}>
       <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
     </V2Field>
   );
@@ -117,7 +118,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
               <SegmentedControl label={tx("Billing")} value={billing ?? ""} onValueChange={(next) => { setBilling(next as Billing); setProblem({}); }} className="max-w-full flex-wrap self-start"
                 options={KINDS.map((kind) => ({ value: kind, label: tx(BILLING_TEXT[kind]) }))} />
             </V2Field>
-            <div className="grid grid-cols-2 items-start gap-3.5">
+            <div className="grid grid-cols-[2fr_3fr] items-start sm:grid-cols-2 gap-3.5">
               {billing === "prepaid" ? <V2Field label={tx("Remind me")}><Soon block><div aria-disabled="true" className={cn(FIELD, "opacity-55")}>{tx("When it runs low")}</div></Soon></V2Field> : dueDay}
               {billing === "yearly" ? (
                 <V2Field label={tx("Due month")}>
@@ -125,7 +126,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
                 </V2Field>
               ) : currencyField}
             </div>
-            {billing === "yearly" && <div className="grid grid-cols-2 items-start gap-3.5">{currencyField}</div>}
+            {billing === "yearly" && <div className="grid grid-cols-[3fr_2fr] items-start sm:grid-cols-2 gap-3.5">{currencyField}</div>}
             <div className="grid grid-cols-2 items-start gap-3.5">
               <V2Field label={tx("Card")}>
                 {newCard

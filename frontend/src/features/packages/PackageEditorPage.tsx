@@ -68,7 +68,7 @@ export function PackageEditorPage() {
   const item = fresh ? undefined : query.currentData;
   const failed = catalog.isError ? catalog : query.isError && !item ? query : null;
   return (
-    <SettingsFrame at="/packages" title={fill(fresh ? "New package" : item?.archived ? "Archived package" : "Edit package")}
+    <SettingsFrame at="/packages" list="packages" title={fill(fresh ? "New package" : item?.archived ? "Archived package" : "Edit package")}
       sub={item && <span dir="auto" className="block max-w-full truncate">{item.name}</span>} action={item && <PackageArchive trigger item={item} />}>
       {failed ? <QueryError title={fill("Could not load this package")} error={failed.error} retry={() => void failed.refetch()} />
         : !catalog.currentData || (!fresh && !item) ? <LoadingLine>{fill("Loading")}</LoadingLine>

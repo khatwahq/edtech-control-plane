@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { CUSTOM, ChooseForm, ReapplyForm } from "@/features/packages/ClientPackage";
 import { deliverable, deliveriesOf } from "@/features/packages/deliveryRules";
 import { DeliverDialog, FeaturesFileSection, HeldBanner, SignForm } from "@/features/packages/FeaturesFile";
@@ -256,7 +257,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               </div>
             ) : (<>
             <div className="max-w-[420px]">
-              <FormField label={tx("Plan")}>
+              <FormField label={tx("Plan")} manage={<ManageListLink list="packages" />}>
                 <SearchableSelect
                   label={tx("Plan")}
                   value={choice}

@@ -12,6 +12,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { type Draft, useVersionedDraft } from "@/features/fleet/versionedDraft";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
 import { CONTACT_LABEL, crmErrorText } from "./codes";
@@ -104,7 +105,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
         <Input maxLength={100} value={draft.subject} onChange={set("subject")} />
       </Field>
       {fieldError("subject")}
-      <LabeledSelect label="Source" value={draft.source ?? ""} onValueChange={choose("source")}
+      <LabeledSelect label="Source" manage={<ManageListLink list="sources" />} value={draft.source ?? ""} onValueChange={choose("source")}
         options={[{ value: "", label: "No source" }, ...sources.map((source) => ({ value: source.slug, label: source.name }))]} />
       {fieldError("source")}
       {CONTACTS.map((name) => {

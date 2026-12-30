@@ -1,4 +1,4 @@
-import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard, Library, PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, SlidersHorizontal, Store, Sun, Tags, Target, TrendingUp, type LucideIcon, Users } from "lucide-react";
+import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard, Library, ListChecks, PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, SlidersHorizontal, Store, Sun, Tags, Target, TrendingUp, type LucideIcon, Users } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
 import { DeploymentsIcon, LeadsIcon, SparkleIcon } from "./boardIcons";
@@ -64,6 +64,7 @@ export const paymentReaders = ["finance.view", "finance.record_payment"];
 export const clientFinanceReaders = [...new Set([...financeReaders, ...paymentReaders])];
 // expenses (backend finance.expenses.*): reading the ledger, vendors and categories; every write needs ...manage
 export const expenseReaders = ["finance.expenses.view", "finance.expenses.manage"];
+export const VENDORS_PATH = "/finance/vendors";
 export const EXPENSES_PATH = "/finance/expenses";
 export const EXPENSE_CATEGORIES_PATH = "/finance/expense-categories";
 // the AI Speaking Reviewer (backend aireviewer): reading; amounts also need aireviewer.costs, writes aireviewer.manage
@@ -75,6 +76,12 @@ export const FINANCE_SETTINGS_PATH = "/finance/settings";
 export const revenueReaders = ["finance.revenue", "clients.business_metrics"];
 // the monthly exchange rates (§6.3): read by finance readers, entered with finance.manage only
 export const FX_RATES_PATH = "/finance/rates";
+
+// the lists the forms choose from (Settings, Lists): a reader of any of them opens the page; each list then needs its own
+export const LISTS_PATH = "/lists";
+export const SERVER_LISTS_PATH = "/catalogs";
+export const serverListManagers = ["servers.manage"];
+export const listReaders = [...new Set([...packageManagers, ...serverListManagers, ...expenseReaders, ...pipelineReaders])];
 
 export const HOME_ITEM: NavItem = { labelKey: "nav.today", to: "/", icon: Sun };
 export const OVERVIEW_ITEM: NavItem = { labelKey: "nav.overview", to: "/overview", icon: LayoutDashboard };
@@ -109,7 +116,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
       { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { labelKey: "nav.packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
-      { labelKey: "nav.catalogs", to: "/catalogs", icon: Library, permission: "servers.manage" },
+      { labelKey: "nav.catalogs", to: SERVER_LISTS_PATH, icon: Library, anyPermission: serverListManagers },
     ],
   },
   {
@@ -119,7 +126,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.contracts", to: "/finance/contracts", icon: Handshake, anyPermission: financeReaders },
       { labelKey: "nav.revenue", to: "/finance/revenue", icon: TrendingUp, allPermissions: revenueReaders },
       { labelKey: "nav.expenses", to: EXPENSES_PATH, icon: Receipt, anyPermission: expenseReaders },
-      { labelKey: "nav.vendors", to: "/finance/vendors", icon: Store, anyPermission: expenseReaders },
+      { labelKey: "nav.vendors", to: VENDORS_PATH, icon: Store, anyPermission: expenseReaders },
       { labelKey: "nav.profitLoss", to: "/finance/profit-and-loss", icon: Scale, anyPermission: expenseReaders, allPermissions: revenueReaders },
       { labelKey: "nav.financeSettings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
       { labelKey: "nav.exchangeRates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
@@ -131,6 +138,7 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: "nav.group.admin",
     items: [
       { labelKey: "nav.roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
+      { labelKey: "nav.lists", to: LISTS_PATH, icon: ListChecks, anyPermission: listReaders },
       { labelKey: "nav.staff", to: "/staff", icon: Users, anyPermission: staffReaders },
       { labelKey: "nav.pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
       { labelKey: "nav.audit", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
@@ -149,7 +157,7 @@ export const NAV_GROUPS: NavGroup[] = [
 export interface SidebarSection { id: "top" | "workspace" | "fleet"; labelKey?: MessageKey; items: { to: string; labelKey?: MessageKey; icon?: LucideIcon; alsoActive?: string[] }[] }
 
 /** The pages under the Finance tab bar, which all keep Finance marked in the sidebar. */
-const FINANCE_PAGES = ["/finance/payments", "/finance/invoices", "/finance/revenue", EXPENSES_PATH, "/finance/vendors", "/finance/profit-and-loss"];
+const FINANCE_PAGES = ["/finance/payments", "/finance/invoices", "/finance/revenue", EXPENSES_PATH, VENDORS_PATH, "/finance/profit-and-loss"];
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
   { id: "top", items: [{ to: "/" }, { to: INBOX_PATH }] },
@@ -208,7 +216,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the feature packages, the server catalogs, the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/packages", "/catalogs", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
+export const SETTINGS_PATHS = ["/roles", "/staff", LISTS_PATH, "/packages", SERVER_LISTS_PATH, "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);

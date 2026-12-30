@@ -68,6 +68,7 @@ export const en = {
   "nav.followUps": "My follow-ups",
   "nav.businessNumbers": "Business numbers",
   "nav.packages": "Feature packages",
+  "nav.lists": "Lists",
   "nav.catalogs": "Server catalogs",
   "nav.group.finance": "Finance",
   "nav.contracts": "Contracts",

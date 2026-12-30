@@ -6,6 +6,7 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
@@ -60,7 +61,7 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Field label="Package">
+      <Field label="Package" manage={<ManageListLink list="packages" />}>
         <SelectField
           value={choice}
           onValueChange={setChoice}

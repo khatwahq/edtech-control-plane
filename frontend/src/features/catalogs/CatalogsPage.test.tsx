@@ -38,7 +38,7 @@ describe("Settings, Catalogs", () => {
     expect(row).toHaveTextContent("Default");
     expect(row).toHaveTextContent("8 GB");
     expect(row).toHaveTextContent("EUR 5.00");
-    expect(screen.getByRole("link", { name: "Catalogs and packages" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Lists" })).toHaveAttribute("aria-current", "page");
   });
 
   it("shows no price without servers.costs", async () => {
@@ -149,10 +149,10 @@ describe("Settings, Catalogs", () => {
     expect(bodies[1]).toMatchObject({ version: 2, is_active: false, is_default: true });
   });
 
-  it("has a tab for OS images once the server keeps that list", async () => {
+  it("offers the OS images once the server keeps that list", async () => {
     const user = userEvent.setup();
     renderApp("/catalogs", OWNER, serve(undefined, { ...CATALOGS, os_images: [entry("o1", "Ubuntu 24.04 LTS", { servers: 3 })] }));
-    await user.click(await screen.findByRole("radio", { name: /OS images/ }));
+    await user.click(await screen.findByRole("link", { name: "OS images" }));
     expect(await screen.findByRole("row", { name: /Ubuntu 24.04 LTS/ })).toHaveTextContent("3");
     expect(screen.getByRole("button", { name: "Add OS image" })).toBeEnabled();
   });

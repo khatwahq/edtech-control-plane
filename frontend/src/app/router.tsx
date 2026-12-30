@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import {
-  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, paymentReaders, packageManagers,
+  aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, listReaders, paymentReaders, packageManagers, serverListManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
   roleReaders, serverReaders, staffReaders,
@@ -45,6 +45,7 @@ import { BrandEditPage } from "@/features/onboarding/BrandEditPage";
 import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { KhatwaAiPage } from "@/features/khatwa-ai/KhatwaAiPage";
+import { ListsPage } from "@/features/lists/ListsPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
 import { CatalogsPage } from "@/features/catalogs/CatalogsPage";
 import { PackageEditorPage } from "@/features/packages/PackageEditorPage";
@@ -119,7 +120,8 @@ export const routes: RouteObject[] = [
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
               // a conflicting monthly report (FQ12): finance.view itself, as the API asks; reached from its alert's link
               { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
-              { path: "catalogs", element: <RequirePermission permission="servers.manage"><CatalogsPage /></RequirePermission> },
+              { path: "lists", element: <RequirePermission anyOf={listReaders}><ListsPage /></RequirePermission> },
+              { path: "catalogs", element: <RequirePermission anyOf={serverListManagers}><CatalogsPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               { path: "packages/:id", element: <RequirePermission anyOf={packageManagers}><PackageEditorPage /></RequirePermission> },
               {
