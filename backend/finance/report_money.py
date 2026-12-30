@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 
-from django.db.models import Case, F, Max, Min, Sum, When
+from django.db.models import Max, Min, Q, Sum
 
 from core.periods import month_of
 
@@ -115,10 +115,11 @@ def received_from(user, clients, last: date) -> dict:
 
     rows = money_received(user).filter(client_id__in=clients, received_on__lte=last).order_by()
     found: dict = defaultdict(list)
-    signed = Case(When(kind=Payment.Kind.REFUND, then=-F("amount_minor")), default=F("amount_minor"))
+    back = Q(kind=Payment.Kind.REFUND)
+    sums = {"paid": Sum("amount_minor", filter=~back), "returned": Sum("amount_minor", filter=back)}
     egp = rows.filter(currency=PAYMENT_FX_CURRENCY).values("client_id")
-    for row in egp.annotate(total=Sum(signed), day=Max("received_on")):
-        total = int(row["total"])
+    for row in egp.annotate(**sums, day=Max("received_on")):
+        total = int(row["paid"] or 0) - int(row["returned"] or 0)
         found[row["client_id"]].append(Money(row["client_id"], row["day"], PAYMENT_FX_CURRENCY, total, total))
     others = rows.exclude(currency=PAYMENT_FX_CURRENCY)
     first = others.aggregate(day=Min("received_on"))["day"]
