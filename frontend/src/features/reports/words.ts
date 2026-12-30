@@ -99,3 +99,11 @@ export function tickText(value: number, top: number): string {
 /** The day the platform's numbers of one client start on, as a sentence after where they come from. Money does not start on it, so never beside money alone. */
 export const sinceText = (client: AskedClient | null | undefined, language: Language, fill: FilledText): string =>
   client?.counted_from ? ` ${fill("Its students and use are counted from {date}.", { date: formatDayIn(client.counted_from, language) })}` : "";
+
+/** Which clients the platform's numbers are of, and how many of them sent no report. */
+export function platformText({ clients: all, measured }: { clients: number; measured: number }, language: Language, fill: FilledText): string {
+  const [silent, clients] = [all - measured, counted(all, language, CLIENTS)];
+  if (silent === 0) return fill(all > 2 ? "Platform numbers from all {clients}." : "Platform numbers from {clients}.", { clients });
+  return fill(silent === 1 ? "Platform numbers from {n} of {clients}. {silent} sent no report and shows as “Not measured”." : "Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.",
+    { n: numberWord(measured, language), clients, silent: numberWord(silent, language) });
+}

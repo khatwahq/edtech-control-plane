@@ -32,6 +32,21 @@ describe("Reports, Client health", () => {
     expect(row(table, "Total (9 measured)").slice(0, 5)).toEqual(["Total (9 measured)", "", "7,940", "2,770", "4,655"]);
   });
 
+  it.each([
+    [0, "أرقام المنصات من كل الـ 11 عميل.", "الإجمالي (11 متقاسين)"],
+    [1, "أرقام المنصات من 10 من 11 عميل. واحد ما بعتش تقرير، وبيظهر «مش متقاس».", "الإجمالي (10 متقاسين)"],
+    [2, "أرقام المنصات من 9 من 11 عميل. اتنين ما بعتوش تقرير، وبيظهروا «مش متقاس».", "الإجمالي (9 متقاسين)"],
+    [3, "أرقام المنصات من 8 من 11 عميل. 3 ما بعتوش تقرير، وبيظهروا «مش متقاس».", "الإجمالي (8 متقاسين)"],
+    [10, "أرقام المنصات من واحد من 11 عميل. 10 ما بعتوش تقرير، وبيظهروا «مش متقاس».", "الإجمالي (واحد متقاس)"],
+    [11, "أرقام المنصات من 0 من 11 عميل. 11 ما بعتوش تقرير، وبيظهروا «مش متقاس».", "الإجمالي (0 متقاسين)"],
+  ])("counts in Arabic the clients that sent no report: %i", async (silent, source, total) => {
+    renderApp("/reports/client-health", { ...meWith(...MAY), language: "ar" }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/client-health/" ? { ...HEALTH_REPORT, clients: 11, measured: 11 - silent } : { results: [], count: 0, next: null, previous: null }));
+    await screen.findByRole("table");
+    const page = document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of [source, total]) expect(page).toContain(text);
+  });
+
   it("never writes a zero for a client that sent nothing", async () => {
     open();
     const cells = row(await card("All clients, those at risk first"), "Sample Client 09");
