@@ -26,10 +26,10 @@ describe("sign-out in another tab", () => {
       }
       return Response.json({}, { status: 200 });
     }));
-    window.history.pushState({}, "", "/clients?client=c1");
+    window.history.pushState({}, "", "/clients/c1");
     render(<App />);
-    await userEvent.setup().click(await screen.findByRole("tab", { name: /^Contacts/ }));
-    expect(await screen.findByText(CONTACT_EMAIL)).toBeVisible();
+    await userEvent.setup().click(await screen.findByRole("tab", { name: /^People/ }));
+    expect(await screen.findByTitle(CONTACT_EMAIL)).toBeVisible();
 
     // what another tab's sign-out sends (Header and the 401 handler announce it)
     const otherTab = new BroadcastChannel("control-plane-session");
@@ -41,7 +41,7 @@ describe("sign-out in another tab", () => {
     await new Promise((resolve) => setTimeout(resolve, 50)); // a late answer or a refetch would land now
     expect(Object.keys(store.getState().api.queries).filter((key) => key.startsWith("getClient"))).toEqual([]);
     expect(JSON.stringify(store.getState())).not.toContain(CONTACT_EMAIL);
-    expect(screen.queryByText(CONTACT_EMAIL)).toBeNull();
+    expect(screen.queryByTitle(CONTACT_EMAIL)).toBeNull();
     expect(await screen.findByText("You signed out in another tab. Sign in again.")).toBeInTheDocument();
   });
 });
