@@ -7,11 +7,11 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Change, KpiCard, NotMeasured } from "../kit/Figures";
 import { ReportBody } from "../kit/ReportFrame";
 import { ReportShell } from "../kit/ReportShell";
-import { NoClients, ReportEmpty } from "../kit/ReportStates";
+import { ReportEmpty } from "../kit/ReportStates";
 import { UnknownCard } from "../kit/UnknownCard";
 import { type AiReport, useGetAiReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { againstText, CLIENTS, counted, countText, percentOf } from "../words";
+import { againstText, CLIENTS, counted, countText, percentOf, sinceText } from "../words";
 import { CostCard, DaysCard, LeftCard, ScoreCard } from "./AiCards";
 import { AiClientsCard } from "./AiClientsCard";
 import { UNKNOWN, whyText } from "./words";
@@ -32,16 +32,16 @@ export function AiReportPage() {
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
   // the answer does not say that a client is archived; the list of clients does, for a reader of it
   const listed = clients.find((client) => client.id === data?.client?.id);
-  const archived = data?.client != null && clients.length > 0 && clients.length < 200 && (!listed || listed.status === "archived");
+  const archived = data?.client?.counted === false && clients.length > 0 && clients.length < 200 && (!listed || listed.status === "archived");
 
   return (
     <ReportShell current="khatwa-ai" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.subscribed}
-      asked={data && !(isEmpty(data) && archived) ? data.client : null} moneyCounts
-      source={data && (data.client ? fill("Platform numbers: {name} only.", { name: data.client.name })
+      asked={data?.client} moneyCounts
+      source={data && (data.client ? fill("Platform numbers: {name} only.", { name: data.client.name }) + sinceText(data.client, language, fill)
         : fill("{clients} on Khatwa AI, {n} sent its numbers this week.", { clients: counted(data.subscribed, language, CLIENTS), n: data.measured }))}>
       <ReportBody query={query} filters={filters}>
-        {(report) => isEmpty(report) && archived ? <NoClients client={report.client} text="" onAll={() => filters.setClient("")} /> : isEmpty(report) ? (
-          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI yet")} text={report.client ? fill("It shows here after Khatwa AI is turned on for it and its students record.") : fill("The first live client you turn it on for shows here after its first recordings.")} />
+        {(report) => isEmpty(report) ? (
+          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI yet")} text={archived ? fill("It is archived, and there is nothing of its Khatwa AI in this period.") : report.client ? fill("It shows here after Khatwa AI is turned on for it and its students record.") : fill("The first live client you turn it on for shows here after its first recordings.")} />
         ) : (
           <>
             <AiKpis report={report} compare={filters.compare} />
