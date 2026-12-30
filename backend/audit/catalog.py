@@ -1152,3 +1152,17 @@ _register(
     "row_count",
     "sha256",
 )
+
+# --- a client's editable content (content): keys, slots and hashes, never the words, an address or a number -----------
+_register("content.draft_saved", "Draft of a client's website content saved", "version", "changed", "changed_count")
+_register(
+    "content.picture_added", "Picture added to a client's content", "sha256", "file_type", "size", "width", "height"
+)
+_register(
+    "content.version_frozen",
+    "Version of a client's website content made",
+    "number",
+    "draft_version",
+    "sha256",
+    "min_platform",
+)

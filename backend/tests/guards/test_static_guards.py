@@ -171,6 +171,9 @@ def test_catalog_is_exactly_what_is_built():
         "video.view",
         "video.manage",
         "video.costs",
+        "content.view",
+        "content.edit",
+        "content.publish",
     }
 
 
