@@ -21,6 +21,7 @@ from django.db import IntegrityError, transaction
 
 from accounts import services as accounts
 from audit import services as audit
+from core.currencies import require_listed
 from rbac import services as rbac
 
 from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
@@ -167,6 +168,7 @@ def change(actor, *, changes: dict, version: int | None, request=None) -> Financ
             raise VersionRequired("Name the version this change was made on.", "version_required")
         if version != row.version:
             raise StaleVersion()
+        require_listed(values.get("commission_currency"), "commission_terms.currency", kept=row.commission_currency)
         changed = sorted(name for name, value in values.items() if getattr(row, name) != value)
         if not changed:
             return row

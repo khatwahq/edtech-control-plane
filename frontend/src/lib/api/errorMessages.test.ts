@@ -1,3 +1,5 @@
+import { ar as AR } from "@/i18n/ar";
+import { en as EN } from "@/i18n/en";
 import { REFUSALS_AR, UNREACHABLE_AR } from "@/i18n/refusalsAr";
 
 import { describeApiError, fieldErrors, messages } from "./errorMessages";
@@ -8,6 +10,7 @@ describe("API error messages", () => {
     ["step_up_required", "Confirmation with your authenticator is required. Try again and enter a code."],
     ["actor_inactive", "Your account is no longer active."],
     ["owner_host_only", "Owners and the Owner role are managed only with the host commands."],
+    ["currency_not_listed", "Choose a currency from the list in Settings, Lists."],
     ["constructor", "Server detail."],
     ["role_in_use", "Server detail."],
   ])("describes %s", (code, expected) => {
@@ -22,6 +25,14 @@ describe("API error messages", () => {
     const fields = { email: ["Enter a valid email."] };
     expect(fieldErrors({ code: "invalid", fields })).toEqual(fields);
     expect(fieldErrors(undefined)).toEqual({});
+  });
+
+  it("names the list of currencies as the menu does, under each field, in both languages", () => {
+    const told = ["Choose a currency from the list in Settings, Catalogs."]; // backend core/currencies.py
+    const said = [messages.currency_not_listed];
+    expect(fieldErrors({ code: "currency_not_listed", fields: { first_version: told, "first_version.currency": told } })).toEqual({ first_version: said, "first_version.currency": said });
+    expect(messages.currency_not_listed).toContain(`${EN["nav.settings"]}, ${EN["nav.lists"]}.`);
+    expect(REFUSALS_AR.currency_not_listed).toContain(`${AR["nav.settings"]}، ${AR["nav.lists"]}.`);
   });
 });
 

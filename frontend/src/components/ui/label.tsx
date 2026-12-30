@@ -21,4 +21,9 @@ const Label = React.forwardRef<
 ))
 Label.displayName = LabelPrimitive.Root.displayName
 
-export { Label }
+/** A label's row: the label at the start and, when there is one, a small link at the end. */
+function LabelRow({ end, children }: { end?: React.ReactNode; children: React.ReactNode }) {
+  return end ? <div className="flex w-full min-w-0 flex-wrap items-baseline justify-between gap-x-2">{children}{end}</div> : <>{children}</>
+}
+
+export { Label, LabelRow }

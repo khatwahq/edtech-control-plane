@@ -32,7 +32,7 @@ describe("Fleet status page", () => {
     const rows: [HTMLElement, HTMLElement] = [first, second];
     expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["web-2", "web-1"]);
     expect(within(rows[0]).getByText("Down")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Critical")).toHaveAttribute("data-severity", "critical");
+    expect(within(rows[0]).getByText("Critical").closest("[data-severity]")).toHaveAttribute("data-severity", "critical");
     expect(within(rows[0]).getByText("1 critical · 2 warning")).toBeInTheDocument();
     expect(within(rows[0]).getByText("stale")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Up")).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("Fleet status page", () => {
     const table = within(await screen.findByRole("table", { name: "Fleet status" }));
     const [, yearly, monthly, euro, none] = table.getAllByRole("row") as HTMLElement[];
     expect(within(yearly!).getByText("USD 45.00")).toBeInTheDocument();
-    expect(within(yearly!).getByText("billed yearly: USD 540.00")).toBeInTheDocument();
+    expect(within(yearly!).getByText(/^billed yearly:/)).toHaveTextContent("billed yearly: USD 540.00");
     expect(within(monthly!).getByText("USD 1,075.10")).toBeInTheDocument();
     expect(within(monthly!).queryByText(/billed/)).toBeNull();
     expect(within(euro!).getByText("EUR 26.99")).toBeInTheDocument();
@@ -114,12 +114,12 @@ describe("Fleet status page", () => {
     expect(old).toHaveLength(4);
     for (const cell of old) {
       expect(cell).toHaveTextContent(/as of 12 min ago$/);
-      // one line, now that the table scrolls sideways: the row stays two lines tall
+      // the line may wrap, so every column fits a 1440 px screen; the age itself never breaks
       expect(cell.lastElementChild).toHaveTextContent(/^as of 12 min ago$/);
-      expect(cell.lastElementChild).toHaveClass("whitespace-nowrap");
+      expect(cell.lastElementChild).not.toHaveClass("whitespace-nowrap");
       expect(cell.parentElement).not.toHaveClass("max-w-[4.5rem]");
-      expect(cell.firstElementChild).toHaveClass("text-gray-500");
-      expect(cell.firstElementChild).not.toHaveClass("text-red-600");
+      expect(cell.firstElementChild).toHaveClass("text-t3");
+      expect(cell.firstElementChild).not.toHaveClass("text-bad");
     }
     expect(within(down!).getByText("97 %")).toBeInTheDocument();
     // a silent server's p95 was never measured: "—" needs no age
@@ -136,7 +136,7 @@ describe("Fleet status page", () => {
     expect(table.getAllByRole("columnheader").map((cell) => cell.textContent).slice(0, 3)).toEqual(["Server", "Worst alert", "Reachability"]);
     const [, row] = table.getAllByRole("row") as HTMLElement[];
     expect(within(row!).getByText("Up")).toBeInTheDocument();
-    expect(within(row!).getByText("Critical")).toHaveAttribute("data-severity", "critical");
+    expect(within(row!).getByText("Critical").closest("[data-severity]")).toHaveAttribute("data-severity", "critical");
     expect(within(row!).getByText("1 critical")).toBeInTheDocument();
     expect(within(row!).queryByText("Healthy")).toBeNull();
   });
@@ -155,11 +155,15 @@ describe("Fleet status page", () => {
     await user.keyboard("{Escape}");
   });
 
-  it("has the v3 page header: a 34 px title and no banner picture", async () => {
-    renderApp("/fleet/status", meWith("servers.view"), serve());
-    const title = await screen.findByRole("heading", { name: "Fleet status", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+  it("has no English sentence left in Arabic, and every heading starts where its values start", async () => {
+    const rows = [...ROWS, fleetRow({ id: "s4", label: "web-4", features_days_left: 4 }), fleetRow({ id: "s3", label: "web-3", client_name: null, stage: null, features_days_left: -2, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
+    renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true, rows));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    const text = (screen.getByRole("main").textContent ?? "").replaceAll(/Client [AB]|Provider [XY]/g, "");
+    expect(text.match(/[A-Za-z']{3,} [A-Za-z']{2,}/g)).toBeNull();
+    expect(within(table).getByText("ملف المزايا: مدته خلصت")).toBeVisible();
+    expect(within(table).getByText("ملف المزايا: باقي 4 أيام")).toBeVisible();
+    for (const cell of table.querySelectorAll("th, td")) expect(cell).toHaveClass("text-start");
   });
 
   it("never cuts a column: every column, the table alone scrolling sideways inside its card, the filters and cost line outside", async () => {
@@ -177,6 +181,45 @@ describe("Fleet status page", () => {
     expect(scroller.parentElement).toHaveClass("scroll-x-frame");
     expect(scroller).not.toContainElement(screen.getByLabelText("Monthly cost by currency"));
     expect(scroller).not.toContainElement(screen.getByRole("combobox", { name: "Reachability" }));
+  });
+
+  it("says the stage and the cost in Arabic", async () => {
+    const rows = [
+      fleetRow({ id: "s1", label: "web-1", stage: "live", monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } }),
+      fleetRow({ id: "s2", label: "web-2", stage: "uat", monthly_cost: { amount: "26.99", currency: "EUR", period: "month", billed: "26.99" } }),
+    ];
+    renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true, rows));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    const plain = (element: Element) => element.textContent!.replaceAll(/[\u2066-\u2069]/g, "");
+    const [live, uat] = within(table).getAllByRole("row").slice(1).map(plain);
+    expect(live).toContain("لايف");
+    expect(live).toMatch(/45\.00 دولار.*540\.00 دولار/);
+    expect(uat).toContain("تجربة");
+    expect(uat).toContain("26.99 يورو");
+    const total = plain(screen.getByLabelText("التكلفة الشهرية بكل عملة"));
+    expect(total).toContain("26.99 يورو · 45.00 دولار");
+    expect(plain(table) + total).not.toMatch(/Live|UAT|USD|EUR/);
+  });
+
+  it("keeps the dot before the stage and the provider on their own line", async () => {
+    renderApp("/fleet/status", { ...meWith("servers.view"), language: "ar" }, serve(false, [fleetRow({ stage: "live", provider: "Provider X" })]));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    expect(within(table).getByText("Provider X").parentElement).toHaveClass("whitespace-nowrap");
+    expect(within(table).getByText("Provider X").parentElement).toHaveTextContent("· Provider X");
+    expect(within(table).getByText("· لايف")).toHaveClass("whitespace-nowrap");
+  });
+
+  it("on a phone every value is on the server's card under its column's name, in Arabic too", async () => {
+    renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    const heads = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(heads).toHaveLength(11);
+    for (const row of within(table).getAllByRole("row").slice(1)) {
+      expect(within(row).getAllByRole("cell").map((cell) => cell.getAttribute("data-label"))).toEqual(heads);
+    }
+    // the cards and their labels are for phones alone; the wide table keeps its least width from 760px
+    expect(table).toHaveClass("max-[760px]:[&_tbody_tr]:grid", "max-[760px]:[&_td[data-label]]:before:content-[attr(data-label)]", "min-[760px]:min-w-[1060px]!");
+    expect(table).not.toHaveClass("min-w-[1060px]!");
   });
 
   it("marks the side of the table that hides columns, and follows the scroll", async () => {
@@ -198,14 +241,14 @@ describe("Fleet status page", () => {
     expect(frame).not.toHaveAttribute("data-more-right");
   });
 
-  it("keeps the features line on one line, and lets the billed line wrap", async () => {
+  it("lets the features line and the billed line wrap, so the last columns stay on the screen", async () => {
     const rows = [fleetRow({ features_days_left: 209, monthly_cost: { amount: "45.00", currency: "USD", period: "year", billed: "540.00" } })];
     renderApp("/fleet/status", meWith("servers.view", "servers.costs"), serve(true, rows));
     const table = within(await screen.findByRole("table", { name: "Fleet status" }));
-    expect(table.getByText("features: 209 days left")).toHaveClass("whitespace-nowrap");
+    expect(table.getByText("features: 209 days left")).not.toHaveClass("whitespace-nowrap");
     expect(table.getByText("features: 209 days left")).not.toHaveClass("max-w-[5.5rem]");
-    expect(table.getByText("billed yearly: USD 540.00")).toHaveClass("max-w-[6rem]");
-    expect(table.getByText("billed yearly: USD 540.00")).not.toHaveClass("whitespace-nowrap");
+    expect(table.getByText(/^billed yearly:/)).toHaveClass("max-w-[6rem]");
+    expect(table.getByText(/^billed yearly:/)).not.toHaveClass("whitespace-nowrap");
   });
 
   it("says so when no server matches the filters", async () => {

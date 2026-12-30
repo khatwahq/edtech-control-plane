@@ -25,6 +25,7 @@ from rest_framework.views import APIView
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
 from rbac import services as rbac
+from releases import services as releases
 
 from . import provisioning, ssh_keys
 from .exceptions import Forbidden
@@ -93,6 +94,14 @@ def _stages_data(row: ServerPrepare) -> list[dict]:
     ]
 
 
+def _steps_after_setup(row: ServerPrepare) -> bool:
+    """Whether this prepare goes on after the setup: a release that pins its server files does (from v1.3.1)."""
+    try:
+        return releases.listed_server_files(row.release) is not None
+    except releases.ScriptsRefused:  # no longer usable: what ran says it
+        return ServerPrepareStage.objects.filter(prepare=row).exists()  # guard: unscoped-ok: as in _stages_data
+
+
 def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
     if row is None:
         return None
@@ -124,6 +133,7 @@ def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
         "baseline_exit_status": row.baseline_exit_status,
         "baseline_log": row.baseline_log,
         "stages": _stages_data(row),
+        "steps_after_setup": _steps_after_setup(row),
         "root_line_removed": row.root_line_removed,
         "app_dir": f"/opt/edtech/{slug}" if slug else "",
         "version": row.version,

@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { Severity } from "@/components/ui/severity";
+import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { QUIET_REFUSALS, REFUSAL_TEXT, RESULT_TEXT, describeCode } from "./codes";
+import { QUIET_REFUSALS, REFUSAL_TEXT, RESULT_TEXT, describeCode, describeCodeIn } from "./codes";
 import type { Deployment } from "./deploymentsApi";
 
 /** How often the page asks again while something can still change (WORKFLOWS.md §2.4). */
@@ -23,6 +25,17 @@ export function deployErrorText(error: unknown): string {
   const code = apiError?.code;
   if (code && (Object.hasOwn(REFUSAL_TEXT, code) || code.startsWith("registry_"))) return describeCode(code);
   return describeApiError(error);
+}
+
+/** `deployErrorText` in the reader's language. */
+export function useDeployErrorText(): (error: unknown) => string {
+  const { language } = useT();
+  const tx = useBoardText();
+  return useCallback((error) => {
+    const code = (error as Partial<ApiError> | null)?.code;
+    if (code && (Object.hasOwn(REFUSAL_TEXT, code) || code.startsWith("registry_"))) return describeCodeIn(code, language);
+    return tx(describeApiError(error));
+  }, [language, tx]);
 }
 
 /**

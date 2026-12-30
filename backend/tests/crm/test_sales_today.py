@@ -127,6 +127,21 @@ def test_a_long_group_is_cut_and_counted_whole_and_tomorrow_is_beside_it(me, mon
     assert data["tomorrow"]["count"] == 6 and len(data["tomorrow"]["results"]) == 5
 
 
+def test_of_the_never_contacted_only_the_first_are_read(me, monkeypatch):
+    monkeypatch.setattr(sales_today, "GROUP_MAX", 2)
+    leads = [make_prospect(me.user, name=f"New {n}") for n in range(5)]
+    for lead in (leads[1], leads[4]):  # a follow-up done today without a contact: still never contacted, so not done
+        make_followup(lead, due_on=day(), done_at=timezone.now(), done_by=me.user)
+    make_followup(contacted(make_prospect(me.user), timedelta(days=7)), done_at=timezone.now(), done_by=me.user)
+    # guard: unscoped-ok: test
+    found = sales_today.groups(FollowUp.objects.all(), Prospect.objects.all(), timezone.now())
+    assert found["never_contacted"] == [(leads[0].pk, None), (leads[1].pk, None)]
+    assert (found["counts"]["never_contacted"], found["done"]) == (5, 1)
+    data = read(me)
+    group = data["groups"]["never_contacted"]
+    assert (group["count"], len(group["results"]), data["to_go"], data["done"]) == (5, 2, 5, 1)
+
+
 def test_the_queries_do_not_grow(me):
     def cost() -> int:
         with CaptureQueriesContext(connection) as seen:

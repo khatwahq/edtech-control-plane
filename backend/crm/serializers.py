@@ -97,7 +97,7 @@ def _next_followup(obj, now) -> dict | None:
 class ProspectSerializer(StrictModelSerializer):
     """A prospect in a list, with no contact data (§2.6; ``ProspectRowSerializer`` adds the masked phone). The
     queryset must ``select_related("assignee", "package")``. ``package``: the package the lead is interested in,
-    archived or not. ``next_follow_up`` is set when the queryset was annotated by ``views.with_next_followup`` (else
+    archived or not. ``next_follow_up`` is set when the queryset was annotated by ``lead_list.with_next_followup`` (else
     null)."""
 
     stage = serializers.CharField(source="stage_id", read_only=True)
@@ -174,8 +174,8 @@ def last_action(activity, now) -> dict | None:
 
 class ProspectRowSerializer(ProspectSerializer):
     """A row of the leads list: the prospect, its next step with its words, what was done last and its phone,
-    **masked**. The context holds the page's own ``actions``, ``steps`` and ``contacted`` (``views.row_facts``), so a
-    page costs a fixed number of queries."""
+    **masked**. The context holds the page's own ``actions``, ``steps`` and ``contacted`` (``lead_list.row_facts``), so
+    a page costs a fixed number of queries."""
 
     next_follow_up = serializers.SerializerMethodField()
     last_action = serializers.SerializerMethodField()
