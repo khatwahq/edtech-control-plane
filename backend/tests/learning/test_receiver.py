@@ -119,7 +119,9 @@ def test_the_same_revision_with_other_content_is_refused_and_told_the_highest(cl
     alert = Alert.objects.get(kind="learning.conflict")  # guard: unscoped-ok: test
     event = AuditEvent.objects.get(action="learning.conflict")  # guard: unscoped-ok: test
     assert event.outcome == "refused" and event.details["revision"] == 1
-    assert "240" not in alert.text + json.dumps(event.details)  # no figure of the document
+    ids_and_hashes = {"client_id", "server_id", "day", "revision", "content_sha256", "kept_content_sha256"}
+    assert set(event.details) <= ids_and_hashes  # no figure of the document
+    assert "240" not in alert.text.replace(platform.client.name, "").replace(platform.server.label, "")
 
 
 def test_the_state_of_a_day_is_taken_once(client, platform):
