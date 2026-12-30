@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useT } from "@/i18n";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -7,7 +9,7 @@ import { LabeledSelect } from "./select-field";
 const CURRENCY_NAMES: Record<string, string> = { EGP: "جنيه مصري", USD: "دولار", EUR: "يورو", SAR: "ريال سعودي", AED: "درهم إماراتي", GBP: "جنيه إسترليني" };
 
 /**
- * A currency picked, never typed. A recorded code outside the list stays offered, so an edit changes nothing by itself.
+ * A currency picked, never typed. A recorded code outside the list stays offered, also after another one is picked.
  * `none` is the empty choice's words.
  */
 export function CurrencySelect({ value, onValueChange, label, hint, error, required, none }: {
@@ -15,7 +17,8 @@ export function CurrencySelect({ value, onValueChange, label, hint, error, requi
 }) {
   const { language } = useT();
   const tx = useBoardText();
-  const codes = [...new Set([...Object.keys(CURRENCY_NAMES), ...(value ? [value] : [])])];
+  const [recorded] = useState(value);
+  const codes = [...new Set([...Object.keys(CURRENCY_NAMES), recorded, value])].filter(Boolean);
   return (
     <LabeledSelect label={label} hint={hint} error={error} required={required} value={value} onValueChange={onValueChange}
       options={[{ value: "", label: none ?? tx("Choose") }, ...codes.map((code) => ({ value: code, label: language === "ar" && CURRENCY_NAMES[code] ? `${CURRENCY_NAMES[code]} (\u2066${code}\u2069)` : code }))]} />
