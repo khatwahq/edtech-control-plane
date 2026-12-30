@@ -20,15 +20,19 @@ export function LibraryKeyField({ clientId, action, version, busy, onSent, words
 }) {
   const fill = useFilledBoardText();
   const id = useId();
-  const { send, sending } = useSendLibraryKey();
+  const { send, sending } = useSendLibraryKey(clientId);
+  const [empty, setEmpty] = useState(false);
   const [refused, setRefused] = useState<{ code?: string; status?: number } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const field = event.currentTarget.elements.namedItem("library_key") as HTMLInputElement;
-    const sent = send({ clientId, action, version }, field.value.trim());
+    const value = field.value.trim(); // the spaces and the line ends that a copy takes along
     field.value = "";
     setRefused(null);
+    setEmpty(!value);
+    if (!value) return field.focus();
+    const sent = send({ clientId, action, version }, value);
     const { error } = await sent;
     if (error) setRefused(error);
     else onSent();
@@ -45,6 +49,7 @@ export function LibraryKeyField({ clientId, action, version, busy, onSent, words
         </div>
         <span id={`${id}-note`} className="text-t3">{fill("It goes to the client's server. The panel does not keep it.")}</span>
       </div>
+      {empty && <p role="alert" className="m-0 text-bad">{fill("The field was empty, so nothing was sent. Paste the library's key first.")}</p>}
       {refused && <p role="alert" className="m-0 text-bad">{words(refused, fill)}{refused.code !== "owner_required" && ` ${fill("The field was emptied. Paste the key again.")}`}</p>}
     </form>
   );

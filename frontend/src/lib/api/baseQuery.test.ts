@@ -92,6 +92,23 @@ describe("baseQuery", () => {
     expect(result.error).toMatchObject({ code: "step_up_required" });
   });
 
+  it("asks for no code once the page that a request belongs to was left, and for the others wherever the person is", async () => {
+    const store = makeStore();
+    const whileOpen = vi.fn((url: string) => url !== "left/");
+    const own = extended.injectEndpoints({ endpoints: (build) => ({
+      left: build.mutation<unknown, void>({ query: () => ({ url: "left/", method: "POST" }), extraOptions: { whileOpen } }),
+      open: build.mutation<unknown, void>({ query: () => ({ url: "open/", method: "POST" }), extraOptions: { whileOpen } }),
+    }) });
+    const handler = vi.fn(async () => true);
+    setStepUpHandler(handler);
+    const fetchMock = stubSequence([403, STEP_UP], [403, STEP_UP], [200, {}]);
+    expect((await store.dispatch(own.endpoints.left.initiate())).error).toMatchObject({ code: "step_up_required" });
+    expect(handler).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await store.dispatch(own.endpoints.open.initiate())).data).toEqual({});
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it("does not open a step-up for any other 403", async () => {
     stubSequence([403, { status: 403, code: "permission_denied", message: "No.", fields: {} }]);
     const handler = vi.fn(async () => true);

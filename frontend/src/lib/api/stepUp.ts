@@ -11,6 +11,20 @@ export function setStepUpHandler(handler: StepUpHandler | null): void {
   stepUpHandler = handler;
 }
 
+let stepUpCanceller: ((purpose: string) => void) | null = null;
+
+export function setStepUpCanceller(canceller: ((purpose: string) => void) | null): void {
+  stepUpCanceller = canceller;
+}
+
 export async function requestStepUp(purpose: string): Promise<boolean> {
   return stepUpHandler ? stepUpHandler(purpose) : false;
+}
+
+/**
+ * Closes the open question for this purpose as cancelled, so that its request is never sent. For a page whose requests end with it (see
+ * `whileOpen` of the base query); nothing happens when another question, or none, is open.
+ */
+export function cancelStepUp(purpose: string): void {
+  stepUpCanceller?.(purpose);
 }

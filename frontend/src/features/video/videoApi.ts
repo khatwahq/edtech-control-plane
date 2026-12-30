@@ -1,4 +1,5 @@
 import { api } from "@/lib/api/api";
+import { cancelStepUp } from "@/lib/api/stepUp";
 
 /**
  * A client's library at the video service, as the panel sets it up (backend video/library_requests.py). The panel asks
@@ -86,6 +87,8 @@ export interface VideoLibrary {
   old_key?: { last4: string | null; since: string } | null;
   /** An older API's place for `connection.connected_at`. */
   connected_at?: string | null;
+  /** Only of an API that cannot set the library up by itself: the line a person runs on the client's server; null without a library or a main domain. */
+  server?: { command: string } | null;
   /** The newest job. */
   job: LibraryJob | null;
 }
@@ -94,6 +97,26 @@ export interface VideoLibrary {
 export const connectedAt = (library: VideoLibrary): string | null => library.connection?.connected_at ?? library.connected_at ?? null;
 
 export const libraryPath = (clientId: string, rest: string) => `video/clients/${encodeURIComponent(clientId)}/library/${rest}`;
+/** The step-up of every request about a client's library. */
+const LIBRARY_PURPOSE = "video.client";
+/** The clients whose library is on the page now, each as often as it is drawn. */
+const open = new Map<string, number>();
+/**
+ * A request of the library's card ends with its page while it waits for the code: the question closes as cancelled, and none is asked for after
+ * the page was left. One that is already on its way to the server goes on. Returns what the page calls when it is left.
+ */
+export function openLibrary(clientId: string): () => void {
+  open.set(clientId, (open.get(clientId) ?? 0) + 1);
+  return () => {
+    open.set(clientId, (open.get(clientId) ?? 1) - 1);
+    if (open.get(clientId) === 0) { open.delete(clientId); cancelStepUp(LIBRARY_PURPOSE); }
+  };
+}
+/** How the requests of the card go: it shows their errors itself, and they ask for a code only while it is there. */
+export const OF_THE_CARD = { silent: true, whileOpen: (url: string) => [...open.keys()].some((clientId) => url.startsWith(libraryPath(clientId, ""))) };
+/** One request at a time for a client, whoever shows the card: "sending" is kept in the store, so it is still there after a page was left and opened again. */
+export const oneAtATime = (what: string, clientId: string) => ({ fixedCacheKey: `video-library-${what}:${clientId}` });
+
 /** Refusals that mean the page is behind: it is read again. */
 const BEHIND = ["stale_version", "job_active", "already_linked", "not_linked"];
 /** What a request changes: the library; also when the page is behind; and the client too when it turns out to be archived. */
@@ -112,19 +135,19 @@ export const videoApi = api.injectEndpoints({
     }),
     requestLibraryJob: build.mutation<VideoLibrary, { clientId: string; action: LibraryAction; version: number }>({
       query: ({ clientId, action, version }) => ({ url: libraryPath(clientId, `${action}/`), method: "POST", body: { version } }),
-      extraOptions: { silent: true },
+      extraOptions: OF_THE_CARD,
       invalidatesTags: whatChanged,
     }),
     /** A person deleted the old key at the service: the reminder goes. */
     confirmOldKeyDeleted: build.mutation<unknown, { clientId: string; version: number }>({
       query: ({ clientId, version }) => ({ url: libraryPath(clientId, "old-key-deleted/"), method: "POST", body: { version } }),
-      extraOptions: { silent: true },
+      extraOptions: OF_THE_CARD,
       invalidatesTags: whatChanged,
     }),
     /** Links a library that is already at the service, after a person decided that it is this client's. */
     linkLibrary: build.mutation<unknown, { clientId: string; libraryId: string; version: number }>({
       query: ({ clientId, libraryId, version }) => ({ url: libraryPath(clientId, ""), method: "PUT", body: { library_id: libraryId, version } }),
-      extraOptions: { silent: true },
+      extraOptions: OF_THE_CARD,
       invalidatesTags: whatChanged,
     }),
   }),

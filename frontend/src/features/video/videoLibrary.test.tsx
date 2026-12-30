@@ -570,10 +570,10 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
 
   /** The server step's codes (wt/VIDEO_KEYS_CONTRACT.md v1.1, and the panel's own): the button after each, and whether the site is said to be as it was. */
   const SERVER_CODES: [code: string, button: string | null, site: RegExp | null][] = [
-    ["library_differs", "fix", /works as before/], ["other_domain", "fix", /works as before/], ["new_secrets_needed", "fix", /works as before/], ["wrong_client", "fix", /works as before/],
-    ["deploy_running", "again", /works as before/], ["config", "fix", /stays as it was/], ["unfinished_deploy", "fix", /stays as it was/], ["not_healthy_before", "fix", /already had a problem/],
-    ["write_failed", "again", /works as before/], ["rolled_back", "again", /old ones back\. The client's site works as before/], ["rollback_failed", "fix", /could not put the old ones back/], ["lost", "again", /puts the old values back/],
-    ["server_scripts_too_old", "finish", /works as before/], ["not_deployed", null, null], ["no_server", null, null], ["no_domain", "finish", null],
+    ["library_differs", "fix", /changed nothing on the client's site/], ["other_domain", "fix", /changed nothing on the client's site/], ["new_secrets_needed", "fix", /changed nothing on the client's site/], ["wrong_client", "fix", /changed nothing on the client's site/],
+    ["deploy_running", "again", /changed nothing on the client's site/], ["config", "fix", /changed nothing on the client's site/], ["unfinished_deploy", "fix", /changed nothing on the client's site/], ["not_healthy_before", "fix", /already had a problem/],
+    ["write_failed", "again", /changed nothing on the client's site/], ["rolled_back", "again", /last working ones back, and the site runs with them/], ["rollback_failed", "fix", /could not put the old ones back/], ["lost", "again", /not known what the server has now/],
+    ["server_scripts_too_old", "finish", /changed nothing on the client's site/], ["not_deployed", null, null], ["no_server", null, null], ["no_domain", "finish", null],
   ];
   const BUTTON: Record<string, string> = { fix: "It is put right, go on", again: "Try again", finish: "Finish the setup" };
   it.each(SERVER_CODES)("the server's %s has words of its own, says what became of the site, and offers what can help", async (failure_code, button, site) => {
@@ -701,6 +701,58 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
     cleanup();
     show({ library_version: 1, library_id: LIBRARY, connected_at: AT, job: job({ action: "connect" }) });
     expect((await box()).getByText(say("Test message asked for"))).toBeVisible();
+  });
+});
+
+describe("The client's video library: by hand, while the API cannot set it up by itself", () => {
+  const COMMAND = `sudo bash /usr/local/lib/edtech/video-install.sh --library ${LIBRARY} --site a.example.test --staff dashboard.a.example.test`;
+  const OLD_NONE: VideoLibrary = { library_version: 0, library_id: null, connected_at: null, server: null, job: null };
+  const OLD_LINKED: VideoLibrary = { ...OLD_NONE, library_version: 1, library_id: LIBRARY, server: { command: COMMAND } };
+  const names = (box: Awaited<ReturnType<typeof card>>) => box.getAllByRole("listitem").flatMap((item: HTMLElement) => within(item).queryAllByRole("heading").map((head) => head.textContent));
+
+  it.each(["en", "ar"] as const)("(%s) keeps every step a person needs: the line to run, and Connect after it", async (language) => {
+    const say = (en: string) => (language === "ar" ? BOARD_AR[en]! : en.replace(/ · \w+$/, ""));
+    const user = userEvent.setup();
+    const served = serve([OLD_LINKED]);
+    open(served, MANAGE, language);
+    const box = await card(language === "ar" ? "مكتبة الفيديو (VStream)" : undefined);
+    expect(names(box)).toEqual(["Create the library", "Get the two secrets from VStream", "Run this on the client's server", "Connect the library", "Switch on the feature"].map(say));
+    const line = box.getByText(COMMAND);
+    expect(line.textContent).toBe(COMMAND);
+    expect(line).toHaveClass("select-all", "whitespace-pre");
+    expect(line.parentElement).toHaveAttribute("dir", "ltr");
+    expect([...line.closest("section")!.querySelectorAll("code")].map((item) => item.textContent)).toEqual(["ssh -t", "v1.4.2", "edtech-ops-setup.sh", COMMAND]);
+    expect(box.queryAllByRole("textbox")).toEqual([]);
+    await user.click(box.getByRole("button", { name: say("Connect · state") }));
+    await user.type(within(await screen.findByRole("dialog")).getByRole("textbox"), "135790");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: language === "ar" ? "تأكيد" : "Confirm" }));
+    await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "connect/", body: { version: 1 } }]));
+  });
+
+  it("makes the library first, and says after a connect whose test message was not sent what to press", async () => {
+    open(serve([OLD_NONE]));
+    let box = await card();
+    expect(box.getAllByRole("button").map((item) => item.textContent)).toEqual(["Create library"]);
+    expect(box.getByText("The line appears here once the library is linked.")).toBeVisible();
+    cleanup();
+    open(serve([{ ...OLD_LINKED, job: job({ action: "connect", state: "failed", failure_code: "test_not_sent" }) }]));
+    box = await card();
+    expect(box.getByText("The settings are in place, but the test message was not sent. Press Connect.")).toBeVisible();
+    cleanup();
+    open(serve([{ ...OLD_LINKED, connected_at: AT, job: job({ action: "connect" }) }]));
+    box = await card();
+    expect(box.getByRole("button", { name: "Connect again" })).toBeVisible();
+    expect(box.getByText(/does not say that the message arrived/)).toBeVisible();
+  });
+
+  it("goes as soon as the API has steps or a connection of its own", async () => {
+    for (const own of [{ connection: null }, { job: job({ action: "setup", steps: STEPS("done", "waiting", "waiting", "waiting") }) }]) {
+      open(serve([{ ...OLD_LINKED, ...own }]));
+      const box = await card();
+      expect(names(box)).toEqual(["Create the library", "Write its settings", "Connect the server", "Test message"]);
+      expect(box.queryByText(COMMAND)).toBeNull();
+      cleanup();
+    }
   });
 });
 

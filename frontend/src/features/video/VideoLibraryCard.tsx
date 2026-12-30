@@ -25,9 +25,11 @@ import {
   ACTION_TEXT, CONTROL_TEXT, LOST_ANSWER, NEEDS_OTHERWISE, NEEDS_TEXT, NO_BUTTON_TEXT, OPTION_TEXT, OWNER_ADDS_KEY, PROTECTION_NEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, SITE_MAY_BE_DOWN, STATE_TEXT, STEP_TEXT, type ShownStep,
   WAITING_TEXT, WAITS_OTHERWISE, differingOptions, domainProblem, failureText, fixFirst, leavesSiteDown, onlyWaits, outcomeOf, protectionOf, stepsOf, unknownFailure,
 } from "./libraryCodes";
+import { LibraryByHand } from "./LibraryByHand";
 import { LibraryKeyField } from "./LibraryKeyField";
+import { useSendLibraryKey } from "./libraryKeyApi";
 import {
-  type LibraryAction, type LibraryJob, type LibraryServer, type LibrarySetting, type LibraryStepState, VIDEO_MANAGE, VIDEO_VIEW, type VideoLibrary, connectedAt, useConfirmOldKeyDeletedMutation, useGetVideoLibraryQuery,
+  type LibraryAction, type LibraryJob, type LibraryServer, type LibrarySetting, type LibraryStepState, VIDEO_MANAGE, VIDEO_VIEW, type VideoLibrary, connectedAt, oneAtATime, openLibrary, useConfirmOldKeyDeletedMutation, useGetVideoLibraryQuery,
   useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
 
@@ -61,9 +63,14 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   const opensFeatures = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // the Features tab's own
   const [poll, setPoll] = useState(0);
   const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true }); // an old failed read is not shown again
-  const [request, requesting] = useRequestLibraryJobMutation();
-  const [link, linking] = useLinkLibraryMutation();
-  const [forget, forgetting] = useConfirmOldKeyDeletedMutation();
+  const [request, requesting] = useRequestLibraryJobMutation(oneAtATime("job", client.id));
+  const [link, linking] = useLinkLibraryMutation(oneAtATime("link", client.id));
+  const [forget, forgetting] = useConfirmOldKeyDeletedMutation(oneAtATime("old-key", client.id));
+  const { sending: sendingKey } = useSendLibraryKey(client.id);
+  useEffect(() => openLibrary(client.id), [client.id]);
+  /** What was read before this page was opened says nothing of a request made meanwhile: no button until a fresh read. */
+  const [openedAt] = useState(Date.now);
+  const fresh = (library.fulfilledTimeStamp ?? 0) >= openedAt;
   const [rotating, setRotating] = useState(false);
   const [refused, setRefused] = useState<unknown>(null);
   /** What was on the page when a request was accepted: no second one until a read shows something newer. */
@@ -95,7 +102,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   const problem = domainProblem(client.domain);
   const linked = data.library_id !== null;
   const shown = `${newest?.id ?? ""} ${data.library_version}`; // a new job has a new id, a new link a new version
-  const busy = working || accepted === shown || requesting.isLoading || linking.isLoading || forgetting.isLoading;
+  const busy = working || !fresh || accepted === shown || requesting.isLoading || linking.isLoading || forgetting.isLoading || sendingKey;
   const when = (value: string) => `${formatInstantDayShortIn(value, language)} · ${formatClock(value)}`;
   const version = data.library_version;
   const settle = (result: { error?: unknown }) => {
@@ -107,6 +114,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
     <Button type="button" size="compact" variant={variant} disabled={busy} onClick={() => void ask(action)}>{fill(label)}</Button>
   );
   const automatic = data.connection !== undefined || job?.steps !== undefined; // else an older API, which only makes the library
+  const byHand = !automatic && data.server !== undefined; // the API gives the line to run: today's way stays until it has its own
   const steps = stepsOf(data);
   const byName = Object.fromEntries(steps.map((step) => [step.name, step])) as Record<ShownStep["name"], ShownStep>;
   const allDone = steps.every((step) => step.state === "done");
@@ -117,9 +125,10 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   const found = !linked && job && (job.failure_code === "library_exists" || byName.create.failure_code === "library_exists") ? job : null;
   const outcome = job && !told ? outcomeOf(job) : { said: [], next: [] };
   const protection = protectionOf(newest, data.library_id);
-  const starts = manages && !problem && !working && (automatic ? !allDone && !onlyWaits(steps) : !linked) && !found?.library_id;
+  const starts = manages && !problem && !working && (automatic ? !allDone && !onlyWaits(steps) : !linked) && !found?.library_id && !byHand;
   const asksKey = job?.needs === "library_key" && manages && !problem && !working;
-  const start = !automatic ? "Create library" : stopped || lost ? (fixFirst(steps, job) ? "It is put right, go on" : "Try again") : steps.some((step) => step.state === "done" || step.state === "waiting") ? "Finish the setup" : "Set up the library";
+  const connect = connectedAt(data) ? "Connect again" : "Connect · state";
+  const start = !automatic ? (byHand && linked ? connect : "Create library") : stopped || lost ? (fixFirst(steps, job) ? "It is put right, go on" : "Try again") : steps.some((step) => step.state === "done" || step.state === "waiting") ? "Finish the setup" : "Set up the library";
   // what to press is said only where the button is; anyone else reads who can go on
   const has = manages && !problem && (job?.action === "create" && job.failure_code !== "created_not_set_up" ? !linked : linked);
   const noButton = (outcome.next.length > 0 || found || stopped || lost || data.old_key) && !manages ? NO_BUTTON_TEXT[archived ? "archived" : "permission"] : null;
@@ -139,7 +148,10 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   return frame(
     <>
       {problem && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill(REFUSAL_TEXT[problem]!)}</p>}
-      <ol aria-label={fill("Steps of the setup")} className="m-0 flex list-none flex-col p-0">
+      {byHand ? (
+        <LibraryByHand library={data} opensFeatures={opensFeatures} featuresPath={`/clients/${client.id}?tab=features`} when={when} fill={fill} create={!linked && !found?.library_id && button("create", "Create library", "default")} connect={linked && button("connect", connect, connected ? "secondary" : "default")}
+          about={linked ? <>{fill(PROTECTION_TEXT[protection])}{protection === "unchecked" && manages && !problem && ` ${fill(PROTECTION_NEXT)}`}</> : fill(STEP_TEXT.create[1])} />
+      ) : <ol aria-label={fill("Steps of the setup")} className="m-0 flex list-none flex-col p-0">
         <Step n={1} step={byName.create} when={when} fill={fill} badge={byName.create.state === "done" ? <StepBadge state="done" code="" done="Linked · state" fill={fill} /> : undefined}>{byName.create.state !== "done" && plain(byName.create)}</Step>
         <Step n={2} step={byName.settings} when={when} fill={fill} badge={byName.settings.state === "done" && protection === "wrong" ? <StatusBadge tone="warn" dot>{fill("Different")}</StatusBadge> : undefined}>
           {linked && ["done", "none"].includes(byName.settings.state) && !(byName.settings.state === "done" && protection === "unchecked") ? (
@@ -154,15 +166,15 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
         <Step n={4} step={byName.test} when={when} fill={fill} badge={byName.test.state === "done" ? <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge> : undefined}>
           {byName.test.state === "done" ? <span>{fill("This does not say that the message arrived: check it on the client's platform.")}</span> : plain(byName.test)}
         </Step>
-      </ol>
+      </ol>}
       {job?.needs && !working && !asksKey && <Needs what={job.needs} fill={fill} />}
       {asksKey && !isOwner(me) && <p role="status" className={NOTE}>{fill(OWNER_ADDS_KEY)}</p>}
       {asksKey && isOwner(me) && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} onSent={() => setAccepted(shown)} />}
       {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? LOST_ANSWER : failureText(lost.failure_code))}{lost.state === "failed" && <Code code={unknownFailure(lost.failure_code)} />}</p>}
       {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
       {starts && !asksKey && <div><Button type="button" size="compact" variant={fixFirst(steps, job) ? "secondary" : "default"} disabled={busy} onClick={() => void ask(automatic ? "setup" : "create")}>{fill(start)}</Button></div>}
-      {!automatic && linked && !connected && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The panel cannot do the rest by itself yet.")}</p>}
-      {allDone && (
+      {!automatic && !byHand && linked && !connected && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The panel cannot do the rest by itself yet.")}</p>}
+      {allDone && !byHand && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] leading-[1.7] text-t2">
           <span>{fill("What is left: in Features, switch on VStream video and send the file to the server.")}</span>
           {opensFeatures && <TextLink to={`/clients/${client.id}?tab=features`}>{fill("Features")}</TextLink>}
@@ -182,7 +194,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
             )}
             {linked && <span className="ms-auto flex flex-wrap gap-2">{button("check", "Check settings")}{button("apply", "Apply settings")}</span>}
           </div>
-          {outcome.said.length > 0 && job && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[...outcome.said, ...(has ? outcome.next.filter((text) => starts || !text.includes("{button}")) : [])].map((text) => fill(text, { button: fill(start) })).join(" ")}{job.state === "failed" && <Code code={unknownFailure(job.failure_code)} />}</p>}
+          {outcome.said.length > 0 && job && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[...outcome.said, ...(has ? outcome.next.filter((text) => starts || byHand || !text.includes("{button}")) : [])].map((text) => fill(text, { button: fill(start) })).join(" ")}{job.state === "failed" && <Code code={unknownFailure(job.failure_code)} />}</p>}
           {found && (found.library_id ? (
             <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
               <span>{fill("Its number is below.")}{manages && ` ${fill("Check in VStream that it is this client's, then link it.")}`}</span>

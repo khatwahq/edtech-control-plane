@@ -11,6 +11,8 @@ export interface RequestOptions {
   silent?: boolean;
   /** Auth endpoints (login, TOTP, links): a 401 there is an answer for the form, not a signed-out session. */
   noAuthRedirect?: boolean;
+  /** Says whether the page that asks is still there: no code is asked for after it was left. Without it, a request asks wherever the person is. */
+  whileOpen?: (url: string) => boolean;
 }
 
 /** Same origin only: an absolute URL built from the page's own origin, so no request can leave it. */
@@ -56,7 +58,8 @@ export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, Reque
     const first = toApiError(result.error);
     if (first.status === 403 && first.code === "step_up_required" && first.purpose) {
       // One dialog, one retry: a second step_up_required is returned to the caller, never looped.
-      if (await requestStepUp(first.purpose)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
+      const url = typeof args === "string" ? args : args.url;
+      if (extraOptions?.whileOpen?.(url) !== false && await requestStepUp(first.purpose)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
     }
   }
   if (!result.error) return { data: result.data, meta: result.meta };

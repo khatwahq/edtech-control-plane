@@ -38,19 +38,19 @@ export const FAILURE_TEXT: Record<string, string> = {
   client_archived: "The client was archived before it started. Nothing was sent.",
   client_changed: "The client's domain changed before it started. Nothing was sent.",
   link_changed: "The client's library changed before it started. Nothing was sent.",
-  // the client's server (Platform's `video-install set`, v1.1): each says what became of the client's site
-  library_differs: "The server is set to another library, so the panel left it. Nothing changed, and the client's site works as before. Check first which library is this client's.",
-  other_domain: "The client's sites do not belong to this server's domain. Nothing changed, and the client's site works as before. Check the client's domain in the panel.",
-  new_secrets_needed: "The server still has values of the old library, and the panel did not have all the new ones. Nothing changed, and the client's site works as before. Tell a technical person.",
-  wrong_client: "This server says that it belongs to another client. Nothing changed, and the client's site works as before. Check the server's client and address in the panel.",
-  deploy_running: "A deploy is running on the server. Nothing changed, and the client's site works as before. Try again when it ends.",
-  config: "The server's settings file is missing something. Nothing changed, and the client's site stays as it was. Tell a technical person.",
-  unfinished_deploy: "An earlier deploy on this server did not finish. Nothing changed, and the client's site stays as it was. Finish that deploy first.",
-  not_healthy_before: "The client's site already had a problem, so the panel did not touch it. Nothing changed. Look at the server's status first.",
-  write_failed: "The server could not save the new values. Nothing changed, and the client's site works as before. Try again. If it happens again, tell a technical person.",
-  rolled_back: "The site did not start well with the new values, so the server put the old ones back. The client's site works as before. Try again. If it happens again, tell a technical person.",
+  // the client's server (Platform's `video-install set`, v1.1): each says only what the script makes sure of. It looks at the site's health after it checked the request, so before that the panel can say that it changed nothing, not that the site works
+  library_differs: "The server is set to another library, so the panel left it. The panel changed nothing on the client's site. Check first which library is this client's.",
+  other_domain: "The client's sites do not belong to this server's domain. The panel changed nothing on the client's site. Check the client's domain in the panel.",
+  new_secrets_needed: "The server still has values of the old library, and the panel did not have all the new ones. The panel changed nothing on the client's site. Tell a technical person.",
+  wrong_client: "This server says that it belongs to another client. The panel changed nothing on the client's site. Check the server's client and address in the panel.",
+  deploy_running: "A deploy is running on the server. The panel changed nothing on the client's site. Try again when it ends.",
+  config: "The server is not ready for this: something it needs is missing, or cannot be read. The panel changed nothing on the client's site. Tell a technical person.",
+  unfinished_deploy: "An earlier deploy on this server did not finish. The panel changed nothing on the client's site. Finish that deploy first.",
+  not_healthy_before: "The client's site already had a problem, so the panel changed nothing on it. Look at the server's status first.",
+  write_failed: "The server could not save the new values. The panel changed nothing on the client's site. Try again. If it happens again, tell a technical person.",
+  rolled_back: "The site did not start well with the new values, so the server put the last working ones back, and the site runs with them. Try again. If it happens again, tell a technical person.",
   rollback_failed: "The new values did not work, and the server could not put the old ones back.",
-  lost: "The server's answer was lost. It finishes by itself, or puts the old values back. Try again: the panel asks the server first what it has.",
+  lost: "The server's answer was lost, so it is not known what the server has now. Try again: the panel asks the server first.",
 };
 /** The one end that may leave the client's site down: said first, and as strongly as the panel can. */
 export const SITE_MAY_BE_DOWN = "The client's site may be down. Call a technical person now.";
@@ -133,7 +133,7 @@ export const WAITING_TEXT: Record<string, [badge: string, text: string]> = {
   not_deployed: ["Waiting for the first deploy", "It goes on after the client's platform is deployed for the first time."],
   no_server: ["Waiting for the client's server", "The client has no server in service yet."],
   no_domain: ["Waiting for the client's domain", "Record the client's main domain first."],
-  server_scripts_too_old: ["Waiting for the server's update", "The files on the server are older than this step needs. A technical person updates them once. The client's site works as before."],
+  server_scripts_too_old: ["Waiting for the server's update", "The files on the server are older than this step needs. A technical person updates them once. The panel changed nothing on the client's site."],
 };
 export const WAITS_OTHERWISE: [badge: string, text: string] = ["Waiting · state", "It waits for something outside this step."];
 /** A lost answer: the setup looks for what was done before it does it again. */
