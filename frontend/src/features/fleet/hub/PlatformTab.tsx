@@ -10,6 +10,7 @@ import { ClientDeployments } from "@/features/deployments/ClientDeployments";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
 import { STATE_INFO } from "@/features/deployments/codes";
 import { useGetServerStatusQuery } from "@/features/status/statusApi";
+import { VideoLibraryCard } from "@/features/video/VideoLibraryCard";
 import { HEALTH_TEXT, healthOf, useClientHealth } from "./hubData";
 import { cairoDayOf, cairoToday, formatClock, formatInstantDayIn, formatInstantDayShortIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
@@ -142,6 +143,7 @@ export function PlatformTab({ client, readsServers }: { client: ClientDetail; re
   return (
     <div className="flex flex-col gap-5">
       {readsServers && <ServersAndDomain client={client} />}
+      <VideoLibraryCard client={client} />
       <div className={`${BOX} [&>section]:border-t-0 [&>section]:pt-0`}><PinSection client={client} canManage={hasPermission(me, "clients.manage")} /></div>
       {deployReaders.some((key) => hasPermission(me, key)) && <div className={BOX}><ClientDeployments client={client} /></div>}
     </div>

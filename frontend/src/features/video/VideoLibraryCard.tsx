@@ -1,0 +1,184 @@
+import { type ReactNode, useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/field";
+import { QueryError } from "@/components/ui/query-error";
+import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
+import { hasPermission } from "@/features/auth/permissions";
+import { useMe } from "@/features/auth/useMe";
+import type { ClientDetail } from "@/features/fleet/fleetApi";
+import { Card, TextLink } from "@/features/fleet/hub/parts";
+import { SelectableValue } from "@/features/fleet/SelectableValue";
+import { useT } from "@/i18n";
+import { describeApiError } from "@/lib/api/errorMessages";
+import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
+import { cn } from "@/lib/utils";
+import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import { ACTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText } from "./libraryCodes";
+import {
+  type LibraryAction, type LibraryJob, type LibrarySetting, VIDEO_MANAGE, VIDEO_VIEW, useGetVideoLibraryQuery, useLinkLibraryMutation, useRequestLibraryJobMutation,
+} from "./videoApi";
+
+const POLL_MS = 5_000;
+const JOB_TONE: Record<LibraryJob["state"], BadgeTone> = { queued: "neutral", running: "blue", done: "ok", failed: "bad", unknown: "warn" };
+const SETTING_TONE: Record<LibrarySetting["state"], BadgeTone> = { same: "ok", differs: "warn", not_reported: "neutral" };
+const SETTING_STATE: Record<LibrarySetting["state"], string> = { same: "As it should be", differs: "Different", not_reported: "Not reported" };
+
+/**
+ * The client's library at VStream, step by step: made by the panel, then the two secrets a person takes from VStream to
+ * the client's own server, then connected. The panel never asks for those secrets, so there is no field here. Not drawn
+ * without video.view, nor while the API answers 404 (the switch is off).
+ */
+export function VideoLibraryCard({ client }: { client: ClientDetail }) {
+  return hasPermission(useMe(), VIDEO_VIEW) ? <Library client={client} /> : null;
+}
+
+function Library({ client }: { client: ClientDetail }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const manages = hasPermission(useMe(), VIDEO_MANAGE) && client.status !== "archived";
+  const [poll, setPoll] = useState(0);
+  const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true });
+  const [request, requesting] = useRequestLibraryJobMutation();
+  const [link, linking] = useLinkLibraryMutation();
+  const [refused, setRefused] = useState<unknown>(null);
+  const data = library.currentData;
+  // a create that ended without a link says nothing any more once a person linked the library by hand
+  const newest = data?.job ?? null;
+  const settled = newest?.action === "create" && data?.server && !["", "created_not_set_up"].includes(newest.failure_code);
+  const job = settled ? null : newest;
+  const working = job?.state === "queued" || job?.state === "running";
+  useEffect(() => setPoll(working ? POLL_MS : 0), [working]);
+
+  const title = fill("Video library (VStream)");
+  if ((library.error as { status?: number } | undefined)?.status === 404) return null;
+  if (!data) return library.isError ? <Card title={title}><QueryError compact title={fill("Could not load")} error={library.error} retry={library.refetch} /></Card> : null;
+
+  const problem = domainProblem(client.domain);
+  const linked = data.server !== null;
+  const busy = working || requesting.isLoading || linking.isLoading;
+  const when = (value: string) => `${formatInstantDayShortIn(value, language)} · ${formatClock(value)}`;
+  const version = data.library_version;
+  const settle = (result: { error?: unknown }) => setRefused(result.error ?? null);
+  const ask = async (action: LibraryAction) => settle(await request({ clientId: client.id, action, version }));
+  const button = (action: LibraryAction, label: string, variant: "default" | "secondary" = "secondary") => manages && !problem && (
+    <Button type="button" size="compact" variant={variant} disabled={busy} onClick={() => void ask(action)}>{fill(label)}</Button>
+  );
+  const found = job?.failure_code === "library_exists" && !linked ? job : null;
+  const code = (refused as { code?: string } | null)?.code;
+  const outcome = job && outcomeText(job);
+
+  return (
+    <Card title={title}>
+      {problem && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill(REFUSAL_TEXT[problem]!)}</p>}
+      <ol className="m-0 flex list-none flex-col p-0">
+        <Step n={1} title={fill("Create the library")} badge={linked && <StatusBadge tone="ok" dot>{fill("Linked · state")}</StatusBadge>} action={!linked && button("create", "Create library", "default")}>
+          {fill("The panel makes it at VStream with this client's name, protected and open only to the client's own sites.")}
+        </Step>
+        <Step n={2} title={fill("Get the two secrets from VStream")}>
+          {fill("In VStream's dashboard, open this library, make its API key and show its webhook secret. Keep them there until the next step: never write them in the panel, a chat or an email.")}
+        </Step>
+        <Step n={3} title={fill("Run this on the client's server")}>
+          {fill("It asks for the two secrets there. It works only after this release's server setup has run on that server.")}
+          {data.server ? (
+            <span className="mt-1.5 block">
+              <SelectableValue value={data.server.command} label="Command" />
+              <span className="mt-1 block text-[12px] text-t3">{fill("Click the line to select it, then copy it.")}</span>
+            </span>
+          ) : <span className="mt-1 block text-t3">{fill("The line appears here once the library is linked.")}</span>}
+        </Step>
+        <Step n={4} title={fill("Connect the library")} badge={data.connected_at && <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge>}
+          action={linked && button("connect", data.connected_at ? "Connect again" : "Connect · state", data.connected_at ? "secondary" : "default")}>
+          {data.connected_at
+            ? fill("Last asked for: {when}. This does not say that the message arrived: check it on the client's platform.", { when: when(data.connected_at) })
+            : fill("After step 3: VStream then sends its messages to the client's server, and a test message is asked for.")}
+        </Step>
+        <Step n={5} title={fill("Switch on the feature")} action={<TextLink to="?tab=features">{fill("Features")}</TextLink>}>
+          {fill("In Features, switch on VStream video and send the file to the server.")}
+        </Step>
+      </ol>
+      <FormError message={refused ? (code && REFUSAL_TEXT[code] ? fill(REFUSAL_TEXT[code]) : describeApiError(refused)) : null} />
+      {(job || linked) && (
+        <div className="flex flex-col gap-3 border-t border-line pt-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {job && (
+              <>
+                <span className="text-[12.5px] font-medium text-t2">{fill(ACTION_TEXT[job.action])}</span>
+                <StatusBadge tone={JOB_TONE[job.state]} dot>{fill(STATE_TEXT[job.state])}</StatusBadge>
+                <span className="text-[12px] text-t3">{when(job.finished_at ?? job.created_at)}</span>
+              </>
+            )}
+            {linked && <span className="ms-auto flex flex-wrap gap-2">{button("check", "Check settings")}{button("apply", "Apply settings")}</span>}
+          </div>
+          {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
+          {outcome && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(outcome)}</p>}
+          {found && (found.library_id ? (
+            <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
+              <span>{fill("Its number is below. Check in VStream that it is this client's, then link it.")}</span>
+              <SelectableValue value={found.library_id} label="Library number" />
+              {manages && (
+                <Button type="button" size="compact" variant="secondary" disabled={busy}
+                  onClick={() => void link({ clientId: client.id, libraryId: found.library_id!, version }).then(settle)}>{fill("Link this library")}</Button>
+              )}
+            </div>
+          ) : <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("There is more than one with this name. Leave one of them with it in VStream, then press Create library again.")}</p>)}
+          {job && job.settings.length > 0 && <Settings rows={job.settings} before={job.settings_before} fill={fill} />}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Step({ n, title, badge, action, children }: { n: number; title: string; badge?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  return (
+    <li className={cn("flex gap-3 py-3", n > 1 && "border-t border-line")}>
+      <span aria-hidden="true" className="flex size-[22px] flex-none items-center justify-center rounded-full bg-soft text-[12px] font-semibold text-t2">{n}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-h-[22px] flex-wrap items-center gap-2.5">
+          <h3 className="m-0 text-[13.5px] font-medium text-t1">{title}</h3>{badge}
+          {action && <span className="ms-auto flex">{action}</span>}
+        </div>
+        <div className="text-[12.5px] leading-[1.7] text-t3">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+/** Each setting, what it should be and what VStream has. An object is told by the options of it that differ. */
+function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: LibrarySetting[]; fill: FilledText }) {
+  const { language } = useT();
+  const label = (name: string) => fill(SETTING_TEXT[name] ?? name);
+  const value = (of: unknown): ReactNode => typeof of === "boolean" ? fill(of ? "Yes · state" : "No · state")
+    : of === null || of === undefined || of === "" ? "—"
+      : <bdi className="break-all">{Array.isArray(of) ? of.join(", ") : String(of)}</bdi>;
+  const isObject = (of: unknown) => of !== null && typeof of === "object" && !Array.isArray(of);
+  const fixed = before.filter((row) => row.state === "differs" && rows.find((now) => now.name === row.name)?.state === "same");
+  const wrong = rows.filter((row) => row.state !== "same");
+  return (
+    <div className="flex flex-col gap-2 text-[12.5px]">
+      {fixed.length > 0 && <p className="m-0 leading-[1.7] text-t2">{fill("Put right: {list}.", { list: fixed.map((row) => label(row.name)).join(language === "ar" ? "، " : ", ") })}</p>}
+      <details open={wrong.length > 0} className="rounded-xl border border-line">
+        <summary className="cursor-pointer px-3.5 py-2.5 text-t2">
+          {wrong.length === 0 ? fill("Every setting is as it should be") : fill("Settings that need a look: {n} of {all}", { n: wrong.length, all: rows.length })}
+        </summary>
+        <ul className="m-0 list-none border-t border-line p-0">
+          {rows.map((row) => (
+            <li key={row.name} className="flex flex-col gap-1 border-t border-line px-3.5 py-2.5 first:border-t-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-t1">{label(row.name)}</span>
+                <StatusBadge tone={SETTING_TONE[row.state]} dot className="ms-auto">{fill(SETTING_STATE[row.state])}</StatusBadge>
+              </div>
+              {row.state === "differs" && (isObject(row.wanted) ? (
+                <span className="text-t3">{fill("Different options:")} <bdi className="break-all">{differingOptions(row.wanted, row.found).join(", ")}</bdi></span>
+              ) : (
+                <span className="flex flex-wrap gap-x-5 gap-y-0.5 text-t3"><span>{fill("Should be:")} {value(row.wanted)}</span><span>{fill("In VStream:")} {value(row.found)}</span></span>
+              ))}
+              {row.state === "differs" && !row.applied && <span className="text-t3">{fill("The panel only shows this one. Change it in VStream.")}</span>}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}

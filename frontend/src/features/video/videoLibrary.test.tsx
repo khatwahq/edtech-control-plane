@@ -1,0 +1,227 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { BOARD_AR } from "@/i18n/designBoards";
+import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { readSources } from "@/test/files";
+import { renderApp } from "@/test/renderApp";
+
+import { ALL_TEXTS, differingOptions, domainProblem } from "./libraryCodes";
+import type { LibraryJob, LibrarySetting, VideoLibrary } from "./videoApi";
+
+const CLIENT = {
+  id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
+  support_until: null, contract_start: null, contract_end: null, notes: "", domain: "a.example.test", version: 1,
+  pinned_release: null, pinned_release_tag: null, pin_attention: null, update_eligibility: { allowed: true, reason: "support_active" },
+  created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", contacts: [],
+};
+const COMMAND = "sudo bash /usr/local/lib/edtech/video-install.sh --library 11111111-1111-4111-8111-111111111111 --site a.example.test,www.a.example.test --staff dashboard.a.example.test";
+const LIBRARY = "11111111-1111-4111-8111-111111111111";
+const NONE: VideoLibrary = { library_version: 0, connected_at: null, server: null, job: null };
+const LINKED: VideoLibrary = { library_version: 1, connected_at: null, server: { command: COMMAND }, job: null };
+const job = (extra: Partial<LibraryJob> = {}): LibraryJob => ({
+  id: "j1", action: "create", state: "done", failure_code: "", library_name: "client-a", domains: ["a.example.test"], library_id: LIBRARY,
+  settings_before: [], settings: [], created_at: "2026-12-30T10:00:00Z", finished_at: "2026-12-30T10:01:00Z", ...extra,
+});
+const setting = (extra: Partial<LibrarySetting>): LibrarySetting => ({ name: "basic_drm_enabled", group: "drm", wanted: true, found: true, state: "same", applied: false, ...extra });
+
+interface Sent { method: string; path: string; body: unknown }
+/** `answers` are the reads in order, the last one again and again. */
+function serve(answers: (VideoLibrary | Response)[], { client = {}, write }: { client?: object; write?: (sent: Sent) => Response } = {}) {
+  const sent: Sent[] = [];
+  let read = 0, proven = false;
+  const handler = async (request: Request, url: URL) => {
+    if (url.pathname === "/api/clients/c1/") return Response.json({ ...CLIENT, ...client });
+    if (url.pathname === "/api/servers/") return Response.json(page([]));
+    if (url.pathname === "/api/clients/c1/running/") return Response.json({ results: [] });
+    if (url.pathname === "/api/auth/step-up/") { proven = true; return new Response(null, { status: 204 }); }
+    if (!url.pathname.startsWith("/api/video/")) return undefined;
+    if (request.method === "GET") {
+      const answer = answers[Math.min(read++, answers.length - 1)]!;
+      return answer instanceof Response ? answer.clone() : Response.json(answer);
+    }
+    if (!url.pathname.endsWith("/check/") && !proven) return apiError(403, "step_up_required", { purpose: "video.client" });
+    const one = { method: request.method, path: url.pathname.replace("/api/video/clients/c1/library/", ""), body: await request.json() as unknown };
+    sent.push(one);
+    return write?.(one) ?? Response.json(NONE, { status: 202 });
+  };
+  return { handler, sent };
+}
+const VIEW = ["clients.view", "servers.view", "video.view"];
+const MANAGE = [...VIEW, "video.manage"];
+const open = (served: ReturnType<typeof serve>, keys = MANAGE, language: "en" | "ar" = "en") =>
+  renderApp("/clients/c1?tab=platform", { ...meWith(...keys), language }, served.handler);
+const card = async (name = "Video library (VStream)") => within((await screen.findByRole("heading", { name, level: 2 })).closest("section")!);
+async function confirm(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+  expect(dialog.getByText(/Change a client's video library/)).toBeVisible();
+  await user.type(dialog.getByLabelText("Authenticator code"), "135790");
+  await user.click(dialog.getByRole("button", { name: "Confirm" }));
+}
+
+describe("The client's video library: who sees it", () => {
+  it("asks for nothing without video.view", async () => {
+    const { fetch } = open(serve([NONE]), ["clients.view", "servers.view"]);
+    expect(await screen.findByRole("heading", { name: "Data and video" })).toBeVisible();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/video/"))).toEqual([]);
+    expect(screen.queryByText("Video library (VStream)")).toBeNull();
+  });
+
+  it("is not there while the API answers 404, and says so when the read fails", async () => {
+    const { fetch } = open(serve([apiError(404, "not_found")]));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/video/clients/c1/library/job/"));
+    expect(await screen.findByRole("heading", { name: "Data and video" })).toBeVisible();
+    expect(screen.queryByText("Video library (VStream)")).toBeNull();
+  });
+
+  it("a failed read says so, with Try again", async () => {
+    open(serve([apiError(500, "server_error")]));
+    expect((await card()).getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it.each([["a viewer", VIEW, {}], ["an archived client", MANAGE, { status: "archived" }]])("reads only for %s", async (_who, keys, client) => {
+    open(serve([LINKED], { client }), keys);
+    const box = await card();
+    expect(box.getByText(COMMAND)).toBeVisible();
+    expect(box.queryAllByRole("button")).toEqual([]);
+  });
+});
+
+describe("The client's video library: its steps", () => {
+  it("creates with a fresh code and the version read, then follows the job to its end", async () => {
+    const user = userEvent.setup();
+    const served = serve([{ ...NONE, library_version: 3 }, { ...NONE, library_version: 3, job: job({ state: "queued", finished_at: null }) }, { ...LINKED, job: job() }]);
+    open(served);
+    const box = await card();
+    expect(box.getAllByRole("heading", { level: 3 }).map((item) => item.textContent)).toEqual([
+      "Create the library", "Get the two secrets from VStream", "Run this on the client's server", "Connect the library", "Switch on the feature"]);
+    expect(box.queryByRole("button", { name: "Connect" })).toBeNull();
+    await user.click(box.getByRole("button", { name: "Create library" }));
+    await confirm(user);
+    expect(await box.findByText("Waiting")).toBeVisible();
+    expect(served.sent).toEqual([{ method: "POST", path: "create/", body: { version: 3 } }]);
+    expect(box.getByRole("button", { name: "Create library" })).toBeDisabled();
+    expect(await box.findByText("Linked", undefined, { timeout: 9000 })).toBeVisible(); // read again by itself
+    expect(box.getByText(COMMAND)).toBeVisible();
+    expect(box.getByRole("button", { name: "Connect" })).toBeEnabled();
+  }, 20_000);
+
+  it("a check needs no code; connect and apply do", async () => {
+    const user = userEvent.setup();
+    const served = serve([LINKED]);
+    open(served);
+    const box = await card();
+    await user.click(box.getByRole("button", { name: "Check settings" }));
+    await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "check/", body: { version: 1 } }]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(box.getByRole("button", { name: "Connect" })).toBeEnabled());
+    await user.click(box.getByRole("button", { name: "Connect" }));
+    await confirm(user);
+    await waitFor(() => expect(served.sent.at(-1)).toEqual({ method: "POST", path: "connect/", body: { version: 1 } }));
+  });
+
+  it("says the test message was asked for, never that it arrived", async () => {
+    open(serve([{ ...LINKED, connected_at: "2026-12-30T10:00:00Z", job: job({ action: "connect" }) }]));
+    const box = await card();
+    expect(box.getByText("Test message asked for")).toBeVisible();
+    expect(box.getByText(/does not say that the message arrived/)).toBeVisible();
+    expect(box.getByRole("button", { name: "Connect again" })).toBeVisible();
+  });
+
+  it("has no field to type in, and warns against writing the secrets here", async () => {
+    open(serve([LINKED]));
+    const box = await card();
+    expect(box.queryAllByRole("textbox")).toEqual([]);
+    expect(box.getByText(/never write them in the panel/)).toBeVisible();
+  });
+
+  it.each([["", "Record the client's main domain first."], ["www.a.example.test", "The client's domain must be the main one, without www., api. or dashboard."]])("with the domain %j asks for the main one, and offers no request", async (domain, text) => {
+    open(serve([NONE], { client: { domain } }));
+    const box = await card();
+    expect(box.getByText(text)).toBeVisible();
+    expect(box.queryAllByRole("button")).toEqual([]);
+  });
+});
+
+describe("The client's video library: how a request ended", () => {
+  it("an unsure create sends the person to VStream first", async () => {
+    open(serve([{ ...NONE, job: job({ state: "unknown", failure_code: "network", library_id: null }) }]));
+    const box = await card();
+    expect(box.getByText("Not sure")).toBeVisible();
+    expect(box.getByText(/^The library may have been made. Look in VStream first/)).toBeVisible();
+    expect(box.queryByText("The panel could not reach VStream.")).toBeNull();
+  });
+
+  it("a library that is already there is linked by a person's decision, with a code", async () => {
+    const user = userEvent.setup();
+    const exists = job({ state: "failed", failure_code: "library_exists" });
+    const served = serve([{ ...NONE, job: exists }, { ...LINKED, job: exists }], { write: () => Response.json({}, { status: 201 }) });
+    open(served);
+    const box = await card();
+    expect(box.getByText(LIBRARY)).toBeVisible();
+    await user.click(box.getByRole("button", { name: "Link this library" }));
+    await confirm(user);
+    expect(await box.findByText("Linked")).toBeVisible();
+    expect(served.sent).toEqual([{ method: "PUT", path: "", body: { library_id: LIBRARY, version: 0 } }]);
+    expect(box.queryByText(/already has a library/)).toBeNull(); // the old request says nothing any more
+  });
+
+  it("several libraries of that name: none is offered", async () => {
+    open(serve([{ ...NONE, job: job({ state: "failed", failure_code: "library_exists", library_id: null }) }]));
+    const box = await card();
+    expect(box.getByText(/There is more than one with this name/)).toBeVisible();
+    expect(box.queryByRole("button", { name: "Link this library" })).toBeNull();
+  });
+
+  it("a code this page does not know is still a failure", async () => {
+    open(serve([{ ...NONE, job: job({ state: "failed", failure_code: "something_new" }) }]));
+    expect((await card()).getByText("It did not work.")).toBeVisible();
+  });
+
+  it("a refusal at once is said in words, and the page reads again", async () => {
+    const user = userEvent.setup();
+    const served = serve([LINKED, { ...LINKED, job: job({ action: "check", state: "running", finished_at: null }) }], { write: () => apiError(409, "job_active") });
+    open(served);
+    const box = await card();
+    await user.click(box.getByRole("button", { name: "Check settings" }));
+    expect(await box.findByText("A request about this library is already under way.")).toBeVisible();
+    expect(await box.findByText("Running")).toBeVisible();
+  });
+
+  it("shows each setting that is different, what was put right, and which ones only VStream can change", async () => {
+    const rows = [
+      setting({ name: "allowed_domains", group: "protection", wanted: ["a.example.test"], found: ["b.example.test"], state: "differs", applied: true }),
+      setting({ found: false, state: "differs" }),
+      setting({ name: "player_settings", group: "player", wanted: { preset: "learning", features: { pip: false, notes: true } }, found: { preset: "learning", features: { pip: true, notes: true } }, state: "differs", applied: true }),
+      setting({ name: "webhook_url", group: "webhook", wanted: "https://api.a.example.test/x/", found: null, state: "not_reported" }),
+      setting({ name: "require_signed_urls", group: "protection", applied: true }),
+      setting({ name: "player_settings_source", group: "player", wanted: "custom", found: "custom", applied: true }),
+    ];
+    open(serve([{ ...LINKED, job: job({ action: "apply", state: "failed", failure_code: "not_applied", settings: rows, settings_before: [{ ...rows[4]!, state: "differs", found: false }, { ...rows[5]!, state: "differs", found: "servers" }] }) }]));
+    const box = await card();
+    expect(box.getByText("Settings that need a look: 4 of 6")).toBeVisible();
+    expect(box.getByText("b.example.test")).toBeVisible();
+    expect(box.getByText("pip")).toBeVisible();
+    expect(box.getByText("Not reported")).toBeVisible();
+    expect(box.getByText("Put right: Signed links only, Player settings from.")).toBeVisible();
+    expect(box.getAllByText("The panel only shows this one. Change it in VStream.")).toHaveLength(1);
+  });
+});
+
+describe("The client's video library: words and rules", () => {
+  it("has the Arabic of every sentence, and shows no English one", async () => {
+    const source = readSources([".tsx"]).find(([path]) => path.endsWith("features/video/VideoLibraryCard.tsx"))![1];
+    const inFile = [...source.matchAll(/(?:fill\(|button\("\w+", |same: |differs: |not_reported: |\? |: )"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]!).filter((text) => /^[A-Z].* /.test(text) && !/^[a-z-]+$/.test(text));
+    expect(inFile.length).toBeGreaterThan(25);
+    expect([...ALL_TEXTS, ...inFile].filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);
+    open(serve([NONE]), MANAGE, "ar");
+    const box = await card("مكتبة الفيديو (VStream)");
+    expect(box.getByRole("button", { name: "اعمل المكتبة" })).toBeVisible();
+  });
+
+  it("compares options as the API does: order and letter case mean nothing, what else VStream holds is not ours", () => {
+    expect(differingOptions({ color: "#64748B", controls: ["play", "seek"], features: { pip: false } }, { color: "#64748b", controls: ["seek", "play"], features: { pip: false, more: 1 }, other: 2 })).toEqual([]);
+    expect(differingOptions({ features: { pip: false } }, {})).toEqual(["features"]);
+    expect([domainProblem("a.example.test"), domainProblem(""), domainProblem("api.a.example.test")]).toEqual([null, "no_domain", "domain_not_apex"]);
+  });
+});
