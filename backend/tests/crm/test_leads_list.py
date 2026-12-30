@@ -172,6 +172,14 @@ def test_a_phone_number_is_hidden_however_it_is_cut(digits):
         ("name\u200f [at] example [dot] test", "•••"),
         ("name\u200f [\u200fat] example dot test", "•••"),
         ("We looked at the dot com bubble", "We looked at the dot com bubble"),
+        ("We met at school . Next week he calls.", "We met at school . Next week he calls."),
+        ("Price @ 500 . Confirmed", "Price @ 500 . Confirmed"),
+        ("هو آت غدا . انتظر", "هو آت غدا . انتظر"),
+        ("Ali at 163 dot com", "•••"),
+        ("name at mail dot example dot test now", "••• now"),
+        ("He is at school.Next week", "He is at school.Next week"),
+        ("name at mail.example dot test now", "••• now"),
+        ("Ready at 9.30", "Ready at 9.30"),
         ("Call at 5 dot 30", "Call at 5 dot 30"),
         ("Meet at gate 5 dot", "Meet at gate 5 dot"),
         ("20 | 10 | 300 | 450", "20 | 10 | 300 | 450"),
@@ -247,6 +255,11 @@ def test_times_dates_prices_and_ids_stay(text):
         "a  ",
         "a  @  ",
         "\ufe0f*",
+        "\u0640",  # the stroke is a letter and unseen
+        "a\u0640",
+        "a at ",
+        "a [at] b . ",
+        "a at b dot ",
     ],
 )
 def test_a_long_text_is_read_quickly(piece):
