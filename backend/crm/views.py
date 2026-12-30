@@ -63,6 +63,7 @@ from . import serializers as s
 from .exceptions import StaleVersion
 from .lead_list import (
     a_date,
+    by_assignee,
     contacted_ever,
     due_today,
     listed,
@@ -637,7 +638,7 @@ class SalesTodayView(APIView):
         now = timezone.now()
         steps, leads = _assigned_rows(request), visible(request.user)
         if (assignee := request.query_params.get("assignee", "me")) != "anyone":
-            leads = ProspectListView._by_assignee(request, leads, assignee)
+            leads = by_assignee(request.user, leads, assignee)
         found = sales_today.groups(steps, leads, now)
         shown = {name: found[name][: sales_today.GROUP_MAX] for name in ("overdue", "today", "never_contacted")}
         pairs = [pair for rows in shown.values() for pair in rows]

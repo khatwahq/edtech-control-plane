@@ -223,6 +223,9 @@ WORDS = {
     "no_show": ("No show", "محضرش"),
     "rescheduled": ("Rescheduled", "اتأجّل"),
     "cancelled": ("Cancelled", "اتلغى"),
+    "call_back_later": ("Call back later", "نكلّمه بعدين"),
+    "interested": ("Interested", "مهتم"),
+    "not_interested": ("Not interested", "مش مهتم"),
     "upcoming": ("Upcoming", "جاية"),
     "due": ("Due", "وقتها دلوقتي"),
 }
