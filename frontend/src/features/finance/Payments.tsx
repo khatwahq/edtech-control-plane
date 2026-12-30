@@ -20,7 +20,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -32,6 +31,7 @@ import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import { ClientPicker } from "./ContractDialogs";
+import { CurrencyField } from "./CurrencyField";
 import {
   type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useGetContractsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
@@ -398,7 +398,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value, ...(!typedDraft.currency && { currency: draft.currency }) })} />
         </Field>
-        <CurrencySelect required label={tx("Currency")} value={draft.currency} own={theirCurrencies} onValueChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
+        <CurrencyField value={draft.currency} own={theirCurrencies} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
       </FieldPair>
       {foreign && (
         <FieldPair>

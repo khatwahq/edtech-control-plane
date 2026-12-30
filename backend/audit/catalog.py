@@ -1096,6 +1096,15 @@ _register("aireviewer.budget_set", "AI provider budget changed", "provider", "bu
 # a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
 _register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
 _register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
+# the service's own runtime settings: which of them changed, never a value (some are prices)
+_register(
+    "aireviewer.service_settings_changed",
+    "Khatwa AI service settings changed",
+    "phase",
+    "from_version",
+    "settings_version",
+    "changed",
+)
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------

@@ -3,12 +3,12 @@ import { toast } from "sonner";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceField } from "@/components/ui/choice-field";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CurrencyField } from "@/features/finance/CurrencyField";
 import { amountText, parseAmount } from "@/features/finance/format";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { useT } from "@/i18n";
@@ -169,7 +169,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
                     <Input inputMode="decimal" dir="ltr" className="rtl:text-end" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
-                  <CurrencySelect label={fill("Currency")} value={currency} own={opened?.currency ?? ""} onValueChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
+                  <CurrencyField value={currency} own={opened?.currency ?? ""} onChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
                 </FieldPair>
               )}
             </>

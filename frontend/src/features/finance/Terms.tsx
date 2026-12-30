@@ -2,12 +2,12 @@ import { Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+import { CurrencyField } from "./CurrencyField";
 import type { CommissionTerms } from "./financeApi";
 import { MODEL_HINT, MODEL_TEXT, NEW_MODELS, minimumLabel, modelUses } from "./format";
 import { MAX_BANDS, type TermsDraft } from "./termsDraft";
@@ -128,8 +128,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, ownCurrency
       )}
       {withCurrency && draft.model && (
         <>
-          <CurrencySelect label={tx("Currency")} hint={tx("Leave empty to use each contract version's currency.")} none={tx("Each version's currency")}
-            value={draft.currency} own={ownCurrency ?? ""} onValueChange={(currency) => set({ currency })} error={say(errors.currency)} />
+          <CurrencyField required={false} hint={tx("Leave empty to use each contract version's currency.")} none={tx("Each version's currency")}
+            value={draft.currency} own={ownCurrency ?? ""} onChange={(currency) => set({ currency })} error={say(errors.currency)} />
         </>
       )}
     </div>

@@ -358,6 +358,24 @@ describe("Contracts", () => {
     }]);
   });
 
+  it("a new version keeps offering the hidden currency the contract has, after another is picked and after a reload too", async () => {
+    const user = userEvent.setup();
+    let contract: Contract = { ...A, versions: [VERSION({ id: "v1", currency: "GBP" })] };
+    const row = (name: string, is_active: boolean) => ({ id: name, name, order: 1, is_active, is_default: name === "EGP", version: 1 });
+    const { store } = renderApp("/finance/contracts/c1", meWith("finance.manage"), (request, url) => (
+      url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: [row("EGP", true), row("USD", true), row("GBP", false)] }) : serve({ contracts: [contract] }).handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "New version" }));
+    const field = within(await screen.findByRole("dialog", { name: /^New version of contract/ })).getByRole("combobox", { name: "Currency" });
+    expect(field).toHaveTextContent("GBP");
+    await chooseOption(user, field, "USD");
+    contract = { ...contract, version: contract.version + 1, versions: [VERSION({ id: "v1", currency: "EGP", plan: "Reloaded" })] };
+    store.dispatch(api.util.invalidateTags(["Contracts"])); // as a refused save does
+    expect(await screen.findAllByText("Reloaded")).not.toHaveLength(0);
+    expect(field).toHaveTextContent("USD");
+    await user.click(field);
+    await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["EGP", "USD", "GBP · Hidden"]));
+  });
+
   it("a new contract starts on the company's default currency and never offers a hidden one", async () => {
     const user = userEvent.setup();
     const { handler } = serve();

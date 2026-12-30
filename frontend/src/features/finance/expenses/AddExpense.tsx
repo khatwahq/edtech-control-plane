@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Lock, Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
@@ -114,6 +114,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
   // until one is picked: the vendor's, or the list's default; none when the list hides the vendor's
+  const rateNote = useId();
   const [chosenCurrency, setCurrency] = useState("");
   const currencies = useCurrencies(chosenCurrency);
   const currency = chosenCurrency || (vendor?.currency ? currencies.offered(vendor.currency) : currencies.preselect);
@@ -265,7 +266,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
           <div className="flex items-center gap-2.5">
             <span className="flex items-center gap-2 text-[13.5px] text-t2">{language === "ar" ? <bdi>{`1 ${currencyWord(currency, language)} =`}</bdi> : <Mono>{`1 ${currency} =`}</Mono>}</span>
             <div className={cn(FIELD, "w-[124px] flex-none", errors.rate && "border-bad")}>
-              <input aria-label={tx("Exchange rate")} dir="ltr" inputMode="decimal" placeholder="0.00" value={rate}
+              <input aria-label={tx("Exchange rate")} aria-invalid={Boolean(errors.rate) || undefined} aria-describedby={rateNote} dir="ltr" inputMode="decimal" placeholder="0.00" value={rate}
                 onChange={(event) => { setRate(event.target.value); setRateTyped(true); }}
                 className="min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[13.5px] tabular-nums text-t1 outline-none placeholder:text-t3" />
               <span className="text-[12.5px] text-t3">{currencyWord(HOME, language)}</span>
@@ -273,7 +274,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
             {automatic && !rateTyped && <span className="inline-flex h-5 items-center rounded-sm border border-blue-tint-edge bg-blue-tint px-[7px] text-[11.5px] font-medium text-primary-text">{tx("Automatic")}</span>}
             <span className="ms-auto">{pounds !== null ? <Amount minor={pounds} currency={HOME} whole={false} className="text-[15px] font-semibold text-t1" /> : null}</span>
           </div>
-          <p className={cn("m-0 text-[12.5px] leading-[1.5]", errors.rate ? "text-bad" : "text-t3")}>
+          <p id={rateNote} className={cn("m-0 text-[12.5px] leading-[1.5]", errors.rate ? "text-bad" : "text-t3")}>
             {errors.rate ? tx(errors.rate) : automatic && !rateTyped ? tx("Change it only if the bank charged a different rate.") : tx("No rate was entered for this month. Type it from your bank statement.")}
           </p>
         </div>

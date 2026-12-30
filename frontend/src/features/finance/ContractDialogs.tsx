@@ -5,7 +5,6 @@ import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
@@ -20,6 +19,7 @@ import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 
 import { ContractPlanField, type PlanChoice } from "./ContractPlanField";
+import { CurrencyField } from "./CurrencyField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -182,6 +182,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
 }) {
   const { tx } = useFinanceText();
   const [typed, setDraft] = useState(() => toDraft(contract, clientId));
+  const [recorded] = useState(typed.currency); // stays offered, hidden or not, also after another one is picked
   const { preselect } = useCurrencies();
   const draft = { ...typed, currency: typed.currency || preselect };
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -239,7 +240,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencySelect required label={tx("Currency")} value={draft.currency} own={contract?.versions.at(-1)?.currency ?? ""} onValueChange={(currency) => set({ currency })}
+        <CurrencyField value={draft.currency} own={recorded} onChange={(currency) => set({ currency })}
           error={errorFor("currency") ?? errorFor("first_version.currency") ?? errorFor("commission_terms.currency")} />
       </FieldPair>
       {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}

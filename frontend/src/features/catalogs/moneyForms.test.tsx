@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useEffect } from "react";
 
-import { CurrencySelect } from "@/components/ui/currency-select";
+import { CurrencyField } from "@/features/finance/CurrencyField";
 import { AI_AR } from "@/features/khatwa-ai/text";
 import { usePreferences } from "@/i18n";
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -99,8 +99,8 @@ function In({ language, children }: { language: Language; children: ReactNode })
 }
 
 describe.each(BOTH)("a currency field (%s)", (language) => {
-  const show = (currencies: () => Response | Promise<Response>, props: Partial<Parameters<typeof CurrencySelect>[0]> = {}) => {
-    renderPart(<In language={language}><CurrencySelect required label="Money" value="" onValueChange={() => undefined} {...props} /></In>, as(language), (_request, url) => (url.pathname === "/api/catalogs/currencies/" ? currencies() : undefined));
+  const show = (currencies: () => Response | Promise<Response>, props: Partial<Parameters<typeof CurrencyField>[0]> = {}) => {
+    renderPart(<In language={language}><CurrencyField label="Money" value="" onChange={() => undefined} {...props} /></In>, as(language), (_request, url) => (url.pathname === "/api/catalogs/currencies/" ? currencies() : undefined));
   };
 
   it("offers the shown currencies only, in the list's order", async () => {
@@ -129,7 +129,7 @@ describe.each(BOTH)("a currency field (%s)", (language) => {
   it("says that the list could not be read, keeps the record's own, and reads it again", async () => {
     const user = userEvent.setup();
     let fails = true;
-    show(() => (fails ? apiError(500, "server_error") : listed(LIST)), { value: "GBP" });
+    show(() => (fails ? apiError(500, "server_error") : listed(LIST)), { value: "GBP", own: "GBP" });
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(say(language, "Could not load the currencies"));
     const box = screen.getByRole("combobox", { name: /^Money/ });
@@ -235,7 +235,7 @@ const FORMS: Record<string, Form> = {
     ready: async (user, form, language) => {
       await user.click(field(language, form, "Month"));
       await user.click((await screen.findAllByRole("option"))[1]!);
-      await user.type(within(form).getByLabelText(currencyBox(language, "Rate · section")), "60");
+      await user.type(within(form).getByRole("textbox", { name: say(language, "Rate · section") }), "60");
     },
   },
   "the default commission terms": {

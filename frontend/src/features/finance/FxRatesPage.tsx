@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { SettingsFrame } from "@/components/crm/SettingsFrame";
 import { FX_RATES_PATH } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -21,6 +20,7 @@ import { fieldErrors } from "@/lib/api/errorMessages";
 import { cairoToday, formatExactIn, formatMonthIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 
+import { CurrencyField } from "./CurrencyField";
 import { fxErrorText } from "./codes";
 import { DateText } from "./expenses/bits";
 import { EmptyBlock, LoadingLine } from "./expenses/states";
@@ -109,10 +109,10 @@ function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
       <LabeledSelect label={tx("Month")} value={draft.month} onValueChange={(month) => set({ month })} error={problem(shown.month, fields.month)}
         options={[{ value: "", label: tx("Choose a month · control"), disabled: true }, ...recentMonths().map((value) => ({ value, label: monthName(value) }))]} />
       <div className="grid items-start gap-4 sm:grid-cols-2">
-        <CurrencySelect label={tx("From currency")} hint={tx("What the cost is in, for example USD.")} error={problem(shown.from, fields.from_currency)}
-          value={draft.from} own={used} onValueChange={(from) => set({ from })} />
-        <CurrencySelect label={tx("To currency")} hint={tx("What the client's invoices are in.")} error={problem(shown.to, fields.to_currency)}
-          value={draft.to} own={used} onValueChange={(to) => set({ to })} />
+        <CurrencyField required={false} label={tx("From currency")} hint={tx("What the cost is in, for example USD.")} error={problem(shown.from, fields.from_currency)}
+          value={draft.from} own={used} onChange={(from) => set({ from })} />
+        <CurrencyField required={false} label={tx("To currency")} hint={tx("What the client's invoices are in.")} error={problem(shown.to, fields.to_currency)}
+          value={draft.to} own={used} onChange={(to) => set({ to })} />
       </div>
       <Field label={tx("Rate · section")} hint={tx("How many of the second currency one of the first buys in that month.")} error={problem(shown.value, fields.rate)}>
         <Input inputMode="decimal" value={draft.value} onChange={(event) => set({ value: event.target.value })} />
