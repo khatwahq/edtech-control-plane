@@ -15,7 +15,7 @@ import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText } from "./libraryCodes";
+import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText, testText } from "./libraryCodes";
 import {
   type LibraryAction, type LibraryJob, type LibrarySetting, VIDEO_MANAGE, VIDEO_VIEW, useGetVideoLibraryQuery, useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
@@ -74,6 +74,7 @@ function Library({ client }: { client: ClientDetail }) {
   const found = job?.failure_code === "library_exists" && !linked ? job : null;
   const code = (refused as { code?: string } | null)?.code;
   const outcome = job && outcomeText(job);
+  const test = job && !working && testText(job);
 
   return (
     <Card title={title}>
@@ -124,7 +125,7 @@ function Library({ client }: { client: ClientDetail }) {
             {linked && <span className="ms-auto flex flex-wrap gap-2">{button("check", "Check settings")}{button("apply", "Apply settings")}</span>}
           </div>
           {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
-          {outcome && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(outcome)}</p>}
+          {outcome && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(outcome)}{test && ` ${fill(test)}`}</p>}
           {found && (found.library_id ? (
             <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
               <span>{fill("Its number is below. Check in VStream that it is this client's, then link it.")}</span>

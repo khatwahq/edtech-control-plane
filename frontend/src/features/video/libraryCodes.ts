@@ -44,6 +44,10 @@ export function outcomeText(job: LibraryJob): string | null {
   return job.state === "failed" ? FAILURE_TEXT[job.failure_code] ?? OTHER_FAILURE : null;
 }
 
+const TEST_NOT_SENT_EITHER = "The test message was not sent either.";
+/** Beside another failure: the test message did not go out either (alone, that is the failure `test_not_sent`). */
+export const testText = (job: LibraryJob): string | null => job.test_sent === false && job.failure_code !== "test_not_sent" ? TEST_NOT_SENT_EITHER : null;
+
 /** A request that was refused at once: nothing was queued. */
 export const REFUSAL_TEXT: Record<string, string> = {
   no_domain: "Record the client's main domain first.",
@@ -83,7 +87,7 @@ export const CONTROL_TEXT: Record<string, string> = {
   play: "Play · control", volume: "Volume · control", fullscreen: "Full screen", speed: "Speed · control", captions: "Subtitles", quality: "Quality · control", seek: "Timeline",
 };
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, UNSURE_CREATE, UNSURE_CHANGE);
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, TEST_NOT_SENT_EITHER, UNSURE_CREATE, UNSURE_CHANGE);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>

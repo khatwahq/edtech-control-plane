@@ -200,6 +200,16 @@ describe("The client's video library: how a request ended", () => {
     expect(box.queryByRole("button", { name: "Link this library" })).toBeNull();
   });
 
+  it.each([
+    ["drm_changed", false, /DRM costs money: check them in VStream\. The test message was not sent either\.$/],
+    ["not_applied", null, /press Apply settings again\.$/],
+    ["not_applied", undefined, /press Apply settings again\.$/],
+    ["test_not_sent", false, /the test message was not sent\. Press Connect again\.$/],
+  ])("%s with test_sent %s says what went wrong, and the message only when it is a second thing", async (failure_code, test_sent, text) => {
+    open(serve([{ ...LINKED, job: job({ action: "connect", state: "failed", failure_code, ...(test_sent === undefined ? {} : { test_sent }) }) }]));
+    expect((await card()).getByText(text)).toBeVisible();
+  });
+
   it("a code this page does not know is still a failure", async () => {
     open(serve([{ ...NONE, job: job({ state: "failed", failure_code: "something_new" }) }]));
     expect((await card()).getByText("It did not work.")).toBeVisible();

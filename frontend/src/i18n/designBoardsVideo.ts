@@ -63,6 +63,7 @@ export const VIDEO_AR: Record<string, string> = {
   "As it should be": "مظبوط",
   "Different": "مختلف",
   "Not reported": "مش معروف",
+  "The test message was not sent either.": "كمان رسالة التجربة متبعتتش.",
   "Every setting is as it should be": "كل الإعدادات مظبوطة",
   "Settings that need a look: {n} of {all}": "إعدادات محتاجة مراجعة: {n} من {all}",
   "Put right: {list}.": "اتظبط: {list}.",

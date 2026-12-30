@@ -36,6 +36,8 @@ export interface LibraryJob {
   settings: LibrarySetting[];
   created_at: string;
   finished_at: string | null;
+  /** Whether the test message was asked for at the service; null or absent: this job was not to ask. */
+  test_sent?: boolean | null;
 }
 
 export interface VideoLibrary {
