@@ -137,7 +137,7 @@ describe("Reports, Khatwa AI", () => {
   it("warns about the balance that ends before it renews", async () => {
     open();
     const left = await card("When do the minutes run out?");
-    expect(left.getByText("Bluebird Tutors runs out around 4 Jan, before it renews: offer it a top-up.")).toBeVisible();
+    expect(screen.getByRole("region", { name: "When do the minutes run out?" })).toHaveTextContent("Bluebird Tutors runs out around 4 Jan, before it renews: offer it a top-up.");
     await userEvent.click(left.getByRole("radio", { name: "Table" }));
     expect(row(left, "Bluebird Tutors")).toEqual(["Bluebird Tutors", "2,580", "10,000", "4 Jan", "10 Jan 2027"]);
     expect(row(left, "Sample Client 03")[3]).toBe("Lasts");
@@ -147,7 +147,7 @@ describe("Reports, Khatwa AI", () => {
     const [one, two, three] = AI_REPORT.minutes_left.clients!;
     open({ minutes_left: { why: null, clients: [{ ...two!, runs_out_on: "2020-01-01" }, { ...three!, left_ms: 0, runs_out_on: null }, { ...one!, runs_out_on: "2099-01-04" }] } });
     const left = await card("When do the minutes run out?");
-    expect(left.getByText("2 clients have run out: offer them a top-up. Bluebird Tutors runs out around 4 Jan, before it renews: offer it a top-up.")).toBeVisible();
+    expect(screen.getByRole("region", { name: "When do the minutes run out?" })).toHaveTextContent("2 clients have run out: offer them a top-up. Bluebird Tutors runs out around 4 Jan, before it renews: offer it a top-up.");
     await userEvent.click(left.getByRole("radio", { name: "Table" }));
     expect(row(left, "Sample Client 03")[3]).toBe("Has run out");
   });

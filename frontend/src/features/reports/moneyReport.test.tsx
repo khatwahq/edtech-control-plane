@@ -194,9 +194,9 @@ describe("Reports, Money", () => {
   });
 
   it("keeps a code of a sentence on one line", () => {
-    const { container } = render(<p>{unbroken("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1")}</p>);
-    expect([...container.querySelectorAll(".whitespace-nowrap")].map((one) => one.textContent)).toEqual(["DEMO-SEED-H01-12", "demo-staging-1"]);
-    expect(container).toHaveTextContent("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1");
+    const { container } = render(<p>{unbroken("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1 or demo-staging")}</p>);
+    expect([...container.querySelectorAll(".whitespace-nowrap")].map((one) => one.textContent)).toEqual(["DEMO-SEED-H01-12", "top-up", "demo-staging-1", "demo-staging"]);
+    expect(container).toHaveTextContent("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1 or demo-staging");
   });
 
   it("offers this year when the period has nothing", async () => {

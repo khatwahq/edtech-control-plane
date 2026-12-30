@@ -51,7 +51,7 @@ describe("Reports, Operations", () => {
   it("shows each server's days, and never an unchecked one as up", async () => {
     open();
     const servers = await card("Servers: up and down");
-    expect(servers.getByText("srv-staging is not checked, so it does not count.")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Servers: up and down" })).toHaveTextContent("srv-staging is not checked, so it does not count.");
     expect(row(servers, "srv-staging")).toEqual(["srv-staging", "—", "Not measured", "Not measured", "Not measured"]);
     expect(row(servers, "srv-sample-12").slice(3)).toEqual(["26 minutes", "99.93%"]);
     expect(servers.getAllByRole("img", { name: "27 days checked. Not every check was answered on: 12 Dec 97.20%" })).toHaveLength(3);
