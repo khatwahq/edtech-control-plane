@@ -28,11 +28,11 @@ export function HealthReportPage() {
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
 
   return (
-    <ReportShell current="health" filters={filters} clients={[...clients, ...chosen]} period={data?.period} partial={silent > 0}
+    <ReportShell current="health" filters={filters} clients={[...clients, ...chosen]} period={data?.period} partial={silent > 0} asked={data?.rows.length ? data.client : null}
       sentence={data ? fill("As of {day}. Every change is over the 30 days before it.", { day: formatDayIn(data.as_of, language) }) : ""}
       source={data && platformSource(data, language, fill)}>
       <ReportBody query={query} filters={filters}>
-        {(report) => report.rows.length === 0 ? <NoClients client={report.client} text={fill("The first client you add shows here, with a score after its first report.")} onAll={() => filters.setClient("")} /> : (
+        {(report) => report.rows.length === 0 ? <NoClients client={report.client} text={fill("The first client that goes live shows here, with a score after its first report.")} onAll={() => filters.setClient("")} /> : (
           <>
             <HealthKpis report={report} />
             <HealthTable report={report} />

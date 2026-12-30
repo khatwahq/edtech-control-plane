@@ -585,6 +585,9 @@ The service answers for the current cycle only: what is not read before a cycle 
 report someone opens; this hourly line records every linked client too. It runs in `backend`, the one service that
 holds the admin key (never in a worker).
 
+> Shared server: add `-f deploy/compose.proxy.yml` after `-f deploy/compose.prod.yml` in every command of this step, the
+> cron line too. Without it the command speaks to another compose project, not to your panel.
+
 ```sh
 cat > /etc/cron.d/control-plane-ai-usage <<'EOF'
 # Hourly usage snapshot of the AI Speaking Reviewer (manage.py aireviewer_usage_snapshot). Exit 1: a read failed.
