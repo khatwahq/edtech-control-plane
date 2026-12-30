@@ -10,6 +10,7 @@ from django.utils import timezone
 from aireviewer import clients_tab
 from aireviewer.models import AiPlan, AiSettings, AiUsageMonth
 from finance import services as finance
+from fleet.models import Client
 from monitoring.models import BusinessDay
 from reports import views
 from tests.aireviewer.conftest import (  # noqa: F401  (the shared fixtures)
@@ -206,11 +207,13 @@ def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
 
 def test_the_ai_money_of_a_client_that_is_not_counted_is_real(reader, clock, fake):  # noqa: F811
     trial, quiet, _, gone = out_of_totals()
+    Client.objects.filter(pk=gone.pk).update(status="active")  # it leaves after it used the AI
     for client in (trial, quiet, gone):
         made = link(reader, clock, client)
         tenant = next(row for row in fake.tenants.values() if row["id"] == made["tenant"]["id"])
         if client in (trial, gone):
             fake.add_cost(tenant, speech=40 * USD, attempts=100, billed_ms=750 * MINUTE)
+    Client.objects.filter(pk=gone.pk).update(status="archived")
     data = read(reader)
     assert data["money"]["totals"]["provider_micro"] == 80 * USD
     assert (data["subscribed"], data["minutes_left"]["clients"]) == (0, [])
