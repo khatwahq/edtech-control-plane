@@ -330,6 +330,12 @@ def test_one_request_logs_moves_completes_and_sets_the_next_follow_up(sales):
     assert actions == ["crm.activity_logged", "crm.stage_changed", "crm.followup_done", "crm.followup_set"]
 
 
+def test_a_follow_up_says_whose_lead_it_is(sales):
+    make_followup(make_prospect(sales.user))
+    (row,) = sales.get("/api/crm/follow-ups/").json()["results"]
+    assert row["prospect_assignee"] == str(sales.user.pk)
+
+
 def test_a_stage_move_with_an_activity_needs_the_prospects_version(sales):
     prospect = make_prospect(sales.user)
     missing = _log(sales, prospect, kind="call", outcome="busy", stage="contacted")

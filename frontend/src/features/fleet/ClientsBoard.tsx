@@ -58,8 +58,8 @@ function Soon({ children, className }: { children: ReactNode; className?: string
 
 const ICON = { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, className: "shrink-0" } as const;
 export const DownloadIcon = () => <svg {...ICON}><path d="M12 4v11M7 11l5 5 5-5M4 20h16" /></svg>;
-const FilterIcon = () => <svg {...ICON}><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>;
-const ColumnsIcon = () => <svg {...ICON}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>;
+export const FilterIcon = () => <svg {...ICON}><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>;
+export const ColumnsIcon = () => <svg {...ICON}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>;
 const MoreIcon = () => <svg {...ICON}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>;
 const GripIcon = () => <svg {...ICON}><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" /></svg>;
 
@@ -92,8 +92,10 @@ export function StatusTabs({ tabs, value, onChange, label, dim }: {
 }
 
 /** The search box: a 280 px field with the "/" key cap. It searches as you type (300 ms), or on Enter; "/" focuses it. */
-export function SearchBox({ value, onSearch, label, placeholder, className }: {
+export function SearchBox({ value, onSearch, label, placeholder, className, mayType = () => true }: {
   value: string; onSearch: (value: string) => void; label: string; placeholder: string; className?: string;
+  /** Whether this text may be searched while it is typed; other text waits for Enter (the start of a phone number). */
+  mayType?: (text: string) => boolean;
 }) {
   const [text, setText] = useState(value);
   const input = useRef<HTMLInputElement>(null);
@@ -128,7 +130,7 @@ export function SearchBox({ value, onSearch, label, placeholder, className }: {
           const next = event.target.value;
           setText(next);
           clearTimeout(timer.current);
-          if (next.trim() !== value) timer.current = setTimeout(() => send(next.trim()), 300);
+          if (next.trim() !== value && mayType(next)) timer.current = setTimeout(() => send(next.trim()), 300);
         }}
         className="h-auto min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent p-0 text-[13.5px] ar:text-[14px] text-t1 shadow-none placeholder:text-t3 focus-visible:ring-0 [&::-webkit-search-cancel-button]:hidden" />
       <Kbd>/</Kbd>
@@ -545,7 +547,7 @@ export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "
 }
 
 /** The list could not be loaded: the board's red card with the way to try again; the last good rows stay under it, dimmed. */
-export function ClientsError({ detail, retry, title, text }: { detail: string; retry: () => void; title?: string; text?: string }) {
+export function ClientsError({ title, text, detail, retry }: { title?: string; /** What to say when it is not a connection problem. */ text?: string; detail: string; retry: () => void }) {
   const tx = useBoardText();
   return (
     <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">

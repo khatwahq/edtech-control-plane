@@ -61,8 +61,22 @@ export interface CrmOptions {
   sources: Source[];
 }
 
-/** A prospect in the list: no contact data at all. */
-export interface Prospect {
+export type Priority = "high" | "medium" | "low";
+
+/** What a person last did on a lead: the first line of what was written, with any contact in it hidden by the server. */
+export interface LastAction {
+  id: string;
+  kind: string;
+  outcome: string;
+  by: string;
+  by_name: string;
+  at: string;
+  text: string;
+  more: boolean;
+}
+
+/** What the lists, the board and the sheet all say about a prospect. No contact in clear. */
+export interface ProspectBase {
   id: string;
   name: string;
   brand_name: string;
@@ -73,15 +87,25 @@ export interface Prospect {
   assignee_name: string | null;
   lost_reason: string | null;
   last_activity_at: string | null;
-  /** The earliest open follow-up's day, time and status; never its title. Null: "No next step". */
+  /** The earliest open follow-up's day, time and status. Null: "No next step". */
   next_follow_up: { due_on: string; due_time: string | null; status: FollowUpStatus } | null;
+  priority: Priority;
   version: number;
   created_at: string;
   updated_at: string;
 }
 
+/** A row of the leads list (docs/design/crm.md §12): also what was done last, the next step's words and the MASKED phone. */
+export interface Prospect extends ProspectBase {
+  next_follow_up: { id: string; kind: string; title: string; version: number; due_on: string; due_time: string | null; status: FollowUpStatus } | null;
+  last_action: LastAction | null;
+  never_contacted: boolean;
+  phone_masked: string | null;
+  has_whatsapp: boolean;
+}
+
 /** The sheet: each contact MASKED ("+20 10• ••• ••34"), or null when not set. "Show" is its own audited request. */
-export interface ProspectDetail extends Prospect {
+export interface ProspectDetail extends ProspectBase {
   notes: string;
   lost_description: string;
   lost_at: string | null;
@@ -92,6 +116,10 @@ export interface ProspectDetail extends Prospect {
   converted_client_name: string | null;
   converted_at: string | null;
   contacts: Record<ContactField, string | null>;
+  /** What the deal may be worth, and the package the lead is interested in; null when no one said. */
+  estimate_minor: number | null;
+  estimate_currency: string | null;
+  package: { id: string; name: string; archived: boolean } | null;
 }
 
 export interface Activity {
@@ -112,6 +140,21 @@ export interface Activity {
   created_at: string;
 }
 
+/** One row of the feed of all leads: what a person did, and to whom. `body` has the contacts typed into it hidden. */
+export interface FeedRow extends Pick<Activity, "id" | "kind" | "outcome" | "occurred_at" | "duration_minutes" | "body" | "author" | "author_name" | "from_stage" | "to_stage"> {
+  prospect: { id: string; name: string; brand_name: string; stage: string };
+}
+/** `days`: each day of the page with its count over the whole filtered list. */
+export interface Feed extends Page<FeedRow> { days: { day: string; count: number }[] }
+export interface FeedFilters { seller?: string; kind?: string; outcome?: string; stage?: string; period?: string; from?: string; to?: string; page?: number }
+
+/** What the sellers did today, and since Saturday ("week"). */
+export interface SalesFigures {
+  calls_today: number; answered_today: number; whatsapp_today: number; meetings_today: number;
+  calls_week: number; leads_contacted_week: number; followups_done_week: number; followups_overdue: number;
+}
+export interface ActivitySummary { today: string; week_from: string; totals: SalesFigures; sellers: (SalesFigures & { id: string; name: string })[] }
+
 export interface FollowUp {
   id: string;
   prospect: string;
@@ -123,9 +166,21 @@ export interface FollowUp {
   status: FollowUpStatus;
   assignee: string;
   assignee_name: string;
+  /** Whose lead it is: who may work the follow-up at scope "own". */
+  prospect_assignee: string | null;
   done_at: string | null;
   cancelled_at: string | null;
   version: number;
+}
+
+/** The leads to work on now, each once. `next_follow_up` of a row is the follow-up that put it there. */
+export type SalesGroup = "overdue" | "today" | "never_contacted";
+export interface SalesToday {
+  date: string;
+  done: number;
+  to_go: number;
+  groups: Record<SalesGroup, { count: number; results: Prospect[] }>;
+  tomorrow: { count: number; results: FollowUp[] };
 }
 
 export interface Counts {
@@ -133,6 +188,9 @@ export interface Counts {
   open: number;
   mine: number;
   no_next_step: number;
+  due_today: number;
+  overdue: number;
+  never_contacted: number;
 }
 
 export interface Assignee {
@@ -142,7 +200,7 @@ export interface Assignee {
 
 /** The list's filters as the URL keeps them (never a contact: those go through the POST lookup). */
 export type ProspectFilters = Partial<Record<
-  | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort"
+  | "search" | "stage" | "assignee" | "include_closed" | "source" | "subject" | "next" | "lost_reason" | "sort" | "never_contacted" | "priority"
   | "created_from" | "created_to" | "activity_from" | "activity_to"
   // the counts only: "true" for the board's column headers, where the next follow-up status applies too (PR C4)
   | "board",
@@ -155,6 +213,7 @@ export interface ProspectInput {
   subject?: string;
   source?: string | null;
   notes?: string;
+  priority?: Priority;
   phone?: string;
   whatsapp?: string;
   email?: string;
@@ -192,6 +251,8 @@ export interface ActivityInput {
   version?: number;
   completes?: { id: string; version: number };
   next_follow_up?: FollowUpInput;
+  /** Marks the lead lost in the same request (with `version`), in place of a stage and a next step. */
+  lost?: { reason: string; description: string };
 }
 
 function query(path: string, filters: Record<string, string | number | undefined>) {
@@ -212,6 +273,14 @@ const prospectPath = (prospectId: string) => `crm/prospects/${id(prospectId)}/`;
 const write = {
   extraOptions: { silent: true },
   invalidatesTags: (_result: unknown, error: ApiError | undefined) => (error ? [] : ["Prospects" as const]),
+};
+
+// A follow-up write also reloads when someone else was there first (a newer version, or already closed): the row then
+// shows as it is now, and the next try carries its new version.
+const followUpWrite = {
+  extraOptions: { silent: true },
+  invalidatesTags: (_result: unknown, error: ApiError | undefined) =>
+    !error || error.code === "stale_version" || error.code === "followup_closed" ? ["Prospects" as const] : [],
 };
 
 // A pipeline write reloads the lists once the server accepted it, or when it refused a stale version (someone changed
@@ -241,6 +310,9 @@ export const crmApi = api.injectEndpoints({
       query: ({ prospectId, kind, page }) => query(`${prospectPath(prospectId)}timeline/`, { kind, page }),
       providesTags: ["Prospects"],
     }),
+    getSalesToday: build.query<SalesToday, { assignee?: string }>({ query: (filters) => query("crm/today/", filters), providesTags: ["Prospects"] }),
+    getActivityFeed: build.query<Feed, FeedFilters>({ query: (filters) => query("crm/activity/", { ...filters }), providesTags: ["Prospects"] }),
+    getActivitySummary: build.query<ActivitySummary, void>({ query: () => "crm/activity/summary/", providesTags: ["Prospects"] }),
     getProspectFollowUps: build.query<{ results: FollowUp[] }, string>({
       query: (prospectId) => `${prospectPath(prospectId)}follow-ups/`,
       providesTags: ["Prospects"],
@@ -284,25 +356,26 @@ export const crmApi = api.injectEndpoints({
       query: (body) => ({ url: "crm/prospects/assign/", method: "POST", body }),
       ...write,
     }),
+    /** Up to 50 leads to an open stage, all or nothing. */
+    bulkMove: build.mutation<{ moved: number }, { stage: string; items: { id: string; version: number }[] }>({
+      query: (body) => ({ url: "crm/prospects/move/", method: "POST", body }),
+      ...write,
+    }),
     logActivity: build.mutation<unknown, ActivityInput & { prospectId: string }>({
       query: ({ prospectId, ...body }) => ({ url: `${prospectPath(prospectId)}activities/`, method: "POST", body }),
       ...write,
     }),
-    addNote: build.mutation<Activity, { prospectId: string; body: string }>({
-      query: ({ prospectId, body }) => ({ url: `${prospectPath(prospectId)}notes/`, method: "POST", body: { body } }),
-      ...write,
-    }),
     completeFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
       query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/complete/`, method: "POST", body: { version } }),
-      ...write,
+      ...followUpWrite,
     }),
     cancelFollowUp: build.mutation<FollowUp, { id: string; version: number }>({
       query: ({ id: followUpId, version }) => ({ url: `crm/follow-ups/${id(followUpId)}/cancel/`, method: "POST", body: { version } }),
-      ...write,
+      ...followUpWrite,
     }),
     rescheduleFollowUp: build.mutation<FollowUp, { id: string; version: number; due_on: string; due_time: string | null }>({
       query: ({ id: followUpId, ...body }) => ({ url: `crm/follow-ups/${id(followUpId)}/reschedule/`, method: "POST", body }),
-      ...write,
+      ...followUpWrite,
     }),
     /** Converts an open prospect into a new client (PR C6): once; no undo. It also adds a client (and its contact). */
     convertProspect: build.mutation<ConvertResult, ConvertInput>({
@@ -337,9 +410,10 @@ export const crmApi = api.injectEndpoints({
 export const {
   useAddPipelineRowMutation, useEditPipelineRowMutation, useReorderPipelineMutation,
   useGetCrmOptionsQuery, useGetAssigneesQuery, useGetProspectsQuery, useGetProspectCountsQuery, useGetProspectQuery,
-  useGetTimelineQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
+  useGetTimelineQuery, useGetSalesTodayQuery, useGetActivityFeedQuery, useGetActivitySummaryQuery, useGetProspectFollowUpsQuery, useLookupProspectsMutation, useRevealContactMutation,
   useCreateProspectMutation, useUpdateProspectMutation, useChangeStageMutation, useMarkLostMutation, useReopenProspectMutation,
-  useAssignProspectMutation, useBulkAssignMutation, useLogActivityMutation, useAddNoteMutation,
+  useAssignProspectMutation, useBulkAssignMutation,
+  useBulkMoveMutation, useLogActivityMutation,
   useCompleteFollowUpMutation, useCancelFollowUpMutation, useRescheduleFollowUpMutation,
   useConvertProspectMutation, useGetProspectByClientQuery,
 } = crmApi;

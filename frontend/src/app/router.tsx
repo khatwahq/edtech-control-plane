@@ -19,7 +19,9 @@ import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { LegacyCrmRedirect } from "@/features/crm/LegacyCrmRedirect";
+import { CrmActivityPage } from "@/features/crm/CrmActivityPage";
 import { FollowUpsPage } from "@/features/crm/FollowUpsPage";
+import { SalesTodayPage } from "@/features/crm/SalesTodayPage";
 import { PipelineSettingsPage } from "@/features/crm/PipelineSettingsPage";
 import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
@@ -114,6 +116,8 @@ export const routes: RouteObject[] = [
               { path: "crm/leads", element: <RequirePermission anyOf={crmReaders}><ProspectsPage /></RequirePermission> },
               { path: "crm/leads/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
               { path: "crm/follow-ups", element: <RequirePermission anyOf={crmReaders}><FollowUpsPage /></RequirePermission> },
+              { path: "crm/today", element: <RequirePermission anyOf={crmReaders}><SalesTodayPage /></RequirePermission> },
+              { path: "crm/activity", element: <RequirePermission anyOf={crmReaders}><CrmActivityPage /></RequirePermission> },
               // the old "Prospects" paths (before the rename to Leads): old links and bookmarks still land
               { path: "crm", element: <LegacyCrmRedirect /> },
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
