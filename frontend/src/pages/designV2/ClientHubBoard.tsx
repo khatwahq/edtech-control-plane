@@ -43,13 +43,13 @@ export function Row({ label, first, children, width = 120, tall }: { label: stri
 }
 
 /** The whole screen: the sidebar on Paper and the white panel with the client header. */
-export function HubScreen({ tx, height, tab, overlay, actions, children }: { tx: Tx; height: number; tab: string; overlay?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function HubScreen({ tx, height, tab, overlay, actions, meta, children }: { tx: Tx; height: number; tab: string; overlay?: ReactNode; actions?: ReactNode; meta?: ReactNode; children: ReactNode }) {
   return (
     <div style={{ height }} className="relative flex w-[1440px] bg-canvas text-t1 antialiased [line-height:normal]">
       <SidebarFrame height={height} tx={tx} noToday />
       <div className="relative m-2 ms-0 box-border min-w-0 flex-1 overflow-hidden rounded-[14px] border border-line-panel bg-surface px-10 pb-10 pt-[34px]">
         <DetailHeader crumbs={[{ label: tx("Clients") }, { label: "Bluebird Tutors" }]} avatar="BT" title="Bluebird Tutors"
-          meta={<><StatusBadge tone="blue" dot>UAT</StatusBadge><StatusBadge tone="ok" dot>{tx("Healthy")}</StatusBadge><Mono className="text-[12px] text-t3">v1.3.1</Mono><span className="text-t3">·</span><span className="text-[12.5px] text-t3">{tx("since 2 Dec")}</span></>}
+          meta={meta ?? <><StatusBadge tone="blue" dot>UAT</StatusBadge><StatusBadge tone="ok" dot>{tx("Healthy")}</StatusBadge><Mono className="text-[12px] text-t3">v1.3.1</Mono><span className="text-t3">·</span><span className="text-[12.5px] text-t3">{tx("since 2 Dec")}</span></>}
           actions={actions ?? <><Button variant="secondary"><ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}</Button><Button>{tx("Next step: add brand")}</Button></>}
           tabs={<UnderlineTabs value={tab}><UnderlineTabsList>
             {TABS.map(([name, count]) => <UnderlineTab key={name} value={name} count={count}>{tx(name)}</UnderlineTab>)}
@@ -61,12 +61,12 @@ export function HubScreen({ tx, height, tab, overlay, actions, children }: { tx:
   );
 }
 
-export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub: string; tone?: "ok" | "bad" }) {
+export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub: string; tone?: "ok" | "bad" | "warn" }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
       <span className="text-[12.5px] font-medium text-t3">{label}</span>
       <span className="whitespace-nowrap text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-t1">{value}</span>
-      <span className={cn("text-[12.5px]", tone === "ok" ? "text-ok-text" : tone === "bad" ? "text-bad" : "text-t3")}>{sub}</span>
+      <span className={cn("text-[12.5px]", tone === "ok" ? "text-ok-text" : tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn-text" : "text-t3")}>{sub}</span>
     </div>
   );
 }
