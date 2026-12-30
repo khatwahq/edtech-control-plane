@@ -1999,7 +1999,7 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
-What a form may offer. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
+What a form may offer, and which currencies new money may use. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
 and GBP); the other lists start empty.
 
 | Action | Who | Server checks |
@@ -2017,11 +2017,24 @@ and GBP); the other lists start empty.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.
-- **A currency only says what a form offers.** Finance, expenses and leads never check a code against the list (they may
-  not import `catalogs`, import-linter): money in a hidden or missing currency is still recorded, corrected, credited,
-  refunded and reversed. Its use count is null, never 0: no honest count is possible without reading
-  `finance`, which `catalogs` may not import, and money its readers may not see.
-- **Which currencies.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
+- **New money uses a listed currency.** A currency a person chooses must be on the list and not hidden, else 400
+  `currency_not_listed` with the field's name and one sentence that says where the list is. Checked for: a contract
+  version and its commission terms, a payment or refund, a month's exchange rate (both sides), an expense and its rate's
+  currency (an AI wallet top-up is one), a partner entry, a vendor's default, the default commission terms, a lead's
+  estimate, a server's cost and a server plan's price.
+- **What keeps its currency is never blocked by the list.** An edit, a contract's next version in the same currency, a
+  corrected exchange rate for the same month and pair, a reversal, a credit note, an adjustment and a payment's link to
+  an invoice all keep the currency they have, even if it is hidden now. So does everything the panel computes (drafts,
+  service charges at a price already approved, cost months) and everything a client's server reports: those keep their
+  own checks. Reading, filtering and exporting never ask the list.
+- **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
+  `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
+  transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency
+  whose hiding was saved before that read is refused; a write that read first is kept, even if it is saved after the
+  hiding. A plan's price holds the catalogs' own lock, so there the two never overlap.
+- **A currency has no use count** (null, never 0): no honest count is possible without reading `finance`, which
+  `catalogs` may not import, and money its readers may not see.
+- **Which currencies the list takes.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
   A code with three (KWD, BHD, JOD) or none (JPY) is refused (400 `currency_not_two_decimals`): a server's cost, its
   text on the status pages, and the orders of the client activity page and file still write two decimals for every
   currency, so an amount could be recorded or shown wrongly.
