@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { REPORT_TABS, type ReportTab } from "../paths";
-import type { ClientRef, Span } from "../reportsApi";
+import type { AskedClient, ClientRef, Span } from "../reportsApi";
 import { REPORT_PERIODS, type ReportFilters } from "../useReportFilters";
 import { periodSentence } from "../words";
 
@@ -47,12 +47,14 @@ function ReportTabs({ current, query }: { current: ReportTab["id"]; query: strin
  * The frame of every report (Screens 75 to 84): the title, the tabs, the period, the client and the comparison, then one line that says
  * which days are shown and where the numbers come from. `clients`: null hides the client filter (a lead is not a client).
  */
-export function ReportShell({ current, filters, clients, period, before, sentence, source, partial, children }: {
+export function ReportShell({ current, filters, clients, period, before, sentence, source, partial, asked, moneyCounts, children }: {
   current: ReportTab["id"]; filters: ReportFilters; clients: ClientRef[] | null; period?: Span; before?: Span | null;
   /** The line under the filters, for a report that is of one day and compares nothing: the switch is then not shown. */
   sentence?: string;
-  /** Where the numbers come from ("From the panel's records: all 11 clients."); `partial`: some clients are missing from them. */
-  source?: ReactNode; partial?: boolean; children: ReactNode;
+  /** Where the numbers come from ("From the panel's own records: the money of every client."); `partial`: some clients are missing from them. */
+  source?: ReactNode; partial?: boolean;
+  /** The one client the report is of: the shell says when the company's numbers do not count it. `moneyCounts`: its money is in them anyway. */
+  asked?: AskedClient | null; moneyCounts?: boolean; children: ReactNode;
 }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
@@ -81,6 +83,12 @@ export function ReportShell({ current, filters, clients, period, before, sentenc
           <span className="text-t3">{sentence ?? periodSentence(period, filters.compare ? before ?? null : null, language, fill)}</span>
           {source && <span className="ms-auto inline-flex items-center gap-[7px] text-t2 max-sm:ms-0"><Mark aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 flex-none", partial ? "text-warn-text" : "text-t3")} />{source}</span>}
         </div>
+      )}
+      {asked?.counted === false && (
+        <p role="note" className="m-0 flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-meta leading-[1.65] text-t2">
+          <Info aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 shrink-0" />
+          <span>{fill("This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.")}{moneyCounts && ` ${fill("Only its money is counted.")}`}</span>
+        </p>
       )}
       {children}
     </div>

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 from django.db import connection
@@ -16,7 +16,7 @@ from monitoring.models import BusinessDay
 from reports import health, views
 from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.finance.test_revenue import invoice as make_invoice
-from tests.fleet.conftest import make_client, make_server
+from tests.fleet.conftest import live_client, make_server, out_of_totals
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -38,9 +38,7 @@ def reader(db, clock):  # noqa: F811
 
 
 def client_since(name: str, year: int = 2026, month: int = 1) -> Client:
-    row = make_client(name=name)
-    # guard: unscoped-ok: test
-    Client.objects.filter(pk=row.pk).update(created_at=timezone.make_aware(datetime(year, month, 1, 12)))
+    row = live_client(date(year, month, 1), name=name)
     row.server = make_server(client=row)
     return row
 
@@ -197,3 +195,47 @@ def test_a_new_platform_without_students_did_report(reader):
     assert rows["New"]["students"] == 0 and rows["New"]["last_report"] == "2026-12-15"
     assert rows["Silent"]["reasons"] == ["no_report"]
     assert (data["measured"], data["counts"]["not_measured"]) == (1, 2)
+
+
+def test_a_client_that_is_not_counted_changes_no_total(reader):
+    one = client_since("One")
+    say(one, TODAY - timedelta(days=30), month=50)
+    say(one, TODAY)
+    before = read(reader)
+    for row in out_of_totals():
+        row.server = make_server(client=row)
+        for back in (30, 0):
+            say(row, TODAY - timedelta(days=back), students=1_000, month=900, speaking_minutes=5, exam_attempts=3)
+    assert read(reader) == before and before["clients"] == 1
+
+
+def test_a_client_is_counted_from_the_day_it_went_live(reader):
+    one = live_client(date(2026, 12, 10), name="Newer")
+    one.server = make_server(client=one)
+    say(one, date(2026, 11, 15), students=900, month=600, speaking_minutes=70)  # on trial
+    say(one, date(2026, 12, 9), students=900, month=600, speaking_minutes=70, exam_attempts=9)
+    data = read(reader)
+    row = data["rows"][0]
+    assert (row["students"], row["features"]["exams"], row["last_report"]) == (None, None, "2026-12-09")
+    say(one, TODAY, students=20, week=10, month=10, exam_attempts=0)
+    data = read(reader)
+    row = data["rows"][0]
+    # neither a fall from 600 nor the trial's exams and minutes
+    assert (row["students"], row["growth_bp"], row["features"]["exams"]) == (20, None, False)
+    assert row["ai_minutes_30d"] is None and row["points"]["growth"] is None
+    assert [sum(month[name] for name in health.STATES) for month in data["by_month"]] == [0, 0, 0, 0, 0, 1]
+    then = read(reader, "?period=last_month")
+    assert (then["clients"], then["rows"], then["totals"]["students"]) == (0, [], None)
+
+
+def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
+    for row in out_of_totals():
+        row.server = make_server(client=row)
+        say(row, TODAY - timedelta(days=30), month=50)
+        say(row, TODAY)
+        data = read(reader, f"?client={row.pk}")
+        assert (data["client"]["counted"], data["client"]["counted_from"]) == (False, None)
+        assert (data["clients"], data["measured"], data["totals"]["students"]) == (1, 1, 100)
+        assert data["rows"][0]["growth_bp"] == 2_000
+    live = read(reader, f"?client={client_since('Live').pk}")["client"]
+    assert (live["counted"], live["counted_from"]) == (True, "2026-01-01")

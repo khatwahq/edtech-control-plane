@@ -15,6 +15,8 @@ from finance import services as finance
 from fleet.models import Client
 from monitoring import services as monitoring
 
+from .clients import asked_client
+
 CURRENCY = "EGP"
 SERIES = 6  # months, or the whole period when it is longer
 SERIES_MAX = 24
@@ -79,12 +81,12 @@ def report(user, key: str, period: Period, client: Client | None = None) -> dict
         "exponent": finance.exponent(CURRENCY),
         "period": period.data(first),
         "compared_with": before.data(before.first) if before else None,
-        "client": {"id": str(client.pk), "name": client.name} if client else None,
+        "client": asked_client(client),
         "months": [f"{month:%Y-%m}" for month in months],
         "collected": _card(collected, within(paid, before)),
         "invoiced": _card(invoiced, within(billed, before)),
         "owed": _owed(user, only),
-        "per_student": _per_student(user, collected.egp, period.last, client),
+        "per_student": _per_student(user, paid, whole, client),
         "by_month": _by_month(months, shown, billed),
         "by_kind": _by_kind(months, shown),
         "days_to_pay": finance.days_to_pay(user, months[0], period.last, only),
@@ -94,7 +96,7 @@ def report(user, key: str, period: Period, client: Client | None = None) -> dict
     }
     if client is None:
         result["profit"] = _profit(user, key, whole, before, months, period.last)
-    result["by_client"] = _by_client(user, key, months, period.last, shown, only)
+    result["by_client"] = _by_client(user, key, months, period.last, shown, client)
     return result
 
 
@@ -123,14 +125,16 @@ def _owed(user, only) -> dict:
     }
 
 
-def _per_student(user, collected: int, day: date, client: Client | None) -> dict:
-    """What was collected over the students of the clients that reported them, near the period's last day. It divides
-    the money of **all** clients, as the board does, and says how many clients the students are of."""
-    students, measured, total = monitoring.students_near(user, day, client)
-    known = measured > 0 and sum(students.values()) > 0
+def _per_student(user, paid, whole: Period, client: Client | None) -> dict:
+    """What the clients whose students are known paid, over those students, near the period's last day: the same clients
+    above and below the line. ``measured`` of ``clients`` says how many they are."""
+    students, measured, total = monitoring.students_near(user, whole.last, client)
+    rows = (row for row in paid if row.client_id in students and whole.first <= row.day <= whole.last)
+    collected, count = Amount(rows).egp, sum(students.values())
     return {
-        "amount_minor": round(collected / sum(students.values())) if known else None,
-        "students": sum(students.values()) if measured else None,
+        "amount_minor": round(collected / count) if count else None,
+        "collected_minor": collected if measured else None,
+        "students": count if measured else None,
         "measured": measured,
         "clients": total,
     }
@@ -185,18 +189,19 @@ def _profit(user, key: str, whole: Period, before: Period | None, months: list[d
     }
 
 
-def _by_client(user, key: str, months: list[date], last: date, paid, only) -> list[dict]:
+def _by_client(user, key: str, months: list[date], last: date, paid, asked: Client | None) -> list[dict]:
     """Each client that paid or cost anything in the months shown: what it paid month by month, what the ledger
-    allocates to it, and its margin (``null``: no cost is recorded for it, or it paid nothing)."""
+    allocates to it, and its margin (``null``: no cost is recorded for it, or it paid nothing). The money is real
+    whoever the client is, so one that is not counted has its row, with no money per student."""
     costs = expenses.client_costs_in_egp(user, key, months[0], last)
-    if only is not None:
-        costs = {pk: cost for pk, cost in costs.items() if pk == only}
+    if asked is not None:
+        costs = {pk: cost for pk, cost in costs.items() if pk == asked.pk}
     rows: dict = defaultdict(list)
     for row in paid:
         rows[row.client_id].append(row)
     # guard: unscoped-ok: the names of clients whose money the reader reads
     clients = {row.pk: row for row in Client.objects.filter(pk__in={*rows, *costs})}
-    students, _, _ = monitoring.students_near(user, last, None)
+    students, _, _ = monitoring.students_near(user, last, asked)
     found = []
     for pk, client in clients.items():
         total, cost = Amount(rows[pk]), costs.get(pk)

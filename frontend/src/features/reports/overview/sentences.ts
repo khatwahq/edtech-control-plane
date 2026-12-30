@@ -9,12 +9,12 @@ import { amountText, CLIENTS, counted, countText, DAYS, DEMOS, INVOICES, LEADS, 
 type Language = "en" | "ar";
 export interface Told { key: string; tone: "bad" | "warn"; title: string; detail: string; to: string }
 
-/** "a", "a, and b", "a, b, and 3 more": the first two are named. */
+/** "a", "a, and b", "a, b, and 3 more": the first two are named. In Arabic a word follows «و»: it never touches a name or a number. */
 function named(parts: string[], count: number, language: Language, fill: FilledText): string {
   const shown = parts.slice(0, 2);
   const rest = count - shown.length;
   const all = rest > 0 ? [...shown, fill("{n} more", { n: rest })] : shown;
-  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(language === "ar" ? "، " : ", ")}${language === "ar" ? "، و" : ", and "}${all.at(-1)}`;
+  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(language === "ar" ? "، " : ", ")}${language === "ar" ? "، وكمان " : ", and "}${all.at(-1)}`;
 }
 
 /** One line for each kind of thing that needs a person: what it is, who, and where to act on it. */
@@ -71,8 +71,8 @@ const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice
 
 export interface Line { key: string; mark: "good" | "warn" | "info"; text: string }
 
-/** What changed in the last 7 days, one sentence for each fact the server gave. Nothing here is a guess: no fact, no sentence. */
-export function weekLines(week: OverviewReport["week"], language: Language, fill: FilledText): Line[] {
+/** What changed in the last 7 days, one sentence for each fact the server gave. Nothing here is a guess: no fact, no sentence. `oneClient`: only one is asked for, so none has "the most". */
+export function weekLines(week: OverviewReport["week"], oneClient: boolean, language: Language, fill: FilledText): Line[] {
   const lines: Line[] = [];
   const { collected, students, few_active: few, sales } = week;
   if (!collected.hidden) {
@@ -86,7 +86,7 @@ export function weekLines(week: OverviewReport["week"], language: Language, fill
   if (students.change !== null) {
     const n = countText(Math.abs(students.change));
     const [a, b] = students.most.map((row) => row.client.name);
-    const who = !a ? "." : b ? fill(", the most at {a} and {b}.", { a, b }) : fill(", the most at {a}.", { a });
+    const who = !a || oneClient ? "." : b ? fill(", the most at {a} and {b}.", { a, b }) : fill(", the most at {a}.", { a });
     lines.push(students.change === 0 ? { key: "students", mark: "info", text: fill("The number of active students did not change.") }
       : { key: "students", mark: students.change > 0 ? "good" : "warn", text: `${students.change > 0 ? fill("Active students rose by {n}", { n }) : fill("Active students fell by {n}", { n })}${who}` });
   }

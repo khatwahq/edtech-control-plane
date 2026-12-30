@@ -46,7 +46,7 @@ const MARK = { good: [Check, "text-ok-text"], warn: [TriangleAlert, "text-warn-t
 export function WeekCard({ week, oneClient }: { week: OverviewReport["week"]; oneClient: boolean }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  const lines = weekLines(week, language, fill).filter((line) => !oneClient || line.key !== "sales");
+  const lines = weekLines(week, oneClient, language, fill).filter((line) => !oneClient || line.key !== "sales");
   return (
     <ReportCard title={fill("What changed this week")} sub={fill("{range}. Sentences written from the numbers.", { range: formatDayRange(week.from, week.to, language) })}
       chart={lines.length === 0 ? <CardNote>{fill("Nothing was measured in these 7 days.")}</CardNote> : (

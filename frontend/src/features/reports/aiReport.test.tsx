@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -22,6 +22,58 @@ describe("Reports, Khatwa AI", () => {
     expect(await kpi("Students who used it")).toHaveTextContent("92027% of the active ones at its clients, in 30 days");
     expect(await kpi("Our margin")).toHaveTextContent("73%$693 of $950");
     expect(screen.getByText("3 clients on Khatwa AI, 3 sent its numbers this week.")).toBeVisible();
+  });
+
+  const inLanguage = (language: "en" | "ar", changes: Partial<AiReport>) => renderApp("/reports/khatwa-ai", { ...meWith(...MAY), language }, (_request, url) =>
+    Response.json(url.pathname === "/api/reports/khatwa-ai/" ? { ...AI_REPORT, ...changes } : { results: [], count: 0, next: null, previous: null }));
+  const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+  const ONE = { id: "c1", name: "Sample Client 01" };
+
+  it.each([
+    ["en", 1, "Compares the one client that was live in both periods"], ["en", 2, "Compares 2 clients that were live in both periods"], ["en", 11, "Compares 11 clients that were live in both periods"],
+    ["ar", 1, "مقارنة على عميل واحد كان لايف في الفترتين"], ["ar", 2, "مقارنة على عميلين كانوا لايف في الفترتين"], ["ar", 3, "مقارنة على 3 عملاء كانوا لايف في الفترتين"], ["ar", 11, "مقارنة على 11 عميل كانوا لايف في الفترتين"],
+  ] as const)("says which clients the change is of (%s, %i)", async (language, compared_clients, line) => {
+    inLanguage(language, { minutes: { ...AI_REPORT.minutes, compared_clients }, attempts: { ...AI_REPORT.attempts, compared_clients } });
+    await waitFor(() => expect(plain().split(line)).toHaveLength(3)); // under the minutes and under the attempts
+  });
+
+  it("shows no comparison when no client was live in both periods, and no such line for one client or an older server", async () => {
+    open({ minutes: { ...AI_REPORT.minutes, change_bp: null, compared_clients: 0 } });
+    expect(await kpi("Minutes used")).toHaveTextContent(/^Minutes used9,840Nothing to compare with$/);
+    cleanup();
+    open({ client: ONE, minutes: { ...AI_REPORT.minutes, compared_clients: 1 } });
+    expect(await kpi("Minutes used")).toHaveTextContent(/18%vs November$/);
+    cleanup();
+    open();
+    expect(await kpi("Minutes used")).toHaveTextContent(/18%vs November$/);
+  });
+
+  it.each([
+    ["en", "Per client and provider", "—Not counted in this period: a trial, our own, archived, or not live yet. Only its money is here."],
+    ["ar", "لكل عميل ومزوّد", "—مش محسوب في الفترة دي: لسه في التجربة، أو بتاعنا، أو متأرشف، أو لسه ما بقاش لايف. فلوسه بس اللي هنا."],
+  ] as const)("keeps the money of a client that is not counted, with a dash for each of its numbers (%s)", async (language, title, dash) => {
+    const [first, ...rest] = AI_REPORT.by_client;
+    inLanguage(language, { by_client: [...rest, { ...first!, counted: false, minutes: null, attempts: null, students: null, score: null }] });
+    const cells = row(await card(title), first!.client.name);
+    expect(cells.slice(1, 5)).toEqual(Array(4).fill(dash));
+    expect(cells.slice(5).join(" ")).toMatch(/\$/);
+  });
+
+  it.each([
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived. Only its money is counted.", "Its students and use are counted from", "5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف. فلوسه بس هي المحسوبة.", "طلابه واستخدامه محسوبين من", "5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since, day) => {
+    inLanguage(language, { client: { ...ONE, counted: false, counted_from: null } });
+    expect((await screen.findByRole("note")).textContent).toBe(note);
+    cleanup();
+    inLanguage(language, { client: { ...ONE, counted: true, counted_from: "2026-10-05" } });
+    await waitFor(() => expect(plain()).toContain(`${since} ${day}`));
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    inLanguage(language, { client: ONE });
+    await screen.findByRole("table", { name: language === "ar" ? "لكل عميل ومزوّد" : "Per client and provider" }); // not any region: the toasts' one is there before the numbers are
+    expect(plain()).not.toContain(since);
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("names the quietest weekday", async () => {
@@ -91,11 +143,22 @@ describe("Reports, Khatwa AI", () => {
     expect(screen.getByText("It shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
   });
 
-  it("says that a client is archived when the list of clients says so", async () => {
-    const empty = { ...AI_REPORT, client: { id: "c5", name: "Sample Client 05" }, subscribed: 0, measured: 0, by_client: [] };
-    renderApp("/reports/khatwa-ai?client=c5", meWith(...MAY, "clients.view"), (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
-      : url.pathname === "/api/clients/" ? { results: [{ id: "c5", name: "Sample Client 05", status: "archived" }], count: 1, next: null, previous: null } : { results: [], count: 0, next: null, previous: null }));
-    expect(await screen.findByText("Sample Client 05 is archived")).toBeVisible();
+  const NOT_USED = { en: "Sample Client 05 does not use Khatwa AI", ar: "Sample Client 05 مش بيستخدم Khatwa AI" };
+  const ARCHIVED = { en: "It is archived, and there is nothing of its Khatwa AI in this period.", ar: "العميل ده متأرشف، ومفيش له حاجة على Khatwa AI في الفترة دي." };
+  const NOTHING = { en: "There is nothing of its Khatwa AI in this period.", ar: "مفيش له حاجة على Khatwa AI في الفترة دي." };
+  const TURN_ON = { en: "It shows here after Khatwa AI is turned on for it and its students record.", ar: "هيظهر هنا لما تشغّل له Khatwa AI وطلابه يسجّلوا." };
+  it.each([
+    ["archived, among others", ["c1"], true, ARCHIVED], ["archived, and the only one", [], true, ARCHIVED],
+    ["a reader who may not list the clients", [], false, NOTHING], ["a trial", ["c5"], true, TURN_ON],
+  ] as const)("says only what it knows of a client without Khatwa AI: %s", async (_case, listed, mayList, text) => {
+    const empty = { ...AI_REPORT, client: { id: "c5", name: "Sample Client 05", counted: false, counted_from: null }, subscribed: 0, measured: 0, by_client: [] };
+    for (const language of ["en", "ar"] as const) { // the list of clients never holds an archived one
+      renderApp("/reports/khatwa-ai?client=c5", { ...meWith(...MAY, ...(mayList ? ["clients.view"] : [])), language }, (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
+        : { results: url.pathname === "/api/clients/" ? listed.map((id) => ({ id, name: `Sample Client 0${id.slice(1)}`, status: "active" })) : [], count: 0, next: null, previous: null }));
+      await waitFor(() => expect(plain()).toContain(`${NOT_USED[language]}${text[language]}`));
+      expect(screen.getByRole("note")).toBeVisible();
+      cleanup();
+    }
   });
 
   it("answers whether a minute gets cheaper from the months that are known", async () => {
@@ -111,7 +174,8 @@ describe("Reports, Khatwa AI", () => {
 
   it("is empty when no client uses it", async () => {
     open({ subscribed: 0, measured: 0, by_client: [] });
-    expect(await screen.findByText("No client uses Khatwa AI yet")).toBeVisible();
+    expect(await screen.findByText("No live client uses Khatwa AI")).toBeVisible();
+    expect(screen.getByText("A live client shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
   });
 
   it.each(MAY)("is refused without %s", async (missing) => {

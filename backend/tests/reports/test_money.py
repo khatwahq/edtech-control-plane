@@ -19,7 +19,7 @@ from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.expenses.test_profit_loss import Books
 from tests.finance.test_revenue import credit
 from tests.finance.test_revenue import invoice as make_invoice
-from tests.fleet.conftest import make_client, make_server
+from tests.fleet.conftest import live_client, make_client, make_server, out_of_totals
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -43,7 +43,9 @@ def reader(db, clock):  # noqa: F811
 
 @pytest.fixture
 def books(reader):
-    return Books(reader.user)
+    held = Books(reader.user)
+    held.client = live_client()
+    return held
 
 
 def read(reader, query: str = "") -> dict:
@@ -55,6 +57,13 @@ def read(reader, query: str = "") -> dict:
 
 def bill(books, day: date, total: int, *, currency="EGP", client=None, **fields):
     return make_invoice(client or books.client, books.user, issued_on=day, total=total, currency=currency, **fields)
+
+
+def students(client, day: date, count: int) -> None:
+    # guard: unscoped-ok: test
+    BusinessDay.objects.create(
+        client=client, day=day, server=make_server(client=client), sampled_at=timezone.now(), students_total=count
+    )
 
 
 def settle(books, held, day: date) -> None:
@@ -186,17 +195,59 @@ def test_one_client_has_no_profit_of_the_company(reader, books):
 
 def test_the_students_say_how_many_clients_they_are_of(reader, books):
     books.pay(date(2026, 12, 2), 10_000, "lms")
-    assert read(reader)["per_student"] == {"amount_minor": None, "students": None, "measured": 0, "clients": 1}
-    silent = make_client(name="Silent")
-    for client, day, students in ((books.client, 14, 30), (books.client, 15, 40), (silent, 1, 900)):
-        # guard: unscoped-ok: test
-        BusinessDay.objects.create(
-            client=client, day=date(2026, 12, day), server=make_server(client=client), sampled_at=timezone.now(),
-            students_total=students,
-        )  # fmt: skip
+    none = {"amount_minor": None, "collected_minor": None, "students": None}
+    assert read(reader)["per_student"] == {**none, "measured": 0, "clients": 1}
+    silent = live_client(name="Silent")
+    students(books.client, date(2026, 12, 14), 30)
+    students(books.client, date(2026, 12, 15), 40)
+    students(silent, date(2026, 12, 1), 900)
     data = read(reader)
-    assert data["per_student"] == {"amount_minor": 250, "students": 40, "measured": 1, "clients": 2}
+    known = {"amount_minor": 250, "collected_minor": 10_000, "students": 40, "measured": 1, "clients": 2}
+    assert data["per_student"] == known
     assert data["by_client"][0]["per_student_minor"] == 250
+    books.client = silent
+    books.pay(date(2026, 12, 2), 90_000, "lms")  # its students are not known: its money is not over the others'
+    data = read(reader)
+    assert data["per_student"] == known and data["collected"]["amount_minor"] == 100_000
+
+
+def test_a_client_that_is_not_counted_changes_no_total_but_its_money_is_real(reader, books):
+    books.pay(date(2026, 12, 2), 10_000, "lms")
+    students(books.client, TODAY, 40)
+    newer = live_client(date(2026, 12, 10), name="Newer")  # in the middle of the period
+    students(newer, date(2026, 12, 9), 5_000)  # a trial's day
+    before = read(reader)["per_student"]
+    assert before == {"amount_minor": 250, "collected_minor": 10_000, "students": 40, "measured": 1, "clients": 2}
+    assert read(reader, "?period=last_month")["per_student"]["clients"] == 1  # it was not live yet
+    others = out_of_totals()
+    for client in others:
+        students(client, TODAY, 1_000)
+    assert read(reader)["per_student"] == before
+    books.client = others[0]
+    books.pay(date(2026, 12, 3), 3_000, "lms")
+    data = read(reader)
+    assert data["per_student"] == before
+    assert data["collected"]["amount_minor"] == 13_000  # it was really paid
+    rows = {row["client"]["name"]: row["per_student_minor"] for row in data["by_client"]}
+    assert rows["Trial"] is None and len(rows) == 2
+    students(newer, date(2026, 12, 11), 60)
+    found = read(reader)["per_student"]
+    assert (found["students"], found["measured"], found["amount_minor"]) == (100, 2, 100)
+
+
+def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader, books):
+    live = read(reader, f"?client={books.client.pk}")["client"]
+    assert (live["counted"], live["counted_from"]) == (True, "2026-01-01")
+    for client in out_of_totals():
+        students(client, TODAY, 20)
+        books.client = client
+        books.pay(date(2026, 12, 3), 3_000, "lms")
+        data = read(reader, f"?client={client.pk}")
+        assert data["client"] == {
+            "id": str(client.pk), "name": client.name, "counted": False, "counted_from": None,
+        }  # fmt: skip
+        assert (data["per_student"]["amount_minor"], data["per_student"]["students"]) == (150, 20)
+        assert data["by_client"][0]["per_student_minor"] == 150
 
 
 def test_nothing_at_all_is_zero_money_and_no_rate_of_change(reader):

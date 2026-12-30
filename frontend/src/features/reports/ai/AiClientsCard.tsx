@@ -6,7 +6,7 @@ import { useAiText } from "@/features/khatwa-ai/text";
 import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ClientName, NotMeasuredBox } from "../kit/Figures";
+import { ClientName, Dash, NotMeasuredBox } from "../kit/Figures";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { AiMoneyFigures, AiReport } from "../reportsApi";
@@ -22,6 +22,9 @@ export function AiClientsCard({ report }: { report: AiReport }) {
   const title = fill("Per client and provider");
   const { money, by_client: rows } = report;
   const number = (value: number | null) => (value === null ? <NotMeasuredBox /> : <span className="font-mono text-[12.5px]">{countText(value)}</span>);
+  // a client that is not counted has its money here and none of its numbers; asked for alone, it has them
+  const use = (row: AiReport["by_client"][number], value: number | null) => (row.counted === false && !report.client && value === null
+    ? <span className="text-[12.5px]"><Dash why={fill("Not counted in this period: a trial, our own, archived, or not live yet. Only its money is here.")} /></span> : number(value));
   const dollars = (micro: number | null | undefined, className?: string) => (micro === null || micro === undefined ? <NotMeasuredBox />
     : <bdi dir="ltr" className={cn("font-mono text-[12.5px]", micro < 0 && "text-bad", className)}>{micro < 0 ? "−" : ""}${amountDigits(Math.abs(micro), Math.abs(micro) < 1_000_000 && micro !== 0 ? 2 : 0)}</bdi>);
   const makers = MAKERS.filter(([key]) => [money.totals, ...rows.map((row) => row.money)].some((one) => (one?.llm[key] ?? 0) > 0));
@@ -39,7 +42,7 @@ export function AiClientsCard({ report }: { report: AiReport }) {
       table={rows.length === 0 ? <CardNote>{fill("Nobody used it in this period.")}</CardNote> : (
         <ReportTable label={title} gap={8} min={paid ? 900 : 480} cols={`minmax(0,1.5fr) repeat(${heads.length - 1}, minmax(0,1fr))`} columns={heads.map((head, index) => ({ key: String(index), head }))}
           rows={[
-            ...rows.map((row) => ({ key: row.client.id, cells: [<ClientName key="name" name={row.client.name} />, number(row.minutes), number(row.attempts), number(row.students), number(row.score), ...figures(row.money)] })),
+            ...rows.map((row) => ({ key: row.client.id, cells: [<ClientName key="name" name={row.client.name} />, use(row, row.minutes), use(row, row.attempts), use(row, row.students), use(row, row.score), ...figures(row.money)] })),
             ...(report.client ? [] : [{ key: "total", strong: true, tone: "soft" as const, cells: [fill("Total"), number(report.minutes.count), number(report.attempts.count), number(report.students.count), number(report.score.average), ...figures(money.totals)] }]),
           ]} />
       )} />
