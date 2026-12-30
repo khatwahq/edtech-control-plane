@@ -112,7 +112,7 @@ TIMEOUTS = {
     RemoteAction.ENDPOINTS_UPDATE: 5 * 60,
     RemoteAction.PURGE_DEMO_DRY_RUN: 3 * 60,
     RemoteAction.PURGE_DEMO_APPLY: 20 * 60,  # a database backup first
-    RemoteAction.SET_STAGE_LIVE: 2 * 60,
+    RemoteAction.SET_STAGE_LIVE: 4 * 60,  # the server asks its own dry run first
     RemoteAction.SET_STAGE_CHECK: 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)

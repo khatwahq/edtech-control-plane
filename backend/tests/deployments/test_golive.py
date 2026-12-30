@@ -734,6 +734,44 @@ def test_one_server_that_cannot_finish_keeps_every_servers_data(
     assert server.sent == [] and DemoPurge.objects.first().failure_code == "not_uat"  # guard: unscoped-ok: test
 
 
+@pytest.mark.parametrize("reason", ["real_lock_rule", "real_usage"])
+def test_a_server_that_refuses_its_dry_run_keeps_every_servers_data(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch, reason
+):
+    proven(clock, world, fake)
+    second_server(world, monkeypatch)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    first = Server.objects.get(pk=world.server.pk).address
+    for refusing in (first, SECOND):  # whichever is asked first
+        server.sent.clear()
+        server.by_address = {(refusing, "dry-run"): {"status": "refused", "reason": reason, "exit_code": 6}}
+        assert promote(boss, clock, world, capture=capture).status_code == 202
+        purged()
+        assert_still_uat(world)
+        assert {mode for mode, _ in server.sent} == {"dry-run"} and removed(boss, world) == "no"
+        assert reason in notices[-1][1]
+    server.sent.clear()
+    server.by_address = {(first, "dry-run"): {"status": "nothing"}}  # one with nothing to remove waits for the other
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert client_of(world).stage == "live"
+    assert [mode for mode, _ in server.sent] == ["dry-run", "dry-run", "apply", "left", "stage", "stage"]
+
+
+@pytest.mark.parametrize("reason,exit_code", [("demo_data", 6), ("demo_check_failed", 7)])
+def test_the_servers_own_refusal_to_go_live_with_demo_data(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, reason, exit_code
+):
+    proven(clock, world, fake)
+    status = "refused" if exit_code == 6 else "failed"
+    server.answers["stage"] = {"status": status, "stage": None, "reason": reason, "exit_code": exit_code}
+    boss = owner_actor(clock)
+    assert promote(boss, clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    purged()
+    assert_still_uat(world)
+    assert boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_purge"]["failure_code"] == reason
+
+
 def test_no_server_is_marked_live_when_the_clients_servers_changed(
     clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
 ):
@@ -790,6 +828,7 @@ def test_who_may_ask_the_servers(clock, world, fake, fake_zot, django_capture_on
         ({"outcome": transport.Outcome(0, ["no line"], False, 5)}, True),
         ({"status": "applied", "backup": None}, True),
         ({"status": "failed", "reason": "apply_failed", "exit_code": 1, "backup": BACKUP}, True),
+        ({"status": "failed", "reason": "command_failed", "exit_code": 7, "backup": BACKUP}, True),
         ({"status": "failed", "reason": "backup_failed", "exit_code": 1}, False),
         ({"status": "refused", "reason": "plan_changed", "exit_code": 2}, False),
         ({"outcome": transport.Outcome(126, [], False, 5)}, False),

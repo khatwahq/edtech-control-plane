@@ -430,7 +430,7 @@ checklist item, not a hard block (owner, 2026-12-22): an Owner may override it w
 the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays.
 **No demo data is deleted before every server proved it can finish**: each server in service must have answered the
 read-only `set-stage check` with `ready` in the last 24 hours (asked by `POST .../go-live/check/`, `clients.go_live`, no
-step-up), and the go-live job asks every server again before the first deletion on any of them. After the deletion each server is asked
+step-up), and the go-live job asks every server again, and does its dry run, before the first deletion on any of them. After the deletion each server is asked
 for a second dry run: only `nothing` counts (`demo_data_left` otherwise), it is audited (`client.demo_purge_verified`),
 and no server is told `set-stage live` before every server said it. No answer, an old one or
 any other answer counts as no (`golive_scripts_too_old`), and nobody can override it. When the answer to a deletion is

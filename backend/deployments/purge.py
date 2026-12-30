@@ -6,9 +6,11 @@ backup first and carries the dry run's digest, so a different plan is refused. O
 kept: counts by model, the digest, the backup's id. Exit 126 is the dispatcher's rejection (the server's scripts are
 older than the command).
 
-**First, every server proves it can finish** (contract v1.2). ``set-stage check`` is read only and ships in the
-script that has ``set-stage live``; no purge starts, on any server, before each of them answered ``ready``. Go-live is
-refused without such an answer of the last 24 hours (``golive_scripts_too_old``), and the run asks again.
+**First, every server proves it can finish** (contract v1.2). ``set-stage check`` is read only and ships in the script
+that has ``set-stage live``. Go-live is refused without such an answer of the last 24 hours
+(``golive_scripts_too_old``), and the run asks again. The same task then does the dry run, where a server refuses what
+it would refuse later (``real_lock_rule``, ``real_usage``). No apply is sent, to any server, before each of them passed
+both.
 
 **After the apply, the server proves that nothing is left**: a second dry run must answer ``nothing``, which it does
 only with no demo row to remove (demo courses that real users use stay, counted in ``kept``). Only that makes a row
@@ -56,7 +58,7 @@ SSH_LIVE = "remote.purge_jobs.set_live"
 FINISH = "deployments.tasks.finish_golive"
 NOT_RUN = "aborted"  # the failure code of a server on which nothing ran, because the run ended elsewhere
 QUEUE_LIMIT = timedelta(hours=1)  # the ssh-worker runs one task at a time: a row may wait behind deploys
-RUN_LIMIT = timedelta(minutes=30)  # from the claim: two dry runs and an apply with its backup
+RUN_LIMIT = timedelta(minutes=30)  # from the claim: at most an apply with its backup, and a dry run
 CHECK_WAIT = timedelta(minutes=10)  # how long a question may wait before it can be asked again (its task may be lost)
 CHECK_FRESH = timedelta(hours=24)  # how long a server's answer to the check counts
 DISPATCH_REJECTED = 126
@@ -235,18 +237,19 @@ def same_servers(purge: DemoPurge, rows: list[DemoPurgeServer]) -> bool:
 
 
 def _advance(purge: DemoPurge) -> None:
-    """With no server queued or running: the ready ones all start their purge, the purged ones are all told to go Live,
-    unless one failed or the client's servers are others by now (then the run ends: a ready one says that nothing ran on
-    it, a purged one stays purged and is not marked Live). With nothing left, the default worker finishes. The caller
-    holds the client's lock."""
+    """With no server queued or running: the ready ones all start their purge; once none is left, the purged ones are
+    all told to go Live; unless one failed or the client's servers are others by now (then the run ends: a ready one says
+    that nothing ran on it, a purged one stays purged and is not marked Live). With nothing left, the default worker
+    finishes. The caller holds the client's lock."""
     # guard: unscoped-ok: the rows of the purge (a system read)
     rows = list(purge.servers.order_by("server_id"))
     if any(row.state in (S.QUEUED, S.RUNNING) for row in rows):
         return
     waiting = [row for row in rows if row.state in (S.READY, S.PURGED)]
     if waiting and not any(row.state == S.FAILED for row in rows) and same_servers(purge, rows):
-        # the servers of a run go through its three steps together: they are all ready, or all purged
-        _next(waiting, SSH_RUN if waiting[0].state == S.READY else SSH_LIVE)
+        # one that had nothing to remove is purged already, and waits for the others
+        ready = [row for row in waiting if row.state == S.READY]
+        _next(ready or waiting, SSH_RUN if ready else SSH_LIVE)
         return
     for row in waiting:
         if row.purged:
@@ -276,7 +279,7 @@ class Claim:
 def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
     """The ssh-worker takes a queued row once: the purge still running and no server of it failed, the requester still
     allowed, the server still the client's with a usable channel. ``ready`` and ``purged``: which of the row's three
-    tasks asks, the check (neither), the purge (``ready``) or ``set-stage live`` (both)."""
+    tasks asks, the check with the dry run (neither), the purge (``ready``) or ``set-stage live`` (both)."""
     with transaction.atomic():
         row = _lock(row_id)
         if row is None or row.state != S.QUEUED or (row.ready, row.purged) != (ready, purged):
@@ -303,45 +306,45 @@ def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
         return Claim(str(row.pk), row.server_id)
 
 
-def record_ready(row_id, outcome, *, refusal: str = "") -> None:
-    """The server's own answer that it can be marked Live. Already Live counts only where an earlier run purged it: its
-    dry run would be refused, after other servers lost their demo data."""
+def record_ready(row_id, outcome, *, refusal: str = "") -> bool:
+    """The server's own answer that it can be marked Live: True when it is, and its dry run is next. Already Live counts
+    only where an earlier run purged it: its dry run would be refused, after other servers lost their demo data."""
     with transaction.atomic():
         row = _lock(row_id)
         if row is None or row.state != S.RUNNING or row.ready:
-            return
+            return False
         code = _stage_failure(outcome, refusal, request_id=str(row.pk), check=True)
         if not code and _one_line(outcome.lines, STAGE_STEP)["stage"] != "uat" and not _purged_before(row):
             code = "not_uat"
         if code:
             _end(row, S.FAILED, code)
-            return
-        row.ready = True
-        _end(row, S.READY)
+        return not code
 
 
-def record_dry_run(row_id, outcome, *, refusal: str = "") -> bool:
-    """True when there is a plan to apply; False when there is nothing more to do (failed, or nothing to remove)."""
+def record_dry_run(row_id, outcome, *, refusal: str = "") -> None:
+    """The row is ready with a plan to apply, purged with nothing to remove, or failed."""
     with transaction.atomic():
         row = _lock(row_id)
-        if row is None or row.state != S.RUNNING:
-            return False
+        if row is None or row.state != S.RUNNING or row.ready:
+            return
         code, result = _failure(outcome, refusal, mode="dry-run", request_id=str(row.pk))
-        if code in ("not_uat",) and _purged_before(row):  # the retry rule (module docstring)
+        # guard: not-a-secret: one of the fixed failure codes
+        if code == "not_uat" and _purged_before(row):  # the retry rule (module docstring)
+            row.ready = True
             _purged(row)
-            return False
+            return
         if not code and result.status == "planned" and not result.plan_sha256:
             code = "no_result_line"
         if code:
             _end(row, S.FAILED, code)
-            return False
+            return
+        row.ready = True
         row.planned, row.kept, row.plan_sha256 = result.counts, result.kept, result.plan_sha256
         if result.status == "nothing":
             row.none_left = True
             _purged(row)
-            return False
-        row.save()
-        return True
+            return
+        _end(row, S.READY)
 
 
 def record_left(row_id, outcome, *, refusal: str = "") -> None:
