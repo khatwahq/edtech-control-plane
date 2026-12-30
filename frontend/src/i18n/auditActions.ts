@@ -280,6 +280,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'aireviewer.extra_decided': 'دقايق التحدّث الإضافية اتوافق عليها أو اترفضت',
   'video.library_linked': 'مكتبة الفيديو اتربطت بالعميل',
   'video.library_unlinked': 'مكتبة الفيديو اتفكّت من العميل',
+  'video.library_job_requested': 'اتطلب من خدمة الفيديو شغل على مكتبة العميل',
+  'video.library_job_finished': 'طلب مكتبة الفيديو خلص',
   'video.plan_recorded': 'خطة الفيديو بتاعة العميل اتسجّلت',
   'video.rates_recorded': 'قايمة تكلفة خدمة الفيديو اتسجّلت',
   'panel.update_preview_requested': 'تحديث اللوحة: الفحص اتطلب',

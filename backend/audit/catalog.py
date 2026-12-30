@@ -1101,6 +1101,18 @@ _register("aireviewer.provider_tested", "AI provider connection tested", "provid
 # --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
 _register("video.library_linked", "Video library linked to a client", "library_ref", "version")
 _register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register("video.library_job_requested", "Video library asked for at the video service", "job_id", "action")
+_register(
+    "video.library_job_finished",
+    "Video library request answered (an unsure result opens an alert)",
+    "job_id",
+    "action",
+    "state",
+    "failure",
+    "library_ref",
+    "differed_before",
+    "differs",
+)
 _register(
     "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
 )

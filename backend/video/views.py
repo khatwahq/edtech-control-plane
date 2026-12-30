@@ -5,9 +5,14 @@
 | --- | --- | --- |
 | ``clients/``, ``clients/<id>/`` | GET | ``video.view`` |
 | ``clients/<id>/library/`` | PUT, DELETE (``?version=``) | ``video.manage``, step-up ``video.client`` |
+| ``clients/<id>/library/job/`` | GET the newest job | ``video.view`` |
+| ``clients/<id>/library/create/``, ``.../apply/`` | POST | ``video.manage``, step-up ``video.client`` |
+| ``clients/<id>/library/check/`` | POST | ``video.manage`` |
 | ``clients/<id>/plan/`` | POST a new version | ``video.manage``, step-up ``video.client`` |
 | ``rates/`` | GET | ``video.costs`` |
 | ``rates/`` | POST a new version | ``video.costs`` and an Owner, step-up ``video.rates`` |
+
+The four job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
 
 Money is whole millionths of a US dollar (``*_micro``), sizes are bytes. A markup or a package price is null for a
 reader with neither ``video.costs`` nor ``video.manage``; ``may_see_prices`` says so.
@@ -22,10 +27,10 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
-from . import services
+from . import library_requests, services
 from .exceptions import Invalid
 from .models import COSTS, VIEW, VideoRate
-from .serializers import LibrarySerializer, PlanSerializer, RateSerializer
+from .serializers import LibrarySerializer, PlanSerializer, RateSerializer, VersionSerializer
 
 MONEY = {"currency": "USD", "exponent": 6}
 RATE_FIELDS = (
@@ -138,6 +143,56 @@ class ClientLibraryView(_View):
         version = _query_version(request)
         found = services.unlink_library(request.user, pk, version=version, request=request._request)
         return Response(_detail(request, found))
+
+
+class _LibrariesSwitchedOn(BasePermission):
+    def has_permission(self, request, view):
+        if not services.library_jobs.enabled():
+            raise exceptions.NotFound
+        return True
+
+
+class _JobView(_View):
+    def get_permissions(self):
+        return [IsAuthenticated(), _LibrariesSwitchedOn(), _HoldsReader()]
+
+
+def _job(found: library_requests.Latest) -> dict:
+    row = found.job
+    return {
+        "library_version": found.library_version,
+        "job": row
+        and {
+            "id": str(row.pk),
+            "action": row.action,
+            "state": row.state,
+            "failure_code": row.failure_code,
+            "library_name": row.name,
+            "domains": row.domains,
+            "library_id": str(row.library_uuid) if row.library_uuid else None,
+            "settings_before": row.settings_before,
+            "settings": row.settings_found,
+            "created_at": row.created_at,
+            "finished_at": row.finished_at,
+        },
+    }
+
+
+class LibraryJobView(_JobView):
+    def get(self, request, pk):
+        return Response(_job(library_requests.latest(request.user, pk)))
+
+
+class LibraryRequestView(_JobView):
+    action = ""
+
+    def post(self, request, pk):
+        library_requests.may_request(request.user, request=request._request)
+        _, version = _valid(VersionSerializer, request)
+        found = library_requests.request_job(
+            request.user, pk, action=self.action, version=version, request=request._request
+        )
+        return Response(_job(found), status=status.HTTP_202_ACCEPTED)
 
 
 class ClientPlanView(_View):

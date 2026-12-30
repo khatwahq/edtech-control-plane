@@ -59,6 +59,10 @@ class LibrarySerializer(Closed):
     library_id = serializers.UUIDField()
 
 
+class VersionSerializer(Closed):
+    version = _version()
+
+
 class PlanSerializer(Closed):
     version = _version()
     mode = serializers.ChoiceField(choices=VideoPlan.Mode.values)
