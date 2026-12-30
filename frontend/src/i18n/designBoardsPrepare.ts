@@ -14,7 +14,6 @@ export const PREPARE_AR: Record<string, string> = {
   "The name you typed is not the server's name.": "الاسم اللي كتبته مش اسم السيرفر.", "The fingerprint changed while you were looking at it. Read it again.": "البصمة اتغيّرت وإنت بتبص عليها. اقراها تاني.", "The one-hour wait is still running.": "ساعة الانتظار لسه شغّالة.", "The confirmed fingerprint changed meanwhile. Start again.": "البصمة المتأكّدة اتغيّرت. ابدأ من الأول.",
   "Only an Owner can do this. After an account recovery an Owner has to wait too.": "المالك بس اللي يقدر يعمل ده. وبعد استرجاع الحساب المالك كمان لازم يستنى.", "That release cannot set a server up any more. Choose another.": "الإصدار ده مبقاش ينفع يجهّز سيرفر. اختار غيره.", "Something changed meanwhile. The page shows where it stands now.": "فيه حاجة اتغيّرت. الصفحة بتوضّح الوضع دلوقتي.", "It needs your code. Try again.": "محتاج الكود بتاعك. جرّب تاني.", "This server is archived.": "السيرفر ده مؤرشف.",
   "No release was built with this client's brand yet.": "مفيش إصدار اتبنى ببراند العميل ده لسه.",
-  
   "Not ready yet: run it again later.": "لسه مش جاهز: شغّله تاني كمان شوية.", "Certificate ends": "الشهادة بتنتهي",
   "The client's short name must have 3 to 40 characters: it names the app folder.": "الرابط المختصر للعميل لازم يبقى من 3 لـ 40 حرف: فولدر المنصة بيتسمّى بيه.",
   "Record the client's domain first: the app's addresses are made from it.": "سجّل دومين العميل الأول: عناوين المنصة بتتعمل منه.",
