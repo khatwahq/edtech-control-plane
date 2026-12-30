@@ -55,7 +55,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepareFile
+from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepare, ServerPrepareFile
 from features.models import FeatureFile, MacRotation, SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
@@ -137,6 +137,7 @@ class _Target:
     slug: str
     domain: str
     live: bool  # the client is Live: a prepare marks its server so, never UAT
+    client_id: uuid.UUID | None
 
 
 # --- the checks before any connection --------------------------------------------------------------------------------
@@ -211,6 +212,7 @@ def _target(server_id, action: str, kind: str, *, states, mode: str | None = Non
             client.slug if client is not None else "",
             client.domain if client is not None else "",
             client is not None and (client.stage == Client.Stage.LIVE or client.went_live_at is not None),
+            server.client_id,
         )
     if not target.pinned:
         _host_alarm(target.server_id, target.label, expected="", presented="", reason="unknown", command=action)
@@ -678,6 +680,10 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
         target = _target(
             server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.RUN
         )
+        # the claim checked it too; the server can move between the two. ``target`` holds what the command is made of
+        # guard: unscoped-ok: the client of the prepare the ssh-worker was asked to run (a system action)
+        if not ServerPrepare.objects.filter(pk=prepare_id, client_id=target.client_id).exists():
+            raise RemoteRefused("client_changed")
         ops_key = fleet.active_ssh_key(server_id, ServerCredential.Kind.SSH_EDTECH_OPS)
         if ops_key is None:
             raise RemoteRefused("no_key")
