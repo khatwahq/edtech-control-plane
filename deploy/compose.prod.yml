@@ -85,6 +85,8 @@ x-backend-env: &backend_env
   SALES_BATCHES_PER_HOUR: ${SALES_BATCHES_PER_HOUR:-}
   LEARNING_RECEIVER_ENABLED: ${LEARNING_RECEIVER_ENABLED:-}
   LEARNING_DOCUMENTS_PER_HOUR: ${LEARNING_DOCUMENTS_PER_HOUR:-}
+  VIDEO_BILLING_ENABLED: ${VIDEO_BILLING_ENABLED:-}
+  VIDEO_LIBRARY_ENABLED: ${VIDEO_LIBRARY_ENABLED:-}
   # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
   # web shows the switch, the worker's bot (below) does the work.
   CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
@@ -264,8 +266,8 @@ services:
 
   # The SSH channel (phase 3 PR 3e; decision 25, design/phase-3.md §2): the ONLY service with SSH_KEK and the only one
   # that opens SSH (backend/remote), to the client servers' recorded addresses with the pinned host key. Its own Celery
-  # queue, `ssh`, one task at a time. It holds SSH_KEK and the database only (docs/ARCHITECTURE.md §9): NOT the shared
-  # x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram or GitHub credential (production settings
+  # queue, `ssh`, one task at a time. It holds SSH_KEK, the video service's account credential (optional) and the
+  # database only (docs/ARCHITECTURE.md §9): NOT the shared x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram or GitHub credential (production settings
   # refuse any of them next to SSH_KEK). What it does is written to the database as fleet.SshEvent rows; the worker
   # records them in the audit chain, opens the alerts and tells the Owners. Owners run the key host command here:
   # docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py ssh_key ... (deploy/RUNBOOK.md).
@@ -298,6 +300,12 @@ services:
       # The bcrypt hash of the worker's REGISTRY_MIRROR_PASSWORD (not the password): the writer keeps Zot's `mirror`
       # htpasswd line equal to it at start and on every sync, so a rebuilt zot-auth has it again.
       REGISTRY_MIRROR_HTPASSWD_HASH: ${REGISTRY_MIRROR_HTPASSWD_HASH:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-mirror-secret.sh}
+      # The hosted-video service's account credential, here and nowhere else: it can delete every client's library
+      # (backend/remote/vstream.py). Production settings refuse it in any other service. The two switches again, because
+      # this service does not share the environment above.
+      VSTREAM_ADMIN_KEY: ${VSTREAM_ADMIN_KEY:-}
+      VIDEO_BILLING_ENABLED: ${VIDEO_BILLING_ENABLED:-}
+      VIDEO_LIBRARY_ENABLED: ${VIDEO_LIBRARY_ENABLED:-}
     command: ["celery", "-A", "config", "worker", "-Q", "ssh", "-n", "ssh@%h", "--loglevel=INFO", "--concurrency=1",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     volumes:
