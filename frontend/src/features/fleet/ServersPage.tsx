@@ -102,7 +102,7 @@ function Table({ children, busy }: { children: ReactNode; busy?: boolean }) {
       <div role="rowgroup"><div role="row" className={cn(GRID, "border-b border-line px-3.5 py-2.5", MID)}>
         <div role="columnheader" className={HEAD}>{tx("Server")}</div>
         <div role="columnheader" className={HEAD}>{tx("Role · section")}</div>
-        <div role="columnheader" className={HEAD}>{tx("Health · section")}</div>
+        <div role="columnheader" className={HEAD}>{tx("Health")}</div>
         <div role="columnheader" className={cn(HEAD, WIDE)}>{tx("Specs")}</div>
         <div role="columnheader" className={HEAD}>{tx("Version")}</div>
         <div role="columnheader" className={HEAD}>{tx("Certificate")}</div>
@@ -194,7 +194,7 @@ export function ServersPage() {
         {choiceData?.truncated && <p role="note" className="m-0 -mt-3 text-[12.5px] text-t3">{tx("Only the first 500 clients are listed when you choose a client.")}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {!closed && (
-            <div className="max-w-full overflow-x-auto"><StatusTabs label={tx("Health · section")} value={values.health} dim={loading} onChange={(health) => apply({ health })}
+            <div className="max-w-full overflow-x-auto"><StatusTabs label={tx("Health")} value={values.health} dim={loading} onChange={(health) => apply({ health })}
               tabs={[{ value: "", name: tx("All"), count: data ? others.length : undefined }, ...pills.map((health) => ({ value: health, name: tx(HEALTH[health].word), count: data ? count(health) : undefined }))]} /></div>
           )}
           <SelectField aria-label={tx("Role · section")} value={values.role} onValueChange={(role) => apply({ role })} className="h-8 w-[150px] rounded-md border-line-panel text-[13.5px]"

@@ -949,7 +949,6 @@ const BASE_AR: Record<string, string> = {
  "Back to the servers": "ارجع للسيرفرات",
  "Create the first server for a client. Servers you create show up here by themselves.": "اعمل أول سيرفر لعميل. السيرفرات اللي بتعملها بتظهر هنا لوحدها.",
  "Down · state": "واقف",
- "Health · section": "الحالة",
  "Loading servers…": "بنحمّل السيرفرات…",
  "New server": "سيرفر جديد",
  "Only the first 500 clients are listed when you choose a client.": "لما تختار عميل، القايمة بتعرض أول 500 عميل بس.",
