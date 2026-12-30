@@ -17,7 +17,8 @@ from . import vstream
 logger = logging.getLogger(__name__)
 
 SOFT_LIMIT = 180  # a stuck service holds up the deploys behind it no longer than this
-Result = video.library_jobs.Result
+jobs = video.library_jobs
+Result = jobs.Result
 
 
 class _Work:
@@ -29,7 +30,15 @@ class _Work:
         self.before: dict | None = None
 
     def run(self) -> Result:
-        return {"create": self.create, "check": self.check, "apply": self.apply}[self.claim.action]()
+        steps = {"create": self.create, "check": self.check, "apply": self.apply, "connect": self.connect}
+        return steps[self.claim.action]()
+
+    def _change(self, library_id) -> dict:
+        """Sends every setting an apply sends, and gives back what the answer held."""
+        wanted = jobs.wanted(self.claim.domains)
+        self.sent = True
+        sent = {name: wanted[name] for name in jobs.applied(self.claim.connected)}
+        return vstream.update_library(library_id, sent).settings
 
     def create(self) -> Result:
         name = self.claim.name
@@ -37,22 +46,29 @@ class _Work:
         if found:  # never a second one: a person decides whether it is this client's
             return Result("library_exists", library_uuid=found[0] if len(found) == 1 else None)
         self.sent = True
-        made = vstream.create_library(name, video.library_jobs.wanted(self.claim.domains))
-        return Result(library_uuid=made.id, after=made.settings)
+        made = vstream.create_library(name, jobs.protection(self.claim.domains))
+        try:  # a create has no field for the player
+            return Result(library_uuid=made.id, after=self._change(made.id))
+        except vstream.ServiceError:  # the library is there and protected: linked all the same, and said so
+            return Result(jobs.NOT_SET_UP, library_uuid=made.id, after=made.settings)
 
     def check(self) -> Result:
         return Result(after=vstream.library(self.claim.library_uuid).settings)
 
     def apply(self) -> Result:
         self.before = vstream.library(self.claim.library_uuid).settings
-        if video.library_jobs.protected(self.before, self.claim.domains):
+        if jobs.all_right(self.before, self.claim.domains, self.claim.connected):
             return Result(before=self.before, after=self.before)
-        wanted = video.library_jobs.wanted(self.claim.domains)
-        self.sent = True
-        after = vstream.update_library(
-            self.claim.library_uuid, {name: wanted[name] for name in video.library_jobs.PROTECTION}
-        )
-        return Result(before=self.before, after=after.settings)
+        return Result(before=self.before, after=self._change(self.claim.library_uuid))
+
+    def connect(self) -> Result:
+        """The test message goes last: the service signs it, and the client's server checks the signature."""
+        done = self.apply()
+        try:
+            vstream.send_test_webhook(self.claim.library_uuid)
+        except vstream.ServiceError:  # the webhook is set; asking again is safe
+            return Result("test_not_sent", before=done.before, after=done.after)
+        return done
 
 
 @shared_task(ignore_result=True, soft_time_limit=SOFT_LIMIT, time_limit=SOFT_LIMIT + 60)
