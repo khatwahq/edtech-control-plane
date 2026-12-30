@@ -16,9 +16,10 @@ const CLIENT: ClientDetail = {
 };
 const CHECKS = (backup: boolean) => [
   { code: "golive_client_not_active", ok: true }, { code: "client_busy", ok: true }, { code: "golive_no_server", ok: true },
-  { code: "golive_server_unproven", ok: true }, { code: "offsite_backup_missing", ok: backup, owner_may_override: true },
+  { code: "golive_server_unproven", ok: true }, { code: "golive_scripts_too_old", ok: true }, { code: "offsite_backup_missing", ok: backup, owner_may_override: true },
 ];
-const STATE = (backup: boolean) => ({ stage: "uat", went_live_at: null, offsite_backup_waived: false, checklist: CHECKS(backup), record: null });
+const SERVER_CHECK = (state: string, failure_code = "") => ({ server: "s1", label: "client-a-1", state, failure_code, checked_at: state === "none" ? null : "2026-12-24T09:00:00Z" });
+const STATE = (backup: boolean) => ({ stage: "uat", went_live_at: null, offsite_backup_waived: false, checklist: CHECKS(backup), record: null, server_checks: [SERVER_CHECK("ok")] });
 const RUNNING = { state: "running", failure_code: "", created_at: "2026-12-24T10:00:00Z", finished_at: null, servers: [{ server: "s1", label: "client-a-1", state: "running", failure_code: "" }] };
 const RECORD = { signed_off_on: "2026-12-15", signoff_note: "ok", offsite_backup: "ok", override_reason: "", actor: "a@x.test", created_at: "2026-12-24T10:05:00Z" };
 const ME = (...keys: string[]) => meWith("clients.view", "servers.view", ...keys);
@@ -193,6 +194,63 @@ describe("Go live: the button and the form", () => {
       await user.click(dialog.getByRole("button", { name: "ابدأ التشغيل الفعلي" }));
       expect(await dialog.findByRole("alert")).toHaveTextContent(text);
     });
+});
+
+describe("Go live: the servers' own check", () => {
+  const unproven = (over: object) => ({ ...STATE(true), checklist: CHECKS(true).map((check) => (check.code === "golive_scripts_too_old" ? { ...check, ok: false } : check)), ...over });
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("The client is active");
+    await fillSignOff(user, dialog);
+    return dialog;
+  };
+  const go = (dialog: ReturnType<typeof within>) => dialog.getByRole("button", { name: "Go live" });
+
+  it("a server that has not proven it keeps Go live off, for an Owner too", async () => {
+    const user = userEvent.setup();
+    const owner = { ...ME("clients.go_live"), roles: [{ id: "r1", name: "Owner", is_system: true }] };
+    renderApp("/clients/c1", owner, async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json(unproven({ server_checks: [SERVER_CHECK("failed", "scripts_too_old")] })) : serve(true)(request, url)));
+    const dialog = await open(user);
+    expect(dialog.getByText(/scripts are too old for go-live/)).toBeVisible();
+    expect(go(dialog)).toBeDisabled();
+    expect(dialog.queryByRole("checkbox")).toBeNull(); // nothing to waive
+  });
+
+  it("a panel server that does not know the check at all keeps Go live off and says why", async () => {
+    const user = userEvent.setup();
+    const old = { ...STATE(true), checklist: CHECKS(true).filter((check) => check.code !== "golive_scripts_too_old"), server_checks: undefined };
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json(old) : serve(true)(request, url)));
+    const dialog = await open(user);
+    expect(dialog.getByText(/so go live is off/)).toBeVisible();
+    expect(go(dialog)).toBeDisabled();
+  });
+
+  it("Check the servers asks once, follows the answer, and then Go live opens", async () => {
+    const user = userEvent.setup();
+    let asked = 0; let gets = 0;
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => {
+      if (url.pathname === "/api/clients/c1/go-live/check/") { asked += 1; return Response.json({}, { status: 202 }); }
+      if (url.pathname !== "/api/clients/c1/go-live/") return serve(true)(request, url);
+      if (!asked) return Response.json(unproven({ server_checks: [SERVER_CHECK("none")] }));
+      gets += 1;
+      return Response.json(gets === 1 ? unproven({ server_checks: [SERVER_CHECK("running")] }) : STATE(true));
+    });
+    const dialog = await open(user);
+    expect(dialog.getByText("Not checked yet")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Check the servers" }));
+    expect(await dialog.findByText("Checking now")).toBeVisible();
+    expect(await dialog.findByText("Ready", {}, { timeout: 10000 })).toBeVisible();
+    await waitFor(() => expect(go(dialog)).toBeEnabled());
+    expect(asked).toBe(1);
+  }, 15000);
+
+  it("a lost check never says that data was removed", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json(unproven({ server_checks: [SERVER_CHECK("failed", "lost")] })) : serve(true)(request, url)));
+    const dialog = await open(user);
+    expect(dialog.getByText("The server did not answer. Nothing was changed on it.")).toBeVisible();
+  });
 });
 
 describe("Go live: the demo data", () => {

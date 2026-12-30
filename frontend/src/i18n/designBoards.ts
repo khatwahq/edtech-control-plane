@@ -9,6 +9,14 @@ import { SUSPENSION_AR } from "./designBoardsSuspension";
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
 const BASE_AR: Record<string, string> = {
  // go live (UAT to Live)
+ "Every server can be marked live (checked in the last 24 hours)": "كل سيرفر جاهز يتحوّل لايف (اتفحص في آخر 24 ساعة)",
+ "A server has not proven in the last 24 hours that it can be marked live. Nothing was removed. Check the servers, then try again.": "فيه سيرفر لسه ما أكدش في آخر 24 ساعة إنه يقدر يتحوّل لايف. مفيش حاجة اتمسحت. افحص السيرفرات وجرّب تاني.",
+ "The servers' own check": "فحص السيرفرات نفسها",
+ "Check the servers": "افحص السيرفرات",
+ "Checking now": "بيتفحص دلوقتي",
+ "The server did not answer. Nothing was changed on it.": "السيرفر ما ردش. مفيش حاجة اتغيّرت عليه.",
+ "The panel cannot ask the servers yet whether they can be marked live, so go live is off.": "اللوحة لسه متقدرش تسأل السيرفرات إذا كانت جاهزة تتحوّل لايف، فالتشغيل الفعلي مقفول.",
+ "A server's answer was lost: its demo data may already be gone.": "رد سيرفر ضاع: ممكن تكون الداتا التجريبية بتاعته اتمسحت.",
  "Another deployment or job is running on a server of this client. Wait for it to end.": "فيه نشر أو عملية تانية شغّالة على سيرفر للعميل ده. استنى لما تخلص.",
  "Go live": "ابدأ التشغيل الفعلي",
  "Client is live": "العميل بقى شغّال فعليًا",

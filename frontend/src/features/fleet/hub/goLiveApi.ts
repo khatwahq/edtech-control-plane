@@ -16,14 +16,19 @@ export interface DemoPurge {
   created_at: string;
   finished_at: string | null;
   /** `deleted`: what the server says it removed, by model (empty when nothing was, or when its answer was lost). */
-  servers: { server: string; label: string; state: string; failure_code: string; deleted?: Record<string, number> }[];
+  servers: { server: string; label: string; state: string; failure_code: string; deleted?: Record<string, number>; /** The answer to the removal was lost: the data may be gone. */ may_have_removed?: boolean }[];
 }
+
+/** The latest read-only question to a server: can it be marked live? (`none`: never asked). */
+export interface GoLiveServerCheck { server: string; label: string; state: string; failure_code: string; checked_at: string | null }
 
 export interface GoLiveState {
   stage: "uat" | "live";
   went_live_at: string | null;
   offsite_backup_waived: boolean;
   checklist: GoLiveCheck[];
+  /** Absent from a server that cannot ask: go-live then stays off, since the demo data would be removed for nothing. */
+  server_checks?: GoLiveServerCheck[];
   /** The latest demo-data purge of this client's go-live, or null if none was asked. */
   demo_purge?: DemoPurge | null;
   record: { signed_off_on: string; signoff_note: string; offsite_backup: string; override_reason: string; actor: string; created_at: string } | null;
@@ -37,6 +42,12 @@ export const goLiveApi = api.injectEndpoints({
       query: (clientId) => `clients/${encodeURIComponent(clientId)}/go-live/`,
       providesTags: ["Clients", "Servers"],
       extraOptions: { silent: true },
+    }),
+    /** Ask every server of the client whether it can be marked live. Read-only on the servers: no fresh code. */
+    checkGoLiveServers: build.mutation<unknown, string>({
+      query: (clientId) => ({ url: `clients/${encodeURIComponent(clientId)}/go-live/check/`, method: "POST" }),
+      extraOptions: { silent: true },
+      invalidatesTags: ["Clients"],
     }),
     // step-up clients.go_live: the base query asks for a fresh code and sends the request again
     goLive: build.mutation<GoLiveState, { clientId: string } & GoLiveInput>({
@@ -52,4 +63,4 @@ export const goLiveApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetGoLiveQuery, useGoLiveMutation } = goLiveApi;
+export const { useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation } = goLiveApi;

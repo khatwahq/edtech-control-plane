@@ -17,14 +17,14 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { hasPermission } from "@/features/auth/permissions";
 import { serverReaders } from "@/components/layout/navigation";
-import { cairoToday } from "@/lib/datetime";
+import { cairoToday, formatExact, formatFeedTimeIn } from "@/lib/datetime";
 
 import { isOwner } from "../hostRules";
 import { type ClientDetail } from "../fleetApi";
 import { type Language, useT } from "@/i18n";
 import { describePurgeCode } from "@/features/deployments/codes";
 import { useNextStep } from "./hubData";
-import { type DemoPurge, goLiveApi, type GoLiveState, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
+import { type DemoPurge, goLiveApi, type GoLiveServerCheck, type GoLiveState, useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
 
 /** What each check says, in words (the codes are the backend's `golive.checklist`). */
 const CHECKS: Record<string, string> = {
@@ -32,6 +32,7 @@ const CHECKS: Record<string, string> = {
   client_busy: "No deployment is unfinished or unclear",
   golive_no_server: "The client has a server in service",
   golive_server_unproven: "Every server has a verified, signed deployment from UAT",
+  golive_scripts_too_old: "Every server can be marked live (checked in the last 24 hours)",
   offsite_backup_missing: "Every server has an off-site backup from the last 26 hours",
 };
 
@@ -44,6 +45,7 @@ const GO_LIVE_TEXT: Record<string, string> = {
   offsite_backup_missing: REFUSAL_TEXT.offsite_backup_missing!,
   client_busy: "A deployment of this client is unfinished or unclear. Settle it before the client goes live.",
   golive_running: "Go live is already running for this client: its servers are removing the demo data.",
+  golive_scripts_too_old: "A server has not proven in the last 24 hours that it can be marked live. Nothing was removed. Check the servers, then try again.",
   server_busy: "Another deployment or job is running on a server of this client. Wait for it to end.",
   confirmation_mismatch: REFUSAL_TEXT.confirmation_mismatch!,
   reader_required: "You also need to be able to see clients and servers to take a client live.",
@@ -61,6 +63,32 @@ const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_p
 const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", purged: "Demo data removed", done: "Done", failed: "Failed" };
 
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
+
+const isChecking = (rows: GoLiveServerCheck[] | undefined) => Boolean(rows?.some((row) => row.state === "queued" || row.state === "running"));
+const CHECK_STATE: Record<string, string> = { none: "Not checked yet", queued: "Waiting for its turn", running: "Checking now", ok: "Ready" };
+
+/** Each server's own answer to "can you be marked live?", and the button that asks. It reads only: nothing changes on a server. */
+function ServerChecks({ clientId, rows, tx }: { clientId: string; rows: GoLiveServerCheck[]; tx: (en: string) => string }) {
+  const { language } = useT();
+  const [ask, asking] = useCheckGoLiveServersMutation();
+  const failure = (code: string) => (code === "timeout" || code === "lost" ? tx("The server did not answer. Nothing was changed on it.") : describePurgeCode(code, language));
+  return (
+    <section aria-label={tx("The servers' own check")} className="flex flex-col gap-2 rounded-lg border border-line p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="m-0 text-[13px] font-medium text-t1">{tx("The servers' own check")}</h3>
+        <Button type="button" variant="secondary" size="compact" loading={asking.isLoading || isChecking(rows)} disabled={rows.length === 0} onClick={() => { void ask(clientId); }}>{tx("Check the servers")}</Button>
+      </div>
+      {rows.map((row) => (
+        <div key={row.server} className="flex flex-wrap items-baseline gap-x-2.5 text-[13px] leading-[1.6]">
+          <span dir="ltr" className="font-mono text-[12.5px] text-t1">{row.label}</span>
+          <span className={row.state === "failed" ? "text-bad" : "text-t3"}>{row.state === "failed" ? failure(row.failure_code) : tx(CHECK_STATE[row.state] ?? "Not checked yet")}</span>
+          {row.checked_at && <time dateTime={row.checked_at} title={formatExact(row.checked_at)} className="ms-auto text-[12px] text-t3">{formatFeedTimeIn(row.checked_at, new Date(), language)}</time>}
+        </div>
+      ))}
+      {asking.error ? <p role="alert" className="m-0 text-[13px] text-bad">{refusalText(asking.error, tx, language)}</p> : null}
+    </section>
+  );
+}
 
 /** While the servers remove their demo data (go live has started, the client is not live yet). */
 function PurgeProgress({ purge, stale, tx, onClose }: { purge: DemoPurge; stale: boolean; tx: (en: string) => string; onClose: () => void }) {
@@ -115,7 +143,9 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
   const failing = checks.filter((check) => !check.ok);
   const waivable = failing.filter((check) => check.owner_may_override); // the checks an Owner may waive, as the server says
   const backupFails = waivable.length > 0;
-  const blocked = failing.some((check) => !check.owner_may_override);
+  // Without the servers' own check in the list, the demo data could be removed for nothing: off, never a guess.
+  const proven = checks.some((check) => check.code === "golive_scripts_too_old");
+  const blocked = !proven || failing.some((check) => !check.owner_may_override);
   const needsWaiver = backupFails && !blocked;
   const inFuture = day > cairoToday(); // the server refuses it too
   const ready = confirm === client.slug && Boolean(day) && !inFuture && note.trim().length > 0
@@ -138,6 +168,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
+  const unsure = latest?.servers.some((row) => row.may_have_removed);
   const removed = latest?.servers.some((row) => Object.values(row.deleted ?? {}).some((count) => count > 0));
 
   return (
@@ -155,6 +186,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
             {latest?.state === "failed" && (
               <p role="alert" className="m-0 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
                 {tx("The last go-live stopped. The client is still in UAT, and you can try again.")}
+                {!removed && unsure && <> {tx("A server's answer was lost: its demo data may already be gone.")}</>}
                 {removed && <> {tx("Demo data was already removed from at least one server.")}</>}
                 {latest.failure_code ? <> {describePurgeCode(latest.failure_code, language)}</> : null}
               </p>
@@ -169,6 +201,8 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
                 </li>
               ))}
             </ul>
+            {state.currentData.server_checks ? <ServerChecks clientId={client.id} rows={state.currentData.server_checks} tx={tx} />
+              : <p className="m-0 rounded-lg bg-warn-tint p-3 text-[13px] leading-[1.6] text-warn-text">{tx("The panel cannot ask the servers yet whether they can be marked live, so go live is off.")}</p>}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
               <FormField label={tx("UAT sign-off date")} required error={inFuture ? tx("The sign-off date cannot be in the future.") : undefined}><DatePicker placeholder={tx("Pick a date")} value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
               <FormField label={tx("Sign-off note")} required help={tx("Who signed off and how.")}>
@@ -227,7 +261,8 @@ export function GoLiveButton({ client }: { client: ClientDetail }) {
   const dispatch = useAppDispatch();
   const running = isRunning(state.currentData?.demo_purge);
   const live = Boolean(state.currentData?.record);
-  useEffect(() => { setPoll(running ? 3000 : 0); }, [running]);
+  const checking = isChecking(state.currentData?.server_checks);
+  useEffect(() => { setPoll(running || checking ? 3000 : 0); }, [running, checking]);
   useEffect(() => {
     if (!live) return;
     // the servers finished while this page was open: the header and every list still say UAT
