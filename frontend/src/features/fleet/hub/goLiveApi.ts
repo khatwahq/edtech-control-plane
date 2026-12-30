@@ -30,6 +30,8 @@ export interface DemoPurgeServer {
   backup_id?: string;
   /** The removal may have run and nobody can tell. */
   may_have_removed?: boolean;
+  /** The server confirmed that it removed its demo data in this attempt. Absent from an older panel. */
+  applied?: boolean;
   /** Rows its dry run would remove, by kind. */
   planned?: Record<string, number>;
   /** Whether the server is marked live, over every attempt: yes, maybe, no. `state` done does not say it. Absent: not known, and nothing is said. */

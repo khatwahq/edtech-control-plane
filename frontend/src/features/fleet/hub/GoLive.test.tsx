@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
+import { describePurgeCode } from "@/features/deployments/codes";
 import { apiError, chooseDay, meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -425,12 +426,15 @@ describe("Go live: the demo data", () => {
   it.each([
     ["one of two is live", HALF, "Servers live: 1 of 2. The client stays in UAT until the rest are live too. Press “Continue” to finish: a live server is not changed again.", ["srv-aMarked live", "srv-bThe server could not be reached."],
       "السيرفرات اللي بقت لايف: 1 من 2. العميل هيفضل في UAT لحد ما الباقي يبقى لايف. دوس «كمّل» علشان تخلّص: السيرفر اللي بقى لايف مش هيتغيّر تاني.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
-    ["both are live, the client is not", [HALF[0]!, ROW("srv-b", { state: "done", marked_live: "yes" })], "All of its servers are live, but the client is still in UAT. Press “Continue” to finish.", ["srv-aMarked live", "srv-bMarked live"],
-      "كل سيرفراته بقت لايف، بس العميل لسه في UAT. دوس «كمّل» علشان تخلّص.", ["srv-aبقى لايف", "srv-bبقى لايف"]],
+    ["both are live, the client is not", [HALF[0]!, ROW("srv-b", { state: "done", marked_live: "yes" })], "The servers of the last go-live are live, but the client is still in UAT. Press “Continue” to check all of the client's servers and finish.", ["srv-aMarked live", "srv-bMarked live"],
+      "السيرفرات اللي كانت في آخر محاولة بقت لايف، بس العميل لسه في UAT. دوس «كمّل» علشان نفحص كل سيرفرات العميل ونخلّص.", ["srv-aبقى لايف", "srv-bبقى لايف"]],
     ["live since an earlier attempt, though this one stopped before its turn", [ROW("srv-a", { failure_code: "aborted", marked_live: "yes" }), HALF[1]!], "Servers live: 1 of 2.", ["srv-aMarked live", "srv-bThe server could not be reached."],
       "السيرفرات اللي بقت لايف: 1 من 2.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
-    ["nobody knows whether one is live", [ROW("srv-a", { failure_code: "lost", marked_live: "maybe" }), HALF[1]!], `${STOPPED.en} Not sure yet whether these are live: srv-a.`, ["srv-aThe SSH session with this server was lost. Asking for go-live again checks it first.", "srv-bThe server could not be reached."],
-      `${STOPPED.ar} لسه مش مؤكد إذا كانت دي بقت لايف: srv-a.`, ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bمقدرناش نوصل للسيرفر."]],
+    ["a live server is what stopped the retry, and it says why", [ROW("srv-a", { failure_code: "scripts_too_old", marked_live: "yes" }), ROW("srv-b", { failure_code: "aborted", marked_live: "no" })], "Servers live: 1 of 2.",
+      [`srv-aMarked live${describePurgeCode("scripts_too_old", "en")}`, "srv-bNot finished on this server: the go-live stopped before its turn."],
+      "السيرفرات اللي بقت لايف: 1 من 2.", [`srv-aبقى لايف${describePurgeCode("scripts_too_old", "ar")}`, "srv-bما كملش على السيرفر ده: المحاولة وقفت قبل دوره."]],
+    ["nobody knows whether one is live", [ROW("srv-a", { failure_code: "lost", marked_live: "maybe" }), HALF[1]!], "The last go-live stopped. The client is still in UAT. Press “Continue” to check the servers again and finish. Not sure yet whether these are live: srv-a.", ["srv-aThe SSH session with this server was lost. Asking for go-live again checks it first.", "srv-bThe server could not be reached."],
+      "آخر محاولة وقفت. العميل لسه في UAT. دوس «كمّل» علشان نفحص السيرفرات تاني ونخلّص. لسه مش مؤكد إذا كانت دي بقت لايف: srv-a.", ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bمقدرناش نوصل للسيرفر."]],
   ])("half done: %s, and the button continues", async (_case, servers, en, enRows, ar, arRows) => {
     const first = await failure("en", "unreachable", servers, "yes");
     expect(first.headline.startsWith(en)).toBe(true);
@@ -441,6 +445,24 @@ describe("Go live: the demo data", () => {
     expect(second.headline.startsWith(ar)).toBe(true);
     expect(second.rows).toEqual(arRows);
     expect(screen.getByRole("button", { name: "كمّل" })).toBeDisabled();
+  });
+
+  it.each([
+    ["it confirmed the removal", { applied: true }, /This attempt removed demo data from: srv-a\./],
+    ["it refused, though a backup was taken", { applied: false, backup_id: "b1", failure_code: "users_would_change" }, /^((?!removed demo data from|may have removed).)*$/],
+    ["its answer was lost", { applied: false, may_have_removed: true, failure_code: "timeout" }, /may have removed demo data from: srv-a/],
+  ])("the server's own word on its data comes first: %s", async (_case, said, text) => {
+    expect((await failure("en", "unreachable", [ROW("srv-a", said), ROW("srv-b", { applied: false, failure_code: "unreachable" })], "maybe")).headline).toMatch(text);
+  });
+
+  it("a server that came while the go-live ran is not counted as live, and the reason says so", async () => {
+    const { headline } = await failure("en", "servers_changed", [ROW("srv-a", { state: "done", marked_live: "yes" })], "no");
+    expect(headline).toMatch(/^The servers of the last go-live are live.*check all of the client's servers and finish\. The client's servers changed during the go-live\./);
+    expect(headline).not.toMatch(/All of/);
+  });
+
+  it("a server without a name has words in its line", async () => {
+    expect((await failure("en", "unreachable", [ROW("", { failure_code: "unreachable" })], "no")).rows).toEqual(["a server without a nameThe server could not be reached."]);
   });
 
   it("a server's name in the sentence does not break at its hyphens", async () => {

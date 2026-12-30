@@ -64,8 +64,16 @@ const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", r
 
 /** What became of one server's demo data in this attempt. Not known counts as `maybe`: only a server's own word makes `none`. */
 function dataOn(row: DemoPurgeServer): "removed" | "maybe" | "none" {
+  if (row.applied !== undefined) return row.applied ? "removed" : row.may_have_removed === false ? "none" : "maybe";
+  // an older panel does not send `applied`: from what else it says
   if (Object.values(row.deleted ?? {}).some((count) => count > 0) || (row.backup_id && !row.failure_code)) return "removed";
   return row.may_have_removed !== false || row.backup_id ? "maybe" : "none";
+}
+
+/** A server's name at the start of its line: in one piece, and never blank. */
+function ServerName({ label }: { label: string }) {
+  const tx = useBoardText();
+  return <bdi dir={label ? "ltr" : undefined} className="whitespace-nowrap font-mono text-[12.5px] text-t1">{label || tx("a server without a name")}</bdi>;
 }
 
 /** Server names inside a sentence: each in one piece (no break at its hyphens) and, in Arabic, read from the right. */
@@ -73,6 +81,9 @@ function names(rows: DemoPurgeServer[], fill: FilledText, language: Language): s
   const list = rows.map((row) => `\u2068${(row.label || fill("a server without a name")).replaceAll("-", "\u2060-\u2060")}\u2069`);
   return language === "ar" ? `\u200f${list.join("، ")}` : list.join(", ");
 }
+
+/** The code of a server on which nothing ran, because the attempt ended on another one (backend purge.NOT_RUN). */
+const NOT_RUN = "aborted";
 
 const total = (counts: Record<string, number> | undefined) => Object.values(counts ?? {}).reduce((sum, count) => sum + count, 0);
 
@@ -91,8 +102,9 @@ function stoppedSentence(purge: DemoPurge, fill: FilledText, language: Language)
   const live = purge.servers.filter((row) => row.marked_live === "yes").length;
   const unsure = purge.servers.filter((row) => row.marked_live === "maybe");
   return [
-    live === 0 ? fill("The last go-live stopped. The client is still in UAT, and you can try again.")
-      : live === purge.servers.length ? fill("All of its servers are live, but the client is still in UAT. Press “Continue” to finish.")
+    live === 0 ? fill(unsure.length ? "The last go-live stopped. The client is still in UAT. Press “Continue” to check the servers again and finish." : "The last go-live stopped. The client is still in UAT, and you can try again.")
+      // of this attempt: the client may have got another server since
+      : live === purge.servers.length ? fill("The servers of the last go-live are live, but the client is still in UAT. Press “Continue” to check all of the client's servers and finish.")
       : fill("Servers live: {live} of {all}. The client stays in UAT until the rest are live too. Press “Continue” to finish: a live server is not changed again.", { live, all: purge.servers.length }),
     unsure.length > 0 && fill("Not sure yet whether these are live: {servers}.", { servers: names(unsure, fill, language) }),
   ].filter(Boolean).join(" ");
@@ -135,10 +147,13 @@ function PurgeFailure({ purge, overall, fresh }: { purge: DemoPurge; overall?: s
         <ul aria-label={fill("What happened on each server")} className="m-0 flex list-none flex-col gap-1.5 p-0">
           {purge.servers.map((row) => (
             <li key={row.server} className="flex flex-wrap items-baseline gap-x-2.5">
-              <bdi dir="ltr" className="font-mono text-[12.5px] text-t1">{row.label}</bdi>
-              <span className={row.failure_code && row.marked_live !== "yes" ? "" : "text-t2"}>
-                {row.marked_live === "yes" ? fill("Marked live") : row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working")}
-              </span>
+              <ServerName label={row.label} />
+              {row.marked_live === "yes" && <span className="text-t2">{fill("Marked live")}</span>}
+              {row.marked_live === "yes" && (!row.failure_code || row.failure_code === NOT_RUN) ? null : (
+                <span className={row.failure_code ? "" : "text-t2"}>
+                  {row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working")}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -165,7 +180,7 @@ function ServerChecks({ clientId, rows, tx }: { clientId: string; rows: GoLiveSe
       </div>
       {rows.map((row) => (
         <div key={row.server} className="flex flex-wrap items-baseline gap-x-2.5 text-[13px] leading-[1.6]">
-          <span dir="ltr" className="font-mono text-[12.5px] text-t1">{row.label}</span>
+          <ServerName label={row.label} />
           <span className={row.state === "failed" ? "text-bad" : "text-t3"}>{row.state === "failed" ? failure(row.failure_code) : tx(CHECK_STATE[row.state] ?? "Not checked yet")}</span>
           {row.checked_at && <time dateTime={row.checked_at} title={formatExact(row.checked_at)} className="ms-auto text-[12px] text-t3">{formatFeedTimeIn(row.checked_at, new Date(), language)}</time>}
         </div>
@@ -186,7 +201,7 @@ function PurgeProgress({ purge, stale, tx, onClose }: { purge: DemoPurge; stale:
       <ul className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
         {purge.servers.map((row, index) => (
           <li key={row.server} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
-            <span className="font-mono text-[12.5px] text-t1">{row.label}</span>
+            <ServerName label={row.label} />
             <span className="ms-auto text-t3">{row.failure_code ? describePurgeCode(row.failure_code, language) : serverState(row, fill)}</span>
           </li>
         ))}
