@@ -3,6 +3,7 @@ the masked phone, the saved filters with their counts, and the move in bulk."""
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import timedelta
 from time import perf_counter
 
@@ -12,7 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from audit.models import AuditEvent
-from crm.contacts import hide_in_text
+from crm.contacts import MASK, hide_in_text
 from crm.models import ProspectActivity
 
 from .conftest import LEAD, SALES, error_of, fresh, make_followup, make_prospect, phone, sign_in, staff
@@ -113,6 +114,41 @@ def test_a_number_split_by_a_colon_a_bar_or_an_unseen_mark_is_hidden(typed, show
     assert hide_in_text(typed) == shown
 
 
+def signs() -> list[str]:
+    """Every sign of the first plane that is no letter and no digit, spaces and control characters included."""
+    return [chr(n) for n in range(0x10000) if not chr(n).isalnum() and unicodedata.category(chr(n)) != "Cs"]
+
+
+@pytest.mark.parametrize("around", ["{}", " {} ", "  {}  ", "{0}{0}"])
+@pytest.mark.parametrize("number", ["010 1234 5678", "0100 555 0123", "+20 100 555 0123", "20 100 555 0123"])
+def test_no_sign_between_the_groups_of_a_phone_number_shows_it(number, around):
+    """A list of the signs people type always misses one, so this tries them all."""
+    shown = [sign for sign in signs() if hide_in_text(number.replace(" ", around.format(sign))).count(MASK) != 3]
+    assert [f"{ord(sign):04x}" for sign in shown] == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [
+        ("5678 010*1234*5678", "•••"),
+        ("5678 010, 1234, 5678", "•••"),
+        ("0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8", "•••"),
+        ("0\ufe0f\u20e31\ufe0f\u20e30\ufe0f\u20e3 1234 5678", "•••"),
+        ("010, 1234, 5678".translate(ARABIC), "•••"),
+        ("Ask user @example.test", "Ask •••"),
+        ("Ask user @ example.test today", "Ask ••• today"),
+        ("Ask user\uff20example.test", "Ask •••"),
+        ("0100@555@0123 or a01005550123@example.test", "••• or •••"),
+        ("Call me @ 5 today", "Call me @ 5 today"),
+        ("5 x 300 = 1500", "5 x 300 = 1500"),
+        ("12, 15, 20, 300", "12, 15, 20, 300"),
+        ("Offer: 1,250,000 + 14% = 1,425,000", "Offer: 1,250,000 + 14% = 1,425,000"),
+    ],
+)
+def test_other_ways_to_type_a_contact_and_what_is_none(typed, shown):
+    assert hide_in_text(typed) == shown
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -160,6 +196,12 @@ def test_times_dates_prices_and_ids_stay(text):
         RLM,
         f"0{RLM}",
         f"0100{RLM * 999}:",
+        "0, ",
+        "0 * ",
+        "+ ",
+        "a  ",
+        "a  @  ",
+        "\ufe0f*",
     ],
 )
 def test_a_long_text_is_read_quickly(piece):
