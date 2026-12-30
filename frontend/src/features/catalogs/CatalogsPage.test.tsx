@@ -89,6 +89,46 @@ describe("Settings, Catalogs", () => {
     await waitFor(() => expect(versions).toEqual([1, 2]));
   });
 
+  it("a second save after someone else's change never puts the old price and specs back", async () => {
+    const user = userEvent.setup();
+    const bodies: Record<string, unknown>[] = [];
+    const theirs = { ...CATALOGS.plans[0]!, name: "VPS Ten", monthly_price_minor: 900, vcpu: 8, version: 2 };
+    renderApp("/catalogs", OWNER, serve(async (request, url) => {
+      if (url.pathname !== "/api/catalogs/plans/n1/") return undefined;
+      bodies.push(await request.json() as Record<string, unknown>);
+      return bodies.length === 1 ? apiError(409, "stale_version", { version: 2, current: theirs }) : Response.json(theirs);
+    }));
+    await user.click(await screen.findByRole("button", { name: "Actions Cloud VPS 10" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit plan" }));
+    await user.clear(sheet.getByLabelText(/Plan name/));
+    await user.type(sheet.getByLabelText(/Plan name/), "Cloud VPS 10 NVMe");
+    await user.click(sheet.getByRole("button", { name: "Save the plan" }));
+    expect(await sheet.findByText("Saved now: VPS Ten")).toBeVisible();
+    expect(sheet.getByLabelText(/vCPU/)).toHaveValue(8);
+    expect(sheet.getByLabelText("Cost / month")).toHaveValue("9.00");
+    await user.click(sheet.getByRole("button", { name: "Save the plan" }));
+    await waitFor(() => expect(bodies[1]).toMatchObject({ version: 2, name: "Cloud VPS 10 NVMe", vcpu: 8, monthly_price_minor: 900, currency: "EUR" }));
+  });
+
+  it("hiding the default and showing it again leaves it the default", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    renderApp("/catalogs?list=providers", OWNER, serve(async (request, url) => {
+      if (url.pathname !== "/api/catalogs/providers/p1/") return undefined;
+      bodies.push(await request.json());
+      return Response.json(CATALOGS.providers[0]);
+    }));
+    await user.click(await screen.findByRole("button", { name: "Actions Contabo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit provider" }));
+    await user.click(sheet.getByLabelText("Active (shown in forms)"));
+    expect(sheet.getByLabelText("The default")).not.toBeChecked();
+    await user.click(sheet.getByLabelText("Active (shown in forms)"));
+    await user.click(sheet.getByRole("button", { name: "Save the provider" }));
+    await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ is_active: true, is_default: true })]));
+  });
+
   it("has a tab for OS images once the server keeps that list", async () => {
     const user = userEvent.setup();
     renderApp("/catalogs", OWNER, serve(undefined, { ...CATALOGS, os_images: [entry("o1", "Ubuntu 24.04 LTS", { servers: 3 })] }));

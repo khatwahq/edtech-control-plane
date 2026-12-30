@@ -54,6 +54,7 @@ export const CATALOGS_AR: Record<string, string> = {
   "Editing this changes new forms only. Servers made earlier keep what they were made with.": "التعديل ده بيأثر على الفورمات الجديدة بس. السيرفرات اللي اتعملت قبل كده بتفضل زي ما هي.",
   "Write the price in digits, with a dot before any decimals.": "اكتب السعر أرقام، والكسور بعد نقطة.",
   "{name} saved.": "{name} اتحفظت.",
+  "Saved now: {value}": "المحفوظ دلوقتي: {value}",
   "This name is already used.": "الاسم ده مستخدم.",
   "The default cannot be hidden: choose another default first.": "الافتراضي مينفعش يتخفي: اختار افتراضي غيره الأول.",
 };

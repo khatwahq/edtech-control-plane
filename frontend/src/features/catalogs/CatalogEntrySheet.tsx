@@ -30,9 +30,23 @@ const REFUSALS: Record<string, string> = {
   stale_version: "Someone else changed this meanwhile. Look at it again, then save.",
 };
 
+/** An entry as the form writes it. */
+const typedOf = (entry?: CatalogEntry) => ({
+  name: entry?.name ?? "",
+  vcpu: String(entry?.vcpu ?? ""),
+  ramGb: entry?.ram_mb ? String(entry.ram_mb / 1024) : "",
+  disk: String(entry?.disk_gb ?? ""),
+  currency: entry?.currency || "EUR",
+  price: amountText(entry?.monthly_price_minor, entry?.currency || "EUR"),
+  active: entry?.is_active ?? true,
+  isDefault: entry?.is_default ?? false,
+});
+type Typed = ReturnType<typeof typedOf>;
+
 /**
- * Add or edit one entry, in the side sheet of Screen 4. An edit names the version it was opened on; a refusal for a
- * newer one takes the new version, keeps what this person typed and says so.
+ * Add or edit one entry, in the side sheet of Screen 4. An edit names the version it was opened on. A refusal for a
+ * newer one takes that version and its values, and keeps only the fields this person changed, each with what is saved
+ * now beside it: the next save never undoes the other person's change unseen.
  */
 export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClose }: {
   list: CatalogList;
@@ -47,14 +61,13 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
   const fill = useFilledBoardText();
   const { language } = useT();
   const [entry, setEntry] = useState(opened);
-  const [name, setName] = useState(opened?.name ?? "");
-  const [vcpu, setVcpu] = useState(String(opened?.vcpu ?? ""));
-  const [ramGb, setRamGb] = useState(opened?.ram_mb ? String(opened.ram_mb / 1024) : "");
-  const [disk, setDisk] = useState(String(opened?.disk_gb ?? ""));
-  const [currency, setCurrency] = useState(opened?.currency || "EUR");
-  const [price, setPrice] = useState(amountText(opened?.monthly_price_minor, opened?.currency || "EUR"));
-  const [active, setActive] = useState(opened?.is_active ?? true);
-  const [isDefault, setDefault] = useState(opened?.is_default ?? false);
+  const [typed, setTyped] = useState(() => typedOf(opened));
+  const { name, vcpu, ramGb, disk, currency, price, active, isDefault } = typed;
+  const put = (patch: Partial<Typed>) => setTyped((now) => ({ ...now, ...patch }));
+  const saved = typedOf(entry);
+  /** After someone else's change: what is saved now, where this form says something else. */
+  const savedNow = (...keys: (keyof Typed)[]) => entry !== opened && keys.some((key) => typed[key] !== saved[key])
+    ? fill("Saved now: {value}", { value: keys.map((key) => String(saved[key]) || "—").join(" ") }) : undefined;
   const [error, setError] = useState<unknown>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
   const [add, adding] = useAddCatalogEntryMutation();
@@ -82,7 +95,7 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
     const values = {
       name: name.trim(),
       is_active: active,
-      is_default: isDefault,
+      is_default: active && isDefault,
       ...(plan && { vcpu: Number(vcpu), ram_mb: Math.round(Number(ramGb) * 1024), disk_gb: Number(disk) }),
       ...(plan && prices && { monthly_price_minor: amount.minor, currency: amount.minor === null ? null : currency }),
     };
@@ -92,7 +105,12 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
     if (result.error) {
       setError(result.error);
       const current = staleCurrent<CatalogEntry>(result.error);
-      if (current) setEntry(current);
+      if (current) {
+        const theirs = typedOf(current);
+        const mine = Object.entries(typed).filter(([key, value]) => value !== saved[key as keyof Typed]);
+        setTyped({ ...theirs, ...Object.fromEntries(mine) });
+        setEntry(current);
+      }
       return;
     }
     toast.success(fill("{name} saved.", { name: values.name }));
@@ -100,9 +118,9 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
   }
 
   const complete = !!name.trim() && (!plan || (Number(vcpu) >= 1 && Number(ramGb) > 0 && Number(disk) >= 1));
-  const number = (label: string, value: string, set: (next: string) => void, field: string) => (
-    <Field label={fill(label)} error={wrong(field)} required>
-      <Input type="number" min={field === "ram_mb" ? 0.5 : 1} step={field === "ram_mb" ? 0.5 : 1} dir="ltr" value={value} onChange={(event) => set(event.target.value)} />
+  const number = (label: string, key: "vcpu" | "ramGb" | "disk", field: string) => (
+    <Field label={fill(label)} error={wrong(field)} hint={savedNow(key)} required>
+      <Input type="number" min={field === "ram_mb" ? 0.5 : 1} step={field === "ram_mb" ? 0.5 : 1} dir="ltr" value={typed[key]} onChange={(event) => put({ [key]: event.target.value })} />
     </Field>
   );
   return (
@@ -111,33 +129,33 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
         <SheetForm onSubmit={(event) => void submit(event)} error={refusal} busy={busy || !complete}
           submit={fill(words.save)}
           note={fill(plan ? "Editing a plan changes new servers only. Servers made earlier keep the specs they were made with." : "Editing this changes new forms only. Servers made earlier keep what they were made with.")}>
-          <Field label={fill(words.name)} error={wrong("name")} required>
-            <Input value={name} maxLength={100} dir="auto" onChange={(event) => setName(event.target.value)} />
+          <Field label={fill(words.name)} error={wrong("name")} hint={savedNow("name")} required>
+            <Input value={name} maxLength={100} dir="auto" onChange={(event) => put({ name: event.target.value })} />
           </Field>
           {plan && (
             <>
               <FieldPair>
-                {number("vCPU", vcpu, setVcpu, "vcpu")}
-                {number("RAM (GB)", ramGb, setRamGb, "ram_mb")}
+                {number("vCPU", "vcpu", "vcpu")}
+                {number("RAM (GB)", "ramGb", "ram_mb")}
               </FieldPair>
-              {number("Disk (GB) · section", disk, setDisk, "disk_gb")}
+              {number("Disk (GB) · section", "disk", "disk_gb")}
               {prices && (
                 <FieldPair>
-                  <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")}>
-                    <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => setPrice(event.target.value)} />
+                  <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
+                    <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => put({ price: event.target.value })} />
                   </Field>
-                  <LabeledSelect label={fill("Currency")} value={currency} onValueChange={setCurrency} error={wrong("currency")}
+                  <LabeledSelect label={fill("Currency")} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
                     options={[...new Set([...CURRENCIES, currency])].map((value) => ({ value, label: currencyWord(value, language) }))} />
                 </FieldPair>
               )}
             </>
           )}
           <div className="flex items-center gap-2">
-            <Checkbox id="catalog-active" checked={active} onCheckedChange={(value) => { setActive(value === true); if (value !== true) setDefault(false); }} />
+            <Checkbox id="catalog-active" checked={active} onCheckedChange={(value) => put({ active: value === true })} />
             <Label htmlFor="catalog-active">{fill("Active (shown in forms)")}</Label>
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id="catalog-default" checked={isDefault} disabled={!active} onCheckedChange={(value) => setDefault(value === true)} />
+            <Checkbox id="catalog-default" checked={active && isDefault} disabled={!active} onCheckedChange={(value) => put({ isDefault: value === true })} />
             <Label htmlFor="catalog-default">{provider ? fill("The default for {name}", { name: provider.name }) : fill("The default")}</Label>
           </div>
         </SheetForm>
