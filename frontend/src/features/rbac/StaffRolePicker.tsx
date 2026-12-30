@@ -1,5 +1,11 @@
-import { TriangleAlert } from "lucide-react";
+import { useId } from "react";
+
+import { Checkbox } from "@/components/ui/checkbox";
 import { FormError } from "@/components/ui/field";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { cn } from "@/lib/utils";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
+
 import type { Role } from "./rbacApi";
 
 export interface RoleOptions {
@@ -7,36 +13,38 @@ export interface RoleOptions {
   dangerousKeys: Set<string>;
 }
 
+/** The roles a person may be given: never the Owner role (host commands only). */
 export function StaffRolePicker({ roles, dangerousKeys, value, onChange, errors }: RoleOptions & {
   value: string[];
   onChange: (roles: string[]) => void;
   errors?: string[];
 }) {
+  const fill = useFilledBoardText();
+  const id = useId();
   const assignable = roles.filter((role) => !role.is_system);
   return (
-    <fieldset className="space-y-2">
-      <legend className="mb-2 text-sm font-medium">Roles</legend>
-      {assignable.length === 0 && <p className="text-sm text-gray-500">No assignable roles.</p>}
+    <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
+      <legend className="mb-2 p-0 text-[13px] font-medium text-t1">{fill("Roles")}</legend>
+      {assignable.length === 0 && <p className="m-0 text-[13px] text-t3">{fill("There is no role to give yet. Make one in Roles first.")}</p>}
       {assignable.map((role) => {
         const dangerous = role.permissions.some(({ key }) => dangerousKeys.has(key));
+        const checked = value.includes(role.id);
         return (
-          <label key={role.id} className="flex items-start gap-3 rounded-md border border-border px-3 py-2 text-sm">
-            <input type="checkbox" checked={value.includes(role.id)} className="mt-1 accent-primary" onChange={(event) =>
-              onChange(event.target.checked ? [...value, role.id] : value.filter((id) => id !== role.id))
-            } />
-            <span className="min-w-0">
-              {role.name}
-              {dangerous && <>
-                <span className="ms-2 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 text-xs text-amber-700">
-                  <TriangleAlert aria-hidden="true" size={14} /> Dangerous
-                </span>
-                <span className="block text-xs text-gray-500">Holds a dangerous permission: a permission they don't hold yet needs your authenticator code and starts 24 hours after it is granted (for an invitation, 24 hours after they activate).</span>
-              </>}
+          <label key={role.id} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-2.5", checked ? "border-primary bg-brand-soft" : "border-line")}>
+            <Checkbox checked={checked} className="mt-0.5" aria-labelledby={`${id}-${role.id}`} aria-describedby={dangerous ? `${id}-${role.id}-wait` : undefined}
+              onCheckedChange={(next) => onChange(next === true ? [...value, role.id] : value.filter((one) => one !== role.id))} />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="flex flex-wrap items-center gap-2">
+                <span id={`${id}-${role.id}`} dir="auto" className="text-[13.5px] font-medium text-t1">{role.name}</span>
+                {dangerous && <StatusBadge tone="warn">{fill("Sensitive")}</StatusBadge>}
+              </span>
+              {role.description && <span dir="auto" className="text-[12px] leading-[1.6] text-t3">{role.description}</span>}
+              {dangerous && <span id={`${id}-${role.id}-wait`} className="text-[12px] leading-[1.6] text-t3">{fill("It holds a sensitive permission. One they do not have yet needs a new code from you, and starts 24 hours later (for an invitation, 24 hours after they sign in first).")}</span>}
             </span>
           </label>
         );
       })}
-      <FormError message={errors?.join(" ")} />
+      <FormError message={errors?.map((text) => fill(text)).join(" ")} />
     </fieldset>
   );
 }
