@@ -186,6 +186,7 @@ describe("Prepare server", () => {
     const dialog = await openPrepare(user);
     expect(dialog.getByText(PIN)).toBeVisible();
     const confirm = dialog.getByRole("button", { name: "Confirm the fingerprint" });
+    expect(dialog.getByText("198.51.100.7")).toBeVisible(); // which server's console to compare with
     expect(confirm).toBeDisabled();
     await user.click(dialog.getByRole("checkbox", { name: /I compared it/ }));
     await user.click(confirm);
