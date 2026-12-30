@@ -970,8 +970,9 @@ Order: F1, then F2/F3/F4 in parallel, then F5, F6, F7, F8; F9 when FQ6 is answer
 - **A currency a person chooses is on the currencies list** in Settings, Catalogs, and not hidden (400
   `currency_not_listed`, `core.currencies`): a contract version and its terms, a payment or refund, both sides of a new
   exchange rate, and the default terms. Not any ISO code. The list takes only codes with two decimals. A row that keeps
-  its currency (a next version, a corrected rate, a reversal, a credit note), what the panel computes and what a
-  platform reports are not checked against the list (SECURITY_AND_PERMISSIONS.md §6.2zk).
+  its currency (a next version, a corrected rate, a reversal, a credit note), a payment of a client that already deals
+  in it, the next rate of a currency in the books, what the panel computes and what a platform reports are not checked
+  against the list (SECURITY_AND_PERMISSIONS.md §6.2zk).
 - **Round once, per line**, `ROUND_HALF_UP` to the minor unit (the accountant may ask for another rule: FQ5). Totals
   are sums of rounded lines, so an invoice always adds up.
 - Basis points for rates, so `base × rate_bp / 10 000` is exact before the one rounding.

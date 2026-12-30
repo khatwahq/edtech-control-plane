@@ -271,8 +271,9 @@ def record(
         row = _locked_partner(partner)
         if row is None:
             raise Invalid("This partner does not exist.", "unknown_partner")
-        require_listed(values["currency"], "currency")
         repays = kind == Kind.LOAN_REPAYMENT
+        if not repays:  # a repayment needs a loan in its currency (below), and a loan can always be repaid
+            require_listed(values["currency"], "currency")
         if not row.active and not repays:  # what the company still owes can always be repaid
             raise Invalid("This partner is switched off.", "inactive_partner")
         if repays and not _loans_cover(row.pk, values["currency"], happened_on, -values["amount_minor"]):

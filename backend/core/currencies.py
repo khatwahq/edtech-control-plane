@@ -5,8 +5,9 @@ The answer is the currencies list in Settings, Catalogs, and ``catalogs`` gives 
 ``expenses`` and ``crm`` ask here and never import it (import-linter).
 
 **Asked** by the service, inside the write's transaction, for a currency a person chose. **Not asked** for a row that
-keeps the currency it has (an edit, a renewal, a reversal, a credit note), for what the panel computes, nor for what a
-client's server reports: hiding a currency never blocks those, and never a read, a filter or an export.
+keeps the currency it has (an edit, a renewal, a reversal, a credit note), for money already owed or in the books in
+it (a payment of a client that deals in it, a loan's repayment, the next month's rate), for what the panel computes,
+nor for what a client's server reports: hiding a currency never blocks those, and never a read, a filter or an export.
 
 **A currency hidden at the same moment.** The list is read without a lock, as committed when the question is asked. A
 hide committed before that is respected; a write that asked first is kept, even if it commits after the hide.

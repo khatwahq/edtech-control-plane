@@ -61,6 +61,8 @@ from .models import (
     NOTE_MAX,
     RECORD_PAYMENT,
     REFERENCE_MAX,
+    ContractVersion,
+    Invoice,
     Payment,
     PaymentAllocation,
     PaymentPurposeTag,
@@ -219,6 +221,18 @@ def _duplicates(client: Client, values: dict) -> list[tuple[str, date]]:
     return [(str(pk), received) for pk, received in rows.values_list("pk", "received_on")[:20]]
 
 
+def _deals_in(client: Client, code: str) -> bool:
+    """Whether the client already has a contract, an invoice or a payment in this currency: what it owes or is owed can
+    be recorded even when the currency is hidden now."""
+    # guard: unscoped-ok: one fact about the locked client, for the currencies list's exception
+    contract = ContractVersion.objects.filter(contract__client=client, currency=code)
+    # guard: unscoped-ok: the same question about its invoices
+    invoice = Invoice.objects.filter(client=client, currency=code)
+    # guard: unscoped-ok: the same question about its payments
+    payment = Payment.objects.filter(client=client, currency=code)
+    return contract.exists() or invoice.exists() or payment.exists()
+
+
 def _possible_duplicate(values: dict, found: list[tuple[str, date]]) -> Conflict:
     kind, first = values["kind"], found[0][1].isoformat()
     if values["reference"]:
@@ -325,7 +339,8 @@ def _record(
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client = _lock_client(client_id)
-        require_listed(values["currency"], "currency")
+        code = values["currency"]
+        require_listed(code, "currency", kept=code if _deals_in(client, code) else None)
         found = _duplicates(client, values)
         if found and not confirm:
             raise _possible_duplicate(values, found)  # a warning, never a silent block: confirm with a reason

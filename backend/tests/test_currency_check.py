@@ -254,11 +254,43 @@ def test_a_payment_and_a_refund_are_reversed(desk):
         assert ok(desk.send("post", path, {"reason": "A mistake"}, "finance.payment"))["currency"] == HELD
 
 
-def test_a_rate_of_the_same_month_and_pair_is_corrected(desk):
+@pytest.mark.parametrize("owes", ["contract", "payment"])
+def test_what_a_client_owes_in_a_hidden_currency_can_be_paid_and_returned(desk, owes):
+    ok(getattr(desk, owes)(HELD))
+    hide(HELD)
+    ok(desk.payment(HELD, amount_minor=700))
+    ok(desk.refund(HELD))
+    desk.client = make_client()  # another client never dealt in it
+    refused(desk.payment(HELD), "currency")
+
+
+def test_a_rate_is_corrected_and_a_currency_in_the_books_gets_its_next_one(desk):
     first = ok(desk.rate(HELD))
     hide(HELD)
     ok(desk.rate(HELD, replaces=first["id"]))
-    refused(desk.rate("EGP", HELD), "to_currency")  # the other way round is a new pair
+    ok(desk.rate("EGP", HELD))
+    refused(desk.rate("CHF"), "from_currency")
+
+
+def test_a_payment_alone_puts_its_currency_in_the_books(desk):
+    ok(desk.payment(HELD))
+    hide(HELD)
+    ok(desk.rate(HELD))
+
+
+def test_a_loan_in_a_hidden_currency_is_repaid_and_a_new_one_is_refused(desk):
+    partner = ok(desk.send("post", "/api/finance/partners/", {"name": "Partner A"}, "finance.partners"))["id"]
+
+    def entry(kind, code, amount=900):
+        body = {"partner": partner, "kind": kind, "happened_on": cairo_today().isoformat(), "currency": code}
+        return desk.send("post", "/api/finance/partner-entries/", {**body, "amount_minor": amount}, "finance.partners")
+
+    ok(entry("loan", HELD))
+    hide(HELD)
+    ok(entry("loan_repayment", HELD, 400))
+    refused(entry("loan", HELD), "currency")
+    never_lent = entry("loan_repayment", "CHF")
+    assert (never_lent.status_code, never_lent.json()["code"]) == (409, "repayment_exceeds_loans")
 
 
 def test_the_default_terms_keep_their_currency(desk):
