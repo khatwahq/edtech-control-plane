@@ -123,9 +123,13 @@ def events(action: str) -> list[AuditEvent]:
     return list(AuditEvent.objects.filter(action=action, outcome="success").order_by("seq"))  # guard: unscoped-ok: test
 
 
-def alerts():
+def alerts(kind="video.library_unsure"):
     # guard: unscoped-ok: test
-    return Alert.objects.filter(kind="video.library_unsure", resolved_at=None)
+    return Alert.objects.filter(kind=kind, resolved_at=None)
+
+
+def unprotected():
+    return alerts("video.settings_not_applied")
 
 
 def work(client, *answers) -> VideoLibraryJob:
@@ -257,6 +261,8 @@ def test_a_library_is_created_protected_and_linked(manager, viewer, clock, schoo
         "basic_drm_enabled": "not_reported",
         "player_settings_source": "not_reported",
         "player_settings": "not_reported",
+        "watermark_enabled": "not_reported",
+        "watermark_settings": "not_reported",
     }
     assert body["connected_at"] is None
     assert body["server"]["command"] == (
@@ -455,9 +461,11 @@ def test_a_check_shows_what_differs_and_changes_nothing(manager, clock, school, 
         "basic_drm_enabled": "not_reported",
         "player_settings_source": "not_reported",
         "player_settings": "not_reported",
+        "watermark_enabled": "not_reported",
+        "watermark_settings": "not_reported",
     }
     assert [item["name"] for item in done.settings_found if item["applied"]] == list(SENT)
-    assert [item["group"] for item in done.settings_found] == ["protection"] * 3 + ["drm"] * 2 + ["player"] * 2
+    assert [item["group"] for item in done.settings_found] == ["protection"] * 3 + ["drm"] * 2 + ["player"] * 4
     (event,) = events("video.library_job_finished")
     assert event.details["differs"] == ["require_signed_urls", "allowed_domains", "drm_policy"]
 
@@ -474,6 +482,19 @@ def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock,
     assert states(done.settings_before)["require_signed_urls"] == "differs"
     assert states(done.settings_found)["require_signed_urls"] == "same"
     assert states(done.settings_found)["drm_policy"] == "differs"  # shown, not fixed
+
+
+def test_a_library_set_up_with_the_longer_bar_is_put_right_by_an_apply(manager, clock, school, library):
+    features = PLAYER["player_settings"]["features"] | {"featuresModal": True}
+    older = {**GOOD, "player_settings": PLAYER["player_settings"] | {"features": features}}
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": row(library, **older)}))
+    assert {name for name, state in states(done.settings_found).items() if state == "differs"} == {"player_settings"}
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, (200, {"data": row(library, **older)}), (200, {"data": row(library, **GOOD)}))
+    assert ended(done) == ("done", "") and set(states(done.settings_found).values()) == {"same"}
+    changed = Connection.calls[-1][2]["player_settings"]["features"]
+    assert (changed["featuresModal"], changed["shortcuts"]) == (False, True)
 
 
 def test_an_apply_with_nothing_to_put_right_sends_no_change(manager, clock, school, library):
@@ -496,7 +517,75 @@ def test_an_apply_the_answer_does_not_confirm_fails(manager, clock, school, libr
     before = {**GOOD, "allowed_domains": []}
     done = work(school, (200, {"data": row(library, **before)}), (200, {"data": row(library, **after)}))
     assert ended(done) == ("failed", reason)
-    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+    # guard: not-a-secret: one of the fixed failure codes
+    drm = reason == "drm_changed"
+    assert (alerts().count(), unprotected().count()) == ((1, 0) if drm else (0, 1))
+
+
+@pytest.mark.parametrize("ending", ["apply", "check", "unlink"])
+def test_settings_that_were_not_confirmed_stay_an_alert_until_they_are_right(manager, clock, school, library, ending):
+    def do(action, answer):
+        ask(manager, clock, school, action, 1)
+        got = (200, {"data": row(library, **answer)})
+        return work(school, *([got] if action == "check" else [(200, {"data": row(library, allowed_domains=[])}), got]))
+
+    bad = {**GOOD, "require_signed_urls": False}
+    do("apply", bad)
+    alert = unprotected().get()
+    assert (alert.subject_id, alert.severity, alert.link) == (school.pk, "warning", f"/clients/{school.pk}")
+    do("check", bad)
+    do("apply", bad)
+    assert unprotected().get().pk == alert.pk  # still the one alert
+    if ending == "unlink":
+        assert unlink(manager, clock, school, 1).status_code == 200
+    else:
+        assert do(ending, GOOD).state == "done"
+    assert not unprotected().exists()
+
+
+def test_an_answer_that_leaves_the_settings_out_confirms_nothing_and_closes_nothing(manager, clock, school, library):
+    def apply(**after):
+        ask(manager, clock, school, "apply", 1)
+        return work(school, (200, {"data": row(library)}), (200, {"data": row(library, **after)}))
+
+    assert ended(apply()) == ("failed", "not_applied")
+    alert = unprotected().get()
+    # what the service's document promises, and nothing else was ever found wrong
+    assert apply(require_signed_urls=True).state == "done" and not unprotected().exists()
+
+    assert ended(apply(**{**GOOD, "player_settings_source": "default"})) == ("failed", "not_applied")
+    again = unprotected().get()
+    assert again.pk != alert.pk
+    assert apply(require_signed_urls=True).state == "done"  # it says nothing of what was wrong
+    assert unprotected().get().pk == again.pk
+    assert apply(require_signed_urls=True, player_settings_source="custom").state == "done"
+    assert not unprotected().exists()
+
+
+@pytest.mark.parametrize("last", [(429, b""), (401, b""), TimeoutError(), (200, b"")])
+def test_a_connect_with_the_settings_right_closes_the_alert_whatever_became_of_its_test_message(
+    manager, clock, school, library, last
+):
+    ask(manager, clock, school, "apply", 1)
+    off = (200, {"data": row(library, **{**GOOD, "require_signed_urls": False})})
+    assert ended(work(school, off, off)) == ("failed", "not_applied") and unprotected().exists()
+    connect(manager, clock, school, library, off, (200, {"data": row(library, **GOOD, **HOOK)}), last)
+    assert not unprotected().exists()
+
+
+@pytest.mark.parametrize("linked_again", [False, True])
+def test_a_library_unlinked_before_the_tick_opens_no_alert_and_closes_no_other(
+    manager, clock, school, library, linked_again
+):
+    ask(manager, clock, school, "apply", 1)
+    off = (200, {"data": row(library, **{**GOOD, "require_signed_urls": False})})
+    Connection.calls, Connection.answers = [], [off, off]
+    video_jobs.run(str(job(school).pk))
+    assert unlink(manager, clock, school, 1).status_code == 200
+    if linked_again:
+        assert link(manager, clock, school, uuid.uuid4(), 1).status_code == 201
+    library_jobs.tick()
+    assert not unprotected().exists() and events("video.library_job_finished")
 
 
 def test_a_lost_apply_is_unknown_and_the_next_good_one_closes_the_alert(manager, clock, school, library):
@@ -518,12 +607,31 @@ def test_an_answer_about_another_library_or_of_another_shape_is_refused(manager,
 # --- the player -----------------------------------------------------------------------------------------------------
 
 
-def test_the_player_never_lets_a_lecture_out_and_keeps_the_watermark():
+def test_the_player_never_lets_a_lecture_out_and_shows_a_short_bar():
     options = PLAYER["player_settings"]["features"]
     off = {name for name, on in options.items() if not on}
-    assert off == {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
-    assert options["watermark"] is True and len(options) == 27  # all of them are named
+    out = {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
+    assert off == out | {"featuresModal", "watermark"} and options["shortcuts"] is True
+    assert len(options) == 27  # all of them are named
     assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
+
+
+def test_the_watermark_is_on_and_small_and_sent_whole(manager, clock, school, library):
+    """The set the platform tested on a real library. A part of it is never sent: it could reset the rest."""
+    whole = {
+        "opacity": 0.38, "font_size": "sm", "color": "#FFFFFF", "move_interval_seconds": 5, "show_ip": False,
+        "show_session_code": False,
+    }  # fmt: skip
+    assert (PLAYER["watermark_enabled"], PLAYER["watermark_settings"]) == (True, whole)
+    cut = {**GOOD, "watermark_settings": {**whole, "font_size": "md", "color": "#ffffff", "of_theirs": "x"}}
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, (200, {"data": row(library, **cut)}), (200, {"data": row(library, **GOOD)}))
+    before = next(item for item in done.settings_before if item["name"] == "watermark_settings")
+    assert before["state"] == "differs" and before["found"] == {**whole, "font_size": "md", "color": "#ffffff"}
+    assert ended(done) == ("done", "") and Connection.calls[1][2]["watermark_settings"] == whole
+    ask(manager, clock, school, "check", 1)
+    off = work(school, (200, {"data": row(library, **{**GOOD, "watermark_enabled": False})}))
+    assert states(off.settings_found)["watermark_enabled"] == "differs"
 
 
 @pytest.mark.parametrize("last", [(422, b"{}"), (500, b""), TimeoutError(), (200, {"data": []}), "answer"])
@@ -535,7 +643,7 @@ def test_a_library_whose_player_was_not_set_is_linked_and_says_so(manager, clock
     done = work(school, EMPTY, (201, {"data": row(made)}), last)
     assert ended(done) == ("failed", "created_not_set_up")
     assert linked(school).library_uuid == made and len(events("video.library_linked")) == 1
-    assert not alerts().exists()  # the panel shows it, and an apply repairs it
+    assert not alerts().exists() and unprotected().count() == 1  # an apply repairs it
     ask(manager, clock, school, "apply", 1)
     assert ended(work(school, (200, {"data": row(made)}), (200, {"data": row(made, **GOOD)}))) == ("done", "")
 
@@ -608,6 +716,13 @@ def test_a_player_is_compared_by_the_options_the_panel_sets(manager, clock, scho
         {"player_settings": {"features": {"download": 0}}},
         {"player_settings": {"controls": [1]}},
         {"player_settings": {"primary_color": "x" * 65}},
+        {"watermark_enabled": "yes"},
+        {"watermark_settings": []},
+        {"watermark_settings": {"opacity": True}},
+        {"watermark_settings": {"opacity": "0.38"}},
+        {"watermark_settings": {"move_interval_seconds": -1}},
+        {"watermark_settings": {"move_interval_seconds": 1e9}},
+        {"watermark_settings": {"font_size": 5}},
         {"webhook_events": "video.ready"},
         {"webhook_events": ["<b>"]},
         {"webhook_url": 5},
@@ -687,7 +802,9 @@ def test_a_test_message_that_was_not_sent_never_hides_what_the_change_did(
     changed = (200, {"data": row(library, **{**GOOD, **HOOK, **after})})
     done = connect(manager, clock, school, library, before, changed, (429, b""))
     assert ended(done) == ("failed", reason) and done.test_sent is False  # both are kept
-    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+    # guard: not-a-secret: one of the fixed failure codes
+    drm = reason == "drm_changed"
+    assert (alerts().count(), unprotected().count()) == ((1, 0) if drm else (0, 1))
     assert manager.get(path(school, "library/job/")).json()["job"]["test_sent"] is False
 
 

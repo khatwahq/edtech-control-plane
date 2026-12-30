@@ -9,9 +9,13 @@
 | ``.../library/create/``, ``.../apply/``, ``.../connect/`` | POST | ``video.manage``, step-up ``video.client`` |
 | ``clients/<id>/library/check/`` | POST | ``video.manage`` |
 | ``clients/<id>/plan/`` | POST a new version | ``video.manage``, step-up ``video.client`` |
+| ``clients/<id>/months/<yyyy-mm>/extra/`` | POST typed GPU minutes | ``video.manage`` |
 | ``rates/`` | GET | ``video.costs`` |
 | ``rates/`` | POST a new version | ``video.costs`` and an Owner, step-up ``video.rates`` |
 | ``prices/`` | GET, POST a new version | the same as ``rates/`` |
+
+One client's answer holds its ``use``: this month so far and up to twelve ended months. A value that is not known is
+null with a ``reason`` (``no_library``, ``not_read``, ``not_typed``), never 0.
 
 The five job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
 
@@ -22,6 +26,9 @@ so.
 
 from __future__ import annotations
 
+import re
+from datetime import date
+
 from rest_framework import exceptions, status
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
@@ -29,11 +36,12 @@ from rest_framework.views import APIView
 
 from rbac import services as rbac
 
-from . import library_requests, services
+from . import library_requests, services, usage
 from .exceptions import Invalid
 from .models import COSTS, PRICED_ITEMS, VIEW, VideoPrice, VideoRate
 from .serializers import (
     DEFAULT_MODE,
+    ExtraUsageSerializer,
     LibrarySerializer,
     PlanSerializer,
     PriceSerializer,
@@ -82,6 +90,34 @@ def _query_version(request) -> int | None:
     return int(value)
 
 
+def _month(value: str) -> date:
+    if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value) or value.startswith("0000"):
+        raise Invalid("The month is written YYYY-MM.", "invalid_month")
+    return date.fromisoformat(f"{value}-01")
+
+
+def _figure(found: usage.Figure, name: str) -> dict:
+    return {
+        name: found.value,
+        "days_read": found.days_read,
+        "days_missing": found.days_missing,
+        "reason": found.reason,
+    }
+
+
+def _month_use(found: usage.MonthUse) -> dict:
+    return {
+        "month": f"{found.month:%Y-%m}",
+        "storage": _figure(found.storage, "mean_bytes"),
+        "delivery": {**_figure(found.delivery, "bytes"), "days_lowered": found.delivery_lowered},
+        "gpu": {
+            "minutes": found.gpu_minutes,
+            "version": found.extra_version,
+            "reason": usage.NOT_TYPED if found.gpu_minutes is None else None,
+        },
+    }
+
+
 def _plan(row, prices: bool) -> dict | None:
     if row is None:
         return None
@@ -121,6 +157,10 @@ def _detail(request, found: services.Detail) -> dict:
         "library_version": found.library_version,
         "plan_version": found.plans[0].version if found.plans else 0,
         "plan_history": [_plan(row, prices) for row in found.plans],
+        "use": {
+            "current": _month_use(found.use.current),
+            "closed": [_month_use(row) for row in found.use.closed],
+        },
     }
 
 
@@ -212,6 +252,15 @@ class ClientPlanView(_View):
         return Response(_detail(request, found), status=status.HTTP_201_CREATED)
 
 
+class ClientExtraUsageView(_View):
+    def post(self, request, pk, month):
+        services.may_record_extra(request.user, request=request._request)
+        first = _month(month)
+        values, version = _valid(ExtraUsageSerializer, request)
+        found = services.record_extra(request.user, pk, first, version=version, request=request._request, **values)
+        return Response(_detail(request, found), status=status.HTTP_201_CREATED)
+
+
 def _list_row(row: VideoRate | VideoPrice | None, fields: tuple[str, ...]) -> dict | None:
     if row is None:
         return None
@@ -248,7 +297,12 @@ class RatesView(_View):
 
 def _price(row: VideoPrice | None) -> dict | None:
     found = _list_row(row, PRICED_ITEMS)
-    return found and {**found, "reason": row.reason or None, "note": row.note or None}
+    return found and {
+        **found,
+        "no_margin_items": row.no_margin_items,
+        "reason": row.reason or None,
+        "note": row.note or None,
+    }
 
 
 def _prices(current, rows, low) -> dict:

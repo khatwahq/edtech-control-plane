@@ -22,6 +22,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.currencies import in_the_books
 from core.periods import parse_period
 from rbac import services as rbac
 
@@ -86,7 +87,8 @@ class FxRatesView(APIView):
             key = (row.month, row.from_currency, row.to_currency)
             results.append(_data(row, key not in seen))
             seen.add(key)
-        return Response({"results": results, "more": len(rows) > PAGE})
+        in_use = sorted(in_the_books())  # what a first rate may be for, also when it is hidden in Settings now
+        return Response({"results": results, "more": len(rows) > PAGE, "currencies_in_use": in_use})
 
     def post(self, request):
         fx.may_enter(request.user, request=request._request)

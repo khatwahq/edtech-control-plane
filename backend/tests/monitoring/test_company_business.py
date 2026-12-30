@@ -8,9 +8,11 @@ from datetime import datetime, time, timedelta
 import pytest
 from django.utils import timezone
 
+from fleet.models import Client
 from monitoring.models import BusinessDay
 from tests.exports.conftest import events, export, table
 from tests.exports.conftest import unthrottled as unthrottled  # the same fixture: several codes in one session
+from tests.fleet.conftest import live_at, live_client, uncounted_clients
 from tests.rbac.conftest import sign_in
 
 from .conftest import make_client, make_server
@@ -43,7 +45,7 @@ def egp(count, amount):
 
 @pytest.fixture
 def two(db):
-    blue, red = make_client(name="Bluebird"), make_client(name="Redbird")
+    blue, red = live_client(name="Bluebird"), live_client(name="Redbird")
     usd = {"currency": "USD", "count": 1, "amount": 20.0}
     add(blue, 1, students_total=100, active_1d=10, registrations=2, watch_hours=1.5, orders=[egp(3, 90.5)])
     add(blue, 0, students_total=104, active_1d=12, registrations=4, watch_hours=2.25, orders=[egp(1, 10.0), usd])
@@ -96,8 +98,8 @@ def test_the_period_and_a_long_one_without_days(two, reader):
 
 
 def test_a_silent_clients_old_totals_are_not_added(two, reader):
-    add(make_client(name="Silent"), 3, students_total=1_000, registrations=5)
-    add(make_client(name="Late"), 2, students_total=10, registrations=1)
+    add(live_client(name="Silent"), 3, students_total=1_000, registrations=5)
+    add(live_client(name="Late"), 2, students_total=10, registrations=1)
     body = reader.get(URL).json()
     rows = {row["name"]: row for row in body["clients"]}
     assert (rows["Silent"]["stale"], rows["Silent"]["students_total"], rows["Late"]["stale"]) == (True, 1_000, False)
@@ -108,11 +110,35 @@ def test_a_silent_clients_old_totals_are_not_added(two, reader):
     assert (then["totals"]["students_total"], then["stale_clients"]) == (1_000, 0)
 
 
-def test_an_internal_client_only_when_asked(two, reader):
+def test_an_internal_and_an_archived_client_are_in_no_total(two, reader):
     add(make_client(name="Our staging", kind="internal"), 0, students_total=1_000)
-    assert reader.get(URL).json()["totals"]["students_total"] == 154
-    assert reader.get(f"{URL}?internal=true").json()["totals"]["students_total"] == 1_154
-    assert reader.get(f"{URL}?internal=yes").status_code == 400
+    gone = live_client(name="Gone")
+    add(gone, 0, students_total=1_000)
+    assert reader.get(URL).json()["totals"]["students_total"] == 1_154
+    Client.objects.filter(pk=gone.pk).update(status="archived")  # guard: unscoped-ok: test
+    for query in ("", "?internal=true"):  # nobody can ask for them any more
+        body = reader.get(f"{URL}{query}").json()
+        assert body["totals"]["students_total"] == 154
+        assert {row["name"] for row in body["clients"]}.isdisjoint({"Our staging", "Gone"})
+
+
+def test_a_client_that_is_not_counted_changes_no_number(two, reader):
+    before = reader.get(URL).json()
+    for client in uncounted_clients():
+        add(client, 0, students_total=1_000, registrations=50, orders=[egp(9, 900.0)])
+    assert reader.get(URL).json() == before
+
+
+def test_the_days_before_a_client_went_live_count_nowhere(two, reader):
+    client = make_client(name="Newer", **live_at(ago(1)))
+    add(client, 2, students_total=900, registrations=70, orders=[egp(9, 900.0)])
+    before = reader.get(URL).json()
+    row = next(row for row in before["clients"] if row["name"] == "Newer")
+    assert (row["days"], row["students_total"], before["totals"]["students_total"]) == (0, None, 154)
+    assert before["days"][-3]["clients"] == 0 and sum(m["registrations"] or 0 for m in before["months"]) == 6
+    add(client, 1, students_total=10, registrations=1)
+    data = reader.get(URL).json()
+    assert (data["totals"]["students_total"], data["totals"]["registrations"]) == (164, 7)
 
 
 def test_no_client_is_an_empty_answer(reader):
@@ -127,7 +153,7 @@ def test_only_the_business_permission_reads_it(two, clock):
 
 def test_the_queries_do_not_grow_with_the_clients(two, reader, django_assert_max_num_queries):
     for number in range(6):
-        add(make_client(name=f"More {number}"), 0, orders=[egp(1, 1.0)])
+        add(live_client(name=f"More {number}"), 0, orders=[egp(1, 1.0)])
     with django_assert_max_num_queries(30):
         assert len(reader.get(URL).json()["clients"]) == 8
 

@@ -1,5 +1,5 @@
-"""The currencies list: seeded, read by any signed-in staff member, written by ``servers.manage``. It says what a form
-offers and nothing else: money in a hidden currency is recorded and reversed as before."""
+"""The currencies list: seeded, read by any signed-in staff member, written by ``servers.manage``. What the list
+means for money is in tests/test_currency_check.py."""
 
 from __future__ import annotations
 
@@ -14,8 +14,6 @@ from audit.models import AuditEvent
 from catalogs.currencies import OTHER_DECIMALS, TWO_DECIMALS
 from catalogs.models import Currency
 from finance.server_costs import THREE_DECIMALS, ZERO_DECIMALS, exponent
-from tests.finance.conftest import make_client
-from tests.finance.test_payments import paid, reverse
 
 from .conftest import URL, add, edit, listed, refused, sign_in
 
@@ -88,6 +86,18 @@ def test_signed_out_gets_nothing(client, db):
 # --- the codes --------------------------------------------------------------------------------------------------------
 
 
+def test_the_currency_of_every_total_is_never_hidden_or_renamed(manager):
+    """Without it no expense in another currency could name its rate."""
+    now = by_name(manager)
+    if now["EGP"]["is_default"]:
+        assert edit(manager, "currencies", now["USD"], is_default=True).status_code == 200
+        now = by_name(manager)
+    refused(edit(manager, "currencies", now["EGP"], is_active=False), 409, "currency_of_totals")
+    refused(edit(manager, "currencies", now["EGP"], name="GEL"), 409, "currency_of_totals")
+    assert by_name(manager)["EGP"] == now["EGP"]
+    assert edit(manager, "currencies", now["EGP"], is_default=True).status_code == 200
+
+
 def test_add_edit_order_default_and_audit(manager):
     added = add(manager, "currencies", name=" CHF ", is_default=True)
     assert (added["name"], added["order"], added["servers"]) == ("CHF", 70, None)
@@ -129,26 +139,3 @@ def test_the_codes_agree_with_finances_decimals():
 def test_the_database_refuses_what_is_not_a_code(db, name):
     with pytest.raises(IntegrityError), transaction.atomic():
         Currency.objects.create(name=name, order=100)
-
-
-# --- it only offers ---------------------------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("code", ["USD", "KWD"])  # hidden in the list; never in it
-def test_money_in_a_currency_not_offered_is_still_recorded_refunded_and_reversed(clock, manager, code):
-    if code in SEEDED:
-        assert edit(manager, "currencies", by_name(manager)[code], is_active=False).status_code == 200
-    offered = [row["name"] for row in manager.get(READ).json()["results"] if row["is_active"]]
-    assert code not in offered
-    recorder = sign_in(clock, "recorder@example.test", {"finance.record_payment": "all"})
-    client = make_client()
-    payment = paid(recorder, clock, client, currency=code)
-    refund = paid(recorder, clock, client, currency=code, kind="refund", amount_minor=1_000)
-    for row in (payment, refund):
-        reversal = reverse(recorder, clock, row["id"])
-        assert reversal.status_code == 201, reversal.content
-        # guard: not-a-secret: an ISO 4217 currency code
-        assert {key: reversal.json()[key] for key in ("currency", "amount_minor")} == {
-            "currency": code,
-            "amount_minor": row["amount_minor"],
-        }

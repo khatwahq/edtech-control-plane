@@ -63,3 +63,4 @@ def finish_golive(purge_id: str) -> None:
 @shared_task(ignore_result=True)
 def purge_tick() -> None:
     purge.tick()
+    golive.watch()

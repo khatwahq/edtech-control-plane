@@ -427,8 +427,22 @@ deployment of it is unfinished, `unknown` or `needs_human`; it has a server in s
 last run is `verified`, of the installed release, with a panel-verified signed `release.json`, and the server itself
 said it checked it (the gate); every such server has an ok off-site backup of the last 26 hours. The backup is a
 checklist item, not a hard block (owner, 2026-12-22): an Owner may override it with a written reason, which is kept on
-the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays. It
-writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
+the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays.
+**No demo data is deleted before every server proved it can finish**: each server in service must have answered the
+read-only `set-stage check` with `ready` in the last 24 hours (asked by `POST .../go-live/check/`, `clients.go_live`, no
+step-up), and the go-live job asks every server again, and does its dry run, before the first deletion on any of them. After the deletion each server is asked
+for a second dry run: only `nothing` counts (`demo_data_left` otherwise), it is audited (`client.demo_purge_verified`),
+and no server is told `set-stage live` before every server said it. Each of these tasks, when it starts, also compares
+the client's servers in service with those the run began with, and does nothing when one came or went
+(`servers_changed`). No answer, an old one or
+any other answer counts as no (`golive_scripts_too_old`), and nobody can override it. When the answer to a deletion is
+lost, the server's row says `may_have_removed` and the audit log has `client.demo_purge_unconfirmed`;
+`demo_data_removed` (yes, maybe, no) answers for every attempt so far, not the latest alone. Each server also has
+`applied` and `marked_live` (yes, maybe, no): the newest thing an attempt, or a check that a person asked for, learned of
+the server's stage, because one server can be Live already when the next one refuses. The client is then still in UAT,
+and the critical alert `clients.golive_partial` names those servers. It is looked at every minute outside a run: it is
+replaced when it would name others, and closes when a go-live ends well, when no server in service is or may be Live, or
+when the client is archived. It writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
 append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
 fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 
@@ -1533,6 +1547,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
 | link a payment to an invoice it pays (`POST /api/finance/payments/<id>/allocations/`), or while recording it (`invoice`, `allocate_minor` on the record request: one transaction) | `finance.record_payment` + step-up `finance.payment`; for an invoice with a commission line, `clients.business_metrics` too (403 `business_numbers_hidden`, before any amount is compared) | checked first (403, audited); 404 `not_found`, `invoice_not_found`; one client (409 `other_client`) and currency (409 `currency_mismatch`); a payment (409 `not_a_payment`; recording: 400 `refund_pays_nothing`, `invoice_required`) not reversed (409 `payment_reversed`); an issued invoice (409 `not_issued`, `invoice_void`); within the payment (409 `exceeds_payment`) and what is open (409 `exceeds_open`). No version: it changes no row, and the sums are read under the locks (design/finance.md §1.9) |
 | cancel such a link (`POST /api/finance/allocations/<id>/cancel/`) | the same | a reason (400); once (409 `already_cancelled`); never a cancellation (409 `cannot_cancel_cancellation`); not of a reversed payment, whose links no longer count (409 `payment_reversed`) |
+| read the currencies a client already deals in (`GET /api/finance/clients/<id>/currencies/`) | `finance.view` or `finance.record_payment` | codes only, no amount |
 | read what a payment could pay (`GET /api/finance/clients/<id>/open-invoices/?amount_minor=&currency=`) | `finance.view` | suggestions only; an invoice whose total is hidden gives no open amount and never says it matches |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
@@ -1936,11 +1951,13 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
 
 `amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
 
-### 6.2zh Data export (decision 56; `exports/`; no screen)
+### 6.2zh Data export (decision 56; `exports/`)
 
 `GET /api/exports/datasets/` lists what the caller may export. `POST /api/exports/` with
-`{dataset, format: "csv", filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
-filters stay out of URLs and access logs. No table, no migration, no file kept.
+`{dataset, format, language, filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
+filters stay out of URLs and access logs. No table, no migration, no file kept. `format` is `csv` or `xlsx`. With a
+`language` (`en`, `ar`) the file is for a person: headings and codes in words, without the panel's own ids, and the Arabic
+Excel sheet runs from right to left. Without one it keeps the API's column names and codes.
 
 | Dataset | Needs | Rows | Filters |
 | --- | --- | --- | --- |
@@ -1949,9 +1966,15 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
 | `vendors` | the same | the register, switched-off vendors too (`active`) | none |
+| `contracts` | `finance.export` and `finance.view` | the Contracts tab: status, plan, value | `client`, `status` |
+| `invoices`, `payments` | the same | `finance` in two: invoices with credit notes; payments with refunds and reversals | `client`, `period` |
+| `revenue_share` | also `sales.view` and `clients.business_metrics` | the Revenue tab of one month: a client's sales and our share | `period` (the current month) |
+| `profit_and_loss` | `finance.export`, `finance.expenses.view` or `manage`, `finance.revenue` and `clients.business_metrics` | the page's months, in EGP, without a total row | that page's |
 | `activity` | `activity.export` and `clients.business_metrics` | one per client and day: the counts of the client's activity page (students, enrolments, lectures, exams, Speaking) and the day's paid orders per currency; empty = not measured. Internal clients too (`client_kind`), which the company view leaves out | `client`, `period` (with `from`, `to`; the last 30 days without one) |
+| `leads` | `crm.export` and `crm.view` or `crm.manage` | the leads list, `GET /api/crm/prospects/`, in its order and under the caller's own scope (`own`: only theirs) | that list's, by the same names, its `sort` too: `search`, `stage`, `include_closed`, `next`, `never_contacted`, `assignee`, `source`, `subject`, `lost_reason`, `priority`, `created_from`, `created_to`, `activity_from`, `activity_to` |
+| `crm_activity` | the same as `leads` | the feed of every action on every lead, `GET /api/crm/activity/`, newest first and under the caller's own scope (`own`: the actions on their leads) | that feed's, by the same names: `seller`, `kind`, `outcome`, `stage`, `period` (with `from`, `to`) |
 
-- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
   amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
@@ -1963,6 +1986,17 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
   (notes, references, reasons, a vendor's purpose), join links are no column, and business numbers are in `activity` only.
+- **Leads**: the list makes the rows (`crm.lead_list`, its serializer), so a file never holds more than the list shows. The
+  phone is masked for everybody, also for a `crm.manage` holder: a contact in clear comes only from `reveal/`, one at a
+  time, with its budget (`crm_contact_reveal`), its audit event and its refusals. An export neither spends that budget nor
+  gives a way around it. There is no column for the email, the standing notes or the reason text of a lost lead. The two texts people typed
+  that the list shows are here too: the next step's title and the last action's first line. A phone or email typed into either, or into the name, the brand
+  or the subject, is `•••` in the file (the list itself hides it in the last action only).
+- **CRM activity**: the feed makes the rows (`crm.feed.listed`, its serializer), whole and not by page: who, when, the lead, what was
+  done, its result, minutes and text, and the stage it moved the lead from and to. By default what people did; what the
+  services recorded only when its `kind` is asked for, as in the feed. `revealed` says which contact was shown and never the contact.
+  There is no column for a lead's phone or email. One typed into the action's text, the lead's name or its brand is `•••` for everybody
+  (the feed itself hides it in the text only).
 - **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
   the direction). Two signed columns are for adding up, each whole, **per currency**. `net_cash` is on payments, refunds
   and reversals only: a refund is below zero, a reversal has the other sign of the row it cancels. `net_invoiced` is on
@@ -1971,11 +2005,13 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   invoice's own month. An amount that is hidden is empty in every column. A payment's `purpose` and `service` are the
   ones that count now (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
-  sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
+  sign gets a leading `'`; numbers are written as numbers. In Excel files (`exports.xlsxfile`, no library) text is stored
+  as text, never as a formula, and amounts and days are real numbers and days. Amounts are exact decimals beside their currency, never
   added up. None is converted, except a payment's `amount_egp`: its amount by the rate stored on it, empty without one.
 - **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
 - **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
-  throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given), row count, sha256. No value from a row and none of the
+  throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given; of `leads` and
+  `crm_activity` only the names of the filters given, `filter_names`, because a search may be a person's name), row count, sha256. No value from a row and none of the
   caller's own text.
 - **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
   only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
@@ -2003,9 +2039,24 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
+### 6.2zm The Reports section (`reports/`; read only)
+
+| Route | Needs, all at scope `all` | Without it |
+| --- | --- | --- |
+| `GET /api/reports/money/` | `finance.revenue`, `clients.business_metrics`, and `finance.expenses.view` or `.manage`: what the profit and loss needs | 403, nothing partial |
+| `GET /api/reports/client-health/` | `clients.business_metrics` and `finance.view`: the score holds how late an invoice is | 403 |
+| `GET /api/reports/khatwa-ai/` | `clients.business_metrics`, `aireviewer.view` and `aireviewer.costs`: what the Money tab of Khatwa AI needs | 403, nothing partial |
+| `GET /api/reports/overview/` | `clients.business_metrics` at scope all. `money` also what the profit and loss needs, `khatwa_ai` what the Money tab of Khatwa AI needs, client health also `finance.view` at scope all, backups a server and an alert read permission | 403; for a block `{"hidden": true}`, and `attention.hidden` names what is missing |
+| `GET /api/reports/sales/` | a CRM read permission; its scope decides the leads (`own`: those assigned to the reader). What a source's clients paid also needs `finance.revenue` and `clients.business_metrics` at scope all. No contact, note or activity text | 403; `collected` is `{"hidden": true}` |
+| `GET /api/reports/crm-activity/` | a CRM read permission; its scope decides the leads, and only what was done on them is counted | 403 |
+| `GET /api/reports/operations/` | a server read permission; rows are the servers its scope reaches. `deployments` also a deploy and a client read permission, `alerts` also an alert one | 403; for the two blocks `{"hidden": true}` |
+
+The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
+Definitions: `docs/design/reports.md`.
+
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
-What a form may offer. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
+What a form may offer, and which currencies new money may use. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
 and GBP); the other lists start empty.
 
 | Action | Who | Server checks |
@@ -2020,14 +2071,36 @@ and GBP); the other lists start empty.
   with its provider.
 - **One default** among the providers, one among the OS images, one among the currencies, and one among each provider's regions and plans; never a hidden one
   (409 `default_hidden`). A new default clears the old one.
+- **EGP is never hidden or renamed** (409 `currency_of_totals`): every total is in it, and a rate has to name it.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.
-- **A currency only says what a form offers.** Finance, expenses and leads never check a code against the list (they may
-  not import `catalogs`, import-linter): money in a hidden or missing currency is still recorded, corrected, credited,
-  refunded and reversed. Its use count is null, never 0: no honest count is possible without reading
-  `finance`, which `catalogs` may not import, and money its readers may not see.
-- **Which currencies.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
+- **New money uses a listed currency.** A currency a person chooses must be on the list and not hidden, else 400
+  `currency_not_listed` with the field's name and one sentence that says where the list is. Checked for: a contract
+  version and its commission terms, a payment or refund, a month's exchange rate (both sides), an expense and its rate's
+  currency (an AI wallet top-up is one), a partner entry, a vendor's default, the default commission terms, a lead's
+  estimate, a server's cost and a server plan's price.
+- **What keeps its currency is never blocked by the list.** An edit, a contract's next version in the same currency, a
+  corrected exchange rate for the same month and pair, a reversal, a credit note, an adjustment and a payment's link to
+  an invoice all keep the currency they have, even if it is hidden now. So does everything the panel computes (drafts,
+  service charges at a price already approved, cost months) and everything a client's server reports: those keep their
+  own checks. Reading, filtering and exporting never ask the list.
+- **Who already uses a currency may go on using it.** A payment or refund, a new contract, a contract's next version
+  and its commission terms, of a client that already has a contract, an invoice, a payment, an adjustment or a service
+  charge in the currency; the repayment of a loan in it; and
+  a new month's exchange rate for a currency that a rate, any of those rows, an expense or a server's cost already
+  holds (never a partner's entry: those records are private and in no report). So can the next bill
+  of a vendor whose own currency it is, or that already has a bill in it, or one billed in it and paid in another (owner,
+  30 Dec); its answer lists those bills' currencies in `billed_in`. The same
+  holds for a partner's entry (`currencies`) and for the cost of a server that had one in it.
+- **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
+  `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
+  transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency
+  whose hiding was saved before that read is refused; a write that read first is kept, even if it is saved after the
+  hiding. A plan's price holds the catalogs' own lock, so there the two never overlap.
+- **A currency has no use count** (null, never 0): no honest count is possible without reading `finance`, which
+  `catalogs` may not import, and money its readers may not see.
+- **Which currencies the list takes.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
   A code with three (KWD, BHD, JOD) or none (JPY) is refused (400 `currency_not_two_decimals`): a server's cost, its
   text on the status pages, and the orders of the client activity page and file still write two decimals for every
   currency, so an amount could be recorded or shown wrongly.
@@ -2112,6 +2185,7 @@ read or written.
 | link a library (`PUT clients/<id>/library/`) | `video.manage` | step-up `video.client`; the version; not an archived client; the client has no library now (`already_linked`), and the library no client (`library_taken`) |
 | unlink it (`DELETE clients/<id>/library/?version=`) | `video.manage` | step-up `video.client`; the version. The row stays, dated |
 | record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead. A plan with no margin: an Owner and a reason (below) |
+| type a client's GPU minutes of a month (`POST clients/<id>/months/<yyyy-mm>/extra/`) | `video.manage` | the version (of that month); not an archived client; a month that has begun. No step-up: it changes no plan, price or library |
 | see the cost list (`GET rates/`) | `video.costs` | read only |
 | record a cost list (`POST rates/`) | an Owner | step-up `video.rates`; the version; the same bounds of the first day |
 | see the selling prices (`GET prices/`) | `video.costs` | read only. `at_or_below_cost` names the items that today's list sells at or below today's cost |
@@ -2123,16 +2197,21 @@ read or written.
   storage and delivery have margins of their own. A request without a `mode` gets it, and `default_mode` in the answer
   names it. A client nobody gave a plan has none: no charge is made up for it.
 - A `price_list` plan needs a price list in force on its first day (`409 no_price_list`).
-- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price of 0, or a
-  selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
+- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price at or below what
+  its limits cost us (0 always is), or a selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
   (`400 reason_required`): `test_client`, `own_client`, `agreement` or `other`, with an optional note of up to 200
   characters. Anything with a margin refuses a reason or a note (`400 reason_not_used`).
+- **The reason of a price list is for the items it names** (`no_margin_items`), exactly those at or below our cost:
+  another one that low answers `400 no_margin_items_missing` with its name, one that is not `400 no_margin_items_unused`.
 - A selling price is compared with the cost on every day its list counts: its first day, and the first day of each
   later cost list already recorded, up to the next price list.
 - A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
-  shows it. No plan is put on that price list (`409 price_list_too_low`) unless an Owner had recorded the list with a
-  reason. Plans already on it stay.
-- A package price above 0 is not compared with a cost: the cost depends on the use, which is not read yet.
+  shows it. No plan is put on that price list (`409 price_list_too_low`), judged on every
+  day the plan would count, those before today and a cost already recorded for later included, unless every such item is one the Owner named when recording the list. Plans already on it stay.
+- A package price is compared with the cost of both its limits used whole, on every day it counts, with the delivery cost
+  of its DRM tier. A cost list must count on its first day (`409 no_cost_list`), except for a price of 0. GPU time has no
+  limit in a package, so it is not compared. Whoever records the plan without seeing the costs learns from a refusal on
+  which side of our cost a price is: it is judged only after a valid step-up, and each refusal is audited.
 - Check constraints hold the same shapes. The one for the plan's reason was added as `NOT VALID` (migration 0006):
   Postgres checks every new row and leaves the older ones, which are append-only and cannot get a reason. So a plan
   with no margin and no reason is older than the rule. The comparison with the cost is the service's alone.
@@ -2141,7 +2220,28 @@ read or written.
 - A write without a version answers `428 version_required`; one made on an older version, `409 stale_version`.
 - Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice, and the reason's
   code. Never a price, a markup, a limit, a rate or the note.
-- No price stands in the code or in a setting. The app calls no server and holds no credential.
+- No price stands in the code or in a setting. The app calls no server but for the hourly reading below.
+
+**Reading the use** (`video/usage_client.py`, `video/usage_reader.py`, `video/usage.py`; the command `video_usage_read`,
+hourly in `web`, deploy/RUNBOOK.md step 16c).
+
+- **The credential.** `VSTREAM_ACCOUNT_KEY` is a separate key of the service with the scope `analytics:read`, so it can
+  change nothing there. Only `web` has it: compose hands it to no other service, and production settings stop the
+  default worker, the ssh-worker or the signer that holds it. `beat` and `migrate` cannot be told from `web` by a
+  setting; a test reads the compose files. `check-env.sh` refuses the account-wide key in its place. It is never in the
+  database, an error, an audit event or a log. No request of the panel's API reaches this code (import contract).
+- **The client**: one fixed `https` host, certificates checked, no redirect, no retry, 8 seconds, 1 MB, `GET` only,
+  strict parsing, fixed error codes. A value of a wrong type fails the whole reading. A missing one is kept as null.
+- **What is kept**: a row for today at every run, and a row for another day of the trend when a value is new or changed.
+  Nothing is changed or deleted. One library's failure stops no other. A second run at the same time reads nothing.
+- **Whose day**: the client's that had the library on it. On the day a library moves, the new client's alone.
+- **In the answer** (`use` of `GET clients/<id>/`): this month so far and up to twelve ended months, each with the mean
+  storage, the delivery and the typed GPU minutes, the days read and the ended days missing. A value that is not known
+  is null with a reason (`no_library`, `not_read`, `not_typed`). No cost is worked out yet.
+- **Alert** `video.reading_missing`: a library linked for 26 hours or more with no storage read in the last 26 hours. One
+  per client, opened and closed by the default worker's tick.
+- Audit: `video.extra_usage_recorded` with the month and the version, never the minutes. A reading by the command is no
+  audit event: the row itself is the record.
 
 **A client's library at the service** (`video/library_jobs.py`, `video/library_requests.py`, `remote/video_jobs.py`,
 `remote/vstream.py`; no screen; off by default). These routes answer `404` unless `VIDEO_LIBRARY_ENABLED` is on too.
@@ -2167,8 +2267,12 @@ read or written.
   A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
-  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
-  colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
+  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on.
+  The window that lists the player's features and keyboard keys is off too; the keys still work. The student's watermark
+  is on (`watermark_enabled`) and small, so that the name, phone and date fit a phone; its settings are sent whole. The
+  player's own `watermark` feature is not what draws it and is off, as in the set the platform tested on a real library.
+  A library set up before any of these shows the difference at its next check, and an apply puts it right. The colour
+  is the client's main brand colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
   the player's dark bar: the same rule as the platform's own players. A client with no finished brand in the panel gets
   a neutral grey. A job keeps the colour it was asked with. After a brand change a check shows the difference and an
   apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If
@@ -2195,6 +2299,12 @@ read or written.
   library that could not be linked, or a DRM change nobody asked for. Something may then be at the service that no page
   of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
+  Another, `video.settings_not_applied`: the service's answer to an apply or a create does not confirm the protection or
+  player settings, so the lectures may be less protected than they must be. A setting that the answer shows as something
+  else counts, and so does an answer without `require_signed_urls`, the one of these settings that the service's document
+  promises to tell. It closes when an apply, a connect or a check shows as right that one and every setting an earlier
+  job of the library found wrong (an answer that leaves one of them out closes nothing), or when the library is
+  unlinked. A connect's test message that was not sent does not keep it open.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
   domain (`video/wizard_check.py`); otherwise it has its 12 steps only, and "video" is an unknown step. It says
   `library_linked`, `library_missing` (a warning) or, without `video.view`, `hidden`. A client may skip it: it is never

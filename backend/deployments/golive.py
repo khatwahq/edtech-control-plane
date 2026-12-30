@@ -12,6 +12,8 @@ for in UAT never runs on a live client |
 | ``golive_no_server`` | at least one server in service |
 | ``golive_server_unproven`` | **the gate**, on every server in service: its last run is ``verified``, of the release it
 has installed, whose signed ``release.json`` the panel verified, and the server itself said it checked it (P10) |
+| ``golive_scripts_too_old`` | every server in service said, in the last 24 hours, that its scripts can mark it Live
+(``check_servers``): the demo purge comes before that step, so an unknown answer counts as no |
 | ``offsite_backup_missing`` | every server in service has an ok off-site backup of the last 26 hours. Not a hard block:
 an Owner may go live without it with a written reason (``owner_required`` for anybody else) |
 
@@ -24,6 +26,7 @@ be asked again (``deployments.purge`` has the retry rule).
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
@@ -35,6 +38,8 @@ from audit import services as audit
 from fleet import services as fleet
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
+from notifications import services as alerts
+from notifications.models import Severity, Subject
 from rbac import services as rbac
 from releases.models import SignatureState
 
@@ -42,6 +47,8 @@ from . import prechecks, purge
 from .exceptions import Conflict, Forbidden, Invalid
 from .models import DemoPurge, DemoPurgeServer, Deployment, GoLive
 from .services import _audited, _lock_client, _require_readers, _session
+
+logger = logging.getLogger(__name__)
 
 PERMISSION = PURPOSE = "clients.go_live"
 _MESSAGES = {
@@ -53,6 +60,8 @@ _MESSAGES = {
     "golive_no_server": "The client has no server in service.",
     "golive_server_unproven": "A server has no verified deployment of its installed release with a signed "
     "release.json that the server itself checked: deploy a signed release to it in UAT first.",
+    "golive_scripts_too_old": "A server has not confirmed in the last 24 hours that it can be marked Live. Check the "
+    "servers and read each one's answer: an unfinished deploy ends by itself, old server scripts need an update.",
     "offsite_backup_missing": "A server has no ok off-site backup in the last 26 hours. An Owner may go live anyway "
     "with a written reason.",
 }
@@ -91,12 +100,16 @@ def _offsite_ok(server: Server) -> bool:
     return recent.exists()
 
 
-def server_states(client: Client, *, lock: bool = False) -> list[ServerState]:
-    # guard: unscoped-ok: the servers in service of a client the view found through for_user
-    servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=prechecks.IN_SERVICE)
+def servers_of(client: Client, *, lock: bool = False) -> list[Server]:
+    servers = purge.in_service(client.pk)
     if lock:
         servers = servers.select_for_update(no_key=True)
-    return [ServerState(server, _proof(client, server), _offsite_ok(server)) for server in servers.order_by("pk")]
+    return list(servers.order_by("pk"))
+
+
+def server_states(client: Client, *, lock: bool = False) -> list[ServerState]:
+    servers = servers_of(client, lock=lock)
+    return [ServerState(server, _proof(client, server), _offsite_ok(server)) for server in servers]
 
 
 def _busy(client: Client) -> bool:
@@ -112,6 +125,7 @@ def checklist(client: Client) -> list[dict]:
         {"code": "client_busy", "ok": not _busy(client)},
         {"code": "golive_no_server", "ok": bool(states)},
         {"code": "golive_server_unproven", "ok": bool(states) and all(s.deployment for s in states)},
+        {"code": "golive_scripts_too_old", "ok": purge.can_be_marked_live(client, [s.server for s in states])},
         {"code": "offsite_backup_missing", "ok": bool(states) and all(s.offsite_backup for s in states),
          "owner_may_override": True},
     ]  # fmt: skip
@@ -175,6 +189,8 @@ def go_live(
         if _running(client):
             _refuse("golive_running")
         states, waived = _gates(client)
+        if not purge.can_be_marked_live(client, [state.server for state in states]):
+            _refuse("golive_scripts_too_old")
         if waived:
             if not override_reason:
                 _refuse("offsite_backup_missing")
@@ -203,6 +219,30 @@ def go_live(
     return run
 
 
+@_audited("client.golive_servers_checked")
+def check_servers(actor, client: Client, *, request=None) -> None:
+    """Ask every server in service whether it can be marked Live. Read only on the servers; the answers come later."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        if PERMISSION not in permissions:
+            raise Forbidden(f"You need the {PERMISSION} permission.", "permission_denied")
+        _require_readers(permissions)
+        client = _lock_client(client.pk)
+        if client.went_live_at is not None:
+            _refuse("already_live")
+        if _running(client):
+            _refuse("golive_running")
+        servers = servers_of(client)
+        if not servers:
+            _refuse("golive_no_server")
+        rbac.require_session(actor, request)
+        purge.ask_servers(actor, client, servers)
+        audit.record(
+            "client.golive_servers_checked", actor=actor, target_type="client", target_id=client.pk, request=request,
+            details={"server_ids": [str(server.pk) for server in servers]},
+        )  # fmt: skip
+
+
 def _counted(counts: dict) -> list[str]:
     return [f"{label}={n}" for label, n in sorted(counts.items())]  # the audit log holds no mappings
 
@@ -221,11 +261,68 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
                 "client.demo_purge_applied", actor=run.actor, target_type="client", target_id=run.client_id,
                 details={**base, "counts": _counted(row.deleted), "kept": row.kept, "backup_id": row.backup_id},
             )  # fmt: skip
+        if row.may_have_removed:
+            audit.record(
+                "client.demo_purge_unconfirmed", actor=run.actor, target_type="client", target_id=run.client_id,
+                details={**base, "counts": _counted(row.planned), "reason": row.failure_code,
+                         "backup_id": row.backup_id},
+            )  # fmt: skip
+        if row.none_left:
+            audit.record(
+                "client.demo_purge_verified", actor=run.actor, target_type="client", target_id=run.client_id,
+                details={**base, "left": 0, "kept": row.kept},
+            )  # fmt: skip
         if row.stage_live:
             audit.record(
                 "client.server_marked_live", actor=run.actor, target_type="client", target_id=run.client_id,
                 details=base,
             )  # fmt: skip
+
+
+PARTIAL_ALERT = "clients.golive_partial"
+
+
+def _partial(client: Client) -> list[str]:
+    """The servers in service that are, or may be, marked Live while the client is not. The alert says the same: it is
+    opened, closed, or replaced when it names others. The caller holds the client's lock."""
+    dedupe, found = f"{PARTIAL_ALERT}:client:{client.pk}", []
+    if client.status != Client.Status.ARCHIVED and client.stage != Client.Stage.LIVE:
+        live = purge.marked_live(client.pk)
+        rows = purge.in_service(client.pk).order_by("label").values_list("pk", "label")
+        found = [label for pk, label in rows if live.get(pk, "no") != "no"]
+    if not found:
+        alerts.resolve_alert(dedupe)
+        return []
+    alerts.say_alert(
+        PARTIAL_ALERT,
+        Severity.CRITICAL,
+        subject_type=Subject.CLIENT,
+        subject_id=client.pk,
+        text=f"Go-live of client {client.name} stopped half way: {', '.join(found)} may be marked Live already, and "
+        "the client is still in UAT. Ask for go-live again to finish it.",
+        dedupe=dedupe,
+        link=f"/clients/{client.pk}",
+    )
+    return found
+
+
+def watch() -> None:
+    """Beat: the half-way alert follows what changes outside a run, as a server taken out of service, a client archived,
+    or a check that a person asked for. A client whose go-live runs now is left alone: one server is Live before the
+    next one by design, and ``finish`` looks at it."""
+    # guard: unscoped-ok: a system sweep over the clients whose alert is open or that have a server known as Live
+    running = DemoPurge.objects.filter(state=DemoPurge.State.RUNNING).values("client_id")
+    asked = alerts.open_subjects(PARTIAL_ALERT) | purge.clients_with_live_servers()
+    # guard: unscoped-ok: the same system sweep
+    for pk in Client.objects.filter(pk__in=asked).exclude(pk__in=running).values_list("pk", flat=True):
+        try:
+            with transaction.atomic(), audit.batch():
+                client = _lock_client(pk)
+                # guard: unscoped-ok: whether one started meanwhile
+                if not DemoPurge.objects.filter(client_id=pk, state=DemoPurge.State.RUNNING).exists():
+                    _partial(client)
+        except Exception:
+            logger.exception("the go-live watch failed for client %s", pk)
 
 
 def _close(run: DemoPurge, state: str, code: str = "") -> None:
@@ -247,10 +344,17 @@ def finish(purge_id) -> str | None:
         rows = list(run.servers.select_related("server").order_by("server_id"))  # guard: unscoped-ok: the run's rows
         if run.state != DemoPurge.State.RUNNING or any(row.state in DemoPurgeServer.ACTIVE for row in rows):
             return None
-        failed = next((row for row in rows if row.state == DemoPurgeServer.State.FAILED), None)
+        stopped = [row for row in rows if row.state == DemoPurgeServer.State.FAILED]
+        # the server the run failed on, not one that was only left out because of it
+        # guard: not-a-secret: one of the fixed failure codes
+        failed = next((row for row in stopped if row.failure_code != purge.NOT_RUN), None)
         code, states, waived = "", [], False
-        if failed is not None:
+        if not purge.same_servers(run, rows) and failed is None:  # no server was marked Live after the change
+            code = "servers_changed"
+        elif failed is not None:
             code = failed.failure_code
+        elif not all(row.purged for row in rows):  # never a live client with demo data left on a server
+            code = "demo_data_left"
         elif not all(row.stage_live for row in rows):  # never a live client with a server that did not confirm
             code = "stage_not_live"
         else:
@@ -276,6 +380,10 @@ def finish(purge_id) -> str | None:
             where = f" on server {failed.server.label}" if failed is not None else ""
             subject = f"{client.name} did not go live"
             body = f"Go-live failed{where} ({code}). The client is still in UAT; ask for go-live again."
+            if purge.demo_data_removed(client) != "no":  # by this attempt or an earlier one
+                body += " Demo data was or may have been removed already, by this attempt or an earlier one."
+            if half := _partial(client):
+                body += f" Marked Live already, or maybe: {', '.join(half)}."
             transaction.on_commit(lambda: accounts.notify_owners(subject, body))
             return run.state
         offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
@@ -286,6 +394,7 @@ def finish(purge_id) -> str | None:
         )  # fmt: skip
         fleet.mark_live(client, offsite_backup_waived=waived)
         _close(run, DemoPurge.State.DONE)
+        alerts.resolve_alert(f"{PARTIAL_ALERT}:client:{client.pk}")
         audit.record(
             "client.went_live", actor=run.actor, target_type="client", target_id=client.pk,
             details={

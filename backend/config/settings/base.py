@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "selfupdate",
     "exports",
     "clientlist",
+    "reports",
     "catalogs",
     "learning",
     "video",
@@ -161,7 +162,8 @@ LEARNING_RECEIVER_ENABLED = env_bool("LEARNING_RECEIVER_ENABLED", default=False)
 LEARNING_DOCUMENTS_PER_HOUR = env_int("LEARNING_DOCUMENTS_PER_HOUR", default=120)
 
 # The hosted-video service's billing, client by client (backend/video): off by default, and then every /api/video/
-# route answers 404. No price stands in a setting: rates and plans are typed in the panel.
+# route answers 404. No price stands in a setting: rates and plans are typed in the panel. The credential the use is
+# read with (VSTREAM_ACCOUNT_KEY) is never a Django setting: video.usage_client reads it from web's environment.
 VIDEO_BILLING_ENABLED = env_bool("VIDEO_BILLING_ENABLED", default=False)
 # Creating a client's library at that service and applying its settings (video.library_jobs): off by default, and it
 # needs the switch above too. The service's account credential (VSTREAM_ADMIN_KEY) is never a Django setting:
@@ -411,7 +413,7 @@ CELERY_BEAT_SCHEDULE = {
     # GAP 15, panel endpoints (deployments.endpoints): a show or set job past its deadline ends (timeout).
     "deployments-endpoints-tick": {"task": "deployments.tasks.endpoints_tick", "schedule": 60},
     # a client's library at the video service (video.library_jobs): a job past its deadline ends, and every ended one
-    # goes into the audit log, which the ssh-worker cannot write.
+    # goes into the audit log, which the ssh-worker cannot write. Then the alerts about libraries nobody reads.
     "video-library-tick": {"task": "video.tasks.library_tick", "schedule": 60},
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);

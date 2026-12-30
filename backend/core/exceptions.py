@@ -1,8 +1,9 @@
 """One error shape for the whole API: ``{status, code, message, fields}`` (ARCHITECTURE.md §8; ``fields``: ``_fields``).
 
-Two additions: a 401 for a request whose session cookie is no longer valid (revoked, expired, or bound to another
+Three additions: a 401 for a request whose session cookie is no longer valid (revoked, expired, or bound to another
 browser) has the code ``session_expired``; an exception with an ``extra`` dict (``step_up_required`` names its
-``purpose``) adds those keys to the body.
+``purpose``) adds those keys to the body; one with a ``fields``
+dict (``core.currencies``) keeps its own code and message and names its fields.
 """
 
 from rest_framework import status as http_status
@@ -70,6 +71,7 @@ def api_exception_handler(exc, context):
         if isinstance(code, list):
             code = code[0] if code else "error"
         message = _first_message(inner)
+        fields = _fields(getattr(exc, "fields", None) or {})
     if response.status_code == http_status.HTTP_429_TOO_MANY_REQUESTS:
         code = "throttled"
     request = context.get("request")
