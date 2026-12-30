@@ -76,7 +76,14 @@ describe("the wizard's server steps", () => {
     expect(state.sent).toEqual([["keys/", {}]]);
     state.view = { ...VIEW, keys_request: { ...asked, state: "ok" } };
     expect(await screen.findByText(VIEW.provisioning_key!.public_key, undefined, { timeout: 5_000 })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Make a new line; this one stops working" }));
+    // replacing a working line is asked first: what stops, and how to get back in
+    const sent = state.sent.length;
+    await user.click(screen.getByRole("button", { name: "Make a new line" }));
+    expect(screen.getByText(/^The line above stops working as soon as the new one is made\./)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Keep this line" }));
+    expect(state.sent).toHaveLength(sent);
+    await user.click(screen.getByRole("button", { name: "Make a new line" }));
+    await user.click(screen.getByRole("button", { name: "Replace it" }));
     await waitFor(() => expect(state.sent.at(-1)).toEqual(["keys/", { new_provisioning_key: true }]));
   }, 15_000);
 

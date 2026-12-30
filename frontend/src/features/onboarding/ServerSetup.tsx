@@ -78,9 +78,10 @@ function Keys({ view, alone }: { view: PrepareView; alone?: boolean }) {
   const [make, making] = useMakeServerKeysMutation();
   const [send, error] = useSend();
   const [here, setHere] = useState(false);
+  const [replacing, setReplacing] = useState(false); // asked, before the code: a working line is about to stop
   const works = key && !view.blockers.includes("provisioning_key_expired");
   const waiting = asked?.state === "requested";
-  const press = (replace: boolean) => { setHere(true); void send(() => make({ serverId: view.server.id, replace })); };
+  const press = (replace: boolean) => { setHere(true); setReplacing(false); void send(() => make({ serverId: view.server.id, replace })); };
   const failed = asked?.state === "failed" && (here || !works || !view.edtech_ops_key) ? asked.failure_code : null;
   const shown = works && !waiting && (
     <div className="flex flex-col items-start gap-1.5">
@@ -101,7 +102,12 @@ function Keys({ view, alone }: { view: PrepareView; alone?: boolean }) {
     <div className="flex flex-col gap-3">
       {shown}
       {waiting ? <p role="status" className="m-0 flex items-center gap-2 text-[13px] text-t2"><Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />{tx("Making the server's keys…")}</p>
-        : works && view.edtech_ops_key ? <div><Button type="button" variant="ghost" size="compact" disabled={making.isLoading} onClick={() => press(true)}>{tx("Make a new line; this one stops working")}</Button></div>
+        : works && view.edtech_ops_key ? (replacing ? (
+          <Note tone="warn" title={tx("Replace the setup line?")}>
+            <div className="flex flex-col items-start gap-2.5"><span>{tx("The line above stops working as soon as the new one is made. If it is already on the server, the panel cannot get in until you put the new line there in its place, from the provider's console. The panel's deploy key does not change.")}</span>
+              <div className="flex flex-wrap gap-2"><Button type="button" disabled={making.isLoading} onClick={() => press(true)}>{tx("Replace it")}</Button><Button type="button" variant="ghost" autoFocus onClick={() => setReplacing(false)}>{tx("Keep this line")}</Button></div></div>
+          </Note>
+        ) : <div><Button type="button" variant="ghost" size="compact" disabled={making.isLoading} onClick={() => setReplacing(true)}>{tx("Make a new line")}</Button></div>)
           : (
             <Note tone="warn" title={tx(key && !works ? "The setup line has expired. Make a new one." : "This server's keys are not made yet.")}>
               <div className="flex flex-col items-start gap-2.5"><span>{tx("The panel makes them itself, and the private halves never leave it. You then get one line to add to the server.")}</span>
