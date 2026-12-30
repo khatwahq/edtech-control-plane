@@ -9,6 +9,9 @@ keeps the currency it has (an edit, a renewal, a reversal, a credit note), for m
 it (a payment of a client that deals in it, a loan's repayment, the next month's rate), for what the panel computes,
 nor for what a client's server reports: hiding a currency never blocks those, and never a read, a filter or an export.
 
+**In the books.** An app that keeps money rows says so when Django starts (``held_by``), and ``in_the_books`` asks them
+all: ``finance`` enters the rates and cannot import ``expenses``.
+
 **A currency hidden at the same moment.** The list is read without a lock, as committed when the question is asked. A
 hide committed before that is respected; a write that asked first is kept, even if it commits after the hide.
 """
@@ -23,6 +26,7 @@ CODE = "currency_not_listed"
 MESSAGE = "Choose a currency from the list in Settings, Catalogs."
 
 _offered: Callable[[str], bool] | None = None
+_books: list[Callable[[str], bool]] = []
 
 
 class CurrencyNotListed(exceptions.APIException):
@@ -41,6 +45,17 @@ class CurrencyNotListed(exceptions.APIException):
 def answered_by(offered: Callable[[str], bool]) -> None:
     global _offered
     _offered = offered
+
+
+def held_by(holds: Callable[[str], bool]) -> None:
+    """``holds``: whether a money row of the calling app is in this currency."""
+    if holds not in _books:
+        _books.append(holds)
+
+
+def in_the_books(currency: str) -> bool:
+    """Whether money somebody recorded is in this currency: its amounts need each month's rate, hidden or not."""
+    return any(holds(currency) for holds in _books)
 
 
 def require_listed(currency: str | None, field: str, *, kept: str | None = None) -> None:

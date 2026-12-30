@@ -2028,8 +2028,9 @@ and GBP); the other lists start empty.
   service charges at a price already approved, cost months) and everything a client's server reports: those keep their
   own checks. Reading, filtering and exporting never ask the list.
 - **Money already owed or in the books is never blocked either.** A payment or refund of a client that already has a
-  contract, an invoice or a payment in the currency; the repayment of a loan in it; and a new month's exchange rate for a
-  currency that a rate or a payment already holds. What really happened can always be recorded.
+  contract, an invoice, a payment, an adjustment or a service charge in the currency; the repayment of a loan in it; and
+  a new month's exchange rate for a currency that a rate, any of those rows, an expense, a partner's entry or a server's
+  cost already holds. A vendor's next bill is a new expense: its currency has to be on the list.
 - **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
   `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
   transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency

@@ -91,6 +91,12 @@ class Desk:
         body |= {"received_on": cairo_today().isoformat(), **extra}
         return self.send("post", f"/api/finance/clients/{self.client.pk}/payments/", body, "finance.payment")
 
+    def charge(self, code):
+        """Extra minutes at an approved price, in another currency than the client's contract."""
+        charge = {"service": "khatwa_ai", "kind": "extra_minutes", "quantity": 5, "amount_minor": 700}
+        charge |= {"client": self.client, "currency": code, "source": "aireviewer.minutes_request", "source_ref": "r-1"}
+        return charges.record(self.actor.user, **charge)
+
     def refund(self, code):
         return self.payment(code, kind="refund")
 
@@ -254,9 +260,10 @@ def test_a_payment_and_a_refund_are_reversed(desk):
         assert ok(desk.send("post", path, {"reason": "A mistake"}, "finance.payment"))["currency"] == HELD
 
 
-@pytest.mark.parametrize("owes", ["contract", "payment"])
+@pytest.mark.parametrize("owes", ["contract", "payment", "charge"])
 def test_what_a_client_owes_in_a_hidden_currency_can_be_paid_and_returned(desk, owes):
-    ok(getattr(desk, owes)(HELD))
+    owed = getattr(desk, owes)(HELD)
+    assert owes == "charge" or ok(owed)
     hide(HELD)
     ok(desk.payment(HELD, amount_minor=700))
     ok(desk.refund(HELD))
@@ -272,8 +279,9 @@ def test_a_rate_is_corrected_and_a_currency_in_the_books_gets_its_next_one(desk)
     refused(desk.rate("CHF"), "from_currency")
 
 
-def test_a_payment_alone_puts_its_currency_in_the_books(desk):
-    ok(desk.payment(HELD))
+@pytest.mark.parametrize("held", ["payment", "contract", "expense", "partner_entry", "server_cost"])
+def test_one_row_alone_puts_its_currency_in_the_books(desk, held):
+    ok(getattr(desk, held)(HELD))
     hide(HELD)
     ok(desk.rate(HELD))
 
