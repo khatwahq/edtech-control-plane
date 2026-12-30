@@ -215,6 +215,17 @@ _register(
     "counts", "kept", "backup_id",
 )  # fmt: skip
 _register(
+    "client.golive_servers_checked", "The client's servers were asked whether they can be marked Live", "server_ids",
+)  # fmt: skip
+_register(
+    "client.demo_purge_verified", "A server confirmed that no demo data is left", "purge_id", "server_id", "left",
+    "kept",
+)  # fmt: skip
+_register(
+    "client.demo_purge_unconfirmed", "Demo data may have been removed from a server: its answer did not arrive or "
+    "could not be read", "purge_id", "server_id", "counts", "reason", "backup_id",
+)  # fmt: skip
+_register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip

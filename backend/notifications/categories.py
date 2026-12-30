@@ -50,6 +50,7 @@ KINDS: dict[str, str] = {
     "features.mac_key_expiring": NEEDS_ACTION,
     "features.screens_off": NEEDS_ACTION,
     "clients.suspension_pending": NEEDS_ACTION,
+    "clients.golive_partial": NEEDS_ACTION,  # some servers of a client are Live and the client is not
     "release.client_rebuild_pending": NEEDS_ACTION,  # an Owner accepts the rebuild
     # the panel itself
     "panel.update_failed": NEEDS_ACTION,
