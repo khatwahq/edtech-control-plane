@@ -42,7 +42,7 @@ export function ExpenseCategoriesPage() {
   const query = useGetExpenseCategoriesQuery({});
   const rows = query.currentData?.results;
   return (
-    <SettingsFrame at={EXPENSE_CATEGORIES_PATH} title={fill("Settings")}>
+    <SettingsFrame at={EXPENSE_CATEGORIES_PATH} list="categories" title={fill("Settings")}>
       <ListPart title={fill("Expense categories")} text={fill("What an expense is for. Each category has an English and an Arabic name.")} action={canManage && rows && <CategoryDialog />}>
         {query.isError && !rows ? <QueryError title={fill("Could not load the categories")} error={query.error} retry={query.refetch} />
           : !rows ? <LoadingLine>{fill("Loading")}</LoadingLine>

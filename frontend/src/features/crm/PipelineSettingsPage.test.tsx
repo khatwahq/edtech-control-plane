@@ -71,7 +71,8 @@ describe("Pipeline settings: the entry, the tabs and who may change them", () =>
     await user.click(await screen.findByRole("link", { name: /^Sales stages/ }));
     expect(router.state.location.pathname).toBe("/pipeline");
     const menu = within(await screen.findByRole("navigation", { name: "Settings" }));
-    expect(menu.getByRole("link", { name: "Catalogs and packages" })).toHaveAttribute("aria-current", "page");
+    expect(menu.getByRole("link", { name: "Lists" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "All lists" })).toHaveAttribute("href", "/lists");
     expect(await screen.findByRole("heading", { level: 2, name: "Stages" })).toBeVisible();
     // the open stages in their order, then the system stages, last and marked
     expect(rowNames(await screen.findByRole("list", { name: "Stages" }))).toEqual(["New", "Contacted", "Qualified"]);

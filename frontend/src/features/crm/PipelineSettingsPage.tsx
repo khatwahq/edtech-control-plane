@@ -91,7 +91,7 @@ export function PipelineSettingsPage() {
   };
 
   return (
-    <SettingsFrame at="/pipeline" title={fill("Settings")}>
+    <SettingsFrame at="/pipeline" list={tab.list === "lost-reasons" ? "lost_reasons" : tab.list} title={fill("Settings")}>
       <UnderlineTabs value={tab.list} onValueChange={(value) => setParams(value === "stages" ? {} : { tab: value }, { replace: true })}>
         <UnderlineTabsList aria-label={fill("Pipeline")}>
           {TABS.map((item) => <UnderlineTab key={item.list} value={item.list} count={lists?.[item.list].length}>{fill(item.label)}</UnderlineTab>)}

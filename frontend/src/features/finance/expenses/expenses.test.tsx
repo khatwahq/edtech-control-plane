@@ -664,7 +664,7 @@ describe("Navigation", () => {
   it("lists the categories in the Settings menu for expense readers only", async () => {
     renderApp("/finance/expense-categories", meWith("finance.expenses.view"), serve().handler);
     const menu = await screen.findByRole("navigation", { name: "Settings" });
-    expect(within(menu).getByRole("link", { name: "Catalogs and packages" })).toBeVisible();
+    expect(within(menu).getByRole("link", { name: "Lists" })).toBeVisible();
   });
 
   it("keeps Finance in the sidebar for someone who may only read expenses", async () => {
