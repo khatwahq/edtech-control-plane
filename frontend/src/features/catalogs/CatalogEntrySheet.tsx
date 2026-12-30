@@ -28,6 +28,7 @@ const TITLES: Record<CatalogList, { add: string; edit: string; name: string; sav
 const REFUSALS: Record<string, string> = {
   name_taken: "This name is already used.",
   default_hidden: "The default cannot be hidden: choose another default first.",
+  list_full: "This list is full: nothing more can be added to it.",
   invalid_currency: "The panel does not know this currency.",
   currency_not_two_decimals: "This currency is not written with two decimals, so the panel cannot record it yet.",
   stale_version: "Someone else changed this meanwhile. Look at it again, then save.",

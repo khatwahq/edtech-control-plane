@@ -48,6 +48,7 @@ export const CATALOGS_AR: Record<string, string> = {
   "Every form with money offers these. A hidden currency stays on the records that have it.": "كل فورم فيها فلوس بتعرض دول. العملة المخفية بتفضل على السجلات اللي واخداها.",
   "What you add here is offered in every form with money.": "اللي تضيفه هنا بيظهر في كل فورم فيها فلوس.",
   "This changes what new forms offer. What is already recorded keeps its currency.": "ده بيغيّر اللي الفورمات الجديدة بتعرضه بس. اللي متسجّل قبل كده بيفضل بعملته.",
+  "This list is full: nothing more can be added to it.": "القايمة دي اتملت: مينفعش تضيف فيها تاني.",
   "The panel does not know this currency.": "اللوحة مش عارفة العملة دي.",
   "This currency is not written with two decimals, so the panel cannot record it yet.": "العملة دي مش بتتكتب بكسرين عشريين، فاللوحة لسه مش بتقدر تسجّل بيها.",
   "Hidden · state": "مخفية",

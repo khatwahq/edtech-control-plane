@@ -355,6 +355,18 @@ describe("Contracts", () => {
     }]);
   });
 
+  it("a new contract starts on the company's default currency and never offers a hidden one", async () => {
+    const user = userEvent.setup();
+    const { handler } = serve();
+    const listed = [{ id: "s", name: "SAR", order: 1, is_active: true, is_default: true, version: 1 }, { id: "u", name: "USD", order: 2, is_active: true, is_default: false, version: 1 }, { id: "e", name: "EGP", order: 3, is_active: false, is_default: false, version: 1 }];
+    renderApp("/finance/contracts", meWith("finance.manage", "clients.view"), (request, url) => (url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: listed }) : handler(request, url)));
+    await user.click(await screen.findByRole("button", { name: "New contract" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New contract" }));
+    await waitFor(() => expect(dialog.getByRole("combobox", { name: "Currency" })).toHaveTextContent("SAR"));
+    await user.click(dialog.getByRole("combobox", { name: "Currency" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["SAR", "USD"]);
+  });
+
   it("a client without a contract: its name from the client list, and a new contract for it", async () => {
     const user = userEvent.setup();
     const { handler, bodies } = serve({ write: () => Response.json(A, { status: 201 }) });

@@ -11,6 +11,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
@@ -45,7 +46,7 @@ interface Draft {
  * terms' start, since it stands only in the contract and would else be lost. */
 function toDraft(contract?: Contract, client = ""): Draft {
   const newest = contract?.versions.at(-1);
-  const currency = newest?.currency ?? "EGP";
+  const currency = newest?.currency ?? ""; // a first version: the company's default, until one is picked
   const before = newest?.commission_terms;
   return {
     client,
@@ -172,7 +173,9 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   onDone: (saved: Contract) => void;
 }) {
   const { tx } = useFinanceText();
-  const [draft, setDraft] = useState(() => toDraft(contract, clientId));
+  const [typed, setDraft] = useState(() => toDraft(contract, clientId));
+  const { preselect } = useCurrencies();
+  const draft = { ...typed, currency: typed.currency || preselect };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [create, creating] = useCreateContractMutation();
@@ -180,7 +183,8 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   const dispatch = useAppDispatch();
   const saving = creating.isLoading || adding.isLoading;
   const fields = fieldErrors(error);
-  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  // an amount is typed in the currency shown: the default arriving late does not change it
+  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...(("fee" in patch || "terms" in patch) && { currency: draft.currency }), ...patch }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -225,7 +229,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencyField value={draft.currency} own={toDraft(contract).currency} onChange={(currency: string) => set({ currency })} error={errorFor("currency")} />
+        <CurrencyField value={draft.currency} own={contract?.versions.at(-1)?.currency} onChange={(currency: string) => set({ currency })} error={errorFor("currency")} />
       </FieldPair>
       <div className="flex flex-col gap-1.5 text-[13.5px] text-t1">
         <span className="text-[12.5px] font-medium text-t2">{tx("Billing")}</span>
