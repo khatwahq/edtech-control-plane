@@ -297,7 +297,12 @@ class RatesView(_View):
 
 def _price(row: VideoPrice | None) -> dict | None:
     found = _list_row(row, PRICED_ITEMS)
-    return found and {**found, "reason": row.reason or None, "note": row.note or None}
+    return found and {
+        **found,
+        "no_margin_items": row.no_margin_items,
+        "reason": row.reason or None,
+        "note": row.note or None,
+    }
 
 
 def _prices(current, rows, low) -> dict:

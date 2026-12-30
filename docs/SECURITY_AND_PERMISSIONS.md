@@ -2183,16 +2183,21 @@ read or written.
   storage and delivery have margins of their own. A request without a `mode` gets it, and `default_mode` in the answer
   names it. A client nobody gave a plan has none: no charge is made up for it.
 - A `price_list` plan needs a price list in force on its first day (`409 no_price_list`).
-- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price of 0, or a
-  selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
+- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price at or below what
+  its limits cost us (0 always is), or a selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
   (`400 reason_required`): `test_client`, `own_client`, `agreement` or `other`, with an optional note of up to 200
   characters. Anything with a margin refuses a reason or a note (`400 reason_not_used`).
+- **The reason of a price list is for the items it names** (`no_margin_items`), exactly those at or below our cost:
+  another one that low answers `400 no_margin_items_missing` with its name, one that is not `400 no_margin_items_unused`.
 - A selling price is compared with the cost on every day its list counts: its first day, and the first day of each
   later cost list already recorded, up to the next price list.
 - A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
-  shows it. No plan is put on that price list (`409 price_list_too_low`) unless an Owner had recorded the list with a
-  reason. Plans already on it stay.
-- A package price above 0 is not compared with a cost: the cost depends on the use.
+  shows it. No plan is put on that price list (`409 price_list_too_low`), judged on every
+  day the plan would count, those before today and a cost already recorded for later included, unless every such item is one the Owner named when recording the list. Plans already on it stay.
+- A package price is compared with the cost of both its limits used whole, on every day it counts, with the delivery cost
+  of its DRM tier. A cost list must count on its first day (`409 no_cost_list`), except for a price of 0. GPU time has no
+  limit in a package, so it is not compared. Whoever records the plan without seeing the costs learns from a refusal on
+  which side of our cost a price is: it is judged only after a valid step-up, and each refusal is audited.
 - Check constraints hold the same shapes. The one for the plan's reason was added as `NOT VALID` (migration 0006):
   Postgres checks every new row and leaves the older ones, which are append-only and cannot get a reason. So a plan
   with no margin and no reason is older than the rule. The comparison with the cost is the service's alone.
@@ -2280,6 +2285,12 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   library that could not be linked, or a DRM change nobody asked for. Something may then be at the service that no page
   of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
+  Another, `video.settings_not_applied`: the service's answer to an apply or a create does not confirm the protection or
+  player settings, so the lectures may be less protected than they must be. A setting that the answer shows as something
+  else counts, and so does an answer without `require_signed_urls`, the one of these settings that the service's document
+  promises to tell. It closes when an apply, a connect or a check shows as right that one and every setting an earlier
+  job of the library found wrong (an answer that leaves one of them out closes nothing), or when the library is
+  unlinked. A connect's test message that was not sent does not keep it open.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
   domain (`video/wizard_check.py`); otherwise it has its 12 steps only, and "video" is an unknown step. It says
   `library_linked`, `library_missing` (a warning) or, without `video.view`, `hidden`. A client may skip it: it is never
