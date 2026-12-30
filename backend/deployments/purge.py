@@ -311,6 +311,15 @@ def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
         return Claim(str(row.pk), row.server_id)
 
 
+def _learn(row: DemoPurgeServer, stage: str) -> None:
+    """What the server's own stage is known to be. One that said ``live`` in this run already stays so when the answer
+    to the next command is lost: marking it Live twice changes nothing."""
+    # guard: not-a-secret: a stage's word
+    if stage == "maybe" and row.stage_known == "live":
+        return
+    row.stage_known, row.stage_known_at = stage, timezone.now()
+
+
 def record_ready(row_id, outcome, *, refusal: str = "") -> bool:
     """The server's own answer that it can be marked Live: True when it is, and its dry run is next. Already Live counts
     only where an earlier run purged it: its dry run would be refused, after other servers lost their demo data."""
@@ -320,8 +329,8 @@ def record_ready(row_id, outcome, *, refusal: str = "") -> bool:
             return False
         code = _stage_failure(outcome, refusal, request_id=str(row.pk), check=True)
         if not code:
-            row.stage_known = _one_line(outcome.lines, STAGE_STEP)["stage"]
-            row.save(update_fields=["stage_known", "updated_at"])
+            _learn(row, _one_line(outcome.lines, STAGE_STEP)["stage"])
+            row.save()
         # guard: not-a-secret: a stage's word
         if not code and row.stage_known != "uat" and not _purged_before(row):
             code = "not_uat"
@@ -418,10 +427,11 @@ def record_stage(row_id, outcome, *, refusal: str = "") -> None:
         code = _stage_failure(outcome, refusal, request_id=str(row.pk))
         if code:
             if code in _STAGE_UNCLEAR:
-                row.stage_known = "maybe"
+                _learn(row, "maybe")
             _end(row, S.FAILED, code)
             return
-        row.stage_live, row.stage_known = True, "live"
+        row.stage_live = True
+        _learn(row, "live")
         _end(row, S.DONE)
 
 
@@ -495,6 +505,7 @@ def claim_check(row_id) -> Claim | None:
             code = "server_not_of_client"
         row.state = StageCheck.State.FAILED if code else StageCheck.State.RUNNING
         row.failure_code, row.checked_at = code[:48], timezone.now() if code else None
+        row.asked_at = timezone.now()
         row.save()
         return None if code else Claim(str(row.pk), row.server_id)
 
@@ -507,6 +518,7 @@ def record_check(row_id, outcome, *, refusal: str = "") -> None:
             return
         code = _stage_failure(outcome, refusal, request_id=str(row.pk), check=True)
         row.state = StageCheck.State.FAILED if code else StageCheck.State.OK
+        row.stage = "" if code else _one_line(outcome.lines, STAGE_STEP)["stage"]
         row.failure_code, row.checked_at = code[:48], timezone.now()
         row.save()
 
@@ -545,7 +557,7 @@ def tick(now=None) -> int:
             # its plan is known and its purge was running: the apply may have been sent
             row.may_have_removed = row.state == S.RUNNING and bool(row.plan_sha256) and not (row.applied or row.purged)
             if row.state == S.RUNNING and row.purged:  # ``set-stage live`` may have been sent
-                row.stage_known = "maybe"
+                _learn(row, "maybe")
             _end(row, S.FAILED, "timeout")
             done += 1
     # guard: unscoped-ok: purges with no server left to run that were never finished
@@ -568,16 +580,40 @@ def demo_data_removed(client: Client) -> str:
 
 
 def marked_live(client_id) -> dict:
-    """``{server id: "yes" | "maybe" | "no"}`` over every go-live attempt of the client: what the newest attempt that
-    learned the server's stage says. A retry may end before it asks a server that an earlier run marked Live. ``maybe``:
-    ``set-stage live`` was sent and its answer did not say, or it may be running now."""
+    """``{server id: "yes" | "maybe" | "no"}`` over every go-live attempt of the client and every check a person asked
+    for: the newest thing that was learned of the server's stage. A retry may end before it asks a server that an
+    earlier run marked Live. ``maybe``: ``set-stage live`` was sent and its answer did not say, or it may be running
+    now. A check counts from the moment it was asked: its answer may be older than what a run did meanwhile."""
     # guard: unscoped-ok: every purge row of a client the caller found
-    rows = DemoPurgeServer.objects.filter(purge__client_id=client_id).order_by("purge__created_at", "purge_id")
-    found: dict = {}
-    for server_id, known, state, purged in rows.values_list("server_id", "stage_known", "state", "purged"):
-        known = "maybe" if state == S.RUNNING and purged else known
-        found[server_id] = {"live": "yes", "maybe": "maybe", "uat": "no"}.get(known) or found.get(server_id, "no")
-    return found
+    rows = DemoPurgeServer.objects.filter(purge__client_id=client_id)
+    learned: dict = {}  # server id -> (when, what)
+    fields = ("server_id", "stage_known", "stage_known_at", "state", "purged", "created_at")
+    for server_id, known, at, state, purged, created in rows.values_list(*fields):
+        # guard: not-a-secret: a stage's word
+        if state == S.RUNNING and purged and known != "live":
+            known, at = "maybe", timezone.now()
+        if known:
+            learned.setdefault(server_id, []).append((at or created, known))
+        else:
+            learned.setdefault(server_id, [])
+    # guard: unscoped-ok: every check of the same client
+    checks = StageCheck.objects.filter(client_id=client_id).exclude(stage="")
+    for server_id, at, stage in checks.values_list("server_id", "asked_at", "stage"):
+        if at is not None:
+            learned.setdefault(server_id, []).append((at, stage))
+    words = {"live": "yes", "maybe": "maybe", "uat": "no"}
+    return {pk: words[max(found)[1]] if found else "no" for pk, found in learned.items()}
+
+
+def clients_with_live_servers() -> set:
+    """The clients that are not Live and have a server that some run or check found, or left, perhaps Live."""
+    waiting = ~Q(client__stage=Client.Stage.LIVE)
+    # guard: unscoped-ok: a system read of ids alone, for the watch
+    checked = StageCheck.objects.filter(waiting, stage="live").values_list("client_id", flat=True)
+    # guard: unscoped-ok: a system read of ids alone, for the watch
+    rows = DemoPurgeServer.objects.filter(stage_known__in=("maybe", "live"))
+    ran = rows.exclude(purge__client__stage=Client.Stage.LIVE).values_list("purge__client_id", flat=True)
+    return {*checked, *ran}
 
 
 def data(purge: DemoPurge | None) -> dict | None:

@@ -26,6 +26,7 @@ be asked again (``deployments.purge`` has the retry rule).
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
@@ -46,6 +47,8 @@ from . import prechecks, purge
 from .exceptions import Conflict, Forbidden, Invalid
 from .models import DemoPurge, DemoPurgeServer, Deployment, GoLive
 from .services import _audited, _lock_client, _require_readers, _session
+
+logger = logging.getLogger(__name__)
 
 PERMISSION = PURPOSE = "clients.go_live"
 _MESSAGES = {
@@ -280,15 +283,17 @@ PARTIAL_ALERT = "clients.golive_partial"
 
 
 def _partial(client: Client) -> list[str]:
-    """The servers in service that are, or may be, marked Live while the client is not. Opens or closes the alert."""
-    live = purge.marked_live(client.pk)
-    rows = purge.in_service(client.pk).order_by("label").values_list("pk", "label")
-    found = [label for pk, label in rows if live.get(pk, "no") != "no"]
-    dedupe = f"{PARTIAL_ALERT}:client:{client.pk}"
+    """The servers in service that are, or may be, marked Live while the client is not. The alert says the same: it is
+    opened, closed, or replaced when it names others. The caller holds the client's lock."""
+    dedupe, found = f"{PARTIAL_ALERT}:client:{client.pk}", []
+    if client.status != Client.Status.ARCHIVED and client.stage != Client.Stage.LIVE:
+        live = purge.marked_live(client.pk)
+        rows = purge.in_service(client.pk).order_by("label").values_list("pk", "label")
+        found = [label for pk, label in rows if live.get(pk, "no") != "no"]
     if not found:
         alerts.resolve_alert(dedupe)
         return []
-    alerts.open_alert(
+    alerts.say_alert(
         PARTIAL_ALERT,
         Severity.CRITICAL,
         subject_type=Subject.CLIENT,
@@ -299,6 +304,25 @@ def _partial(client: Client) -> list[str]:
         link=f"/clients/{client.pk}",
     )
     return found
+
+
+def watch() -> None:
+    """Beat: the half-way alert follows what changes outside a run, as a server taken out of service, a client archived,
+    or a check that a person asked for. A client whose go-live runs now is left alone: one server is Live before the
+    next one by design, and ``finish`` looks at it."""
+    # guard: unscoped-ok: a system sweep over the clients whose alert is open or that have a server known as Live
+    running = DemoPurge.objects.filter(state=DemoPurge.State.RUNNING).values("client_id")
+    asked = alerts.open_subjects(PARTIAL_ALERT) | purge.clients_with_live_servers()
+    # guard: unscoped-ok: the same system sweep
+    for pk in Client.objects.filter(pk__in=asked).exclude(pk__in=running).values_list("pk", flat=True):
+        try:
+            with transaction.atomic(), audit.batch():
+                client = _lock_client(pk)
+                # guard: unscoped-ok: whether one started meanwhile
+                if not DemoPurge.objects.filter(client_id=pk, state=DemoPurge.State.RUNNING).exists():
+                    _partial(client)
+        except Exception:
+            logger.exception("the go-live watch failed for client %s", pk)
 
 
 def _close(run: DemoPurge, state: str, code: str = "") -> None:
