@@ -126,7 +126,7 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
         </div>
         <div className="flex flex-col gap-3.5 rounded-xl bg-soft p-4"><Explain title={tx("What happens")}>{tx(words.happens)}</Explain>{words.todo && <Explain title={tx("What you do")}>{tx(words.todo)}</Explain>}</div>
         {checks.isError ? <p role="alert" className="m-0 text-[13px] text-bad">{tx("The panel could not check this step now.")}</p> : <CheckNote check={check} />}
-        <StepBody step={step.key} detail={detail} draft={draft} />
+        <StepBody step={step.key} detail={detail} draft={draft} onStep={(key) => void go(key)} />
         <div className="flex items-center gap-2 border-t border-line pt-[18px]">
           <Button type="button" variant="ghost" disabled={!before || leaving} onClick={() => before && void go(before.key)}>{tx("Back")}</Button>
           <Button type="button" className="ms-auto" disabled={!after || leaving} onClick={() => after && void go(after.key)}>{tx("Continue")}</Button>

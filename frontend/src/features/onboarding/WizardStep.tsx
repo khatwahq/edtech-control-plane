@@ -11,7 +11,6 @@ import { useMe } from "@/features/auth/useMe";
 import { clientPagePath } from "@/features/fleet/clientPath";
 import { type Server, useGetClientQuery, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { isOwner } from "@/features/fleet/hostRules";
-import { PrepareServer } from "@/features/fleet/PrepareServer";
 import { ServerEditor } from "@/features/fleet/ServerForm";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
@@ -19,6 +18,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type BrandDraft, BrandStep } from "./BrandStep";
 import type { OnboardingCheck, OnboardingDetail } from "./onboardingApi";
+import { ServerSetup } from "./ServerSetup";
 import { checkWords } from "./wizardSteps";
 
 const LOOK = {
@@ -88,8 +88,8 @@ function MoneyLink({ detail }: { detail: OnboardingDetail }) {
   return reads(clientFinanceReaders) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=money`}>{tx("Open the Money tab")}</Go></Actions> : null;
 }
 
-/** The client's servers, each with its address and state; `act` adds what this step does on one. */
-function ServersOf({ detail, act, empty }: { detail: OnboardingDetail; act?: (server: Server) => ReactNode; empty?: ReactNode }) {
+/** The client's servers, each with its address; `below` adds what this step does on one. */
+function ServersOf({ detail, below, empty }: { detail: OnboardingDetail; below?: (server: Server) => ReactNode; empty?: ReactNode }) {
   const tx = useBoardText();
   const reads = useReads();
   const allowed = reads(serverReaders);
@@ -107,7 +107,8 @@ function ServersOf({ detail, act, empty }: { detail: OnboardingDetail; act?: (se
             <Mono className="text-[13px] font-medium text-t1">{server.label}</Mono>
             {server.address ? <Mono className="text-[12px] text-t3">{server.address}</Mono> : <span className="text-[12px] text-warn-text">{tx("No address yet")}</span>}
           </span>
-          <span className="ms-auto flex flex-wrap items-center gap-2">{act?.(server)}<Go to={`/servers?server=${encodeURIComponent(server.id)}`}>{tx("Server details")}</Go></span>
+          <span className="ms-auto"><Go to={`/servers?server=${encodeURIComponent(server.id)}`}>{tx("Server details")}</Go></span>
+          {below && <div className="flex w-full min-w-0 flex-col gap-4 pt-1 empty:hidden">{below(server)}</div>}
         </li>
       ))}
     </ul>
@@ -121,12 +122,12 @@ function CreateServer({ detail }: { detail: OnboardingDetail }) {
   return <ServersOf detail={detail} empty={create} />;
 }
 
-function Prepare({ detail }: { detail: OnboardingDetail }) {
+function Prepare({ detail, part, onStep }: { detail: OnboardingDetail; part: "confirm" | "prepare"; onStep: (key: string) => void }) {
   const owner = isOwner(useMe());
   const tx = useBoardText();
   return (
     <>
-      <ServersOf detail={detail} act={(server) => (owner && !server.archived_at && ["planned", "provisioned"].includes(server.status) ? <PrepareServer server={server} /> : null)} />
+      <ServersOf detail={detail} below={(server) => (owner && !server.archived_at && ["planned", "provisioned"].includes(server.status) ? <ServerSetup serverId={server.id} part={part} onOther={() => onStep(part === "confirm" ? "prepare" : "server_confirm")} /> : null)} />
       {!owner && <p className="m-0 text-[12.5px] text-t3">{tx("Only an Owner can do this step.")}</p>}
     </>
   );
@@ -144,7 +145,7 @@ function Deploy() {
 }
 
 /** What a step lets the person do here. Whether it is done comes from the check above it, never from this page. */
-export function StepBody({ step, detail, draft }: { step: string; detail: OnboardingDetail; draft: BrandDraft }) {
+export function StepBody({ step, detail, draft, onStep }: { step: string; detail: OnboardingDetail; draft: BrandDraft; onStep: (key: string) => void }) {
   const tx = useBoardText();
   const reads = useReads();
   switch (step) {
@@ -152,7 +153,7 @@ export function StepBody({ step, detail, draft }: { step: string; detail: Onboar
     case "contract": case "payment": return <MoneyLink detail={detail} />;
     case "server": return <CreateServer detail={detail} />;
     case "server_setup": return <ServersOf detail={detail} />;
-    case "server_confirm": case "prepare": return <Prepare detail={detail} />;
+    case "server_confirm": case "prepare": return <Prepare key={step} detail={detail} part={step === "prepare" ? "prepare" : "confirm"} onStep={onStep} />;
     case "domain": return reads(serverReaders) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the Platform tab")}</Go></Actions> : null;
     case "team_access": case "recovery_key": return <Later />;
     case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
