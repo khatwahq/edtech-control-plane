@@ -59,7 +59,7 @@ export const WIZARD_AR: Record<string, string> = {
   "It is a lock that only the company's owners can open. They keep its key offline, and the panel itself cannot open it.": "ده قفل محدش يقدر يفتحه غير مُلّاك الشركة. مفتاحه محفوظ معاهم بعيد عن النت، واللوحة نفسها متقدرش تفتحه.",
   "The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.": "مفتاح طوارئ الشركة متحدّد. التجهيز بيضيفه للسيرفر لوحده، ومفيش حاجة تعملها هنا.",
   "The company recovery key is not set yet. It is set once for the whole company, not for this client: whoever looks after the panel's own server puts it there. After that it is added to every server by itself.": "مفتاح طوارئ الشركة لسه متحدّدش. بيتحدّد مرة واحدة للشركة كلها، مش للعميل ده: اللي مسؤول عن سيرفر اللوحة نفسه بيحطه عليه. بعدها بيتضاف لكل سيرفر لوحده.",
-  "Company recovery key: added to this server": "مفتاح طوارئ الشركة: اتضاف للسيرفر ده", "Not on this server yet": "لسه مش على السيرفر ده",
+  "The company recovery key was added to this server": "مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر ده", "Not on this server yet": "لسه مش على السيرفر ده",
   "The key on this client's servers": "المفتاح على سيرفرات العميل ده", "The key's fingerprint": "بصمة المفتاح", "Its locked copy is in the panel since {day}": "نسخته المقفولة محفوظة في اللوحة من {day}",
   "Confirm the server first: the records need its address and its fingerprint.": "أكّد السيرفر الأول: السجلات محتاجة عنوانه مع بصمته.",
 };

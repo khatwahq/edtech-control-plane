@@ -25,7 +25,7 @@ export function RecoveryKey({ detail }: { detail: OnboardingDetail }) {
               <li key={server.server} className={`flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.6] ${server.sealed_at ? "bg-ok-tint" : "bg-soft"}`}>
                 <Icon aria-hidden="true" strokeWidth={1.75} className={`mt-[3px] size-4 flex-none ${server.sealed_at ? "text-ok-text" : "text-t3"}`} />
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium text-t1">{fill(server.sealed_at ? "Company recovery key: added to this server" : "Not on this server yet")}</span>
+                  <span className="font-medium text-t1">{fill(server.sealed_at ? "The company recovery key was added to this server" : "Not on this server yet")}</span>
                   <span className="flex flex-wrap items-baseline gap-x-2.5 text-t2">
                     <Mono className="whitespace-normal break-all text-[12.5px]">{server.label}</Mono>
                     {server.sealed_at && <time dateTime={server.sealed_at}>{formatInstantDayIn(server.sealed_at, language)}</time>}

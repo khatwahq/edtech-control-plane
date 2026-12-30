@@ -217,8 +217,8 @@ describe("the onboarding wizard (W-1)", () => {
       ] }, SAVED);
       const rows = (await step.findAllByRole("listitem")).map((row) => row.textContent!.replace(/[\u2066-\u2069]/g, ""));
       expect(rows).toEqual(language === "ar"
-        ? ["مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "لسه مش على السيرفر دهexample-co-new"]
-        : ["Company recovery key: added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "Company recovery key: added to this serverexample-co-media22 Dec 2026", "Not on this server yetexample-co-new"]);
+        ? ["مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "لسه مش على السيرفر دهexample-co-new"]
+        : ["The company recovery key was added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "The company recovery key was added to this serverexample-co-media22 Dec 2026", "Not on this server yetexample-co-new"]);
       expect(step.getAllByText(KEY.fingerprint)).toHaveLength(1);
       expect(step.queryByText(SET[language])).toBeNull();
     });
