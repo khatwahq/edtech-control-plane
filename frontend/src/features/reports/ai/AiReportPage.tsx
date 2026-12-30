@@ -36,11 +36,12 @@ export function AiReportPage() {
 
   return (
     <ReportShell current="khatwa-ai" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.subscribed}
+      asked={data && !(isEmpty(data) && archived) ? data.client : null} moneyCounts
       source={data && (data.client ? fill("Platform numbers: {name} only.", { name: data.client.name })
         : fill("{clients} on Khatwa AI, {n} sent its numbers this week.", { clients: counted(data.subscribed, language, CLIENTS), n: data.measured }))}>
       <ReportBody query={query} filters={filters}>
         {(report) => isEmpty(report) && archived ? <NoClients client={report.client} text="" onAll={() => filters.setClient("")} /> : isEmpty(report) ? (
-          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No client uses Khatwa AI yet")} text={report.client ? fill("It shows here after Khatwa AI is turned on for it and its students record.") : fill("The first client you turn it on for shows here after its first recordings.")} />
+          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI yet")} text={report.client ? fill("It shows here after Khatwa AI is turned on for it and its students record.") : fill("The first live client you turn it on for shows here after its first recordings.")} />
         ) : (
           <>
             <AiKpis report={report} compare={filters.compare} />
@@ -62,8 +63,12 @@ function AiKpis({ report, compare }: { report: AiReport; compare: boolean }) {
   const { students } = report;
   const totals = report.money.totals;
   const none = <span className="text-[16px] font-medium tracking-normal"><NotMeasured /></span>;
+  // the change is of the clients that were live in both periods, not of all that the number counts; one client alone needs no such line
+  const basis = (n: number | null | undefined) => (report.client || typeof n !== "number" ? null
+    : <span className="block">{n === 1 ? fill("Compares the one client that was live in both periods") : fill("Compares {clients} that were live in both periods", { clients: counted(n, language, CLIENTS) })}</span>);
   const card = (label: string, one: AiReport["minutes"]) => (
-    <KpiCard label={label} sub={!before || one.count === null ? null : one.change_bp === null ? fill("Nothing to compare with") : <Change bp={one.change_bp} against={againstText(before, language, fill)} />}>
+    <KpiCard label={label} sub={!before || one.count === null ? null : one.change_bp === null || one.compared_clients === 0 ? fill("Nothing to compare with")
+      : <><Change bp={one.change_bp} against={againstText(before, language, fill)} />{basis(one.compared_clients)}</>}>
       {one.count === null ? none : countText(one.count)}
     </KpiCard>
   );

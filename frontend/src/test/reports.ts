@@ -26,7 +26,7 @@ export const MONEY_REPORT: MoneyReport = {
     ages: [{ age: "0_30", invoices: 1, ...egp(1850) }, { age: "31_60", invoices: 0, ...egp(0) }, { age: "over_60", invoices: 0, ...egp(0) }],
     latest: [{ invoice: "INV-0021", client: client("c2", "Bluebird Tutors"), days: 13, ...egp(1850) }],
   },
-  per_student: { amount_minor: 485, students: 7940, measured: 9, clients: 11 },
+  per_student: { amount_minor: 485, collected_minor: 3_850_000, students: 7940, measured: 9, clients: 11 },
   by_month: REPORT_MONTHS.map((month, i) => ({ month, invoiced: egp(INVOICED[i]!), collected: egp(COLLECTED[i]!) })),
   by_kind: REPORT_MONTHS.map((month, i) => ({ month, upfront: egp(KINDS[i]![0]!), revenue_share: egp(KINDS[i]![1]!), khatwa_ai: egp(KINDS[i]![2]!), vstream: egp(0), other: egp(KINDS[i]![3]!), untagged: egp(0) })),
   days_to_pay: { days: 7, invoices: 14, unpaid: 2, by_client: [["c2", "Bluebird Tutors", 19], ["c12", "Sample Client 12", 11], ["c1", "Sample Client 01", 6], ["c8", "Sample Academy 07", 4], ["c3", "Sample Client 03", 3], ["c14", "Sample Client 14", 1]].map(([id, name, days]) => ({ client: client(String(id), String(name)), days: Number(days), invoices: 2 })) },

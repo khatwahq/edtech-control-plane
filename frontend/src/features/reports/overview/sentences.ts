@@ -9,12 +9,12 @@ import { amountText, CLIENTS, counted, countText, DAYS, DEMOS, INVOICES, LEADS, 
 type Language = "en" | "ar";
 export interface Told { key: string; tone: "bad" | "warn"; title: string; detail: string; to: string }
 
-/** "a", "a, and b", "a, b, and 3 more": the first two are named. */
+/** "a", "a, and b", "a, b, and 3 more": the first two are named. In Arabic a word follows «و»: it never touches a name or a number. */
 function named(parts: string[], count: number, language: Language, fill: FilledText): string {
   const shown = parts.slice(0, 2);
   const rest = count - shown.length;
   const all = rest > 0 ? [...shown, fill("{n} more", { n: rest })] : shown;
-  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(language === "ar" ? "، " : ", ")}${language === "ar" ? "، و" : ", and "}${all.at(-1)}`;
+  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(language === "ar" ? "، " : ", ")}${language === "ar" ? "، وكمان " : ", and "}${all.at(-1)}`;
 }
 
 /** One line for each kind of thing that needs a person: what it is, who, and where to act on it. */
