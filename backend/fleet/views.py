@@ -55,6 +55,7 @@ from .models import (
     ClientContact,
     MaintenanceWindow,
     Server,
+    ServerCostChange,
     attention,
 )
 
@@ -360,7 +361,13 @@ class _ServerView(_MethodPermissions):
         return server
 
     def _data(self, request, pk, key: str | None = None) -> dict:
-        return s.ServerSerializer(self._server(request, pk, key), context=_server_context(request.user)).data
+        server, context = self._server(request, pk, key), _server_context(request.user)
+        data = s.ServerSerializer(server, context=context).data
+        if context["costs"]:  # what the cost form offers beside the Settings list: accepted when hidden there now
+            # guard: unscoped-ok: the currency codes of the server just found, for a reader of its cost
+            codes = ServerCostChange.objects.filter(server=server).exclude(currency="").order_by()
+            data["cost_currencies"] = sorted(set(codes.values_list("currency", flat=True)))
+        return data
 
     def _write(self, request, pk, call, key: str | None = "servers.manage"):
         server = self._server(request, pk, key)

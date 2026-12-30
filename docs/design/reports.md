@@ -1,7 +1,7 @@
 # The Reports section
 
-Status: **being built**, page by page (2026-12-27). Boards: Screens 75 to 84. The app is `backend/reports/`: it has no table, no
-permission and no write. Each page is one request that joins what the other apps answer about a period.
+Status: **being built**, page by page (2026-12-27). Boards: Screens 75 to 84. The app is `backend/reports/`: it has no table, one
+permission (for the files, §9) and no write. Each page is one request that joins what the other apps answer about a period.
 
 ## 1. What every report does
 
@@ -118,7 +118,9 @@ It is about the servers we run, so a trial's and our own servers are in it too: 
 | `response` | the platform's mean time to answer, by month, weighted by the reports |
 | `recovery` | the mean length of the outages that began in the month and have ended |
 
-The checks' and the metrics' days are UTC days, two or three hours off the Cairo day at its edges.
+The checks' and the metrics' days are UTC days, two or three hours off the Cairo day at its edges. So for the first hours after midnight in
+Cairo a period that begins today (one day, or a month on its 1st) has no check yet: `uptime.starts_at` then says when they begin (else `null`), and yesterday's are never shown as today's.
+A server with a failed check never reads 100%: its share is at most 99.99%.
 
 ## 6. Overview (Screen 75), `GET /api/reports/overview/`
 
@@ -143,7 +145,7 @@ the kinds that could not be looked at, so that an empty list is not read as "all
 
 ## 7. Sales (Screen 80), `GET /api/reports/sales/`
 
-Needs a CRM read permission; with scope `own` it is the report of the reader's own leads, and `scope` says so. There is no client filter: a
+Needs a CRM read permission; with scope `own` it is the report of the reader's own leads, and `scope` says so. Of `crm.view` and `crm.manage` the one with the wider scope decides. The leads are added up in the database, not read one by one. There is no client filter: a
 lead is not a client.
 
 Two sets, never mixed. **Came in**: the leads added in the period, followed to where they are now. **Ended**: the leads won or lost in the
@@ -161,7 +163,7 @@ period, whenever they came in.
 | `stuck` | now | more than 14 days in the same stage, whatever was logged meanwhile |
 | `lost` | lost | by reason, and from which stage |
 | `packages`, `subjects` | came in | by package (`null`: not decided) and by subject, the 8 most common |
-| `sources` | came in | leads, demos, won, days to win, and what those clients have paid so far (for a reader of the revenue) |
+| `sources` | came in | leads, demos, won, days to win, and what those clients have paid so far (for a reader of the revenue), with the payments that have no exchange rate beside it in `without_rate` |
 
 **The chance of a stage is measured, not set.** The board shows 5, 15, 35 and 60%, and the panel has no place where such a number is entered.
 So it is the share that was won among all leads that ever reached the stage and have ended. Under 10 of them there is no chance (`null`), and
@@ -172,7 +174,7 @@ per lead or per client. Both need a field first.
 
 ## 8. CRM activity (Screen 84), `GET /api/reports/crm-activity/`
 
-Needs a CRM read permission. With scope `own` it counts what was done on the reader's own leads, and `scope` says so. No client filter.
+Needs a CRM read permission. With scope `own` it counts what was done on the reader's own leads, and `scope` says so. The wider permission decides, as on the Sales page. No client filter.
 
 A **contact** is a logged call, WhatsApp, meeting or demo; a note is none. A call **reached** the lead unless it ended in no answer, busy or a
 wrong number.
@@ -190,3 +192,22 @@ wrong number.
 | `on_time` | follow-ups due in the month, done before they were late. A moved follow-up counts by its new day only: the panel does not keep the old one |
 | `outcomes` | how the calls ended |
 | `demos` | leads with a demo planned or logged in the month, and those that had it; a lead counts once a month |
+
+## 9. The library (Screen 82), `/api/reports/library/`
+
+`GET` lists the reports whose page opens for the caller: `report`, `page`, `name` in both languages, `ready`, `can_export` and
+`last_exported_at` (the newest download by anybody; a moment, not a person). `learning` stands in the list with `ready` = `false` until its
+page has data. `POST` with `report`, `language` (`en`, `ar`) and the page's own `period`, `from`, `to` and `client` answers with an Excel
+file.
+
+- **The file is the page's own answer** to the same reader, by the same method, written as sheets: the figures first, with the period before
+  and the change, then one sheet for each table that has a row. A test compares the declared fields with real answers, so a figure added to a
+  page is in its file, or is left out by name.
+- An empty cell is a number that is not known, and the first sheet says so. A block that the reader's role hides is named there, with no
+  figure. Amounts are in EGP, those of Khatwa AI in US dollars; money without an exchange rate stands beside, in text, and is never added.
+- **Who:** `reports.export` (dangerous, only Owners at install) and what the page needs. Then the step-up `exports.create` and the budget of
+  10 exports an hour, as for every export (decision 56). Every attempt is in the audit log as `reports.exported`: the report, the period,
+  the client's id, the number of sheets and the file's sha256, never a figure or a name. Nothing is stored.
+- No student's name is in any report. A phone number or an email address that somebody typed into a lead's name, brand or subject is hidden.
+- **Not built:** PDF (the owner: no, for now), and reports sent by email (after 1 January 2027; the email will hold a link into the panel,
+  never a file or a figure).

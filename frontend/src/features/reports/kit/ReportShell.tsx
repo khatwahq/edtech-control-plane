@@ -2,8 +2,6 @@ import { Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { ExportBoardIcon } from "@/components/layout/boardIcons";
-import { Button } from "@/components/ui/button";
 import { PeriodSegments } from "@/components/ui/period-filter";
 import { Switch } from "@/components/ui/switch";
 import { useMe } from "@/features/auth/useMe";
@@ -17,6 +15,7 @@ import type { AskedClient, ClientRef, Span } from "../reportsApi";
 import { REPORT_PERIODS, type ReportFilters } from "../useReportFilters";
 import { periodSentence } from "../words";
 import { ClientFilter } from "./ClientFilter";
+import { ReportExport } from "./ReportExport";
 
 const PERIOD_LABEL: Record<(typeof REPORT_PERIODS)[number], string> = {
   today: "Today · report", "7d": "7 days · report", "30d": "30 days · report", this_month: "This month", last_month: "Last month", this_year: "Year · report", custom: "Custom · report",
@@ -59,12 +58,13 @@ export function ReportShell({ current, filters, clients, period, before, sentenc
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { language } = useT();
+  const file = REPORT_TABS.find((tab) => tab.id === current)?.file;
   const Mark = partial ? TriangleAlert : Info;
   return (
     <div className="flex min-w-0 flex-col gap-[18px] [line-height:normal]">
       <div className="flex items-center gap-3.5">
         <h1 className="m-0 text-[26px] font-semibold leading-[1.3] text-t1">{tx("Reports")}</h1>
-        <span className="ms-auto"><Soon><Button variant="secondary" size="compact" className="h-7 px-3 text-[12.5px]!" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon></span>
+        {file && <span className="ms-auto"><ReportExport report={file} params={clients ? filters.params : { ...filters.params, client: undefined }} /></span>}
       </div>
       <ReportTabs current={current} query={filters.query} />
       <div className="flex flex-wrap items-center gap-2.5">

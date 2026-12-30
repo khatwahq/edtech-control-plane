@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from fleet.models import Client, ClientContact, Server
 from releases.models import Release
+from tests.currencies import placeholder_currencies  # noqa: F401  (autouse)
 from tests.rbac.conftest import owner, sign_in  # noqa: F401  (owner: a fixture, re-exported)
 
 clock = __import__("tests.accounts.conftest", fromlist=["clock"]).clock  # the shared fixture

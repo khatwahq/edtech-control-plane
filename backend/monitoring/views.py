@@ -167,19 +167,14 @@ class BusinessClientsView(_BusinessView):
 
 class CompanyBusinessView(_BusinessView):
     """The clients that count in the totals (``fleet.models.in_totals``) together and each one, over ``period`` (the
-    last 30 days when none is named), each from the day it went live. A trial is not there; our own internal clients
-    only with ``internal=true``: their numbers are tests."""
+    last 30 days when none is named), each from the day it went live. As in the reports, a trial, an internal client and
+    an archived one are not there."""
 
     def get(self, request):
-        internal = request.query_params.get("internal", "false")
-        if internal not in ("true", "false"):
-            raise ValidationError({"internal": ["true or false."]})
         today = timezone.localdate()
         period = parse_period(request.query_params, today) or parse_period({"period": "30d"}, today)
-        every = Client.business.for_user(request.user, BUSINESS)
-        clients = in_totals(every)
-        if internal == "true":
-            clients |= every.filter(kind=Client.Kind.INTERNAL)
+        clients = in_totals(Client.business.for_user(request.user, BUSINESS))
+        clients = clients.exclude(status=Client.Status.ARCHIVED)
         rows = list(clients.order_by("name", "id").values("id", "name", "status"))
         days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client_id__in=[row["id"] for row in rows])
         days = counted_days(days)

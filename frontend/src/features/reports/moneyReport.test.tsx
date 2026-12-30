@@ -25,7 +25,7 @@ describe("Reports, Money", () => {
   it("opens from /reports, asks once for this month and says the days and what they are compared with", async () => {
     const { fetch } = open();
     expect(await screen.findByText("1 to 27 Dec 2026, compared with the same days of November.")).toBeVisible();
-    expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/") && !line.includes("/library/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
     expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);
     expect(await kpi("Not collected yet")).toHaveTextContent("EGP 1,850 of it is late");
     expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ 7,940 students");
@@ -194,9 +194,9 @@ describe("Reports, Money", () => {
   });
 
   it("keeps a code of a sentence on one line", () => {
-    const { container } = render(<p>{unbroken("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1")}</p>);
-    expect([...container.querySelectorAll(".whitespace-nowrap")].map((one) => one.textContent)).toEqual(["DEMO-SEED-H01-12", "demo-staging-1"]);
-    expect(container).toHaveTextContent("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1");
+    const { container } = render(<p>{unbroken("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1 or demo-staging")}</p>);
+    expect([...container.querySelectorAll(".whitespace-nowrap")].map((one) => one.textContent)).toEqual(["DEMO-SEED-H01-12", "top-up", "demo-staging-1", "demo-staging"]);
+    expect(container).toHaveTextContent("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1 or demo-staging");
   });
 
   it("offers this year when the period has nothing", async () => {

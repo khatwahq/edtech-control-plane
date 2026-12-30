@@ -95,7 +95,8 @@ own list; that number is given in brackets. References in the code and docs use 
     servers, host keys, releases and, later, deployments have their own permissions, which business roles do not hold.
     Roles are customised by the Owner (decision 8).
 22. **No data export of any kind** (owner's decision 29). *Replaced by decision 56: export is allowed, through the server
-    only. The text below still holds for the frontend until export screens are built.* The panel offers no CSV, Excel or PDF export, no download, no
+    only, and the frontend's one download is the server's file (`frontend/src/lib/exportFile.ts`, named in the guard). The
+    text below holds for everything else.* The panel offers no CSV, Excel or PDF export, no download, no
     "copy all", no file built in the browser and no print used as an export. A guard test fails on such code in the
     frontend. The recovery codes' "download once" was removed under this rule (PR 2c); they are written down by hand.
     An exception needs the owner's written decision and a named exception in the guard.

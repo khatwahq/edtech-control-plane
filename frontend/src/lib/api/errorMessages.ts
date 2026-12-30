@@ -64,6 +64,8 @@ export const messages: Record<string, string> = {
   signed_out_elsewhere: "You signed out in another tab. Sign in again.",
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
+  currency_not_listed: "Choose a currency from the list in Settings, Catalogs.", // backend core/currencies.py
+  currency_of_totals: "Every total is in EGP: it stays on the list, with its code.",
 };
 
 /** The sentence for a refusal, in the screen's language (PreferencesProvider sets it on <html>). A code the panel has no

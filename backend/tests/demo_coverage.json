@@ -161,6 +161,7 @@
     "/finance/vendors": {"page": "/finance/vendors", "note": "eight made-up vendors, each way of billing", "api": ["finance/vendors/", {"path": "finance/vendors/due/", "check": ["subscriptions_due.vendors", "next_one"]}]},
     "/finance/profit-and-loss": {"page": "/finance/profit-and-loss", "api": [{"path": "finance/profit-and-loss/", "check": ["converted.by_month"]}]},
     "/reports": {"exempt": "opens the first report this person may read"},
+    "/reports/library": {"page": "/reports/library", "api": ["reports/library/"]},
     "/reports/client-health": {"page": "/reports/client-health", "api": [{"path": "reports/client-health/", "check": ["rows", "by_month"]}]},
     "/reports/khatwa-ai": {"page": "/reports/khatwa-ai", "note": "the use comes from the platforms' reports; the money comes live from the AI service, which a demo panel is not connected to: the page says so", "api": [{"path": "reports/khatwa-ai/", "check": ["by_month"]}]},
     "/reports/sales": {"page": "/reports/sales", "api": [{"path": "reports/sales/", "check": ["funnel", "sources"]}]},

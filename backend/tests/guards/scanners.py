@@ -975,7 +975,8 @@ def scan_credential_fields(source: str, path: Path, app: str | None = None) -> l
 # Any other backend module (``manage.py``, ``config`` and any package added later; tests excluded) importing a network
 # client fails. Since decision 52, ``aireviewer.client`` (the AI Speaking Reviewer's admin API, one configured
 # HTTPS host) too, and ``remote.vstream`` (the hosted-video service's library API, one fixed host, the ssh-worker
-# only). Email goes through Django's mail backend, which the guard does not see (an indirect import).
+# only) and ``video.usage_client`` (the same host, read only, web's hourly command). Email goes through Django's mail
+# backend, which the guard does not see (an indirect import).
 # ``urllib.parse`` is pure string work and allowed; ``urllib.request`` is not. import-linter enforces the same for the
 # top-level packages (it cannot tell ``urllib.parse`` from ``urllib.request``); this scan covers submodules.
 
@@ -991,6 +992,7 @@ NETWORK_MODULES_ALLOWED = frozenset(
         "aireviewer/client.py",
         "cloudflare/api.py",
         "remote/vstream.py",
+        "video/usage_client.py",
     }
 )
 # The outbound hosts of releases.mirror, exactly (decision 34, D6, with decision 18's GitHub API); a test keeps the
@@ -1010,7 +1012,8 @@ _NETWORK_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response", "url
 
 _NETWORK_HOMES = (
     "releases.github, notifications.telegram, monitoring.probes, monitoring.contabo, remote.transport, "
-    "remote.zot, releases.mirror, aireviewer.client, cloudflare.api and remote.vstream"
+    "remote.zot, releases.mirror, aireviewer.client, cloudflare.api, remote.vstream and "
+    "video.usage_client"
 )
 
 
@@ -1100,10 +1103,25 @@ def scan_contabo_client(source: str) -> list[str]:
 # are personal data, and the panel is where the company's records stay. Every pattern below is a way to hand data to a
 # file or the clipboard.
 #
-# No exception: the recovery codes shown once at authenticator enrolment are written down by hand (PR 2c removed their
-# download). An entry here would need the owner's decision and a written reason.
+# One exception, by the owner's decision (decision 56, and the Finance buttons he asked for on 2026-12-27): the helper
+# that hands the browser a file the SERVER made (``POST /api/exports/``: permission, a fresh code, audited). It takes a
+# server answer only, never what a page holds. The recovery codes shown once at authenticator enrolment stay written
+# down by hand (PR 2c removed their download). Another entry would need the owner's decision and a written reason.
 
-EXPORT_EXCEPTIONS: dict[str, set[str]] = {}
+EXPORT_EXCEPTIONS: dict[str, set[str]] = {
+    "frontend/src/lib/exportFile.ts": {"URL.createObjectURL", "a download attribute"},
+    # "xlsx" there is the format asked of the API, not the package of that name, which
+    # ``scan_frontend_export_dependencies`` refuses for the whole frontend
+    **{
+        f"frontend/src/features/exports/{name}": {"a CSV, spreadsheet or PDF library"}
+        for name in ("ExportButton.tsx", "exportsApi.ts")
+    },
+    "frontend/src/features/exports/exports.test.tsx": {  # its test, which stands in for the browser's download
+        "a CSV, spreadsheet or PDF library",
+        "URL.createObjectURL",
+        "a download attribute",
+    },
+}
 _EXPORT_LIBRARIES = (
     "papaparse", "xlsx", "exceljs", "sheetjs", "jspdf", "pdfmake", "pdf-lib", "react-csv", "json2csv",
     "file-saver", "csv-stringify", "csv-writer", "export-to-csv", "html2canvas", "html2pdf.js",
@@ -1164,6 +1182,7 @@ FILE_ANSWERS = {
     "onboarding/views.py",
     "expenses/receipt_views.py",
     "finance/payment_receipt_views.py",
+    "reports/library_views.py",  # a report as an Excel file: exports' writer, step-up and audit
 }
 TABLE_WRITERS = {"exports/csvfile.py", "exports/xlsxfile.py", "exports/views.py"}
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)

@@ -219,8 +219,26 @@ export interface OperationsReport {
   recovery: { month: string; minutes: number | null; outages: number }[];
 }
 
+/** A report of the library (Screen 82, docs/design/reports.md §9), as the server lists it for this reader. */
+export interface LibraryReport {
+  report: string;
+  /** The page that shows it, by its place in the API. */
+  page: string;
+  name: { en: string; ar: string };
+  /** False while its page has no data. */
+  ready: boolean;
+  can_export: boolean;
+  /** The newest download by anybody; null for none. */
+  last_exported_at: string | null;
+}
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getReportLibrary: build.query<{ results: LibraryReport[] }, void>({
+      query: () => "reports/library/",
+      providesTags: ["Me"],
+      extraOptions: { silent: true },
+    }),
     getCrmActivityReport: build.query<CrmActivityReport, ReportParams>({
       query: (params) => ({ url: "reports/crm-activity/", params }),
       providesTags: ["Prospects"],
@@ -259,4 +277,4 @@ const reportsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetAiReportQuery, useGetCrmActivityReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOperationsReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;
+export const { useGetReportLibraryQuery, useGetAiReportQuery, useGetCrmActivityReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOperationsReportQuery, useGetOverviewReportQuery, useGetSalesReportQuery } = reportsApi;

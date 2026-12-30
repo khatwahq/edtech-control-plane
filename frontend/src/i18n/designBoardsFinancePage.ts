@@ -1,3 +1,4 @@
+import { REVENUE_AR } from "./designBoardsRevenue";
 import { CONFLICT_AR } from "./designBoardsConflict";
 
 /**
@@ -6,6 +7,7 @@ import { CONFLICT_AR } from "./designBoardsConflict";
  * `{n:one:few}` is a counted word: the number, then `few` for 3 to 10 and `one` for the rest, as Arabic counts.
  */
 export const FINANCE_PAGE_AR: Record<string, string> = {
+  ...REVENUE_AR,
   ...CONFLICT_AR,
   // the page
   "{client}: finance": "{client}: المالية",

@@ -6,9 +6,14 @@ import {
   DotFilledIcon,
 } from "@radix-ui/react-icons"
 
+import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-const DropdownMenu = DropdownMenuPrimitive.Root
+/** Radix menus are left to right unless told: an Arabic item with a Latin word in it would read backwards. */
+function DropdownMenu(props: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>) {
+  const { dir } = useT()
+  return <DropdownMenuPrimitive.Root dir={dir} {...props} />
+}
 
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 
