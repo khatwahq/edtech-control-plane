@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { businessPath } from "@/features/business/businessApi";
+import { clientPagePath } from "@/features/fleet/clientPath";
 import { useGetClientQuery } from "@/features/fleet/fleetApi";
 import { useT } from "@/i18n";
 import { cairoToday } from "@/lib/datetime";
@@ -221,7 +222,7 @@ export function ClientFinancePage() {
       <PageHeader title={name ? tx("{client}: finance", { client: name }) : tx("Client finance")} />
       <div className="flex flex-wrap items-center gap-4">
         {readsClient && (
-          <Link to={`/clients?client=${encodeURIComponent(clientId)}`} className="text-sm font-medium text-primary-text hover:underline">{tx("Client page")}</Link>
+          <Link to={clientPagePath(clientId)} className="text-sm font-medium text-primary-text hover:underline">{tx("Client page")}</Link>
         )}
         {hasPermission(me, "clients.business_metrics") && (
           <Link to={businessPath(clientId)} className="text-sm font-medium text-primary-text hover:underline">{tx("Business numbers")}</Link>
