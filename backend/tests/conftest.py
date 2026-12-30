@@ -70,6 +70,8 @@ _PROTECTED_TABLES = (
     "video_videorate",
     "video_videoprice",
     "video_videoplan",
+    "video_videousagereading",
+    "video_videoextrausage",
 )
 
 
