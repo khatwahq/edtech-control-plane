@@ -239,10 +239,9 @@ class Leads:
 
     def sources(self, which: Q) -> list[tuple[str | None, int, int, int]]:
         """``(source, leads, won, leads a demo was planned or logged for, whatever came of it)``."""
-        # guard: unscoped-ok: correlated subqueries over the rows of leads already narrowed by for_user
+        # guard: unscoped-ok: a correlated subquery over the follow-ups of leads already narrowed by for_user
         planned = Exists(FollowUp.objects.filter(prospect=OuterRef("pk"), kind="demo", cancelled_at__isnull=True))
-        # guard: unscoped-ok: as above
-        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
+        # guard: unscoped-ok: a correlated subquery over the activities of leads already narrowed by for_user
         logged = Exists(ProspectActivity.objects.filter(prospect=OuterRef("pk"), kind="demo"))
         rows = self.rows.filter(which).annotate(demo=Case(When(planned | logged, then=Value(1)))).values("source_id")
         rows = rows.annotate(n=Count("pk"), won=Count("pk", filter=IS_WON), demos=Count("demo"))
