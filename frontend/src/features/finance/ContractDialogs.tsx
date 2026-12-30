@@ -161,6 +161,9 @@ export function ClientPicker({ value, onChange, error }: { value: string; onChan
   );
 }
 
+/** The fields the form shows a refusal under. */
+const MARKED = ["client", "number", "starts_on", "plan", "base_fee_minor", "currency", "signed_on"];
+
 /**
  * The contract form (design/finance.md §1.1): a new contract with its first version, or a new version of a contract.
  * Nothing recorded is ever edited: a change of terms is a new version from a later day. Saving asks for a fresh code
@@ -203,9 +206,11 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
     onDone(result.data);
   }
 
+  // a refusal of a field this form does not mark (the API packs those of a first version and of its terms into one) is said at the foot
+  const unmarked = Object.keys(fields).some((name) => !MARKED.includes(name));
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   return (
-    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null}
+    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
       note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
       {!contract && pickClient && <><ClientPicker value={draft.client} onChange={(client) => set({ client })} error={errorFor("client")} /></>}
       {!contract && (

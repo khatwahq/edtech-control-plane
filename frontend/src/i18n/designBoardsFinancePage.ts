@@ -78,6 +78,8 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Choose the commission terms.": "اختار شروط نسبة الإيراد.",
   // the server's word about one field of the form
   "This field may not be blank.": "الخانة دي مينفعش تبقى فاضية.",
+  "This field is required.": "الخانة دي مطلوبة.",
+  "The server refused part of this contract. Check the plan, the dates, the amounts and the terms.": "السيرفر رفض حاجة في العقد ده. راجع الباقة والتواريخ والمبالغ والشروط.",
   "Ensure this field has no more than 100 characters.": "أقصى طول للخانة دي 100 حرف.",
   "Ensure this field has no more than 40 characters.": "أقصى طول للخانة دي 40 حرف.",
   "Could not load the finance settings:": "معرفناش نحمّل إعدادات المالية:",

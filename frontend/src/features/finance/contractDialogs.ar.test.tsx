@@ -14,7 +14,7 @@ const handler = (request: Request, url: URL) => {
   if (url.pathname === "/api/finance/settings/") return Response.json(SETTINGS);
   if (url.pathname === "/api/clients/") return Response.json(page([{ id: "c9", name: "عميل تجريبي" }]));
   if (url.pathname === "/api/finance/contracts/" && request.method === "POST") {
-    return apiError(400, "validation_error", { fields: { plan: ["Ensure this field has no more than 100 characters."] } });
+    return apiError(400, "validation_error", { fields: { number: ["Ensure this field has no more than 40 characters."], first_version: ["{'plan': [ErrorDetail(string='Ensure this field has no more than 100 characters.', code='max_length')]}"] } });
   }
   if (url.pathname === "/api/finance/contracts/") return Response.json({ results: [], more: false, total: 0, plans: [], counts: { all: 0, active: 0, draft: 0, ended: 0, awaiting_first_payment: 0 } });
   return undefined;
@@ -50,7 +50,7 @@ describe("the contract form in Arabic", () => {
     expect(latin(dialog)).toEqual([]);
   });
 
-  it("says the server's word about a field in Arabic", async () => {
+  it("says the server's word about a field in Arabic, and never hides a refusal inside the first version", async () => {
     const { user, form } = await open();
     await chooseOption(user, await form.findByRole("combobox", { name: "العميل" }), "عميل تجريبي");
     await user.type(form.getByLabelText("رقم العقد"), "1");
@@ -59,14 +59,15 @@ describe("the contract form in Arabic", () => {
     await user.type(form.getByLabelText("الباقة"), "باقة");
     await chooseOption(user, form.getByRole("combobox", { name: "شروط نسبة الإيراد" }), "من غير شروط نسبة إيراد");
     await user.click(form.getByRole("button", { name: "سجّل العقد" }));
-    expect(await form.findByText("أقصى طول للخانة دي 100 حرف.")).toBeVisible();
+    expect(await form.findByText("أقصى طول للخانة دي 40 حرف.")).toBeVisible();
+    expect(form.getByText("السيرفر رفض حاجة في العقد ده. راجع الباقة والتواريخ والمبالغ والشروط.")).toBeVisible();
   });
 
   it("has Arabic for every refusal and check of the form, and no «و» against a Latin letter or digit", () => {
     const sentences = [
       ...Object.values(FINANCE_REFUSAL_TEXT),
       "Give a currency as its three-letter ISO code, in capitals.", "Write an amount in digits, with a dot before any decimals.", "This amount is too large.",
-      "This field may not be blank.", "Ensure this field has no more than 100 characters.", "Ensure this field has no more than 40 characters.",
+      "This field may not be blank.", "This field is required.", "Ensure this field has no more than 100 characters.", "Ensure this field has no more than 40 characters.",
     ];
     const arabic = sentences.map((en) => FINANCE_PAGE_AR[en] ?? BOARD_AR[en]);
     expect(sentences.filter((_, index) => !arabic[index])).toEqual([]);
