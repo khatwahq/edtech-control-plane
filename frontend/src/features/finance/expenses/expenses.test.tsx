@@ -626,7 +626,7 @@ describe("Expense categories in Settings", () => {
     expect(screen.queryByRole("button", { name: "Add category" })).toBeNull();
   });
 
-  it("adds, renames and archives, and has no way to delete", async () => {
+  it("adds, renames and switches off, and has no way to delete", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
     renderApp("/finance/expense-categories", meWith("finance.expenses.manage"), handler);
@@ -652,8 +652,8 @@ describe("Expense categories in Settings", () => {
     expect(seen.posts[1]).toMatchObject({ url: "/api/finance/expense-categories/k2/", method: "PATCH", body: { name: "AI and data", version: 3 } });
 
     const card = screen.getByText("Servers").closest("li") as HTMLElement;
-    await user.click(within(card).getByRole("button", { name: "Archive" }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive" }));
+    await user.click(within(card).getByRole("switch", { name: "Offer Servers" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Switch off" }));
     await confirmStepUp(user);
     await waitFor(() => expect(seen.posts).toHaveLength(3));
     expect(seen.posts[2]).toMatchObject({ url: "/api/finance/expense-categories/k1/", method: "PATCH", body: { active: false, version: 1 } });
@@ -664,7 +664,7 @@ describe("Navigation", () => {
   it("lists the categories in the Settings menu for expense readers only", async () => {
     renderApp("/finance/expense-categories", meWith("finance.expenses.view"), serve().handler);
     const menu = await screen.findByRole("navigation", { name: "Settings" });
-    expect(within(menu).getByRole("link", { name: "Expense categories" })).toBeVisible();
+    expect(within(menu).getByRole("link", { name: "Catalogs and packages" })).toBeVisible();
   });
 
   it("keeps Finance in the sidebar for someone who may only read expenses", async () => {

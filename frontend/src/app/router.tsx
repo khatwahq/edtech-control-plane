@@ -7,7 +7,6 @@ import {
   roleReaders, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
-import { SettingsLayout } from "@/components/crm/SettingsLayout";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AlertsPage } from "@/features/alerts/AlertsPage";
 import { InboxPage } from "@/features/inbox/InboxPage";
@@ -154,15 +153,9 @@ export const routes: RouteObject[] = [
               { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },
               { path: "finance/vendors", element: <RequirePermission anyOf={expenseReaders}><VendorsPage /></RequirePermission> },
               { path: "finance/profit-and-loss", element: <RequirePermission allOf={revenueReaders}><RequirePermission anyOf={expenseReaders}><ProfitLossPage /></RequirePermission></RequirePermission> },
-              // Admin and the finance Settings, in the Settings area
-              {
-                element: <SettingsLayout />,
-                children: [
-                  // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
-                  { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
-                  { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
-                ],
-              },
+              // the CRM's pipeline: read by CRM readers, edited with pipeline.configure only
+              { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
+              { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
               // The audit log is its own page, in the look of the CRM's Activity page
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
               { path: "*", element: <NotFoundPage /> },

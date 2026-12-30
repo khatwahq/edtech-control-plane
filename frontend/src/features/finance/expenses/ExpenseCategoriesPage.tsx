@@ -1,118 +1,79 @@
-import { Edit2, Lock, Plus, Tags } from "lucide-react";
+import { Tags } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
+import { SettingsFrame } from "@/components/crm/SettingsFrame";
+import { EXPENSE_CATEGORIES_PATH } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
-import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { QueryError } from "@/components/ui/query-error";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { EditButton, ItemList, ItemRow, ListPart, OfferSwitch } from "@/features/settings/ItemRows";
+import { HINT } from "@/features/settings/parts";
+import { useT } from "@/i18n";
 import { fieldErrors } from "@/lib/api/errorMessages";
-import { cn } from "@/lib/utils";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
+import { PlusMark } from "../page/parts";
 import { expenseErrorKey, isStale } from "./codes";
 import {
   EXPENSE_MANAGE, type ExpenseCategory, useCreateExpenseCategoryMutation, useGetExpenseCategoriesQuery, useUpdateExpenseCategoryMutation,
 } from "./expensesApi";
+import { EmptyBlock, LoadingLine } from "./states";
+
+/** A category's name in the reader's language, then the other one. */
+function useNames() {
+  const { language } = useT();
+  return ({ name, name_ar: arabic }: Pick<ExpenseCategory, "name" | "name_ar">): [string, string] => (language === "ar" && arabic ? [arabic, name] : [name, arabic]);
+}
 
 /**
- * The expense categories in Settings (the Pipeline settings' list look): everyone who reads expenses sees them; holders of
- * finance.expenses.manage add one, rename it (English and Arabic) and switch it off or on again, each write after a fresh
- * confirmation (the base query asks for it). A category is never deleted: an archived one keeps its expenses, and is only
- * no longer offered when recording a new one.
+ * The expense categories, in Settings: everyone who reads expenses sees them; holders of finance.expenses.manage add one,
+ * rename it (English and Arabic) and switch it off or on again, each write after a fresh confirmation. A category is
+ * never deleted: one that is off keeps its expenses, and is only no longer offered for a new one.
  */
 export function ExpenseCategoriesPage() {
-  const me = useMe();
-  const canManage = hasPermission(me, EXPENSE_MANAGE, "all");
+  const fill = useFilledBoardText();
+  const canManage = hasPermission(useMe(), EXPENSE_MANAGE, "all");
   const query = useGetExpenseCategoriesQuery({});
   const rows = query.currentData?.results;
-
   return (
-    <section className="space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="p-2 bg-primary/10 rounded-lg"><Tags className="w-6 h-6 text-primary-text" aria-hidden="true" /></div>
-        <div>
-          <h1 className="text-2xl font-medium text-t1">Expense categories</h1>
-          <p className="text-t3">What an expense is for: servers, video, AI and the rest. Each has an English and an Arabic name.</p>
-        </div>
-      </div>
-      {!canManage && (
-        <p role="note" className="flex items-center gap-2 rounded-lg border border-line bg-soft px-4 py-3 text-sm text-t2">
-          <Lock className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-          Read only. Changing the categories needs the permission to manage expenses.
-        </p>
-      )}
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-t3">A category is never deleted. Archiving one keeps its expenses and stops it being offered for new ones.</p>
-        {canManage && <CategoryDialog />}
-      </div>
-      {query.isError ? (
-        <EmptyState icon={Tags} title="Could not load the categories" description={expenseErrorKey(query.error)}
-          action={<Button type="button" variant="outline" onClick={() => void query.refetch()}>Try again</Button>} />
-      ) : !rows ? <TableSkeleton label="Loading categories" /> : rows.length === 0 ? (
-        <p className="py-8 text-center text-t3">No categories yet.</p>
-      ) : (
-        <ul aria-label="Expense categories" className="space-y-4">
-          {rows.map((row, index) => <CategoryRow key={row.id} row={row} place={index + 1} canManage={canManage} />)}
-        </ul>
-      )}
-    </section>
+    <SettingsFrame at={EXPENSE_CATEGORIES_PATH} title={fill("Settings")}>
+      <ListPart title={fill("Expense categories")} text={fill("What an expense is for. Each category has an English and an Arabic name.")} action={canManage && rows && <CategoryDialog />}>
+        {query.isError && !rows ? <QueryError title={fill("Could not load the categories")} error={query.error} retry={query.refetch} />
+          : !rows ? <LoadingLine>{fill("Loading")}</LoadingLine>
+            : rows.length === 0 ? <EmptyBlock icon={Tags} title={fill("No categories yet")} text={fill("Add the first one to use it on expenses.")} />
+              : <ItemList aria-label={fill("Expense categories")}>{rows.map((row, index) => <CategoryRow key={row.id} row={row} place={index + 1} canManage={canManage} />)}</ItemList>}
+        {!canManage && <p role="note" className={HINT}>{fill("Read only. Changing the categories needs the permission to manage expenses.")}</p>}
+      </ListPart>
+    </SettingsFrame>
   );
 }
 
 function CategoryRow({ row, place, canManage }: { row: ExpenseCategory; place: number; canManage: boolean }) {
+  const fill = useFilledBoardText();
+  const [name, second] = useNames()(row);
   const [update] = useUpdateExpenseCategoryMutation();
   return (
-    <li data-category-row={row.slug}
-      className={cn("rounded-xl border border-line bg-surface p-4 sm:p-5", !row.active && "bg-soft")}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg flex items-center justify-center flex-shrink-0 bg-track text-t2" aria-hidden="true">
-            <span className="font-bold text-lg">{place}</span>
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className={cn("text-base sm:text-lg font-semibold text-t1 break-words", !row.active && "text-t3")}>{row.name}</h3>
-              <span dir="rtl" lang="ar" className="text-sm text-t2">{row.name_ar}</span>
-              <StatusBadge mono>{row.slug}</StatusBadge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 mt-2">
-              {row.active
-                ? <StatusBadge tone="ok" dot>Active</StatusBadge>
-                : <StatusBadge>Archived</StatusBadge>}
-            </div>
-          </div>
-        </div>
-        {canManage && (
-          <div className="flex items-center gap-2">
-            <CategoryDialog row={row} />
-            <ConfirmAction
-              trigger={row.active ? "Archive" : "Restore"}
-              title={`${row.active ? "Archive" : "Restore"} ${row.name}?`}
-              description={row.active
-                ? <><p>It is no longer offered when recording an expense or adding a vendor.</p><p>Expenses already in it keep it and still show it. Nothing is deleted.</p></>
-                : <p>It is offered as a choice again.</p>}
-              confirmLabel={row.active ? "Archive" : "Restore"}
-              success={row.active ? `${row.name} archived.` : `${row.name} restored.`}
-              danger={row.active}
-              version={row.version}
-              describe={expenseErrorKey}
-              run={(version) => update({ id: row.id, active: !row.active, version })}
-            />
-          </div>
-        )}
-      </div>
-    </li>
+    <ItemRow data-category-row={row.slug} place={place} name={name} off={!row.active}
+      second={second && second !== name && <span dir="auto" className="min-w-0 break-words text-[13px] text-t3">{second}</span>}
+      badges={!row.active && <StatusBadge>{fill("Off")}</StatusBadge>}
+      actions={canManage && <>
+        <CategoryDialog row={row} />
+        <OfferSwitch name={name} active={row.active} version={row.version} describe={expenseErrorKey} run={(version, offered) => update({ id: row.id, active: offered, version })}
+          offText="It is no longer offered for a new expense or vendor. Expenses that already have it keep it. Nothing is deleted." />
+      </>} />
   );
 }
 
 /** Add a category, or rename one. An edit names its version: when someone changed it meanwhile the server refuses and the dialog says so. */
 function CategoryDialog({ row: opened }: { row?: ExpenseCategory }) {
+  const fill = useFilledBoardText();
+  const names = useNames();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(opened?.name ?? "");
   const [nameAr, setNameAr] = useState(opened?.name_ar ?? "");
@@ -130,27 +91,25 @@ function CategoryDialog({ row: opened }: { row?: ExpenseCategory }) {
     const result = opened ? await update({ id: opened.id, ...body, version: opened.version }) : await create(body);
     if (result.error) { setError(result.error); return; }
     setOpen(false);
-    toast.success(opened ? `${body.name} saved.` : `${body.name} added.`);
+    toast.success(fill(opened ? "{name} saved." : "{name} added.", { name: names(body)[0] }));
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next) { setName(opened?.name ?? ""); setNameAr(opened?.name_ar ?? ""); setError(null); } setOpen(next); }}>
       <DialogTrigger asChild>
-        {opened
-          ? <Button type="button" variant="outline" size="sm" className="h-8 w-8 p-0" aria-label={`Edit ${opened.name}`}><Edit2 size={14} aria-hidden="true" /></Button>
-          : <Button type="button" className="flex items-center gap-2"><Plus size={18} aria-hidden="true" />Add category</Button>}
+        {opened ? <EditButton name={names(opened)[0]} /> : <Button type="button" size="compact"><PlusMark />{fill("Add category")}</Button>}
       </DialogTrigger>
       {open && (
-        <DialogContent className="sm:max-w-[600px]">
+        <DialogContent size="form">
           <form onSubmit={(event) => void submit(event)} className="grid gap-4">
-            <DialogHeader><DialogTitle>{opened ? `Edit ${opened.name}` : "Add a category"}</DialogTitle></DialogHeader>
-            <DialogDescription>{opened ? `Its key, ${opened.slug}, stays the same.` : "The server gives it a key made from its name; the key never changes."}</DialogDescription>
-            <Field label="Name in English"><Input value={name} maxLength={60} required onChange={(event) => setName(event.target.value)} /></Field>
-            <Field label="Name in Arabic"><Input dir="rtl" lang="ar" value={nameAr} maxLength={60} onChange={(event) => setNameAr(event.target.value)} /></Field>
-            <FormError message={fields.name?.join(" ") ?? fields.name_ar?.join(" ") ?? (error ? (isStale(error) ? "Someone else changed this meanwhile. Close and open it again." : expenseErrorKey(error)) : null)} />
+            <DialogHeader><DialogTitle>{opened ? fill("Edit {name}", { name: names(opened)[0] }) : fill("Add a category")}</DialogTitle></DialogHeader>
+            <DialogDescription>{fill(opened ? "The new name shows everywhere, on the expenses that already have it too." : "It is offered as soon as you add it.")}</DialogDescription>
+            <Field label={fill("Name in English")} error={fields.name?.map((text) => fill(text)).join(" ")}><Input dir="ltr" value={name} maxLength={60} required onChange={(event) => setName(event.target.value)} /></Field>
+            <Field label={fill("Name in Arabic")} error={fields.name_ar?.map((text) => fill(text)).join(" ")}><Input dir="rtl" lang="ar" value={nameAr} maxLength={60} onChange={(event) => setNameAr(event.target.value)} /></Field>
+            <FormError message={error && !fields.name && !fields.name_ar ? fill(isStale(error) ? "Someone else changed this meanwhile. Close and open it again." : expenseErrorKey(error)) : null} />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={busy || !name.trim()}>{opened ? "Save" : "Add"}</Button>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>{fill("Cancel")}</Button>
+              <Button type="submit" loading={busy} disabled={!name.trim()}>{fill(opened ? "Save" : "Add")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

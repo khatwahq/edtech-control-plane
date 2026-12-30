@@ -70,28 +70,27 @@ describe("Pipeline settings: the entry, the tabs and who may change them", () =>
     await waitFor(() => expect(router.state.location.pathname).toBe("/lists"));
     await user.click(await screen.findByRole("link", { name: /^Sales stages/ }));
     expect(router.state.location.pathname).toBe("/pipeline");
-    const menu = within(screen.getByRole("navigation", { name: "Settings" }));
-    expect(menu.getByRole("link", { name: "Pipeline" })).toHaveAttribute("aria-current", "page");
-    expect(await screen.findByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    const menu = within(await screen.findByRole("navigation", { name: "Settings" }));
+    expect(menu.getByRole("link", { name: "Catalogs and packages" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("heading", { level: 2, name: "Stages" })).toBeVisible();
     // the open stages in their order, then the system stages, last and marked
     expect(rowNames(await screen.findByRole("list", { name: "Stages" }))).toEqual(["New", "Contacted", "Qualified"]);
     const system = screen.getByRole("list", { name: "System stages" });
     expect(rowNames(system)).toEqual(["Converted", "Lost"]);
-    expect(within(system).getAllByText("System")).toHaveLength(2);
-    expect(within(system).queryByRole("button", { name: /Deactivate|Move/ })).toBeNull();
-    expect(within(system).getAllByText("Never deactivated")).toHaveLength(2);
-    await user.click(screen.getByRole("tab", { name: "Lost reasons" }));
+    expect(within(system).queryByRole("button", { name: /Move/ })).toBeNull();
+    expect(within(system).queryByRole("switch")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: /^Lost reasons/ }));
     expect(router.state.location.search).toBe("?tab=lost-reasons");
     expect(rowNames(await screen.findByRole("list", { name: "Lost reasons" }))).toEqual(["Price", "Other"]);
-    expect(within(rowOf("Other")).getByText("Needs a description")).toBeVisible();
-    await user.click(screen.getByRole("tab", { name: "Sources" }));
+    expect(within(rowOf("Other")).getByText("Asks for a few words")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Sources/ }));
     expect(rowNames(await screen.findByRole("list", { name: "Sources" }))).toEqual(["Referral", "Website"]);
   });
 
   it("opens on the tab the URL names", async () => {
     renderApp("/pipeline?tab=sources", CONFIGURER, pipelineServer().server);
     expect(await screen.findByRole("list", { name: "Sources" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Sources" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /^Sources/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("pipeline.configure alone opens it (the options are read for it)", async () => {
@@ -103,7 +102,8 @@ describe("Pipeline settings: the entry, the tabs and who may change them", () =>
     renderApp("/pipeline", me, pipelineServer().server);
     expect(rowNames(await screen.findByRole("list", { name: "Stages" }))).toEqual(["New", "Contacted", "Qualified"]);
     expect(screen.getByRole("note")).toHaveTextContent("Read only");
-    expect(screen.queryByRole("button", { name: /Add|Edit|Deactivate|Reactivate|Move/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add|Edit|Move/ })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("is not offered to someone who cannot read the pipeline", async () => {
@@ -120,7 +120,7 @@ describe("Pipeline settings: add, rename and recolour", () => {
     renderApp("/pipeline", CONFIGURER, server);
     await user.click(await screen.findByRole("button", { name: "Edit Contacted" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Edit Contacted" }));
-    expect(dialog.getByText("Its key, contacted, stays the same.")).toBeVisible();
+    expect(dialog.getByText(/The new name shows everywhere/)).toBeVisible();
     const name = dialog.getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "Reached");
@@ -149,10 +149,26 @@ describe("Pipeline settings: add, rename and recolour", () => {
     await user.click(await screen.findByRole("button", { name: "Add lost reason" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Add a lost reason" }));
     await user.type(dialog.getByRole("textbox", { name: "Name" }), "Moved away");
-    await user.click(dialog.getByRole("checkbox", { name: /Needs a description/ }));
+    await user.click(dialog.getByRole("checkbox", { name: /Ask for a few words/ }));
     await user.click(dialog.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ method: "POST", path: "/api/crm/pipeline/lost-reasons/", body: { name: "Moved away", requires_description: true } });
+  });
+
+  it("the question asked is the one that is saved, even when someone else switched it off first", async () => {
+    const user = userEvent.setup();
+    const { server, sent, state } = pipelineServer();
+    renderApp("/pipeline", CONFIGURER, server);
+    await screen.findByRole("heading", { level: 3, name: "Qualified" });
+    await user.click(within(rowOf("Qualified")).getByRole("switch", { name: "Offer Qualified" }));
+    Object.assign(state.stages[2]!, { is_active: false, version: 4 });
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Switch off Qualified?" }));
+    await user.click(dialog.getByRole("button", { name: "Switch off" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(PIPELINE_REFUSAL_TEXT.stale_version!);
+    expect(screen.getByRole("alertdialog", { name: "Switch off Qualified?" })).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Switch off" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]!.body).toEqual({ version: 4, is_active: false });
   });
 
   it("a 409 keeps what was typed, takes the current version and saves on it the second time", async () => {
@@ -197,15 +213,16 @@ describe("Pipeline settings: deactivate and reactivate", () => {
     const { server, sent } = pipelineServer();
     renderApp("/pipeline", CONFIGURER, server);
     await screen.findByRole("heading", { level: 3, name: "Qualified" });
-    await user.click(within(rowOf("Qualified")).getByRole("button", { name: "Deactivate" }));
+    await user.click(within(rowOf("Qualified")).getByRole("switch", { name: "Offer Qualified" }));
     const dialog = within(await screen.findByRole("alertdialog"));
     expect(dialog.getByText(/Leads already in it stay there/)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Deactivate" }));
+    await user.click(dialog.getByRole("button", { name: "Switch off" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(sent).toEqual([{ method: "PATCH", path: "/api/crm/pipeline/stages/r3/", body: { version: 1, is_active: false } }]);
-    expect(await within(rowOf("Qualified")).findByText("Inactive")).toBeVisible();
-    await user.click(within(rowOf("Qualified")).getByRole("button", { name: "Reactivate" }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reactivate" }));
+    expect(await within(rowOf("Qualified")).findByText("Off")).toBeVisible();
+    expect(within(rowOf("Qualified")).getByRole("switch", { name: "Offer Qualified" })).not.toBeChecked();
+    await user.click(within(rowOf("Qualified")).getByRole("switch", { name: "Offer Qualified" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Switch on" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.body).toEqual({ version: 2, is_active: true });
   });
@@ -215,13 +232,13 @@ describe("Pipeline settings: deactivate and reactivate", () => {
     const { server } = pipelineServer(() => apiError(409, "last_open_stage"));
     renderApp("/pipeline", CONFIGURER, server);
     await screen.findByRole("heading", { level: 3, name: "New" });
-    await user.click(within(rowOf("New")).getByRole("button", { name: "Deactivate" }));
+    await user.click(within(rowOf("New")).getByRole("switch", { name: "Offer New" }));
     const dialog = within(await screen.findByRole("alertdialog"));
-    await user.click(dialog.getByRole("button", { name: "Deactivate" }));
+    await user.click(dialog.getByRole("button", { name: "Switch off" }));
     expect(await dialog.findByRole("alert")).toHaveTextContent(PIPELINE_REFUSAL_TEXT.last_open_stage!);
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(within(rowOf("New")).getByText("Active")).toBeVisible();
+    expect(within(rowOf("New")).queryByText("Off")).toBeNull();
   });
 });
 
