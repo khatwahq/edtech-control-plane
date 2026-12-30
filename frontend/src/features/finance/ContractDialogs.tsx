@@ -25,6 +25,7 @@ import {
 } from "./financeApi";
 import { BILLING_PERIOD_TEXT, CONTRACT_MODELS, CURRENCY_RE, MODEL_TEXT, amountText, parseAmount } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
+import { usePlanPackages } from "./planPackages";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 import { useFinanceText } from "./text";
 
@@ -62,12 +63,12 @@ function toDraft(contract?: Contract, client = ""): Draft {
   };
 }
 
-function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
+function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean, typesPlan: boolean) {
   const errors: Record<string, string> = {};
   if (needsClient && !draft.client) errors.client = "Choose the client.";
   if (needsNumber && !draft.number.trim()) errors.number = "Give the contract's number.";
   if (!draft.starts_on) errors.starts_on = "Choose the day this version starts.";
-  if (!draft.plan.trim()) errors.plan = "Choose or write the plan.";
+  if (!draft.plan.trim()) errors.plan = typesPlan ? "Write the plan's name." : "Choose the plan";
   const currency = draft.currency.trim();
   if (!CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
   const fee = CURRENCY_RE.test(currency) ? parseAmount(draft.fee, currency) : { minor: null };
@@ -185,14 +186,16 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   const [addVersion, adding] = useAddContractVersionMutation();
   const dispatch = useAppDispatch();
   const saving = creating.isLoading || adding.isLoading;
+  const recorded = contract?.versions.at(-1);
+  const packages = usePlanPackages(recorded);
   const fields = fieldErrors(error);
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || packages.off) return;
     setError(null);
-    const { errors, version, choice } = readDraft(draft, !contract && Boolean(pickClient), !contract);
+    const { errors, version, choice } = readDraft(draft, !contract && Boolean(pickClient), !contract, packages.typed);
     setShown(errors);
     if (Object.keys(errors).length) return;
     const result = contract
@@ -212,7 +215,9 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   const unmarked = Object.keys(fields).some((name) => !MARKED.includes(name));
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   return (
-    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
+    <SheetForm onSubmit={submit} busy={saving || packages.off === "loading"}
+      blocked={packages.off === "none" ? tx("It cannot be saved: there is no package to choose.") : packages.off === "failed" ? tx("It cannot be saved until the packages load.") : undefined}
+      submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
       note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
       {!contract && pickClient && <><ClientPicker value={draft.client} onChange={(client) => set({ client })} error={errorFor("client")} /></>}
       {!contract && (
@@ -226,7 +231,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         hint={contract ? tx("After the newest version's start. The newest version ends the day before.") : undefined} error={errorFor("starts_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.starts_on} onChange={(starts_on) => set({ starts_on })} />
       </Field>
-      <ContractPlanField value={draft} recorded={contract?.versions.at(-1)} onChange={set} error={errorFor("plan")} />
+      <ContractPlanField value={draft} recorded={recorded} packages={packages} onChange={set} error={errorFor("plan")} />
       <FieldPair>
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />

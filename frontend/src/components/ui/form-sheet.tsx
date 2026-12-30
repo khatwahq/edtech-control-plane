@@ -55,16 +55,19 @@ export function SheetFooter({ children }: { children: ReactNode }) {
 }
 
 /** A sheet's form: the fields scroll; the refusal, the note with the lock, Cancel and the action stay in view. */
-export function SheetForm({ onSubmit, note, error, submit, busy, children }: {
+export function SheetForm({ onSubmit, note, error, submit, busy, blocked, children }: {
   onSubmit: (event: FormEvent) => void;
   /** What saving means, beside the lock: it cannot be edited, it asks for a code. */
   note: ReactNode;
   error?: string | null;
   submit: ReactNode;
   busy?: boolean;
+  /** Why it cannot be saved now: the action is off, and this is said beside it. */
+  blocked?: string;
   children?: ReactNode;
 }) {
   const { t } = useT();
+  const why = useId();
   return (
     <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
       <SheetBody>{children}</SheetBody>
@@ -73,9 +76,10 @@ export function SheetForm({ onSubmit, note, error, submit, busy, children }: {
         <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
           <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" /><div className="min-w-0">{note}</div>
         </div>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {blocked && <p id={why} className="m-0 me-auto text-[12.5px] leading-[1.6] text-warn-text">{blocked}</p>}
           <DialogPrimitive.Close asChild><Button type="button" variant="secondary" size="large">{t("common.cancel")}</Button></DialogPrimitive.Close>
-          <Button type="submit" size="large" disabled={busy}>{submit}</Button>
+          <Button type="submit" size="large" disabled={busy || Boolean(blocked)} aria-describedby={blocked ? why : undefined}>{submit}</Button>
         </div>
       </SheetFooter>
     </form>
