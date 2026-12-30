@@ -31,6 +31,7 @@ const CODES: Record<string, string> = {
   library_linked: "The client's library is linked.", library_missing: "The client has no library yet. You can continue without it.",
   access_key_listed: "At least one person is on the list.", access_key_missing: "No one is on the list yet.",
   recovery_key_set: "The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.",
+  recovery_key_invalid: "The company recovery key is set, but it is not a valid key. It is put right once on the panel's own server, not for this client, by whoever looks after that server.",
   recovery_key_missing: "The company recovery key is not set yet. It is set once for the whole company, not for this client: whoever looks after the panel's own server puts it there. After that it is added to every server by itself.",
   server_in_service: "The server is in service.", prepared: "The server is prepared.", prepared_key_left: "Prepared, but the panel's setup key is still on the server.", ready_to_prepare: "Ready to prepare.", prepare_in_progress: "Prepare is running or waiting for you.",
   brand_finished: "The brand is finished.", brand_unfinished: "The brand is not finished yet.",

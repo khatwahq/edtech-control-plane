@@ -82,8 +82,10 @@ export interface OnboardingSummary {
 export interface RecoveryServer {
   server: string;
   label: string;
-  /** When Prepare added the key to it. Null before that, for a server prepared before the panel recorded this, and for one sealed to an earlier company key: not a sign that it is missing. */
+  /** When Prepare locked it with the key that is set now; null for every other one, so for an "older" one too: not a sign that nothing is locked. */
   sealed_at: string | null;
+  /** The key it is locked with: the one set now, or an earlier one of the company. Null when it is not known. Absent from an older panel. */
+  sealed_with?: "current" | "older" | null;
   /** When the panel got the server's locked copy; null as long as it has none, which is no fault. */
   stored_at: string | null;
   /** planned or provisioned: Prepare can still run on it; ready or maintenance: it cannot. Absent from an older server. */
@@ -100,6 +102,8 @@ export interface OnboardingDetail extends OnboardingSummary {
   brand_request: { enabled: boolean; reason: string };
   /** The company recovery key's public side, one for every client; null when none is set. Absent from an older server. */
   recovery_key?: { fingerprint: string } | null;
+  /** Something is set as the key, and it cannot be used (recovery_key is null then): not the same as "not set". Absent from an older panel. */
+  recovery_key_invalid?: boolean;
   /**
    * Empty says nothing about the servers: also for someone who may not see them, and while no key is set. Absent from an
    * older server.

@@ -7,7 +7,7 @@ import { readFrontendFile } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
 import { FIELD_NAMES } from "./brandFields";
-import type { BrandField, OnboardingDetail } from "./onboardingApi";
+import type { BrandField, OnboardingDetail, RecoveryServer } from "./onboardingApi";
 import { ALL_CHECK_WORDS, STEP_WORDS } from "./wizardSteps";
 import { BOARD_AR } from "@/i18n/designBoards";
 
@@ -187,7 +187,9 @@ describe("the onboarding wizard (W-1)", () => {
   });
 
   const KEY = { fingerprint: "SHA256:exampleexampleexampleexampleexampleexample0" };
-  const SERVER = (label: string, sealed_at: string | null, stored_at: string | null = null) => ({ server: label, label, sealed_at, stored_at });
+  /** One row as the backend answers it (backend/tests/onboarding/test_recovery_step.py); the names are compared below. */
+  const SERVER = (label: string, sealed_at: string | null, stored_at: string | null = null, more: Partial<RecoveryServer> = {}): RecoveryServer =>
+    ({ server: label, label, status: "ready", sealed_at, sealed_with: sealed_at ? "current" : null, stored_at, ...more });
   const SET = { en: "The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.", ar: "مفتاح طوارئ الشركة متحدّد. التجهيز بيضيفه للسيرفر لوحده، ومفيش حاجة تعملها هنا." };
   const NOT_SET = { en: /^The company recovery key is not set yet. It is set once for the whole company, not for this client/, ar: /^مفتاح طوارئ الشركة لسه متحدّدش. بيتحدّد مرة واحدة للشركة كلها، مش للعميل ده/ };
 
@@ -226,9 +228,42 @@ describe("the onboarding wizard (W-1)", () => {
     });
 
     it("a server that has the key says so whatever its status", async () => {
-      const step = await open({ recovery_key: KEY, recovery_servers: [{ ...SERVER("example-co-prod", "2026-12-20T10:00:00Z"), status: "ready" }] }, SAVED);
+      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", "2026-12-20T10:00:00Z")] }, SAVED);
       expect((await step.findByRole("listitem")).textContent).toContain(say("The company recovery key was added to this server"));
       expect(step.queryByText(say("Not recorded yet for this server"))).toBeNull();
+    });
+
+    it("a server locked with the company's old key: grey, no alarm and nothing to press, and the old key must be kept", async () => {
+      const steps = detail().steps.map((row) => (row.key === "recovery_key" ? { ...row, state: "done" as const } : row));
+      const older = SERVER("example-co-old", null, null, { sealed_with: "older" });
+      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", "2026-12-20T10:00:00Z"), older, { ...older, server: "s3", label: "example-co-old-2" }], steps }, SAVED);
+      const row = (await step.findAllByRole("listitem"))[1]!;
+      expect(row.textContent).toBe(`${say("This server is locked with the company's old key")}example-co-old`); // the API gives no day for it
+      expect(row).toHaveClass("bg-soft");
+      expect(row.querySelector("[class*=warn], [class*=bad]")).toBeNull();
+      expect(step.getAllByText(say("The owners must keep the old key as long as a server is locked with it."))).toHaveLength(1);
+      expect(step.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { current: "step" })).toHaveTextContent(say("done"));
+    });
+
+    it("no word of an old key when no server is locked with one", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", "2026-12-20T10:00:00Z"), SERVER("example-co-new", null, null, { status: "planned" })] }, SAVED);
+      await step.findAllByRole("listitem");
+      expect(step.queryByText(say("The owners must keep the old key as long as a server is locked with it."))).toBeNull();
+    });
+
+    it("a panel that does not say with which key gives the day for the current one only", async () => {
+      const before: RecoveryServer = { server: "s1", label: "example-co-prod", sealed_at: "2026-12-20T10:00:00Z", stored_at: null };
+      const step = await open({ recovery_key: KEY, recovery_servers: [before] }, SAVED);
+      expect((await step.findByRole("listitem")).textContent).toContain(say("The company recovery key was added to this server"));
+    });
+
+    it("a key that is set but not valid is not \"not set\": it is put right on the panel's own server", async () => {
+      // the check knows only that no usable key is there (recovery_key_missing); the setup itself says why
+      const step = await open({ recovery_key: null, recovery_key_invalid: true, recovery_servers: [] }, ["recovery_key_missing", "blocked"]);
+      expect(await step.findByText(say("The company recovery key is set, but it is not a valid key. It is put right once on the panel's own server, not for this client, by whoever looks after that server."))).toBeVisible();
+      expect(step.queryByText(NOT_SET[language])).toBeNull();
+      expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
     });
 
     it("set, with no server named: Prepare adds it by itself, and its fingerprint can be selected", async () => {
@@ -259,7 +294,7 @@ describe("the onboarding wizard (W-1)", () => {
     });
 
     it("not set: who sets it, once for the company, and nothing to press", async () => {
-      const step = await open({ recovery_key: null, recovery_servers: [] }, ["recovery_key_missing", "blocked"]);
+      const step = await open({ recovery_key: null, recovery_key_invalid: false, recovery_servers: [] }, ["recovery_key_missing", "blocked"]);
       expect(await step.findByText(NOT_SET[language])).toBeVisible();
       expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
       expect(step.queryByText(/Mac/)).toBeNull();
@@ -275,8 +310,17 @@ describe("the onboarding wizard (W-1)", () => {
 
   it("reads the names the backend sends", () => {
     const view = readFrontendFile("../backend/onboarding/readiness.py"), servers = readFrontendFile("../backend/deployments/sealed_servers.py");
-    for (const name of ["recovery_key", "recovery_servers"]) expect(view).toContain(`"${name}": `);
-    for (const name of Object.keys(SERVER("a", null))) expect(servers).toContain(`"${name}": `);
+    for (const name of ["recovery_key", "recovery_key_invalid", "recovery_servers"]) expect(view).toContain(`"${name}": `);
+    // exactly the row the API answers: the sample can neither hold a field that is not sent nor miss one
+    const answered = servers.slice(servers.lastIndexOf("return ["));
+    expect(Object.keys(SERVER("a", null)).sort()).toEqual([...answered.matchAll(/^ +"(\w+)": /gm)].map((match) => match[1]!).sort());
+    // and every field and value that the backend's own test reads is one the sample and the screen know
+    const theirs = readFrontendFile("../backend/tests/onboarding/test_recovery_step.py");
+    const read = new Set([...theirs.matchAll(/\brow\["(\w+)"\]/g)].map((match) => match[1]!));
+    expect([...read].sort()).toEqual(["label", "sealed_at", "sealed_with", "status", "stored_at"]);
+    for (const name of read) expect(Object.keys(SERVER("a", null))).toContain(name);
+    expect(theirs).toContain('held = {"a": "current", "b": None, "c": "older", "d": None}');
+    expect(theirs).toContain('rows["b"] == rows["c"] == rows["d"] == (None, None)'); // an older one has no day
     expect(readFrontendFile("../backend/envbackup/services.py")).toContain('{"fingerprint": ');
   });
 
