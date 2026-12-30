@@ -214,6 +214,7 @@ export const en = {
   "auth.password.tooShort": "This password is too short. Use at least {count} characters.",
   "auth.password.tooCommon": "This password is too common. Choose one that is harder to guess.",
   "auth.password.onlyNumbers": "This password is only numbers. Add letters.",
+  "auth.password.notAllowed": "This password cannot be used. Choose a longer, different one.",
   "auth.password.tooSimilar": "This password is too similar to your name or email.",
   "auth.enrol.linkTitle": "Set up your authenticator",
   "auth.enrol.linkDescription": "Confirm your account to use this single-use link.",

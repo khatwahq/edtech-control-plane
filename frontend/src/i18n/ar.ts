@@ -218,6 +218,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "auth.password.tooShort": "كلمة السر دي قصيرة. استخدم {count} حرف على الأقل.",
   "auth.password.tooCommon": "كلمة السر دي منتشرة. اختار واحدة أصعب في التخمين.",
   "auth.password.onlyNumbers": "كلمة السر دي أرقام بس. زوّد عليها حروف.",
+  "auth.password.notAllowed": "كلمة السر دي ما تنفعش. اختار واحدة أطول ومختلفة.",
   "auth.password.tooSimilar": "كلمة السر دي شبه اسمك أو إيميلك.",
   "auth.enrol.linkTitle": "إعداد تطبيق المصادقة",
   "auth.enrol.linkDescription": "أكّد حسابك عشان تستخدم الرابط ده، وهو بيشتغل مرة واحدة.",
