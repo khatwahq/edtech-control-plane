@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -24,8 +24,33 @@ describe("Reports, Overview", () => {
     expect(await kpi("Late")).toHaveTextContent("EGP 1,8501 invoice, 13 days late");
     expect(await kpi("Net profit")).toHaveTextContent("EGP 24,164");
     expect(await kpi("Khatwa AI margin")).toHaveTextContent("73%Cost $257 of $950 revenue");
-    expect(await kpi("Active clients")).toHaveTextContent("119 sent a report today");
+    expect(await kpi("Live clients")).toHaveTextContent("119 sent a report today");
     expect(await kpi("Students, active in 30 days")).toHaveTextContent(/4,655.*7%.*vs November.*of 7,940/);
+  });
+
+  it.each([
+    ["en", "Live clients", "Client", "Only the clients that are live today: a trial or an archived one is in no month."],
+    ["ar", "عملاء لايف", "العميل", "العملاء اللايف دلوقتي بس: اللي لسه في التجربة أو اتأرشف مش محسوب في أي شهر."],
+  ] as const)("says that the count is of the clients that are live, and not of the one asked for alone (%s)", async (language, live, one, foot) => {
+    const show = (client: OverviewReport["client"]) => renderApp("/reports/overview", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, client } : { results: [], count: 0, next: null, previous: null }));
+    show(null);
+    expect(await kpi(live)).toHaveTextContent("11");
+    expect(screen.getByText(foot)).toBeInTheDocument();
+    cleanup();
+    show({ id: "c1", name: "Sample Client 01" });
+    expect(await kpi(one)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: live })).toBeNull();
+  });
+
+  it.each(["en", "ar"] as const)("cuts a long name in the ring's list at its own end, and keeps it on the page's side (%s)", async (language) => {
+    renderApp("/reports/overview", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? OVERVIEW_REPORT : { results: [], count: 0, next: null, previous: null }));
+    const name = await screen.findByTitle("Khatwa AI");
+    expect(name).toHaveAttribute("dir", "auto");
+    expect(name).toHaveClass("min-w-0", "truncate");
+    expect(name.parentElement).toHaveClass("flex", "min-w-0");
+    expect(name.parentElement).not.toHaveAttribute("dir");
   });
 
   it("lists what needs a person, each with the page where it is dealt with", async () => {

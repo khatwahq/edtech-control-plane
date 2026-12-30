@@ -60,7 +60,8 @@ function OverviewKpis({ report, compare }: { report: OverviewReport; compare: bo
     <div className="grid grid-cols-2 gap-3 min-[1000px]:grid-cols-4 min-[1000px]:gap-y-[18px]">
       {!money.hidden && <MoneyKpis money={money} ai={ai.hidden ? null : ai} change={change} oneMonth={report.period.name === "this_month" || report.period.name === "last_month"} />}
       {!ai.hidden && <AiKpi ai={ai} />}
-      <KpiCard label={fill("Active clients")} sub={fill("{n} sent a report today", { n: clients.reported_today })}>{countText(clients.count)}</KpiCard>
+      {/* all of them: customers that are live now, no trial and none of our own. One that was asked for alone may be any */}
+      <KpiCard label={fill(report.client ? "Client · section" : "Live clients")} sub={fill("{n} sent a report today", { n: clients.reported_today })}>{countText(clients.count)}</KpiCard>
       <KpiCard label={fill("Students, active in 30 days")}
         sub={students.active_30d === null ? fill("No report in the last 7 days") : <span className="inline-flex flex-wrap gap-x-2">{change(students.change.change_bp)}{students.students !== null && <span>{fill("of {n}", { n: countText(students.students) })}</span>}</span>}>
         {students.active_30d === null ? <Words><NotMeasured /></Words> : countText(students.active_30d)}
