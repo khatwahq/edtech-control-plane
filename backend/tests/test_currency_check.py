@@ -279,11 +279,18 @@ def test_a_rate_is_corrected_and_a_currency_in_the_books_gets_its_next_one(desk)
     refused(desk.rate("CHF"), "from_currency")
 
 
-@pytest.mark.parametrize("held", ["payment", "contract", "expense", "partner_entry", "server_cost"])
+@pytest.mark.parametrize("held", ["payment", "contract", "expense", "server_cost"])
 def test_one_row_alone_puts_its_currency_in_the_books(desk, held):
     ok(getattr(desk, held)(HELD))
     hide(HELD)
     ok(desk.rate(HELD))
+
+
+def test_a_partners_entry_says_nothing_about_its_currency(desk):
+    """The partners' records are private: whoever enters rates learns nothing of them."""
+    ok(desk.partner_entry(HELD))
+    hide(HELD)
+    refused(desk.rate(HELD), "from_currency")
 
 
 def test_a_loan_in_a_hidden_currency_is_repaid_and_a_new_one_is_refused(desk):
