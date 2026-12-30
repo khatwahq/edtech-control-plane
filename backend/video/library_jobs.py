@@ -24,7 +24,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from audit import services as audit
@@ -50,7 +50,8 @@ WEB_PREFIXES = ("", "www.", "dashboard.")
 DERIVED_PREFIXES = ("www.", "api.", "dashboard.")
 
 # What an apply puts right, and what it only shows: DRM costs money. The webhook is set by a connect, once the client's
-# server has the webhook's secret; from then on an apply sends it too, so that it cannot be lost by a change.
+# server has the webhook's secret; from then on (``webhook_due``) an apply sends it too, so that it cannot be lost by a
+# change, and one that the service did not keep is never called right.
 PROTECTION = ("require_signed_urls", "allowed_domains_enabled", "allowed_domains")
 PLAYER = ("player_settings_source", "player_settings")
 DRM = ("drm_policy", "basic_drm_enabled")
@@ -76,6 +77,7 @@ WEBHOOK_EVENTS = ("video.uploaded", "video.ready", "video.failed", "video.delete
 SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
 
 NOT_SET_UP = "created_not_set_up"  # made and linked, but its player is not known to be right: an apply repairs it
+TEST_FAILURES = ("test_not_sent", "test_refused", "test_unsure")  # the settings are right, the test message is not
 LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
 
 
@@ -149,7 +151,7 @@ def wanted(asked) -> dict:
 
 
 def applied(connected: bool) -> tuple[str, ...]:
-    """The settings an apply sends."""
+    """The settings an apply sends. ``connected``: the webhook is due (``webhook_due``)."""
     return PROTECTION + PLAYER + (WEBHOOK if connected else ())
 
 
@@ -160,6 +162,16 @@ def connected_at(client_id, library_uuid):
     done = {"client_id": client_id, "library_uuid": library_uuid, "action": A.CONNECT, "state": S.DONE}
     # guard: unscoped-ok: one fact about a library whose client the caller has read or locked
     return VideoLibraryJob.objects.filter(**done).aggregate(newest=Max("finished_at"))["newest"]
+
+
+def webhook_due(client_id, library_uuid) -> bool:
+    """Whether a connect of this library got as far as its settings, even one that did not end well: a person has set
+    up the client's server by then, so the webhook is one of the settings that must be right."""
+    if library_uuid is None:
+        return False
+    # guard: unscoped-ok: one fact about a library whose client the caller has locked
+    asked = VideoLibraryJob.objects.filter(client_id=client_id, library_uuid=library_uuid, action=A.CONNECT)
+    return asked.filter(Q(state__in=(S.DONE, S.UNKNOWN)) | ~Q(settings_found=[])).exists()
 
 
 def _comparable(value):
@@ -252,7 +264,8 @@ class Claim:
 class Result:
     """What the service answered. ``code``: a fixed word, "" for a success. ``unsure``: something was sent and its
     outcome is not known. ``before``, ``after``: the settings its answers held, None when there was no answer.
-    ``test_sent``: whether the service took the request for a test message; None: it was not asked."""
+    ``test_sent``: whether the service took the request for a test message; None: it was not asked, or no answer says.
+    ``test_code``: why it is not True (``TEST_FAILURES``)."""
 
     code: str = ""
     unsure: bool = False
@@ -260,6 +273,7 @@ class Result:
     before: dict | None = None
     after: dict | None = None
     test_sent: bool | None = None
+    test_code: str = ""
 
 
 def _locked(job_id) -> tuple[Client, VideoLibraryJob] | None:
@@ -318,7 +332,13 @@ def claim(job_id) -> Claim | None:
 
 
 def _connected(row: VideoLibraryJob) -> bool:
-    return row.action == A.CONNECT or connected_at(row.client_id, row.library_uuid) is not None
+    return row.action == A.CONNECT or webhook_due(row.client_id, row.library_uuid)
+
+
+def _another_has(client: Client, library_uuid) -> bool:
+    # guard: unscoped-ok: whether another client has this library; it answers only that
+    others = VideoLibrary.objects.filter(library_uuid=library_uuid, unlinked_at__isnull=True).exclude(client=client)
+    return library_uuid is not None and others.exists()
 
 
 def _judge(row: VideoLibraryJob, result: Result, connected: bool) -> str:
@@ -348,12 +368,15 @@ def record(job_id, result: Result) -> None:
             row.settings_found = compare(result.after, row, connected)
         row.test_sent = result.test_sent
         # what the change did comes first: a message that was not sent must not hide it
-        code = result.code or _judge(row, result, connected) or ("test_not_sent" if result.test_sent is False else "")
+        code = result.code or _judge(row, result, connected) or result.test_code
         # guard: not-a-secret: an outcome's word
         if row.action == A.CREATE and code in ("", NOT_SET_UP):
             linked = link(client, result.library_uuid, row.requested_by)
             row.link_version = linked.version if linked else None
             code = code if linked else "created_not_linked"
+        if row.action == A.CREATE and _another_has(client, row.library_uuid):
+            row.library_uuid = None  # another client's: its number is not told here, and linking it would be refused
+            code = "library_of_another" if code == "library_exists" else code  # guard: not-a-secret: an outcome's word
         state = S.UNKNOWN if result.unsure else (S.FAILED if code else S.DONE)
         _end(row, state, code)
 

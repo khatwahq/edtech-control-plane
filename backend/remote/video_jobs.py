@@ -68,8 +68,11 @@ class _Work:
         done = self.apply()
         try:
             vstream.send_test_webhook(self.claim.library_uuid)
-        except vstream.ServiceError:
-            return replace(done, test_sent=False)
+        except vstream.ServiceError as exc:
+            if exc.unsure:  # it may have been sent
+                return replace(done, test_code="test_unsure")
+            refused = exc.code in (vstream.UNAUTHORIZED, vstream.NOT_CONFIGURED)  # asking again cannot help
+            return replace(done, test_sent=False, test_code="test_refused" if refused else "test_not_sent")
         return replace(done, test_sent=True)
 
 
