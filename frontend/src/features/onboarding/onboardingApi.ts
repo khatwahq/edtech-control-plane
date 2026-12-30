@@ -46,7 +46,6 @@ export interface OnboardingStep {
   hint: string;
   live: boolean;
   state: "done" | "current" | "next";
-  optional?: boolean;
   link: string | null;
 }
 
@@ -55,7 +54,6 @@ export interface OnboardingCheck {
   step: string;
   code: string;
   status: "ok" | "blocked" | "warn" | "off";
-  optional?: boolean;
 }
 
 export interface OnboardingSummary {

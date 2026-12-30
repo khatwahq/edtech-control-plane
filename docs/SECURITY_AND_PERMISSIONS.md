@@ -2135,7 +2135,8 @@ read or written.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
   domain (`video/wizard_check.py`); otherwise it has its 12 steps only, and "video" is an unknown step. It says
   `library_linked`, `library_missing` (a warning) or, without `video.view`, `hidden`. A client may skip it: it is never
-  the first open step, and it is in neither `steps_done` nor `steps_total`.
+  the first open step, it is in neither `steps_done` nor `steps_total`, and its `number` is null. Every other step has
+  the `number` the screens show ("Step 7 of 12").
 
 ## 7. Audit log
 

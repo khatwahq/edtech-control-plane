@@ -103,6 +103,7 @@ def test_the_step_stands_after_the_domain_and_says_whether_a_library_is_linked(s
         "state": "next",
         "checked": True,
         "link": "/clients",
+        "number": None,
         "optional": True,
     }
 
@@ -124,6 +125,21 @@ def test_it_is_hidden_without_the_right_to_read_video(step_on, clock, reader, pe
     other = sign_in(clock, "other@example.test", {**ONBOARDER, **perms})
     assert check_of(other, row) == ("hidden", "off")
     assert (step_of(other, row)["state"], step_of(other, row)["checked"]) == ("next", False)
+
+
+def test_every_answer_gives_the_same_numbers_and_the_optional_step_has_none(settings, reader):
+    row = wizard(make_client("sample-one"))
+    numbers = {}
+    for on in (False, True):
+        settings.VIDEO_LIBRARY_ENABLED = on
+        body = detail(reader, row)
+        steps = {step["key"]: step["number"] for step in body["steps"]}
+        checks = reader.get(f"{URL}{row.pk}/checks/").json()["results"]
+        assert {check["step"]: check["number"] for check in checks} == steps
+        assert steps.pop("video", None) is None
+        assert list(steps.values()) == list(range(1, body["steps_total"] + 1))
+        numbers[on] = steps
+    assert numbers[False] == numbers[True]  # the switch moves nobody's number
 
 
 def test_a_person_may_stand_on_it_and_leave_it(step_on, reader):

@@ -28,7 +28,7 @@ from rbac import services as rbac
 from . import brand_form, brand_rules
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ProblemsFound, StaleVersion, VersionRequired
 from .models import BRAND_STEP, LIVE_STEPS, OPTIONAL_STEPS, STEP_KEYS, STEPS, AssetRole, Onboarding, OnboardingAsset
-from .readiness import progress_of, step_keys
+from .readiness import progress_of, step_keys, step_numbers
 from .readiness import register as register_check  # noqa: F401  (for the apps that answer a wizard step)
 
 KEY = "clients.onboard"  # every route of the wizard, and the Today section, needs it at the ``all`` scope
@@ -303,8 +303,10 @@ def resume_step(row: Onboarding, progress: dict) -> str | None:
 def steps_of(row: Onboarding, progress: dict) -> list[dict]:
     """The steps the wizard has now. ``state``: done (its check says ``ok`` now), current (``resume_step``) or next.
     ``checked`` false: whether it is done is not known (no check yet, or not for this person), so "next" is not "not
-    done". ``optional``: it may be skipped, and is in neither number of ``summary_of``."""
+    done". ``number``: its place among the ``steps_total`` of ``summary_of``. ``optional``: it may be skipped, has no
+    number, and is in neither number of ``summary_of``."""
     current = resume_step(row, progress)
+    numbers = step_numbers(progress)
     out = []
     for key, title, hint, link in STEPS:
         if key not in progress:
@@ -319,6 +321,7 @@ def steps_of(row: Onboarding, progress: dict) -> list[dict]:
                 "state": state,
                 "checked": progress[key] is not None,
                 "link": link,
+                "number": numbers.get(key),
                 "optional": key in OPTIONAL_STEPS,
             }
         )

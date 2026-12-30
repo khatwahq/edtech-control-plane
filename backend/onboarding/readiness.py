@@ -52,6 +52,12 @@ def step_keys() -> tuple[str, ...]:
     return tuple(key for key in STEP_KEYS if key not in _AVAILABLE or _AVAILABLE[key]())
 
 
+def step_numbers(keys) -> dict[str, int]:
+    """``{step: its number}``, from 1, among the ``keys`` a client cannot skip: the "Step 7 of 12" of every screen. An
+    optional step has none."""
+    return {key: number for number, key in enumerate((key for key in keys if key not in OPTIONAL_STEPS), 1)}
+
+
 def _not_checked() -> tuple[str, str]:
     return "not_checked", OFF
 
@@ -216,11 +222,12 @@ _DONE = {
 
 
 def checks_of(user, row: Onboarding) -> list[dict]:
-    """One ``{step, code, status, optional}`` per step, in the wizard's order. ``row`` is one the caller was allowed to
-    read."""
+    """One ``{step, number, code, status, optional}`` per step, in the wizard's order (``number``: ``step_numbers``,
+    None for an optional step). ``row`` is one the caller was allowed to read."""
     held = frozenset(rbac.effective_permissions(user))
     results = []
     keys = step_keys()
+    numbers = step_numbers(keys)
     for step, check in CHECKS:
         if step not in keys:
             continue
@@ -230,7 +237,15 @@ def checks_of(user, row: Onboarding) -> list[dict]:
             code, status = _REGISTERED[step][0](user, row.client_id)
         else:
             code, status = _not_checked()
-        results.append({"step": step, "code": code, "status": status, "optional": step in OPTIONAL_STEPS})
+        results.append(
+            {
+                "step": step,
+                "number": numbers.get(step),
+                "code": code,
+                "status": status,
+                "optional": step in OPTIONAL_STEPS,
+            }
+        )
     return results
 
 
