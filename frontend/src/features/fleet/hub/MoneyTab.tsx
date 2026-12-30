@@ -298,9 +298,9 @@ function PaymentRow({ row, dayText, canRecord }: { row: Payment; dayText: (day: 
       <div className="flex min-w-0 flex-col gap-0.5">
         <Amount minor={row.amount_minor} currency={row.currency} num="font-mono text-[13px] font-medium text-t1" unit="text-[11px] font-medium text-t1" />
         {row.converted && row.converted.currency !== row.currency && <Amount minor={row.converted.amount_minor} currency={row.converted.currency} num="font-mono text-[11.5px] text-t3" unit="text-[11px] text-t3" />}
-        <span className="flex items-center gap-1.5 text-[12px] text-t3">{[tx(METHOD_WORD[row.method] ?? "Other"), row.purpose && live ? tx(PURPOSE_WORD[row.purpose] ?? "Other") : null].filter(Boolean).join(" · ")}{live && !row.purpose && <StatusBadge className="h-[22px]" tone="warn">{tx("Not classified")}</StatusBadge>}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-t3">{[tx(METHOD_WORD[row.method] ?? "Other"), row.purpose && live ? tx(PURPOSE_WORD[row.purpose] ?? "Other") : null].filter(Boolean).join(" · ")}{live && !row.purpose && <StatusBadge className="h-[22px]" tone="warn">{tx("Not classified")}</StatusBadge>}{mark && <StatusBadge className="h-[22px]">{mark}</StatusBadge>}</span>
       </div>
-      <span className="ms-auto whitespace-nowrap font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
+      <span className="ms-auto shrink-0 whitespace-nowrap font-mono text-[11.5px] text-t3">{dayText(row.received_on)}</span>
       {canRecord && live && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

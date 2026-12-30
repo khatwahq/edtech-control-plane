@@ -730,8 +730,7 @@
   "text-gray-500": 2,
   "text-gray-600": 1,
   "text-gray-900": 2,
-  "text-red-600": 1,
-  "text-right": 7
+  "text-red-600": 1
  },
  "features/status/ServerStatusPage.tsx": {
   "bg-white": 2,
