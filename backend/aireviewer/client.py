@@ -191,6 +191,10 @@ class TenantCost:
     feedback: dict[str, int]
     unsplit_micro_usd: int
     cost_micro_usd: int
+    # the teachers' recordings: inside the two sums above, and never in ``attempts``. An older service has none
+    references: int = 0
+    references_billed_ms: int = 0
+    references_cost_micro_usd: int = 0
 
 
 @dataclass(frozen=True)
@@ -546,6 +550,7 @@ def _tenant_cost(row: dict) -> TenantCost:
         _code(part["provider"]): _whole(part["micro_usd"])
         for part in _rows(row["feedback"])
     }
+    references = row.get("references", {"count": 0, "billed_ms": 0, "cost_micro_usd": 0})
     cost = TenantCost(
         tenant_id=_uuid(row["tenant_id"]),
         attempts=_whole(row["attempts"]),
@@ -554,7 +559,12 @@ def _tenant_cost(row: dict) -> TenantCost:
         feedback=feedback,
         unsplit_micro_usd=_whole(row.get("unsplit_micro_usd", 0)),
         cost_micro_usd=_whole(row["cost_micro_usd"]),
+        references=_whole(references["count"]),
+        references_billed_ms=_whole(references["billed_ms"]),
+        references_cost_micro_usd=_whole(references["cost_micro_usd"]),
     )
+    if cost.references_billed_ms > cost.billed_ms or cost.references_cost_micro_usd > cost.cost_micro_usd:
+        raise ValueError("a part is more than its whole")
     if cost.speech_micro_usd + sum(feedback.values()) + cost.unsplit_micro_usd != cost.cost_micro_usd:
         raise ValueError("the parts do not add up")
     return cost
