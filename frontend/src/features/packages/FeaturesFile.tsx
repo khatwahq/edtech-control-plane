@@ -44,6 +44,7 @@ import {
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
 } from "./signerApi";
+import { TakesAway } from "./TakesAway";
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
@@ -73,7 +74,7 @@ function StateBadge({ state }: { state: RequestState }) {
 /** The request's state in words: pending, signed, held until (Cairo time), refused (in plain words) or cancelled. */
 
 function ChosenSetLabel({ chosen }: { chosen: ChosenPackage }) {
-  const label = chosenSetLabel(chosen);
+  const label = chosenSetLabel(chosen, useFilledBoardText());
   return (
     <>
       <span className="font-medium">{label.title}</span>
@@ -116,8 +117,9 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
   const [version, setVersion] = useState<number | null>(null);
   const [sign, sending] = useSignFeaturesMutation();
   const [error, setError] = useState<unknown>(null);
+  const fill = useFilledBoardText();
   const fields = fieldErrors(error);
-  if (loadError) return <QueryError title="Could not load the chosen package" error={loadError} retry={refetch} />;
+  if (loadError) return <QueryError title={fill("Could not load the chosen package")} error={loadError} retry={refetch} />;
   if (!data) return <Spinner />;
   const chosen = data.chosen_package;
   const seen = version ?? data.version;
@@ -133,32 +135,33 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
       if (latest !== undefined) setVersion(latest);
       return;
     }
-    toast.success("Sent to the signer.");
+    toast.success(fill("Sent to the signer."));
     onDone();
   }
 
-  if (!chosen) return <p className="text-sm text-muted-foreground">Choose a package for this client first: the signer signs the chosen set.</p>;
+  if (!chosen) return <p className="text-sm text-muted-foreground">{fill("Choose a package for this client first: the signer signs the chosen set.")}</p>;
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <dl className="divide-y divide-border text-sm">
         <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Package</dt>
+          <dt className="text-muted-foreground">{fill("Package")}</dt>
           <dd className="col-span-2">
             <ChosenSetLabel chosen={chosen} />
           </dd>
         </div>
         <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Features to sign</dt>
+          <dt className="text-muted-foreground">{fill("Modules to sign")}</dt>
           <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
         </div>
       </dl>
-      <Field label="Reason" hint="Why this client's file is signed now. Every Owner sees it if the file is held.">
+      <TakesAway clientId={clientId} catalog={catalog} features={chosen.features} />
+      <Field label={fill("Reason")} hint={fill("Why this client's file is signed now. Every Owner sees it if the file is held.")}>
         <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
       <FormError message={error && !fields.reason ? describeApiError(error) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={sending.isLoading || !reason.trim()}>Ask the signer to sign</Button>
+        <Button type="submit" disabled={sending.isLoading || !reason.trim()}>{fill("Ask the signer to sign")}</Button>
       </DialogFooter>
     </form>
   );

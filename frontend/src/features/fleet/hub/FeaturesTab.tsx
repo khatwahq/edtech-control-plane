@@ -25,6 +25,7 @@ import {
   useGetPackagesQuery,
 } from "@/features/packages/packagesApi";
 import { deliveryText } from "@/features/packages/refusals";
+import { choosableOf, runningOf } from "@/features/packages/runningModules";
 import {
   type Deliveries,
   type FeatureFile,
@@ -147,20 +148,31 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
 
   const chosenChoice = chosen?.package?.id ?? (chosen?.custom ? CUSTOM : "");
   const choice = draft?.choice ?? chosenChoice;
-  const features = draft?.features ?? chosen?.features ?? [];
-  const dirty = draft !== null && (draft.choice !== chosenChoice || !sameSet(draft.features, chosen?.features ?? []));
+  // with no package chosen the switches start from what the servers run, never from "nothing": a set built on an empty
+  // list would take every module away from people who use them
+  const running = runningOf(deliveries, filesQuery.currentData?.results);
+  const start = chosen ? chosen.features : running.state === "known" ? choosableOf(running.modules, catalog) : [];
+  const features = draft?.features ?? start;
+  // what runs now, unchanged, is not a change; a custom set equal to it has nothing to apply
+  const sameChoice = draft?.choice === chosenChoice || (!chosen && running.state === "known" && draft?.choice === CUSTOM);
+  const dirty = draft !== null && (!sameChoice || !sameSet(draft.features, start));
+  const runningQueries = [deliveriesQuery, filesQuery];
+  const runningFailed = runningQueries.filter((query) => query.isError && !query.currentData);
+  const reading = !chosen && runningFailed.length === 0 && runningQueries.some((query) => !query.currentData);
+  const notKnown = !chosen && !draft && !reading && running.state === "unknown"; // a package picked here is a set of its own
 
   useEffect(() => { if (draft && !dirty && !applying) setDraft(null); }, [draft, dirty, applying]);
 
   const packageOf = (id: string) => packages?.find((item) => item.id === id);
   // the package a module is "in plan" against: the chosen one, or the one a custom set started from
-  const anchor = packageOf(choice === CUSTOM ? chosen?.package?.id ?? "" : choice)?.features;
+  const plan = choice === CUSTOM ? chosen?.package?.id ?? "" : choice; // "" is no plan: nothing is in it or out of it
+  const anchor = packageOf(plan)?.features;
   const modules: CatalogFeature[] = catalog
     ? catalog.filter((feature) => feature.choosable)
     : features.map((key) => ({ key, label: key, description: "" }) as CatalogFeature);
   const offModules = modules.filter((feature) => !features.includes(feature.key));
   const missing = catalog ? missingRequirements(catalog, features) : [];
-  const canEdit = canManage && !archived && catalog !== undefined;
+  const canEdit = canManage && !archived && catalog !== undefined && !reading && !notKnown;
 
   function pick(value: string) {
     if (value === CUSTOM) return setDraft({ choice: CUSTOM, features });
@@ -174,7 +186,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const options = [
     ...(packages ?? []).map((item) => ({ value: item.id, label: item.name })),
     ...(chosen?.package && !packageOf(chosen.package.id) ? [{ value: chosen.package.id, label: chosen.package.name }] : []),
-    { value: CUSTOM, label: tx("A custom set") },
+    ...(notKnown ? [] : [{ value: CUSTOM, label: tx("A custom set") }]), // a custom set starts from the switches
   ];
 
   const newest = newestFile(files);
@@ -263,11 +275,27 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                   onValueChange={pick}
                   placeholder={tx("Choose a package")}
                   options={options}
-                  disabled={!canManage || archived || !loaded || packages === undefined}
+                  disabled={!canManage || archived || !loaded || packages === undefined || reading}
                 />
               </FormField>
             </div>
-            <div className="flex flex-col gap-3.5">
+            {!chosen && !draft && !reading && data !== undefined && (
+              notKnown ? (
+                <div className="flex flex-col gap-3">
+                  <p className="m-0 text-meta leading-[1.65] text-t2">{tx("What runs on this client's servers now is not known, so its modules cannot be switched here.")}</p>
+                  {runningFailed.length > 0 && <QueryError compact title={tx("Could not load")} error={runningFailed[0]!.error} retry={() => runningFailed.forEach((query) => void query.refetch())} />}
+                </div>
+              ) : running.state === "known" ? (
+                <p className="m-0 text-meta leading-[1.65] text-t3">{tx("No package is chosen for this client. The switches show what runs on the server now.")}</p>
+              ) : deliveries!.servers.length > 0 ? (
+                <p className="m-0 text-meta leading-[1.65] text-t3">{tx("The panel has not sent these servers a features file yet. If they run an older one, its modules are not known here.")}</p>
+              ) : null
+            )}
+            {reading ? (
+              <div role="status" aria-busy="true" aria-label={tx("Loading")} className="flex flex-col gap-3.5">
+                {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-7 rounded-md" />)}
+              </div>
+            ) : !notKnown && <div className="flex flex-col gap-3.5">
               {modules.map((feature, index) => {
                 const on = features.includes(feature.key);
                 const extra = on && anchor !== undefined && !anchor.includes(feature.key);
@@ -279,14 +307,15 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                       {feature.description && <span className="text-[12px] text-t3 ar:text-[12.5px]">{tx(feature.description)}</span>}
                     </div>
                     <span className="ms-auto flex items-center gap-2.5">
-                      {extra ? <StatusBadge tone="blue">{tx("Extra for this client")}</StatusBadge>
+                      {!plan ? null
+                        : extra ? <StatusBadge tone="blue">{tx("Extra for this client")}</StatusBadge>
                         : on ? <StatusBadge>{tx("In plan")}</StatusBadge>
                         : <StatusBadge>{tx("Not in plan")}</StatusBadge>}
                     </span>
                   </div>
                 );
               })}
-            </div>
+            </div>}
             {missing.length > 0 && (
               <p role="alert" className="text-[12.5px] text-bad">
                 {tx("Some modules need others that are off:")} {missing.map((key) => tx(catalog?.find((feature) => feature.key === key)?.label ?? key)).join(", ")}.
