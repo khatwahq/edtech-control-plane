@@ -175,7 +175,6 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "releases.accept_rebuild": "Accept a client's rebuilt images for a release",
   "exports.create": "Export a data file",
   "clients.suspend": "Suspend a client, or end a suspension",
-  "clients.go_live": "Move a client to live",
   "env_backups.upload": "Upload a client's sealed recovery copy of the server settings",
   "env_backups.download": "Download a client's sealed recovery copy of the server settings",
   "panel.update_request": "Request an update of this panel",
