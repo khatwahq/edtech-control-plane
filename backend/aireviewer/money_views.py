@@ -41,6 +41,7 @@ class MoneyView(APIView):
         head = {"enabled": services.enabled(), "currency": COST_CURRENCY, "exponent": COST_EXPONENT}
         if not head["enabled"]:
             unknown = ("period", "unlinked", "totals", "cost_per_assessment_micro", "seconds_per_assessment", "gpu")
+            unknown += ("teacher_recordings",)
             empty = {"costs_available": False, "clients": [], "incomplete": [], **dict.fromkeys(unknown)}
             return Response({**head, **empty})
         report = money.report(request.user, period)

@@ -198,6 +198,23 @@ def money_totals(rows: list[dict], *, costs_available: bool, server: int | None,
     return total
 
 
+def recordings(costs: list | None, totals: dict) -> dict | None:
+    """The teachers' recordings, which the totals hold and no assessment does: how many, their time and their cost with
+    their share of the server, by time, as a client's. None when the service gives no report; ``cost_micro`` is null
+    while the server cost is unknown."""
+    if costs is None:
+        return None
+    used_ms, cost = sum(row.references_billed_ms for row in costs), sum(row.references_cost_micro_usd for row in costs)
+    server = totals["server_micro"]
+    if server is not None and used_ms:
+        cost += divide(server * used_ms, totals["used_ms"])
+    return {
+        "count": sum(row.references for row in costs),
+        "used_ms": used_ms,
+        "cost_micro": None if server is None else cost,
+    }
+
+
 def gpu_readiness(used_ms: int | None, break_even_month_ms: int, first: date, last: date) -> dict:
     """Minutes used against the minutes at which a GPU of our own would break even. That number is for a month, so it
     is accrued over the period like a plan's price: a whole month is compared with all of it, 7 days of a 28-day month
@@ -304,7 +321,9 @@ def report(actor, period: Period) -> dict:
         UNLINKED_USAGE: None in rows,
         UNDATED_REQUEST: any(row.price_minor and row.decided_at is None for row in approved),
     }
-    cost, assessments, used_ms = totals["cost_micro"], totals["assessments"], totals["used_ms"]
+    used_ms, assessments, taught = totals["used_ms"], totals["assessments"], recordings(costs, totals)
+    # an average is of the assessments alone: the teachers' recordings are taken off first
+    cost = _less(totals["cost_micro"], taught["cost_micro"] if taught else None)
     current = in_force(settings, last)
     return {
         "period": period.data(first),
@@ -314,7 +333,8 @@ def report(actor, period: Period) -> dict:
         "totals": totals,
         "incomplete": [reason for reason, applies in reasons.items() if applies],
         "cost_per_assessment_micro": divide(cost, assessments) if assessments and cost is not None else None,
-        "seconds_per_assessment": divide(used_ms, 1000 * assessments) if assessments else None,
+        "seconds_per_assessment": divide(used_ms - taught["used_ms"], 1000 * assessments) if assessments else None,
+        "teacher_recordings": taught,
         "gpu": gpu_readiness(used_ms, current.break_even_ms if current else DEFAULT_BREAK_EVEN_MS, first, last),
     }
 
