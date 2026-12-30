@@ -196,7 +196,7 @@ def test_a_plan_is_not_judged_from_the_clients_next_plan_on(owner, manager, cloc
     rates(owner, clock)
     prices(owner, clock)
     client = make_client()
-    assert plan(manager, clock, client, **MARKUP, starts_on=day(1)).status_code == 201
+    assert plan(manager, clock, client, **{**MARKUP, "starts_on": day(1)}).status_code == 201
     rates(owner, clock, 1, gpu_hour_micro=5_000, starts_on=day(1))
     assert plan(manager, clock, client, 1, mode="price_list").status_code == 201
 

@@ -566,7 +566,7 @@ def test_a_library_unlinked_before_the_tick_opens_no_alert_and_closes_no_other(
     video_jobs.run(str(job(school).pk))
     assert unlink(manager, clock, school, 1).status_code == 200
     if linked_again:
-        assert link(manager, clock, school, uuid.uuid4()).status_code == 201
+        assert link(manager, clock, school, uuid.uuid4(), 1).status_code == 201
     library_jobs.tick()
     assert not unprotected().exists() and events("video.library_job_finished")
 
