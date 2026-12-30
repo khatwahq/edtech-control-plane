@@ -13,6 +13,7 @@ shows today.**
 | --- | --- | --- |
 | `strings` | the platform's own words, Arabic and English, by key; only keys on the platform's list | a key that is not on the list; legal text; payment instructions and numbers |
 | `contacts` | phone, WhatsApp, e-mail, address, social links; the legal pages print these same values | the legal pages' wording |
+| `page` | the page's title and description, Arabic and English: what a search engine or a shared link shows | other head tags |
 | `assets` | logo, icons, share picture, landing pictures, by slot | anything that is not a picture |
 | `landing` | the content of template A or B: words, colours, sections, by the template's schema | a custom landing: it stays code in the repository |
 
@@ -36,6 +37,7 @@ Payload, compact JSON with sorted keys:
 | `min_platform` | the lowest release that knows every key used |
 | `strings` | `{"ar": {key: text}, "en": {key: text}}`: only what differs from the built-in words |
 | `contacts` | the fields of section 1, each a string or absent |
+| `page` | `{"ar": {"title", "description"}, "en": {...}}`, each part optional |
 | `landing` | `{"template": "...", ...}` by the platform's schema, or absent (the built-in page) |
 | `assets` | `[{"slot", "sha256", "bytes", "type", "width", "height"}]` |
 
@@ -54,18 +56,25 @@ archive**. The lengths come from the signed payload, so the installer never pars
 
 The installer:
 
-1. Reads the envelope only, and checks the signature, the client, the server, `min_platform` and that `revision` is
-   above its own floor. A refusal here reads no picture.
+1. Reads the envelope only, and checks the signature, the client, the server, `min_platform`, that `revision` is above
+   its own floor, and the total size from the signed lengths. A refusal here reads no picture. Every read has a time
+   limit.
 2. Reads each picture: exactly its length, its hash, its type. Nothing may follow the last one.
 3. Writes a new folder `/etc/edtech/content/<revision>/` (root, read-only to the app), then moves the `current` link in
-   one step, then raises the floor. Old folders stay.
-4. Prints one JSON result line, with an exit code of its own for each refusal.
+   one step, then raises the floor. Old folders stay. **A failure before that step leaves `current` as it was.**
+4. Calls the platform's own hook, which writes the title, description and share picture into `index.html`, HTML-escaped
+   and in the client's default language (the page has one head). A failed hook is reported; the content stays installed.
+5. Prints one JSON result line, with an exit code of its own for each refusal.
 
 `content status` prints the installed revision and hash, so the panel can say what the site really shows.
 
 **The app does not check the signature again; it checks the shape and the hashes.** The installer is the gate and the
 folder is root's. If the app checked it, a rotation of the client's key would silently bring back the built-in words.
-A folder the app cannot read: the built-in content, and an alert through the monitoring report.
+It also checks that `client` is its own. Anything wrong: the built-in content, and an alert through the monitoring
+report.
+
+**What follows from this:** after a stolen key, a rotation does not undo content already installed. The cure is a new
+publish, so the key-compromise steps must include one.
 
 ## 4. In the panel
 
@@ -127,11 +136,10 @@ It proves the look, not the delivery: after a publish the panel compares `conten
 
 Steps 1 and 2 need nothing from each other but this document.
 
-## 8. To agree with the platform
+## 8. Agreed with the platform (30 December 2026)
 
-1. `content-catalog.json`: its shape, and who keeps the list of overridable keys.
-2. Do strings and landing come with the start-up request, so the page never flashes the old words? (Their proposal; the
-   panel does not depend on it.)
-3. Link previews and search engines read `index.html` without running scripts. The title, description and share picture
-   must then be written into it by the server, not by the loader.
-4. Service-worker and CDN caches: a picture's address contains its hash.
+1. The platform owns the key list, the slots and the template schema, and generates `content-catalog.json` in its
+   release.
+2. Strings and contacts come with `/api/client-config/`, so the page does not flash the old words.
+3. The web container mounts the content folder's parent read-only, so that it follows the `current` link.
+4. A picture's address contains its hash, so no cache serves an old one.
