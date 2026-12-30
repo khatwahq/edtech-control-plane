@@ -38,6 +38,7 @@ import {
 import { amountText, parseAmount } from "./format";
 import { HOME, plainRate, rateProblem, rateString, worthInEgp } from "./fx";
 import { useGetOpenInvoicesQuery } from "./page/financePageApi";
+import { InvoiceOrPayment } from "./page/PlainWords";
 import { ChosenReceipt, ReceiptDrop } from "./expenses/receipts";
 import { useFinanceText } from "./text";
 
@@ -379,6 +380,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     <SheetForm onSubmit={submit} busy={busy} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
       note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
       error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
+      {!invoice && <InvoiceOrPayment />}
       {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
       {invoice && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl bg-soft px-3.5 py-3 text-[13px] text-t2">
