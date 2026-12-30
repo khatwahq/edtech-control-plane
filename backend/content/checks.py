@@ -34,7 +34,7 @@ _PLACEHOLDER = re.compile(r"\{\{([^{}]*)\}\}")
 def _hidden(text: str) -> bool:
     for char in text:
         category = unicodedata.category(char)
-        if category in _REFUSED_CATEGORIES or (category in ("Cf",) and char not in _FORMAT_ALLOWED):
+        if category in _REFUSED_CATEGORIES or (category == "Cf" and char not in _FORMAT_ALLOWED):
             return True
     return False
 
@@ -104,11 +104,11 @@ def link_problem(value, hosts: tuple[str, ...] | None = None) -> str | None:
 def contact_problem(name: str, value) -> str | None:
     if name in SOCIAL:
         return link_problem(value, SOCIAL[name])
-    if name in ("address",):
+    if name == "address":
         return text_problem(value, ADDRESS_MAX)
     if not isinstance(value, str):
         return "not_text"
-    if name in ("email",):
+    if name == "email":
         local = value.split("@")[0]
         return None if len(value) <= 254 and len(local) <= 64 and _EMAIL.fullmatch(value) else "email"
     return None if _PHONE.fullmatch(value) else "phone"  # phone and whatsapp: +, the country, the number, no spaces
@@ -182,7 +182,7 @@ def _landing(out: Problems, landing: dict, catalog: Catalog) -> None:
     if not isinstance(template, str) or template not in catalog.templates:
         out.add("landing.template", "unknown_template")
         return
-    fields = {name: value for name, value in landing.items() if name not in ("template",)}
+    fields = {name: value for name, value in landing.items() if name != "template"}
     _landing_fields(out, catalog.templates[template].fields, fields, "landing")
 
 

@@ -120,7 +120,7 @@ def _choices(value, allowed, where: str) -> tuple[str, ...]:
 def _fields(value, where: str, depth: int) -> dict[str, dict]:
     _need(isinstance(value, dict) and value and depth <= DEPTH_MAX, where)
     for name, spec in value.items():
-        _need(FIELD.fullmatch(name) and name not in ("template",), f"{where}: a field name")
+        _need(FIELD.fullmatch(name) and name != "template", f"{where}: a field name")
         _field(spec, f"{where}.{name}", depth)
     return value
 
@@ -179,7 +179,7 @@ def parse(raw: bytes) -> Catalog:
     except (ValueError, RecursionError):
         raise BadCatalog("the file: not JSON") from None
     data = _object(data, {"format", "since", "strings", "slots", "templates"}, "the file")
-    _need(data["format"] in (FORMAT,), "format")
+    _need(data["format"] == FORMAT, "format")
     return Catalog(
         since=_release(data["since"], "since"),
         strings={name: _word(value, f"strings.{name}") for name, value in _named(data["strings"], "strings").items()},

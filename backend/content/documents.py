@@ -34,7 +34,7 @@ def merged(document: dict, patch: dict) -> tuple[dict, list[dict]]:
     built-in one shows again); ``landing`` is replaced whole; what the patch does not name stays."""
     result, problems = dict(document), []
     for part, value in patch.items():
-        if part in ("landing",):
+        if part == "landing":
             result[part] = value
         elif part not in BY_LANGUAGE:
             result[part] = _merge(document[part], value)
@@ -112,7 +112,7 @@ def _leaves(value, where: tuple) -> dict[str, object]:
 def _flat(part: str, value) -> dict[str, object]:
     if not value:
         return {}
-    if part in ("assets",) and isinstance(value, list):  # the published form
+    if part == "assets" and isinstance(value, list):  # the published form
         value = {row["slot"]: row["sha256"] for row in value}
     return {name: leaf for name, leaf in _leaves(value, (part,)).items() if leaf not in ({}, [])}
 

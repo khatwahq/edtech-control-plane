@@ -78,7 +78,7 @@ def _pixels(data: bytes, kind: str) -> Image.Image:
 
 
 def _written(image: Image.Image, kind: str, lossless: bool) -> bytes:
-    if kind in (FileType.PNG,):
+    if kind == FileType.PNG:
         tries = [{"optimize": True}]
     elif lossless:
         tries = [{"lossless": True}]
@@ -100,7 +100,7 @@ def clean(data: bytes) -> Picture:
     kind = detect(data)
     if kind is None:
         raise Invalid("Use a PNG, JPEG or WebP picture.", "picture_type")
-    lossless = kind in (FileType.WEBP,) and b"VP8L" in data[:4096]
+    lossless = kind == FileType.WEBP and b"VP8L" in data[:4096]
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # the limits here are far lower
