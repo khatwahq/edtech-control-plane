@@ -19,6 +19,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "server.endpoints_failed": { en: "Updating the server's panel addresses failed", ar: "تحديث عناوين اللوحة على السيرفر فشل" },
   "maintenance.excess": { en: "Server in maintenance for too long", ar: "السيرفر في الصيانة بقاله كتير" },
   "video.library_unsure": { en: "Client's video library needs a look", ar: "مكتبة الفيديو بتاعة العميل محتاجة مراجعة" },
+  "video.settings_not_applied": { en: "Video protection settings not confirmed", ar: "إعدادات حماية الفيديو ما اتأكدتش" },
   "video.reading_missing": { en: "Client's video usage is not being read", ar: "استهلاك الفيديو بتاع العميل مش بيتقرا" },
   // deployments, features files, suspension
   "deploy.failed": { en: "Deployment failed", ar: "النشر فشل" },
@@ -34,11 +35,12 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "features.renewal_not_confirmed": { en: "Features file renewal not confirmed", ar: "تجديد ملف المميزات متأكدش" },
   "features.expired": { en: "Features file expired", ar: "ملف المميزات انتهى" },
   "features.mac_key_expiring": { en: "Old signing key is expiring on a server", ar: "مفتاح التوقيع القديم قرب ينتهي على سيرفر" },
+  "clients.golive_partial": { en: "Go-live stopped half way", ar: "الانتقال للايف وقف في النص" },
   "clients.suspension_pending": { en: "Suspension change is not finished", ar: "تغيير إيقاف العميل لسه مخلصش" },
-  "release.client_rebuild_pending": { en: "Client rebuild is waiting for an Owner", ar: "نسخة العميل المعاد بناؤها مستنية موافقة Owner" },
+  "release.client_rebuild_pending": { en: "Client rebuild is waiting for an Owner", ar: "نسخة العميل المعاد بناؤها مستنية موافقة مالك" },
   // the panel itself
   "panel.update_failed": { en: "Panel update did not finish", ar: "تحديث اللوحة مخلصش" },
-  "panel.update_without_second_person": { en: "Panel update without a second Owner", ar: "تحديث اللوحة من غير Owner تاني" },
+  "panel.update_without_second_person": { en: "Panel update without a second Owner", ar: "تحديث اللوحة من غير مالك تاني" },
   "notifications.channel_failing": { en: "Alert messages are not going out", ar: "رسائل التنبيهات مش بتوصل" },
   // money
   "finance.invoice_overdue": { en: "Invoice is overdue", ar: "فاتورة متأخرة" },

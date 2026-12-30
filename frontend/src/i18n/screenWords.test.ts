@@ -58,6 +58,8 @@ it.each([
   ["finance/ContractDialogs.tsx", "Billing · section", "الفوترة"],
   ["finance/Plan.tsx", "Period · section", "المدة"],
   ["finance/Invoices.tsx", "To · section", "إلى"],
+  ["finance/Invoices.tsx", "Open · control", "فتح"],
+  ["finance/Transactions.tsx", "Open · control", "فتح"],
   ["finance/RevenuePage.tsx", "No provider · section", "من غير مزوّد"],
   ["finance/ConflictPage.tsx", "Field · section", "البيان"],
   ["finance/ConflictPage.tsx", "What happens · section", "إيه اللي هيحصل"],

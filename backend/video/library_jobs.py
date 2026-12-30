@@ -10,8 +10,10 @@ asks again, and a create looks for the library by its name first.
 
 **The audit log.** The ssh-worker cannot write it, so ``tick`` (the default worker, every minute) records each ended
 job. It opens one alert, ``video.library_unsure``, for a job that may have left something behind at the service that no
-page of the panel shows. The job may run long after its request, so the person who asked may no longer be looking. A
-plain failure changed nothing, stays on the job, and opens none.
+page of the panel shows, and another, ``video.settings_not_applied``, when the service's own answer does not confirm the
+settings an apply or a create sent: the lectures may be less protected than they must be. The job may run long after its
+request, so the person who asked may no longer be looking. A plain failure changed nothing, stays on the job, and opens
+none.
 
 **Locks:** the client, the job, then (``tick``) the alert and the audit event."""
 
@@ -44,6 +46,7 @@ TASK = "remote.video_jobs.run"
 QUEUE_LIMIT = timedelta(hours=1)  # the ssh-worker runs one task at a time: a job may wait behind deploys
 RUN_LIMIT = timedelta(minutes=10)  # from the claim; the task's own time limit is shorter
 UNSURE_ALERT = "video.library_unsure"
+SETTINGS_ALERT = "video.settings_not_applied"
 
 # The hosts of a client's platform that show videos: the site, with and without www, and the staff dashboard.
 WEB_PREFIXES = ("", "www.", "dashboard.")
@@ -64,9 +67,11 @@ PLAYER_COLOUR = "#64748B"
 # Off: what takes a lecture, or a picture of it, out of the player, where nobody has seen the student's watermark on it.
 # Full screen too: on an iPhone it opens the system's own player. The client's page has a full-screen button of its own.
 # And ``featuresModal``, the bar's window that lists the player's features and its keyboard keys; the keys themselves
-# (``shortcuts``) still work.
+# (``shortcuts``) still work. The owner wants no ``notes`` and no ``repeat`` either; from platform v1.4.3 on
+# the buttons of those two panels would not answer to the mouse.
 PLAYER_OFF = (
     "download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen", "featuresModal", "watermark",
+    "notes", "repeat",
 )  # fmt: skip
 # The student's name, phone and date come with the signed link, and ``watermark_enabled`` shows them. The player's own
 # ``watermark`` feature is not what draws them: the platform tested this whole set on a real library with it off. Small,
@@ -81,8 +86,8 @@ WATERMARK = {
 }
 # Named even where the service's default is the same: what a change does to an option it does not name is undocumented.
 PLAYER_ON = (
-    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl", "repeat",
-    "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
+    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl",
+    "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
     "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "shortcuts", "contextMenuBlock", "tokenRefresh",
 )  # fmt: skip
 CONTROLS = ("play", "volume", "speed", "captions", "quality", "seek")
@@ -92,6 +97,9 @@ SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
 
 NOT_SET_UP = "created_not_set_up"  # made and linked, but its player is not known to be right: an apply repairs it
 TEST_FAILURES = ("test_not_sent", "test_refused", "test_unsure")  # the settings are right, the test message is not
+NOT_CONFIRMED = (NOT_SET_UP, "not_applied")  # failures that may leave the lectures less protected than they must be
+# the document promises the first; the platform read the second in a real answer (30 December 2026)
+PROMISED = ("require_signed_urls", "watermark_enabled")
 LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
 
 
@@ -224,6 +232,15 @@ def _differing(rows: list[dict]) -> list[str]:
     return [row["name"] for row in rows if row["state"] == DIFFERS]
 
 
+def _not_confirmed(rows: list[dict]) -> set[str]:
+    """What an apply sends and the answer to it does not show as right. Of these settings the service is
+    known to tell ``PROMISED`` in an answer: those must be there; any other counts only when it differs."""
+    states = {row["name"]: row["state"] for row in rows if row["applied"]}
+    return {name for name, state in states.items() if state == DIFFERS} | {
+        name for name in PROMISED if states.get(name) != SAME
+    }
+
+
 def all_right(found: dict, asked, connected: bool) -> bool:
     """Whether the answer says that every setting an apply would send is right already."""
     return all(row["state"] == SAME for row in compare(found, asked, connected) if row["applied"])
@@ -254,13 +271,18 @@ def refuse_if_active(client: Client) -> None:
         raise Conflict("The video service is being asked about this client's library now.", "job_active")
 
 
-def _dedupe(client_id) -> str:
-    return f"{UNSURE_ALERT}:client:{client_id}"
+def _dedupe(client_id, kind: str = UNSURE_ALERT) -> str:
+    return f"{kind}:client:{client_id}"
 
 
 def settled(client: Client) -> None:
     """A person linked a library, or a later job ended well: nothing is unsure any more."""
     alerts.resolve_alert(_dedupe(client.pk))
+
+
+def settings_settled(client: Client) -> None:
+    """The library is known to be set right, or it is no longer this client's."""
+    alerts.resolve_alert(_dedupe(client.pk, SETTINGS_ALERT))
 
 
 # --- the ssh-worker's side ------------------------------------------------------------------------------------------
@@ -364,7 +386,7 @@ def _judge(row: VideoLibraryJob, result: Result, connected: bool) -> str:
         return ""
     if any(name in before and name in after and before[name] != after[name] for name in DRM):
         return "drm_changed"  # never asked for: what a change without a field does to it is undocumented
-    if set(_differing(compare(after, row, connected))) & set(applied(connected)):
+    if _not_confirmed(compare(after, row, connected)):
         return NOT_SET_UP if row.action == A.CREATE else "not_applied"
     return ""
 
@@ -427,6 +449,25 @@ def _expire(client: Client, row: VideoLibraryJob) -> None:
         _end(row, S.FAILED if row.action == A.CHECK else S.UNKNOWN, "worker_lost")
 
 
+def _is_linked(client: Client, row: VideoLibraryJob) -> bool:
+    # guard: unscoped-ok: whether the job's library is the locked client's now
+    now = VideoLibrary.objects.filter(client=client, unlinked_at__isnull=True, library_uuid=row.library_uuid)
+    return row.library_uuid is not None and now.exists()
+
+
+def _put_right(row: VideoLibraryJob) -> bool:
+    """Whether the job's answer shows as right everything that is in doubt: what the service promises to tell, and
+    every setting that an earlier job of this library found wrong. An answer that leaves one of them out clears none."""
+    if _not_confirmed(row.settings_found):
+        return False
+    # guard: unscoped-ok: the earlier jobs of the locked client's own library
+    earlier = VideoLibraryJob.objects.filter(
+        client_id=row.client_id, library_uuid=row.library_uuid, failure_code__in=NOT_CONFIRMED
+    )
+    doubted = {name for found in earlier.values_list("settings_found", flat=True) for name in _not_confirmed(found)}
+    return doubted <= {item["name"] for item in row.settings_found if item["state"] == SAME}
+
+
 def _chain(client: Client, row: VideoLibraryJob) -> None:
     if row.finished_at is None or row.chained_at is not None:
         return
@@ -443,8 +484,22 @@ def _chain(client: Client, row: VideoLibraryJob) -> None:
             dedupe=_dedupe(client.pk),
             link=f"/clients/{client.pk}",
         )
+    elif row.failure_code in NOT_CONFIRMED and _is_linked(client, row):  # else it is this client's no more
+        alerts.open_alert(
+            SETTINGS_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.CLIENT,
+            subject_id=client.pk,
+            text=f"The video library of client {client.name} did not take every protection and player setting "
+            f"({row.failure_code}). Its lectures may be less protected than they must be. Apply the settings again.",
+            dedupe=_dedupe(client.pk, SETTINGS_ALERT),
+            link=f"/clients/{client.pk}",
+        )
     elif row.state == S.DONE and row.action != A.CHECK:
         settled(client)
+    # a test message that was not sent says nothing against the settings
+    if row.failure_code in ("", *TEST_FAILURES) and _is_linked(client, row) and _put_right(row):
+        settings_settled(client)
     common = {"target_type": "client", "target_id": client.pk}
     library = str(row.library_uuid) if row.library_uuid else ""
     if row.link_version is not None:  # the same event as a link by hand, of the person who asked for it

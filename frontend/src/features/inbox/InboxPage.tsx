@@ -15,6 +15,7 @@ import { useMe } from "@/features/auth/useMe";
 import { Amount } from "@/features/fleet/hub/MoneyTab";
 import { Row } from "@/features/fleet/hub/parts";
 import { useT } from "@/i18n";
+import { alertText } from "@/i18n/alertText";
 import type { ApiError } from "@/lib/api/errors";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { formatDayIn, formatFeedTimeIn, formatMonthNameIn } from "@/lib/datetime";
@@ -142,7 +143,7 @@ function Detail({ item, onDone, busy, onBack }: { item: InboxItem; onDone: () =>
       <h2 id="inbox-item" tabIndex={-1} className="m-0 text-[22px] font-semibold leading-[1.4] text-t1 outline-none en:tracking-[-0.025em]">{titleOf(item, language)}</h2>
       <Facts item={item} />
       {/* the server's own sentence carries what the title leaves out; an overdue invoice is all in the rows above */}
-      {!overdue && <p dir="auto" className="m-0 rounded-lg bg-soft px-3.5 py-3 text-[13px] leading-[1.7] text-t2 [overflow-wrap:anywhere]">{item.text}</p>}
+      {!overdue && <p className="m-0 rounded-lg bg-soft px-3.5 py-3 text-[13px] leading-[1.7] text-t2 [overflow-wrap:anywhere]"><bdi>{alertText(item.text, language)}</bdi></p>}
       <div className="flex flex-wrap gap-2">
         {overdue && <Reminder />}
         {ways.map(([to, label], index) => (

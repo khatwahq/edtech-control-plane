@@ -1,3 +1,5 @@
+import { useBoardText } from "@/pages/designV2/useBoardText";
+
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 
@@ -41,8 +43,9 @@ function getPaginationItems(
 }
 
 export function NumberedPagination({ page, totalPages, setPage, hasPrevious, hasNext, busy }: PaginationProps) {
+  const tx = useBoardText();
   return (
-    <nav aria-label="Pages" className="flex items-center space-x-2">
+    <nav aria-label={tx("Pages")} className="flex items-center space-x-2">
       <Button
         variant="outline"
         size="sm"
@@ -50,7 +53,7 @@ export function NumberedPagination({ page, totalPages, setPage, hasPrevious, has
         disabled={!hasPrevious || busy}
         className="h-8 w-8 p-0"
       >
-        <span className="sr-only">Previous page</span>
+        <span className="sr-only">{tx("Previous page")}</span>
         <svg
           className="h-4 w-4 rtl:rotate-180"
           fill="none"
@@ -103,7 +106,7 @@ export function NumberedPagination({ page, totalPages, setPage, hasPrevious, has
         disabled={!hasNext || busy}
         className="h-8 w-8 p-0"
       >
-        <span className="sr-only">Next page</span>
+        <span className="sr-only">{tx("Next page")}</span>
         <svg
           className="h-4 w-4 rtl:rotate-180"
           fill="none"

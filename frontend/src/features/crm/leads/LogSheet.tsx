@@ -79,6 +79,9 @@ function useLogDraft() {
  * The action's form (boards 71 and 72): what was done and its result, what was said, the stage and the next step, saved
  * in one request. A follow-up that is due is closed by it, unless the person says no. What was logged is never edited.
  */
+const HEAD_STAYS_WIDE = "sm:sticky sm:-top-[22px] sm:z-10 sm:-mb-3 sm:-mt-[22px] sm:bg-raised sm:pb-3 sm:pe-[60px] sm:pt-[22px]";
+const HEAD_STAYS_PHONE = "max-sm:sticky max-sm:-top-[22px] max-sm:z-10 max-sm:-mb-3 max-sm:-mt-[22px] max-sm:bg-raised max-sm:pb-3 max-sm:pe-[60px] max-sm:pt-[22px]";
+
 function LogForm({ prospect, completes, card = false, state, leave, onClose, onNext }: {
   prospect: ProspectDetail;
   /** The follow-up this action answers ("Done and log"). */
@@ -165,8 +168,9 @@ function LogForm({ prospect, completes, card = false, state, leave, onClose, onN
     <form onSubmit={submit} onKeyDown={onKeyDown} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
       <div data-testid="log-body" className={card ? "flex flex-col gap-3.5" : "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-[22px] max-sm:px-4"}>
         {!card && <>
-        <div className="flex flex-wrap items-start gap-3 pe-9">
-          <div className="flex min-w-0 flex-1 flex-col gap-[3px] max-sm:basis-full">
+        {/* whose log it is stays at the top while the form scrolls: nothing slides under the close button. On a phone the two buttons scroll away */}
+        <div className={cn("flex flex-wrap items-start gap-3 max-sm:contents sm:-mx-6 sm:px-6", HEAD_STAYS_WIDE)}>
+          <div className={cn("flex min-w-0 flex-1 flex-col gap-[3px] max-sm:-mx-4 max-sm:flex-none max-sm:px-4", HEAD_STAYS_PHONE)}>
             <span className="text-[12px] font-medium text-t3">{tx("Log action")}</span>
             <SheetTitle className="m-0 flex text-[17px] font-semibold leading-[1.4] text-t1"><span className="sr-only">{tx("Log action")}: </span><span dir="auto" className="min-w-0 truncate">{prospect.name}</span></SheetTitle>
             <span className="flex min-w-0 flex-wrap items-center gap-2 text-[12.5px] text-t3">{prospect.brand_name && <span dir="auto" className="truncate">{prospect.brand_name}</span>}{stage && <StatusBadge {...stageLook(stage)}>{tx(stage.name)}</StatusBadge>}</span>

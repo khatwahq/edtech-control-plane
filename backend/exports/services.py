@@ -16,7 +16,13 @@ from accounts import services as accounts
 from audit import services as audit
 from rbac import services as rbac
 
-from . import csvfile, labels, xlsxfile
+from . import (  # noqa: F401  (parsers, throttles: for the report files, reports.library)
+    csvfile,
+    labels,
+    parsers,
+    throttles,
+    xlsxfile,
+)
 from .datasets import DATASETS, Dataset
 from .exceptions import Forbidden, Invalid
 

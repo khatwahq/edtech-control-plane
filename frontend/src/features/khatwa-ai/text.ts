@@ -84,7 +84,7 @@ export const AI_AR: Record<string, string> = {
   "Used for": "بيتستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model · control": "الموديل", "API key": "مفتاح الـ API",
   "Pronunciation scores": "درجات النطق", "Arabic feedback text": "نص التقييم بالعربي",
   "Set on the AI server": "متظبط على سيرفر الـ AI", "Not set on the AI server": "مش متظبط على سيرفر الـ AI",
-  "The owner sets keys on the AI server. The panel never shows or stores them.": "الأونر بيظبط المفاتيح على سيرفر الـ AI. اللوحة مبتعرضهاش ومبتخزنهاش.",
+  "The owner sets keys on the AI server. The panel never shows or stores them.": "المالك بيظبط المفاتيح على سيرفر الـ AI. اللوحة مبتعرضهاش ومبتخزنهاش.",
   "Test connection": "اختبر الاتصال", "The connection works.": "الاتصال شغّال.", "The connection failed.": "الاتصال فشل.",
   "Monthly budget alert": "تنبيه ميزانية الشهر", "Save": "احفظ", "Budget saved.": "الميزانية اتحفظت.",
   "Write an amount, like 300, or leave it empty for no alert.": "اكتب مبلغ، زي 300، أو سيبه فاضي لو مش عايز تنبيه.",

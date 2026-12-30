@@ -85,6 +85,7 @@ export const PERMISSION_GROUPS: { title: string; texts: Record<string, string> }
       "finance.partners.view": "See the partners, their shares and loans",
       "finance.partners.manage": "Manage the partners, their shares and loans",
       "finance.export": "Export finance records as a file",
+      "reports.export": "Export a report as an Excel file, if they may open its page",
       "sales.view": "See a client's sales records",
     },
   },

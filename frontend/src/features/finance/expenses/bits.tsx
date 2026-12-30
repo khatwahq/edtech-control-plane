@@ -118,7 +118,7 @@ export function FinanceHeader({ current, crumbs, title, actions }: {
   return (
     <>
       <div className="flex flex-col gap-4">
-        <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] text-t3">
+        <nav aria-label={tx("Breadcrumb")} className="flex items-center gap-1.5 text-[12.5px] text-t3">
           <span>{tx("Finance")}</span>
           {crumbs.map((crumb) => (
             <span key={crumb.label} className="flex items-center gap-1.5">
