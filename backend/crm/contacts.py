@@ -62,7 +62,7 @@ _AT, _DOT = r"(?:at|آت|أت|ات)", r"(?:dot|دوت|نقطة|نقطه)"
 _OPEN, _CLOSE = r"~\s{0,3}~[\[({<]~\s{0,3}~", r"~\s{0,3}~[\])}>]~\s{0,3}~"
 _WORD_DOT = rf"(?:{_OPEN}(?:{_DOT}|\.){_CLOSE}|~\s{{1,3}}~{_DOT}~\s{{1,3}}~)"
 _ANY_DOT = rf"(?:{_WORD_DOT}|\.|~\s{{1,3}}~\.~\s{{1,3}}~)"
-_SITE = r"(?!(?:the|a|an|our|my|this|that|your|his|her|their|its)\s)[\w.-]++"
+_SITE = r"(?!(?:the|this|that)\s{1,3}dot\s)[\w.-]++"
 _LAST = r"(?=[\w-]*[^\W\d_])[\w-]++"
 _SPELLED_ADDRESS = re.compile(
     (
