@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FormError } from "@/components/ui/field";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import type { ApiError } from "@/lib/api/errors";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
@@ -166,7 +167,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
         <DialogContent size="form">
           <DialogHeader><DialogTitle>Mark {prospect.name} lost</DialogTitle></DialogHeader>
           <DialogDescription>Its open follow-ups are cancelled. It can be reopened later.</DialogDescription>
-          <LabeledSelect label="Reason" value={reason} onValueChange={setReason}
+          <LabeledSelect label="Reason" manage={<ManageListLink list="lost_reasons" />} value={reason} onValueChange={setReason}
             options={[{ value: "", label: "Choose a reason", disabled: true }, ...reasons.map((item) => ({ value: item.slug, label: item.name }))]} />
           <FormError message={fields.reason?.join(" ")} />
           {needsDescription && (

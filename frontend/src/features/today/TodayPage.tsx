@@ -226,7 +226,6 @@ export function TodayPage() {
         <section className="flex flex-col items-start gap-3">
           <h2 className="m-0 text-section font-semibold text-t1">{t("today.none.title")}</h2>
           <p className="m-0 max-w-[60ch] text-meta text-t3">{t("today.none.body")}</p>
-          <Button asChild variant="secondary"><Link to="/overview">{t("today.none.overview")}</Link></Button>
         </section>
       </div>
     );

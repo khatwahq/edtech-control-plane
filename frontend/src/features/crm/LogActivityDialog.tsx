@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppDispatch } from "@/app/hooks";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { formatDay } from "@/lib/datetime";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
@@ -152,7 +153,7 @@ export function LogActivityDialog({ prospect, completes, open: shown, onOpenChan
               </Field>
               {fieldError("body")}
               {isOpen && (
-                <LabeledSelect label="Move to stage" value={draft.stage} onValueChange={set("stage")}
+                <LabeledSelect label="Move to stage" manage={<ManageListLink list="stages" />} value={draft.stage} onValueChange={set("stage")}
                   options={[{ value: "", label: "Keep the current stage" }, ...stages.map((stage) => ({ value: stage.slug, label: stage.name }))]} />
               )}
               {fieldError("stage")}

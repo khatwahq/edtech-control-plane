@@ -1,23 +1,22 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useT } from "@/i18n";
 import { formatMonthLongIn } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
-import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { Soon } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { type Billing, type Vendor, useCreateVendorMutation, useGetVendorOwnersQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
-import { currencyWord } from "./expenseMath";
-import { FIELD, V2Field, V2Input, V2Select } from "./fields";
+import { V2Field, V2Input, V2Select } from "./fields";
 import { BILLING_TEXT, dayOfMonth } from "./helpers";
 
-const CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 const NONE = "__none__";
 /** The form's order, as the board draws it. */
@@ -50,6 +49,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [day, setDay] = useState(vendor?.due_day ? String(vendor.due_day) : "");
   const [month, setMonth] = useState(vendor?.due_month ? String(vendor.due_month) : "");
   const [currency, setCurrency] = useState(vendor?.currency ?? "");
+  const { codes: currencies } = useCurrencies(vendor?.currency, currency);
   const [card, setCard] = useState(vendor?.paid_from ?? "");
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");
@@ -97,8 +97,8 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
     </V2Field>
   );
   const currencyField = (
-    <V2Field label={tx("Currency")}>
-      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={[...new Set([...CURRENCIES, ...(currency ? [currency] : [])])].map((code) => ({ value: code, label: currencyWord(code, language) }))} />
+    <V2Field label={tx("Currency")} manage={<ManageListLink list="currencies" />}>
+      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
     </V2Field>
   );
   return (
@@ -111,21 +111,21 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
           <div className="flex min-w-0 flex-col gap-4 p-[18px]">
             <div className="grid grid-cols-2 items-start gap-3.5">
               <V2Field label={tx("Name")} required error={problem.name} htmlFor={`${id}-name`}><V2Input ref={first} id={`${id}-name`} value={name} maxLength={100} aria-invalid={Boolean(problem.name) || undefined} onChange={(event) => setName(event.target.value)} /></V2Field>
-              <V2Field label={tx("What it is for")} htmlFor={`${id}-purpose`}><V2Input id={`${id}-purpose`} value={purpose} maxLength={200} onChange={(event) => setPurpose(event.target.value)} /></V2Field>
+              <V2Field label={tx("What it is for · section")} htmlFor={`${id}-purpose`}><V2Input id={`${id}-purpose`} value={purpose} maxLength={200} onChange={(event) => setPurpose(event.target.value)} /></V2Field>
             </div>
             <V2Field label={tx("Billing")} required error={problem.billing}>
               <SegmentedControl label={tx("Billing")} value={billing ?? ""} onValueChange={(next) => { setBilling(next as Billing); setProblem({}); }} className="max-w-full flex-wrap self-start"
                 options={KINDS.map((kind) => ({ value: kind, label: tx(BILLING_TEXT[kind]) }))} />
             </V2Field>
-            <div className="grid grid-cols-2 items-start gap-3.5">
-              {billing === "prepaid" ? <V2Field label={tx("Remind me")}><Soon block><div aria-disabled="true" className={cn(FIELD, "opacity-55")}>{tx("When it runs low")}</div></Soon></V2Field> : dueDay}
+            <div className="grid grid-cols-[2fr_3fr] items-start sm:grid-cols-2 gap-3.5">
+              {billing === "prepaid" ? <V2Field label={tx("Remind me")}><Soon block><V2Select disabled label={tx("Remind me")} value="low" onValueChange={() => {}} options={[{ value: "low", label: tx("When it runs low") }]} /></Soon></V2Field> : dueDay}
               {billing === "yearly" ? (
                 <V2Field label={tx("Due month")}>
                   <V2Select label={tx("Due month")} value={month} onValueChange={(next) => setMonth(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...months, ...(month ? [{ value: NONE, label: tx("Not set") }] : [])]} />
                 </V2Field>
               ) : currencyField}
             </div>
-            {billing === "yearly" && <div className="grid grid-cols-2 items-start gap-3.5">{currencyField}</div>}
+            {billing === "yearly" && <div className="grid grid-cols-[3fr_2fr] items-start sm:grid-cols-2 gap-3.5">{currencyField}</div>}
             <div className="grid grid-cols-2 items-start gap-3.5">
               <V2Field label={tx("Card")}>
                 {newCard

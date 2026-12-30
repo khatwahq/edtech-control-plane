@@ -97,12 +97,14 @@ export interface FinanceSettings {
   overdue_proposal_days: number;
   /** The seller an emailed invoice names (PR F9); null until set, and nothing is emailed meanwhile. */
   company_name: string | null;
+  /** One line at the foot of every invoice issued from now on; null when there is none. */
+  invoice_footer: string | null;
   version: number;
   updated_at: string;
 }
 
 export type SettingsChange = Partial<
-  Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days" | "company_name">
+  Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days" | "company_name" | "invoice_footer">
 >;
 
 /** The commission terms a new version is given: the body (custom), or none. */
@@ -214,6 +216,56 @@ export interface CreditNote {
   currency: string;
   reason: string;
   snapshot_sha256: string;
+  /** It gives back orders that were reversed: an automatic credit of its own, so it settles no correction. */
+  for_reversed_orders?: boolean;
+}
+
+export type CorrectionState = "open" | "settled" | "dismissed" | "cleared";
+
+/** What the month's data says now against what was issued (backend finance/corrections.py). */
+interface CorrectionFigures {
+  /** null: no line is a share of the sales. */
+  sales_minor: number | null;
+  /** null: no line is an amount per order. */
+  orders: number | null;
+  commission_minor: number;
+}
+
+/**
+ * An issued invoice whose month was corrected after it went out. A difference is a state, never a document: the invoice
+ * does not change, and a person settles it with a credit note or an adjustment, or dismisses it. Every figure is null
+ * without clients.business_metrics (`figures: "hidden"`).
+ */
+export interface Correction {
+  id: string;
+  /** The correction's own version, named by a decision; not the invoice's. */
+  version: number;
+  state: CorrectionState;
+  since: string;
+  found_at: string;
+  currency: string;
+  exponent: number;
+  figures: "shown" | "hidden";
+  invoiced: CorrectionFigures | null;
+  now: CorrectionFigures | null;
+  order_credits_minor: number | null;
+  settled_minor: number | null;
+  /** Above zero: too little was invoiced. */
+  difference_minor: number | null;
+  closed: {
+    outcome: "settled" | "dismissed";
+    at: string;
+    by: string;
+    credit_note: { id: string; number: string; amount_minor: number } | null;
+    adjustment: { id: string; amount_minor: number } | null;
+    reason: string | null;
+  } | null;
+}
+
+export interface ListedCorrection extends Correction {
+  client: { id: string; name: string; slug: string };
+  invoice: { id: string; number: string; status: InvoiceStatus };
+  period: string;
 }
 
 /** Paid, or not, by the payments a person linked to it (backend finance/settlement.py). Read it before `status`: an invoice paid late keeps the status `overdue`. */
@@ -276,6 +328,8 @@ export interface Invoice {
   sends?: InvoiceSend[];
   /** Only on one invoice's answer, with business metrics: the orders it billed that were reversed later, and their credit. */
   order_credits?: { billed_count: number; reversed_count: number; credited_minor: number; /** given back by credit notes for the reversed orders */ credit_notes_minor?: number; open_minor: number } | null;
+  /** Only on one invoice's answer: its newest correction. */
+  correction?: Correction | null;
 }
 
 /**
@@ -380,7 +434,7 @@ export interface PaymentInput {
 }
 
 /** Refusals that say the invoice on the screen is not the one on the server any more. */
-const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open", "no_order_credit", "credit_exceeds_order_credit"].includes(error.code) || Boolean(error.missing_commission);
+const reloads = (error: ApiError) => ["stale_version", "stale_draft", "order_credit_open", "no_order_credit", "credit_exceeds_order_credit", "correction_not_open"].includes(error.code) || Boolean(error.missing_commission);
 
 const invoiceWrite = {
   extraOptions: { silent: true },
@@ -424,6 +478,17 @@ export const invoiceApi = api.injectEndpoints({
     /** A signed amount added to a draft (positive adds, negative takes off). */
     adjustInvoice: build.mutation<Invoice, { id: string; version: number; amount_minor: number; reason: string }>({
       query: ({ id, ...body }) => ({ url: `${invoicePath(id)}adjustments/`, method: "POST", body }),
+      ...invoiceWrite,
+    }),
+    /** The issued invoices whose correction waits for a decision, the newest first. */
+    getOpenCorrections: build.query<{ results: ListedCorrection[]; more: boolean }, void>({
+      query: () => "finance/corrections/",
+      providesTags: ["Invoices"],
+      extraOptions: { silent: true },
+    }),
+    /** Settles a correction with one document, or dismisses it with a reason. `version` is the correction's. */
+    closeCorrection: build.mutation<Invoice, { id: string; version: number; outcome: "settled"; credit_note?: string; adjustment?: string } | { id: string; version: number; outcome: "dismissed"; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `${invoicePath(id)}correction/close/`, method: "POST", body }),
       ...invoiceWrite,
     }),
     /** PR F9: finance.manage and the client's contact permission (else 403 contacts_hidden). */
@@ -548,7 +613,7 @@ export const hubMoneyApi = api.injectEndpoints({
 export const { useGetHubMoneyQuery } = hubMoneyApi;
 
 export const {
-  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
+  useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCloseCorrectionMutation, useCreditInvoiceMutation, useGetOpenCorrectionsQuery,
   useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useAddPaymentReceiptMutation, useWithdrawPaymentReceiptMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 

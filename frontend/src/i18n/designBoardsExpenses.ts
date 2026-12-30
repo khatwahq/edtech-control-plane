@@ -203,6 +203,10 @@ export const EXPENSES_AR: Record<string, string> = {
   "Search vendors": "دوّر على مورّد",
   "Name": "الاسم",
   "What it is for": "بنستخدمه في إيه",
+  // the payments boards own the plain key ("what is this money for")
+  "What it is for · section": "بنستخدمه في إيه",
+  "Open the other expense": "افتح المصروف التاني",
+  "{amount} came out of the {month} total.": "{amount} خرجوا من إجمالي {month}.",
   "Billing": "طريقة الدفع",
   "Due day": "يوم الدفع",
   "Currency": "العملة",

@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useT } from "@/i18n";
@@ -38,6 +39,7 @@ import {
 import { amountText, parseAmount } from "./format";
 import { HOME, plainRate, rateProblem, rateString, worthInEgp } from "./fx";
 import { useGetOpenInvoicesQuery } from "./page/financePageApi";
+import { InvoiceOrPayment } from "./page/PlainWords";
 import { ChosenReceipt, ReceiptDrop } from "./expenses/receipts";
 import { useFinanceText } from "./text";
 
@@ -165,7 +167,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
         <Table aria-label={tx("Payments · section")} className="[&_td]:px-3 [&_th]:px-3">
           <TableHeader>
             <TableRow>
-              <TableHead className={PHONE_CELL}>{tx("Received on")}</TableHead><TableHead className={`text-end ${PHONE_CELL}`}>{tx("Amount")}</TableHead><TableHead>{tx("Kind")}</TableHead><TableHead>{tx("Purpose")}</TableHead><TableHead>{tx("Method")}</TableHead><TableHead>{tx("Reference")}</TableHead>
+              <TableHead className={PHONE_CELL}>{tx("Received on")}</TableHead><TableHead className={PHONE_CELL}>{tx("Amount")}</TableHead><TableHead>{tx("Kind")}</TableHead><TableHead>{tx("Purpose")}</TableHead><TableHead>{tx("Method")}</TableHead><TableHead>{tx("Reference")}</TableHead>
               <TableHead>{tx("Details")}</TableHead>
               {canRecord && <TableHead className={ACTION_CELL}><span className="sr-only">{tx("Actions")}</span></TableHead>}
             </TableRow>
@@ -174,7 +176,7 @@ export function PaymentsTab({ clientId, canRecord, currency }: { clientId: strin
             {rows.map((row) => (
               <TableRow key={row.id} id={rowId(row.id)}>
                 <TableCell className={`whitespace-nowrap ${PHONE_CELL}`}><Day value={row.received_on} /></TableCell>
-                <TableCell className={`whitespace-nowrap text-end tabular-nums ${PHONE_CELL}`}>{money(row.amount_minor, row.currency)}</TableCell>
+                <TableCell className={`whitespace-nowrap tabular-nums ${PHONE_CELL}`}>{money(row.amount_minor, row.currency)}</TableCell>
                 <TableCell><StatusBadge dot tone={KIND_BADGE[row.kind] ?? "neutral"}>{tx(labelOf(PAYMENT_KIND_TEXT, row.kind))}</StatusBadge></TableCell>
                 <TableCell className="whitespace-nowrap"><PurposeCell row={row} canRecord={canRecord} /></TableCell>
                 <TableCell className="whitespace-nowrap">{tx(labelOf(METHOD_TEXT, row.method))}</TableCell>
@@ -264,7 +266,9 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const [pays, setPays] = useState(invoice?.id ?? "");
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
-  const [draft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency || HOME, fx_rate: null, received_on: "", reference: "", note: "" });
+  const { preselect } = useCurrencies();
+  const [typedDraft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency, fx_rate: null, received_on: "", reference: "", note: "" });
+  const draft = { ...typedDraft, currency: typedDraft.currency || preselect };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
@@ -379,6 +383,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     <SheetForm onSubmit={submit} busy={busy} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
       note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
       error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
+      {!invoice && <InvoiceOrPayment />}
       {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
       {invoice && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl bg-soft px-3.5 py-3 text-[13px] text-t2">
@@ -404,7 +409,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
       )}
       <FieldPair>
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
-          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value, ...(!typedDraft.currency && { currency: draft.currency }) })} />
         </Field>
         <CurrencyField value={draft.currency} own={currency} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
       </FieldPair>

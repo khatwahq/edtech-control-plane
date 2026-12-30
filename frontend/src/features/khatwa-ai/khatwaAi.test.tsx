@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -413,6 +413,20 @@ describe("Khatwa AI: money", () => {
     expect(requestsOf(fetch)).toContain("GET /api/ai-reviewer/money/?period=this_month");
   });
 
+  it("takes the teachers' recordings off the average's sentence, as the API does, and names them", async () => {
+    const report = { ...MONEY, teacher_recordings: { count: 7, used_ms: 840 * 60_000, cost_micro: 28_000_000 } };
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json(report) }).handler);
+    expect(await screen.findByText("$229 of cost over 59,040 assessments (9,000 min at about 10 s each).")).toBeVisible();
+    expect(screen.getByText("Not in this average: 7 recordings by teachers, 840 min, $28.")).toBeVisible();
+    expect(screen.getAllByText("$257").length).toBe(1); // the total still has them
+  });
+
+  it("says nothing about recordings while there are none", async () => {
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json({ ...MONEY, teacher_recordings: { count: 0, used_ms: 0, cost_micro: 0 } }) }).handler);
+    expect(await screen.findByText(/^\$257 of cost over/)).toBeVisible();
+    expect(screen.queryByText(/Not in this average/)).toBeNull();
+  });
+
   it("shows unknown costs as dashes, with the reason, while the AI service reports none", async () => {
     const none = { azure_micro: null, llm_micro: null, server_micro: null, cost_micro: null, profit_micro: null, margin_bp: null };
     const report = { ...MONEY, costs_available: false, cost_per_assessment_micro: null, clients: [{ ...MONEY.clients[0], ...none }], totals: { ...MONEY.totals, ...none } };
@@ -572,8 +586,8 @@ const VENDORS = [{ id: "v1", name: "Anthropic", paid_from: "Visa 4417", active: 
 const CASH = { converted: { currency: "EGP", total: { rates_missing: false, services: { khatwa_ai: { revenue_minor: 2_000_000, expenses_minor: 612_500, profit_minor: 1_387_500 } } } } };
 const BUYER = [...MANAGER, "finance.expenses.manage"];
 
-function walletApp(keys: string[], answer: object, refuse?: (path: string, body: Record<string, unknown>) => Response | undefined) {
-  const base = serve({ "wallets/": () => Response.json(answer), "/api/finance/vendors/": () => Response.json({ results: VENDORS }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [], more: false }) });
+function walletApp(keys: string[], answer: object, refuse?: (path: string, body: Record<string, unknown>) => Response | undefined, vendors: () => unknown[] = () => VENDORS) {
+  const base = serve({ "wallets/": () => Response.json(answer), "/api/finance/vendors/": () => Response.json({ results: vendors() }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [], more: false }) });
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   const app = renderApp("/khatwa-ai?tab=providers", meWith(...keys), async (request, url) => {
     if (request.method === "POST" && url.pathname.includes("/wallets/")) {
@@ -630,6 +644,23 @@ describe("Khatwa AI: the providers' balances", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ path: "/api/ai-reviewer/wallets/anthropic/topups/", body: { version: 3, paid_on: cairoToday(), vendor: "v1", amount_minor: 102_550, currency: "USD", credit_micro: 1_025_500_000, fx_rate: "48.5", fx_currency: "EGP", paid_from: "Visa 4417" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("with no vendor yet, links to the vendors, and offers the one added there", async () => {
+    const user = userEvent.setup();
+    let vendors: unknown[] = [];
+    walletApp(BUYER, walletsOf(), undefined, () => vendors);
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    expect(await box.findByText(/Add this provider in Finance, Vendors first/)).toBeVisible();
+    const link = box.getByRole("link", { name: "Manage this list: Vendors" });
+    expect(link).toHaveAttribute("href", "/finance/vendors");
+    expect(link).toHaveAttribute("target", "_blank");
+    link.addEventListener("click", (event) => event.preventDefault()); // jsdom opens no tab
+    fireEvent.click(link);
+    vendors = [{ id: "v9", name: "Just added", paid_from: "" }];
+    fireEvent.focus(window);
+    expect(await box.findByLabelText("Amount paid")).toBeVisible();
   });
 
   it("a dollar payment can add less than was paid, when a tax or a fee was taken", async () => {

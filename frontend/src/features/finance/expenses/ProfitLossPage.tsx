@@ -135,7 +135,7 @@ export function ProfitLossPage() {
   const cells = (row: ProfitFigures, strong?: boolean) => (
     <>
       <Num value={row.revenue_minor} strong={strong} /><Num value={row.expenses_minor} strong={strong} /><Num value={row.profit_minor} strong tone={row.profit_minor < 0 ? "bad" : undefined} />
-      <span className="text-end text-t3"><Mono>{percent(row.margin_bps)}</Mono></span>
+      <span className="text-t3"><Mono>{percent(row.margin_bps)}</Mono></span>
       {SERVICES.map((service) => <Num key={service} value={row.services[service].profit_minor} tone={row.services[service].profit_minor < 0 ? "bad" : undefined} />)}
       {untagged && <Num value={row.untagged_revenue_minor} tone={row.untagged_revenue_minor < 0 ? "bad" : undefined} />}
       <Num value={-row.shared_expenses_minor} />
@@ -213,7 +213,7 @@ export function ProfitLossPage() {
           <div className="rounded-xl border border-line px-1.5 pt-1.5"><div className="overflow-x-auto"><div className="min-w-[900px]">
             <div role="row" className={cn(cols, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Month")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></span>
-              {heads.map((name) => <span key={name} className="text-end">{tx(name)}</span>)}
+              {heads.map((name) => <span key={name}>{tx(name)}</span>)}
             </div>
             <div className="flex flex-col gap-0.5 pt-1">
               {[...months].reverse().map((row) => (
@@ -238,5 +238,5 @@ export function ProfitLossPage() {
 /** A whole-pound figure of a table cell: "38,500", "−2,700" (a real minus). */
 function Num({ value, strong, tone }: { value: number; strong?: boolean; tone?: "bad" }) {
   const digits = amountText(Math.abs(value), HOME, "en").replace(/^EGP /, "");
-  return <span className="text-end"><Mono className={cn("text-[12.5px]", strong ? "font-semibold text-t1" : "text-t2", tone === "bad" && "text-bad")}>{value < 0 ? `−${digits}` : digits}</Mono></span>;
+  return <span><Mono className={cn("text-[12.5px]", strong ? "font-semibold text-t1" : "text-t2", tone === "bad" && "text-bad")}>{value < 0 ? `−${digits}` : digits}</Mono></span>;
 }

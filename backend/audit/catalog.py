@@ -67,6 +67,27 @@ def actions() -> list[Action]:
     return sorted(_actions.values(), key=lambda action: action.key)
 
 
+# The parts of the panel an event belongs to, by the first word of its key: what the audit page's area filter offers.
+AREAS: dict[str, frozenset[str]] = {
+    "people": frozenset({"auth", "users", "roles", "grants", "host"}),
+    "clients": frozenset({"client", "clients", "onboarding", "brand_edit"}),
+    "leads": frozenset({"crm"}),
+    "money": frozenset({"finance"}),
+    "servers": frozenset(
+        {"server", "servers", "remote", "report_token", "env_backup", "domain", "cloudflare", "catalogs", "provider"}
+    ),
+    "releases": frozenset({"deployment", "release", "releases", "panel"}),
+    "features": frozenset({"features"}),
+    "ai": frozenset({"aireviewer"}),
+}
+OTHER = "other"  # alerts, messages, exports, and any first word no area names
+
+
+def area_of(key: str) -> str:
+    first = key.partition(".")[0]
+    return next((area for area, words in AREAS.items() if first in words), OTHER)
+
+
 # Free text a person typed (a reason, a role name) is never stored: only whether a reason was given, ids and keys.
 # ``auth.session_revoked``'s ``reason`` is a fixed code set by the code (logout, idle_timeout, totp_reset, ...).
 
@@ -732,8 +753,8 @@ _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "
 # One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
 # entry's name or a plan's price.
 _register(
-    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
-    "created",
+    "catalogs.entry_saved", "Catalog entry saved (provider, region, server plan, OS image or currency)",
+    "list", "fields", "created",
 )  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text

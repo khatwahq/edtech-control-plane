@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -30,7 +32,6 @@ import { useClientOptions } from "./useExpenseData";
 import { categoryName, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
 
-const BASE_CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 
 function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, error }: {
@@ -46,7 +47,7 @@ function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, er
   const matches = typed ? vendors.filter((vendor) => vendor.name.toLowerCase().includes(typed.toLowerCase())) : vendors;
   const exact = vendors.some((vendor) => vendor.name.toLowerCase() === typed.toLowerCase());
   return (
-    <V2Field label={tx("Vendor")} required error={error} htmlFor="expense-vendor">
+    <V2Field label={tx("Vendor")} required manage={<ManageListLink list="vendors" />} error={error} htmlFor="expense-vendor">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
           <div ref={field} className={cn(FIELD, open && "border-primary shadow-field-focus", invalid && "border-bad")}>
@@ -110,7 +111,9 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [spentOn, setSpentOn] = useState(cairoToday());
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState("EGP");
+  const [chosenCurrency, setCurrency] = useState("");
+  const { codes: currencies, preselect } = useCurrencies(vendor?.currency, chosenCurrency);
+  const currency = chosenCurrency || preselect;
   const [rate, setRate] = useState("");
   const [rateTyped, setRateTyped] = useState(false);
   const [mode, setMode] = useState<"company" | "service" | "client">("company");
@@ -153,7 +156,6 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const parsed = parseAmount(amount, currency);
   const rateValue = currency === HOME ? null : rateString(rate);
   const pounds = parsed.minor && rateValue ? worthInEgp(parsed.minor, currency, rateValue) : null;
-  const currencies = [...new Set([...BASE_CURRENCIES, ...(vendor?.currency ? [vendor.currency] : [])])];
   const paidOptions = [...new Set([...list.map((row) => row.paid_from), paidFrom].filter(Boolean))].sort();
 
   function validate(): Record<string, string> {
@@ -228,19 +230,19 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
         <V2Field label={tx("Date")} required>
           <DatePicker aria-label={tx("Date")} value={spentOn} display={(day) => formatDayIn(day, language)} onChange={(day) => day && setSpentOn(day)} className="h-8 flex-row-reverse justify-between rounded-md border-line-panel px-2.5 text-[13.5px] text-t1 shadow-none [&_svg]:size-3.5 [&_svg]:text-t3" />
         </V2Field>
-        <V2Field label={tx("Category")} required error={errors.category ? tx(errors.category) : null}>
+        <V2Field label={tx("Category")} required manage={<ManageListLink list="categories" />} error={errors.category ? tx(errors.category) : null}>
           <V2Select label={tx("Category")} value={categoryId} onValueChange={setCategoryId} invalid={Boolean(errors.category)} placeholder={tx("Choose")}
             options={(categories.currentData?.results ?? []).map((category) => ({ value: category.id, label: categoryName(category, language) }))} />
         </V2Field>
       </div>
 
-      <div className="grid grid-cols-2 items-start gap-3.5">
+      <div className="grid grid-cols-[2fr_3fr] items-start sm:grid-cols-2 gap-3.5">
         <V2Field label={tx("Amount")} required error={errors.amount ? tx(errors.amount) : null} htmlFor="expense-amount">
           <V2Input id="expense-amount" mono inputMode="decimal" dir="ltr" placeholder="0.00" value={amount} aria-invalid={Boolean(errors.amount) || undefined}
-            onChange={(event) => setAmount(event.target.value)} />
+            onChange={(event) => { setAmount(event.target.value); setCurrency(currency); }} />
         </V2Field>
-        <V2Field label={tx("Currency")} required>
-          <SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: language === "ar" ? currencyWord(code, language) : code }))} className="self-start" />
+        <V2Field label={tx("Currency")} required manage={<ManageListLink list="currencies" />}>
+          <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
         </V2Field>
       </div>
 

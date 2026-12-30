@@ -2003,24 +2003,34 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
   filter is refused (403) on both routes: filtered rows, or their count, would tell what the field hides.
 - The number of queries does not grow with the rows.
 
-### 6.2zk Settings, Catalogs: providers, regions and server plans (`catalogs/`)
+### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
-What a form may offer for a server. No new permission key and nothing seeded: the lists start empty.
+What a form may offer. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
+and GBP); the other lists start empty.
 
 | Action | Who | Server checks |
 | --- | --- | --- |
-| read the three lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| read the five lists (`GET /api/catalogs/`) | a server reader (`servers.view`, `servers.manage`, `servers.set_host_key`), through `for_user` | hidden entries included, each with its use count (`servers`) |
+| read the currencies alone (`GET /api/catalogs/currencies/`) | any signed-in staff member: a list of codes is no secret, and finance people may hold no server permission | hidden entries included, without the use count |
 | add (`POST /api/catalogs/<list>/`), edit, hide, show, make default (`PATCH .../<id>/`), order (`POST .../order/`) | `servers.manage` | checked first (403, audited); closed input; an edit names its version, an order the version of every entry of one list (428 `version_required`, 409 `stale_version`); a name once per list (409 `name_taken`); 100 entries a list (409 `list_full`) |
 | read or write a plan's `monthly_price_minor` and `currency` | the above **and** `servers.costs` | without it the two fields are absent from every answer, and a request that names one is refused (403, audited); both or neither (400 `price_incomplete`) |
 
 - **No step-up**, like the pipeline's lists (`pipeline.configure`) and a server's own cost.
 - **Nothing is deleted**: there is no DELETE route, an entry is hidden (`is_active` false). A region or a plan stays
   with its provider.
-- **One default** among the providers, and one among each provider's regions and plans; never a hidden one
+- **One default** among the providers, one among the OS images, one among the currencies, and one among each provider's regions and plans; never a hidden one
   (409 `default_hidden`). A new default clears the old one.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
-  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan. After
+  whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.
+- **A currency only says what a form offers.** Finance, expenses and leads never check a code against the list (they may
+  not import `catalogs`, import-linter): money in a hidden or missing currency is still recorded, corrected, credited,
+  refunded and reversed. Its use count is null, never 0: no honest count is possible without reading
+  `finance`, which `catalogs` may not import, and money its readers may not see.
+- **Which currencies.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
+  A code with three (KWD, BHD, JOD) or none (JPY) is refused (400 `currency_not_two_decimals`): a server's cost, its
+  text on the status pages, and the orders of the client activity page and file still write two decimals for every
+  currency, so an amount could be recorded or shown wrongly.
 - Audit: `catalogs.entry_saved` with the list, the field names and `created`, never a name or a price.
 
 ### 6.2zl Cloudflare's connection test (decision 50; `cloudflare/connection.py`; no screen)
@@ -2236,8 +2246,11 @@ read or written.
   a server a server reader, a staff member `users.view` or `users.manage` (or it is the reader), a role a role reader, a
   release, package or prospect its own reader (a prospect at the reader's scope), and a deployment (named by its server)
   a deploy reader who may see the client. Otherwise, and for every other type, it is null, the same as for a row that
-  does not exist. `search` looks in the action's key and label, the actor's label and the target's id, never in a
-  target's name, so a search cannot confirm a hidden name. `GET /api/audit/actions/` lists the fixed catalog.
+  does not exist. `search` looks in the action's key and label, the actor's label and name, the target's id, and an
+  invoice number or release tag in the details. It looks in a target's name only among the names this reader is shown
+  (the same `for_user` rows), so a search cannot confirm a hidden name. `search_action` names catalog actions whose words in the
+  reader's language match the search (the panel holds them) and only widens it; `area` keeps one part of the panel
+  (`audit/catalog.py`, `AREAS`). `GET /api/audit/actions/` lists the fixed catalog.
 - **Verification**: `manage.py verify_audit_chain [--from-seq N]` recomputes the chain with every key of the ring and
   exits non-zero at the first broken seq: a gap, a duplicate or out-of-order seq, a wrong `prev_hash`, a wrong hash, an
   unknown key id, or a head that does not name the last event.

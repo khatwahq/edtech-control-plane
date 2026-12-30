@@ -20,6 +20,7 @@ import { ClassifyDialog, ReverseDialog } from "../Payments";
 import { useFinanceText } from "../text";
 import { useGetOpenInvoicesQuery, useLinkPaymentMutation, useUnlinkPaymentMutation } from "./financePageApi";
 import { standing, useFinanceAccess } from "./hooks";
+import { InvoiceOrPayment } from "./PlainWords";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <li className="flex min-w-0 flex-col gap-0.5"><span className="text-[12px] text-t3">{label}</span><span className="break-words text-[13px] font-medium text-t1">{children}</span></li>;
@@ -38,6 +39,7 @@ export function PaymentSheet({ payment: row, reversal, close }: { payment: Payme
     <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
       <SheetFrame title={tx(row.kind === "refund" ? "Refund of {day}" : "Payment of {day}", { day: day(row.received_on) })} description={tx("Payment details")}>
         <SheetBody>
+          <InvoiceOrPayment />
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[20px] font-semibold text-t1">{money(row.amount_minor, row.currency)}</span>
             <PaymentFlags row={row} />
