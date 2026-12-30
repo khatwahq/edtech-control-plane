@@ -126,7 +126,7 @@ describe("Lead page: revealing a contact", () => {
     const user = userEvent.setup();
     open(SALES, (_request, url) => (url.pathname === "/api/crm/prospects/p1/reveal/" ? apiError(429, "throttled") : undefined));
     await user.click(await screen.findByRole("button", { name: "Show the phone" }));
-    expect(await screen.findByText(/Too many contact requests for now/)).toBeVisible();
+    expect(await screen.findByText("Too many contact requests. Try again later.")).toBeVisible();
     expect(screen.getByText(MASKED)).toBeVisible();
   });
 });

@@ -31,7 +31,7 @@ from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import report_keys, revenue, settlement
+from . import report_keys, revenue, settlement, signed_channel  # noqa: F401  (signed_channel: for learning)
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
