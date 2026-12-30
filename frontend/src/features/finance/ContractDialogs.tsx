@@ -5,17 +5,19 @@ import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
+import { CurrencySelect } from "@/components/ui/currency-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
-import { CurrencyField } from "./CurrencyField";
+import { ContractPlanField, type PlanChoice } from "./ContractPlanField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -28,11 +30,10 @@ import { useFinanceText } from "./text";
 
 type Commission = "" | "settings" | "custom" | "none";
 
-interface Draft {
+interface Draft extends PlanChoice {
   client: string;
   number: string;
   starts_on: string;
-  plan: string;
   fee: string;
   currency: string;
   signed_on: string;
@@ -52,6 +53,7 @@ function toDraft(contract?: Contract, client = ""): Draft {
     number: "",
     starts_on: "",
     plan: newest?.plan ?? "",
+    package: newest?.package ?? null,
     fee: amountText(newest?.base_fee_minor, currency),
     currency,
     signed_on: "",
@@ -65,7 +67,7 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
   if (needsClient && !draft.client) errors.client = "Choose the client.";
   if (needsNumber && !draft.number.trim()) errors.number = "Give the contract's number.";
   if (!draft.starts_on) errors.starts_on = "Choose the day this version starts.";
-  if (!draft.plan.trim()) errors.plan = "Give the plan's name.";
+  if (!draft.plan.trim()) errors.plan = "Choose or write the plan.";
   const currency = draft.currency.trim();
   if (!CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
   const fee = CURRENCY_RE.test(currency) ? parseAmount(draft.fee, currency) : { minor: null };
@@ -81,6 +83,7 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
   const version: VersionInput = {
     starts_on: draft.starts_on,
     plan: draft.plan.trim(),
+    ...(draft.package && { package: draft.package }),
     base_fee_minor: fee.minor,
     currency,
     billing_period: "month",
@@ -160,6 +163,9 @@ export function ClientPicker({ value, onChange, error }: { value: string; onChan
   );
 }
 
+/** The fields the form shows a refusal under. */
+const MARKED = ["client", "number", "starts_on", "plan", "base_fee_minor", "currency", "signed_on"];
+
 /**
  * The contract form (design/finance.md §1.1): a new contract with its first version, or a new version of a contract.
  * Nothing recorded is ever edited: a change of terms is a new version from a later day. Saving asks for a fresh code
@@ -202,9 +208,11 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
     onDone(result.data);
   }
 
-  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.join(" "));
+  // a refusal of a field this form does not mark (the API packs those of a first version and of its terms into one) is said at the foot
+  const unmarked = Object.keys(fields).some((name) => !MARKED.includes(name));
+  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   return (
-    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null}
+    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
       note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
       {!contract && pickClient && <><ClientPicker value={draft.client} onChange={(client) => set({ client })} error={errorFor("client")} /></>}
       {!contract && (
@@ -218,18 +226,17 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         hint={contract ? tx("After the newest version's start. The newest version ends the day before.") : undefined} error={errorFor("starts_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.starts_on} onChange={(starts_on) => set({ starts_on })} />
       </Field>
-      <Field required label={tx("Plan")} hint={tx("The commercial name of what the client signed for.")} error={errorFor("plan")}>
-        <Input maxLength={100} value={draft.plan} onChange={(event) => set({ plan: event.target.value })} />
-      </Field>
+      <ContractPlanField value={draft} recorded={contract?.versions.at(-1)} onChange={set} error={errorFor("plan")} />
       <FieldPair>
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencyField value={draft.currency} own={toDraft(contract).currency} onChange={(currency: string) => set({ currency })} error={errorFor("currency")} />
+        <CurrencySelect required label={tx("Currency")} value={draft.currency} onValueChange={(currency) => set({ currency })} error={errorFor("currency")} />
       </FieldPair>
-      <div className="flex flex-col gap-1.5 text-[13.5px] text-t1">
+      {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}
+      <div className="flex flex-col items-start gap-1.5">
         <span className="text-[12.5px] font-medium text-t2">{tx("Billing")}</span>
-        <span>{tx(BILLING_PERIOD_TEXT.month!)}</span>
+        <StatusBadge>{tx(BILLING_PERIOD_TEXT.month!)}</StatusBadge>
       </div>
       <Field label={tx("Signed on")} hint={tx("Leave empty if it is not signed yet.")} error={errorFor("signed_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.signed_on} onChange={(signed_on) => set({ signed_on })} />
