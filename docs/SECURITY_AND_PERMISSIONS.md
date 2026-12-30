@@ -2029,11 +2029,13 @@ and GBP); the other lists start empty.
   an invoice all keep the currency they have, even if it is hidden now. So does everything the panel computes (drafts,
   service charges at a price already approved, cost months) and everything a client's server reports: those keep their
   own checks. Reading, filtering and exporting never ask the list.
-- **Money already owed or in the books is never blocked either.** A payment or refund of a client that already has a
-  contract, an invoice, a payment, an adjustment or a service charge in the currency; the repayment of a loan in it; and
+- **Who already uses a currency may go on using it.** A payment or refund, a new contract, a contract's next version
+  and its commission terms, of a client that already has a contract, an invoice, a payment, an adjustment or a service
+  charge in the currency; the repayment of a loan in it; and
   a new month's exchange rate for a currency that a rate, any of those rows, an expense or a server's cost already
   holds (never a partner's entry: those records are private and in no report). So can the next bill
-  of a vendor that already has one in the currency (owner, 30 Dec); its answer lists them in `billed_in`. The same
+  of a vendor whose own currency it is, or that already has a bill in it, or one billed in it and paid in another (owner,
+  30 Dec); its answer lists those bills' currencies in `billed_in`. The same
   holds for a partner's entry (`currencies`) and for the cost of a server that had one in it.
 - **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
   `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's

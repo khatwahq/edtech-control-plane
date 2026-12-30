@@ -170,7 +170,7 @@ def record(
         group = active_category(chosen)
         lines = _lines(allocations, amount)
         require_listed(values["currency"], "currency", kept=billed_in(supplier, values["currency"]))
-        require_listed(values["fx_currency"], "fx_currency")
+        require_listed(values["fx_currency"], "fx_currency", kept=billed_in(supplier, values["fx_currency"]))
         step_up(actor, request)
         # guard: unscoped-ok: system write under the vendor lock
         row = Expense.objects.create(

@@ -251,6 +251,21 @@ def test_terms_keep_their_own_currency_and_the_contract_does_not_move_to_it(desk
     refused(again, "commission_terms.currency")
 
 
+def test_a_client_that_had_a_hidden_currency_gets_a_contract_in_it(desk):
+    ok(desk.payment(HELD))
+    hide(HELD)
+    ok(desk.contract(HELD, commission_terms=terms(currency=HELD)))
+    desk.client = make_client()
+    refused(desk.contract(HELD), "first_version.currency")
+
+
+def test_a_contract_goes_back_to_a_currency_it_had(desk):
+    contract = ok(desk.contract(HELD))
+    contract = ok(desk.next_version(contract, "EGP"))
+    hide(HELD)
+    ok(desk.next_version(contract, HELD, starts_on="2026-07-01"))
+
+
 def test_a_payment_and_a_refund_are_reversed(desk):
     rows = [ok(desk.payment(HELD)), ok(desk.refund(HELD))]
     hide(HELD)
@@ -382,6 +397,26 @@ def test_a_reversed_bill_of_a_hidden_currency_is_recorded_again(desk):
     hide(HELD)
     ok(desk.send("post", f"/api/finance/expenses/{wrong['id']}/reverse/", {"reason": "Wrong"}, "finance.expenses"))
     ok(desk.expense(HELD))
+
+
+def test_a_bill_in_a_hidden_currency_paid_in_another_is_recorded_again(desk):
+    wrong = ok(desk.expense("EGP", fx_rate="2.5", fx_currency=HELD))
+    hide(HELD)
+    ok(desk.send("post", f"/api/finance/expenses/{wrong['id']}/reverse/", {"reason": "Wrong"}, "finance.expenses"))
+    ok(desk.expense("EGP", fx_rate="2.6", fx_currency=HELD))
+    # guard: unscoped-ok: test
+    assert desk.actor.get(f"/api/finance/vendors/{Vendor.objects.get().pk}/").json()["billed_in"] == sorted(
+        [HELD, "EGP"]
+    )
+    other = ok(desk.vendor("EGP", name="Vendor B"))["id"]
+    refused(desk.expense("EGP", fx_rate="2.6", fx_currency=HELD, vendor=other), "fx_currency")
+
+
+def test_the_first_bill_of_a_vendor_is_in_its_own_currency(desk):
+    vendor = ok(desk.vendor(HELD))
+    hide(HELD)
+    assert vendor["billed_in"] == []
+    ok(desk.expense(HELD, vendor=vendor["id"]))
 
 
 def test_a_clients_own_currencies_are_offered_to_whoever_records_its_payment(desk):

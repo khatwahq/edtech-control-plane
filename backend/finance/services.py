@@ -33,6 +33,7 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from . import report_keys, revenue, settlement, signed_channel  # noqa: F401  (signed_channel: for learning)
+from .books import deals_in
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
@@ -243,15 +244,23 @@ def _terms_for(terms: dict | None, from_settings: bool, version_currency: str) -
     return _default_terms(version_currency)
 
 
-def _check_terms_currency(terms: dict | None, copied: bool, version_currency: str, newest=None) -> None:
-    """The terms' currency is the new version's own (already checked), the one the previous version's terms had, or a
-    listed one. Copied terms name ``commission_from_settings``: the request holds no currency of theirs."""
+def _had(client: Client, code: str) -> str | None:
+    """``code`` if the client deals in it already: hidden means not offered to new clients, and a client may go on."""
+    return code if deals_in(client, code) else None
+
+
+def _check_terms_currency(client: Client, terms: dict | None, copied: bool, version_currency: str, newest=None) -> None:
+    """The terms' currency is the new version's own (already checked), the one the previous version's terms had, one
+    the client deals in, or a listed one. Copied terms name ``commission_from_settings``: the request holds no currency
+    of theirs."""
     if terms is None or terms["currency"] == version_currency:
         return
     # guard: unscoped-ok: the terms of the locked contract's newest version
     before = CommissionTerms.objects.filter(contract_version=newest).first() if newest is not None else None
     field = "commission_from_settings" if copied else "commission_terms.currency"
-    require_listed(terms["currency"], field, kept=before.currency if before is not None else None)
+    # guard: not-a-secret: an ISO currency code
+    same = before is not None and before.currency == terms["currency"]
+    require_listed(terms["currency"], field, kept=terms["currency"] if same else _had(client, terms["currency"]))
 
 
 def _create_terms(actor, version: ContractVersion, terms: dict | None) -> CommissionTerms | None:
@@ -349,8 +358,8 @@ def create_contract(
         _check_package(first.get("package"))
         copied = terms is None and from_settings
         terms = _terms_for(terms, from_settings, first["currency"])
-        require_listed(first["currency"], "first_version.currency")
-        _check_terms_currency(terms, copied, first["currency"])
+        require_listed(first["currency"], "first_version.currency", kept=_had(client, first["currency"]))
+        _check_terms_currency(client, terms, copied, first["currency"])
         # checked before the step-up is spent: the mirror would be refused
         if client.support_until is not None and client.support_until < first["starts_on"]:
             raise Conflict(
@@ -415,9 +424,9 @@ def add_version(
         _check_package(data.get("package"))
         copied = terms is None and from_settings
         terms = _terms_for(terms, from_settings, data["currency"])
-        # a version that keeps the contract's currency is a renewal: never refused, even if the currency is hidden now
-        require_listed(data["currency"], "currency", kept=newest.currency if newest is not None else None)
-        _check_terms_currency(terms, copied, data["currency"], newest)
+        # a renewal, or a return to a currency the client had: never refused, even if the currency is hidden now
+        require_listed(data["currency"], "currency", kept=_had(client, data["currency"]))
+        _check_terms_currency(client, terms, copied, data["currency"], newest)
         _step_up(actor, request)
         created = _create_version(actor, contract, newest, data)
         stored_terms = _create_terms(actor, created, terms)
