@@ -62,7 +62,7 @@ hardening, the env files, nginx sites or the certificate.
 row locked at request); refused while the server has an active deployment.
 
 `requested` → (ssh-worker: host-key scan, no login) → `host_key_shown` → (Owner confirms) → `confirmed` → (Owner
-runs, after the pin's 1-hour hold) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
+runs; after the pin's 1-hour hold if the server was prepared before) → `fetching` (default worker) → `baseline` (ssh-worker, as root; §8) → `running`
 (ssh-worker, as root) → `closing` →
 **`ok`** | **`key_left`**; any step → **`failed`** with a fixed `failure_code`. Each step claims the row in its
 state, so a lost or repeated task does nothing. The beat tick fails a row stuck past its deadline (`timeout`).
@@ -78,7 +78,7 @@ status is 0. Anything else, a missing or unparsable last line included, is `fail
 
 The host key: the scan presents the server's Ed25519 fingerprint. If the server has no pin, the Owner compares it
 with the provider's console and confirms it: the panel pins it through `fleet.set_host_key` (the existing path:
-step-up `servers.set_host_key`, every Owner told, **the 1-hour hold**, any Owner can revert). If a pin exists and
+step-up `servers.set_host_key`, every Owner told; **a new server has no hold**, a server prepared before has the 1-hour hold). If a pin exists and
 matches, the job goes straight to `confirmed`; if it differs, the job fails `host_key_mismatch` with the critical
 host-key alert. Every later connection pins it before authentication; a pin changed after the confirmation refuses
 `host_key_changed`.

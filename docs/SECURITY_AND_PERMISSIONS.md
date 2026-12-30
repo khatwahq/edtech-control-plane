@@ -221,9 +221,11 @@ with object lock or an append-only key would prevent the deletion; PHASES.md).
   creation too). A mismatch fails closed with a critical alert (`server.host_key_mismatch`, one per server, reason
   and presented key: another presented key is a new alert), before authentication. The ssh-worker re-reads the
   address and the pin at connect time.
-- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key, the first pin of
-  a planned server included (`servers.set_host_key`, step-up each time), notifies every Owner and starts a 1-hour
-  hold, during which the
+- **The 1-hour hold** (design/phase-3.md §2.1). Every setting or change of the address or host key
+  (`servers.set_host_key`, step-up each time) notifies every Owner. **A server that was never prepared or deployed**
+  (status `planned`, no installed release; no status leads back to `planned`) takes it at once: nothing of ours is on it
+  (owner, 17 Dec 2026), and only Prepare may connect to it. Marking it as set up by hand, without Prepare, starts the hold at
+  that moment. For every other server it starts a 1-hour hold, during which the
   ssh-worker refuses every connection to that server (`host_hold`). The values before the change are kept. A change
   during a hold keeps those values and restarts the hour (A → B → C: still revertible to A, the hold ends an hour
   after C). Setting a value back is a change like any other (A → B → A starts a new hold). Only an Owner can end a hold
