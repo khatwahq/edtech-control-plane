@@ -53,7 +53,7 @@ DERIVED_PREFIXES = ("www.", "api.", "dashboard.")
 # server has the webhook's secret; from then on (``webhook_due``) an apply sends it too, so that it cannot be lost by a
 # change, and one that the service did not keep is never called right.
 PROTECTION = ("require_signed_urls", "allowed_domains_enabled", "allowed_domains")
-PLAYER = ("player_settings_source", "player_settings")
+PLAYER = ("player_settings_source", "player_settings", "watermark_enabled", "watermark_settings")
 DRM = ("drm_policy", "basic_drm_enabled")
 WEBHOOK = ("webhook_url", "webhook_enabled", "webhook_events")
 GROUPS = {"protection": PROTECTION, "drm": DRM, "player": PLAYER, "webhook": WEBHOOK}
@@ -65,11 +65,24 @@ PLAYER_COLOUR = "#64748B"
 # Full screen too: on an iPhone it opens the system's own player. The client's page has a full-screen button of its own.
 # And ``featuresModal``, the bar's window that lists the player's features and its keyboard keys; the keys themselves
 # (``shortcuts``) still work.
-PLAYER_OFF = ("download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen", "featuresModal")
+PLAYER_OFF = (
+    "download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen", "featuresModal", "watermark",
+)  # fmt: skip
+# The student's name, phone and date come with the signed link, and ``watermark_enabled`` shows them. The player's own
+# ``watermark`` feature is not what draws them: the platform tested this whole set on a real library with it off. Small,
+# because the service writes them on one line and cuts it at the edge: in its "md" they do not fit a phone.
+WATERMARK = {
+    "opacity": 0.38,
+    "font_size": "sm",
+    "color": "#FFFFFF",
+    "move_interval_seconds": 5,
+    "show_ip": False,
+    "show_session_code": False,
+}
 # Named even where the service's default is the same: what a change does to an option it does not name is undocumented.
 PLAYER_ON = (
     "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl", "repeat",
-    "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization", "watermark",
+    "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
     "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "shortcuts", "contextMenuBlock", "tokenRefresh",
 )  # fmt: skip
 CONTROLS = ("play", "volume", "speed", "captions", "quality", "seek")
@@ -115,7 +128,7 @@ def colour_of(client: Client) -> str:
 
 
 def player(colour: str) -> dict:
-    """The whole object, the same for every client but for its colour: a part of it could reset the rest."""
+    """Both objects whole, the same for every client but for the colour: a part of one could reset the rest."""
     return {
         "player_settings_source": "custom",
         "player_settings": {
@@ -126,6 +139,8 @@ def player(colour: str) -> dict:
             "logo_position": "none",
             "features": {**dict.fromkeys(PLAYER_ON, True), **dict.fromkeys(PLAYER_OFF, False)},
         },
+        "watermark_enabled": True,
+        "watermark_settings": dict(WATERMARK),
     }
 
 
