@@ -1,14 +1,21 @@
-import type { PrepareRun } from "./prepareApi";
+import type { PrepareRun, PrepareView } from "./prepareApi";
 
 /** Failures after which `server-harden.sh` may have turned root login off without the panel knowing. */
-const UNKNOWN_END = ["harden_lost", "harden_no_result", "timeout"];
+const UNKNOWN_END = ["harden_lost", "harden_no_result", "timeout", "worker_error"];
+
+/**
+ * The end of the key itself, which is its own part: a line that an earlier, expired key left behind has the same
+ * comment, so the comment would find that one. Short, because it is typed by hand in the provider's console.
+ */
+const endOfKey = (publicKey: string | undefined) => publicKey?.match(/AAAA[A-Za-z0-9+/=]+/)?.[0].slice(-12);
 
 /**
  * The way back when the last step's session was lost: root login may be off, so "Run again" cannot log in
  * (docs/design/prepare-server.md, `harden_lost`). Open when this run reached that step; folded under `auth_refused`,
  * which is what the next try then ends with.
  */
-export function RootRecovery({ label, run }: { label: string; run: PrepareRun }) {
+export function RootRecovery({ view, run }: { view: PrepareView; run: PrepareRun }) {
+  const end = endOfKey(view.provisioning_key?.public_key);
   const reached = UNKNOWN_END.includes(run.failure_code) && run.stages.some((stage) => stage.name === "harden");
   if (!reached && run.failure_code !== "auth_refused") return null;
   return (
@@ -30,8 +37,15 @@ export function RootRecovery({ label, run }: { label: string; run: PrepareRun })
           Run: <code className="break-all">rm /etc/ssh/sshd_config.d/00-hardening.conf &amp;&amp; systemctl reload ssh</code>
         </li>
         <li>
-          Run: <code className="break-all">grep -c cp-bootstrap-{label} /root/.ssh/authorized_keys</code>. If it prints 0, add the key line that
-          this dialog shows after <b>Run again</b>.
+          {end ? (
+            <>
+              Run: <code className="break-all">grep -cF &apos;{end}&apos; /root/.ssh/authorized_keys</code> (the end of the panel&apos;s present
+              key). If it prints 0, add the key line that this dialog shows after <b>Run again</b>. An older line ending{" "}
+              <code className="break-all">cp-bootstrap-{view.server.label}</code> does not count.
+            </>
+          ) : (
+            <>The panel&apos;s key has expired. Press <b>Run again</b>, make a new key, and add the line that this dialog then shows.</>
+          )}
         </li>
         <li>
           Type <code>logout</code>, turn VNC off again, and press <b>Run again</b>. The last step closes root and password login again.

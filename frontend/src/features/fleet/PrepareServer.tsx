@@ -401,7 +401,7 @@ function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; on
         <p className="font-medium">The prepare failed.</p>
         <p>{prepareFailureText(run.failure_code)}</p>
       </Note>
-      <RootRecovery label={view.server.label} run={run} />
+      <RootRecovery view={view} run={run} />
       {run.baseline && <BaselineRows baseline={run.baseline} />}
       {setupRan && <ResultRows run={run} />}
       {run.stages.map((stage) => stage.summary?.reason ? <p key={stage.name} className="text-sm text-t2">{stage.summary.reason}</p> : null)}
