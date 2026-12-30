@@ -13,7 +13,7 @@ permission and no write. Each page is one request that joins what the other apps
 | Client | `client` = an id. What belongs to the whole company is then `null`, with `why` = `company_wide` |
 | Counted | A client counts in the totals only when it is a customer (`kind`), is live (`stage`) and has a go-live day (`went_live_at`), and only from that Cairo day on. Trials, our own clients and the days before go-live stay stored and are in no total, no month, no trend and no comparison. The rule is in one place, `fleet.models.in_totals` and `counted_days` |
 | Money | An amount that was invoiced or paid is real and stays in, whoever the client is. A ratio, as the money per student, has the same clients above and below the line |
-| One client that is not counted | Asked for by `client`, the report is of its own numbers, and `client.counted` is `false`. For a counted one `client.counted_from` is the day it went live |
+| One client that is not counted (a trial, our own, an archived one) | Asked for by `client`, the report is of its own numbers, and `client.counted` is `false`. For a counted one `client.counted_from` is the day it went live |
 | Not known | `null` and never zero: the page says «مش متقاس». `why` or a count of clients (`measured` of `clients`) says the reason |
 | Permission | that of the pages the figures come from. Without it: 403, nothing partial |
 | Months | the period's own, and at least the last 6, ending with the period's last month; 24 at most |

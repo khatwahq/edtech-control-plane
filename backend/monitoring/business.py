@@ -329,10 +329,13 @@ MEASURED_DAYS = 7  # a client whose newest number is older than this is not meas
 def students_near(user, day: date, client=None) -> tuple[dict, int, int]:
     """``({client id: students}, clients measured, clients there are)`` at the end of ``day``: each client's newest
     known total of the week that ends with it, over the clients that count that day (``fleet.models.in_totals``).
-    ``client``: that one alone, counted or not. Archived clients are not counted among those there are."""
+    ``client``: that one alone, counted or not, archived or not. An archived one is in no total."""
     # guard: unscoped-ok: the number of clients, for a reader of every client's business numbers
-    clients = Client.objects.exclude(status=Client.Status.ARCHIVED)
-    clients = in_totals(clients, day) if client is None else clients.filter(pk=client.pk)
+    clients = Client.objects.all()
+    if client is None:
+        clients = in_totals(clients.exclude(status=Client.Status.ARCHIVED), day)
+    else:
+        clients = clients.filter(pk=client.pk)
     rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics")).filter(
         day__gt=day - timedelta(days=MEASURED_DAYS), day__lte=day, students_total__isnull=False
     )
