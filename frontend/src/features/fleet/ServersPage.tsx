@@ -71,9 +71,9 @@ function ServerRow({ row, now, to, state, closed }: { row: FleetRow; now: string
     <div role="row" className={cn(GRID, "relative min-h-[60px] items-center rounded-[10px] px-3.5 hover:bg-soft focus-within:bg-blue-tint focus-within:shadow-[inset_0_0_0_2px_var(--color-primary)] max-[640px]:py-2.5")}>
       <div role="cell" className="flex min-w-0 flex-col items-start gap-[3px]">
         <Link to={to} state={state} title={row.label} className="max-w-full outline-none after:absolute after:inset-0">
-          <Mono className="block truncate text-[12.5px] font-medium text-t1">{row.label}</Mono>
+          <Mono className="block truncate text-[12.5px] font-medium text-t1 max-[640px]:whitespace-normal max-[640px]:wrap-anywhere ar:text-end">{row.label}</Mono>
         </Link>
-        <span dir="auto" className="max-w-full truncate text-[12px] text-t3">{row.client_name ?? tx("No client")}</span>
+        <span dir="auto" title={row.client_name ?? undefined} className="max-w-full truncate text-[12px] text-t3 max-[640px]:whitespace-normal max-[640px]:wrap-anywhere">{row.client_name ?? tx("No client")}</span>
         <span className="hidden items-center gap-2 max-[640px]:flex">
           {role !== "none" && <StatusBadge>{tx(ROLE[role])}</StatusBadge>}
           {row.version && <Mono className="text-[12px] text-t2">{row.version}</Mono>}

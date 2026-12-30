@@ -55,6 +55,15 @@ describe("Servers page", () => {
     expect(screen.getByText("4 of 4 servers · click a row to open the server page")).toBeVisible();
   });
 
+  it("on a phone a long name wraps instead of being cut, and in Arabic the role is «إنتاج» or «تجربة»", async () => {
+    renderApp("/servers", { ...VIEWER, language: "ar" }, serve());
+    const uat = await screen.findByRole("row", { name: /client-02-uat/ });
+    expect(within(uat).getAllByText("تجربة").length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("row", { name: /client-01-prod/ })).getAllByText("إنتاج").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/Production|Staging/);
+    for (const text of ["client-02-uat", "Client Two"]) expect(within(uat).getByText(text)).toHaveClass("max-[640px]:whitespace-normal", "max-[640px]:wrap-anywhere");
+  });
+
   it("every pill's number is what a click on it shows, and All is their sum", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/servers", VIEWER, serve());
