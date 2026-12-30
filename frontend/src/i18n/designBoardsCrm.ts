@@ -73,7 +73,7 @@ export const CRM_AR: Record<string, string> = {
   "After you save, press “Convert to client” above.": "بعد الحفظ، دوس «حوّل لعميل» اللي فوق.",
   // marking it lost
   "Mark as lost": "علّمه إنه خسارة", "Mark lost": "سجّل الخسارة", "Mark {name} lost": "سجّل إننا خسرنا {name}", "Its open follow-ups are cancelled. It can be reopened later.": "المتابعات المفتوحة هتتلغي. وتقدر تفتحه تاني بعدين.", "Lead marked lost.": "اتسجّل إننا خسرناه.",
-  "Reason": "السبب", "Choose a reason": "اختار سبب", "Description · section": "التفاصيل", "This reason needs a few words.": "السبب ده محتاج كلمتين توضيح.",
+  "Reason": "السبب", "Choose a reason": "اختار سبب", "Description · control": "التفاصيل", "This reason needs a few words.": "السبب ده محتاج كلمتين توضيح.",
   // the conversion
   "Convert to client": "حوّل لعميل", "Convert {name} to a client": "حوّل {name} لعميل", "Convert": "حوّله", "Converting…": "بنحوّله…", "{name} is now a client": "{name} بقى عميل", "Record the contract": "سجّل العقد", "Open {name}": "افتح {name}", "Open the client": "افتح صفحة العميل",
   "{name} was created as a customer client in UAT. The lead stays converted and keeps its history.": "اتعمل عميل باسم {name} على بيئة UAT. وصفحة العميل المحتمل فضلت زي ما هي بكل اللي حصل فيها.", "No contract was recorded: the price and terms belong to the client's finance page.": "العقد لسه متسجّلش: السعر والشروط مكانهم صفحة مالية العميل.",
