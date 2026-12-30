@@ -1,4 +1,4 @@
-"""The export API (decision 56). No screen uses it yet.
+"""The export API (decision 56).
 
 | Route | Method | Permission |
 | --- | --- | --- |
@@ -19,6 +19,11 @@ from rest_framework.views import APIView
 
 from . import services
 from .throttles import ExportThrottle
+
+CONTENT_TYPES = {
+    "csv": "text/csv; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
 
 # What a body that is not JSON becomes: a field the service knows nothing of, so it refuses it as any other bad request.
 # A mapping, because the CSRF check looks for its token in the body of a form.
@@ -56,7 +61,7 @@ class ExportView(APIView):
 
     def post(self, request):
         file = services.create(request.user, request.data, request=request._request)
-        response = HttpResponse(file.content, content_type="text/csv; charset=utf-8")
+        response = HttpResponse(file.content, content_type=CONTENT_TYPES[file.format])
         response["Content-Disposition"] = f'attachment; filename="{file.name}"'
         response["Cache-Control"] = "no-store"
         response["X-Content-SHA256"] = file.sha256

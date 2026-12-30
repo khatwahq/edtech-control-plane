@@ -567,6 +567,9 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
 The saved filters: `assignee=me`, `next=today`, `next=overdue`, `never_contacted=true`; also `priority=` and the sort `-priority`.
 `counts/` gives `mine`, `due_today`, `overdue` and `never_contacted` over the open leads, as those filters list them.
 
+**As a file**: dataset `leads` of `POST /api/exports/` (SECURITY_AND_PERMISSIONS.md §6.2zh) takes the same filters and sort,
+and gives the same rows, whole, with the phone masked.
+
 **In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
 `version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.
 
@@ -594,7 +597,8 @@ stage, the follow-up it completes, the next one), with three additions:
 - `GET /api/crm/activity/summary/`: `totals` and `sellers`, each with calls today and how many were answered, WhatsApp messages and
   meetings today, and since **Saturday**: calls, leads contacted, follow-ups done; and follow-ups still overdue. "Answered" is a call
   with any result but no answer, busy or wrong number. A lead two sellers spoke to counts once in the total and for each of them.
-- The Excel file of this list comes with the leads' export.
+- **As a file**: dataset `crm_activity` of `POST /api/exports/` (SECURITY_AND_PERMISSIONS.md §6.2zh) takes the same filters and
+  gives the same rows, whole, in CSV or Excel.
 
 **Sales Today (Screen 74)**, `GET /api/crm/today/`, for `crm.view` or `crm.manage`. `assignee` = `me` (default), or `anyone` or an id at
 scope `all`. One request holds the page:

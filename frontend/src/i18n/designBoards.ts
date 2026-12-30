@@ -5,6 +5,7 @@ import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
 import { PAYMENTS_AR } from "./designBoardsPayments";
 import { SUSPENSION_AR } from "./designBoardsSuspension";
+import { VIDEO_AR } from "./designBoardsVideo";
 
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
 const BASE_AR: Record<string, string> = {
@@ -917,4 +918,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...VIDEO_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
