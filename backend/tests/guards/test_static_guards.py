@@ -168,6 +168,9 @@ def test_catalog_is_exactly_what_is_built():
         "aireviewer.manage",
         "aireviewer.keys",
         "aireviewer.costs",
+        "video.view",
+        "video.manage",
+        "video.costs",
     }
 
 
@@ -507,6 +510,7 @@ def test_no_module_but_the_listed_network_modules_imports_a_network_client():
         "monitoring/contabo.py",
         "aireviewer/client.py",
         "cloudflare/api.py",
+        "remote/vstream.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 
