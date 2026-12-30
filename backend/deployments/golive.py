@@ -56,7 +56,7 @@ _MESSAGES = {
     "golive_server_unproven": "A server has no verified deployment of its installed release with a signed "
     "release.json that the server itself checked: deploy a signed release to it in UAT first.",
     "golive_scripts_too_old": "A server has not confirmed in the last 24 hours that it can be marked Live. Check the "
-    "servers first; if one is too old, update its server scripts. No demo data was removed.",
+    "servers and read each one's answer: an unfinished deploy ends by itself, old server scripts need an update.",
     "offsite_backup_missing": "A server has no ok off-site backup in the last 26 hours. An Owner may go live anyway "
     "with a written reason.",
 }
@@ -318,8 +318,8 @@ def finish(purge_id) -> str | None:
             where = f" on server {failed.server.label}" if failed is not None else ""
             subject = f"{client.name} did not go live"
             body = f"Go-live failed{where} ({code}). The client is still in UAT; ask for go-live again."
-            if any(row.applied or row.may_have_removed for row in rows):
-                body += " Demo data was or may have been removed already; the go-live screen says from which server."
+            if purge.demo_data_removed(client) != "no":  # by this attempt or an earlier one
+                body += " Demo data was or may have been removed already, by this attempt or an earlier one."
             transaction.on_commit(lambda: accounts.notify_owners(subject, body))
             return run.state
         offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK

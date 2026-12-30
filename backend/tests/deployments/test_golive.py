@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from importlib import import_module
 
 import pytest
+from django.apps import apps
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
@@ -524,6 +526,10 @@ def test_an_unmarked_server_is_never_taken_for_a_live_one(
 SECOND = "198.51.100.77"
 
 
+def on_second(pk) -> bool:
+    return DemoPurgeServer.objects.get(pk=pk).server.address == SECOND  # guard: unscoped-ok: test
+
+
 def second_server(world, monkeypatch) -> Server:
     """Another server in service of the client, with the first one's proof (the gate itself is tested above)."""
     first = Server.objects.get(pk=world.server.pk)
@@ -610,6 +616,8 @@ def test_go_live_is_refused_until_every_server_said_it_can_finish(
         (stage_line("ready", stage="other"), "unexpected_result"),
         (stage_line("set", stage="live"), "unexpected_result"),  # the answer of the other verb
         (stage_line("refused", reason="not_uat", exit_code=6, stage="unset"), "not_uat"),
+        (stage_line("refused", reason="deploy_running", exit_code=3, stage=None), "deploy_running"),
+        (stage_line("failed", reason="config_error", exit_code=4, stage=None), "config_error"),
     ],
 )
 def test_no_other_answer_lets_a_purge_start(
@@ -710,6 +718,46 @@ def test_the_record_says_when_demo_data_may_be_gone(
         assert found[0].details["reason"] == shown["failure_code"] and found[0].details["counts"]
         assert found[0].details["backup_id"] == shown["backup_id"]
     assert ("may have been removed" in notices[-1][1]) is maybe
+    assert removed(boss, world) == ("maybe" if maybe else "no")
+
+
+def removed(actor, world) -> str:
+    return actor.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_data_removed"]
+
+
+def test_a_retry_that_deletes_nothing_still_says_an_earlier_run_did(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    """The first server is purged and the second's backup fails; asked again, the first has nothing left to remove."""
+    proven(clock, world, fake)
+    second_server(world, monkeypatch)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    assert removed(boss, world) == "no"
+    server.by_address[SECOND, "apply"] = {"status": "failed", "reason": "backup_failed", "exit_code": 1}
+    first = Server.objects.get(pk=world.server.pk).address
+    for _ in range(2):
+        assert promote(boss, clock, world, capture=capture).status_code == 202
+        server.tasks.sort(key=lambda task: on_second(task[1]))  # the first server's row runs first
+        purged()
+        assert_still_uat(world)
+        assert removed(boss, world) == "yes" and "removed already" in notices[-1][1]
+        server.by_address[first, "dry-run"] = {"status": "nothing"}
+    shown = boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_purge"]
+    assert shown["failure_code"] == "backup_failed" and not any(row["deleted"] for row in shown["servers"])
+
+
+def test_an_attempt_from_before_the_column_counts_as_maybe(
+    clock, world, fake, fake_zot, django_capture_on_commit_callbacks
+):
+    proven(clock, world, fake)
+    capture = django_capture_on_commit_callbacks
+    assert promote(owner_actor(clock), clock, world, capture=capture).status_code == 202
+    rows = DemoPurgeServer.objects.all()  # guard: unscoped-ok: test
+    migration = import_module("deployments.migrations.0022_golive_check")
+    for plan, answer in (("", "no"), (DIGEST, "maybe")):
+        rows.update(state="failed", plan_sha256=plan)
+        migration.unknown_applies(apps, connection.schema_editor())
+        assert purge.demo_data_removed(client_of(world)) == answer
 
 
 def test_a_purge_that_ran_out_of_time_may_have_removed_the_data(
@@ -720,6 +768,7 @@ def test_a_purge_that_ran_out_of_time_may_have_removed_the_data(
     assert promote(owner_actor(clock), clock, world, capture=capture).status_code == 202
     rows = DemoPurgeServer.objects.all()  # guard: unscoped-ok: test
     rows.update(state="running", ready=True, plan_sha256=DIGEST)
+    assert purge.demo_data_removed(client_of(world)) == "maybe"  # the apply may be running now
     server.tasks.clear()
     with capture(execute=True):
         assert purge.tick(timezone.now() + purge.QUEUE_LIMIT + timedelta(minutes=1)) == 1

@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from fleet.models import Client, Server
@@ -493,6 +494,18 @@ def tick(now=None) -> int:
     for pk in waiting.values_list("pk", flat=True):
         _send(FINISH, pk)
     return done
+
+
+def demo_data_removed(client: Client) -> str:
+    """Over every go-live attempt of the client, not the latest alone: a retry may end before it deletes anything, after
+    an earlier run did. ``yes``: a server confirmed it. ``maybe``: an answer that did not say, or an apply that may be
+    running now. ``no``: only when it is certain."""
+    # guard: unscoped-ok: every purge row of a client the caller found
+    rows = DemoPurgeServer.objects.filter(purge__client=client)
+    if rows.filter(applied=True).exists():
+        return "yes"
+    running = Q(state=S.RUNNING, purged=False) & ~Q(plan_sha256="")
+    return "maybe" if rows.filter(Q(may_have_removed=True) | running).exists() else "no"
 
 
 def data(purge: DemoPurge | None) -> dict | None:

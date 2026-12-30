@@ -6,6 +6,13 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def unknown_applies(apps, schema_editor):
+    """Attempts from before the column: a plan was known, the server failed and nothing says it was purged. Which of
+    them sent an apply was not recorded, so each one may have removed its demo data."""
+    rows = apps.get_model("deployments", "DemoPurgeServer").objects.using(schema_editor.connection.alias)
+    rows.filter(state="failed", purged=False).exclude(plan_sha256="").update(may_have_removed=True)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -47,4 +54,5 @@ class Migration(migrations.Migration):
                 'ordering': ['-created_at', 'id'],
             },
         ),
+        migrations.RunPython(unknown_applies, migrations.RunPython.noop, elidable=True),
     ]

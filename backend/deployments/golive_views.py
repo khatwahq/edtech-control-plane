@@ -71,6 +71,7 @@ class GoLiveView(APIView):
                 "server_checks": [] if client.went_live_at else purge.checks_data(client, golive.servers_of(client)),
                 "record": data,
                 "demo_purge": purge.data(run),
+                "demo_data_removed": purge.demo_data_removed(client),
             }
         )
 
