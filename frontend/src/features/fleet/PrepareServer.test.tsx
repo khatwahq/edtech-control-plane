@@ -74,11 +74,13 @@ async function openPrepare(user: ReturnType<typeof userEvent.setup>) {
 
 const STEP_MARKS = /^(First add this one line|The panel's setup key for this server was not made|The server showed this fingerprint|Release .* sets the server up|The one-hour wait|Reading the server|The files$|Prepare did not finish\.$|The server is set up, but)/;
 
-/** What each of the four stages says of itself, in their order. */
+/** What each stage says of itself, in their order. */
 const stagesOf = (dialog: ReturnType<typeof within>) => within(dialog.getByRole("list", { name: "Stages" })).getAllByRole("listitem").map((item) => item.lastElementChild!.textContent);
 
+const waiting = (count: number) => Array<string>(count).fill("not started");
+
 /** The values a script reported, by their name. */
-function reported(dialog: ReturnType<typeof within>, script: "Base system" | "Server user and folders"): Record<string, string | null> {
+function reported(dialog: ReturnType<typeof within>, script: "Base system" | "Server user and folders" | "The platform's files"): Record<string, string | null> {
   const terms = [...dialog.getByLabelText(script, { selector: "dl" }).querySelectorAll("dt")];
   return Object.fromEntries(terms.map((term) => [term.textContent, term.nextElementSibling!.textContent]));
 }
@@ -212,7 +214,7 @@ describe("Prepare server", () => {
     expect(dialog.getByText("Release v1.3.0 sets the server up. It can take several minutes.")).toBeVisible();
     await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
     await user.click(dialog.getByRole("button", { name: "Start preparing" }));
-    await waitFor(() => expect(stagesOf(dialog)).toEqual(["done", "done", "running now", "not started"]));
+    await waitFor(() => expect(stagesOf(dialog)).toEqual(["done", "done", "running now", ...waiting(5)]));
     expect(sent).toEqual([{ confirm: "fresh-box" }]);
   });
 
@@ -297,13 +299,47 @@ const BASELINE_OK = {
   ssh_include: "present", timezone: "Africa/Cairo", reason: "",
 };
 
+describe("Prepare server: the app folder, after the setup", () => {
+  const started = { name: "app" as const, started_at: "2026-12-16T12:20:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" };
+
+  it("shows the step while it runs", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "app", stages: [started] }) })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText("The platform's files").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(stagesOf(dialog)).toEqual(["done", "done", "done", "running now", ...waiting(4)]);
+  });
+
+  it("never says it was done for an older release that has no such step", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "closing" }) })));
+    const dialog = await openPrepare(user);
+    expect(stagesOf(dialog)).toEqual(["done", "done", "done", "running now"]);
+    expect(dialog.queryByText("The platform's files")).toBeNull();
+  });
+
+  it("a failed step shows its reason and its log", async () => {
+    const user = userEvent.setup();
+    const reason = "uid 1000 is taken by ubuntu";
+    const stage = { ...started, exit_status: 1, summary: { status: "failed", exit_code: 1, changed: 0, reason }, log: "server-app: stopped" };
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "failed", failure_code: "app_failed", stages: [stage] }) })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText(PREPARE_FAILURE_TEXT.app_failed!)).toBeVisible();
+    expect(dialog.getByText(reason)).toBeVisible(); // in the open, not behind the details
+    await user.click(dialog.getByText("Technical details"));
+    expect(dialog.getByText("server-app: stopped")).toBeVisible();
+    expect(reported(dialog, "The platform's files")).toEqual({ Result: "failed", "Exit code": "1", "Changes made": "0" });
+    expect(dialog.getByRole("button", { name: "Start again" })).toBeVisible();
+  });
+});
+
 describe("Prepare server: the server baseline (GAP 4b)", () => {
   it("shows the baseline running before the platform setup", async () => {
     const user = userEvent.setup();
     const at = run({ state: "baseline", confirmed_fingerprint: PIN, deadline: "2026-12-16T12:25:00Z" });
     renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: at })));
     const dialog = await openPrepare(user);
-    expect(stagesOf(dialog)).toEqual(["done", "running now", "not started", "not started"]);
+    expect(stagesOf(dialog)).toEqual(["done", "running now", ...waiting(6)]);
     expect(dialog.getByText("This stage stops by itself at 16 Dec 2026, 14:25 at the latest.")).toBeVisible();
   });
 

@@ -24,7 +24,9 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 GIT_SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")  # the dispatcher's form: no pre-release
-RESERVED = frozenset({"edtech-ops.pub", "SHA256SUMS"})  # the two files the panel writes next to the scripts itself
+RESERVED = frozenset(
+    {"edtech-ops.pub", "SHA256SUMS", "recovery.pub", "owner-keys.pub"}
+)  # what the panel writes next to the scripts
 REQUIRED = (
     "edtech-ops-setup.sh",
     "deploy.sh",
@@ -59,13 +61,10 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def listed(release: Release) -> Listed:
-    """The release's pinned server scripts, or ``Refused``: ``release_not_deployable`` (withdrawn, integrity alert),
-    ``invalid_version`` (not vX.Y.Z), ``release_not_verified`` (no verified pair, or the stored bytes changed),
-    ``no_server_scripts`` (before v1.3.0), ``bad_server_scripts`` (a name or a sha256 out of form),
-    ``server_scripts_incomplete`` (a file setup needs is missing), ``baseline_missing`` (no ``server-baseline.sh``:
-    built before the platform's baseline, GAP 4b), ``git_sha_mismatch`` (release.json names another
-    commit than the one the tag pointed at when the panel first saw it)."""
+def signed(release: Release) -> dict:
+    """The verified ``release.json`` of a release a server may be prepared from, or ``Refused``:
+    ``release_not_deployable`` (withdrawn, integrity alert), ``invalid_version`` (not vX.Y.Z), ``release_not_verified``
+    (no verified pair, or the stored bytes changed)."""
     if release.withdrawn or release.integrity_alert:
         raise Refused("release_not_deployable")
     if not isinstance(release.tag, str) or len(release.tag) > 32 or not VERSION.fullmatch(release.tag):
@@ -84,6 +83,16 @@ def listed(release: Release) -> Listed:
         raise Refused("release_not_verified") from None
     if not isinstance(data, dict):
         raise Refused("release_not_verified")
+    return data
+
+
+def listed(release: Release) -> Listed:
+    """The release's pinned server scripts, or ``Refused``: whatever ``signed`` refuses,
+    ``no_server_scripts`` (before v1.3.0), ``bad_server_scripts`` (a name or a sha256 out of form),
+    ``server_scripts_incomplete`` (a file setup needs is missing), ``baseline_missing`` (no ``server-baseline.sh``:
+    built before the platform's baseline, GAP 4b), ``git_sha_mismatch`` (release.json names another
+    commit than the one the tag pointed at when the panel first saw it)."""
+    data = signed(release)
     scripts = data.get("server_scripts")
     if scripts is None:
         raise Refused("no_server_scripts")
@@ -105,14 +114,6 @@ def listed(release: Release) -> Listed:
     if not isinstance(git_sha, str) or not GIT_SHA.fullmatch(git_sha) or git_sha not in (release.commit_sha,):
         raise Refused("git_sha_mismatch")
     return Listed(git_sha, dict(sorted(files.items())))
-
-
-def usable(release: Release) -> bool:
-    try:
-        listed(release)
-    except Refused:
-        return False
-    return True
 
 
 def check_file(listing: Listed, name: str, content: bytes) -> None:
