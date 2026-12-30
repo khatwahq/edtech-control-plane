@@ -170,7 +170,7 @@ export function FleetStatusPage() {
                             <p className="m-0 min-w-[9rem] whitespace-normal text-[12px] text-t3">
                               {row.client_name ? <span dir="auto">{row.client_name}</span> : tx("No client")}
                               {row.stage && <>{" "}<span className="whitespace-nowrap">· {tx(STAGE_TEXT[row.stage] ?? row.stage)}</span></>}
-                              {row.provider && <>{" "}<span className="whitespace-nowrap">· <bdi>{row.provider}</bdi></span></>}
+                              {row.provider && <>{" "}<span className="whitespace-nowrap">· <span dir="auto">{row.provider}</span></span></>}
                             </p>
                           </td>
                           <td role="cell" data-label={tx("Worst alert")} className={CELL}><WorstAlertCell row={row} /></td>
