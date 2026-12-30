@@ -1,3 +1,4 @@
+import { REVENUE_AR } from "./designBoardsRevenue";
 import { CONFLICT_AR } from "./designBoardsConflict";
 
 /**
@@ -6,6 +7,7 @@ import { CONFLICT_AR } from "./designBoardsConflict";
  * `{n:one:few}` is a counted word: the number, then `few` for 3 to 10 and `one` for the rest, as Arabic counts.
  */
 export const FINANCE_PAGE_AR: Record<string, string> = {
+  ...REVENUE_AR,
   ...CONFLICT_AR,
   // the page
   "{client}: finance": "{client}: المالية",
@@ -25,6 +27,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Ended": "انتهى",
   "open-ended": "مفتوح المدة",
   "Ended on": "انتهى يوم",
+  "Ends on": "بينتهي يوم",
   "Versions of contract {number}": "نسخ عقد {number}",
   "Version": "النسخة",
   "From": "من",
@@ -360,6 +363,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
 
 /** Arabic of the shared pieces that page uses: health and deployment badges, the data table, a failed read. */
 export const SHARED_PIECES_AR: Record<string, string> = {
+  "Optional": "اختيارية",
   "Live": "لايف",
   "Up": "شغال",
   "Degraded": "شغال بمشاكل",

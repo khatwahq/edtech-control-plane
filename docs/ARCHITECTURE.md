@@ -49,15 +49,15 @@ so code review stays mandatory.
 | `crm` | `Client`, `Contact`, `PipelineStage`, `Note`, `Todo`, `Activity`, `Reminder` | servers, money (but for a lead's own estimate, a guess nothing else reads) |
 | `finance` (replaces the planned `commercial`; design/finance.md) | `Contract`, `ContractVersion` and `CommissionTerms` (append-only, PR F1); later the monthly report, invoices, payments (manual), server cost history and the revenue dashboard (PRs F2 to F8). Writes only its own tables and, through `fleet.services`, the client's mirrored contract dates. `SupportPeriod` stays with `fleet` (`support_until`, `support_policy`) | gateways (decision 5); any outbound call (decision 18); suspending a client (it only proposes one: it never imports `features`, `remote` or `deployments`, import-linter) |
 | `expenses` | `Vendor`, `ExpenseCategory`, `Expense` and `ExpenseAllocation`; and, never part of a report, `Partner`, `PartnerShare` and `PartnerEntry` (design/partners.md). Its profit and loss report reads the money received through `finance.services` (design/profit-and-loss.md) | revenue and payments (`finance`, which never imports it); any network or server |
-| `catalogs` | `Provider`, `Region` and `Plan`: the choices a form offers for a server, with a count of the servers whose text matches | changing a server; `fleet` never imports it |
+| `catalogs` | `Provider`, `Region`, `Plan` and `OSImage`: the choices a form offers for a server, with a count of the servers whose text matches; `Currency`: the currencies any form offers | changing a server; checking money: `fleet`, `finance`, `expenses` and `crm` never import it |
 | `fleet` | `Server`, `ServerCredential`, `HealthSample`, `BackupSignal`, `ServerFileSet` | SSH itself |
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
 | `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
-| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
+| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh`. Also `video_jobs` and `vstream`: a client's library at the hosted-video service, over HTTPS, because only this worker has that account's credential | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
-| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPlan`: which library of the hosted-video service is whose, what the service costs us and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service; reading use, months and charges (not built yet); a price in code or settings |
+| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPrice`, `VideoPlan`, `VideoLibraryJob`: which library of the hosted-video service is whose, what the service costs us, our selling prices and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service (the ssh-worker's `remote.video_jobs` makes them, through `remote.vstream`); reading use, months and charges (not built yet); a price in code or settings |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
@@ -125,6 +125,10 @@ A deployment is not a `Job` row: its own state machine is the record (DATA_MODEL
   dry-run), marks a run with no result after 30 minutes `unknown`, verifies finished runs against the agent's
   reported version (10 minutes), and settles `unknown` ones only from 3 agreeing reports (else `needs_human` after
   15 minutes, critical).
+- `remote.video_jobs.run(job_id)`, on the `ssh` queue: `video.library_jobs.claim` checks everything again, `remote.vstream`
+  calls the service, `video.library_jobs.record` keeps the result. `video.tasks.library_tick` (beat, every minute, the
+  default worker) ends a job past its deadline (`unknown` when a create or a change was running) and records every ended
+  one in the audit log.
 
 Serialization: one active job per client and one active deployment per server (partial unique indexes; the pre-checks
 refuse first with `client_busy`/`server_busy`), and the ssh-worker runs one deployment per client at a time.
@@ -294,12 +298,13 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 | `DATA_KEK` (TOTP seeds, the audit chain) | yes | yes | **no** | **no** |
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
+| `VSTREAM_ADMIN_KEY` (the hosted-video service's whole account; it can delete every client's library) | **no** | **no** | yes (optional) | **no** |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | the mirror's bcrypt **hash** only (keeps its htpasswd line) | no |
 | write access to Zot's htpasswd file and its generated config (per-deploy pull passwords, access rules; the `zot-auth` volume) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
 | webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
 
-  The ssh-worker holds `SSH_KEK` and the database only (PR 3e; production settings refuse it `DATA_KEK`, the Django
+  The ssh-worker holds `SSH_KEK`, the video service's account credential when it is set, and the database only (PR 3e; production settings refuse it `DATA_KEK`, the Django
   secret key, SMTP, Telegram and GitHub credentials, and compose gives it its own short environment). So it writes no
   audit event, opens no alert and sends no notice: what it did or refused is a `fleet.SshEvent` row, written in the
   same transaction, and the default `worker` records it in the audit chain, opens the critical host-key alert and

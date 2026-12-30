@@ -147,7 +147,7 @@ export function VendorsPage() {
         <div className={cn("overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")} style={amountColumn([...inPounds.values()])}><div className={TABLE}>
           <div role="row" className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
             <span>{tx("Name")}</span><span className={WIDE}>{tx("What it is for")}</span><span>{tx("Billing")}</span><span className={CARD}>{tx("Due day")}</span><span className={CARD}>{tx("Currency")}</span><span className={CARD}>{tx("Card")}</span><span className={CARD}>{tx("Owner · section")}</span>
-            <Button variant="bare" size="bare" aria-pressed={latestFirst} onClick={() => setLatestFirst(!latestFirst)} className="justify-start gap-1 text-[12px] font-semibold text-t2">{tx("Next due")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></Button><span className="text-end">{tx("This month")}</span><span />
+            <Button variant="bare" size="bare" aria-pressed={latestFirst} onClick={() => setLatestFirst(!latestFirst)} className="justify-start gap-1 text-[12px] font-semibold text-t2">{tx("Next due")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></Button><span>{tx("This month")}</span><span />
           </div>
           <div className="flex flex-col gap-0.5 pt-1">
             {shown.map((vendor) => {
@@ -171,7 +171,7 @@ export function VendorsPage() {
                   <span dir="auto" title={vendor.owner?.name} className={cn(CARD, "max-w-full justify-self-start truncate text-meta", vendor.owner ? "text-t2" : "text-t3")}>{vendor.owner?.name ?? "—"}</span>
                   {vendor.next_due ? <span className="max-[640px]:hidden whitespace-nowrap font-mono text-meta text-t2 ar:font-sans">{dayText(vendor.next_due)}</span>
                     : <span className={cn(PHONE, "whitespace-nowrap text-meta text-t3")}>{next || "—"}</span>}
-                  <div className="flex flex-col items-end justify-center">
+                  <div className="flex flex-col items-start justify-center max-[640px]:items-end">
                     {sum ? <Amount minor={sum} currency={HOME} className="text-[13px] font-medium text-t1" unitClassName="text-[12px]" /> : unrated.length === 0 && <span className="text-t3">{report || mine.length === 0 ? "—" : "…"}</span>}
                     {unrated.map((money) => <Amount key={money.currency} minor={money.amount_minor} currency={money.currency} className={sum ? "text-[11.5px] text-t3" : "text-[13px] font-medium text-t1"} unitClassName="text-[11px]" />)}
                   </div>
