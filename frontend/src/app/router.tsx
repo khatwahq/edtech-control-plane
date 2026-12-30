@@ -46,6 +46,7 @@ import { OnboardingListPage } from "@/features/onboarding/OnboardingListPage";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { KhatwaAiPage } from "@/features/khatwa-ai/KhatwaAiPage";
 import { ServersPage } from "@/features/fleet/ServersPage";
+import { CatalogsPage } from "@/features/catalogs/CatalogsPage";
 import { PackageEditorPage } from "@/features/packages/PackageEditorPage";
 import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
@@ -118,6 +119,7 @@ export const routes: RouteObject[] = [
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
               // a conflicting monthly report (FQ12): finance.view itself, as the API asks; reached from its alert's link
               { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
+              { path: "catalogs", element: <RequirePermission permission="servers.manage"><CatalogsPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               { path: "packages/:id", element: <RequirePermission anyOf={packageManagers}><PackageEditorPage /></RequirePermission> },
               {

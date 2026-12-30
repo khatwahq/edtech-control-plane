@@ -1,5 +1,8 @@
+import { CATALOGS_AR } from "./designBoardsCatalogs";
+
 /** The Settings pages of Panel v2 (Screens 27 to 41): the words their boards do not have, or have in another sense. */
 export const SETTINGS_AR: Record<string, string> = {
+  ...CATALOGS_AR,
   "General": "عام",
   "Team and roles": "الفريق والأدوار",
   "Catalogs and packages": "الكتالوجات والباقات",

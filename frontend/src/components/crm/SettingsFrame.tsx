@@ -12,7 +12,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 const TABS = [
   { id: "general", label: "General", paths: [] },
   { id: "team", label: "Team and roles", paths: ["/staff", "/roles"] },
-  { id: "catalogs", label: "Catalogs and packages", paths: ["/packages", "/pipeline", EXPENSE_CATEGORIES_PATH] },
+  { id: "catalogs", label: "Catalogs and packages", paths: ["/packages", "/catalogs", "/pipeline", EXPENSE_CATEGORIES_PATH] },
   { id: "integrations", label: "Integrations", paths: [] },
   { id: "security", label: "Security", paths: ["/account"] },
   { id: "invoices", label: "Invoices · section", paths: [FINANCE_SETTINGS_PATH, FX_RATES_PATH] },
