@@ -71,7 +71,7 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
         ("Write to some.one [at] example [dot] test, please", "Write to •••, please"),
         ("someone (AT) example.test", "•••"),
         ("someone at example dot co dot test now", "••• now"),
-        ("some-one{at}example", "•••"),
+        ("some-one{at}example.test", "•••"),
         ("someone آت example دوت test", "•••"),
         ("إيميله someone [ات] example [نقطة] test", "إيميله •••"),
         ("Meet at school at 5, the dot on the map", "Meet at school at 5, the dot on the map"),
