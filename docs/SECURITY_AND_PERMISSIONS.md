@@ -1936,11 +1936,13 @@ an audit event, an answer or an error. The token lives in the worker's memory fo
 
 `amounts_match` is returned even to a caller who may not see the amounts: it is a yes/no only.
 
-### 6.2zh Data export (decision 56; `exports/`; no screen)
+### 6.2zh Data export (decision 56; `exports/`)
 
 `GET /api/exports/datasets/` lists what the caller may export. `POST /api/exports/` with
-`{dataset, format: "csv", filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
-filters stay out of URLs and access logs. No table, no migration, no file kept.
+`{dataset, format, language, filters}` answers with the file (`no-store`, its sha256 in `X-Content-SHA256`). A POST, so
+filters stay out of URLs and access logs. No table, no migration, no file kept. `format` is `csv` or `xlsx`. With a
+`language` (`en`, `ar`) the file is for a person: headings and codes in words, without the panel's own ids, and the Arabic
+Excel sheet runs from right to left. Without one it keeps the API's column names and codes.
 
 | Dataset | Needs | Rows | Filters |
 | --- | --- | --- | --- |
@@ -1949,9 +1951,15 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 | `expenses` | `finance.export` and `finance.expenses.view` | one per expense and one per reversal: the rows of `GET /api/finance/expenses/` | that page's: `period` (with `from`, `to`), `vendor`, `category`, `client`, `service`, `recurring`, `paid_from` |
 | `expense_allocations` | the same | one per allocation line of the expenses the same filters give | the same |
 | `vendors` | the same | the register, switched-off vendors too (`active`) | none |
+| `contracts` | `finance.export` and `finance.view` | the Contracts tab: status, plan, value | `client`, `status` |
+| `invoices`, `payments` | the same | `finance` in two: invoices with credit notes; payments with refunds and reversals | `client`, `period` |
+| `revenue_share` | also `sales.view` and `clients.business_metrics` | the Revenue tab of one month: a client's sales and our share | `period` (the current month) |
+| `profit_and_loss` | `finance.export`, `finance.expenses.view` or `manage`, `finance.revenue` and `clients.business_metrics` | the page's months, in EGP, without a total row | that page's |
 | `activity` | `activity.export` and `clients.business_metrics` | one per client and day: the counts of the client's activity page (students, enrolments, lectures, exams, Speaking) and the day's paid orders per currency; empty = not measured. Internal clients too (`client_kind`), which the company view leaves out | `client`, `period` (with `from`, `to`; the last 30 days without one) |
+| `leads` | `crm.export` and `crm.view` or `crm.manage` | the leads list, `GET /api/crm/prospects/`, in its order and under the caller's own scope (`own`: only theirs) | that list's, by the same names, its `sort` too: `search`, `stage`, `include_closed`, `next`, `never_contacted`, `assignee`, `source`, `subject`, `lost_reason`, `priority`, `created_from`, `created_to`, `activity_from`, `activity_to` |
+| `crm_activity` | the same as `leads` | the feed of every action on every lead, `GET /api/crm/activity/`, newest first and under the caller's own scope (`own`: the actions on their leads) | that feed's, by the same names: `seller`, `kind`, `outcome`, `stage`, `period` (with `from`, `to`) |
 
-- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
   amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
@@ -1963,6 +1971,17 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
 - **Hidden and masked**: the amount of an invoice with a commission line, and of its credit notes, is empty
   (`amount_hidden`) without `clients.business_metrics`. Contact emails and phones are always masked. Free text
   (notes, references, reasons, a vendor's purpose), join links are no column, and business numbers are in `activity` only.
+- **Leads**: the list makes the rows (`crm.lead_list`, its serializer), so a file never holds more than the list shows. The
+  phone is masked for everybody, also for a `crm.manage` holder: a contact in clear comes only from `reveal/`, one at a
+  time, with its budget (`crm_contact_reveal`), its audit event and its refusals. An export neither spends that budget nor
+  gives a way around it. There is no column for the email, the standing notes or the reason text of a lost lead. The two texts people typed
+  that the list shows are here too: the next step's title and the last action's first line. A phone or email typed into either, or into the name, the brand
+  or the subject, is `•••` in the file (the list itself hides it in the last action only).
+- **CRM activity**: the feed makes the rows (`crm.feed.listed`, its serializer), whole and not by page: who, when, the lead, what was
+  done, its result, minutes and text, and the stage it moved the lead from and to. By default what people did; what the
+  services recorded only when its `kind` is asked for, as in the feed. `revealed` says which contact was shown and never the contact.
+  There is no column for a lead's phone or email. One typed into the action's text, the lead's name or its brand is `•••` for everybody
+  (the feed itself hides it in the text only).
 - **Finance signs**: `amount` is as stored, always positive for a credit note, a refund or a reversal (`record_type` gives
   the direction). Two signed columns are for adding up, each whole, **per currency**. `net_cash` is on payments, refunds
   and reversals only: a refund is below zero, a reversal has the other sign of the row it cancels. `net_invoiced` is on
@@ -1971,11 +1990,13 @@ filters stay out of URLs and access logs. No table, no migration, no file kept.
   invoice's own month. An amount that is hidden is empty in every column. A payment's `purpose` and `service` are the
   ones that count now (design/finance.md §1.3, §1.8).
 - **The file**: UTF-8 with BOM, every cell quoted. A text cell starting with `= + - @`, tab, CR, LF or a full-width
-  sign gets a leading `'`; numbers are written as numbers. Amounts are exact decimals beside their currency, never
+  sign gets a leading `'`; numbers are written as numbers. In Excel files (`exports.xlsxfile`, no library) text is stored
+  as text, never as a formula, and amounts and days are real numbers and days. Amounts are exact decimals beside their currency, never
   added up. None is converted, except a payment's `amount_egp`: its amount by the rate stored on it, empty without one.
 - **Limits**: more than 10,000 rows answers 409 `too_many_rows`, never a shorter file. 10 attempts per user per hour.
 - **Audit**: `exports.created` for every attempt, refused ones too (permission, step-up, bad request, too many rows,
-  throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given), row count, sha256. No value from a row and none of the
+  throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given; of `leads` and
+  `crm_activity` only the names of the filters given, `filter_names`, because a search may be a person's name), row count, sha256. No value from a row and none of the
   caller's own text.
 - **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
   only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
