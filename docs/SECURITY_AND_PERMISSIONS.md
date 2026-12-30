@@ -1747,7 +1747,7 @@ New step-up purpose `finance.expenses`. No role holds the permissions at install
   check (`core/receipt_files.py`), limits, codes and download headers, private and with no address of their own.
   Adding and withdrawing need `finance.record_payment` + step-up `finance.payment`; reading needs `finance.view` or
   `finance.record_payment`, through `for_user`. A refund takes one too, a reversal none. They and their withdrawals
-  refuse UPDATE, DELETE and TRUNCATE (finance migration 0032). A receipt may hold the payer's personal data; the audit
+  refuse UPDATE, DELETE and TRUNCATE (finance migration 0033). A receipt may hold the payer's personal data; the audit
   keeps ids, the type and the size only.
 - **Append-only.** Expenses and their lines refuse UPDATE, DELETE and TRUNCATE (model, queryset, triggers of expenses
   migration 0004). Receipts and their withdrawals do too (migration 0008). Each row

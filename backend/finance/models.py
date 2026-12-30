@@ -944,7 +944,7 @@ class _PaymentProof(BaseModel):
 class PaymentReceipt(_PaymentProof):
     """The proof of a payment or refund: a PDF or a photo, kept **in the database** as an expense's is, so it is
     private, in the panel's encrypted backups and served only by the permission-checked download. It can hold the
-    payer's personal data. Never changed, replaced or deleted (triggers: migration 0032); a wrong one is marked by a
+    payer's personal data. Never changed, replaced or deleted (triggers: migration 0033); a wrong one is marked by a
     ``PaymentReceiptWithdrawal``.
 
     ``file_type`` is what the bytes say (``core.receipt_files``). The name of the uploaded file is not kept."""
