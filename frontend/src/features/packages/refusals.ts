@@ -50,6 +50,38 @@ export function macRotationText(code: string): string {
 }
 
 /**
+ * Why a server's installer refused a delivered file, in plain words (its codes are listed in the platform's
+ * docs/FEATURES_INSTALL.md). A code the map does not know is shown as itself.
+ */
+export const INSTALLER_TEXT: Record<string, string> = {
+  busy: "Another deployment or install was running on the server.",
+  config: "The server's own setup files are missing or not safe to use.",
+  bad_public_key: "The features key the server holds is not a valid key.",
+  install_failed: "The server could not write the file.",
+  no_input: "No file reached the server.",
+  too_large: "The file is larger than the server accepts.",
+  bad_json: "The file is not readable.",
+  bad_format: "The file is not in the expected format.",
+  unsigned: "The file has no signature.",
+  bad_encoding: "The file's content or signature is damaged.",
+  bad_signature: "The signature does not verify with the key the server trusts.",
+  bad_payload: "The file's content is malformed.",
+  wrong_client: "The file was signed for another client.",
+  not_yet_valid: "The file is dated in the future.",
+  expired: "The file has expired.",
+  older_version: "The server already accepted a newer version.",
+  equal_version_differs: "The server already holds a different file with the same version number.",
+  floor_missing: "The server's record of the newest accepted version is missing. It is restored by hand on the server.",
+  floor_unreadable: "The server's record of the newest accepted version cannot be read. It is restored by hand on the server.",
+  marker_unreadable: "The server's suspended mark cannot be read.",
+  unsafe_path: "The features folder on the server is not safe to write to.",
+  no_verifier_image: "The server has no finished deployment to check the file with.",
+  verifier_unavailable: "The server could not start the check of the file, or its release is too old to have it.",
+  verifier_failed: "The check of the file on the server did not finish properly.",
+  trust_inconsistent: "The server's records of the key it trusts do not agree. They are repaired by hand on the server.",
+};
+
+/**
  * Every code the features signer refuses with (backend features/signer.py, `Refusal`), in plain words. One map: a
  * test reads signer.py and fails when a code is missing here. A code the map does not know is shown as itself.
  */
