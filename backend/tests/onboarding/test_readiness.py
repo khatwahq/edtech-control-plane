@@ -35,7 +35,7 @@ def checks(actor, draft):
     assert response["Cache-Control"] == "no-store"
     rows = response.json()["results"]
     assert [row["step"] for row in rows] == STEPS
-    assert all(set(row) == {"step", "code", "status"} for row in rows)
+    assert all(set(row) == {"step", "code", "status", "optional"} and row["optional"] is False for row in rows)
     return {row["step"]: (row["code"], row["status"]) for row in rows}
 
 

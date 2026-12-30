@@ -24,7 +24,7 @@ from fleet import services as fleet
 from fleet.models import ClientContact, Server, cairo_day
 from rbac import services as rbac
 
-from .models import BRAND_STEP, STEP_KEYS, Onboarding
+from .models import BRAND_STEP, OPTIONAL_STEPS, STEP_KEYS, Onboarding
 
 OK = "ok"
 BLOCKED = "blocked"
@@ -216,7 +216,8 @@ _DONE = {
 
 
 def checks_of(user, row: Onboarding) -> list[dict]:
-    """One ``{step, code, status}`` per step, in the wizard's order. ``row`` is one the caller was allowed to read."""
+    """One ``{step, code, status, optional}`` per step, in the wizard's order. ``row`` is one the caller was allowed to
+    read."""
     held = frozenset(rbac.effective_permissions(user))
     results = []
     keys = step_keys()
@@ -229,7 +230,7 @@ def checks_of(user, row: Onboarding) -> list[dict]:
             code, status = _REGISTERED[step][0](user, row.client_id)
         else:
             code, status = _not_checked()
-        results.append({"step": step, "code": code, "status": status})
+        results.append({"step": step, "code": code, "status": status, "optional": step in OPTIONAL_STEPS})
     return results
 
 

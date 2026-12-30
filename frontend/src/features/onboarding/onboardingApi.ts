@@ -55,6 +55,7 @@ export interface OnboardingCheck {
   step: string;
   code: string;
   status: "ok" | "blocked" | "warn" | "off";
+  optional?: boolean;
 }
 
 export interface OnboardingSummary {

@@ -53,6 +53,7 @@ def step_of(actor, row):
 def check_of(actor, row):
     results = actor.get(f"{URL}{row.pk}/checks/").json()["results"]
     assert tuple(item["step"] for item in results) == STEP_KEYS
+    assert [item["step"] for item in results if item["optional"]] == ["video"]
     return next((item["code"], item["status"]) for item in results if item["step"] == "video")
 
 
