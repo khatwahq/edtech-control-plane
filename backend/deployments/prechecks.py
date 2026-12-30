@@ -16,6 +16,8 @@ while the client was UAT) |
 | ``release_not_built_for_client`` | no mirrored backend, frontend or dashboard image of it for this client |
 | ``above_pin`` | above the client's pinned release (decision 7) |
 | ``server_not_of_client``, ``server_archived``, ``server_state`` | the server is the client's, in service |
+| ``server_own_domain`` | the server uses its client's domain: the release's web images carry the address of the
+client's live API (``apiOrigin``), so on a server with a domain of its own they would call the live one |
 | ``host_key_not_pinned``, ``host_hold``, ``no_ssh_key`` | the channel can be used (decision 25, §2.1) |
 | ``version_unknown`` | a ``ready`` server with no known version (record what it runs first) |
 | ``same_version``, ``downgrade`` | not older than or equal to what runs (deploy.sh has no downgrade guard: P5); the one
@@ -109,6 +111,8 @@ _MESSAGES = {
     "on it (edtech-ops setup) before deploying to a live client.",
     "approver_required": "Another person with deploy.approve must approve this; only an Owner may deploy alone, when "
     "nobody else is eligible or with a written reason.",
+    "server_own_domain": "This server has a domain of its own, and the client's web apps are built to call the "
+    "client's live API. They cannot run here until the platform can build them for a second domain.",
     "release_not_mirrored": "This release is not in the panel's registry yet: mirror it first.",
     "backup_stale": "The server has no ok nightly backup in the last 26 hours.",
     "features_file_not_confirmed": "This release gates modules and the client has no confirmed features file with "
@@ -225,6 +229,12 @@ def _check_server(client: Client, server: Server) -> None:
         refuse("host_hold")
     if fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS) is None:
         refuse("no_ssh_key")
+
+
+def _check_images_fit(server: Server) -> None:
+    """The client's web images are built once, for the client's own domain (platform ``clients/<slug>/build.json``)."""
+    if server.domain:
+        refuse("server_own_domain")
 
 
 def check_channel(client: Client, server: Server) -> None:
@@ -445,6 +455,7 @@ def check(
     check_person(permissions, client)
     _check_release(client, release)
     _check_server(client, server)
+    _check_images_fit(server)
     current = known_version(server)
     if not current:
         if server.status != Server.Status.PROVISIONED:
@@ -546,3 +557,4 @@ def check_reconcile(
         refuse("reconcile_needs_live_deploy")
     _check_release(client, release)
     _check_server(client, server)
+    _check_images_fit(server)

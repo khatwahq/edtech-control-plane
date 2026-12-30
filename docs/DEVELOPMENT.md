@@ -430,7 +430,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    the actor, every row of the one list it edits (`Stage`, `LostReason` or `Source`) by ascending id, and no prospect
    row; the prospect services read those rows without a lock, so the two never wait on each other.
 2b. **fleet rows**: `Client` rows by ascending id, then the `Server` row (`FOR NO KEY UPDATE`, the same row lock as
-   the steps around it). A contact is written only under its client's row. Fleet paths take no rbac row.
+   the steps around it). A change of a server's own domain, and the revert of a held change, lock every server of the client by
+   ascending id. A write of a client's or a server's domain then takes one advisory lock inside its trigger (fleet migration
+   0015) and holds it to the end; it takes no other row lock after it. A contact is written only under its client's row. Fleet paths take no rbac row.
    The triggers of finance migration 0028 lock, inside a write on an `Invoice` or `CreditNote` row and after it, the
    commission `InvoiceLine` rows of the invoice it credits, by ascending id (`FOR NO KEY UPDATE`). A service that
    writes them holds the client's row already, so it never waits there; the lock is for a writer that skips the client.

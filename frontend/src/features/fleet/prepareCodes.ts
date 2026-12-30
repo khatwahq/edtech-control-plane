@@ -53,6 +53,7 @@ export const PREPARE_FAILURE_TEXT: Record<string, string> = {
   not_ssh_worker: "The step ran outside the SSH worker and was refused.",
   server_not_found: "The server no longer exists.",
   server_archived: "The server was archived.",
+  second_server: "Another of this client's servers uses the client's domain. Give this server a domain of its own first.",
   address_not_public: "The server's address is not a public one.",
   host_hold: "The 1-hour hold after pinning the host key was still running.",
   no_key: "The provisioning key is missing.",

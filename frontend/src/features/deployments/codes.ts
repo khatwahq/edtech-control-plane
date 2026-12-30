@@ -67,6 +67,8 @@ export const REFUSAL_TEXT: Record<string, string> = {
   // the server
   server_not_of_client: "That server does not belong to this client.",
   server_archived: "The server is archived or decommissioned.",
+  second_server: "Another of this client's servers uses the client's domain. Give this server a domain of its own first.",
+  server_own_domain: "This server has a domain of its own, and the client's web apps are built to call the client's live API. They cannot run here yet.",
   server_state: "The server is not in service (provisioned, ready or in maintenance) or has no address.",
   host_key_not_pinned: "The server's SSH host key is not recorded yet.",
   host_hold: "The server's address or host key changed less than an hour ago: SSH waits until the hold ends.",
@@ -317,7 +319,7 @@ export const QUIET_REFUSALS = new Set([
   "requester_inactive", "requester_not_enrolled", "requester_session_ended", "approval_missing", "client_busy",
   "client_archived", "client_suspended", "support_ended_policy_stop", "permission_denied", "live_gate_closed",
   "release_not_available", "release_not_mirrored", "release_not_built_for_client", "release_not_staging_verified",
-  "above_pin", "server_not_of_client", "server_archived", "server_state", "host_key_not_pinned", "host_hold",
+  "above_pin", "server_not_of_client", "server_archived", "server_state", "server_own_domain", "host_key_not_pinned", "host_hold",
   "no_ssh_key", "version_unknown", "same_version", "downgrade", "server_down", "backup_stale",
   "features_file_not_confirmed", "server_busy", "owner_required", "first_gated_not_needed", "not_fresh", "first_gated_file_not_shippable",
 ]);

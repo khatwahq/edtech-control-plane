@@ -1,6 +1,10 @@
-"""The setup of a client's domain on Cloudflare (decision 50): the web side records what a person asked for and queues
-it; the default worker (the only process with the token) runs it (:func:`run`). Every step reads Cloudflare's state
-first and writes only the difference, so it can be run again after any failure.
+"""The setup of a client's domain, or of a server's own one, on Cloudflare (decision 50): the web side records what a
+person asked for and queues it; the default worker (the only process with the token) runs it (:func:`run`). Every step
+reads Cloudflare's state first and writes only the difference, so it can be run again after any failure.
+
+A server with a domain of its own (``fleet.Server.domain``) has a setup of its own, under the same client. A domain has
+one owner (fleet's rule), so a setup's domain says whose it is: ``own_server``. The records of the client's domain are
+never pointed at a server with its own domain, nor the reverse (``gate.server_of``).
 """
 
 from __future__ import annotations
@@ -11,14 +15,14 @@ from datetime import timedelta
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
 from core.querysets import ALL
-from fleet.models import Client
+from fleet.models import Client, Server
 from rbac import services as rbac
 
 from . import dns, gate, news
@@ -65,8 +69,15 @@ def is_panel_address(address) -> bool:
     return any(address in network for network in gate.panel_networks())
 
 
-def domain_of(client: Client) -> str:
-    domain = (client.domain or "").strip().lower().rstrip(".")
+def recorded_domain(client: Client, server: Server | None = None) -> str:
+    """The client's domain, or ``server``'s own one, as it is recorded ("": none)."""
+    return ((client if server is None else server).domain or "").strip().lower().rstrip(".")
+
+
+def domain_of(client: Client, server: Server | None = None) -> str:
+    domain = recorded_domain(client, server)
+    if not domain and server is not None:
+        raise Conflict("This server has no domain of its own: it uses its client's.", "no_own_domain")
     if not domain:
         raise Invalid("Record the client's domain first.", "no_domain")
     if any(host == domain or host.endswith("." + domain) for host in gate.panel_hosts()):
@@ -82,9 +93,37 @@ def client_of(pk) -> Client:
     return client
 
 
-def setup_of(client: Client) -> DomainSetup | None:
+def server_with_client(pk) -> Server:
+    """The server whose own domain a request is about, with its client."""
     # guard: unscoped-ok: the view has checked the permission (scope all)
-    return DomainSetup.objects.filter(client=client, domain=(client.domain or "").lower().rstrip(".")).first()
+    server = Server.objects.select_related("client").filter(pk=pk, archived_at__isnull=True).first()
+    if server is None or server.client is None or server.client.status == Client.Status.ARCHIVED:
+        raise NotFound("This server does not exist, or has no client.", "not_found")
+    return server
+
+
+def setup_of(client: Client, server: Server | None = None) -> DomainSetup | None:
+    # guard: unscoped-ok: the view has checked the permission (scope all)
+    return DomainSetup.objects.filter(client=client, domain=recorded_domain(client, server)).first()
+
+
+def own_server(row: DomainSetup) -> Server | None:
+    """The server of this client whose own domain ``row`` sets up; None: it is the client's domain (or nobody's now)."""
+    # guard: unscoped-ok: a system read of the server a setup belongs to
+    return Server.objects.filter(client_id=row.client_id, domain=row.domain).first()
+
+
+def domain_hold(server: Server) -> tuple[str, str] | None:
+    """Why the server's own domain may not change now (``fleet.register_domain_hold``): a step of its own domain, or
+    one that points records at it, is under way."""
+    mine = Q(params__server=str(server.pk))
+    if server.domain:
+        mine |= Q(client_id=server.client_id, domain=server.domain)
+    # guard: unscoped-ok: whether a step for this server is under way
+    rows = DomainSetup.objects.filter(mine, action_state__in=(S.QUEUED, S.RUNNING))
+    if rows.filter(action_at__gt=timezone.now() - STUCK).exists():
+        return "A domain step of this server is still running: wait for it to finish.", "busy"
+    return None
 
 
 def next_check_at(row: DomainSetup | None):
@@ -104,7 +143,9 @@ def next_check_at(row: DomainSetup | None):
         ahead = _waiting().filter(earlier).exclude(pk=row.pk)
         return max(due, now) + TICK * (ahead.count() // POLLED)
     stuck = row.action_state == S.RUNNING and row.action_at is not None and row.action_at < now - STUCK
-    if (row.action_state in (S.QUEUED, S.RUNNING) and not stuck) or row.domain != row.client.domain:
+    if (row.action_state in (S.QUEUED, S.RUNNING) and not stuck) or (
+        row.domain != row.client.domain and own_server(row) is None
+    ):
         return None
     due = row.records_checked_at + REFRESH_AFTER if row.records_checked_at else now
     if row.records_tried_at:
@@ -130,16 +171,31 @@ def _record(action: str, row: DomainSetup, actor, request=None, **details) -> No
     )  # fmt: skip
 
 
-def request_action(user, session, client: Client, action: str, params: dict, *, request=None) -> DomainSetup:
+def _lock_server(pk) -> Server | None:
+    """Step 2b (DEVELOPMENT.md, "Lock order"): a change of the server's own domain waits for this one, or is seen."""
+    # guard: unscoped-ok: the caller has checked the permission; the one server the step names
+    return Server.objects.select_for_update(no_key=True).filter(pk=pk).first()
+
+
+def request_action(
+    user, session, client: Client, action: str, params: dict, *, own: Server | None = None, request=None
+) -> DomainSetup:
     """Checks, takes the step-up (every write), records the request and queues it. ``check`` only reads. The actor and
-    the session are confirmed again under their locks (rbac.services, lock order)."""
+    the session are confirmed again under their locks (rbac.services, lock order). ``own``: the server whose own domain
+    the step is about; None: the client's domain."""
     if not enabled():
         raise Conflict("Cloudflare is not set up on this panel.", "cloudflare_disabled")
-    domain = domain_of(client)
+    domain = domain_of(client, own)
     with transaction.atomic():
         user, permissions = rbac.lock_actor(user)
         if permissions.get(KEY) != ALL:
             raise rbac.Forbidden("You do not have permission to do this.", "permission_denied")
+        if own is not None:
+            now = _lock_server(own.pk)
+            if now is None or now.client_id != client.pk or now.domain != domain:
+                raise Conflict("The server's domain changed meanwhile: reload.", "domain_changed")
+        elif params.get("server"):
+            _lock_server(params["server"])
         # guard: unscoped-ok: the view has checked the permission (scope all)
         row, _ = DomainSetup.objects.get_or_create(client=client, domain=domain)
         # guard: unscoped-ok: the same row, locked
@@ -150,7 +206,7 @@ def request_action(user, session, client: Client, action: str, params: dict, *, 
             raise Conflict("Add the domain to Cloudflare first.", "no_zone")
         server = None
         if action in (A.RECORDS, A.PROXY):
-            server = gate.server_of(client, params.get("server"))
+            server = gate.server_of(client, params.get("server"), domain)
             if server is None or gate.address_of(server) is None:
                 raise Invalid(gate.MESSAGES["server_unknown"], "server_unknown")
         if action == A.PROXY:
@@ -178,10 +234,12 @@ def _send(pk: str) -> None:
     current_app.send_task(RUN_TASK, args=[pk])
 
 
-def confirm_real_ip(user, session, client: Client, server_id, label: str, *, request=None) -> DomainSetup:
+def confirm_real_ip(
+    user, session, client: Client, server_id, label: str, *, own: Server | None = None, request=None
+) -> DomainSetup:
     """An Owner states that the server's host nginx has the platform's Cloudflare real-IP file, loaded."""
-    domain = domain_of(client)
-    server = gate.server_of(client, server_id)
+    domain = domain_of(client, own)
+    server = gate.server_of(client, server_id, domain)
     if server is None or gate.address_of(server) is None:
         raise Invalid(gate.MESSAGES["server_unknown"], "server_unknown")
     if label != server.label:
@@ -214,7 +272,7 @@ def run(pk, api_factory=Cloudflare) -> None:
     row = DomainSetup.objects.select_related("client", "requested_by").get(pk=pk)
     steps = {A.ZONE: _zone, A.CHECK: _check_step, A.RECORDS: _records, A.PROXY: _proxy, A.UNPROXY: _unproxy}
     try:
-        if domain_of(row.client) != row.domain:
+        if domain_of(row.client, own_server(row)) != row.domain:
             raise Stop("domain_changed")
         steps[row.action](row, api_factory())
     except (Stop, ApiError) as exc:
@@ -289,7 +347,7 @@ def _check_step(row: DomainSetup, api) -> None:
 
 
 def _server(row: DomainSetup):
-    server = gate.server_of(row.client, row.params.get("server"))
+    server = gate.server_of(row.client, row.params.get("server"), row.domain)
     if server is None or gate.address_of(server) is None:
         raise Stop("server_unknown")
     return server
@@ -463,13 +521,16 @@ def _poll_waiting(api_factory, now) -> bool:
 
 
 def _refresh_active(api_factory, now) -> None:
-    """Zone and records of the active zones of current clients, once a day, GET only. A failed one is tried again in an
-    hour and does not hold back the others; a rate limit ends the sweep."""
+    """Zone and records of the active zones of current clients and of their servers' own domains, once a day, GET only.
+    A failed one is tried again in an hour and does not hold back the others; a rate limit ends the sweep."""
     busy = (S.QUEUED, S.RUNNING)
+    # guard: unscoped-ok: the worker's own sweep: the setups of servers' own domains
+    owners = Server.objects.filter(client_id=OuterRef("client_id"), domain=OuterRef("domain"))
     due = (
         # guard: unscoped-ok: the worker's own sweep
         DomainSetup.objects.exclude(zone_id="")
-        .filter(zone_status=ACTIVE, domain=F("client__domain"))
+        .filter(zone_status=ACTIVE)
+        .filter(Q(domain=F("client__domain")) | Exists(owners))
         .exclude(client__status=Client.Status.ARCHIVED)
         .exclude(action_state__in=busy)
         .filter(Q(records_checked_at__isnull=True) | Q(records_checked_at__lt=now - REFRESH_AFTER))

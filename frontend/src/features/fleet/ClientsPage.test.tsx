@@ -287,7 +287,7 @@ describe("Clients page: versioned writes", () => {
     const form = within(screen.getByRole("dialog", { name: "Edit client Client A" }));
     await user.type(form.getByLabelText(/^Domain/), "a.example.test");
     await user.click(form.getByRole("button", { name: "Save changes" }));
-    expect(await form.findByRole("alert")).toHaveTextContent("Another client already has this domain.");
+    expect(await form.findByRole("alert")).toHaveTextContent("Another client or server already has this domain.");
     expect(sent).toEqual([{ version: 1, domain: "a.example.test" }]);
   });
 

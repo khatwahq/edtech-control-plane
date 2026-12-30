@@ -213,7 +213,7 @@ _register("servers.host_key_changed", "Server address or SSH host-key fingerprin
 # stdin or a password. ``hold_until``: the end of the 1-hour hold (null after a revert).
 _register(
     "server.host_key_set",
-    "Server address or SSH host key changed (a 1-hour hold), or reverted by an Owner",
+    "Server address, SSH host key or own domain changed (a 1-hour hold), or reverted by an Owner",
     "fields",
     "old_fingerprint",
     "new_fingerprint",

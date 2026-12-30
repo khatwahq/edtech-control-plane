@@ -16,6 +16,7 @@ from .validators import (
     validate_client_slug,
     validate_domain,
     validate_fingerprint,
+    validate_server_domain,
     validate_slug,
     validate_support_whatsapp_url,
 )
@@ -200,6 +201,7 @@ class ServerSerializer(StrictModelSerializer):
             "plan",
             "region",
             "address",
+            "domain",
             "os",
             "vcpu",
             "ram_mb",
@@ -214,6 +216,7 @@ class ServerSerializer(StrictModelSerializer):
             "host_hold_until",
             "host_prior_address",
             "host_prior_fingerprint",
+            "host_prior_domain",
             "notes",
             "client",
             "client_name",
@@ -342,7 +345,14 @@ class ServerUpdateSerializer(_ServerFields):
 class HostKeySerializer(ClosedSerializer):
     address = serializers.CharField(max_length=253, required=False)
     ssh_host_key_fingerprint = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    # the server's own domain; "" = it uses its client's
+    domain = serializers.CharField(max_length=253, required=False, allow_blank=True)
     version = _version()
+
+    def validate_domain(self, value):
+        if value:
+            _django(validate_server_domain)(value)
+        return value
 
     def validate_address(self, value):
         _django(validate_address)(value)

@@ -21,11 +21,13 @@ from core.querysets import ScopedManager, ScopedQuerySet
 from releases.models import Release
 
 from .validators import (
+    NAME_PREFIXES,  # noqa: F401  (re-exported: Prepare refuses a client's domain that starts with one)
     RESERVED_SLUGS,  # noqa: F401  (re-exported: the registry's reserved account names, remote)
     SUPPORT_WHATSAPP_MAX_LENGTH,
     validate_address,
     validate_domain,
     validate_fingerprint,
+    validate_server_domain,
     validate_slug,
     validate_support_whatsapp_url,
 )
@@ -196,6 +198,12 @@ class Server(BaseModel):
     # An IP address (the probe target, no DNS); after 'planned' only servers.set_host_key changes it (with the
     # fingerprint). Rows recorded before phase 3 O1 may still hold a host name: they have no probe target.
     address = models.CharField(max_length=253, blank=True, default="", validators=[validate_address])
+    # The server's own domain, for a second server of a client (a test server). "" = it uses its client's domain. Read
+    # it through ``site_domain``. Changed as the address is (``fleet.services.set_host_key``). Unique, and never a
+    # client's domain or the parent of one (a trigger, migration 0015).
+    domain = models.CharField(
+        max_length=253, blank=True, default="", db_default="", validators=[validate_server_domain]
+    )
     os = models.CharField(max_length=100, blank=True, default="")
     vcpu = models.PositiveSmallIntegerField(null=True, blank=True)
     ram_mb = models.PositiveIntegerField(null=True, blank=True)
@@ -212,11 +220,13 @@ class Server(BaseModel):
     )  # "" = not recorded yet
     notes = models.CharField(max_length=1000, blank=True, default="")
     # The 1-hour hold after a change of the address or host-key pin (design/phase-3.md §2.1): SSH jobs for this server
-    # wait until ``host_hold_until``. ``host_prior_*`` are the address and pin in force before the current hold began
-    # (the last values whose hold completed, or the first values): the only values an Owner's revert restores at once.
+    # wait until ``host_hold_until``. ``host_prior_*`` are the address, pin and own domain in force before the hold
+    # began (the last values whose hold completed, or the first values): the only values an Owner's revert restores at
+    # once.
     host_hold_until = models.DateTimeField(null=True, blank=True)
     host_prior_address = models.CharField(max_length=253, blank=True, default="")
     host_prior_fingerprint = models.CharField(max_length=50, blank=True, default="")
+    host_prior_domain = models.CharField(max_length=253, blank=True, default="", db_default="")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, blank=True, related_name="servers")
     # What staff recorded as running there (a manual record of reality, any recorded release, even a withdrawn one),
     # and when the panel recorded it (server time). The panel does not check it on the server.
@@ -242,16 +252,33 @@ class Server(BaseModel):
                 | (Q(cost_amount__isnull=False, cost_amount__gte=0) & ~Q(cost_currency="") & ~Q(cost_period="")),
                 name="fleet_server_cost_complete",
             ),
+            models.UniqueConstraint(fields=["domain"], condition=~Q(domain=""), name="fleet_server_domain_unique"),
         ]
 
     def __str__(self) -> str:
         return self.label
+
+    @property
+    def site_domain(self) -> str:
+        """THE domain of this server: its own, else its client's; "" when neither is recorded. Everything that sets up,
+        points or probes this server asks here (``SITE_DOMAIN`` in a query), never ``client.domain``."""
+        return self.domain or (self.client.domain if self.client_id else "")
+
+
+# ``Server.site_domain`` as a query expression
+SITE_DOMAIN = models.Case(models.When(domain="", then=models.F("client__domain")), default=models.F("domain"))
 
 
 IN_SERVICE = ("ready", "maintenance")  # Server.Status values of a server in service: one in maintenance still reports
 # the statuses a features file is delivered to and a deploy may target (``deployments.prechecks.IN_SERVICE``), shared
 # with the signer (GAP 7: which servers of a partly moved client are still on the Mac key)
 DELIVERY_STATUSES = ("provisioned", "ready", "maintenance")
+
+
+def client_domain_users(client_id):
+    """The client's servers in service that use the client's domain: those without a domain of their own."""
+    # guard: unscoped-ok: a system read of one client's servers, for the one-server-per-domain rule
+    return Server.objects.filter(client_id=client_id, domain="", archived_at__isnull=True, status__in=DELIVERY_STATUSES)
 
 
 def in_service_server_ids(client_id, limit: int = 2) -> list:

@@ -300,7 +300,7 @@ def _display_level(bad: bool, severity: str = CRITICAL) -> str:
 
 def _probe_rows(ctx: Context, latest: ProbeSample | None) -> list[Row]:
     health = ctx.health
-    domain = ctx.server.client.domain if ctx.server.client_id else ""
+    domain = ctx.server.site_domain
     targets = {
         probes.API: ("API health check", f"https://api.{domain}/api/health/" if domain else "no domain recorded"),
         probes.SITE: ("Website", f"https://{domain}/" if domain else "no domain recorded"),
@@ -955,7 +955,7 @@ def _inventory(server: Server, health: ServerHealth | None, costs: bool) -> dict
         "client_id": str(client.pk) if client else None,
         "client_name": client.name if client else None,
         "stage": client.stage if client else None,
-        "domain": client.domain if client else "",
+        "domain": server.site_domain,
         "provider": server.provider,
         "provider_ref": server.provider_ref,
         "plan": server.plan,

@@ -209,7 +209,7 @@ def _target(server_id, action: str, kind: str, *, states, mode: str | None = Non
             server.ssh_host_key_fingerprint,
             credential,
             client.slug if client is not None else "",
-            client.domain if client is not None else "",
+            server.site_domain if client is not None else "",
             client is not None and (client.stage == Client.Stage.LIVE or client.went_live_at is not None),
         )
     if not target.pinned:
@@ -475,6 +475,8 @@ def bootstrap(server_id: uuid.UUID, mode: BootstrapMode) -> transport.Outcome:
             server_id, RemoteAction.BOOTSTRAP, ServerCredential.Kind.SSH_BOOTSTRAP, states=states, mode=mode
         )
         label = target.label
+        if mode == BootstrapMode.RUN:
+            _own_addresses(target)
         try:
             command = actions.bootstrap_command(mode, target.slug, target.domain)
         except actions.InvalidArgument as exc:
@@ -629,6 +631,13 @@ def _sums(members: dict[str, bytes]) -> bytes:
     return "".join(lines).encode("ascii")
 
 
+def _own_addresses(target: _Target) -> None:
+    """The last check before a command that carries the domain: a second server is never given the first one's."""
+    # guard: unscoped-ok: the ssh-worker re-reads the server it was asked to reach (a system action)
+    if fleet.shares_client_domain(Server.objects.get(pk=target.server_id)):
+        raise RemoteRefused("second_server")
+
+
 def _features_key() -> str:
     """The public key the client's app checks its features files with: the panel's active signing key, or "" (the
     command refuses it: ``invalid_features_key``)."""
@@ -691,8 +700,10 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
                 people = fleet.access_keys.listed_lines()
                 extra = {actions.PREPARE_OWNER_KEYS: actions.owner_key_lines([line for _pk, line in people])}
             elif step == RemoteAction.PREPARE_ENV:
+                _own_addresses(target)
                 command, extra = _env_command(target)
             elif step == RemoteAction.PREPARE_SITES:
+                _own_addresses(target)
                 email = str(getattr(settings, "ACME_CONTACT_EMAIL", "") or "").strip()
                 command = actions.prepare_sites_command(target.slug, target.domain, email, target.address)
             elif step == RemoteAction.PREPARE_HARDEN:

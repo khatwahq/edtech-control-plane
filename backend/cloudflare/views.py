@@ -8,6 +8,7 @@
 | ``/api/clients/<id>/cloudflare/proxy/`` | POST | SSL strict, cache rule, proxying (``{server, confirm, ...}``) |
 | ``/api/clients/<id>/cloudflare/unproxy/`` | POST | DNS only again |
 | ``/api/clients/<id>/cloudflare/real-ip/`` | POST | an Owner confirms the server's nginx (``{server, label}``) |
+| ``/api/servers/<id>/cloudflare/...`` | | the same routes for the server's own domain; ``server`` may be left out |
 | ``/api/cloudflare/`` | GET | the last connection test and how many zones are set up |
 | ``/api/cloudflare/test/`` | POST | test the connection (the worker does it; read the result with GET) |
 
@@ -64,13 +65,14 @@ def instructions(row) -> list[str]:
     ]
 
 
-def _state(client) -> dict:
-    row = services.setup_of(client)
+def _state(client, own=None) -> dict:
+    """``own``: the server whose own domain it is; None: the client's domain."""
+    row = services.setup_of(client, own)
     # guard: unscoped-ok: the view has checked the permission (scope all)
     records = DomainRecord.objects.filter(setup=row) if row else []
     return {
         "enabled": services.enabled(),
-        "domain": client.domain,
+        "domain": (client if own is None else own).domain,
         "zone": {
             "added": bool(row and row.zone_id),
             "status": row.zone_status if row else "",
@@ -114,17 +116,31 @@ def _no_store(response):
     return response
 
 
+def _of_client(pk):
+    """(the client, None): the route is about the client's domain."""
+    return services.client_of(pk), None
+
+
+def _of_server(pk):
+    """(the client, the server): the route is about the server's own domain."""
+    server = services.server_with_client(pk)
+    services.domain_of(server.client, server)  # 409 no_own_domain
+    return server.client, server
+
+
 class DomainView(APIView):
+    subject = staticmethod(_of_client)
+
     def get_permissions(self):
         return [IsAuthenticated(), CanRead()]
 
     def get(self, request, pk):
-        client = services.client_of(pk)
-        data = _state(client)
-        server_id = request.query_params.get("server")
+        client, own = self.subject(pk)
+        data = _state(client, own)
+        server_id = request.query_params.get("server") or (own and own.pk)
         if server_id:
-            server = gate.server_of(client, _uuid(server_id))
-            found = gate.blockers(services.setup_of(client), server)
+            server = gate.server_of(client, _uuid(server_id), services.recorded_domain(client, own))
+            found = gate.blockers(services.setup_of(client, own), server)
             data["proxy_blockers"] = [{"code": code, "message": gate.MESSAGES[code]} for code in found]
         return _no_store(Response(data))
 
@@ -160,38 +176,55 @@ def _params(data: dict, action: str) -> dict:
     return params
 
 
-def _body(request) -> dict:
+def _body(request, own=None) -> dict:
     if not isinstance(request.data, dict):
         raise Invalid("Send a JSON object.", "bad_request")
-    return request.data
+    return request.data if own is None else {"server": str(own.pk), **request.data}
 
 
 class DomainActionView(APIView):
+    subject = staticmethod(_of_client)
+
     def get_permissions(self):
         return [IsAuthenticated(), CanManage()]
 
     def post(self, request, pk, action):
         if action not in ACTIONS:
             raise NotFound("There is no such step.", "not_found")
-        client = services.client_of(pk)
+        client, own = self.subject(pk)
         services.request_action(
-            request.user, request.auth, client, action, _params(_body(request), action), request=request._request
-        )
-        return _no_store(Response(_state(client), status=status.HTTP_202_ACCEPTED))
+            request.user, request.auth, client, action, _params(_body(request, own), action), own=own,
+            request=request._request,
+        )  # fmt: skip
+        return _no_store(Response(_state(client, own), status=status.HTTP_202_ACCEPTED))
 
 
 class DomainRealIpView(APIView):
+    subject = staticmethod(_of_client)
+
     def get_permissions(self):
         return [IsAuthenticated(), IsOwner()]
 
     def post(self, request, pk):
-        client = services.client_of(pk)
-        data = _body(request)
+        client, own = self.subject(pk)
+        data = _body(request, own)
         services.confirm_real_ip(
             request.user, request.auth, client, _uuid(data.get("server")), str(data.get("label", "")),
-            request=request._request,
+            own=own, request=request._request,
         )  # fmt: skip
-        return _no_store(Response(_state(client)))
+        return _no_store(Response(_state(client, own)))
+
+
+class ServerDomainView(DomainView):
+    subject = staticmethod(_of_server)
+
+
+class ServerDomainActionView(DomainActionView):
+    subject = staticmethod(_of_server)
+
+
+class ServerDomainRealIpView(DomainRealIpView):
+    subject = staticmethod(_of_server)
 
 
 class ConnectionView(APIView):

@@ -48,7 +48,7 @@ from envbackup import services as envbackup
 from features.models import SigningKey
 from finance import services as finance
 from fleet import services as fleet
-from fleet.models import DELIVERY_STATUSES, Server, ServerCredential
+from fleet.models import NAME_PREFIXES, Server, ServerCredential
 from rbac import services as rbac
 from releases import services as releases
 from releases.models import Release
@@ -80,7 +80,7 @@ SSH_SCAN, SSH_RUN, SSH_CLOSE = "remote.prepare_jobs.scan", "remote.prepare_jobs.
 FETCH_TASK = "deployments.tasks.prepare_fetch"
 LOG_LINES, LOG_LINE = 400, 500
 SLUG_MIN, SLUG_MAX = 3, 40  # the platform's server-app.sh, server-env.sh and dispatcher accept no other length
-APEX_ONLY = ("www.", "api.", "dashboard.")  # server-env.sh adds these to the domain itself
+APEX_ONLY = NAME_PREFIXES  # server-env.sh adds these to the domain itself
 # server-sites.sh's own rule (and remote.actions.EMAIL, which a test compares)
 CONTACT_EMAIL = re.compile(r"(?=.{1,254}\Z)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 FROM_SETTING = "REMOTE_PREPARE_FROM"
@@ -109,7 +109,7 @@ FAILURE_CODES = (
     "bootstrap_key_expired", "key_unreadable", "host_key_unknown", "auth_refused", "unreachable", "bad_key",
     "not_configured", "invalid_slug", "invalid_from", "invalid_command", "invalid_scripts", "invalid_key",
     "invalid_domain", "invalid_registry_host", "invalid_hooks_base_url", "invalid_features_key",
-    "invalid_recipient", "invalid_contact_email", "invalid_address", "invalid_access_keys",
+    "invalid_recipient", "invalid_contact_email", "invalid_address", "invalid_access_keys", "second_server",
 )  # fmt: skip
 
 
@@ -189,7 +189,7 @@ def _server_problems(server: Server) -> Iterator[Conflict]:
 
 def _env_problems(server: Server) -> Iterator[Conflict]:
     """What the env files need (``server-env.sh``), known before anything runs."""
-    domain = server.client.domain if server.client is not None else ""
+    domain = server.site_domain if server.client is not None else ""
     if server.client is not None and not domain:
         yield Conflict("Record the client's domain first: the app's addresses are made from it.", "no_domain")
     elif domain.startswith(APEX_ONLY):
@@ -210,12 +210,8 @@ def _people_problems() -> Iterator[Conflict]:
 
 
 def _second_server(server: Server) -> Iterator[Conflict]:
-    """The panel records one domain for each client, so a second server would be given the first one's addresses."""
-    # guard: unscoped-ok: whether the client of the server being prepared has another one already set up
-    others = Server.objects.filter(
-        client_id=server.client_id, archived_at__isnull=True, status__in=DELIVERY_STATUSES
-    ).exclude(pk=server.pk)
-    if server.client_id is not None and others.exists():
+    """A second server without a domain of its own would be given the first one's addresses."""
+    if fleet.shares_client_domain(server):
         yield Conflict(
             "This client has one domain, and another of its servers uses it. A test server needs a domain of its own.",
             "second_server",
@@ -290,6 +286,13 @@ def _busy_problems(server: Server, *, exclude=None) -> Iterator[Conflict]:
         yield Conflict("A deployment of this server is under way.", "server_busy")
     if prechecks.endpoints_busy(server):  # GAP 15
         yield Conflict("A panel-endpoints job of this server is under way.", "server_busy")
+
+
+def domain_hold(server: Server) -> tuple[str, str] | None:
+    """Why the server's own domain may not change now (``fleet.register_domain_hold``): the prepare, deployment or
+    panel-endpoints job under way."""
+    problem = next(_busy_problems(server), None)
+    return None if problem is None else (str(problem.detail), problem.code)
 
 
 def _busy(server: Server, *, exclude=None) -> None:

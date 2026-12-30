@@ -18,7 +18,8 @@ class DomainSetupQuerySet(ScopedQuerySet):
 
 
 class DomainSetup(BaseModel):
-    """One (client, domain) pair. A client whose domain changes starts a new row; the old zone is left as it is."""
+    """One (client, domain) pair: the client's domain, or the own domain of one of its servers
+    (``services.own_server``). When either changes, a new row starts; the old zone is left as it is."""
 
     class Action(models.TextChoices):
         NONE = ""

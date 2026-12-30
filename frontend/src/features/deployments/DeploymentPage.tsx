@@ -53,7 +53,7 @@ const CHECKS: {
     name: "The release is available, mirrored, built for the client and within the pin",
     codes: ["release_not_available", "release_not_mirrored", "release_not_built_for_client", "above_pin"],
   },
-  { name: "The server is the client's and in service", codes: ["server_not_of_client", "server_archived", "server_state"] },
+  { name: "The server is the client's and in service", codes: ["server_not_of_client", "server_archived", "server_state", "server_own_domain"] },
   { name: "The SSH channel can be used (host key, no hold, a deploy key)", codes: ["host_key_not_pinned", "host_hold", "no_ssh_key"] },
   {
     name: "The release is newer than what the server runs",

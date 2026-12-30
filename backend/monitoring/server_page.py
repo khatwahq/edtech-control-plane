@@ -212,7 +212,7 @@ def overview(user, key: str, server: Server, now: datetime) -> dict:
         "client_name": client.name if client else None,
         "client_stage": client.stage if client else None,
         "client_kind": client.kind if client else None,
-        "domains": [client.domain] if client and client.domain else [],
+        "domains": [server.site_domain] if server.site_domain else [],
         "hostname": None,
         "agent_version": None,
         "provider": server.provider or None,
@@ -240,7 +240,7 @@ def overview(user, key: str, server: Server, now: datetime) -> dict:
         "resources": resources,
         "health": _health(user, key, server, health, now),
         "security": _security(health, now),
-        "certificate": _certificate(health, client.domain if client else "", now),
+        "certificate": _certificate(health, server.site_domain, now),
         "not_collected": list(NOT_COLLECTED),
         "now": now.isoformat(),
     }

@@ -49,6 +49,7 @@ def _of(server: Server, latest, release_ready: bool) -> str:
 def _in_use(client_ids) -> list:
     # guard: unscoped-ok: an Owner (checked by the callers) reads any server
     servers = Server.objects.select_related("client").filter(client_id__in=client_ids, archived_at__isnull=True)
+    servers = servers.filter(domain="")  # a test server with a domain of its own is not the one the wizard sets up
     return list(servers.exclude(status=Server.Status.DECOMMISSIONED).order_by("-created_at"))
 
 

@@ -66,6 +66,17 @@ def validate_domain(value: str) -> None:
         raise ValidationError("A domain like example.com: lower case, no scheme or path.", code="invalid_domain")
 
 
+NAME_PREFIXES = ("www.", "api.", "dashboard.")  # the names made from a domain: it is recorded without them
+
+
+def validate_server_domain(value: str) -> None:
+    """A server's own domain: :func:`validate_domain`, and the main name only. ``api.example.com`` would be one of the
+    names of ``example.com``, which may be a client's live domain."""
+    validate_domain(value)
+    if value.startswith(NAME_PREFIXES):
+        raise ValidationError("The main domain, without www., api. or dashboard.", code="domain_not_apex")
+
+
 # A WhatsApp group invite link: https://chat.whatsapp.com/ and the invite code, nothing else. WhatsApp's invite codes
 # are 22 letters and digits; 20 to 24 are accepted. Anchored with \A and \Z (``$`` would accept a trailing newline).
 SUPPORT_WHATSAPP = re.compile(r"\Ahttps://chat\.whatsapp\.com/[A-Za-z0-9]{20,24}\Z")

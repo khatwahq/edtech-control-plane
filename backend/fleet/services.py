@@ -3,8 +3,8 @@
 Every write runs in one transaction, in the global lock order (DEVELOPMENT.md, "Lock order"):
 
 1. the actor's account row (``rbac.services.lock_actor``), and the actor's permissions recomputed under it;
-2b. fleet rows: ``Client`` rows by ascending id, then the ``Server`` row (``FOR NO KEY UPDATE``); a contact is written
-   only under its client's row;
+2b. fleet rows: ``Client`` rows by ascending id, then the ``Server`` row (``FOR NO KEY UPDATE``; every server of the
+   client by ascending id for a change of a server's own domain); a contact is written only under its client's row;
 2c. the one ``Release`` row a pin or an installed-release record names (``FOR NO KEY UPDATE``, so a withdraw or an
    integrity alert on it waits, or is seen);
 3. the actor's session confirmed live (``rbac.services.require_session``), then the step-up proof if one is needed;
@@ -21,7 +21,7 @@ name, an address or notes.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, timedelta
 
 from django.db import IntegrityError, transaction
@@ -45,6 +45,7 @@ from .eligibility import update_eligibility as _update_eligibility
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     CLIENT_READERS,
+    DELIVERY_STATUSES,
     IN_SERVICE,
     Client,
     ClientContact,
@@ -54,6 +55,7 @@ from .models import (
     ServerCredential,
     SshEvent,
     cairo_day,
+    client_domain_users,
     in_service_server_ids,
 )
 from .validators import RESERVED_SLUGS
@@ -93,7 +95,7 @@ SERVER_FIELDS = (
 )
 # Only servers.set_host_key (with a fresh step-up, a 1-hour hold and a notice to every Owner) sets or changes these, in
 # every status, the first pin included (design/phase-3.md §2.1: the pin is confirmed by an Owner-notified, held change).
-HOST_FIELDS = ("address", "ssh_host_key_fingerprint")
+HOST_FIELDS = ("address", "ssh_host_key_fingerprint", "domain")
 HOST_KEY_ONLY = (
     "The address and the SSH host key are set and changed only through 'Change address or host key' "
     "(servers.set_host_key and a fresh authenticator code)."
@@ -198,9 +200,15 @@ def _client_details(fields: list[str], values: dict) -> dict:
 
 
 def _check_domain(domain: str | None, client_pk=None) -> None:
-    """A domain belongs to one client (a partial unique index backs this; the check gives the readable 409)."""
+    """A domain belongs to one client (a partial unique index backs this; the check gives the readable 409), and is not
+    a server's own domain or a name under one (a trigger backs that, migration 0015)."""
     if not domain:
         return
+    labels = domain.split(".")
+    parents = [".".join(labels[at:]) for at in range(len(labels))]
+    # guard: unscoped-ok: a uniqueness check over every server; it answers only whether the domain is taken
+    if Server.objects.filter(domain__in=parents).exists():
+        raise Conflict("A server has this domain.", "domain_taken")
     # guard: unscoped-ok: a uniqueness check over every client; it answers only whether the domain is taken
     if Client.objects.filter(domain=domain).exclude(pk=client_pk).exists():
         raise Conflict("Another client has this domain.", "domain_taken")
@@ -868,14 +876,86 @@ def restore_server(actor, server: Server, *, version: int | None, request=None) 
     return _set_server_archived(actor, server, version, request, archive=False)
 
 
+# --- a server's own domain (docs/DATA_MODEL.md, "A server's own domain") ----------------------------------------------
+
+_DOMAIN_HOLDS: list[Callable[[Server], tuple[str, str] | None]] = []
+
+
+def register_domain_hold(check: Callable[[Server], tuple[str, str] | None]) -> None:
+    """An app whose work uses a server's domain says when it may not change: ``check(server)`` answers ``(message,
+    code)`` while that work is under way, else None. Called from the app's ``ready`` (fleet imports none of them)."""
+    if check not in _DOMAIN_HOLDS:
+        _DOMAIN_HOLDS.append(check)
+
+
+def shares_client_domain(server: Server) -> bool:
+    """Whether ``server`` has no domain of its own while another server in service uses its client's domain: it must
+    then be given no domain at all, because the only one there is belongs to the other server."""
+    if server.client_id is None or server.domain:
+        return False
+    return client_domain_users(server.client_id).exclude(pk=server.pk).exists()
+
+
+def _lock_for_domain(pk) -> tuple[Client | None, Server]:
+    """Step 2b for a change of a server's own domain: the client, then all its servers by ascending id, so that which
+    of them uses the client's domain cannot change meanwhile."""
+    # guard: unscoped-ok: re-reads the client id of the server found through for_user, to lock clients first
+    client_id = Server.objects.filter(pk=pk).values_list("client_id", flat=True).first()
+    clients = _lock_clients([client_id])
+    group = Q(pk=pk) if client_id is None else Q(pk=pk) | Q(client_id=client_id)
+    # guard: unscoped-ok: the servers of the client just locked, for the one-server-per-domain rule
+    servers = {row.pk: row for row in Server.objects.select_for_update(no_key=True).filter(group).order_by("pk")}
+    server = servers.get(pk)
+    if server is None:
+        raise NotFound("This server no longer exists.", "not_found")
+    if server.client_id != client_id:
+        raise StaleVersion()
+    return clients.get(client_id), server
+
+
+def _check_server_domain(server: Server, client: Client | None, domain: str) -> None:
+    """Whether ``server`` (locked with its client's other servers) may change to ``domain`` ("": its client's)."""
+    for check in _DOMAIN_HOLDS:
+        found = check(server)
+        if found is not None:
+            raise Conflict(*found)
+    in_service = server.archived_at is None and server.status in DELIVERY_STATUSES
+    if domain:
+        # guard: unscoped-ok: a uniqueness check over every client; it answers only whether the domain is taken
+        clients = Client.objects.filter(Q(domain=domain) | Q(domain__endswith="." + domain))
+        labels = domain.split(".")
+        parents = [".".join(labels[at:]) for at in range(len(labels))]
+        # guard: unscoped-ok: the same check over every server
+        servers = Server.objects.filter(Q(domain__in=parents) | Q(domain__endswith="." + domain)).exclude(pk=server.pk)
+        if clients.exists() or servers.exists():
+            raise Conflict("Another client or server has this domain, or a name under it.", "domain_taken")
+        if not server.domain and in_service and client is not None:
+            live = client.stage == Client.Stage.LIVE
+            alone = not client_domain_users(client.pk).exclude(pk=server.pk).exists()
+            source = client.business_source_id == server.pk
+            if (alone and (live or server.installed_release_id is not None)) or (live and source):
+                raise Conflict(
+                    "This server serves the client's own domain. A domain of its own is for another server.",
+                    "serves_client_domain",
+                )
+    elif in_service and client is not None and client_domain_users(client.pk).exclude(pk=server.pk).exists():
+        raise Conflict(
+            "Another of this client's servers uses the client's domain, so this one keeps a domain of its own.",
+            "second_server",
+        )
+
+
 def host_hold_active(server: Server, now=None) -> bool:
-    """Whether SSH jobs for ``server`` must still wait after a change of its address or host-key pin (§2.1)."""
+    """Whether SSH jobs for ``server`` must still wait after a change of its address, pin or own domain (§2.1)."""
     return server.host_hold_until is not None and server.host_hold_until > (now or timezone.now())
 
 
-def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, reverted: bool) -> None:
-    """Every change of a server's address or pin, and every revert, is told to all Owners at once (§2.1). Public
-    values only: the label, the fingerprints and the end of the hold; never an address in the subject."""
+def _tell_owners_host_change(
+    server: Server, actor, *, old_fingerprint: str, reverted: bool, old_domain: str | None = None
+) -> None:
+    """Every change of a server's address, pin or own domain, and every revert, is told to all Owners at once (§2.1).
+    Public values only: the label, the fingerprints, the domain (``old_domain``: None when it did not change) and the
+    end of the hold; never an address in the subject."""
     label, who = server.label, getattr(actor, "email", "") or "the system"
     new_fingerprint, until = server.ssh_host_key_fingerprint, server.host_hold_until
     if reverted:
@@ -892,6 +972,9 @@ def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, rev
             f"{new_fingerprint or '(none)'}. SSH jobs for this server wait until {local}. If you did not expect this, "
             "revert it in the panel now: any Owner can, during the hold."
         )
+    if old_domain is not None:
+        subject = f"Server {label}: domain {'reverted' if reverted else 'changed'}"
+        body += f" The server's own domain: {old_domain or '(none)'} -> {server.domain or '(none)'}."
     transaction.on_commit(lambda: accounts.notify_owners(subject, body))
 
 
@@ -912,10 +995,21 @@ def _record_host_key_set(request, actor, server: Server, fields: list[str], old_
     )
 
 
+def _save_host(server: Server, fields: list[str]) -> None:
+    try:
+        with transaction.atomic():  # a savepoint: a domain taken meanwhile is a 409, not a broken transaction
+            server.save(update_fields=fields)
+    except IntegrityError:
+        raise Conflict("Another client or server has this domain, or a name under it.", "domain_taken") from None
+
+
 @audit.refusals("server.host_key_set", target_type="server", target_arg="server")
 def set_host_key(actor, server: Server, *, changes: dict, version: int | None, request=None) -> Server:
-    """Changes a server's address and/or SSH host-key fingerprint: ``servers.set_host_key`` (dangerous) and a fresh
-    step-up, spent only on a change that would happen.
+    """Changes a server's address, SSH host-key fingerprint and/or own domain: ``servers.set_host_key`` (dangerous) and
+    a fresh step-up, spent only on a change that would happen.
+
+    The own domain has rules of its own (``_check_server_domain``), checked under the locks of the client and all its
+    servers. An archived or decommissioned server may only give its domain up, so another one can have it.
 
     Every change starts a **1-hour hold** (design/phase-3.md §2.1): SSH jobs for the server wait until it ends, all
     Owners are told at once, and any Owner can revert during it (``revert_host_key``). When no hold is running, the
@@ -924,49 +1018,47 @@ def set_host_key(actor, server: Server, *, changes: dict, version: int | None, r
     with transaction.atomic():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, "servers.set_host_key")
-        server = _lock_server(server.pk)
+        client, server = _lock_for_domain(server.pk) if "domain" in changes else (None, _lock_server(server.pk))
         _check_version(version, server.version)
-        if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
-            raise Conflict("An archived or decommissioned server's host cannot change.", "archived")
         fields = _changed(server, changes, HOST_FIELDS)
+        retired = server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED
+        if retired and (fields != ["domain"] or changes["domain"]):
+            raise Conflict("An archived or decommissioned server's host cannot change.", "archived")
         if not fields:
             raise ValidationError({"non_field_errors": ["Nothing to change."]})
+        old_domain = server.domain if "domain" in fields else None
+        if old_domain is not None:
+            _check_server_domain(server, client, changes["domain"])
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), HOST_KEY_PURPOSE)
         now = timezone.now()
         old_fingerprint = server.ssh_host_key_fingerprint
         if not host_hold_active(server, now):
             server.host_prior_address, server.host_prior_fingerprint = server.address, old_fingerprint
+            server.host_prior_domain = server.domain
         for name in fields:
             setattr(server, name, changes[name])
         server.host_hold_until = now + HOST_HOLD
         server.version += 1
-        server.save(
-            update_fields=[
-                *fields,
-                "host_hold_until",
-                "host_prior_address",
-                "host_prior_fingerprint",
-                "version",
-                "updated_at",
-            ]
-        )
+        kept = ["host_hold_until", "host_prior_address", "host_prior_fingerprint", "host_prior_domain"]
+        _save_host(server, [*fields, *kept, "version", "updated_at"])
         _record_host_key_set(request, actor, server, fields, old_fingerprint, reverted=False)
-        _tell_owners_host_change(server, actor, old_fingerprint=old_fingerprint, reverted=False)
+        _tell_owners_host_change(server, actor, old_fingerprint=old_fingerprint, reverted=False, old_domain=old_domain)
     return server
 
 
 @audit.refusals("server.host_key_set", target_type="server", target_arg="server")
 def revert_host_key(actor, server: Server, *, version: int | None, request=None) -> Server:
-    """An Owner's instant revert during a hold (design/phase-3.md §2.1): restores the address and pin in force before
-    the current hold began (``host_prior_*``) and ends the hold at once. It takes no values: restoring anything else
+    """An Owner's instant revert during a hold (design/phase-3.md §2.1): restores the address, pin and own domain in
+    force before the current hold began (``host_prior_*``) and ends the hold at once. The domain keeps its rules: when
+    it may not go back, nothing is reverted and the hold goes on. It takes no values: restoring anything else
     (an intermediate pin of a chained change included) is a new change through ``set_host_key``, with a new hold.
     Owner only, with a fresh step-up; told to all Owners and audited like a change (``reverted``: true)."""
     with transaction.atomic():
         actor, _permissions = rbac.lock_actor(actor)
         if not rbac.is_owner(actor):
             raise Forbidden("Only an Owner can revert a change of a server's address or host key.", "owner_required")
-        server = _lock_server(server.pk)
+        client, server = _lock_for_domain(server.pk)
         _check_version(version, server.version)
         if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
             raise Conflict("An archived or decommissioned server's host cannot change.", "archived")
@@ -975,15 +1067,22 @@ def revert_host_key(actor, server: Server, *, version: int | None, request=None)
         rbac.require_session(actor, request)
         accounts.require_step_up(_session(request), HOST_KEY_PURPOSE)
         old_fingerprint = server.ssh_host_key_fingerprint
-        target = {"address": server.host_prior_address, "ssh_host_key_fingerprint": server.host_prior_fingerprint}
+        target = {
+            "address": server.host_prior_address,
+            "ssh_host_key_fingerprint": server.host_prior_fingerprint,
+            "domain": server.host_prior_domain,
+        }
         fields = _changed(server, target, HOST_FIELDS)
+        old_domain = server.domain if "domain" in fields else None
+        if old_domain is not None:
+            _check_server_domain(server, client, target["domain"])
         for name in fields:
             setattr(server, name, target[name])
         server.host_hold_until = None
         server.version += 1
-        server.save(update_fields=[*fields, "host_hold_until", "version", "updated_at"])
+        _save_host(server, [*fields, "host_hold_until", "version", "updated_at"])
         _record_host_key_set(request, actor, server, fields, old_fingerprint, reverted=True)
-        _tell_owners_host_change(server, actor, old_fingerprint=old_fingerprint, reverted=True)
+        _tell_owners_host_change(server, actor, old_fingerprint=old_fingerprint, reverted=True, old_domain=old_domain)
     return server
 
 

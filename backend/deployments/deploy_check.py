@@ -65,7 +65,8 @@ def _of(user, permissions: dict, client: Client, server: Server, release: Releas
 def _in_use(client_ids):
     # guard: unscoped-ok: the servers of clients whose deploy permission the caller holds (checked by the callers)
     servers = Server.objects.select_related("installed_release").filter(client_id__in=client_ids)
-    return servers.filter(archived_at__isnull=True).exclude(status=Server.Status.DECOMMISSIONED)
+    # one with a domain of its own (a test server) is not the one the wizard deploys to
+    return servers.filter(archived_at__isnull=True, domain="").exclude(status=Server.Status.DECOMMISSIONED)
 
 
 def statuses(user, client_ids, held) -> dict:

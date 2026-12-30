@@ -232,9 +232,12 @@ them after the setup, one pull request each. **This section covers the frame the
   - **`sites_certificate_later`** (exit 4): Let's Encrypt did not answer or its limit was reached.
   - After both, **"Run again"** repeats the whole prepare: the earlier steps change nothing the second time. The one-time key
     lives 24 h; if DNS takes longer, a new key is needed. So: set the DNS records first, then prepare.
-- **One domain for each client.** The env files and the sites use the client's one recorded domain. A prepare of a client's second
-  server, while another of its servers is set up, is refused before anything runs: `second_server`. A test server with a domain of
-  its own needs a domain on the server's record: after 1 January 2027.
+- **One domain for each server.** The env files and the sites use the server's own domain, or the client's when it has none. A
+  prepare of a client's second server without a domain of its own, while another of its servers uses the client's, is refused
+  before anything runs: `second_server`. The ssh-worker checks it again just before the `env` and `sites` steps.
+  - The scripts take one domain for each server, so a second one needs nothing new from them. **The deploy after it does**: the
+    client's web images hold the live API's address, and `deploy.sh` refuses them on a server whose `.env` names another
+    (exit 11). The panel refuses such a deploy first, `server_own_domain`.
 - **`harden`** is the last step. `server-harden.sh` turns the firewall on (SSH limited, the web open) and root and password logins off.
   - **Just before it**, the panel logs in with its lasting `edtech-ops` key and sends `ping`, which runs nothing. Without the right
     answer the step does not start: `ops_login_failed`, and root's login stays on.

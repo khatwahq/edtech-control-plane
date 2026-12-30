@@ -56,11 +56,18 @@ def address_of(server: Server):
     return address if address.is_global else None
 
 
-def server_of(client, server_id) -> Server | None:
+def server_of(client, server_id, domain: str) -> Server | None:
+    """The named server of this client, in service, if the records of ``domain`` may point at it: a server with a
+    domain of its own takes that one only, and any other server only the client's."""
     # guard: unscoped-ok: the caller has checked the permission; one named server of this client
-    return Server.objects.filter(
+    server = Server.objects.filter(
         pk=server_id, client_id=client.pk, status__in=DELIVERY_STATUSES, archived_at__isnull=True
     ).first()
+    if server is None or (server.domain and server.domain != domain):
+        return None
+    if not server.domain and domain != (client.domain or "").strip().lower().rstrip("."):
+        return None
+    return server
 
 
 def panel_networks() -> list:

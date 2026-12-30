@@ -188,11 +188,30 @@ O1 adds entered inventory facts to fleet and the outside probe. Reported facts a
 | --- | --- | --- |
 | `Client` (added) | domain (253 characters, optional; lower case, at least one dot, no scheme, path, port or trailing dot, the last label not all digits) | unique when set (partial unique index; 409 `domain_taken`). Edited with `clients.manage`, audited as `clients.updated` (field names only) |
 | `Server` (added) | provider_ref, plan (100 characters each); cost_amount (decimal 10,2), cost_currency (3 letters, upper case), cost_period (`month`/`year`); status gains `maintenance` | `address` is now an IPv4 or IPv6 literal only (validation; a host name recorded before O1 stays and is reported `no_ip`, never resolved). The cost is all three fields or none, amount ≥ 0 (database check); read and written only with `servers.costs` (`POST /api/servers/<id>/cost/`), dropped from every server answer for anyone else. `ready ⇄ maintenance` only through the maintenance actions: a PATCH that sets or leaves `maintenance` is refused (409 `maintenance_action_required`), and a server in maintenance cannot be archived (409 `in_maintenance`) |
+| `Server` (added, migration 0015) | domain (253 characters, optional; the client's rule, and without `www.`, `api.` or `dashboard.`), host_prior_domain (what an Owner's revert restores) | see "A server's own domain" below. Edited as the address is: `POST /api/servers/<id>/host-key/` |
 | `MaintenanceWindow` | → Server, started_at, planned_end (5 minutes to 24 h after the start), ended_at, reason (200 characters), started_by, ended_by (→ StaffUser; null when the system ended it) | at most one open window per server (partial unique index); `ended_at`/`planned_end` after `started_at` (database check). Never deleted: the history of every window. Read with the server's readers |
 | `ServerHealth` | one per server: state (`unknown`/`ok`/`degraded`/`down`/`silent`/`maintenance`), since, down, target_error (why the server is not probed: `no_client`, `no_ip`, `no_domain`, `not_public`), last_probe_at; per probe (`api`, `site`, `dashboard`): consecutive failures and successes, since, last error code; tls_checked_at, tls_not_after, tls_missing (names the certificate lacks), tls_error | the probe cycle's memory, locked first in its transaction. Error codes are fixed (`connect`, `timeout`, `tls_name`, `tls_verify`, `tls`, `redirect`, `status`, `body`, `too_large`, `protocol`); never an exception text, a body or an address |
 | `ProbeSample` | → Server, at; per probe: ok, HTTP status, ms, error code | one row per server per cycle (each minute); kept (no deletion). Index (server, at) |
 | `Outage` | → Server, started_at, ended_at, probe (the first that failed), cause (`down`, later `silent`, `deploy`) | opened with the down state (from the first failed check of the streak), closed when it clears; at most one open per server. Kept for the life of the client |
 | `UptimeDay` | → Server, day (UTC), probed, up | cycles run and cycles where all three probes answered; unique per server and day. Kept for the life of the client |
+
+**A server's own domain.** A client has one live domain, `Client.domain`. A second server of the client, such as a test
+server, may have a domain of its own, `Server.domain`. Empty means "the client's domain", as every server had before.
+
+- **One answer.** `Server.site_domain` (in a query: `SITE_DOMAIN`) is the domain of a server: its own, else its client's.
+  Prepare, the outside probe, the certificate check and the server's pages ask it. The client's page, the export, the
+  wizard and the "domain connected" news mean the client's live domain and keep reading `Client.domain`.
+- **One owner.** A domain belongs to one client or one server. A server's domain may not be a client's domain, the parent of
+  one, or the parent or child of another server's. A test server under its client's domain (`test.example.com`) is fine. Two
+  tables cannot share a unique index, so a trigger on both checks it under one advisory lock: of two writers at once, the
+  second waits and is refused (409 `domain_taken`).
+- **A second server without a domain of its own** is still refused by Prepare, `second_server`, and so is the ssh-worker's
+  last check before a command that carries the domain.
+- **On Cloudflare** a server's own domain has its own `DomainSetup` row. A changed domain starts a new row, as a client's
+  does: the old row claims nothing for the new domain, and the old zone and records stay at Cloudflare as they are.
+- **Not possible yet: running the client's apps on it.** The platform builds a client's two web apps once, with the address of
+  the live API inside (`clients/<slug>/build.json`, `apiOrigin`). A deploy to a server with its own domain is refused,
+  `server_own_domain`.
 
 ### The agent's reports as built (observability O2; design/observability.md §4, §5)
 

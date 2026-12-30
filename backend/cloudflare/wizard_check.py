@@ -39,7 +39,7 @@ def _at(name: str, domain: str, address: str, content: str) -> bool:
 
 
 def _elsewhere(contents: list[str], own: list[str], others: list[str]) -> bool:
-    """Whether a record names the panel's own host, or another client's server."""
+    """Whether a record names the panel's own host, or another server (another client's, or one with its own domain)."""
     for content in contents:
         try:
             address = ipaddress.ip_address(content)
@@ -104,9 +104,12 @@ def _of(client: Client, setup: DomainSetup | None, servers: list) -> tuple[str, 
 
     observed = {name: setup.observed.get(name) or [] for name in dns.NAMES}
     held = {name: [record["content"] for record in records] for name, records in observed.items()}
-    mine = [server for server in servers if server.client_id == client.pk]
+    # a server with a domain of its own (a test server) is another server here, also when it is this client's
+    mine, rest = [], []
+    for server in servers:
+        (mine if server.client_id == client.pk and not server.domain else rest).append(server)
     own = [server.address for server in mine if server.address]
-    others = [server.address for server in servers if server.client_id != client.pk and server.address]
+    others = [server.address for server in rest if server.address]
     if _elsewhere([content for contents in held.values() for content in contents], own, others):
         return "dns_points_to_other_server", BLOCKED
 

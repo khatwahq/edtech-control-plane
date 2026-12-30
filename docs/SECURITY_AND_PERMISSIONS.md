@@ -979,6 +979,7 @@ only, as Telegram's API requires, and is never stored, logged, audited, returned
 | Action | Who | Server checks |
 | --- | --- | --- |
 | set a client's domain | `clients.manage` | the client's version; a domain another client has (409 `domain_taken`) |
+| set, change or clear a server's own domain (`POST /api/servers/<id>/host-key/`, `domain`) | `servers.set_host_key` and a step-up, as for the address | the server's version; the 1-hour hold, the notice to every Owner and an Owner's revert, as for the address; not while a prepare, a deployment, a panel-endpoints job (409 `prepare_in_progress`, `server_busy`) or a domain step of the server runs (409 `busy`); a taken domain (409 `domain_taken`); not on the server that serves the client's domain (409 `serves_client_domain`); not cleared while another server in service uses the client's domain (409 `second_server`). An archived or decommissioned server can only give its domain up |
 | set a server's provider reference and plan | `servers.manage` | the server's version |
 | set or clear a server's cost | `servers.costs` (and a server reader to find it) | the server's version; all three fields or none |
 | start maintenance (`POST /api/servers/<id>/maintenance/start/`) | `servers.manage`; an Owner when the last window ended less than an hour ago (403 `owner_required`) | the server's version; `ready` only (409 `not_ready`); a reason; an end 5 minutes to 24 h away |
@@ -995,8 +996,14 @@ The 48 h-in-7-days warning is never muted. Muting ends with the window: alerts a
 cycle, so a condition still true alerts within a minute of the end. Nothing else is muted (later rules: features, image
 digest and backup are never muted).
 
+**A server's own domain** never mixes with the client's live one. The records of the client's domain are refused for a server
+with its own domain, and the reverse (400 `server_unknown`), when the step is asked for and again in the worker. The
+Cloudflare routes under `/api/servers/<id>/cloudflare/` are the client's routes for that domain: the same permission
+(`clients.domain.manage`), step-up, gate and audit. Without an own domain they answer 409 `no_own_domain`. Audit: the change is
+`server.host_key_set` with the field name `domain`, never the value.
+
 **The outside probe** (`monitoring.probes`, decision 18): HTTPS GET to the IP on the server's record, port 443, with the
-client's domain as the TLS name (SNI) and `Host`; the certificate is verified for that name (the system CA store, TLS
+server's own domain, or its client's, as the TLS name (SNI) and `Host`; the certificate is verified for that name (the system CA store, TLS
 1.2 at least); no redirect is followed (a 3xx is a failure); no credential, cookie or token is sent; 10 s for the
 whole request, enforced by a watchdog that shuts the connection down at the deadline (a peer that trickles bytes cannot
 stretch it), and a 45 s budget per cycle so one slow server never holds the others' alerts; every 60 s from beat; the body is read up to 4 KiB. A target that is not a public IP literal (loopback,

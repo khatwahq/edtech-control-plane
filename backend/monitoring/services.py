@@ -47,7 +47,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from deployments.models import Deployment
-from fleet.models import IN_SERVICE, Server
+from fleet.models import IN_SERVICE, SITE_DOMAIN, Server
 from fleet.services import maintenance_hours, open_window
 from notifications import services as alerts
 from notifications.models import RANK, Alert, Severity, Subject
@@ -153,7 +153,7 @@ def dedupe(kind: str, server_id) -> str:
 def targets() -> list[Target]:
     # guard: unscoped-ok: system read of every server the probe watches
     rows = Server.objects.filter(status__in=PROBED, archived_at__isnull=True).values_list(
-        "pk", "address", "client__domain", "client_id"
+        "pk", "address", SITE_DOMAIN, "client_id"
     )
     found = []
     for pk, address, domain, client_id in rows:
