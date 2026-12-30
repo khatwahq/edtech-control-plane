@@ -57,6 +57,7 @@ so code review stays mandatory.
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
+| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPlan`: which library of the hosted-video service is whose, what the service costs us and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service; reading use, months and charges (not built yet); a price in code or settings |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |

@@ -169,6 +169,9 @@ def test_catalog_is_exactly_what_is_built():
         "aireviewer.manage",
         "aireviewer.keys",
         "aireviewer.costs",
+        "video.view",
+        "video.manage",
+        "video.costs",
     }
 
 
