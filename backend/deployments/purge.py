@@ -238,8 +238,8 @@ def same_servers(purge: DemoPurge, rows: list[DemoPurgeServer]) -> bool:
 
 def _advance(purge: DemoPurge) -> None:
     """With no server queued or running: the ready ones all start their purge; once none is left, the purged ones are
-    all told to go Live; unless one failed or the client's servers are others by now (then the run ends: a ready one
-    says that nothing ran on it, a purged one stays purged and is not marked Live). With nothing left, the default worker
+    all told to go Live; unless one failed or the client's servers are others by now (then the run ends: a ready
+    one says that nothing ran on it, a purged one stays purged and is not marked Live). With nothing left, the default worker
     finishes. The caller holds the client's lock."""
     # guard: unscoped-ok: the rows of the purge (a system read)
     rows = list(purge.servers.order_by("server_id"))
