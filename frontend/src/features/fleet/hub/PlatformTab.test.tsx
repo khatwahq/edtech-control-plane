@@ -19,12 +19,12 @@ const SERVER = { id: "s1", label: "client-a-1", status: "ready", plan: "Cloud VP
 const TLS = { key: "tls", name: "TLS certificate", value: "64 days left", detail: "", source: "probe", checked_at: "2026-12-24T05:00:00Z", fresh: true, limits: null, badge: "healthy", number: 64.4 };
 const deployment = (id: string, state: string, started: string | null, extra: Record<string, unknown> = {}) => ({ id, tag: "v1.3.1", state, started_at: started, finished_at: started, requested_by: "ops@khatwa.test", ...extra });
 
-interface World { tls?: unknown; deploys?: unknown; servers?: unknown; running?: unknown }
+interface World { stage?: string; tls?: unknown; deploys?: unknown; servers?: unknown; running?: unknown }
 const FAIL = Symbol("fail");
 function serve(world: World = {}) {
   return (_request: Request, url: URL) => {
     switch (url.pathname) {
-      case "/api/clients/c1/": return Response.json(CLIENT);
+      case "/api/clients/c1/": return Response.json({ ...CLIENT, stage: world.stage ?? CLIENT.stage });
       case "/api/servers/": return world.servers === FAIL ? apiError(500, "boom") : Response.json(page((world.servers as unknown[]) ?? [SERVER]));
       case "/api/clients/c1/running/": return world.running === FAIL ? apiError(500, "boom") : Response.json({ results: [{ server: { id: "s1", label: "x" }, release: { id: "r1", tag: "v1.3.1" }, recorded_at: "2026-12-10T10:00:00Z", attention: null }] });
       case "/api/servers/s1/status/":
@@ -73,6 +73,36 @@ describe("Platform tab: certificate and last deploy", () => {
     await screen.findByText("client-a-2");
     const card = within(screen.getByRole("heading", { name: "Servers", level: 2 }).closest("section")!);
     expect(card.queryByText("Staging")).toBeNull();
+  });
+
+  it("lists only this client's servers, as the API filters them", async () => {
+    // answers as backend fleet/views.py does: every server, unless the request names a client
+    const every = [SERVER, { ...SERVER, id: "s9", label: "client-b-1", client: "c2", client_name: "Client B" }];
+    const rest = serve();
+    const { fetch } = renderApp("/clients/c1?tab=platform", meWith(...ME), (request, url) => url.pathname === "/api/servers/"
+      ? Response.json(page(every.filter((server) => !url.searchParams.get("client") || server.client === url.searchParams.get("client")))) : rest(request, url));
+    expect(await screen.findByText("client-a-1")).toBeVisible();
+    expect(screen.queryByText("client-b-1")).toBeNull();
+    const asked = fetch.mock.calls.map(([input]) => new URL(input instanceof Request ? input.url : String(input), "http://x")).filter((url) => url.pathname === "/api/servers/" && url.searchParams.get("page_size") === "50");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.map((url) => url.searchParams.get("client"))).toEqual(asked.map(() => "c1"));
+  });
+
+  it("a live client's only server is Production: nothing says that production is not created", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ stage: "live" }));
+    expect(await screen.findByText("client-a-1")).toBeVisible();
+    expect(screen.getByText("Production")).toBeVisible();
+    expect(screen.queryByText(/not created yet/)).toBeNull();
+  });
+
+  it("in Arabic has no English environment or Deploy, and one heading for each column", async () => {
+    renderApp("/clients/c1?tab=platform", { ...meWith(...ME), language: "ar" }, serve());
+    expect(await screen.findByText("تجربة")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "انشر" })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/Production|Staging|Deploy/);
+    const headings = [...screen.getByText("السيرفر", { selector: "div" }).parentElement!.children].map((item) => item.textContent).filter(Boolean);
+    expect(new Set(headings).size).toBe(headings.length);
+    expect(headings).toHaveLength(6);
   });
 
   it("a recorded release that did not load is said so, never No deploy yet", async () => {

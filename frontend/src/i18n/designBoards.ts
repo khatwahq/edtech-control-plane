@@ -638,6 +638,7 @@ const BASE_AR: Record<string, string> = {
  "Recovery key": "مفتاح الاسترجاع",
  "Preparation": "التحضير",
  "Deploy": "النشر",
+ "Deploy · control": "انشر",
  "Could not load": "مقدرناش نحمّل",
  "No contract in force": "مفيش عقد ساري",
  "No upfront fee": "مفيش مقدم في العقد",
