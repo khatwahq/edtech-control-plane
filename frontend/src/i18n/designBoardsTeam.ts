@@ -106,7 +106,7 @@ export const TEAM_AR: Record<string, string> = {
   "View the servers": "يشوف السيرفرات",
   "Create, edit and assign servers, and put them in maintenance": "ينشئ ويعدّل ويوزّع السيرفرات ويحطها في الصيانة",
   "Change a server's address or its key": "يغيّر عنوان السيرفر أو مفتاحه",
-  "Choose who can log in to the servers in an emergency": "يحدّد مين يقدر يدخل السيرفرات في الطوارئ",
+  "See and change whose SSH keys are put on new servers": "يشوف ويغيّر مفاتيح SSH بتاعة مين تتحط على السيرفرات الجديدة",
   "Issue and revoke a server's report key": "يطلّع مفتاح تقارير السيرفر ويلغيه",
   "See and edit what each server costs": "يشوف ويعدّل تكلفة كل سيرفر",
   "See what the hosting company says about the servers": "يشوف بيانات السيرفرات عند شركة الاستضافة",
