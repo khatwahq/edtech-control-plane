@@ -85,7 +85,9 @@ export function toApiError(error: FetchBaseQueryError): ApiError {
         ...(firstGatedAvailable === true && isOffer(firstGated) ? { first_gated: firstGated } : {}),
       };
     }
-    return { status: error.status, code: "http_error", message: "The server returned an unexpected response.", fields: {} };
+    // the panel's own sentence, in the screen's language (PreferencesProvider sets it on <html>)
+    const message = document.documentElement.lang === "ar" ? "رد السيرفر مش مفهوم." : "The server returned an unexpected response.";
+    return { status: error.status, code: "http_error", message, fields: {} };
   }
   // FETCH_ERROR, PARSING_ERROR, TIMEOUT_ERROR, CUSTOM_ERROR: no HTTP status
   const message =
