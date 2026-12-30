@@ -7,6 +7,7 @@ import { Link, useNavigate } from "react-router";
 import { AlertTriangle, Lock, RefreshCw, Search, Users } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
+import { countedAr } from "@/components/crm/countedNoun";
 import { Num } from "@/components/ds/Num";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -503,12 +504,13 @@ function pageItems(current: number, total: number): (number | "…")[] {
 export function TableFooter({ page, pageSize, rows, count, hasPrevious, hasNext, onPage, onPageSize }: {
   onPageSize: (size: string) => void; page: number; pageSize: number; rows: number; count: number; hasPrevious: boolean; hasNext: boolean; onPage: (page: number) => void;
 }) {
+  const { language } = useT();
   const tx = useBoardText();
   const total = Math.max(1, Math.ceil(count / pageSize));
   const first = rows ? (page - 1) * pageSize + 1 : 0;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">
-      <span>{first}–{first + Math.max(0, rows - 1)} {tx("of · rule")} {count} {tx(count === 1 ? "client" : "clients · rule")}</span>
+      <span>{first}–{first + Math.max(0, rows - 1)} {tx("of · rule")} {(language === "ar" && countedAr("clients", count)) || `${count} ${tx(count === 1 ? "client" : "clients · rule")}`}</span>
       <span className="ms-auto inline-flex flex-wrap items-center gap-2.5">
         <SelectField aria-label={tx("Rows per page")} value={String(pageSize)} onValueChange={onPageSize} className="h-8 w-[132px] ar:w-[152px] rounded-md border-line-panel text-[13.5px]"
           options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} ${tx("per page")}` }))} />

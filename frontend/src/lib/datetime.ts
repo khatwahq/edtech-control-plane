@@ -198,6 +198,14 @@ export function formatDayIn(day: string | null | undefined, language: "en" | "ar
   return parts ? AR_DAY.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : "—";
 }
 
+const AR_PLURAL = new Intl.PluralRules("ar");
+
+/** A count of a unit in Arabic: "يوم", "يومين", "3 أيام", "14 يوم". */
+function arCount(count: number, [one, two, few]: [string, string, string]): string {
+  const rule = AR_PLURAL.select(count);
+  return rule === "one" ? one : rule === "two" ? two : `${count} ${rule === "few" ? few : one}`;
+}
+
 /** `formatRelative` in the panel's language; Arabic is Egyptian ("من 14 ساعة", "دلوقتي") with Latin digits. */
 export function formatRelativeIn(value: string | null | undefined, now: string | Date, language: "en" | "ar"): string {
   if (language !== "ar") return formatRelative(value, now);
@@ -208,8 +216,9 @@ export function formatRelativeIn(value: string | null | undefined, now: string |
   const seconds = Math.abs(reference - at) / 1000;
   const future = at > reference;
   if (seconds < 60) return "دلوقتي";
-  const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
-  return `${future ? "بعد" : "من"} ${count} ${unit}`;
+  const length = seconds < 5400 ? arCount(Math.round(seconds / 60), ["دقيقة", "دقيقتين", "دقايق"])
+    : seconds < 172_800 ? arCount(Math.round(seconds / 3600), ["ساعة", "ساعتين", "ساعات"]) : arCount(Math.round(seconds / 86400), ["يوم", "يومين", "أيام"]);
+  return `${future ? "بعد" : "من"} ${length}`;
 }
 
 const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", day: "numeric", month: "long" });

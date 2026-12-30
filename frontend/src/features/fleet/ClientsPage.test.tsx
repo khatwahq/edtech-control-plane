@@ -43,6 +43,25 @@ const openClient = (user: ReturnType<typeof userEvent.setup>) => openClientHub(u
 /** Opens the client's page on its People tab. */
 const openContacts = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user, /^People/);
 
+it.each([
+  ["ar", 2, "امسح الفلاتر علشان تشوف كل العملاء."], ["ar", 5, "امسح الفلاتر علشان تشوف الـ 5 عملاء."], ["ar", 14, "امسح الفلاتر علشان تشوف الـ 14 عميل."],
+  ["en", 2, "Clear the filters to see every client."], ["en", 14, "Clear the filters to see all 14 clients."],
+] as const)("in %s, a search with no match says how many clients there are (%i)", async (language, all, text) => {
+  renderApp("/clients?search=north", { ...meWith("clients.view"), language }, (_request, url) => {
+    if (url.pathname === "/api/clients/counts/") return Response.json({ all, uat: 0, live: all, stopped: 0, archived: 0 });
+    return url.pathname.startsWith("/api/clients/") ? Response.json({ count: 0, next: null, previous: null, results: [] }) : undefined;
+  });
+  expect(await screen.findByText((shown) => shown.endsWith(text))).toBeVisible();
+});
+
+it.each([[5, "1–1 من 5 عملاء"], [14, "1–1 من 14 عميل"]])("the footer counts %i clients in Arabic", async (count, text) => {
+  renderApp("/clients", { ...VIEW, language: "ar" as const }, serve(async (request, url) => {
+    if (url.pathname !== "/api/clients/summary/") return undefined;
+    return Response.json({ ...await (await serve()(request, url))!.json() as object, count });
+  }));
+  expect(await screen.findByText(text)).toBeVisible();
+});
+
 describe("Clients page: gating", () => {
   it("without a clients permission: no link and no data, even on a direct URL", async () => {
     const { fetch } = renderApp("/clients", meWith("servers.view"), serve());

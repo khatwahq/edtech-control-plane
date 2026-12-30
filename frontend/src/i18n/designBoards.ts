@@ -884,6 +884,7 @@ const BASE_AR: Record<string, string> = {
  "Clear filters": "امسح الفلاتر",
  "Clear selection": "امسح التحديد",
  "Clear the filters to see all · rule": "امسح الفلاتر علشان تشوف الـ",
+ "Clear the filters to see every client · rule": "امسح الفلاتر علشان تشوف كل العملاء",
  "Columns": "الأعمدة",
  "Created": "اتعمل",
  "Customer": "عميل",
