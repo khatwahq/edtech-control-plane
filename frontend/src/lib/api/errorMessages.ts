@@ -62,6 +62,7 @@ const messages: Record<string, string> = {
   signed_out_elsewhere: "You signed out in another tab. Sign in again.",
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
+  currency_not_listed: "Choose a currency from the list in Settings, Catalogs.", // backend core/currencies.py
 };
 
 export function describeApiError(error: unknown): string {
