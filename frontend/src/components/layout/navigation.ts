@@ -18,6 +18,8 @@ export interface NavItem {
   permission?: string;
   /** Shown when the user holds any one of these. UI only: the server checks every request. */
   anyPermission?: string[];
+  /** And any one of these as well (Deployments: a deploy permission and a client reader). */
+  andAny?: string[];
   /** Shown only when the user holds every one of these (the revenue dashboard). UI only: the server checks again. */
   allPermissions?: string[];
   /** Paths under `to` that are another entry's, so this one is not marked active there (/crm/follow-ups under /crm). */
@@ -105,7 +107,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.servers", to: "/servers", icon: Server, anyPermission: serverReaders },
       { labelKey: "nav.fleetStatus", to: "/fleet/status", icon: Activity, anyPermission: serverReaders },
       { labelKey: "nav.releases", to: "/releases", icon: PackageCheck, anyPermission: releaseReaders },
-      { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders },
+      { labelKey: "nav.deployments", to: "/deployments", icon: Pencil, anyPermission: deployReaders, andAny: clientReaders },
       { labelKey: "nav.inbox", to: INBOX_PATH, icon: Bell, alsoActive: ["/alerts"], anyPermission: alertPageReaders },
       { labelKey: "nav.khatwaAi", to: KHATWA_AI_PATH, icon: SparkleIcon, anyPermission: aiReaders },
       { labelKey: "nav.alerts", to: "/alerts", icon: Bell, anyPermission: alertPageReaders },
@@ -172,7 +174,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     labelKey: "nav.group.workspace",
     items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
   },
-  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon }, { to: KHATWA_AI_PATH }] },
+  { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon, alsoActive: ["/releases"] }, { to: KHATWA_AI_PATH }] },
 ];
 
 /** The path of the entry at the bottom of the sidebar above Settings (the audit log has no Settings tab of its own). */
@@ -200,9 +202,10 @@ export function visibleSidebar(me: Me): { id: SidebarSection["id"]; labelKey?: M
 /** Every entry, home first, in sidebar order. */
 export const NAV_ITEMS: NavItem[] = [HOME_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
 
-function canOpen(me: Me, { permission, anyPermission, allPermissions }: NavItem): boolean {
+function canOpen(me: Me, { permission, anyPermission, andAny, allPermissions }: NavItem): boolean {
   return (!permission || hasPermission(me, permission)) &&
     (!anyPermission || anyPermission.some((key) => hasPermission(me, key))) &&
+    (!andAny || andAny.some((key) => hasPermission(me, key))) &&
     (!allPermissions || allPermissions.every((key) => hasPermission(me, key)));
 }
 

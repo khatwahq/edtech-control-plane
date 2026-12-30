@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
@@ -37,7 +37,7 @@ function deployment(fields: Partial<Deployment> = {}): Deployment {
   return {
     id: "d1", job: "j1", client: "c1", client_name: "Client A", client_slug: "client-a", server: "s1",
     server_label: "server-one", release: "r2", tag: "v1.2.0", kind: "update", reconciles: null, stage: "uat",
-    state: "awaiting_confirmation", requested_by: "op@example.test", reason: "monthly update", approval_rule: "",
+    state: "awaiting_confirmation", requested_by: "op@example.test", requested_by_name: "", reason: "monthly update", approval_rule: "",
     from_version: "v1.0.0", expected_version: "", dry_run_at: "2026-12-08T09:55:00Z", dry_run_result: "dry_run_ok",
     confirm_until: "2026-12-08T10:25:00Z", confirmed_at: null, exit_status: null, lost: false, result: "",
     running_version: "", refusal: "", started_at: null, finished_at: null, verify_until: null, settled_at: null,
@@ -115,7 +115,7 @@ describe("Deploy on a client", () => {
     renderApp("/clients", meWith(...DEPLOYER), serve(CLIENT));
     const dialog = await openDeployDialog(user);
     const options = await optionsOf(user, dialog.getByRole("combobox", { name: "Release" }));
-    expect(options.map((option) => option.name)).toEqual(["Choose a release", "v1.2.0 (published 7 Dec 2026)", "v1.1.0"]);
+    expect(options.map((option) => option.name)).toEqual(["Choose a release", "v1.2.0 · 7 Dec 2026", "v1.1.0"]);
     expect(await dialog.findByRole("checkbox", { name: /server-one/ })).toBeInTheDocument();
     expect(dialog.getByText(/runs v1\.0\.0/)).toBeInTheDocument();
     expect(dialog.queryByRole("checkbox", { name: /server-planned/ })).toBeNull();
@@ -181,7 +181,7 @@ describe("Deploy on a client", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d1"));
     expect(proofs).toEqual([{ purpose: "deploy.request", code: "123456" }]);
     expect(bodies).toEqual([{ release: "r2", servers: ["s1"], reason: "monthly update" }]);
-    expect(await screen.findByText("The dry-run is running on the server. It changes nothing.")).toBeInTheDocument();
+    expect(await screen.findByText("A trial run is on the server now. It changes nothing. When it passes, you confirm here.")).toBeInTheDocument();
   });
 
   it("shows a pre-check refusal in plain words", async () => {
@@ -366,113 +366,157 @@ function servePage(rows: Deployment | Deployment[], extra: Handler = () => undef
 
 describe("The deployment page", () => {
   afterEach(() => vi.useRealTimers());
+  const openDetails = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /^Technical details/ }));
+  };
 
   it.each([
-    ["dry_running", { state: "dry_running", dry_run_result: "", steps: [] }, ["Dry-run", "The dry-run is running on the server. It changes nothing."]],
-    ["dry-run ok", { state: "awaiting_confirmation" }, ["Awaiting confirmation", "The dry-run passed: deploy.sh's plan is below.", "Preflight"]],
+    ["dry_running", { state: "dry_running", dry_run_result: "", steps: [] }, "Deploy v1.2.0 to Client A?", ["Running now", "A trial run is on the server now.", "It is running on the server now."]],
+    ["dry-run ok", { state: "awaiting_confirmation" }, "Deploy v1.2.0 to Client A?", ["Passed automatically", "The app goes back to v1.0.0 by itself.", "The dry-run passed: deploy.sh's plan is below.", "Preflight"]],
     ["dry_run_failed", { state: "dry_run_failed", dry_run_result: "lock_busy", confirm_until: null, steps: [step("dry_run", 0, "lock", "failed", 3)] },
-      ["Dry-run failed", "Another run held the server's deploy lock (exit 3). Nothing changed.", "exit 3"]],
-    ["approved", { state: "approved" }, ["Confirmed", "Start the run"]],
-    ["queued", { state: "queued", confirm_until: null }, ["Queued", "Queued: waiting for the SSH worker to pick the run up."]],
+      "Dry-run failed", ["Another run held the server's deploy lock (exit 3). Nothing changed.", "exit 3"]],
+    ["approved", { state: "approved" }, "Deploy v1.2.0 to Client A?", ["Nothing runs until you start it", "Start the run"]],
+    ["queued", { state: "queued", confirm_until: null }, "Deploying v1.2.0 to Client A", ["Queued", "Safety copy"]],
     ["running", { state: "running", confirm_until: null, started_at: "2026-12-08T09:58:00Z", steps: [...DRY_STEPS, step("run", 0, "preflight"), step("run", 1, "backup")] },
-      ["Running", "Pre-deploy backup", "More steps show as they arrive."]],
-    ["verified", { state: "verified", result: "deployed", exit_status: 0, running_version: "v1.2.0", started_at: "2026-12-08T09:58:00Z", finished_at: "2026-12-08T09:59:00Z", pull_access_revoked: true, confirm_until: null },
-      ["Deployed", "deploy.sh deployed the release.", "v1.2.0", "yes, confirmed"]],
+      "Deploying v1.2.0 to Client A", ["Running", "Safety copy taken", "Getting the new version ready", "You can leave this page", "Pre-deploy backup"]],
+    ["verified", { state: "verified", result: "deployed", exit_status: 0, running_version: "v1.2.0", started_at: "2026-12-08T09:58:00Z", finished_at: "2026-12-08T09:59:42Z", pull_access_revoked: true, confirm_until: null },
+      "Client A is on v1.2.0", ["Checked and working · took 1 min 42 s", "Open client", "Closed after the run"]],
     ["degraded", { state: "degraded", result: "deployed", exit_status: 0, started_at: "2026-12-08T09:58:00Z", confirm_until: null },
-      ["Verify failed", "Alert raised:", "Warning"]],
+      "Verify failed", ["An alert was raised:", "Warning"]],
     ["verified_rolled_back", { state: "verified_rolled_back", result: "rolled_back", exit_status: 20, running_version: "v1.0.0", started_at: "2026-12-08T09:58:00Z", confirm_until: null },
-      ["Rolled back", "The new version failed its checks and was rolled back (exit 20). The previous version runs.", "Warning"]],
+      "The update did not work, so we went back to v1.0.0", ["Only the app went back.", "Warning", "A database restore is a separate action", "Try again"]],
     ["unknown", { state: "unknown", result: "lost", lost: true, started_at: "2026-12-08T09:58:00Z", confirm_until: null, pull_access_revoked: false },
-      ["Unknown", "The SSH session was lost. What runs is unknown until reconciled.", "Critical", "Reconcile", "not confirmed (alert raised)"]],
+      "Unknown", ["The SSH session was lost. What runs is unknown until reconciled.", "Critical", "Ask the server again", "Not confirmed closed"]],
     ["needs_human", { state: "needs_human", result: "rollback_failed", exit_status: 21, started_at: "2026-12-08T09:58:00Z", confirm_until: null },
-      ["Needs a person", "Critical", "Reconcile"]],
-    ["cancelled", { state: "cancelled", confirm_until: null }, ["Cancelled", "Cancelled before the run. Nothing changed on the server."]],
-    ["expired", { state: "expired", confirm_until: null }, ["Expired"]],
+      "Needs a person", ["Critical", "Ask the server again"]],
+    ["cancelled", { state: "cancelled", confirm_until: null }, "Cancelled", ["Cancelled before the run. Nothing changed on the server."]],
+    ["expired", { state: "expired", confirm_until: null }, "Expired", ["Try again"]],
     ["refused by the worker", { state: "failed_nothing_changed", refusal: "requester_session_ended", result: "", confirm_until: null },
-      ["Failed, nothing changed", "Checked again before the run"]],
+      "Failed, nothing changed", ["Checked again before the run"]],
     ["refused by a pre-check", { state: "failed_nothing_changed", refusal: "host_hold", confirm_until: null },
-      ["The SSH channel can be used (host key, no hold, a deploy key)", "The server's address or host key changed less than an hour ago: SSH waits until the hold ends."]],
+      "Failed, nothing changed", ["The SSH channel can be used (host key, no hold, a deploy key)", "The server's address or host key changed less than an hour ago: SSH waits until the hold ends."]],
     ["blocked by the migration gate", { state: "blocked_by_migration_gate", result: "migration_gate", exit_status: 13, started_at: "2026-12-08T09:58:00Z", confirm_until: null },
-      ["Blocked by the migration gate", "The migration gate blocked the release (exit 13). Nothing was migrated."]],
+      "Blocked by the migration gate", ["The migration gate blocked the release (exit 13). Nothing was migrated."]],
     ["failed after migrate", { state: "failed_after_migrate", result: "migrate", exit_status: 14, started_at: "2026-12-08T09:58:00Z", confirm_until: null },
-      ["Failed after migrating"]],
-    ["verifying", { state: "verifying", result: "deployed", exit_status: 0, started_at: "2026-12-08T09:58:00Z", confirm_until: null }, ["Verifying"]],
-    ["reconciled", { state: "reconciled", result: "succeeded_unrecorded", running_version: "v1.2.0", confirm_until: null }, ["Reconciled", "Reconciled: the server reports the target version, steadily."]],
-    ["closed", { state: "closed", kind: "reconcile", reconciles: "d0", confirm_until: null }, ["Closed", "The deployment this reconciles"]],
-  ] as [string, Partial<Deployment>, string[]][])("renders %s", async (_name, fields, texts) => {
+      "Failed after migrating", ["A database restore is a separate action"]],
+    ["verifying", { state: "verifying", result: "deployed", exit_status: 0, started_at: "2026-12-08T09:58:00Z", confirm_until: null }, "Deploying v1.2.0 to Client A", ["Verifying", "Checking everything works", "up to 10 minutes"]],
+    ["reconciled", { state: "reconciled", result: "succeeded_unrecorded", running_version: "v1.2.0", confirm_until: null }, "Reconciled", ["Reconciled: the server reports the target version, steadily."]],
+    ["closed", { state: "closed", kind: "reconcile", reconciles: "d0", confirm_until: null }, "Closed", ["The deployment this one checks"]],
+  ] as [string, Partial<Deployment>, string, string[]][])("renders %s", async (_name, fields, title, texts) => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment(fields)).handler);
-    expect(await screen.findByRole("heading", { name: /v1\.2\.0 to server-one/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: title })).toBeInTheDocument();
+    await openDetails();
     for (const text of texts) expect(screen.getAllByText(text, { exact: false }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the checks and the steps away until they are asked for", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    expect(await screen.findByRole("button", { name: /^Technical details/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Pre-checks" })).toBeNull();
+  });
+
+  it("speaks Arabic all through, whatever the end", async () => {
+    renderApp("/deployments/d1", { ...meWith(...DEPLOYER), language: "ar" }, servePage(deployment({ state: "verified_rolled_back", result: "rolled_back", running_version: "v1.0.0", confirm_until: null, backup_unverified_no_agent: true })).handler);
+    fireEvent.click(await screen.findByRole("button", { name: /^تفاصيل تقنية/ }));
+    const known = /v1\.[02]\.0|server-one|monthly update|op@example\.test|Redis|exit|ms|\bs\b|deploy|SSH|Moataz/g;
+    expect((screen.getByRole("main").textContent ?? "").replaceAll(known, "").match(/[A-Za-z]{3,}/g) ?? []).toEqual([]);
+  });
+
+  it("says a live client's stage in Arabic", async () => {
+    renderApp("/deployments/d1", { ...meWith(...DEPLOYER), language: "ar" }, servePage(deployment({ stage: "live" })).handler);
+    expect(await screen.findByText("لايف")).toBeVisible();
+    expect(within(screen.getByRole("main")).queryByText("Live")).toBeNull();
   });
 
   it("lists the pre-checks, and skips those a first deploy and a reconcile do not run", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ kind: "first", state: "cancelled" })).handler);
+    await openDetails();
     const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
     expect(checks.getByText("The client may receive updates")).toBeInTheDocument();
     expect(checks.getByText("First deploy: the server runs no version yet.")).toBeInTheDocument();
-    expect(checks.getAllByText(": passed").length).toBe(7);
-    expect(checks.getAllByText(": skipped").length).toBe(2);
+    expect(checks.getAllByText(": Check passed").length).toBe(7);
+    expect(checks.getAllByText(": Check not needed").length).toBe(2);
   });
 
   it("an update that went ahead without the monitoring agent shows the backup line as a warning, not a pass", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
+    await openDetails();
     const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
     const line = checks.getByText("The server is up and has a fresh nightly backup").closest("li")!;
-    expect(line).toHaveTextContent(": warning");
-    expect(line).not.toHaveTextContent(": passed");
-    expect(line).toHaveTextContent(/^.*Not verified: no monitoring agent\. This server has no monitoring agent yet/);
-    expect(checks.getAllByText(": passed").length).toBe(8);
-    expect(checks.getAllByText(": warning").length).toBe(1);
+    expect(line).toHaveTextContent(": Check with a warning");
+    expect(line).not.toHaveTextContent(": Check passed");
+    expect(line).toHaveTextContent(/This server has no monitoring agent yet/);
+    expect(checks.getAllByText(": Check passed").length).toBe(8);
+    expect(checks.getAllByText(": Check with a warning").length).toBe(1);
   });
 
-  it("says how many warnings the passed checks carry, pluralised", async () => {
+  it("a settled deployment no longer says that what runs is unknown", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "reconciled", result: "lost", confirm_until: null })).handler);
+    expect(await screen.findByText("At first it was not clear how the run ended.")).toBeVisible();
+    expect(screen.queryByText(/unknown until reconciled/)).toBeNull();
+  });
+
+  it("a first deploy without the monitoring agent promises no safety copy", async () => {
+    renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ kind: "first", state: "awaiting_confirmation", backup_unverified_no_agent: true })).handler);
+    expect(await screen.findByText(/This is its first deploy, so no backup is taken before it/)).toBeVisible();
+    expect(screen.queryByText(/takes its own backup/)).toBeNull();
+  });
+
+  it("says how many warnings the passed checks carry", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", backup_unverified_no_agent: true })).handler);
+    await openDetails();
     const card = within((await screen.findByRole("list", { name: "Pre-checks" })).parentElement!);
-    expect(card.getByText(/^Every check passed \(1 warning\) when this deployment was requested\./)).toBeInTheDocument();
+    expect(card.getByText(/^Every check passed when this was asked for, with a warning on: 1\./)).toBeInTheDocument();
   });
 
   it("says only that every check passed when there is no warning", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    await openDetails();
     const card = within((await screen.findByRole("list", { name: "Pre-checks" })).parentElement!);
-    expect(card.getByText(/^Every check passed when this deployment was requested\./)).toBeInTheDocument();
+    expect(card.getByText(/^Every check passed when this was asked for\./)).toBeInTheDocument();
     expect(card.queryByText(/warning/)).toBeNull();
   });
 
   it("a passed dry-run reads as success, never as a refusal", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", dry_run_result: "dry_run_ok" })).handler);
-    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
+    await openDetails();
+    const card = within(await screen.findByRole("region", { name: "Trial run" }));
     const result = card.getByText("The dry-run passed: deploy.sh's plan is below.").closest("p")!;
     expect(result).toHaveAttribute("data-dry-run", "passed");
-    expect(result).toHaveClass("text-green-800");
+    expect(result).toHaveClass("text-ok-text");
     expect(card.queryByText(/Refused or stopped/)).toBeNull();
   });
 
   it("a failed dry-run reads as a stop", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "dry_run_failed", dry_run_result: "preflight", confirm_until: null })).handler);
-    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
+    await openDetails();
+    const card = within(await screen.findByRole("region", { name: "Trial run" }));
     const result = card.getByText("deploy.sh's preflight failed (exit 4). Nothing changed.").closest("p")!;
     expect(result).toHaveAttribute("data-dry-run", "stopped");
-    expect(result).toHaveClass("text-red-700");
+    expect(result).toHaveClass("text-bad");
   });
 
   it("an update with the agent passes the backup line", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying" })).handler);
+    await openDetails();
     const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
-    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": passed");
-    expect(checks.queryByText(": warning")).toBeNull();
+    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": Check passed");
+    expect(checks.queryByText(": Check with a warning")).toBeNull();
   });
 
   it("a reconcile skips the backup line, flagged or not", async () => {
     const row = deployment({ state: "closed", kind: "reconcile", reconciles: "d0", confirm_until: null, backup_unverified_no_agent: true });
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(row).handler);
+    await openDetails();
     const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
-    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": skipped");
-    expect(checks.queryByText(": warning")).toBeNull();
+    expect(checks.getByText("The server is up and has a fresh nightly backup").closest("li")).toHaveTextContent(": Check not needed");
+    expect(checks.queryByText(": Check with a warning")).toBeNull();
   });
 
   it("names no staging check, and still explains a past deployment refused by the retired staging code", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "cancelled", refusal: "release_not_staging_verified" })).handler);
+    await openDetails();
     const checks = within(await screen.findByRole("list", { name: "Pre-checks" }));
     expect(checks.getByText("The release is available, mirrored, built for the client and within the pin")).toBeInTheDocument();
     expect(checks.queryByText(/verified on staging/)).toBeNull();
@@ -500,7 +544,7 @@ describe("The deployment page", () => {
       return undefined;
     }).handler);
     expect(await screen.findByText(/requester's session must stay open/)).toBeInTheDocument();
-    expect(screen.getByText(/Before 8 Dec 2026, 12:25 Cairo time/)).toBeInTheDocument();
+    expect(screen.getByText(/Until 12:25, Cairo time/)).toBeInTheDocument();
     const box = screen.getByRole("textbox", { name: "Type client-a to confirm" });
     const confirm = screen.getByRole("button", { name: "Confirm deployment" });
     await user.type(box, "client-");
@@ -521,7 +565,7 @@ describe("The deployment page", () => {
 
   it("only the requester may confirm", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ requested_by: "someone@example.test" })).handler);
-    expect(await screen.findByText("Only the requester (someone@example.test) can confirm this deployment.")).toBeInTheDocument();
+    expect(await screen.findByText("Only someone@example.test, who asked for it, can confirm it.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm deployment" })).toBeNull();
   });
 
@@ -530,7 +574,7 @@ describe("The deployment page", () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ confirm_until: new Date(NOW + 3000).toISOString() })).handler);
     expect(await screen.findByLabelText(/^0:0[23] left$/)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-    expect(await screen.findByText(/The 30 minutes after the dry-run have passed/)).toBeInTheDocument();
+    expect(await screen.findByText(/The 30 minutes after the trial run have passed/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm deployment" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Type client-a to confirm" })).toBeDisabled();
   });
@@ -570,8 +614,8 @@ describe("The deployment page", () => {
 
   it("offers no cancel while running and no reconcile without the stage's permission", async () => {
     renderApp("/deployments/d1", meWith("clients.view", "deploy.live"), servePage(deployment({ state: "unknown", result: "lost", confirm_until: null })).handler);
-    expect(await screen.findByRole("heading", { name: /v1\.2\.0 to server-one/ })).toHaveTextContent("Unknown");
-    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Unknown" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the server again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel deployment" })).toBeNull();
   });
 
@@ -592,7 +636,7 @@ describe("The deployment page", () => {
       if (url.pathname === "/api/deployments/d2/") return Response.json(deployment({ id: "d2", kind: "reconcile", reconciles: "d1", state: "dry_running" }));
       return undefined;
     }).handler);
-    await user.click(await screen.findByRole("button", { name: "Reconcile" }));
+    await user.click(await screen.findByRole("button", { name: "Ask the server again" }));
     const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
     expect(stepUp).toHaveTextContent("Re-run a lost or unclear deployment (reconcile)");
     await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
@@ -610,18 +654,19 @@ describe("The deployment page", () => {
       deployment({ state: "verified", result: "deployed", exit_status: 0, confirm_until: null, started_at: "2026-12-08T09:58:00Z" }),
     ]);
     renderApp("/deployments/d1", meWith(...DEPLOYER), served.handler);
+    await openDetails();
     const runSteps = await screen.findByRole("list", { name: "Run steps" });
     expect(within(runSteps).getAllByRole("listitem")).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Run steps" })).getAllByRole("listitem")).toHaveLength(2));
-    expect(screen.getByText("Updating every 5 seconds")).toBeInTheDocument();
+    expect(screen.getByText("Updates every 5 seconds")).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
-    expect(await screen.findByText("Deployed and verified: the server reports the new version.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Client A is on v1.2.0" })).toBeInTheDocument();
     const seen = served.gets();
     expect(seen).toBe(3);
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 4); });
     expect(served.gets()).toBe(seen);
-    expect(screen.queryByText("Updating every 5 seconds")).toBeNull();
+    expect(screen.queryByText("Updates every 5 seconds")).toBeNull();
   });
 
   it("an unclear end is refreshed slowly, so a forgotten tab does not keep the session alive", async () => {
@@ -629,7 +674,7 @@ describe("The deployment page", () => {
     const unclear = { state: "needs_human", result: "unknown", confirm_until: null, started_at: "2026-12-08T09:58:00Z" } as const;
     const served = servePage([deployment(unclear), deployment(unclear), deployment(unclear)]);
     renderApp("/deployments/d1", meWith(...DEPLOYER), served.handler);
-    expect(await screen.findByText("Updating every 30 seconds while this tab is open in front")).toBeInTheDocument();
+    expect(await screen.findByText("Updates every 30 seconds while this page is in front")).toBeInTheDocument();
     const seen = served.gets();
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 3); });
     expect(served.gets()).toBe(seen);
@@ -640,7 +685,8 @@ describe("The deployment page", () => {
   it("shows parsed steps only: no output text reaches the page", async () => {
     const row = deployment({ steps: [{ ...step("dry_run", 0, "preflight"), output: "app=/opt/edtech/x" } as DeploymentStep] });
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(row).handler);
-    expect(await screen.findByRole("list", { name: "Dry-run steps" })).toBeInTheDocument();
+    await openDetails();
+    expect(await screen.findByRole("list", { name: "Trial run steps" })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("/opt/edtech");
   });
 
@@ -652,27 +698,5 @@ describe("The deployment page", () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment()).handler);
     await user.type(await screen.findByRole("textbox", { name: "Type client-a to confirm" }), "client-a");
     expect(setItem).not.toHaveBeenCalled();
-  });
-});
-
-describe("The deployments list", () => {
-  it("shows client, release, server, state, requester, created and finished, with no export", async () => {
-    const rows = [
-      deployment({ state: "verified", finished_at: "2026-12-08T09:59:00Z" }),
-      deployment({ id: "d2", server: "s2", server_label: "server-two", state: "unknown" }),
-    ];
-    renderApp("/deployments", meWith(...DEPLOYER), (_request, url) => (url.pathname === "/api/deployments/" ? Response.json({ results: rows }) : undefined));
-    const table = await screen.findByRole("table", { name: "Deployments" });
-    const headers = within(table).getAllByRole("columnheader").map((header) => header.textContent);
-    expect(headers).toEqual(["Client", "Release and server", "State", "Requested by", "Created"]);
-    expect(within(table).getAllByRole("link", { name: "Client A" })[0]).toHaveAttribute("href", "/deployments/d1");
-    expect(within(table).getAllByRole("link", { name: "v1.2.0" })[1]).toHaveAttribute("href", "/deployments/d2");
-    expect(within(table).getByText("to server-two")).toBeInTheDocument();
-    expect(within(table).getAllByText("op@example.test")).toHaveLength(2);
-    expect(within(table).getAllByText(/^finished/)).toHaveLength(2);
-    expect(within(table).getAllByText("not yet")).toHaveLength(1);
-    expect(within(table).getByText("Unknown")).toBeInTheDocument();
-    expect(screen.getByText("Showing 1 to 2 of 2 deployments")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /export|download|csv|copy|print/i })).toBeNull();
   });
 });

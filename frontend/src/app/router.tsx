@@ -101,8 +101,8 @@ export const routes: RouteObject[] = [
               { path: "fleet/servers/:id/status", element: <RequirePermission anyOf={serverReaders}><ServerStatusPage /></RequirePermission> },
               { path: "releases", element: <RequirePermission anyOf={releaseReaders}><ReleasesPage /></RequirePermission> },
               // the deploy screens (PR 3g): a deploy permission and a client reader, as the API asks
-              { path: "deployments", element: <RequirePermission anyOf={deployReaders}><DeploymentsPage /></RequirePermission> },
-              { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><DeploymentPage /></RequirePermission> },
+              { path: "deployments", element: <RequirePermission anyOf={deployReaders}><RequirePermission anyOf={clientReaders}><DeploymentsPage /></RequirePermission></RequirePermission> },
+              { path: "deployments/:id", element: <RequirePermission anyOf={deployReaders}><RequirePermission anyOf={clientReaders}><DeploymentPage /></RequirePermission></RequirePermission> },
               // the Inbox (Screen 26): my messages, and beside them every alert
               { path: "inbox", element: <RequirePermission anyOf={alertPageReaders}><InboxPage /></RequirePermission> },
               // the AI Speaking Reviewer: aireviewer.view, as the API asks

@@ -28,7 +28,7 @@ export const APPLY_AR: Record<string, string> = {
   "{name} + changes": "{name} + تعديلات",
   "The chosen set differs from the package; the features below are what is signed.": "المزايا المختارة غير اللي في الباقة؛ اللي تحت هي اللي هتتوقّع.",
   "Modules to sign": "المزايا اللي هتتوقّع",
-  "Why this client's file is signed now. Every Owner sees it if the file is held.": "ليه ملف العميل ده بيتوقّع دلوقتي. كل المالكين بيشوفوه لو الملف اتحط في الانتظار.",
+  "Why this client's file is signed now. Every Owner sees it if the file is held.": "ليه ملف العميل ده بيتوقّع دلوقتي. كل المالكين بيشوفوه لو الملف اتحجز.",
   "Ask the signer to sign": "اطلب التوقيع",
   "Sent to the signer.": "اتبعت للتوقيع.",
   "VStream video": "فيديو VStream",
