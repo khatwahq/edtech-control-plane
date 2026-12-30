@@ -74,11 +74,13 @@ export function CatalogsPage() {
     <SettingsFrame at="/catalogs" title={fill("Catalogs")} sub={fill(currencies ? "Every form with money offers these. A hidden currency stays on the records that have it." : "The server forms offer these. Hidden entries stay on the servers that have them.")}
       action={data && !needsProvider && <Button type="button" onClick={() => setEditing("new")}><PlusMark />{fill(list.add)}</Button>}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <SegmentedControl label={fill("List shown")} value={list.value} onValueChange={setList} className="w-fit"
-          options={lists.map((item) => ({
-            value: item.value,
-            label: <>{fill(item.label)}{data && <Mono className="ms-1.5 text-t3">{data[item.value]?.length}</Mono>}</>,
-          }))} />
+        <div className="max-w-full overflow-x-auto">
+          <SegmentedControl label={fill("List shown")} value={list.value} onValueChange={setList} className="w-fit"
+            options={lists.map((item) => ({
+              value: item.value,
+              label: <>{fill(item.label)}{data && <Mono className="ms-1.5 text-t3">{data[item.value]?.length}</Mono>}</>,
+            }))} />
+        </div>
         {ofProvider && provider && (
           <LabeledSelect label={fill("Provider · section")} wrapperClassName="flex w-56 flex-col gap-1.5" value={provider.id} onValueChange={setChosen}
             options={providers.map((item) => ({ value: item.id, label: item.name }))} />
@@ -97,7 +99,7 @@ export function CatalogsPage() {
                   return (
                     <ListRow key={item.id} tall cols={cols} active={props.selected} rowRef={props.rowRef} onOpen={() => setEditing(item.id)}>
                       <span role="rowheader" className="flex min-w-0 flex-wrap items-center gap-2">
-                        <bdi className={cn("min-w-0 truncate text-[13.5px] font-semibold", item.is_active ? "text-t1" : "text-t3")}>{currencies ? currencyFullLabel(item.name, language) : item.name}</bdi>
+                        <bdi className={cn("min-w-0 truncate text-[13.5px] font-semibold", item.is_active ? "text-t1" : "text-t3", currencies && "font-sans")}>{currencies ? currencyFullLabel(item.name, language) : item.name}</bdi>
                         {item.is_default && <StatusBadge>{fill("Default · state")}</StatusBadge>}
                         {!item.is_active && <span className="min-[760px]:hidden">{badge(item)}</span>}
                       </span>
