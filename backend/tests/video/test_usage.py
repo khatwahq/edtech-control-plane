@@ -344,6 +344,8 @@ def test_two_runs_at_once_store_once(school):
             cursor.execute("SELECT pg_advisory_lock(%s)", [usage_reader.RUN_LOCK])
         assert run() == "video usage: another run is still going, nothing read"
         assert Connection.calls == [] and kept(school) == []
+        with other.cursor() as cursor:  # closing the session frees it too, but only a moment later
+            cursor.execute("SELECT pg_advisory_unlock(%s)", [usage_reader.RUN_LOCK])
     finally:
         other.close()
     assert run().startswith("video usage: 1 read, 1 rows stored")
@@ -426,7 +428,8 @@ def test_an_archived_clients_days_end_with_the_archive_whatever_is_written_to_it
         assert {reading.day for reading in kept(client)} == {date(2026, 3, 20), date(2026, 3, 21)}
     found = used(client, today=time.now.date())
     assert found.current.delivery.value is None and found.closed[0].delivery.value == 1_000
-    assert (found.current.delivery.days_missing, found.closed[0].delivery.days_missing) == (0, 0)
+    # the 16th to the 19th were never read; no day after the archive is missing, in March or in April
+    assert (found.current.delivery.days_missing, found.closed[0].delivery.days_missing) == (0, 4)
     time.now += timedelta(hours=1)
     client = fleet.restore_client(owner.user, client, version=client.version, request=as_request(owner.user))
     assert client.archived_at is None
