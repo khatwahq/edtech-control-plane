@@ -122,6 +122,7 @@ export const routes: RouteObject[] = [
               { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
               { path: "lists", element: <RequirePermission anyOf={listReaders}><ListsPage /></RequirePermission> },
               { path: "catalogs", element: <RequirePermission anyOf={serverListManagers}><CatalogsPage /></RequirePermission> },
+              { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
               { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               { path: "packages/:id", element: <RequirePermission anyOf={packageManagers}><PackageEditorPage /></RequirePermission> },
@@ -153,7 +154,6 @@ export const routes: RouteObject[] = [
               {
                 element: <SettingsLayout />,
                 children: [
-                  { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
                   { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },

@@ -10,6 +10,13 @@ export function permissionsText(n: number, language: Language): string {
   return n === 1 ? "صلاحية واحدة" : n === 2 ? "صلاحيتين" : `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "صلاحيات" : "صلاحية"}`;
 }
 
+/** How many people hold a role, as Arabic counts them. */
+export function holdersText(n: number, language: Language): string {
+  if (language === "en") return n === 0 ? "No one has it" : `${n} ${n === 1 ? "person has" : "people have"} it`;
+  if (n === 0) return "مش مع حد";
+  return n === 1 ? "مع شخص واحد" : n === 2 ? "مع شخصين" : `مع ${n} ${n % 100 >= 3 && n % 100 <= 10 ? "أشخاص" : "شخص"}`;
+}
+
 /** The names of a person's roles; the Owner role is the panel's own word, the others are what this team called them. */
 export function useRoleNames() {
   const fill = useFilledBoardText();
