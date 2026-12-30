@@ -1095,6 +1095,68 @@ def today_follow_ups(user, held, limit: int) -> dict | None:
     }
 
 
+def leads_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | None:
+    """The leads list's rows for ``params`` (the list's own query, as strings), whole and in its order, for the exports
+    (decision 56): the same scope, the same serializer, so the phone is masked and no contact is in a note. The other
+    words people type (name, brand, subject, the next step's title) lose their contacts here too: the list shows them as
+    written, but a file has every lead at once, outside the reveal (``contacts.hide_in_text``). Each row also has the
+    ``stage_name``, ``source_name`` and ``lost_reason_name`` the list's screen shows. ``None`` when there are more than
+    ``limit``. A bad filter is refused as the list refuses it. Never a contact in clear: that is ``reveal`` alone, one
+    at a time, with its budget and its audit event."""
+    from . import lead_list, serializers  # here: both are built on this module
+
+    now = timezone.now()
+    found = list(lead_list.listed(user, params, now)[: limit + 1])
+    if len(found) > limit:
+        return None
+    context = lead_list.row_facts(found, now)
+    rows = serializers.ProspectRowSerializer(found, many=True, context=context).data
+    names = {}
+    for field, model in (("stage", Stage), ("source", Source), ("lost_reason", LostReason)):
+        # guard: unscoped-ok: reference data (the pipeline's names), the same for every CRM reader
+        names[field] = dict(model.objects.values_list("slug", "name"))
+    return [
+        {**_without_contacts(row), **{f"{field}_name": known.get(row[field]) for field, known in names.items()}}
+        for row in rows
+    ]
+
+
+def activity_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | None:
+    """The rows of the feed of every action (``feed.listed``) for ``params``, whole and in its order, for the exports,
+    as ``leads_as_listed``: the same scope, filters and serializer. The feed hides a contact typed into an action's
+    text; here the lead's name and brand lose theirs too. ``stage_names`` of each row are the names of its lead's
+    stage now and of the stages it moved the lead from and to. ``None`` when there are more than ``limit``."""
+    from . import feed, serializers  # here: both are built on this module
+
+    found = list(feed.listed(user, params)[: limit + 1])
+    if len(found) > limit:
+        return None
+    # guard: unscoped-ok: reference data (the pipeline's names), the same for every CRM reader
+    names = dict(Stage.objects.values_list("slug", "name"))
+    rows = []
+    for row in serializers.FeedSerializer(found, many=True).data:
+        lead = row["prospect"]
+        stages = {"lead": lead["stage"], "from": row["from_stage"], "to": row["to_stage"]}
+        rows.append(
+            {
+                **row,
+                "prospect": {**lead, **{field: contacts.hide_in_text(lead[field]) for field in ("name", "brand_name")}},
+                "stage_names": {which: names.get(slug) for which, slug in stages.items()},
+            }
+        )
+    return rows
+
+
+def _without_contacts(row: dict) -> dict:
+    """A list's row for a file: no phone number or email address left in the words people typed."""
+    step = row["next_follow_up"]
+    return {
+        **row,
+        **{field: contacts.hide_in_text(row[field]) for field in ("name", "brand_name", "subject")},
+        "next_follow_up": step and {**step, "title": contacts.hide_in_text(step["title"])},
+    }
+
+
 # --- for the Reports section (docs/design/reports.md §7) --------------------------------------------------------------
 
 

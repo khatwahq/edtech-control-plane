@@ -2,7 +2,8 @@
 account-manager field. Owners hold them through the system role; no other role gets them at install.
 
 ``manage`` is dangerous (the 24 h grant wait, Owner notices, a fresh step-up for every write): a plan is what a client
-pays. A new cost list needs ``costs`` and an Owner."""
+pays. A new cost list or selling price list needs ``costs`` and an Owner;
+so does a plan with no margin (``manage`` and an Owner)."""
 
 PERMISSIONS = [
     {"key": "video.view", "label": "See the clients' video libraries and video plans, without prices"},
