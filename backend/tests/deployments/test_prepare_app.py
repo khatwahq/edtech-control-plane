@@ -37,6 +37,7 @@ from .test_prepare import (  # noqa: F401  (fixtures: boss, fetched, scan, world
     boss,
     current,
     fetched,
+    move,
     release_json,
     run_setup,
     scan,
@@ -682,3 +683,19 @@ def test_a_first_deploy_is_warned_of_an_unfinished_prepare_until_one_ends_well(b
     provisioning.fetch(current(apps).pk)
     run(fake, apps)
     assert not warned()
+
+
+def test_a_moved_server_is_not_even_pinged(boss, clock, apps, scan, fetched, fake, monkeypatch):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    claim = provisioning.claim_stage
+
+    def then_moved(prepare_id, name):
+        claimed = claim(prepare_id, name)
+        if name == "harden":
+            move(boss, apps.server)
+        return claimed
+
+    monkeypatch.setattr(provisioning, "claim_stage", then_moved)
+    row = run(fake, apps)
+    assert row.state == P.FAILED and row.failure_code == "client_changed"  # guard: not-a-secret: a fixed code
+    assert len(fake.calls) == 5  # the baseline, the setup, the app folder, the env files and the web addresses

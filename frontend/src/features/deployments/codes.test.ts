@@ -76,7 +76,9 @@ function refusalsIn(name: string): string[] {
 }
 // GAP 7: `_rotation_pair` (features rotate) refuses only for a features delivery too
 const FEATURES_ONLY = new Set([...refusalsIn("_features_file"), ...refusalsIn("_rotation_pair")]);
-const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !FEATURES_ONLY.has(code)), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
+// only a prepare asks whether the server is still its client's; its own words: fleet/prepareCodes.ts
+const PREPARE_ONLY = new Set(refusalsIn("_same_client"));
+const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !FEATURES_ONLY.has(code) && !PREPARE_ONLY.has(code)), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
 const registryCodes = new Set(all(registry, /RegistryRefused\("([a-z_]+)"\)/g));
 
 /** Deployment.State's values (models.py: the State class inside Deployment, up to its ApprovalRule). */
@@ -90,6 +92,7 @@ function missing(codes: Iterable<string>, has: (code: string) => boolean): strin
 describe("the deploy screen's codes cover the backend's", () => {
   it("finds the codes in the backend files (the patterns still match)", () => {
     expect([...FEATURES_ONLY].sort()).toEqual(["file_not_for_server", "file_not_found", "file_not_the_pair", "file_too_large", "rotation_framing"]);
+    expect([...PREPARE_ONLY]).toEqual(["client_changed"]);
     expect(precheckCodes).toContain("live_gate_closed");
     expect(precheckCodes).toContain("features_file_not_confirmed");
     expect(precheckCodes).toContain("support_ended_policy_stop");
@@ -185,7 +188,7 @@ describe("describeCode", () => {
 const SERVER_PURGE_REASONS = [
   "wrong_client", "bad_request", "unknown_rows", "staff_in_registry", "users_would_change", "plan_changed", "backup_failed",
   "busy", "deploy_running", "command_missing", "not_uat", "real_lock_rule", "apply_failed", "plan_failed", "command_failed",
-  "config_error", "write_failed",
+  "config_error", "write_failed", "real_usage", "demo_data", "demo_check_failed",
 ];
 
 describe("the demo purge's failure codes", () => {
@@ -204,6 +207,7 @@ describe("the demo purge's failure codes", () => {
 
   const panelCodes = new Set([
     ...all(purge, /code = "([a-z_]+)"/g),
+    ...all(purge, /NOT_RUN = "([a-z_]+)"/g),
     ...all(purge, /return "([a-z_]+)", None/g),
     ...all(purge, /or "([a-z_]+)"\), None/g),
     ...all(purge, /return refusal or "([a-z_]+)"/g),
@@ -215,7 +219,7 @@ describe("the demo purge's failure codes", () => {
     ...["_gates", "finish"].flatMap((name) => all(body(golive, name), /_refuse\("([a-z_]+)"\)/g)),
     ...all(body(golive, "finish"), /code = "([a-z_]+)"/g),
     ...all(body(prechecks, "_check_server"), /refuse\("([a-z_]+)"\)/g),
-    ...["_purge", "set_stage_live", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
+    ...["_purge", "_set_stage", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
     // the bootstrap key's expiry is never checked for the purge's edtech-ops key
     ...all(body(remote, "_target"), /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => code !== "bootstrap_key_expired"),
     ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g),

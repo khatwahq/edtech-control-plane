@@ -739,6 +739,29 @@ class GoLive(BaseModel):
         ordering = ["-created_at", "id"]
 
 
+class StageCheck(BaseModel):
+    """One question to one server, asked by a person before go-live: ``set-stage check``. The newest one of a server is
+    its answer, for ``deployments.purge.CHECK_FRESH``."""
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        OK = "ok"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    state = models.CharField(max_length=7, choices=State.choices, default=State.QUEUED)
+    failure_code = models.CharField(max_length=48, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+
+
 class DemoPurge(BaseModel):
     """One go-live attempt that passed every gate and now removes the demo data from the client's servers
     (``deployments.purge``). The client goes live only when every server's row is done and the gates pass again."""
@@ -767,7 +790,8 @@ class DemoPurge(BaseModel):
 
 
 class DemoPurgeServer(BaseModel):
-    """The purge on one server: a dry run, then the apply with the dry run's digest; and once EVERY server of the
+    """The purge on one server. First ``set-stage check``: ``ready``, waiting until EVERY server of the purge said
+    it can be marked Live. Then a dry run and the apply with the dry run's digest; and once EVERY server of the
     purge has removed its demo data (``purged``, waiting in that state), ``set-stage live`` (``queued`` and ``running``
     again). ``done`` with ``stage_live``: the server confirmed it. Counts and digests only: the server's result lines
     carry no personal data, and only their checked fields are kept."""
@@ -775,11 +799,12 @@ class DemoPurgeServer(BaseModel):
     class State(models.TextChoices):
         QUEUED = "queued"
         RUNNING = "running"
+        READY = "ready"  # waiting for the other servers' check; nothing was deleted anywhere
         PURGED = "purged"  # waiting for the other servers' purge
         DONE = "done"
         FAILED = "failed"
 
-    ACTIVE = (State.QUEUED, State.RUNNING, State.PURGED)
+    ACTIVE = (State.QUEUED, State.RUNNING, State.READY, State.PURGED)
 
     purge = models.ForeignKey(DemoPurge, on_delete=models.PROTECT, related_name="servers")
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
@@ -790,7 +815,11 @@ class DemoPurgeServer(BaseModel):
     deleted = models.JSONField(default=dict)  # the same, from the apply
     kept = models.PositiveIntegerField(default=0)  # demo courses left because real users use them
     backup_id = models.CharField(max_length=120, blank=True)
+    ready = models.BooleanField(default=False)  # the server said, in this run, that it can be marked Live
+    # the apply was sent and its answer does not say what happened: the demo data may be gone
+    may_have_removed = models.BooleanField(default=False)
     applied = models.BooleanField(default=False)  # False and purged: the server had nothing to remove
+    none_left = models.BooleanField(default=False)  # the server said, in this run, that no demo data is left
     # the server's demo data is gone (kept after the run: the retry rule, deployments.purge.record_dry_run)
     purged = models.BooleanField(default=False)
     stage_live = models.BooleanField(default=False)  # the server confirmed it is marked Live
