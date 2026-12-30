@@ -14,6 +14,11 @@ PERMISSIONS = [
         "dangerous": True,
     },
     {
+        "key": "crm.export",
+        "label": "Export the leads list and the CRM activity, contacts masked (also needs crm.view or crm.manage)",
+        "dangerous": True,
+    },
+    {
         "key": "activity.export",
         "label": "Export clients' daily activity numbers as a file (also needs clients.business_metrics)",
         "dangerous": True,
