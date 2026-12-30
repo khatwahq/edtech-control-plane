@@ -18,7 +18,7 @@ from reports import khatwa_ai, views
 from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.expenses.test_profit_loss import Books
 from tests.finance.test_revenue import invoice as make_invoice
-from tests.fleet.conftest import live_client, make_client, make_server, uncounted_clients
+from tests.fleet.conftest import live_client, make_client, make_server, out_of_totals
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -260,7 +260,7 @@ def test_a_client_that_is_not_counted_changes_no_total(reader, books):
     for day, month in ((date(2026, 11, 14), 50), (TODAY - timedelta(days=7), 55), (TODAY, 60)):
         say(one, day, month=month)
     before = read(reader)
-    others = uncounted_clients()
+    others = out_of_totals()
     for row in others:
         row.server = make_server(client=row, label=f"server of {row.name}", status="ready")
         for day, month in ((date(2026, 11, 14), 900), (TODAY - timedelta(days=7), 900), (TODAY, 100)):
@@ -296,7 +296,7 @@ def test_a_client_that_went_live_since_is_no_growth_and_its_trial_is_nowhere(rea
 
 
 def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
-    for row in uncounted_clients():
+    for row in out_of_totals():
         row.server = make_server(client=row, label=f"server of {row.name}", status="ready")
         say(row, date(2026, 11, 14), month=50)
         say(row, TODAY)
@@ -307,7 +307,7 @@ def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
 
 
 def test_a_backup_alert_and_a_late_invoice_are_shown_whoever_the_client_is(reader):
-    trial = uncounted_clients()[0]
+    trial = out_of_totals()[0]
     server = make_server(client=trial, label="server of a trial", status="ready")
     make_invoice(trial, reader.user, issued_on=date(2026, 11, 18), currency="EGP", total=1_850)
     # guard: unscoped-ok: test
