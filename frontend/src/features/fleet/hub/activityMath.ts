@@ -1,7 +1,11 @@
 import type { Orders } from "@/features/business/businessApi";
 
-/** The orders as one count: the sum over the currencies (null when no currency was measured). */
-export function orderCount(orders: Orders[]): number | null {
+/**
+ * The orders as one count: the sum over the currencies. An empty list is no orders at all when the server says the
+ * day's orders were measured (`known`), and otherwise not measured (null), as is a list with no counts.
+ */
+export function orderCount(orders: Orders[], known = false): number | null {
+  if (!orders.length) return known ? 0 : null;
   const counts = orders.map((order) => order.count).filter((value): value is number => value !== null);
   return counts.length ? counts.reduce((sum, value) => sum + value, 0) : null;
 }
