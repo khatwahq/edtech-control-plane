@@ -1,6 +1,7 @@
 import type { Language } from "@/i18n/core";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { formatExactIn } from "@/lib/datetime";
 
 import { DELIVERY_TEXT } from "./refusals";
 
@@ -16,6 +17,20 @@ export function needText(n: number, language: Language): string {
 export function modulesText(n: number, language: Language): string {
   if (language === "en") return `${n} ${n === 1 ? "module" : "modules"}`;
   return n === 1 ? "ميزة واحدة" : n === 2 ? "ميزتين" : `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "مزايا" : "ميزة"}`;
+}
+
+/**
+ * A features file's version, as people read it. The signer numbers a file with the second it was signed
+ * (`next_version`, backend features.signer), so the number is shown as that Cairo date and time.
+ */
+export function fileVersionText(version: number, language: Language): string {
+  return version > 1_000_000_000 ? formatExactIn(new Date(version * 1000).toISOString(), language) : String(version);
+}
+
+/** Days left on a features file, as Arabic counts them. */
+export function daysLeftText(n: number, language: Language): string {
+  if (language === "en") return `${n} ${n === 1 ? "day" : "days"} left`;
+  return `فاضل ${n === 1 ? "يوم" : n === 2 ? "يومين" : `${n} ${n >= 3 && n <= 10 ? "أيام" : "يوم"}`}`;
 }
 
 /** Why the server refused a package or a client's move to its newest version (backend features.services). */

@@ -318,7 +318,7 @@ describe("The features file tab", () => {
     const files = within(await panel.findByRole("table", { name: "Signed files" }));
     expect(files.getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["File", "Delivery"]);
     expect(files.getByText(`sha256:${"ab".repeat(6)}…`)).toHaveAttribute("title", FILE.signer_fingerprint);
-    expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 features");
+    expect(files.getByText(/Courses only, version 2/)).toHaveTextContent("Courses only, version 2 · 2 modules");
     expect(files.getByText("Signed, not delivered")).toBeVisible();
     expect(files.getByText(/^Issued/)).toBeVisible();
     expect(files.getByText(/^Expires/)).toBeVisible();
@@ -337,14 +337,12 @@ describe("The features file tab", () => {
     expect(panel.queryByText(/chat\.whatsapp\.com/)).toBeNull();
   });
 
-  it("keeps the lists' footers below their rows inside the sheet, not stuck over them", async () => {
-    renderPart(section(), meWith("clients.view", "features.sign"), serve([HELD], [FILE]));
+  it("shows each list whole, with no page controls, and says when one is empty", async () => {
+    renderPart(section(), meWith("clients.view", "features.sign"), serve([HELD], []));
     const panel = await openTab();
-    for (const text of ["Showing 1 to 1 of 1 requests", "Showing 1 to 1 of 1 files"]) {
-      const footer = (await panel.findByText(text)).closest(".border-t");
-      expect(footer).not.toBeNull();
-      expect(footer).not.toHaveClass("sticky");
-    }
+    expect(within(await panel.findByRole("table", { name: "Signing requests" })).getAllByRole("row")).toHaveLength(2);
+    expect(within(await panel.findByRole("table", { name: "Signed files" })).getByText("No results.")).toBeVisible();
+    expect(panel.queryByRole("button", { name: /page/i })).toBeNull();
   });
 });
 
@@ -367,8 +365,9 @@ describe("Delivering the features file", () => {
   it.each([
     ["not delivered", undefined, "Not delivered", null],
     ["delivering", delivery({ state: "running", started_at: "2026-12-08T10:05:01Z" }), "Delivering", null],
-    ["confirmed", delivery({ state: "confirmed", result: "installed", reported_version: 1765190000, confirmed_via: "installer" }), "Confirmed v1765190000", null],
+    ["confirmed", delivery({ state: "confirmed", result: "installed", reported_version: 1765190000, confirmed_via: "installer" }), "Confirmed version 8 Dec 2025, 12:33", null],
     ["refused by the installer", delivery({ state: "refused", result: "installer_refused", installer_reason: "below_floor" }), "Refused", deliveryText("installer_refused")],
+    ["refused for a known reason, in words", delivery({ state: "refused", result: "installer_refused", installer_reason: "older_version" }), "Refused", "The server already accepted a newer version."],
     ["unknown", delivery({ state: "unknown", result: "lost", lost: true }), "Unknown", deliveryText("lost")],
     ["a server that cannot receive yet", delivery({ state: "refused", result: "server_cannot_receive_features", exit_status: 126 }), "Server cannot receive yet",
       "This server cannot receive features files yet: the platform's installer is not on it."],
@@ -378,7 +377,8 @@ describe("Delivering the features file", () => {
     const cell = within(await files.findByLabelText("Delivery to server-a"));
     expect(cell.getByText(label)).toBeVisible();
     if (detail) expect(cell.getByText(new RegExp(detail.slice(0, 30)))).toBeVisible();
-    if (row?.installer_reason) expect(cell.getByText("below_floor").tagName).toBe("CODE");
+    if (row?.installer_reason === "older_version") expect(cell.queryByText("older_version")).toBeNull();
+    else if (row?.installer_reason) expect(cell.getByText("below_floor").tagName).toBe("CODE");
   });
 
   it("shows the confirmed file's days left and what each server reports, and that there is none when none is confirmed", async () => {
@@ -389,9 +389,9 @@ describe("Delivering the features file", () => {
     }));
     const { panel, files } = await filesTable();
     const summary = await panel.findByLabelText("Confirmed file");
-    expect(summary).toHaveTextContent("version 1765000000, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
+    expect(summary).toHaveTextContent("version 6 Dec 2025, 07:46, 8 days left (expires 16 Dec 2026, 12:00, Cairo time)");
     const reports = within(panel.getByRole("list", { name: "What the servers report" }));
-    expect(reports.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["server-a reports version 1765190000, 30 days left."]);
+    expect(reports.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["server-a reports version 8 Dec 2025, 12:33, 30 days left."]);
     expect(files.getByLabelText("Delivery to server-b")).toHaveTextContent("Not delivered");
   });
 
@@ -427,7 +427,7 @@ describe("Delivering the features file", () => {
     }));
     const { panel } = await filesTable();
     await user.click(await panel.findByRole("button", { name: "Deliver" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 1765190000 to the servers of Client A" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Deliver version 8 Dec 2025, 12:33 to the servers of Client A" }));
     expect(dialog.getByRole("list", { name: "Servers" })).toHaveTextContent("server-a");
     expect(dialog.getByRole("list", { name: "Servers" })).not.toHaveTextContent("server-b"); // confirmed already
     await user.click(dialog.getByRole("button", { name: "Deliver" }));
@@ -624,7 +624,7 @@ describe("A partly done move (GAP 7)", () => {
     expect(status.getByText("Partly done: some servers still on the Mac key")).toBeVisible();
     expect(panel.getByRole("button", { name: "Move to the panel's key" })).toBeVisible(); // a new rotation for app-2
     await user.click(panel.getByRole("button", { name: "Deliver" }));
-    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version 1765200000/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Deliver version 8 Dec 2025, 15:20/ }));
     expect(dialog.getByText("app-1")).toBeVisible();
     expect(dialog.queryByText("app-2")).toBeNull();
   });
