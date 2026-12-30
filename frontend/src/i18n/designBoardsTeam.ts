@@ -1,4 +1,4 @@
-/** Arabic of the Team and Roles pages of Settings (Screens 28 and 41) and of the refusals they show. */
+/** Arabic of the General, Team and Roles pages of Settings (Screens 27, 28 and 41) and of the refusals they show. */
 export const TEAM_AR: Record<string, string> = {
   "Active · rule": "شغّالين",
   "Invited · rule": "مدعوين",
@@ -169,4 +169,29 @@ export const TEAM_AR: Record<string, string> = {
   "Leave without saving": "سيب من غير حفظ",
   "Keep editing": "كمّل تعديل",
   "Could not load the roles": "ما قدرناش نحمّل الأدوار",
+  // General
+  "Company name": "اسم الشركة",
+  "The saved name is now: {name}": "الاسم المحفوظ دلوقتي: {name}",
+  "The saved name is now empty.": "الاسم المحفوظ دلوقتي فاضي.",
+  "Company name saved.": "اسم الشركة اتحفظ.",
+  "It is printed on every invoice. No invoice is emailed while it is empty.": "بيتكتب على كل فاتورة. ومفيش فاتورة بتتبعت بالإيميل وهو فاضي.",
+  "Could not load the company name": "ما قدرناش نحمّل اسم الشركة",
+  "Time zone": "المنطقة الزمنية",
+  "Every date and time in the panel is in Cairo time.": "كل تاريخ ووقت في اللوحة بتوقيت القاهرة.",
+  "The panel's own totals are in this currency.": "إجماليات اللوحة بالعملة دي.",
+  "EGP · Egyptian pound": "ج.م · جنيه مصري",
+  "When an invoice passes its due date.": "لما فاتورة تعدّي ميعادها.",
+  "New support tickets": "تذاكر دعم جديدة",
+  "When a client writes to support.": "لما عميل يكتب للدعم.",
+  "Deployment results": "نتائج النشر",
+  "Succeeded or failed.": "نجح أو فشل.",
+  "Leads you promised to get back to.": "عملاء محتملين وعدتهم ترد.",
+  "Notifications": "التنبيهات",
+  "My language and display": "لغتي وطريقة العرض",
+  "Language": "اللغة",
+  "Saved for you only. In Arabic the whole panel runs right to left.": "بتتحفظ ليك إنت بس. اللوحة كلها بتتقلب يمين لشمال في العربي.",
+  "Theme": "المظهر",
+  "The new company name is not saved.": "اسم الشركة الجديد لسه ما اتحفظش.",
+  "Date format": "شكل التاريخ",
+  "Dates are written with the month's name, so day and month are never mixed up.": "التواريخ بتتكتب باسم الشهر، علشان اليوم والشهر ما يتلخبطوش.",
 };

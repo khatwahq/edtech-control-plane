@@ -72,6 +72,7 @@ export const EXPENSE_CATEGORIES_PATH = "/finance/expense-categories";
 // the AI Speaking Reviewer (backend aireviewer): reading; amounts also need aireviewer.costs, writes aireviewer.manage
 export const aiReaders = ["aireviewer.view"];
 export const KHATWA_AI_PATH = "/khatwa-ai";
+export const SETTINGS_PATH = "/settings";
 export const FINANCE_SETTINGS_PATH = "/finance/settings";
 // the revenue dashboard (design/finance.md §6.2): finance.revenue AND clients.business_metrics, both (the API's rule);
 // its cost and margin columns also need servers.costs, which the API decides by leaving them out
@@ -132,6 +133,8 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "admin",
     labelKey: "nav.group.admin",
     items: [
+      // everyone's own language and theme (Screen 27), so no permission; the rest of the page asks for its own
+      { labelKey: "nav.general", to: SETTINGS_PATH, icon: SlidersHorizontal },
       { labelKey: "nav.roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
       { labelKey: "nav.staff", to: "/staff", icon: Users, anyPermission: staffReaders },
       { labelKey: "nav.pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
@@ -207,10 +210,10 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
 }
 
 /**
- * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
+ * The pages shown inside the Settings area, in its menu's order: General, the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the feature packages, the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/packages", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
+export const SETTINGS_PATHS = [SETTINGS_PATH, "/staff", "/roles", "/packages", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
