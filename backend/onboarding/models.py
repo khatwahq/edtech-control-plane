@@ -6,8 +6,9 @@ from core.querysets import ScopedManager, ScopedQuerySet
 
 READERS = ("clients.onboard",)
 
-# The wizard's 12 steps, in order (panel-v2 handoff §14.1): the keys of ``readiness.CHECKS``, which decide what is done.
-# ``link`` is where a step with no form in the wizard yet is done today (the panel's existing screen), or None.
+# The wizard's 12 steps, in order (panel-v2 handoff §14.1), and the optional "video": the keys of ``readiness.CHECKS``,
+# which decide what is done. ``link`` is where a step with no form in the wizard yet is done today (the panel's existing
+# screen), or None.
 STEPS = (
     ("client", "Client details", "Name and contacts of the new client", "/clients"),
     ("contract", "Contract", "Dates, plan and the commission terms", "/finance/contracts"),
@@ -16,6 +17,7 @@ STEPS = (
     ("server_setup", "Server set up by Contabo", "Contabo builds the server", "/servers"),
     ("server_confirm", "Confirm the server", "The panel reads the server's fingerprint", "/servers"),
     ("domain", "Domain and Cloudflare", "Point the client's four names to the server", "/clients"),
+    ("video", "Video library", "The client's own library at the video service", "/clients"),
     ("team_access", "Team access", "Choose who can log in to the server", None),
     ("recovery_key", "Company recovery key", "The company's own key on the server", None),
     ("prepare", "Prepare the server", "Make the server ready to host the client", "/servers"),
@@ -23,6 +25,9 @@ STEPS = (
     ("deploy", "First deploy", "Put the client's platform on its server", "/deployments"),
 )
 STEP_KEYS = tuple(key for key, *_ in STEPS)
+# Steps that a client may skip: never the first open step, and in neither number of the progress. "video" is there only
+# while its app says so (``readiness.step_keys``).
+OPTIONAL_STEPS = ("video",)
 BRAND_STEP = "brand"
 # the steps with their own form inside the wizard; says nothing about progress
 LIVE_STEPS = ("brand",)
