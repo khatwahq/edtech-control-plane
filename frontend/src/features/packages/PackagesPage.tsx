@@ -169,7 +169,7 @@ function OutdatedClients({ item }: { item: Package }) {
       ) : (
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-muted-foreground">
+            <tr className="text-start text-muted-foreground">
               <th scope="col" className="py-1.5 font-medium">Client</th>
               <th scope="col" className="py-1.5 font-medium">Chosen version</th>
               <th scope="col" className="py-1.5 font-medium">Chosen</th>
