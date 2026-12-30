@@ -267,6 +267,12 @@ describe("Client hub header: health and next step", () => {
   });
 });
 
+it("says the client's stage in Arabic, in the header and on Overview", async () => {
+  renderApp("/clients/c1", { ...meWith("clients.view"), language: "ar" }, (request, url) => url.pathname === "/api/clients/c1/" ? Response.json({ ...CLIENT, stage: "live" }) : serve(request, url));
+  expect((await screen.findAllByText("لايف")).length).toBe(2);
+  expect(screen.queryByText("Live")).toBeNull();
+});
+
 describe("hub activity text", () => {
   it("English shows the catalog label; Arabic the Egyptian sentence by key; unknown falls back", () => {
     const event = { action: "clients.created", action_label: "A client was created" };
