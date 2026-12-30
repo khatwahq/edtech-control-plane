@@ -15,7 +15,7 @@ import { useT } from "@/i18n";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { type CatalogEntry, type CatalogList, useAddCatalogEntryMutation, useEditCatalogEntryMutation } from "./catalogsApi";
+import { type CatalogEntry, type CatalogList, MASCULINE, useAddCatalogEntryMutation, useEditCatalogEntryMutation } from "./catalogsApi";
 import { addableCurrencies, currencyFullLabel, currencyLabel, useCurrencies } from "./currencies";
 
 const TITLES: Record<CatalogList, { add: string; edit: string; name: string; save: string }> = {
@@ -84,6 +84,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   const plan = list === "plans";
   const money = list === "currencies";
   const words = TITLES[list];
+  const masculine = MASCULINE.has(list);
   const title = fill(entry ? words.edit : words.add);
   const fields = fieldErrors(error);
   const code = (error as { code?: string } | null)?.code;
@@ -122,14 +123,14 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
       }
       return;
     }
-    toast.success(fill("{name} saved. · section", { name: values.name }));
+    toast.success(fill(masculine ? "{name} saved. · rule" : "{name} saved. · section", { name: values.name }));
     onClose();
   }
 
   const complete = !!name.trim() && (!plan || (Number(vcpu) >= 1 && Number(ramGb) > 0 && Number(disk) >= 1));
   const number = (label: string, key: "vcpu" | "ramGb" | "disk", field: string) => (
     <Field label={fill(label)} error={wrong(field)} hint={savedNow(key)} required>
-      <Input type="number" min={field === "ram_mb" ? 0.5 : 1} step={field === "ram_mb" ? 0.5 : 1} dir="ltr" value={typed[key]} onChange={(event) => put({ [key]: event.target.value })} />
+      <Input type="number" min={field === "ram_mb" ? 0.5 : 1} step={field === "ram_mb" ? 0.5 : 1} dir="ltr" className="rtl:text-end" value={typed[key]} onChange={(event) => put({ [key]: event.target.value })} />
     </Field>
   );
   return (
@@ -141,7 +142,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
             : money ? "This changes what new forms offer. What is already recorded keeps its currency." : "Editing this changes new forms only. Servers made earlier keep what they were made with.")}>
           {!money ? (
             <Field label={fill(words.name)} error={wrong("name")} hint={savedNow("name")} required>
-              <Input value={name} maxLength={100} dir="auto" onChange={(event) => put({ name: event.target.value })} />
+              <Input value={name} maxLength={100} onChange={(event) => put({ name: event.target.value })} />
             </Field>
           ) : entry ? <p className="m-0 text-[15px] font-semibold text-t1">{currencyFullLabel(name, language)}</p> : (
             <Field label={fill(words.name)} error={wrong("name")} required>
@@ -160,7 +161,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
               {prices && (
                 <FieldPair>
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
-                    <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
+                    <Input inputMode="decimal" dir="ltr" className="rtl:text-end" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
                   <LabeledSelect label={fill("Currency")} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
                     options={codes.map((value) => ({ value, label: currencyLabel(value, language) }))} />
@@ -170,7 +171,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
           )}
           <div className="flex items-center gap-2">
             <Checkbox id="catalog-active" checked={active} onCheckedChange={(value) => put({ active: value === true })} />
-            <Label htmlFor="catalog-active">{fill("Active (shown in forms)")}</Label>
+            <Label htmlFor="catalog-active">{fill(masculine ? "Active (shown in forms) · rule" : "Active (shown in forms)")}</Label>
           </div>
           <div className="flex items-center gap-2">
             <Checkbox id="catalog-default" checked={isDefault} disabled={!active && !isDefault} onCheckedChange={(value) => put({ isDefault: value === true })} />

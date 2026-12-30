@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { CatalogEntrySheet } from "./CatalogEntrySheet";
-import { type CatalogEntry, type CatalogList, useGetCatalogsQuery } from "./catalogsApi";
+import { type CatalogEntry, type CatalogList, MASCULINE, useGetCatalogsQuery } from "./catalogsApi";
 import { currencyFullLabel } from "./currencies";
 
 const LISTS: { value: CatalogList; label: string; noun: string; add: string; empty: string }[] = [
@@ -67,8 +67,8 @@ export function CatalogsPage() {
   const needsProvider = ofProvider && !provider;
 
   const badge = (item: CatalogEntry) => item.is_active
-    ? <StatusBadge dot tone="ok">{fill("Shown · state")}</StatusBadge>
-    : <StatusBadge>{fill("Hidden · state")}</StatusBadge>;
+    ? <StatusBadge dot tone="ok">{fill(MASCULINE.has(list.value) ? "Shown · rule" : "Shown · state")}</StatusBadge>
+    : <StatusBadge>{fill(MASCULINE.has(list.value) ? "Hidden · rule" : "Hidden · state")}</StatusBadge>;
 
   return (
     <SettingsFrame at="/catalogs" title={fill("Catalogs")} sub={fill(currencies ? "Every form with money offers these. A hidden currency stays on the records that have it." : "The server forms offer these. Hidden entries stay on the servers that have them.")}
