@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onTestFinished } from "vitest";
 
+import { api } from "@/lib/api/api";
 import { apiError, chooseDay, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -433,6 +434,40 @@ describe("Contracts", () => {
       await waitFor(() => expect(select).toHaveTextContent(linked ? "Gold" : "Choose the plan"));
       await user.click(select);
       expect((await screen.findAllByRole("option")).map((option) => option.textContent?.replace(/[\u2068\u2069]/g, "")).filter((text) => text !== "Choose the plan")).toEqual([name, "Growth"]);
+    });
+
+    it("keeps the plan that came with the contract when someone else records another one meanwhile", async () => {
+      const old = { ...A, versions: [VERSION({ id: "v1", plan: "Old typed", package: null })] };
+      let contract: Contract = old;
+      const user = userEvent.setup();
+      const { handler } = serve({ contracts: [old] });
+      const { store } = renderApp("/finance/contracts/c1", meWith(...READER), async (request, url) => {
+        if (url.pathname === "/api/features/packages/") return list(pack("p1", "Gold"))();
+        const answer = await handler(request, url);
+        if (request.method !== "GET" || !answer || contract === old || !url.pathname.includes("/contracts")) return answer;
+        return new Response((await answer.text()).replaceAll("Old typed", "Scale"), { status: answer.status, headers: answer.headers });
+      });
+      await user.click(await screen.findByRole("button", { name: "New version" }));
+      const dialog = within(await screen.findByRole("dialog", { name: /^New version of contract/ }));
+      expect(await dialog.findByRole("combobox", { name: "Plan" })).toHaveTextContent("Old typed");
+      contract = { ...old, version: old.version + 1 };
+      store.dispatch(api.util.invalidateTags(["Contracts"])); // as a refused save does
+      await user.click(dialog.getByRole("combobox", { name: "Plan" }));
+      await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent?.replace(/[\u2068\u2069]/g, ""))).toEqual(["Gold", "Scale", "Old typed"]));
+    });
+
+    it("switching to another window while typing does not lose the text", async () => {
+      let answer = () => apiError(500, "server_error");
+      const { user, dialog, store } = await open(() => answer());
+      onTestFinished(setupListeners(store.dispatch));
+      const plan = await dialog.findByRole("textbox", { name: "Plan" });
+      await user.clear(plan);
+      await user.type(plan, "Go");
+      fireEvent.blur(plan); // the window goes: the field stays the active element
+      answer = list(pack("p1", "Gold"));
+      fireEvent.focus(window);
+      expect(await dialog.findByText(/The packages can be read now/)).toBeVisible();
+      expect(plan).toHaveValue("Go");
     });
 
     it("a name typed while there was no package is linked to the package of that name added since", async () => {

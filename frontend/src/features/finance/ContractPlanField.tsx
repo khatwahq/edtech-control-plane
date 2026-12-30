@@ -42,9 +42,11 @@ export function ContractPlanField({ value, recorded, onChange, error }: {
     package: plan === recorded?.plan ? recorded.package : packages.find((entry) => entry.name === plan)?.id ?? null,
   });
   const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState<string | null>(null);
   const listed = allowed && packages.length > 0;
-  // typed here, and neither a package picked from the list nor the plan the contract already had
-  const loose = value.plan !== "" && !value.package && value.plan !== recorded?.plan;
+  // typed in this field, and neither a package picked from the list nor the plan the contract already had. A plan that came
+  // with the contract is never loose, also when someone else recorded another one meanwhile
+  const loose = value.plan !== "" && value.plan === typed && !value.package && value.plan !== recorded?.plan;
   useEffect(() => {
     if (!listed || typing || !loose) return;
     const same = packages.find((entry) => entry.name === value.plan.trim());
@@ -62,8 +64,9 @@ export function ContractPlanField({ value, recorded, onChange, error }: {
     return (
       <div className="flex flex-col gap-1.5">
         <Field required label={tx("Plan")} hint={tx(why)} error={error}>
-          <Input maxLength={100} value={value.plan} onBlur={() => setTyping(false)}
-            onChange={(event) => { setTyping(true); choose(event.target.value); }}
+          <Input maxLength={100} value={value.plan} // switching to another window is not leaving the field: it stays the active one
+            onBlur={(event) => { if (document.activeElement !== event.target) setTyping(false); }}
+            onChange={(event) => { setTyping(true); setTyped(event.target.value); choose(event.target.value); }}
             // Enter would record the typed name although there is a list to pick from
             onKeyDown={(event) => { if (event.key === "Enter" && listed) { event.preventDefault(); setTyping(false); } }} />
         </Field>
