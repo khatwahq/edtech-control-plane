@@ -357,6 +357,7 @@ export const REPORTS_AR: Record<string, string> = {
   // Screen 80, Sales; the seeded names of the pipeline are those of the CRM pages
   "Which leads are stuck?": "أنهي صفقات واقفة؟",
   "In the same stage for more than {n} days.": "في نفس المرحلة من أكتر من {n} يوم.",
+  "{n} more is stuck. The total counts it.": "فيه {n} كمان واقف، ومحسوب في الإجمالي.",
   "{n} more are stuck. The total counts them.": "فيه {n} كمان واقفين، ومحسوبين في الإجمالي.",
   "Open in the CRM": "افتح في الـ CRM",
   "No open lead is stuck.": "مفيش صفقة مفتوحة واقفة.",
@@ -412,6 +413,7 @@ export const REPORTS_AR: Record<string, string> = {
   "Of the step before": "من اللي قبلها",
   "How long does each stage take?": "كل مرحلة بتاخد قد إيه؟",
   "No lead was won in this period.": "ما كسبناش حد في الفترة دي.",
+  "{days} in all, for the one lead won.": "{days} في المجموع، للعميل الوحيد اللي اتكسب.",
   "{days} in all, on average over {leads} won.": "{days} في المجموع، متوسط {leads} اتكسبوا.",
   "Less than a day": "أقل من يوم",
   "The longest: “{stage}”.": "أطول مرحلة: «{stage}».",
@@ -430,7 +432,6 @@ export const REPORTS_AR: Record<string, string> = {
   "No lead here yet": "لسه مفيش عملاء محتملين هنا",
   "Leads that come in, are won or are lost in this period show here.": "اللي يدخلوا أو يتكسبوا أو نخسرهم في الفترة دي هيظهروا هنا.",
   "A lead has no field for its students, and a source has none for what we spend on it.": "العميل المحتمل مالوش خانة لعدد طلابه، والمصدر مالوش خانة للي بنصرفه عليه.",
-  "{leads} open": "{leads} مفتوح",
   "New leads": "عملاء محتملين جداد",
   "Conversion": "نسبة التحويل",
   "No lead came in": "محدش دخل",

@@ -10,12 +10,15 @@ import { ReportEmpty } from "../kit/ReportStates";
 import { UnknownCard } from "../kit/UnknownCard";
 import { type SalesReport, useGetSalesReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { againstText, counted, countText, LEADS, percentOf } from "../words";
+import { againstText, counted, countText, percentOf } from "../words";
 import { ArrivalsCard, ForecastCard, FunnelCard, StageDaysCard } from "./PipelineCards";
 import { LostCard, PackagesCard, SourcesTable, StuckCard, SubjectsCard } from "./LeadCards";
 import { UNKNOWN } from "./words";
 
 const PAIR = "grid grid-cols-1 gap-3.5 min-[1100px]:grid-cols-2";
+const OPEN_LEADS: Parameters<typeof counted>[2] = {
+  en: ["lead open", "leads open"], ar: ["عميل محتمل واحد مفتوح", "عميلين محتملين مفتوحين", "عملاء محتملين مفتوحين", "عميل محتمل مفتوح"],
+};
 const isEmpty = (report: SalesReport) => report.new.count + report.won.count + report.lost.count + report.open.count === 0;
 
 /**
@@ -56,7 +59,7 @@ function SalesKpis({ report, compare }: { report: SalesReport; compare: boolean 
   const before = compare ? report.compared_with : null;
   const change = (bp: number | null) => (!before ? null : bp === null ? fill("Nothing to compare with") : <Change bp={bp} against={againstText(before, language, fill)} />);
   const { conversion, open } = report;
-  const worth = fill("{leads} open", { leads: counted(open.count, language, LEADS) });
+  const worth = counted(open.count, language, OPEN_LEADS);
   return (
     <div className="grid grid-cols-2 gap-3 min-[1000px]:grid-cols-4">
       <KpiCard label={fill("New leads")} sub={change(report.new.change_bp)}>{countText(report.new.count)}</KpiCard>
