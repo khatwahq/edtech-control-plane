@@ -181,7 +181,60 @@ describe("the onboarding wizard (W-1)", () => {
     expect(await screen.findByText("No one is on the list yet.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Open Server access" })).toHaveAttribute("href", "/server-access");
     await user.click(screen.getByRole("button", { name: /^Company recovery key/ }));
-    expect(screen.getByText("The company recovery key is set.")).toBeVisible();
+    expect(screen.getByText("The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.")).toBeVisible();
+  });
+
+  const KEY = { fingerprint: "SHA256:exampleexampleexampleexampleexampleexample0" };
+  const SERVER = (label: string, sealed_at: string | null, stored_at: string | null = null) => ({ server: label, label, sealed_at, stored_at });
+  const SET = { en: "The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.", ar: "مفتاح طوارئ الشركة متحدّد. التجهيز بيضيفه للسيرفر لوحده، ومفيش حاجة تعملها هنا." };
+  const NOT_SET = { en: /^The company recovery key is not set yet. It is set once for the whole company, not for this client/, ar: /^مفتاح طوارئ الشركة لسه متحدّدش. بيتحدّد مرة واحدة للشركة كلها، مش للعميل ده/ };
+
+  describe.each(["en", "ar"] as const)("the company recovery key step (%s)", (language) => {
+    const say = (english: string) => (language === "ar" ? BOARD_AR[english]! : english);
+    async function open(over: Partial<OnboardingDetail>, code: [string, string]) {
+      renderApp("/onboarding/o1", { ...meWith("clients.onboard"), language }, wizard(detail({ resume_step: "recovery_key", ...over }), checks({ recovery_key: code })));
+      const step = within(await screen.findByRole("region", { name: say("Company recovery key") }));
+      // what it is, once; and no work for the reader, whatever the state
+      expect(await step.findByText(say("It is a lock that only the company's owners can open. They keep its key offline, and the panel itself cannot open it."))).toBeVisible();
+      expect(step.queryByText(say("What you do"))).toBeNull();
+      expect(step.getAllByRole("button").map((button) => button.textContent)).toEqual([say("Back"), say("Continue")]);
+      expect(step.queryByRole("link")).toBeNull();
+      return step;
+    }
+    const SAVED: [string, string] = ["recovery_key_set", "ok"];
+
+    it("set, on no server yet: Prepare adds it by itself, and its fingerprint can be selected", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", null)] }, SAVED);
+      expect(await step.findByText(SET[language])).toBeVisible();
+      expect(step.getByText(KEY.fingerprint)).toHaveClass("select-all");
+      expect(step.queryByRole("list")).toBeNull();
+    });
+
+    it("on its servers: one line each, with the day; a locked copy in the panel is told only when there is one", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [
+        SERVER("example-co-prod", "2026-12-20T10:00:00Z", "2026-12-21T10:00:00Z"), SERVER("example-co-media", "2026-12-22T10:00:00Z"), SERVER("example-co-new", null),
+      ] }, SAVED);
+      const rows = (await step.findAllByRole("listitem")).map((row) => row.textContent!.replace(/[\u2066-\u2069]/g, ""));
+      expect(rows).toEqual(language === "ar"
+        ? ["مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "التجهيز بيضيف المفتاح للسيرفر ده لوحدهexample-co-new"]
+        : ["Company recovery key: added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "Company recovery key: added to this serverexample-co-media22 Dec 2026", "Prepare adds the key to this server by itselfexample-co-new"]);
+      expect(step.getAllByText(KEY.fingerprint)).toHaveLength(1);
+      expect(step.queryByText(SET[language])).toBeNull();
+    });
+
+    it("not set: who sets it, once for the company, and nothing to press", async () => {
+      const step = await open({ recovery_key: null, recovery_servers: [] }, ["recovery_key_missing", "blocked"]);
+      expect(await step.findByText(NOT_SET[language])).toBeVisible();
+      expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
+      expect(step.queryByText(/Mac/)).toBeNull();
+    });
+
+    it.each([[SAVED, SET], [["recovery_key_missing", "blocked"] as [string, string], NOT_SET]] as const)("a panel that does not name the key yet still says where it stands (%s)", async (code, text) => {
+      const step = await open({}, [...code]);
+      expect(await step.findByText(text[language])).toBeVisible();
+      expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
+      expect(step.queryByRole("list")).toBeNull();
+    });
   });
 
   it("offers a step's own action only to who may do it, and says who else can", async () => {
@@ -289,5 +342,5 @@ describe("the onboarding wizard (W-1)", () => {
 
 it("every sentence of the wizard has its Arabic", () => {
   const words = [...ALL_CHECK_WORDS, ...Object.values(STEP_WORDS).flatMap((step) => Object.values(step))];
-  expect(words.filter((word) => !Object.hasOwn(BOARD_AR, word))).toEqual([]);
+  expect(words.filter((word) => word && !Object.hasOwn(BOARD_AR, word))).toEqual([]);
 });
