@@ -19,7 +19,7 @@ import { type ReactNode, useCallback, useState } from "react";
 
 import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
-import { countedNounAr } from "./countedNoun";
+import { countedAr } from "./countedNoun";
 import { NumberedPagination } from "./NumberedPagination";
 import { STICKY_END, STICKY_HEAD } from "./stickyColumn";
 
@@ -292,7 +292,7 @@ export function CrmDataTable<T>({
             {busy ? <Skeleton className="h-8 w-40 bg-gray-100" /> : count !== undefined &&
               <div className="text-sm text-gray-500">
                 {tx("Showing {from} to {to} of {count} {noun}").replace("{from}", String(data.length ? (page - 1) * pageSize + 1 : 0))
-                  .replace("{to}", String(data.length ? Math.min(page * pageSize, count) : 0)).replace("{count}", String(count)).replace("{noun}", (language === "ar" && countedNounAr(noun, count)) || tx(noun))}
+                  .replace("{to}", String(data.length ? Math.min(page * pageSize, count) : 0)).replace("{count} {noun}", (language === "ar" && countedAr(noun, count)) || `${count} ${tx(noun)}`)}
               </div>}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

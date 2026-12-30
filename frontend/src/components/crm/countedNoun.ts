@@ -1,12 +1,14 @@
-/** What a table's footer counts, in Arabic: the word after 1, 2 and 11 or more, and the one after 3 to 10. */
-const AR: Record<string, [string, string]> = {
-  clients: ["عميل", "عملاء"], alerts: ["تنبيه", "تنبيهات"], leads: ["عميل محتمل", "عملاء محتملين"], packages: ["باقة", "باقات"], releases: ["إصدار", "إصدارات"],
-  requests: ["طلب", "طلبات"], files: ["ملف", "ملفات"], servers: ["سيرفر", "سيرفرات"], deployments: ["تركيبة", "تركيبات"],
+/** What a table's footer counts, in Arabic: the word after 1 and after 11 or more, the one word for two, and the one after 3 to 10. */
+const AR: Record<string, [string, string, string]> = {
+  clients: ["عميل", "عميلين", "عملاء"], alerts: ["تنبيه", "تنبيهين", "تنبيهات"], leads: ["عميل محتمل", "عميلين محتملين", "عملاء محتملين"],
+  packages: ["باقة", "باقتين", "باقات"], releases: ["إصدار", "إصدارين", "إصدارات"], requests: ["طلب", "طلبين", "طلبات"], files: ["ملف", "ملفين", "ملفات"],
+  servers: ["سيرفر", "سيرفرين", "سيرفرات"], deployments: ["تركيبة", "تركيبتين", "تركيبات"],
 };
 const RULE = new Intl.PluralRules("ar");
 
-/** The Arabic of a counted noun ("13 تنبيه", "3 تنبيهات"), without the number; undefined for a noun not listed. */
-export function countedNounAr(noun: string, count: number): string | undefined {
+/** A count in Arabic ("13 تنبيه", "3 تنبيهات"); two has its own word and no number ("تنبيهين"). Undefined for a noun not listed. */
+export function countedAr(noun: string, count: number): string | undefined {
   const words = AR[noun];
-  return words && words[RULE.select(count) === "few" ? 1 : 0];
+  const rule = RULE.select(count);
+  return words && (rule === "two" ? words[1] : `${count} ${words[rule === "few" ? 2 : 0]}`);
 }
