@@ -6,18 +6,20 @@ import { renderApp } from "@/test/renderApp";
 
 import { FIELD_NAMES } from "./brandFields";
 import type { BrandField, OnboardingDetail } from "./onboardingApi";
+import { ALL_CHECK_WORDS, STEP_WORDS } from "./wizardSteps";
+import { BOARD_AR } from "@/i18n/designBoards";
 
-const STEP_KEYS = ["client", "contract", "server", "domain", "brand", "prepare", "package", "deploy", "support", "live"];
+const STEP_KEYS = ["client", "contract", "payment", "server", "server_setup", "server_confirm", "domain", "team_access", "recovery_key", "prepare", "brand", "deploy"];
 
 function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
   const brand = Object.fromEntries(FIELD_NAMES.map((name) => [name, ""])) as Record<BrandField, string>;
   Object.assign(brand, { name_primary: "Example Co", color_primary: "#1f3a8a", color_accent: "#f2b01e", font_body: "Cairo", font_display: "Cairo", lang: "ar" });
   return {
-    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 0, steps_total: 10,
+    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 2, steps_total: 12, resume_step: "brand",
     updated_at: "2026-12-16T10:00:00Z", created_at: "2026-12-16T09:00:00Z", version: 3,
     steps: STEP_KEYS.map((key, index) => ({
       key, title: key === "brand" ? "Brand" : `Step ${key}`, hint: "A hint", live: key === "brand",
-      state: index < 4 ? "current" : "next", link: key === "contract" ? "/finance/contracts" : null,
+      state: index < 2 ? "done" : key === "brand" ? "current" : "next", checked: true, link: null,
     })),
     brand, problems: {}, labels: {},
     assets: { logo: { present: false, size: 0, suffix: "" }, iconmark: { present: false, size: 0, suffix: "" }, favicon: { present: false, size: 0, suffix: "" } },
@@ -27,9 +29,27 @@ function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
   } as OnboardingDetail;
 }
 
-const summary = (d: OnboardingDetail) => ({ id: d.id, client: d.client, brand_done: d.brand_done, steps_done: d.steps_done, steps_total: d.steps_total, updated_at: d.updated_at, created_at: d.created_at });
+const summary = (d: OnboardingDetail) => ({ id: d.id, client: d.client, brand_done: d.brand_done, steps_done: d.steps_done, steps_total: d.steps_total, resume_step: d.resume_step, updated_at: d.updated_at, created_at: d.created_at });
 
 describe("the onboarding wizard (W-1)", () => {
+  it("numbers and counts the steps as the API does: an optional one has no number", async () => {
+    const d = detail({ resume_step: "payment", steps_done: 4, steps_total: 11 });
+    const steps = d.steps.map((step, index) => ({ ...step, optional: index === 1, number: index === 1 ? null : index ? index : 1 }));
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard({ ...d, steps }));
+    const nav = await screen.findByRole("navigation", { name: "Wizard steps" });
+    expect(within(nav).getByText("Setting up the client · 4 of 11 done")).toBeVisible();
+    expect(screen.getByText("Step 2 of 11")).toBeVisible(); // third in the list, second by the API's number
+    expect(nav.querySelectorAll("li")[1]).toHaveTextContent("Optional");
+  });
+
+  it("says in Arabic that a step is optional", async () => {
+    const d = detail();
+    const steps = d.steps.map((step, index) => ({ ...step, optional: index === 1 }));
+    renderApp("/onboarding/o1", { ...meWith("clients.onboard"), language: "ar" as const }, (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json({ ...d, steps }) : undefined));
+    const step = (await screen.findByText(/^اختيارية/)).closest("li")!;
+    expect(step).not.toHaveTextContent("Optional");
+  });
+
   it("lists the onboardings in progress and lets a person resume one", async () => {
     const d = detail();
     renderApp("/onboarding", meWith("clients.onboard"), (_request, url) => {
@@ -39,7 +59,9 @@ describe("the onboarding wizard (W-1)", () => {
     });
     expect(await screen.findByText("Example Co")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Continue Example Co" })).toHaveAttribute("href", "/onboarding/o1");
-    expect(screen.getByRole("form", { name: "Start an onboarding" })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Set up a new client" })).toBeInTheDocument();
+    expect(screen.getByText("2 of 12 steps")).toBeVisible();
+    expect(screen.getByText(/^Now at: Brand · last change/)).toBeVisible();
   });
 
   it("without clients.onboard the page is refused and nothing is asked", async () => {
@@ -48,22 +70,136 @@ describe("the onboarding wizard (W-1)", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/onboarding"))).toEqual([]);
   });
 
-  it("shows every step as done, current or next, with Brand live and the rest coming next", async () => {
-    const d = detail();
-    renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
-    const steps = within(await screen.findByRole("navigation", { name: "Onboarding steps" }));
-    expect(steps.getAllByRole("listitem")).toHaveLength(10);
-    expect(steps.getAllByText("Coming next")).toHaveLength(9);
+  const checks = (over: Record<string, [string, string]> = {}) => ({ results: STEP_KEYS.map((step) => ({ step, code: over[step]?.[0] ?? "not_checked", status: over[step]?.[1] ?? "off" })) });
+  const wizard = (d: OnboardingDetail, found = checks(), more: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) => (request: Request, url: URL) => {
+    if (url.pathname === "/api/onboarding/o1/checks/") return Response.json(found);
+    if (url.pathname === "/api/onboarding/o1/" && request.method === "GET") return Response.json(d);
+    return more(request, url);
+  };
+
+  it("opens the step the person left, beside the 12 steps with the done ones marked", async () => {
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail()));
+    const steps = within(await screen.findByRole("navigation", { name: "Wizard steps" }));
+    expect(steps.getAllByRole("listitem")).toHaveLength(12);
+    expect(steps.getByText("Setting up the client · 2 of 12 done")).toBeVisible();
+    expect(steps.getByRole("button", { name: /^Contract, done/ })).toBeVisible();
+    expect(steps.getByRole("button", { current: "step" })).toHaveTextContent("Brand");
+    expect(screen.getByText("Step 11 of 12")).toBeVisible();
     expect(screen.getByRole("form", { name: "Brand" })).toBeInTheDocument();
   });
 
-  it("a step that is not live says so and links to today's screen", async () => {
-    const d = detail();
+  it("moves with Continue and Back, keeps the place on the server and says what the check found", async () => {
     const user = userEvent.setup();
-    renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
-    await user.click(await screen.findByRole("button", { name: /Step contract/ }));
-    expect(await screen.findByText(/not part of the wizard yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open that screen" })).toHaveAttribute("href", "/finance/contracts");
+    const kept: unknown[] = [];
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail({ resume_step: "contract" }), checks({ contract: ["contract_ended", "warn"], payment: ["brand_new_code", "blocked"] }), async (request, url) => {
+      if (url.pathname !== "/api/onboarding/o1/step/") return undefined;
+      kept.push(await request.json());
+      return Response.json(detail({ resume_step: "payment", version: 4 }));
+    }));
+    expect(await screen.findByText("The recorded contract has ended.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("heading", { name: "First payment", level: 2 })).toHaveFocus();
+    expect(screen.getByText("Something this step needs is still missing.")).toBeVisible(); // a code the panel does not know yet
+    await waitFor(() => expect(kept).toEqual([{ step: "payment", version: 3 }]));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Contract", level: 2 })).toBeVisible();
+  });
+
+  it("saves what was typed in Brand before leaving, by any way out, and stays when it cannot", async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    let refuse = true;
+    const { router } = renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail(), checks(), async (request, url) => {
+      if (request.method !== "PUT") return undefined;
+      const body = await request.json() as { version: number; step?: string; values?: { name_primary: string } };
+      sent.push(`${url.pathname.split("/").at(-2)} v${body.version} ${body.step ?? body.values!.name_primary}`);
+      if (body.values && refuse) return apiError(503, "unavailable");
+      return Response.json(detail({ version: body.version + 1, ...(body.values ? { brand: { ...detail().brand, ...body.values } } : {}) }));
+    }));
+    const name = await screen.findByRole("textbox", { name: "Brand name" });
+    await user.clear(name);
+    await user.type(name, "New Co");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(sent).toEqual(["brand v3 New Co"]));
+    expect(screen.getByRole("form", { name: "Brand" })).toBeVisible(); // refused: still here, with the text
+    expect(name).toHaveValue("New Co");
+    refuse = false;
+    await user.click(screen.getByRole("button", { name: "Save and leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
+    expect(sent.at(-1)).toBe("brand v3 New Co");
+  });
+
+  it("saves the typed text when the person leaves by the sidebar, and lets them go without it when it is refused", async () => {
+    const user = userEvent.setup();
+    let puts = 0;
+    const { router } = renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view"), wizard(detail(), checks(), (request, url) => {
+      if (request.method !== "PUT" || !url.pathname.endsWith("/brand/")) return undefined;
+      puts += 1;
+      return apiError(409, "stale_version");
+    }));
+    await user.type(await screen.findByRole("textbox", { name: "Brand name" }), " Two");
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true); // closing the tab asks first
+    await user.click(screen.getByRole("link", { name: "Clients" }));
+    expect(await screen.findByText(/Someone else changed this/)).toBeVisible();
+    expect(router.state.location.pathname).toBe("/onboarding/o1");
+    expect(puts).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/clients"));
+  });
+
+  it("says that the client is live once the first deploy is done", async () => {
+    const d = detail({ resume_step: "deploy" });
+    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view"), wizard({ ...d, steps: d.steps.map((step) => (step.key === "deploy" ? { ...step, state: "done" as const } : step)) }));
+    expect(await screen.findByText("The client's platform is live.")).toBeVisible();
+    expect(screen.getByText("Some steps are still open. They stay in the list beside this one.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the client's page" })).toHaveAttribute("href", "/clients/c1");
+  });
+
+  it("of several quick moves the last one is kept, on the version the first answer gave", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    let release: () => void = () => undefined;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard(detail({ resume_step: "client" }), checks(), async (request, url) => {
+      if (!url.pathname.endsWith("/step/")) return undefined;
+      const body = await request.json() as { version: number };
+      sent.push(body);
+      if (sent.length === 1) await first;
+      return Response.json(detail({ version: body.version + 1 }));
+    }));
+    const next = await screen.findByRole("button", { name: "Continue" });
+    for (let n = 0; n < 3; n++) await user.click(next);
+    release();
+    await waitFor(() => expect(sent).toEqual([{ step: "contract", version: 3 }, { step: "server", version: 4 }]));
+  });
+
+  it("says whether anyone can log in and whether the recovery key is set, and leads a keeper to the list", async () => {
+    const user = userEvent.setup();
+    renderApp("/onboarding/o1", meWith("clients.onboard", "servers.access.manage"), wizard(detail({ resume_step: "team_access" }), checks({ team_access: ["access_key_missing", "blocked"], recovery_key: ["recovery_key_set", "ok"] })));
+    expect(await screen.findByText("No one is on the list yet.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Server access" })).toHaveAttribute("href", "/server-access");
+    await user.click(screen.getByRole("button", { name: /^Company recovery key/ }));
+    expect(screen.getByText("The company recovery key is set.")).toBeVisible();
+  });
+
+  it("offers a step's own action only to who may do it, and says who else can", async () => {
+    const user = userEvent.setup();
+    const server = { id: "s1", label: "client-1", address: "", status: "planned", archived_at: null, client: "c1" };
+    const { fetch } = renderApp("/onboarding/o1", meWith("clients.onboard", "servers.view"), wizard(detail({ resume_step: "prepare" }), checks({ prepare: ["hidden", "off"] }), (_request, url) =>
+      (url.pathname === "/api/servers/" ? Response.json({ count: 1, next: null, previous: null, results: [server] }) : undefined)));
+    expect(await screen.findByText("client-1")).toBeVisible();
+    expect(screen.getByText("No address yet")).toBeVisible();
+    expect(screen.getByText("Only an Owner can do this step.")).toBeVisible();
+    expect(await screen.findByText("Only an Owner sees where this stands.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Prepare server" })).toBeNull();
+    expect(requestsOf(fetch)).toContain("GET /api/servers/?client=c1");
+    await user.click(screen.getByRole("button", { name: /^Team access/ }));
+    expect(screen.getByText("Only someone who may change that list opens it. Ask an Owner.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open Server access" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Contract/ }));
+    expect(screen.queryByRole("link", { name: "Open the Money tab" })).toBeNull(); // no finance permission
   });
 
   it("shows a problem next to its own field and no JSON or path anywhere", async () => {
@@ -91,19 +227,48 @@ describe("the onboarding wizard (W-1)", () => {
     const name = await screen.findByLabelText("Brand name");
     await user.clear(name);
     await user.type(name, "Example Co Two");
-    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/Someone else changed this/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "PUT /api/onboarding/o1/brand/")).toHaveLength(2));
   });
 
-  it("the finished step offers the download and shows the brand request switched off with its reason", async () => {
+  it("after someone else's save the form takes their fields, sends only this person's, and says where both changed one", async () => {
+    const first = detail();
+    let saved = { ...first, version: 4, brand: { ...first.brand, email: "other@example.test", name_primary: "Their Name" } };
+    let latest = first;
+    const user = userEvent.setup();
+    const bodies: { version: number; values: Record<string, string> }[] = [];
+    renderApp("/onboarding/o1", meWith("clients.onboard"), async (request, url) => {
+      if (url.pathname === "/api/onboarding/o1/brand/" && request.method === "PUT") {
+        const body = (await request.json()) as (typeof bodies)[number];
+        bodies.push(body);
+        if (body.version < 4) { latest = saved; return apiError(409, "stale_version", { version: 4, current: saved }); }
+        saved = { ...saved, version: 5, brand: { ...saved.brand, ...body.values } };
+        latest = saved;
+        return Response.json(saved);
+      }
+      return url.pathname === "/api/onboarding/o1/" ? Response.json(latest) : undefined;
+    });
+    const name = await screen.findByLabelText("Brand name");
+    await user.clear(name);
+    await user.type(name, "My Name");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Brand name: someone else saved “Their Name”. Saving again keeps yours.")).toBeVisible();
+    expect(screen.getByDisplayValue("other@example.test")).toBeVisible(); // a field this person did not touch
+    expect(name).toHaveValue("My Name");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved. You can leave and come back later.")).toBeVisible();
+    expect(bodies).toEqual([{ version: 3, values: { name_primary: "My Name" } }, { version: 4, values: { name_primary: "My Name" } }]);
+    expect(saved.brand.email).toBe("other@example.test");
+    expect(screen.queryByText(/someone else saved/)).toBeNull();
+  });
+
+  it("the finished step offers the download and says that the panel cannot send them itself", async () => {
     const d = detail({ brand_done: true, steps_done: 1 });
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     expect(await screen.findByRole("link", { name: "Download the brand files" })).toHaveAttribute("href", "/api/onboarding/o1/brand.zip");
-    const request = screen.getByRole("button", { name: "Create brand request" });
-    expect(request).toBeDisabled();
-    expect(screen.getByText(/Needs the owner's GitHub token/)).toBeInTheDocument();
+    expect(screen.getByText("The panel cannot send them to the platform by itself yet.")).toBeVisible();
   });
 
   it("an upload the server refuses shows its sentence under that file", async () => {
@@ -120,4 +285,9 @@ describe("the onboarding wizard (W-1)", () => {
     await user.upload(input, new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" }));
     expect(await screen.findByText(/This SVG contains something that is not allowed/)).toBeInTheDocument();
   });
+});
+
+it("every sentence of the wizard has its Arabic", () => {
+  const words = [...ALL_CHECK_WORDS, ...Object.values(STEP_WORDS).flatMap((step) => Object.values(step))];
+  expect(words.filter((word) => !Object.hasOwn(BOARD_AR, word))).toEqual([]);
 });

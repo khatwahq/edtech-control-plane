@@ -776,7 +776,7 @@ describe("A client's finance page: payments", () => {
     renderApp("/finance/contracts/c1?tab=payments", meWith("finance.view", "finance.record_payment"), handler);
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked(); // the contract's currency, a starting point only
+    expect(dialog.getByRole("combobox", { name: "Currency" })).toHaveTextContent("XXX"); // the contract's currency, a starting point only
     await user.click(dialog.getByRole("button", { name: "Record payment" }));
     expect(dialog.getByRole("radio", { name: "Payment received" })).toBeChecked();
     expect(dialog.getByText("Choose what the money is for.")).toBeVisible();
@@ -926,9 +926,9 @@ describe("A client's finance page: payments", () => {
       (url.pathname === "/api/finance/fx-rates/" ? Response.json({ results: [rate("2026-12-01", "48.5000000000", true), rate("2026-12-01", "47.0000000000", false), rate("2026-11-01", "50.0000000000", true)], more: false }) : handler(request, url)));
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    await user.click(dialog.getByRole("radio", { name: "EGP" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Currency" }), "EGP");
     expect(dialog.queryByLabelText("Rate to EGP")).toBeNull();
-    await user.click(dialog.getByRole("radio", { name: "USD" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Currency" }), "USD");
     expect(dialog.getByLabelText("Rate to EGP")).toHaveValue(""); // no day yet, so no month's rate
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
     await user.click(dialog.getByRole("radio", { name: "Cash" }));
@@ -960,7 +960,7 @@ describe("A client's finance page: payments", () => {
     await user.click(await screen.findByRole("button", { name: /Record payment/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
     await user.type(dialog.getByLabelText("Rate to EGP"), "48.35");
-    await user.click(dialog.getByRole("radio", { name: "EGP" }));
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Currency" }), "EGP");
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Upfront order");
     await user.click(dialog.getByRole("radio", { name: "Cash" }));
     await user.type(dialog.getByLabelText("Amount"), "1000");

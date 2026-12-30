@@ -55,13 +55,15 @@ export function SheetFooter({ children }: { children: ReactNode }) {
 }
 
 /** A sheet's form: the fields scroll; the refusal, the note with the lock, Cancel and the action stay in view. */
-export function SheetForm({ onSubmit, note, error, submit, busy, children }: {
+export function SheetForm({ onSubmit, note, error, submit, busy, disabled, children }: {
   onSubmit: (event: FormEvent) => void;
   /** What saving means, beside the lock: it cannot be edited, it asks for a code. */
-  note: ReactNode;
+  note?: ReactNode;
   error?: string | null;
   submit: ReactNode;
   busy?: boolean;
+  /** Nothing to save yet. */
+  disabled?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useT();
@@ -70,12 +72,14 @@ export function SheetForm({ onSubmit, note, error, submit, busy, children }: {
       <SheetBody>{children}</SheetBody>
       <SheetFooter>
         <FormError message={error} />
-        <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
-          <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" /><div className="min-w-0">{note}</div>
-        </div>
+        {note && (
+          <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
+            <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" /><div className="min-w-0">{note}</div>
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <DialogPrimitive.Close asChild><Button type="button" variant="secondary" size="large">{t("common.cancel")}</Button></DialogPrimitive.Close>
-          <Button type="submit" size="large" disabled={busy}>{submit}</Button>
+          <Button type="submit" size="large" disabled={busy || disabled}>{submit}</Button>
         </div>
       </SheetFooter>
     </form>

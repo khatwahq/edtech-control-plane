@@ -50,6 +50,8 @@ export interface PrepareRun {
   baseline_log: string;
   /** The steps after the setup that have started, in order (backend `STAGES`); `summary` is null until one answered. */
   stages: PrepareStage[];
+  /** Whether the release goes on after the setup; false for one before v1.3.1. Absent: a panel server that does not say it yet. */
+  steps_after_setup?: boolean;
   root_line_removed: boolean;
   app_dir: string;
   version: number;
@@ -73,7 +75,11 @@ export interface PrepareView {
   };
   provisioning_key: { public_key: string; fingerprint: string; expires_at: string | null } | null;
   edtech_ops_key: { fingerprint: string } | null;
+  /** The newest "make the keys" and how it went; left out by a backend that only has the host commands. */
+  keys_request?: { state: "requested" | "ok" | "failed"; failure_code: string; requested_at: string; finished_at: string | null } | null;
   from_configured: boolean;
+  /** What a request would be refused with now, in its order; empty: it may be made. */
+  blockers: string[];
   releases: { id: string; tag: string }[];
   /** Verified releases not offered, with the reason's code (`baseline_missing`: built before the baseline). */
   refused_releases: { tag: string; code: string }[];
@@ -104,6 +110,12 @@ export const prepareApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: ["Prepare", "Servers"],
     }),
+    // step-up deploy.provision; the ssh-worker makes the keys, so the answer only says that it was asked
+    makeServerKeys: build.mutation<PrepareView, { serverId: string; replace?: boolean }>({
+      query: ({ serverId, replace }) => ({ url: `${base(serverId)}keys/`, method: "POST", body: replace ? { new_provisioning_key: true } : {} }),
+      extraOptions: { silent: true },
+      invalidatesTags: ["Prepare"],
+    }),
     // step-up servers.set_host_key (it pins the fingerprint, with the 1-hour hold)
     confirmHostKey: build.mutation<PrepareView, { serverId: string; prepareId: string; fingerprint: string }>({
       query: ({ serverId, prepareId, fingerprint }) => ({ url: step(serverId, prepareId, "confirm-host-key"), method: "POST", body: { fingerprint } }),
@@ -130,5 +142,5 @@ export const prepareApi = api.injectEndpoints({
 
 export const {
   useGetPrepareQuery, useRequestPrepareMutation, useConfirmHostKeyMutation, useRunPrepareMutation,
-  useRemovePrepareKeyMutation, useCancelPrepareMutation,
+  useRemovePrepareKeyMutation, useCancelPrepareMutation, useMakeServerKeysMutation,
 } = prepareApi;

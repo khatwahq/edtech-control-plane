@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
+import { catalogsApi } from "@/features/catalogs/catalogsApi";
 import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -253,6 +254,24 @@ describe("Expenses: reversal", () => {
 });
 
 describe("Expenses: add", () => {
+  it("keeps the currency an amount was typed in when the company's list arrives late with another default", async () => {
+    const user = userEvent.setup();
+    let arrive = () => {};
+    const late = new Promise<void>((resolve) => { arrive = resolve; });
+    const { handler } = serve();
+    const { store } = renderApp("/finance/expenses", meWith("finance.expenses.manage"), async (request, url) => {
+      if (url.pathname !== "/api/catalogs/currencies/") return handler(request, url);
+      await late;
+      return Response.json({ results: [{ id: "s", name: "SAR", order: 1, is_active: true, is_default: true, version: 1 }, { id: "e", name: "EGP", order: 2, is_active: true, is_default: false, version: 1 }] });
+    });
+    await user.click(await screen.findByRole("button", { name: "Add expense" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add expense" }));
+    await user.type(sheet.getByLabelText(/^Amount/), "100");
+    arrive();
+    await waitFor(() => expect(catalogsApi.endpoints.getCurrencies.select()(store.getState()).isSuccess).toBe(true));
+    expect(sheet.getByRole("combobox", { name: "Currency" })).toHaveTextContent("EGP");
+  });
+
   it("records an expense through the vendor's defaults, with a step-up", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
@@ -384,7 +403,7 @@ describe("Expense detail", () => {
   it("shows what was recorded, where it is counted, and that it has no receipt", async () => {
     renderApp("/finance/expenses/e1", meWith("finance.expenses.manage"), serve().handler);
     expect(await screen.findByRole("heading", { name: "Contabo" })).toBeVisible();
-    expect(screen.getByText("Bluebird Tutors")).toBeVisible();
+    expect(screen.getAllByText("Bluebird Tutors")[0]).toBeVisible(); // in the details and in what happened
     expect(screen.getByText("Staging server")).toBeVisible();
     expect(screen.getByText(/cannot be edited/)).toBeVisible();
     expect(screen.getByText("No receipt attached")).toBeVisible();
@@ -407,6 +426,28 @@ describe("Expense detail", () => {
   it("disables Reverse without the manage permission", async () => {
     renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve().handler);
     expect(await screen.findByRole("button", { name: "Reverse…" })).toBeDisabled();
+  });
+
+  it("lists the receipt and the reversal in what happened, the newest first, with what left the month", async () => {
+    const reversal = expense({ id: "r1", kind: "reversal", reverses: "e1", reason: "Entered twice.", recorded_at: "2026-12-07T12:30:00Z" });
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve([expense({ reversed_by: "r1", receipts: [RECEIPT] }), reversal]).handler);
+    await screen.findByText("This expense was reversed");
+    expect(document.body).toHaveTextContent("Reason: Entered twice. EGP 290 came out of the December total.");
+    const titles = screen.getAllByText(/^(This expense was reversed|Receipt attached|This expense was added)$/).map((node) => node.textContent);
+    expect(titles).toEqual(["This expense was reversed", "Receipt attached", "This expense was added"]);
+    // the reversal keeps no link to another row, so the board's button waits
+    expect(screen.getByRole("button", { name: "Open the other expense" })).toBeDisabled();
+  });
+
+  it("links the client it is counted on, for a role that may open clients", async () => {
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view", "clients.view"), serve().handler);
+    expect(await screen.findByRole("link", { name: "Bluebird Tutors" })).toHaveAttribute("href", "/clients/c1");
+  });
+
+  it("names the client without a link for a role that may not open clients", async () => {
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve().handler);
+    expect((await screen.findAllByText("Bluebird Tutors"))[0]).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Bluebird Tutors" })).toBeNull();
   });
 });
 
@@ -490,6 +531,8 @@ describe("Vendors", () => {
     const form = within(await screen.findByRole("region", { name: "Edit vendor: Contabo" }));
     await user.click(form.getByRole("radio", { name: "Prepaid wallet" }));
     expect(form.queryByRole("combobox", { name: "Due day" })).toBeNull();
+    // the board draws a choice here; nothing keeps it yet
+    expect(form.getByRole("combobox", { name: "Remind me" })).toBeDisabled();
     await user.click(form.getByRole("button", { name: "Save vendor" }));
     await confirmStepUp(user);
     await waitFor(() => expect(seen.posts[0]).toMatchObject({ url: "/api/finance/vendors/v1/", method: "PATCH", body: { billing: "prepaid", due_day: null, due_month: null, owner: "s1", version: 2 } }));
@@ -583,7 +626,7 @@ describe("Expense categories in Settings", () => {
     expect(screen.queryByRole("button", { name: "Add category" })).toBeNull();
   });
 
-  it("adds, renames and archives, and has no way to delete", async () => {
+  it("adds, renames and switches off, and has no way to delete", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
     renderApp("/finance/expense-categories", meWith("finance.expenses.manage"), handler);
@@ -609,8 +652,8 @@ describe("Expense categories in Settings", () => {
     expect(seen.posts[1]).toMatchObject({ url: "/api/finance/expense-categories/k2/", method: "PATCH", body: { name: "AI and data", version: 3 } });
 
     const card = screen.getByText("Servers").closest("li") as HTMLElement;
-    await user.click(within(card).getByRole("button", { name: "Archive" }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive" }));
+    await user.click(within(card).getByRole("switch", { name: "Offer Servers" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Switch off" }));
     await confirmStepUp(user);
     await waitFor(() => expect(seen.posts).toHaveLength(3));
     expect(seen.posts[2]).toMatchObject({ url: "/api/finance/expense-categories/k1/", method: "PATCH", body: { active: false, version: 1 } });
@@ -621,7 +664,7 @@ describe("Navigation", () => {
   it("lists the categories in the Settings menu for expense readers only", async () => {
     renderApp("/finance/expense-categories", meWith("finance.expenses.view"), serve().handler);
     const menu = await screen.findByRole("navigation", { name: "Settings" });
-    expect(within(menu).getByRole("link", { name: "Expense categories" })).toBeVisible();
+    expect(within(menu).getByRole("link", { name: "Lists" })).toBeVisible();
   });
 
   it("keeps Finance in the sidebar for someone who may only read expenses", async () => {
@@ -640,6 +683,13 @@ describe("Arabic text", () => {
     await act(() => list.router.navigate("/finance/expenses/e1"));
     expect(await screen.findByText("محسوب")).toBeVisible();
     expect(screen.getByText(/^1 \S+ = [\d.]+ ج\.م$/)).toHaveAttribute("dir", "rtl");
+  });
+
+  it("asks what a vendor is used for in the vendor's words, not the payments page's", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/vendors", { ...meWith("finance.expenses.manage"), language: "ar" as const }, serve().handler);
+    await user.click(await screen.findByRole("button", { name: "ضيف مورّد" }));
+    expect(await screen.findByRole("textbox", { name: "بنستخدمه في إيه" })).toBeVisible();
   });
 
   it("has an Arabic entry for every English text the Expenses pages show", async () => {

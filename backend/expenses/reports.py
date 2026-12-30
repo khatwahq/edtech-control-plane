@@ -41,7 +41,7 @@ from django.db.models import BigIntegerField, Case, F, Min, Q, Sum, When
 from django.db.models.functions import TruncMonth
 
 from core.periods import MAX_MONTHS, Period, month_of
-from finance.services import exponent
+from finance.services import exponent, to_egp
 from fleet.models import Client
 
 from .models import Expense, ExpenseAllocation, ExpenseCategory, Vendor
@@ -248,3 +248,25 @@ def report(user, permission: str, period: Period, **filters) -> dict:
         "by_client": _rows(by_client, lambda pk: {"client": clients[pk] if pk else None}),
         "by_service": _rows(by_service, lambda name: {"service": name}),
     }
+
+
+def client_costs(user, permission: str, first, last) -> dict:
+    """``{client id: {"amount_minor", "rates_missing"}}`` in EGP: the lines of the period's expenses that name a client,
+    each by its expense's stored rate. A reversed expense and its reversal are left out. A line whose expense has no
+    rate to EGP is not in the amount, and ``rates_missing`` says so."""
+    lines = ExpenseAllocation.objects.for_user(user, permission).filter(
+        client__isnull=False,
+        expense__spent_on__range=(first, last),
+        expense__kind=Expense.Kind.EXPENSE,
+        expense__reversed_by__isnull=True,
+    )
+    fields = ("client_id", "amount_minor", "expense__currency", "expense__fx_currency", "expense__fx_rate")
+    found: dict = defaultdict(lambda: {"amount_minor": 0, "rates_missing": False})
+    for client, amount, currency, target, rate in lines.order_by().values_list(*fields):
+        if currency == CONVERTED:
+            found[client]["amount_minor"] += amount
+        elif rate is None or target != CONVERTED:
+            found[client]["rates_missing"] = True
+        else:
+            found[client]["amount_minor"] += to_egp(amount, currency, rate)
+    return dict(found)

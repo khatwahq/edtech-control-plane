@@ -100,6 +100,8 @@ export interface AiMoneyReport {
   totals: AiMoneyRow;
   cost_per_assessment_micro: number | null;
   seconds_per_assessment: number | null;
+  /** Teachers' recordings: in the totals and the client rows, but in neither average above. Absent from an older server; `cost_micro` is null while the server's cost is unknown. */
+  teacher_recordings?: { count: number; used_ms: number; cost_micro: number | null } | null;
   /** The period's minutes over all clients against the point where our own GPU is cheaper: a month's figure to show, and the same scaled to the period, which `reached` compares. */
   gpu: { used_ms: number | null; break_even_ms: number; break_even_month_ms: number; reached: boolean | null };
 }
@@ -282,7 +284,7 @@ export const khatwaAiApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (settled(error) ? ["KhatwaAi"] : []),
     }),
-    getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), extraOptions: { silent: true } }),
+    getAiVendors: build.query<{ results: AiVendor[] }, void>({ query: () => ({ url: "finance/vendors/", params: { active: "true" } }), providesTags: ["ExpenseVendors"], extraOptions: { silent: true } }),
     getAiCash: build.query<AiCash, void>({ query: () => ({ url: "finance/profit-and-loss/", params: { period: "this_month" } }), providesTags: ["KhatwaAi"], extraOptions: { silent: true } }),
     testAiProvider: build.mutation<{ status: AiProvider["status"]; /** "waiting": Azure's free tier has no place or minutes now, which is no fault */ code?: string | null }, AiProviderId>({
       query: (provider) => ({ url: `ai-reviewer/providers/${id(provider)}/test/`, method: "POST", body: {} }),

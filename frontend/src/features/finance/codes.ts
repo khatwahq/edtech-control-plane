@@ -149,6 +149,16 @@ export const INVOICE_REFUSAL_TEXT: Record<string, string> = {
   invalid_period: "Choose a month.",
   period_open: "Only a closed month is invoiced.",
   no_contract: "No contract version was in force in this month.",
+  correction_not_open: "This difference has been decided already, or it is gone. The invoice shows it as it is now.",
+  invalid_outcome: "Choose whether to settle the difference or leave it.",
+  document_required: "Choose the credit note or the adjustment that settles it.",
+  document_not_allowed: "Leaving the difference names no credit note or adjustment.",
+  unknown_document: "This credit note or adjustment is not one of this client's.",
+  document_other_currency: "This credit note or adjustment is in another currency than the invoice.",
+  document_too_old: "This was made before the difference was found, so it cannot settle it. Choose or make a newer one.",
+  document_for_orders: "This credit note is for reversed orders, which are counted already. Choose another.",
+  document_wrong_direction: "This goes the other way: too little invoiced needs an amount added, too much needs one taken off.",
+  document_used: "This credit note or adjustment has settled another correction already.",
 };
 
 export function invoiceErrorText(error: unknown): string {
@@ -229,6 +239,16 @@ export const PAYMENT_REFUSAL_TEXT: Record<string, string> = {
   exceeds_open: "This is more than the invoice has open.",
   already_cancelled: "This link has already been cancelled.",
   cannot_cancel_cancellation: "A cancellation is not cancelled. Link the payment again instead.",
+  file_required: "Choose one file.",
+  receipt_empty: "This file is empty.",
+  receipt_too_big: "This file is too big. A receipt can be up to 5 MB.",
+  receipt_type: "Use a PDF, PNG, JPG or WebP file.",
+  receipt_mismatch: "The file is not the type its name says. Export it again.",
+  receipt_mixed: "This file holds more than one format. Export it again.",
+  receipt_repeated: "This file is already a receipt of this payment.",
+  receipt_on_reversal: "A receipt goes with the payment, not with its reversal.",
+  too_many_receipts: "This payment cannot take more receipts.",
+  already_withdrawn: "This receipt has already been withdrawn.",
 };
 
 export function paymentErrorText(error: unknown): string {

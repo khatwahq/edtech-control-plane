@@ -2,28 +2,28 @@ import { Hourglass, Info } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { CrmDataTable, type ColumnDef } from "@/components/crm/CrmDataTable";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
+import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { RelativeTime } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
-import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useT } from "@/i18n";
-import { formatExact, formatExactIn } from "@/lib/datetime";
+import type { Language } from "@/i18n/core";
+import { formatExactIn } from "@/lib/datetime";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
-import { deliveryText, refusalText } from "./refusals";
+import { deliveryText, INSTALLER_TEXT, refusalText } from "./refusals";
 import { deliverable, deliveriesOf } from "./deliveryRules";
 import { fileStateLabel } from "./fileStateLabel";
 import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
@@ -44,61 +44,53 @@ import {
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
 } from "./signerApi";
+import { daysLeftText, deliverErrorText, fileVersionText, modulesText, signErrorText } from "./words";
 
 const STATE_LABELS: Record<RequestState, string> = {
   pending: "Waiting for the signer",
-  held: "Held",
+  held: "Held · state",
   signed: "Signed",
   refused: "Refused",
   cancelled: "Cancelled",
 };
 
-const STATE_VARIANTS: Record<RequestState, "secondary" | "orange" | "success" | "destructive" | "silver"> = {
-  pending: "secondary",
-  held: "orange",
-  signed: "success",
-  refused: "destructive",
-  cancelled: "silver",
-};
-
+const STATE_TONES: Record<RequestState, BadgeTone> = { pending: "neutral", held: "warn", signed: "ok", refused: "bad", cancelled: "neutral" };
 
 /** A request still undecided: the lists are re-read every few seconds until the signer decides it. */
 const UNDECIDED: RequestState[] = ["pending", "held"];
 const POLL_MS = 10_000;
 
 function StateBadge({ state }: { state: RequestState }) {
-  return <Badge variant={STATE_VARIANTS[state] ?? "secondary"}>{STATE_LABELS[state] ?? state}</Badge>;
+  const fill = useFilledBoardText();
+  return <StatusBadge tone={STATE_TONES[state] ?? "neutral"}>{fill(STATE_LABELS[state] ?? state)}</StatusBadge>;
 }
 
-/** The request's state in words: pending, signed, held until (Cairo time), refused (in plain words) or cancelled. */
-
 function ChosenSetLabel({ chosen }: { chosen: ChosenPackage }) {
-  const label = chosenSetLabel(chosen);
+  const label = chosenSetLabel(chosen, useFilledBoardText());
   return (
     <>
       <span className="font-medium">{label.title}</span>
-      {label.note ? <span className="block text-muted-foreground">{label.note}</span> : null}
+      {label.note ? <span className="block text-[12.5px] text-t3">{label.note}</span> : null}
     </>
   );
 }
 
+/** The request's state in words: pending, signed, held until (Cairo time), refused (in plain words) or cancelled. */
 export function RequestStateText({ row }: { row: SigningRequest }) {
   const now = new Date();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   switch (row.state) {
     case "pending":
-      return <span>Waiting for the signer.</span>;
+      return <span>{fill("Waiting for the signer.")}</span>;
     case "held":
-      return (
-        <span>
-          Held until <time dateTime={row.hold_ends_at ?? undefined}>{formatExact(row.hold_ends_at)}</time> (Cairo time).
-        </span>
-      );
+      return <span>{fill("Held until {time} (Cairo time).", { time: formatExactIn(row.hold_ends_at, language) })}</span>;
     case "signed":
-      return <span>Signed <RelativeTime value={row.decided_at} now={now} />. Its delivery is shown in the signed files below.</span>;
+      return <span>{fill("Signed")} <RelativeTime value={row.decided_at} now={now} />. {fill("Its delivery is shown in the signed files below.")}</span>;
     case "refused":
-      return <span>Refused: {refusalText(row.refusal)}</span>;
+      return <span>{fill("Refused: {why}", { why: fill(refusalText(row.refusal)) })}</span>;
     case "cancelled":
-      return <span>Cancelled <RelativeTime value={row.decided_at} now={now} />.</span>;
+      return <span>{fill("Cancelled")} <RelativeTime value={row.decided_at} now={now} />.</span>;
     default:
       return <span>{row.state}</span>;
   }
@@ -115,9 +107,10 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
   // the version this person saw: a refusal for a newer one shows the error, and the next send is a new decision
   const [version, setVersion] = useState<number | null>(null);
   const [sign, sending] = useSignFeaturesMutation();
+  const fill = useFilledBoardText();
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
-  if (loadError) return <QueryError title="Could not load the chosen package" error={loadError} retry={refetch} />;
+  if (loadError) return <QueryError title={fill("Could not load the chosen package")} error={loadError} retry={refetch} />;
   if (!data) return <Spinner />;
   const chosen = data.chosen_package;
   const seen = version ?? data.version;
@@ -133,32 +126,30 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
       if (latest !== undefined) setVersion(latest);
       return;
     }
-    toast.success("Sent to the signer.");
+    toast.success(fill("Sent to the signer."));
     onDone();
   }
 
-  if (!chosen) return <p className="text-sm text-muted-foreground">Choose a package for this client first: the signer signs the chosen set.</p>;
+  if (!chosen) return <p className="m-0 text-[13px] text-t2">{fill("Choose a package for this client first: the signer signs the chosen set.")}</p>;
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
-      <dl className="divide-y divide-border text-sm">
-        <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Package</dt>
-          <dd className="col-span-2">
-            <ChosenSetLabel chosen={chosen} />
-          </dd>
+      <dl className="m-0 divide-y divide-line text-[13.5px] text-t1">
+        <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-3 py-2.5">
+          <dt className="text-[13px] text-t3">{fill("Package")}</dt>
+          <dd className="m-0 min-w-0"><ChosenSetLabel chosen={chosen} /></dd>
         </div>
-        <div className="grid grid-cols-3 gap-2 py-2">
-          <dt className="text-muted-foreground">Features to sign</dt>
-          <dd className="col-span-2"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
+        <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-3 py-2.5">
+          <dt className="text-[13px] text-t3">{fill("Modules to sign")}</dt>
+          <dd className="m-0 min-w-0"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
         </div>
       </dl>
-      <Field label="Reason" hint="Why this client's file is signed now. Every Owner sees it if the file is held.">
+      <Field label={fill("Reason")} hint={fill("Why this client's file is signed now. Every Owner sees it if the file is held.")}>
         <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
-      <FormError message={error && !fields.reason ? describeApiError(error) : null} />
+      <FormError message={error && !fields.reason ? fill(signErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={sending.isLoading || !reason.trim()}>Ask the signer to sign</Button>
+        <Button type="submit" loading={sending.isLoading} disabled={!reason.trim()}>{fill("Ask the signer to sign")}</Button>
       </DialogFooter>
     </form>
   );
@@ -166,16 +157,15 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
 
 function SignDialog({ clientId, clientName, catalog }: { clientId: string; clientName: string; catalog: CatalogFeature[] | undefined }) {
   const [open, setOpen] = useState(false);
+  const fill = useFilledBoardText();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button type="button" size="sm">Sign features file</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size="sm">{fill("Sign features file")}</Button></DialogTrigger>
       {open && (
         <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Sign the features file for {clientName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{fill("Sign the features file for {client}", { client: clientName })}</DialogTitle></DialogHeader>
           <DialogDescription>
-            The panel&apos;s signer signs the chosen set into a features file. A file that removes a feature or changes
-            suspension waits in a hold first, every Owner is told, and any Owner may cancel it. You will be asked for a
-            fresh code from your authenticator app. Delivering the signed file to the client&apos;s servers is a separate step.
+            {fill("The panel's signer signs the chosen set into a features file. A file that removes a feature or changes suspension waits in a hold first, every Owner is told, and any Owner may cancel it. You will be asked for a fresh code from your authenticator app. Delivering the signed file to the client's servers is a separate step.")}
           </DialogDescription>
           <SignForm clientId={clientId} catalog={catalog} onDone={() => setOpen(false)} />
         </DialogContent>
@@ -217,9 +207,9 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
           <div>{holdChange(row, catalog, tx)}</div>
           <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
             <dt className="text-t3">{tx("Asked by")}</dt>
-            <dd className="min-w-0 break-words"><bdi>{row.requested_by ?? tx("the system")}</bdi></dd>
+            <dd className="min-w-0 break-words"><bdi className="font-sans">{row.requested_by ?? tx("the system")}</bdi></dd>
             <dt className="text-t3">{tx("Reason")}</dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words"><bdi>{row.reason || "—"}</bdi></dd>
+            <dd className="min-w-0 whitespace-pre-wrap break-words"><bdi className="font-sans">{row.reason || "—"}</bdi></dd>
           </dl>
           <p>
             {row.kind !== "suspend"
@@ -248,8 +238,13 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
             const result = await cancel(row.id);
             const code = (result.error as { code?: string } | undefined)?.code;
             // owner_required is shared with maintenance: say what it means here
-            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: "Only an Owner can cancel a held features file." } };
-            if (code === "not_cancellable") return { error: { ...result.error, code: undefined, message: "The signer has already decided this request. The list has been reloaded." } };
+            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
+            if (code === "not_cancellable") {
+              // the reloaded list takes this banner away, with its dialog: a toast stays
+              const message = tx("The signer has already decided this request. The list has been reloaded.");
+              toast.error(message);
+              return { error: { ...result.error, code: undefined, message } };
+            }
             return result;
           }}
         />
@@ -258,42 +253,66 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
   );
 }
 
+/** One column of the two lists below: its heading, and what it shows of a row. */
+interface Column<T> { id: string; header: string; cell: (row: T) => ReactNode }
+
 /**
- * The requests list in the client sheet: two columns so it fits the sheet at 1440 and 1600 without scrolling sideways
- * (a table is as wide as its content, index.css, so each cell's text is capped and wraps).
- * "Request" holds the kind, the state (held until, or why it was refused) and when it was decided; "Requested" holds
- * who asked, when, and the reason (three lines, the whole reason on hover).
+ * The two lists: everything is loaded, so they have no pages. Two equal columns that wrap, so a phone shows both, and
+ * each heading starts where its values start.
  */
-function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
+function RowsTable<T extends { id: string }>({ label, columns, rows }: { label: string; columns: Column<T>[]; rows: T[] }) {
+  const fill = useFilledBoardText();
+  return (
+    <div className="overflow-hidden rounded-xl border border-line">
+      <table aria-label={label} className="w-full! table-fixed border-collapse text-[13px] text-t1">
+        <thead className="border-b border-line bg-soft">
+          <tr>{columns.map((column) => <th key={column.id} scope="col" className="px-3.5 py-2.5 text-start text-[12.5px] font-medium text-t3">{column.header}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {rows.length === 0 && <tr><td colSpan={columns.length} className="px-3.5 py-5 text-start text-t2">{fill("No results.")}</td></tr>}
+          {rows.map((row) => (
+            <tr key={row.id}>
+              {columns.map((column) => <td key={column.id} className="whitespace-normal px-3.5 py-3 text-start align-top wrap-anywhere">{column.cell(row)}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * The requests list: "Request" holds the kind, the state (held until, or why it was refused) and when it was decided;
+ * "Requested" holds who asked, when, and the reason (three lines, the whole reason on hover).
+ */
+function requestColumns(now: Date, fill: FilledText, language: Language): Column<SigningRequest>[] {
   return [
     {
-      id: "request", accessorKey: "kind", meta: { label: "Request" }, header: "Request",
-      cell: ({ row }) => {
-        const request = row.original;
+      id: "request", header: fill("Request"),
+      cell: (request) => {
         return (
-          <div className="max-w-[11rem] space-y-1">
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{KIND_LABELS[request.kind] ?? request.kind}</span>
+              <span className="font-medium">{fill(KIND_LABELS[request.kind] ?? request.kind)}</span>
               <StateBadge state={request.state} />
             </div>
-            {request.state === "held" && <p className="text-xs">until {formatExact(request.hold_ends_at)}</p>}
-            {request.state === "refused" && <p className="text-xs">{refusalText(request.refusal)}</p>}
-            <p className="text-xs text-muted-foreground">
-              {request.decided_at ? <>Decided <RelativeTime value={request.decided_at} now={now} /></> : "Not decided yet"}
+            {request.state === "held" && <p className="m-0 text-xs">{fill("until {time}", { time: formatExactIn(request.hold_ends_at, language) })}</p>}
+            {request.state === "refused" && <p className="m-0 text-xs">{fill(refusalText(request.refusal))}</p>}
+            <p className="m-0 text-xs text-t3">
+              {request.decided_at ? <>{fill("Decided")} <RelativeTime value={request.decided_at} now={now} /></> : fill("Not decided yet")}
             </p>
           </div>
         );
       },
     },
     {
-      id: "requested", accessorKey: "created_at", meta: { label: "Requested", hideable: true }, header: "Requested",
-      cell: ({ row }) => {
-        const request = row.original;
+      id: "requested", header: fill("Requested"),
+      cell: (request) => {
         return (
-          <div className="max-w-[12rem] space-y-1">
-            <p className="wrap-anywhere">{request.requested_by ?? "the system"}</p>
-            <p className="text-xs text-muted-foreground"><RelativeTime value={request.created_at} now={now} /></p>
-            <p className="text-xs line-clamp-3 whitespace-pre-wrap wrap-anywhere" title={request.reason || undefined}>{request.reason || "—"}</p>
+          <div className="space-y-1">
+            <p className="m-0 wrap-anywhere">{request.requested_by ? <span dir="auto">{request.requested_by}</span> : fill("the system")}</p>
+            <p className="m-0 text-xs text-t3"><RelativeTime value={request.created_at} now={now} /></p>
+            <p className="m-0 text-xs line-clamp-3 whitespace-pre-wrap wrap-anywhere" title={request.reason || undefined}>{request.reason || "—"}</p>
           </div>
         );
       },
@@ -301,49 +320,46 @@ function requestColumns(now: Date): ColumnDef<SigningRequest, unknown>[] {
   ];
 }
 
-const DELIVERY_VARIANTS: Record<Delivery["state"], "secondary" | "orange" | "success" | "destructive" | "silver"> = {
-  queued: "secondary",
-  running: "secondary",
-  confirmed: "success",
-  refused: "destructive",
-  unknown: "orange",
-  failed: "destructive",
+const DELIVERY_TONES: Record<Delivery["state"], BadgeTone> = {
+  queued: "neutral", running: "neutral", confirmed: "ok", refused: "bad", unknown: "warn", failed: "bad",
 };
 
 /** One server's delivery of one file, in words: the newest attempt decides, and it says why when it did not confirm. */
 export function DeliveryState({ row, now, version }: { row: Delivery | undefined; now: Date; version: number }) {
-  if (!row) return <span className="text-muted-foreground">Not delivered</span>;
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  if (!row) return <span className="text-t3">{fill("Not delivered")}</span>;
   let label: string;
   let detail: ReactNode = null;
   switch (row.state) {
     case "queued":
     case "running":
-      label = "Delivering";
+      label = fill("Delivering");
       break;
     case "confirmed":
-      label = `Confirmed v${row.reported_version ?? version}`;
-      detail = row.confirmed_via === "report" ? "Confirmed by the server's report." : null;
+      label = fill("Confirmed version {version}", { version: fileVersionText(row.reported_version ?? version, language) });
+      detail = row.confirmed_via === "report" ? fill("Confirmed by the server's report.") : null;
       break;
     case "refused":
-      label = row.result === "server_cannot_receive_features" ? "Server cannot receive yet" : "Refused";
-      detail = row.result === "server_cannot_receive_features" ? deliveryText(row.result) : (
-        <>{deliveryText(row.result)}{row.installer_reason ? <> Reason given: <code>{row.installer_reason}</code>.</> : null}</>
+      label = fill(row.result === "server_cannot_receive_features" ? "Server cannot receive yet" : "Refused");
+      detail = row.result === "server_cannot_receive_features" ? fill(deliveryText(row.result)) : (
+        <>{fill(deliveryText(row.result))}{row.installer_reason ? <> {fill("Reason given:")} {Object.hasOwn(INSTALLER_TEXT, row.installer_reason) ? fill(INSTALLER_TEXT[row.installer_reason]!) : <>{fill("the panel has no words for it yet, code")} <code dir="ltr">{row.installer_reason}</code>.</>}</> : null}</>
       );
       break;
     case "unknown":
-      label = "Unknown";
-      detail = deliveryText(row.result);
+      label = fill("Unknown");
+      detail = fill(deliveryText(row.result));
       break;
     default:
-      label = "Failed";
-      detail = deliveryText(row.result);
+      label = fill("Failed");
+      detail = fill(deliveryText(row.result));
   }
   return (
     <>
-      <Badge variant={DELIVERY_VARIANTS[row.state] ?? "secondary"}>{label}</Badge>
-      {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
-      <span className="block text-xs text-muted-foreground" title={row.requested_by ?? undefined}>
-        {TRIGGER_LABELS[row.trigger]}, <RelativeTime value={row.finished_at ?? row.started_at ?? row.created_at} now={now} />
+      <StatusBadge tone={DELIVERY_TONES[row.state] ?? "neutral"} className="h-auto max-w-full whitespace-normal">{label}</StatusBadge>
+      {detail && <span className="block text-xs text-t2">{detail}</span>}
+      <span className="block text-xs text-t3" title={row.requested_by ?? undefined}>
+        {fill(TRIGGER_LABELS[row.trigger])} · <RelativeTime value={row.finished_at ?? row.started_at ?? row.created_at} now={now} />
       </span>
     </>
   );
@@ -360,66 +376,62 @@ const TRIGGER_LABELS: Record<Delivery["trigger"], string> = {
 
 /** What a server reports of its own file; nothing when it reports none (the agent does not report it everywhere yet). */
 function Reported({ server }: { server: DeliveryServer }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const reported = server.reported;
   if (!reported) return null;
-  const days = reported.days_left;
-  return (
-    <li>
-      <span className="font-medium">{server.label}</span> reports version <span className="tabular-nums">{reported.version}</span>
-      {reported.valid ? "" : ", not valid"}
-      {reported.suspended ? ", suspended" : ""}
-      {days !== null ? <>, <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left</> : null}.
-    </li>
-  );
+  const parts = [
+    fill("{server} reports version {version}", { server: server.label, version: fileVersionText(reported.version, language) }),
+    ...(reported.valid ? [] : [fill("not valid")]),
+    ...(reported.suspended ? [fill("suspended")] : []),
+    ...(reported.days_left === null ? [] : [daysLeftText(reported.days_left, language)]),
+  ];
+  return <li>{parts.join(language === "ar" ? "، " : ", ")}.</li>;
 }
 
 /**
- * The files list in the client sheet, condensed to two columns for the sheet's width: "File" holds the version, its
+ * The files list, in two columns: "File" holds the version, its
  * state, the package, the enabled feature count, when it was issued, when it expires, the signing key (short; the
  * whole fingerprint on hover) and whether the client's support WhatsApp link is in the file (never the link); "Delivery" holds, per server of the client in service, its newest delivery of the file
  * and what the server reports of its own file.
  */
-function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<FeatureFile, unknown>[] {
+function fileColumns(now: Date, deliveries: Deliveries | undefined, fill: FilledText, language: Language): Column<FeatureFile>[] {
   return [
     {
-      id: "file", accessorKey: "version", meta: { label: "File" }, header: "File",
-      cell: ({ row }) => {
-        const file = row.original;
-        const count = file.enabled.length;
+      id: "file", header: fill("File"),
+      cell: (file) => {
         return (
-          <div className="min-w-[10rem] max-w-[13rem] space-y-1">
-            <p className="font-medium">Version <span className="tabular-nums">{file.version}</span></p>
-            <p className="text-xs">{fileStateLabel(file, deliveries)}</p>
-            <p className="text-xs text-muted-foreground">
-              {file.package_name ? `${file.package_name}, version ${file.package_version}` : "A custom set"}
-              {" · "}<span className="tabular-nums">{count}</span> {count === 1 ? "feature" : "features"}
+          <div className="space-y-1">
+            <p className="m-0 font-medium tabular-nums" title={String(file.version)}>{fill("Version {version}", { version: fileVersionText(file.version, language) })}</p>
+            <p className="m-0 text-xs">{fileStateLabel(file, deliveries, fill)}</p>
+            <p className="m-0 text-xs text-t3">
+              {file.package_name ? fill("{name}, version {version}", { name: file.package_name, version: file.package_version ?? "" }) : fill("A custom set")}
+              {" · "}{modulesText(file.enabled.length, language)}
             </p>
-            <p className="text-xs">Issued <RelativeTime value={file.issued_at} now={now} /></p>
-            <p className="text-xs">Expires <RelativeTime value={file.expires_at} now={now} /></p>
-            <p className="whitespace-nowrap text-xs">Key <code title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
-            <p className="text-xs">Support link: {file.support_link_included ? "included" : "not included"}</p>
+            <p className="m-0 text-xs">{fill("Issued · state")} <RelativeTime value={file.issued_at} now={now} /></p>
+            <p className="m-0 text-xs">{fill("Expires")} <RelativeTime value={file.expires_at} now={now} /></p>
+            <p className="m-0 text-xs">{fill("Key")} <code dir="ltr" className="break-all" title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
+            <p className="m-0 text-xs">{fill(file.support_link_included ? "Support link: included" : "Support link: not included")}</p>
           </div>
         );
       },
     },
     {
-      id: "delivery", accessorKey: "state", meta: { label: "Delivery", hideable: true }, header: "Delivery",
-      enableSorting: false,
-      cell: ({ row }) => {
-        const file = row.original;
-        if (!deliveries) return <span className="text-xs text-muted-foreground">—</span>;
-        if (file.rotation) return <span className="text-xs text-muted-foreground">A key rotation&apos;s file: not delivered from here.</span>;
+      id: "delivery", header: fill("Delivery"),
+      cell: (file) => {
+        if (!deliveries) return <span className="text-xs text-t3">—</span>;
+        if (file.rotation) return <span className="text-xs text-t3">{fill("A key rotation's file: not delivered from here.")}</span>;
         const servers = deliveries.servers;
-        if (servers.length === 0) return <span className="text-xs text-muted-foreground">No server in service.</span>;
+        if (servers.length === 0) return <span className="text-xs text-t3">{fill("No server in service.")}</span>;
         const old = file.state === "superseded" || file.state === "failed";
         return (
-          <ul className="w-[13rem] space-y-2 whitespace-normal break-words pe-3 text-sm">
+          <ul className="m-0 list-none space-y-2 p-0">
             {servers.map((server) => {
               const newest = deliveriesOf(deliveries, file.id, server.id)[0];
               return (
-                <li key={server.id} aria-label={`Delivery to ${server.label}`}>
-                  <span className="block text-xs font-medium">{server.label}</span>
-                  {old && !newest ? <span className="text-xs text-muted-foreground">—</span> : <DeliveryState row={newest} now={now} version={file.version} />}
+                <li key={server.id} aria-label={fill("Delivery to {server}", { server: server.label })}>
+                  <span dir="ltr" className="block w-fit text-xs font-medium">{server.label}</span>
+                  {old && !newest ? <span className="text-xs text-t3">—</span> : <DeliveryState row={newest} now={now} version={file.version} />}
                 </li>
               );
             })}
@@ -435,13 +447,15 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined): ColumnDef<F
  * SSH, as ``features install``. The server checks the file itself; the panel only reads its one result line.
  * features.sign, with a fresh code (step-up purpose features.deliver).
  */
-export function DeliverDialog({ file, clientName, servers, label = "Deliver", variant = "outline", size = "sm" }: {
+export function DeliverDialog({ file, clientName, servers, label, variant = "outline", size = "sm" }: {
   file: FeatureFile; clientName: string; servers: DeliveryServer[];
   /** The trigger's words, look and size: the Features tab shows "Try again" in the board's own style. */
   label?: string; variant?: "outline" | "secondary"; size?: "sm" | "compact";
 }) {
   const [open, setOpen] = useState(false);
   const [deliver, { isLoading }] = useDeliverFileMutation();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const [error, setError] = useState<unknown>(null);
   async function confirm() {
     setError(null);
@@ -451,30 +465,28 @@ export function DeliverDialog({ file, clientName, servers, label = "Deliver", va
       return;
     }
     setOpen(false);
-    toast.success(`Version ${file.version} is on its way to ${clientName}'s servers.`);
+    toast.success(fill("Version {version} is on its way to {client}'s servers.", { version: fileVersionText(file.version, language), client: clientName }));
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setOpen(next); }}>
-      <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label}</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size={size} variant={variant}>{label ?? fill("Deliver · control")}</Button></DialogTrigger>
       {open && (
         <DialogContent size="form">
-          <DialogHeader><DialogTitle>Deliver version {file.version} to the servers of {clientName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{fill("Deliver version {version} to the servers of {client}", { version: fileVersionText(file.version, language), client: clientName })}</DialogTitle></DialogHeader>
           <DialogDescription>
-            The panel sends the signed file over SSH to each server below that has not confirmed it. Each server checks
-            the signature and the version itself, installs the file and answers with one result line. You will be asked
-            for a fresh code from your authenticator app.
-            {file.mac_rotation && " This file goes with the move to the panel's key: the Mac-signed rotation is sent with it."}
+            {fill("The panel sends the signed file to each server below that has not confirmed it. Each server checks the file itself, installs it and answers. You will be asked for a fresh code from your authenticator app.")}
+            {file.mac_rotation && ` ${fill("This file goes with the move to the panel's key: the Mac-signed rotation is sent with it.")}`}
           </DialogDescription>
-          <ul className="space-y-1 text-sm" aria-label="Servers">
-            {servers.map((server) => <li key={server.id}><span className="font-medium">{server.label}</span></li>)}
+          <ul className="m-0 grid list-none gap-1 rounded-lg border border-line px-3.5 py-2.5 text-[13px]" aria-label={fill("Servers")}>
+            {servers.map((server) => <li key={server.id}><span dir="ltr" className="block w-fit max-w-full truncate font-mono font-medium text-t1">{server.label}</span></li>)}
           </ul>
-          <p className="text-xs text-muted-foreground">
-            A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.
+          <p className="m-0 text-[12.5px] leading-[1.6] text-t3">
+            {fill("A server whose connection ends before it answers shows Unknown and is not sent the file again automatically.")}
           </p>
-          <FormError message={error ? describeApiError(error) : null} />
+          <FormError message={error ? fill(deliverErrorText(error)) : null} />
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="button" disabled={isLoading} onClick={() => void confirm()}>Deliver</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>{fill("Cancel")}</Button>
+            <Button type="button" loading={isLoading} onClick={() => void confirm()}>{fill("Deliver · control")}</Button>
           </DialogFooter>
         </DialogContent>
       )}
@@ -484,29 +496,28 @@ export function DeliverDialog({ file, clientName, servers, label = "Deliver", va
 
 /** The confirmed file's days left: what the panel knows the servers run. */
 function ConfirmedSummary({ deliveries }: { deliveries: Deliveries }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const confirmed = deliveries.confirmed;
-  if (!confirmed) return <p className="text-muted-foreground">No features file is confirmed on this client&apos;s servers yet.</p>;
-  const days = confirmed.days_left;
+  if (!confirmed) return <p className="m-0 text-t2">{fill("No features file is confirmed on this client's servers yet.")}</p>;
   return (
-    <p>
-      <span className="font-medium">Confirmed file:</span> version <span className="tabular-nums">{confirmed.version}</span>,{" "}
-      <span className={days <= 10 ? "font-medium text-orange-700" : undefined}>
-        <span className="tabular-nums">{days}</span> {days === 1 ? "day" : "days"} left
-      </span>{" "}
-      (expires <time dateTime={confirmed.expires_at}>{formatExact(confirmed.expires_at)}</time>, Cairo time). It is renewed
-      automatically when 10 days are left.
+    <p className="m-0">
+      <span className="font-medium">{fill("Confirmed file:")}</span> {fill("version {version}", { version: fileVersionText(confirmed.version, language) })}{language === "ar" ? "،" : ","}{" "}
+      <span className={confirmed.days_left <= 10 ? "font-medium text-warn-text" : undefined}>{daysLeftText(confirmed.days_left, language)}</span>{" "}
+      {fill("(expires {time}, Cairo time). It is renewed automatically when 10 days are left.", { time: formatExactIn(confirmed.expires_at, language) })}
     </p>
   );
 }
 
 /** The confirmed file's days left, and what each server reports of its own file (when it reports it). */
 function DaysLeft({ deliveries }: { deliveries: Deliveries }) {
+  const fill = useFilledBoardText();
   const reporting = deliveries.servers.filter((server) => server.reported);
   return (
     <div className="space-y-1">
       <ConfirmedSummary deliveries={deliveries} />
       {reporting.length > 0 && (
-        <ul aria-label="What the servers report" className="text-xs text-muted-foreground">
+        <ul aria-label={fill("What the servers report")} className="m-0 list-none p-0 text-xs text-t3">
           {reporting.map((server) => <Reported key={server.id} server={server} />)}
         </ul>
       )}
@@ -515,7 +526,7 @@ function DaysLeft({ deliveries }: { deliveries: Deliveries }) {
 }
 
 function ListHeading({ id, children }: { id: string; children: ReactNode }) {
-  return <h4 id={id} className="text-sm font-semibold">{children}</h4>;
+  return <h4 id={id} className="m-0 text-[13.5px] font-semibold text-t1">{children}</h4>;
 }
 
 /**
@@ -530,6 +541,8 @@ export function FeaturesFileSection({ clientId, clientName, archived, lifted = f
   lifted?: boolean;
 }) {
   const me = useMe();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const canSign = hasPermission(me, "features.sign");
   const catalog = useGetCatalogQuery(undefined, { skip: !hasPermission(me, "features.manage") }).currentData?.features;
   const [poll, setPoll] = useState(0);
@@ -540,8 +553,8 @@ export function FeaturesFileSection({ clientId, clientName, archived, lifted = f
   const undecided = rows.some((row) => UNDECIDED.includes(row.state));
   const delivering = (deliveries.currentData?.results ?? []).some((row) => row.state === "queued" || row.state === "running");
   useEffect(() => setPoll(undecided || delivering ? POLL_MS : 0), [undecided, delivering]);
-  const requestCols = useMemo(() => requestColumns(new Date()), [requests.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fileCols = useMemo(() => fileColumns(new Date(), deliveries.currentData), [files.currentData, deliveries.currentData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requestCols = useMemo(() => requestColumns(new Date(), fill, language), [requests.currentData, fill, language]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fileCols = useMemo(() => fileColumns(new Date(), deliveries.currentData, fill, language), [files.currentData, deliveries.currentData, fill, language]); // eslint-disable-line react-hooks/exhaustive-deps
   const owner = isOwner(me);
   const toDeliver = canSign && !archived ? deliverable(files.currentData?.results ?? [], deliveries.currentData, owner) : undefined;
   const rotations = useGetMacRotationsQuery(clientId, { pollingInterval: poll }).currentData?.results ?? [];
@@ -558,7 +571,7 @@ export function FeaturesFileSection({ clientId, clientName, archived, lifted = f
   return (
     <section aria-labelledby="features-file-heading" className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id="features-file-heading" className="text-base font-semibold">Features file</h3>
+        <h3 id="features-file-heading" className="m-0 text-[14px] font-semibold text-t1">{fill("Features file")}</h3>
         {canSign && !archived && (
           <div className="ms-auto flex flex-wrap gap-2">
             {canMove && <MacRotationDialog clientId={clientId} clientName={clientName} catalog={catalog} />}
@@ -566,50 +579,45 @@ export function FeaturesFileSection({ clientId, clientName, archived, lifted = f
           </div>
         )}
       </div>
-      <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-        <p>
-          The panel&apos;s signer turns the chosen package into a signed features file, and the panel delivers it to the
-          client&apos;s servers over SSH. A file counts as confirmed only once every server in service has confirmed it.
-        </p>
+      <div role="note" className="flex items-start gap-2 rounded-xl bg-soft p-3 text-[13px] leading-[1.6] text-t2">
+        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-t3" />
+        <p className="m-0">{fill("The panel signs the chosen package into a features file and delivers it to the client's servers. A file counts as confirmed only once every server in service has confirmed it.")}</p>
       </div>
       {deliveries.error ? (
-        <QueryError title="Could not load the deliveries" error={deliveries.error} retry={deliveries.refetch} />
+        <QueryError title={fill("Could not load the deliveries")} error={deliveries.error} retry={deliveries.refetch} />
       ) : deliveries.currentData ? (
-        <div className="rounded-md border p-3 text-sm" aria-label="Confirmed file"><DaysLeft deliveries={deliveries.currentData} /></div>
+        <div role="group" className="rounded-xl border border-line p-3 text-[13px] leading-[1.6] text-t1" aria-label={fill("Confirmed file")}><DaysLeft deliveries={deliveries.currentData} /></div>
       ) : null}
       {shownRotation && !lifted && <MacRotationStatus rotation={shownRotation} deliveries={deliveries.currentData} />}
       {requests.error ? (
-        <QueryError title="Could not load the signing requests" error={requests.error} retry={requests.refetch} />
+        <QueryError title={fill("Could not load the signing requests")} error={requests.error} retry={requests.refetch} />
       ) : !requests.currentData ? <Spinner /> : (
         <>
-          <div className="rounded-md border p-3 text-sm" aria-label="Latest request">
+          <div role="group" className="rounded-xl border border-line p-3 text-[13px] leading-[1.6] text-t1" aria-label={fill("Latest request")}>
             {latest ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">Latest request ({KIND_LABELS[latest.kind] ?? latest.kind}):</span>
+                <span className="font-medium">{fill("Latest request ({kind}):", { kind: fill(KIND_LABELS[latest.kind] ?? latest.kind) })}</span>
                 <StateBadge state={latest.state} />
                 <RequestStateText row={latest} />
               </div>
-            ) : <p className="text-muted-foreground">No features file has been asked for this client yet.</p>}
+            ) : <p className="m-0 text-t2">{fill("No features file has been asked for this client yet.")}</p>}
           </div>
           {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">
-            <ListHeading id="signing-requests-heading">Signing requests</ListHeading>
-            <CrmDataTable label="Signing requests" noun="requests" data={rows} columns={requestCols} getRowId={(row) => row.id}
-              loading={false} fetching={false} count={rows.length} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} stickyFooter={false} />
+            <ListHeading id="signing-requests-heading">{fill("Signing requests")}</ListHeading>
+            <RowsTable label={fill("Signing requests")} columns={requestCols} rows={rows} />
           </div>
         </>
       )}
       <div className="space-y-2" role="group" aria-labelledby="signed-files-heading">
         <div className="flex flex-wrap items-center gap-2">
-          <ListHeading id="signed-files-heading">Signed files</ListHeading>
+          <ListHeading id="signed-files-heading">{fill("Signed files")}</ListHeading>
           {toDeliver && (
             <div className="ms-auto"><DeliverDialog file={toDeliver.file} clientName={clientName} servers={toDeliver.servers} /></div>
           )}
         </div>
-        {files.error ? <QueryError title="Could not load the signed files" error={files.error} retry={files.refetch} /> : (
-          <CrmDataTable label="Signed files" noun="files" data={files.currentData?.results ?? []} columns={fileCols} getRowId={(row) => row.id}
-            loading={!files.currentData} fetching={false} count={files.currentData?.results.length ?? 0} page={1} hasNext={false} hasPrevious={false} onPage={() => undefined} stickyFooter={false} />
+        {files.error ? <QueryError title={fill("Could not load the signed files")} error={files.error} retry={files.refetch} /> : !files.currentData ? <Spinner /> : (
+          <RowsTable label={fill("Signed files")} columns={fileCols} rows={files.currentData.results} />
         )}
       </div>
     </section>

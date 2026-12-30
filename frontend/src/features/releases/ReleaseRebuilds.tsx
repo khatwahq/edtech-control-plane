@@ -16,7 +16,7 @@ import { type ReleaseRebuild, useAcceptRebuildMutation, useGetReleaseRebuildsQue
 const STATE: Record<ReleaseRebuild["state"], { label: string; tone: BadgeTone }> = {
   pending: { label: "Waiting for an Owner", tone: "warn" },
   accepted: { label: "Accepted", tone: "ok" },
-  superseded: { label: "Superseded", tone: "neutral" },
+  superseded: { label: "Superseded · state", tone: "neutral" },
 };
 
 /** The refusals of an acceptance in words (releases.rebuilds.accept); anything else in the panel's usual words. */

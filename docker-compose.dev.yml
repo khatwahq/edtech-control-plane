@@ -12,6 +12,8 @@ x-backend: &backend
     # over env_file).
     SSH_KEK: ""
     SIGN_KEK: ""
+    # the video service's account credential: the ssh-worker's too
+    VSTREAM_ADMIN_KEY: ""
   volumes:
     - ./backend:/app
   depends_on:
@@ -66,6 +68,7 @@ services:
       POSTGRES_HOST: postgres
       REDIS_URL: redis://redis:6379/0
       SSH_KEK: ${SSH_KEK:-}
+      VSTREAM_ADMIN_KEY: ${VSTREAM_ADMIN_KEY:-}
       DATA_KEK: ""
       DATA_KEK_RETIRED: ""
       EMAIL_HOST_PASSWORD: ""
@@ -85,6 +88,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       SIGN_KEK: ${SIGN_KEK:-}
       SSH_KEK: ""
+      VSTREAM_ADMIN_KEY: ""
       DATA_KEK: ""
       DATA_KEK_RETIRED: ""
       EMAIL_HOST_PASSWORD: ""

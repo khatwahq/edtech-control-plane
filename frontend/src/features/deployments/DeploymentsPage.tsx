@@ -7,7 +7,7 @@ import { DeploymentsIcon } from "@/components/layout/boardIcons";
 import { releaseReaders, serverReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { DateText, Mono } from "@/features/finance/expenses/bits";
@@ -23,11 +23,11 @@ import { useFilterSet, usePastTheEnd } from "@/lib/useFilterSet";
 import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { STATE_INFO, type StateTone } from "./codes";
 import { type Deployment, type DeploymentList, useGetDeploymentsQuery } from "./deploymentsApi";
 import { DeploymentsError } from "./DeploymentsError";
 import { DeploymentsFrame } from "./DeploymentsFrame";
 import { NewDeployment } from "./NewDeployment";
+import { DeploymentStateBadge } from "./parts";
 import { dayText, whenText } from "./words";
 
 const RELEASES = { search: "", prerelease: "", withdrawn: "", integrity_alert: "", page: 1, page_size: 5 };
@@ -39,7 +39,6 @@ const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
 const RELEASE_COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_30px]";
 const HISTORY_COLS = "min-[760px]:grid-cols-[130px_90px_minmax(0,1.2fr)_minmax(0,1fr)_210px_30px] max-[760px]:grid-cols-[minmax(0,1fr)_24px]";
 const MID = "max-[760px]:hidden";
-const TONE: Record<StateTone, BadgeTone> = { good: "ok", warning: "warn", bad: "bad", waiting: "warn", running: "blue", neutral: "neutral" };
 
 /**
  * Deployments (Screens 23 and 45): the newest releases, how many servers run them, and every deployment with its result.
@@ -185,9 +184,8 @@ function History({ data, page, setPage }: { data: DeploymentList; page: number; 
           </>
         ) : undefined}>
         {rows.map((row, index) => {
-          const state = STATE_INFO[row.state];
           const props = keys.rowProps(index);
-          const badge = <StatusBadge tone={state ? TONE[state.tone] : "neutral"} dot>{fill(state?.label ?? "Unknown")}</StatusBadge>;
+          const badge = <DeploymentStateBadge state={row.state} />;
           return (
             <ListRow key={row.id} cols={HISTORY_COLS} active={props.selected} rowRef={props.rowRef} onOpen={() => open(row)}>
               <span role="cell" className={cn("text-[12.5px] text-t3", MID)}><DateText>{whenText(row.created_at, now, language)}</DateText></span>

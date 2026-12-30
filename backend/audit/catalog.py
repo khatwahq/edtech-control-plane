@@ -67,6 +67,27 @@ def actions() -> list[Action]:
     return sorted(_actions.values(), key=lambda action: action.key)
 
 
+# The parts of the panel an event belongs to, by the first word of its key: what the audit page's area filter offers.
+AREAS: dict[str, frozenset[str]] = {
+    "people": frozenset({"auth", "users", "roles", "grants", "host"}),
+    "clients": frozenset({"client", "clients", "onboarding", "brand_edit"}),
+    "leads": frozenset({"crm"}),
+    "money": frozenset({"finance"}),
+    "servers": frozenset(
+        {"server", "servers", "remote", "report_token", "env_backup", "domain", "cloudflare", "catalogs", "provider"}
+    ),
+    "releases": frozenset({"deployment", "release", "releases", "panel"}),
+    "features": frozenset({"features"}),
+    "ai": frozenset({"aireviewer"}),
+}
+OTHER = "other"  # alerts, messages, exports, and any first word no area names
+
+
+def area_of(key: str) -> str:
+    first = key.partition(".")[0]
+    return next((area for area, words in AREAS.items() if first in words), OTHER)
+
+
 # Free text a person typed (a reason, a role name) is never stored: only whether a reason was given, ids and keys.
 # ``auth.session_revoked``'s ``reason`` is a fixed code set by the code (logout, idle_timeout, totp_reset, ...).
 
@@ -732,8 +753,8 @@ _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "
 # One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
 # entry's name or a plan's price.
 _register(
-    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
-    "created",
+    "catalogs.entry_saved", "Catalog entry saved (provider, region, server plan, OS image or currency)",
+    "list", "fields", "created",
 )  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
@@ -868,6 +889,23 @@ _register(
     "finance.expense_receipt_withdrawn",
     "Receipt of a company expense marked withdrawn (it is kept)",
     "expense_id",
+    "receipt_id",
+    "reason_given",
+)
+_register(
+    "finance.payment_receipt_added",
+    "Receipt added to a client's payment or refund",
+    "payment_id",
+    "client_id",
+    "receipt_id",
+    "file_type",
+    "size",
+)
+_register(
+    "finance.payment_receipt_withdrawn",
+    "Receipt of a client's payment or refund marked withdrawn (it is kept)",
+    "payment_id",
+    "client_id",
     "receipt_id",
     "reason_given",
 )
@@ -1096,15 +1134,44 @@ _register("aireviewer.budget_set", "AI provider budget changed", "provider", "bu
 # a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
 _register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
 _register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
+# the service's own runtime settings: which of them changed, never a value (some are prices)
+_register(
+    "aireviewer.service_settings_changed",
+    "Khatwa AI service settings changed",
+    "phase",
+    "from_version",
+    "settings_version",
+    "changed",
+)
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
 # --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
 _register("video.library_linked", "Video library linked to a client", "library_ref", "version")
 _register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register("video.library_job_requested", "Video library asked for at the video service", "job_id", "action")
 _register(
-    "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
+    "video.library_job_finished",
+    "Video library request answered (an unsure result opens an alert)",
+    "job_id",
+    "action",
+    "state",
+    "failure",
+    "library_ref",
+    "differed_before",
+    "differs",
+)
+_register(
+    "video.plan_recorded",
+    "Client's video plan recorded",
+    "version",
+    "mode",
+    "drm_tier",
+    "gpu_allowed",
+    "starts_on",
+    "reason",  # why a plan has no margin: a code of a closed list (video.models.NoMarginReason), never the note
 )
 _register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
+_register("video.prices_recorded", "Video selling price list recorded", "version", "starts_on", "reason")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
@@ -1127,6 +1194,7 @@ _register(
     "A data file exported, or an export refused",
     "dataset",
     "format",
+    "language",
     "filter_client",
     "filter_period",
     "filter_status",
@@ -1140,6 +1208,7 @@ _register(
     "filter_service",
     "filter_recurring",
     "filter_paid_from",
+    "filter_names",  # of a dataset whose filters may hold a person's own text: which were given, never a value
     "row_count",
     "sha256",
 )

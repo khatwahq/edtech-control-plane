@@ -46,6 +46,22 @@ class StaleVersion(Conflict):
         self.extra = {"version": version}
 
 
+class SettingsForbidden(Forbidden):
+    """``settings``: the names of the service's settings the refusal is about."""
+
+    def __init__(self, message: str, code: str, settings):
+        super().__init__(message, code)
+        self.extra = {"settings": sorted(settings)}
+
+
+class SettingsConflict(Conflict):
+    """``settings``: the names of the service's settings the refusal is about."""
+
+    def __init__(self, message: str, code: str, settings):
+        super().__init__(message, code)
+        self.extra = {"settings": sorted(settings)}
+
+
 class TooSoon(exceptions.Throttled):
     """A provider was tested less than a minute ago: 429 ``throttled`` with ``Retry-After`` and ``retry_after``, the
     API's shape for every 429."""

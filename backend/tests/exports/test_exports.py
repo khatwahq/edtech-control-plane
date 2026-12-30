@@ -354,6 +354,27 @@ def test_contacts_are_always_masked_and_the_audit_holds_no_value(owner, clock):
 @pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20"])
 def test_a_text_cell_never_starts_a_formula(start):
     assert csvfile.cell(f"{start}1+1") == f"'{start}1+1"
+    for before in (
+        " ",
+        "  ",
+        "\u3000",
+        "\u00a0",
+        "\u200b",
+        "\u200f",
+        "\ufeff",
+        " \u200e ",
+        "\u0301",
+        "\ufe0f",
+        "\u034f",
+        "\u3164",
+        "\u2800",
+    ):
+        assert csvfile.cell(f"{before}{start}1+1") == f"'{before}{start}1+1"
+
+
+@pytest.mark.parametrize("text", ["", "  ", " Vendor A", "\u200fمحمد", "3 = 1+2", "a@example.test", "01-02"])
+def test_an_ordinary_text_cell_stays_as_it_is(text):
+    assert csvfile.cell(text) == text
 
 
 def test_numbers_stay_numbers():
@@ -386,7 +407,8 @@ def test_the_cap_counts_every_kind_of_finance_row(owner, clock, monkeypatch):
     ("body", "expected"),
     [
         ({"dataset": "secret words", "format": "csv"}, "unknown_dataset"),
-        ({"dataset": "clients", "format": "xlsx"}, "unknown_format"),
+        ({"dataset": "clients", "format": "pdf"}, "unknown_format"),
+        ({"dataset": "clients", "format": "csv", "language": "fr"}, "unknown_language"),
         ({"dataset": "clients", "format": "csv", "filters": {"search": "someone"}}, "invalid_filters"),
         ({"dataset": "clients", "format": "csv", "filters": {"status": "someone"}}, "invalid_filters"),
         ({"dataset": "clients", "format": "csv", "filters": ["someone"]}, "invalid_filters"),
