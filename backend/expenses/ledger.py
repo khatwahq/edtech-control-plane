@@ -54,6 +54,13 @@ def whole(value) -> int:
     return value
 
 
+def _billed_in(vendor: Vendor, code: str) -> str | None:
+    """``code`` if this vendor has a bill in it: hidden means not offered for new vendors, not that a real bill of an
+    old one is refused (owner, 30 Dec)."""
+    # guard: unscoped-ok: one fact about the locked vendor, for the currencies list's exception
+    return code if Expense.objects.filter(vendor=vendor, currency=code).exists() else None
+
+
 def _fx(rate, to_currency, from_currency: str) -> dict:
     if rate in (None, "") and not to_currency:
         return {"fx_rate": None, "fx_currency": ""}
@@ -169,7 +176,7 @@ def record(
             raise Invalid("Choose a category.", "category_required")
         group = active_category(chosen)
         lines = _lines(allocations, amount)
-        require_listed(values["currency"], "currency")
+        require_listed(values["currency"], "currency", kept=_billed_in(supplier, values["currency"]))
         require_listed(values["fx_currency"], "fx_currency")
         step_up(actor, request)
         # guard: unscoped-ok: system write under the vendor lock

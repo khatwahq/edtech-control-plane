@@ -324,6 +324,20 @@ def test_a_vendor_keeps_its_currency_and_may_drop_it(desk):
     refused(again, "currency")
 
 
+def test_a_vendor_billed_in_a_hidden_currency_gets_its_next_bill_in_it(desk):
+    ok(desk.expense(HELD))
+    billed = Vendor.objects.get()  # guard: unscoped-ok: test
+    hide(HELD)
+    ok(desk.expense(HELD))
+    path = f"/api/finance/vendors/{billed.pk}/"
+    assert desk.actor.get(path).json()["billed_in"] == [HELD]
+    other = ok(desk.vendor("EGP", name="Vendor B"))
+    assert other["billed_in"] == []
+    refused(desk.expense(HELD, vendor=other["id"]), "currency")  # never billed in it
+    refused(desk.expense("CHF"), "currency")
+    refused(desk.vendor(HELD, name="Vendor C"), "currency")
+
+
 def test_an_expense_and_a_partner_entry_are_reversed(desk):
     expense = ok(desk.expense(HELD, fx_rate="2.5", fx_currency="USD"))
     entry = ok(desk.partner_entry(HELD))

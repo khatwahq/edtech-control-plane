@@ -56,13 +56,14 @@ def category_data(row: ExpenseCategory) -> dict:
     }
 
 
-def vendor_data(row: Vendor, last: Expense | None, today) -> dict:
+def vendor_data(row: Vendor, last: Expense | None, billed_in: list[str], today) -> dict:
     return {
         "id": str(row.pk),
         "name": row.name,
         "purpose": row.purpose,
         "category": category_data(row.category) if row.category_id else None,
         "currency": row.currency or None,
+        "billed_in": billed_in,  # its next bill may be in any of these, also when it is hidden in Settings now
         "paid_from": row.paid_from,
         "service": row.service or None,
         "billing": row.billing or None,
@@ -99,9 +100,10 @@ def _input(serializer_class, request) -> tuple[dict, int | None]:
 
 def _vendor_data_for(user, vendors):
     """``vendor_data`` with what it needs of the ledger, read once for all of ``vendors`` (a queryset)."""
-    last = billing.newest_expenses(Expense.objects.for_user(user, reader(user)), vendors)
+    ledger = Expense.objects.for_user(user, reader(user))
+    last, billed_in = billing.newest_expenses(ledger, vendors), billing.currencies(ledger, vendors)
     today = cairo_today()
-    return lambda row: vendor_data(row, last.get(row.pk), today)
+    return lambda row: vendor_data(row, last.get(row.pk), billed_in.get(row.pk, []), today)
 
 
 def _categories(user):

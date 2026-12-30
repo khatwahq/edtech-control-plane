@@ -2031,7 +2031,8 @@ and GBP); the other lists start empty.
 - **Money already owed or in the books is never blocked either.** A payment or refund of a client that already has a
   contract, an invoice, a payment, an adjustment or a service charge in the currency; the repayment of a loan in it; and
   a new month's exchange rate for a currency that a rate, any of those rows, an expense or a server's cost already
-  holds (never a partner's entry: those records are private and in no report). A vendor's next bill is a new expense: its currency has to be on the list.
+  holds (never a partner's entry: those records are private and in no report). So can the next bill
+  of a vendor that already has one in the currency (owner, 30 Dec); its answer lists them in `billed_in`.
 - **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
   `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
   transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency

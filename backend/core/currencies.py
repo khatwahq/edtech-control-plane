@@ -6,7 +6,8 @@ The answer is the currencies list in Settings, Catalogs, and ``catalogs`` gives 
 
 **Asked** by the service, inside the write's transaction, for a currency a person chose. **Not asked** for a row that
 keeps the currency it has (an edit, a renewal, a reversal, a credit note), for money already owed or in the books in
-it (a payment of a client that deals in it, a loan's repayment, the next month's rate), for what the panel computes,
+it (a payment of a client that deals in it, the next bill of a vendor already billed in it, a loan's repayment, the
+next month's rate), for what the panel computes,
 nor for what a client's server reports: hiding a currency never blocks those, and never a read, a filter or an export.
 
 **In the books.** An app that keeps money rows says so when Django starts (``held_by``), and ``in_the_books`` asks them
