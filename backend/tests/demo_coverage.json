@@ -117,6 +117,7 @@
     "/onboarding": {"page": "/onboarding", "api": ["onboarding/"]},
     "/onboarding/:onboardingId": {"page": "/onboarding/{onboarding}", "api": ["onboarding/{onboarding}/"]},
     "/finance/conflicts/:id": {"exempt": "a conflict needs two monthly reports signed with a server's Ed25519 key, and no app module may import the signing API (import-linter, cryptography contract): not seeded until the owner decides"},
+    "/catalogs": {"page": "/catalogs", "api": ["catalogs/"]},
     "/packages": {"page": "/packages", "api": ["features/packages/", "features/catalog/"]},
     "/packages/:id": {"page": "/packages/{package}", "api": ["features/packages/{package}/", "features/catalog/"]},
     "/finance/contracts": {

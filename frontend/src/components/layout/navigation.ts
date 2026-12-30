@@ -1,7 +1,4 @@
-import {
-  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard,
-  PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, Store, Tags, SlidersHorizontal, Sun, Target, TrendingUp, Users, type LucideIcon,
-} from "lucide-react";
+import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard, Library, PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, SlidersHorizontal, Store, Sun, Tags, Target, TrendingUp, type LucideIcon, Users } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
 import { DeploymentsIcon, LeadsIcon, SparkleIcon } from "./boardIcons";
@@ -112,6 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
       { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { labelKey: "nav.packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
+      { labelKey: "nav.catalogs", to: "/catalogs", icon: Library, anyPermission: serverReaders },
     ],
   },
   {
@@ -208,9 +206,9 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
 
 /**
  * The pages shown inside the Settings area, in its menu's order: the Admin pages (the audit log has its own page, like the
- * CRM's Activity page), the feature packages, the CRM's pipeline and the finance Settings.
+ * CRM's Activity page), the feature packages, the server catalogs, the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = ["/roles", "/staff", "/packages", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
+export const SETTINGS_PATHS = ["/roles", "/staff", "/packages", "/catalogs", "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);
