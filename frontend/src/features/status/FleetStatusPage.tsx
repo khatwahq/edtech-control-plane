@@ -169,7 +169,8 @@ export function FleetStatusPage() {
                             <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary-text hover:underline"><bdi dir="ltr" className="font-sans">{row.label}</bdi></Link>
                             <p className="m-0 min-w-[9rem] whitespace-normal text-[12px] text-t3">
                               {row.client_name ? <span dir="auto">{row.client_name}</span> : tx("No client")}
-                              {row.stage && <> · {tx(STAGE_TEXT[row.stage] ?? row.stage)}</>}{row.provider && <> · <span dir="auto">{row.provider}</span></>}
+                              {row.stage && <>{" "}<span className="whitespace-nowrap">· {tx(STAGE_TEXT[row.stage] ?? row.stage)}</span></>}
+                              {row.provider && <>{" "}<span className="whitespace-nowrap">· <bdi>{row.provider}</bdi></span></>}
                             </p>
                           </td>
                           <td role="cell" data-label={tx("Worst alert")} className={CELL}><WorstAlertCell row={row} /></td>

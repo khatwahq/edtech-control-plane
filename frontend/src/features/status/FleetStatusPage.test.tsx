@@ -201,6 +201,14 @@ describe("Fleet status page", () => {
     expect(plain(table) + total).not.toMatch(/Live|UAT|USD|EUR/);
   });
 
+  it("keeps the dot before the stage and the provider on their own line", async () => {
+    renderApp("/fleet/status", { ...meWith("servers.view"), language: "ar" }, serve(false, [fleetRow({ stage: "live", provider: "Provider X" })]));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    expect(within(table).getByText("Provider X").parentElement).toHaveClass("whitespace-nowrap");
+    expect(within(table).getByText("Provider X").parentElement).toHaveTextContent("· Provider X");
+    expect(within(table).getByText("· لايف")).toHaveClass("whitespace-nowrap");
+  });
+
   it("on a phone every value is on the server's card under its column's name, in Arabic too", async () => {
     renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true));
     const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
