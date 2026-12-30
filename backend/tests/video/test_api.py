@@ -13,6 +13,7 @@ from tests.accounts.conftest import new_client
 from tests.video.conftest import (
     API,
     CLIENT,
+    LISTED,
     MARKUP,
     PACKAGE,
     PASS,
@@ -29,12 +30,13 @@ from tests.video.conftest import (
 from video.models import VideoLibrary, VideoPlan, VideoRate
 
 pytestmark = pytest.mark.django_db
-READS = ("clients/", "clients/{}/", "rates/")
+READS = ("clients/", "clients/{}/", "rates/", "prices/")
 WRITES = (
     ("put", "clients/{}/library/"),
     ("delete", "clients/{}/library/?version=1"),
     ("post", "clients/{}/plan/"),
     ("post", "rates/"),
+    ("post", "prices/"),
 )
 
 
@@ -70,17 +72,17 @@ def test_each_key_opens_its_own_part(viewer, manager, clock):
         for name, actor in (("viewer", viewer), ("manager", manager), ("costs", costs), ("nobody", nobody))
     }
     assert seen == {
-        "viewer": [200, 200, 403],
-        "manager": [200, 200, 403],
-        "costs": [403, 403, 200],
-        "nobody": [403, 403, 403],
+        "viewer": [200, 200, 403, 403],
+        "manager": [200, 200, 403, 403],
+        "costs": [403, 403, 200, 200],
+        "nobody": [403, 403, 403, 403],
     }
 
 
 def test_a_refused_write_is_403_before_the_input_is_read_and_is_audited(viewer):
     for method, tail in WRITES:  # an empty body and a client that does not exist: still 403
         assert answer(viewer.send(method, API + tail.format(uuid.uuid4()))) == (403, "permission_denied")
-    for action in ("library_linked", "library_unlinked", "plan_recorded", "rates_recorded"):
+    for action in ("library_linked", "library_unlinked", "plan_recorded", "rates_recorded", "prices_recorded"):
         (event,) = events(f"video.{action}")
         assert (event.outcome, event.details) == ("refused", {"refusal": "permission_denied"})
 
@@ -92,7 +94,7 @@ def test_every_write_needs_its_step_up(owner, manager, clock):
     for actor, method, where, data, purpose in (
         (manager, "put", path(make_client(), "library/"), body, CLIENT),
         (manager, "delete", path(client, "library/?version=1"), None, CLIENT),
-        (manager, "post", path(client, "plan/"), {**PASS, "version": 0}, CLIENT),
+        (manager, "post", path(client, "plan/"), {**MARKUP, "version": 0}, CLIENT),
         (owner, "post", f"{API}rates/", {**RATE, "version": 0}, RATES),
     ):
         response = actor.send(method, where, data)
@@ -132,7 +134,7 @@ def test_a_write_names_the_version_it_was_made_on(manager, clock):
     assert answer(manager.send("put", path(client, "library/"), body)) == (428, "version_required")
     assert answer(manager.send("delete", path(client, "library/"))) == (428, "version_required")
     assert answer(manager.send("delete", path(client, "library/?version=x"))) == (400, "invalid_version")
-    assert answer(manager.send("post", path(client, "plan/"), PASS)) == (428, "version_required")
+    assert answer(manager.send("post", path(client, "plan/"), MARKUP)) == (428, "version_required")
     stale = plan(manager, clock, client, version=3)
     assert (*answer(stale), stale.json()["version"]) == (409, "stale_version", 0)
     assert answer(link(manager, clock, client, version=1)) == (409, "stale_version")
@@ -154,7 +156,7 @@ def test_an_unknown_client_is_404(manager, clock):
     missing.delete()
     assert answer(manager.get(where)) == (404, "not_found")
     manager.step_up(clock, CLIENT)
-    assert answer(manager.send("post", f"{where}plan/", {**PASS, "version": 0})) == (404, "not_found")
+    assert answer(manager.send("post", f"{where}plan/", {**MARKUP, "version": 0})) == (404, "not_found")
 
 
 # --- the plan -------------------------------------------------------------------------------------------------------
@@ -166,9 +168,9 @@ def test_the_plan_in_force_and_its_history(manager, clock):
     assert plan(manager, clock, client, **MARKUP).status_code == 201
     assert plan(manager, clock, client, 1, **{**PACKAGE, "starts_on": later}).status_code == 201
     body = plan(manager, clock, client, 2, drm_tier="enterprise", gpu_allowed=True).json()  # corrects the first
-    assert (body["plan"]["version"], body["plan"]["mode"], body["plan_version"]) == (3, "pass_through", 3)
+    assert (body["plan"]["version"], body["plan"]["mode"], body["plan_version"]) == (3, "markup", 3)
     assert [(row["version"], row["mode"]) for row in body["plan_history"]] == [
-        (3, "pass_through"),
+        (3, "markup"),
         (2, "package"),
         (1, "markup"),
     ]
@@ -178,7 +180,7 @@ def test_the_plan_in_force_and_its_history(manager, clock):
     last = events("video.plan_recorded")[-1]
     assert last.details == {
         "version": 3,
-        "mode": "pass_through",
+        "mode": "markup",
         "drm_tier": "enterprise",
         "gpu_allowed": True,
         "starts_on": "2026-01-01",
@@ -217,6 +219,8 @@ def test_a_price_is_hidden_from_a_reader_without_costs(manager, viewer, clock, v
     ("values", "field"),
     [
         ({**PASS, "markup_bp": 100}, "markup_bp"),
+        ({**LISTED, "markup_bp": 100}, "markup_bp"),
+        ({**LISTED, "package_price_micro": 0}, "package_price_micro"),
         ({**PASS, "mode": "markup"}, "markup_bp"),
         ({**MARKUP, "markup_bp": 0}, "markup_bp"),
         ({**MARKUP, "markup_bp": 1.5}, "markup_bp"),
@@ -228,7 +232,9 @@ def test_a_price_is_hidden_from_a_reader_without_costs(manager, viewer, clock, v
         ({**PASS, "mode": "free"}, "mode"),
         ({**PASS, "drm_tier": "none"}, "drm_tier"),
         ({**PASS, "gpu_allowed": "true"}, "gpu_allowed"),
-        ({**PASS, "note": "x"}, "note"),
+        ({**PASS, "extra": "x"}, "extra"),
+        ({**PASS, "reason": "friend"}, "reason"),
+        ({**PASS, "note": "x" * 201}, "note"),
     ],
 )
 def test_a_plan_of_another_shape_is_400(manager, values, field):
@@ -238,7 +244,8 @@ def test_a_plan_of_another_shape_is_400(manager, values, field):
 
 
 def test_null_for_another_modes_field_is_the_same_as_leaving_it_out(manager, clock):
-    assert plan(manager, clock, make_client(), markup_bp=None, package_price_micro=None).status_code == 201
+    unused = dict.fromkeys(("storage_limit_bytes", "package_price_micro", "reason", "note"))
+    assert plan(manager, clock, make_client(), **unused).status_code == 201
 
 
 def test_the_first_day_is_within_bounds(manager, owner, clock):

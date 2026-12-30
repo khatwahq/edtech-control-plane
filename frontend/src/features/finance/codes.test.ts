@@ -12,6 +12,7 @@ const SERVICES = readFrontendFile("../backend/finance/services.py");
 const SETTINGS = readFrontendFile("../backend/finance/finance_settings.py");
 const EXCEPTIONS = readFrontendFile("../backend/finance/exceptions.py");
 const MODELS = readFrontendFile("../backend/finance/models.py");
+const CORRECTIONS = readFrontendFile("../backend/finance/corrections.py");
 
 function refusalCodes(text: string): string[] {
   return [...text.matchAll(/\b(?:AuditedConflict|Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
@@ -127,7 +128,7 @@ describe("exchange rate refusals in plain words", () => {
 
 /** (F7a) The invoice and payment writes' codes, and the fixed lists the screens name, read from the backend. */
 const INVOICES = readFrontendFile("../backend/finance/invoices.py");
-const PAYMENTS = ["payments", "allocations", "payment_fx"].map((name) => readFrontendFile(`../backend/finance/${name}.py`)).join("");
+const PAYMENTS = ["finance/payments", "finance/allocations", "finance/payment_fx", "finance/payment_receipts", "finance/payment_receipt_views", "core/receipt_files"].map((name) => readFrontendFile(`../backend/${name}.py`)).join("");
 
 /** A TextChoices class's values, after its docstring if it has one: `start` matches the class line. */
 function choiceValues(text: string, start: RegExp): string[] {
@@ -170,7 +171,7 @@ describe("invoice and payment refusals in plain words", () => {
   });
 
   it("covers every refusal of the invoice writes", () => {
-    const codes = [...refusalCodes(INVOICES), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
+    const codes = [...refusalCodes(INVOICES), ...refusalCodes(CORRECTIONS), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(INVOICE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
