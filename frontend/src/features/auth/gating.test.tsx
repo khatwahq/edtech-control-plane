@@ -2,11 +2,12 @@ import { configureStore } from "@reduxjs/toolkit";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
 import { SidebarContent } from "@/components/layout/Sidebar";
 import { api, type Me } from "@/lib/api/api";
+import { renderApp } from "@/test/renderApp";
 
 import { hasPermission } from "./permissions";
 import { RequirePermission } from "./RequirePermission";
@@ -85,6 +86,12 @@ describe("protected layout", () => {
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
+  it("says in Arabic that the page is not theirs to open, with the way back", async () => {
+    renderApp("/staff", { ...ME, language: "ar" });
+    expect(await screen.findByRole("heading", { name: "مالكش صلاحية تفتح الصفحة دي", level: 1 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "ارجع لصفحة اليوم" })).toHaveAttribute("href", "/");
+  });
+
   it.each([
     ["/staff", "Staff", "users.view"],
     ["/staff", "Staff", "users.manage"],
@@ -128,6 +135,7 @@ describe("permissions", () => {
       <RequirePermission me={ME} permission="audit.view">
         secret page
       </RequirePermission>,
+      { wrapper: MemoryRouter },
     );
     expect(screen.queryByText("secret page")).not.toBeInTheDocument();
     expect(screen.getByText("You don't have access to this page")).toBeInTheDocument();
