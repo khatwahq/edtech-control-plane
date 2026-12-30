@@ -83,6 +83,9 @@ matches, the job goes straight to `confirmed`; if it differs, the job fails `hos
 host-key alert. Every later connection pins it before authentication; a pin changed after the confirmation refuses
 `host_key_changed`.
 
+A prepare belongs to the client it was asked for. If the server moves to another client meanwhile, confirming, Start
+and every step refuse `client_changed`, before any connection. Only the removal of the panel's own root key goes on.
+
 On `ok`: the server moves `planned` → `provisioned` (it is fresh: no release, never deployed), audited.
 Events: `server.ssh_keys_requested`, `server.prepare_requested`, `server.prepare_host_key_confirmed`, `server.prepare_started` (web);
 `remote.prepare_run` per SSH session (every root session told to all Owners); `server.prepare_finished` (outcome,
