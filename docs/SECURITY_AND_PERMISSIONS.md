@@ -2303,8 +2303,8 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
   Another, `video.settings_not_applied`: the service's answer to an apply or a create does not confirm the protection or
   player settings, so the lectures may be less protected than they must be. A setting that the answer shows as something
-  else counts, and so does an answer without `require_signed_urls`, the one of these settings that the service's document
-  promises to tell. It closes when an apply, a connect or a check shows as right that one and every setting an earlier
+  else counts, and so does an answer without `require_signed_urls` or `watermark_enabled`, the two of these settings that the
+  service is known to tell. It closes when an apply, a connect or a check shows as right those two and every setting an earlier
   job of the library found wrong (an answer that leaves one of them out closes nothing), or when the library is
   unlinked. A connect's test message that was not sent does not keep it open.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
