@@ -153,7 +153,7 @@ describe("Clients table", () => {
 
   it("shows each client's health, version, share and package from the one summary request, and asks nothing per row", async () => {
     const full = client("c1", "Beta", {
-      health: { hidden: false, status: "warn" }, version_running: { hidden: false, running: "v1.3.0", source: "reported", versions: ["v1.3.0", "v1.2.9"] },
+      health: { hidden: false, status: "warn" }, version_running: { hidden: false, running: "v1.3.0", source: "reported", versions: ["v1.3.0"] },
       share: { hidden: false, model: "percent", rate_bp: 800, rates_bp: [800] },
       package: { hidden: false, package: { id: "p1", name: "Growth" }, custom: false, outdated: true, matches_package: false },
     });
@@ -172,6 +172,17 @@ describe("Clients table", () => {
     expect(other.getByText("None")).toBeInTheDocument();
     expect(other.getAllByText("Custom features").length).toBeGreaterThan(0);
     expect(requestsOf(fetch).filter((line) => /hub-money|finance\/invoices|onboarding|monitoring\/fleet/.test(line))).toEqual([]);
+  });
+
+  it("says a client whose servers run several versions has several, not none", async () => {
+    const mixed = client("c1", "Beta", {
+      health: { hidden: false, status: null }, version_running: { hidden: false, running: null, source: null, versions: ["v1.2.9", "v1.3.0"] },
+      share: { hidden: true }, package: { hidden: true },
+    });
+    renderApp("/clients", meWith("clients.view", "servers.view"), serve((_request, url) =>
+      url.pathname === "/api/clients/summary/" ? Response.json(page([mixed])) : undefined));
+    const row = within((await screen.findByRole("link", { name: "Beta" })).closest<HTMLElement>("[role=row]")!);
+    for (const cell of row.getAllByText("Several versions")) expect(cell).toHaveAttribute("title", "v1.2.9, v1.3.0");
   });
 
   it("says a part is not allowed for the role, instead of showing it as empty", async () => {
