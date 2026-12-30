@@ -303,6 +303,18 @@ describe("Lead page: log action", () => {
     await waitFor(() => expect(bodies).toEqual([{ kind: "note", body: "Prefers 4 pm." }]));
   });
 
+  it("links the stages and the lost reasons to the lists they are kept in", async () => {
+    const user = userEvent.setup();
+    open(SALES);
+    const sheet = await openSheet(user);
+    const link = (name: RegExp) => sheet.queryByRole("link", { name });
+    expect(link(/^Manage this list: Sales stages/)).toHaveAttribute("href", "/pipeline");
+    expect(link(/^Manage this list: Sales stages/)).toHaveAttribute("target", "_blank"); // what was typed stays
+    expect(link(/Lost reasons/)).toBeNull();
+    await pick(user, sheet, "Stage", "Lost");
+    expect(link(/^Manage this list: Lost reasons/)).toHaveAttribute("href", "/pipeline?tab=lost-reasons");
+  });
+
   it("marks the lead lost in the same request, with a reason and no next step", async () => {
     const user = userEvent.setup();
     const { bodies, handler } = capture("/api/crm/prospects/p1/activities/", () => Response.json({}, { status: 201 }));

@@ -10,12 +10,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { LabelRow } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { useT } from "@/i18n";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import { cairoToday, formatClock, formatDayIn, formatDayShortIn, formatDayTimeIn, formatInstantDayIn, formatLongDay } from "@/lib/datetime";
@@ -42,9 +44,9 @@ function Chip({ on, onClick, tall, children }: { on: boolean; onClick: () => voi
   );
 }
 
-function Choices({ label, children }: { label: string; children: ReactNode }) {
+function Choices({ label, manage, children }: { label: string; /** The link to the list the choices are kept in. */ manage?: ReactNode; children: ReactNode }) {
   const id = useId();
-  return <div className="flex flex-col gap-2"><span id={id} className={HEAD}>{label}</span><div role="radiogroup" aria-labelledby={id} className="flex flex-wrap gap-1.5">{children}</div></div>;
+  return <div className="flex flex-col gap-2"><LabelRow end={manage}><span id={id} className={HEAD}>{label}</span></LabelRow><div role="radiogroup" aria-labelledby={id} className="flex flex-wrap gap-1.5">{children}</div></div>;
 }
 
 /** What a person did the last time, from the lead's timeline; nothing for a lead no one worked yet. */
@@ -195,8 +197,8 @@ function LogForm({ prospect, completes, card = false, state, leave, onClose, onN
             <span className="text-[12px] text-t3">{tx("When it happened, up to 30 days back")}</span>
             <div className="flex flex-wrap gap-2">
               <DatePicker value={draft.day} onChange={(day) => set({ day, time: day ? draft.time || "12:00" : "" })} placeholder={tx("Now")} aria-label={tx("Day")} display={(day) => formatDayIn(day, language)} className="w-[170px]" />
-              <Input type="time" aria-label={tx("Time")} value={draft.time} disabled={!draft.day} onChange={(event) => set({ time: event.target.value })} className="w-[120px]" />
-              {(draft.kind === "call" || draft.kind === "meeting") && <Input type="number" min={1} max={1440} inputMode="numeric" aria-label={tx("Minutes")} placeholder={tx("Minutes")} value={draft.duration} onChange={(event) => set({ duration: event.target.value })} className="w-[110px]" />}
+              <Input type="time" aria-label={tx("Time · control")} value={draft.time} disabled={!draft.day} onChange={(event) => set({ time: event.target.value })} className="w-[120px]" />
+              {(draft.kind === "call" || draft.kind === "meeting") && <Input type="number" min={1} max={1440} inputMode="numeric" aria-label={tx("Minutes · control")} placeholder={tx("Minutes · control")} value={draft.duration} onChange={(event) => set({ duration: event.target.value })} className="w-[110px]" />}
             </div>
           </div>
         ) : <Button type="button" variant="ghost" className="h-auto self-start p-0 text-[12px] text-primary-text hover:bg-transparent hover:underline" onClick={() => setEarlier(true)}>{tx("It happened earlier, or add how long it took")}</Button>}
@@ -210,7 +212,7 @@ function LogForm({ prospect, completes, card = false, state, leave, onClose, onN
 
         {open && (
           <div className="flex flex-col gap-2">
-            <Choices label={tx("Stage")}>
+            <Choices label={tx("Stage")} manage={<ManageListLink list="stages" />}>
               {stages.map((one) => <Chip key={one.slug} on={(draft.stage || prospect.stage) === one.slug} onClick={() => set({ stage: one.slug })}>{tx(one.name)}</Chip>)}
               {wonStage && <Chip on={draft.stage === WON} onClick={() => set({ stage: WON })}>{tx(wonStage.name)}</Chip>}
               {lostStage && <Chip on={lost} onClick={() => set({ stage: LOST })}>{tx(lostStage.name)}</Chip>}
@@ -221,7 +223,7 @@ function LogForm({ prospect, completes, card = false, state, leave, onClose, onN
         )}
         {lost && (
           <div className="flex flex-col gap-2">
-            <Choices label={tx("Why was the lead lost?")}>{reasons.map((one) => <Chip key={one.slug} on={draft.reason === one.slug} onClick={() => set({ reason: one.slug })}>{tx(one.name)}</Chip>)}</Choices>
+            <Choices label={tx("Why was the lead lost?")} manage={<ManageListLink list="lost_reasons" />}>{reasons.map((one) => <Chip key={one.slug} on={draft.reason === one.slug} onClick={() => set({ reason: one.slug })}>{tx(one.name)}</Chip>)}</Choices>
             <Input aria-label={tx("More about the reason")} placeholder={tx("More about the reason")} maxLength={500} value={draft.description} onChange={(event) => set({ description: event.target.value })} />
             <span className="text-[12px] text-t3">{tx("The lead's open follow-ups are cancelled.")}</span>
           </div>
