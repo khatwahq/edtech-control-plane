@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, type ClientInput, useCreateClientMutation, useUpdateClientMutation } from "./fleetApi";
 import { KIND_LABELS, POLICY_LABELS, options } from "./labels";
@@ -132,6 +133,7 @@ function ClientFormBody({ client, onDone }: { client?: ClientDetail; onDone: () 
 /** Create a client (no `client`) or edit one, in a dialog. Only for clients.manage; the server checks again. */
 export function ClientEditor({ client, newLabel }: { client?: ClientDetail; /** The Clients list's own "New client" button (the board's 28 px primary with a plus), in the viewer's language. */ newLabel?: string }) {
   const [open, setOpen] = useState(false);
+  const tx = useBoardText();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -142,7 +144,7 @@ export function ClientEditor({ client, newLabel }: { client?: ClientDetail; /** 
           </Button>
         ) : (
           <Button type="button" variant={client ? "outline" : "default"} size={client ? "sm" : "lg"}>
-            {client ? "Edit" : <><SquarePlus className="w-4 h-4 mr-2 " /><span>Create client</span></>}
+            {client ? tx("Edit") : <><SquarePlus className="w-4 h-4 mr-2 " /><span>Create client</span></>}
           </Button>
         )}
       </DialogTrigger>

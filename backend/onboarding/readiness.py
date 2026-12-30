@@ -17,7 +17,9 @@ from __future__ import annotations
 from django.db.models import BigIntegerField, Case, F, Q, Sum, When
 from django.utils import timezone
 
+from envbackup import services as envbackup
 from finance.models import PAYMENT_READERS, READERS, Contract, Payment
+from fleet import services as fleet
 from fleet.models import ClientContact, Server, cairo_day
 from rbac import services as rbac
 
@@ -154,6 +156,23 @@ def _server_confirm(row, user, held) -> tuple[str, str]:
     return "host_key_missing", BLOCKED
 
 
+def _team_access(row, user, held) -> tuple[str, str]:
+    """The same list for every client; whether it has a key is no secret, whose they are is (servers.access.manage)."""
+    return ("access_key_listed", OK) if fleet.access_keys.any_listed() else ("access_key_missing", BLOCKED)
+
+
+def _recovery_key(row, user, held) -> tuple[str, str]:
+    return ("recovery_key_set", OK) if envbackup.configured_tag() else ("recovery_key_missing", BLOCKED)
+
+
+def _with_team_access(client_ids, user, held) -> set:
+    return set(client_ids) if fleet.access_keys.any_listed() else set()
+
+
+def _with_recovery_key(client_ids, user, held) -> set:
+    return set(client_ids) if envbackup.configured_tag() else set()
+
+
 def _brand(row, user, held) -> tuple[str, str]:
     return ("brand_finished", OK) if row.brand_done_at else ("brand_unfinished", BLOCKED)
 
@@ -167,8 +186,8 @@ CHECKS = (
     ("server_setup", None),
     ("server_confirm", _server_confirm),
     ("domain", None),
-    ("team_access", None),
-    ("recovery_key", None),
+    ("team_access", _team_access),
+    ("recovery_key", _recovery_key),
     ("prepare", None),
     ("brand", _brand),
     ("deploy", None),
@@ -180,6 +199,8 @@ _DONE = {
     "payment": _with_payment,
     "server": _with_server,
     "server_confirm": _with_host_key,
+    "team_access": _with_team_access,
+    "recovery_key": _with_recovery_key,
 }
 
 
