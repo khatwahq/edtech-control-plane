@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark,
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, KeySquare, Landmark,
   Library, ListChecks, PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, SlidersHorizontal, Store, Sun, Tags, Target,
   TrendingUp, Users, type LucideIcon,
 } from "lucide-react";
@@ -38,6 +38,9 @@ export interface NavGroup {
 export const staffReaders = ["users.view", "users.manage"];
 export const roleReaders = ["roles.manage", ...staffReaders];
 export const auditReaders = ["audit.view"];
+/** The people who may log in to the servers over SSH (backend fleet/access_keys.py): one permission reads and changes the list. */
+export const serverAccessKeepers = ["servers.access.manage"];
+export const SERVER_ACCESS_PATH = "/server-access";
 // The same lists the server reads with (fleet CLIENT_READERS / SERVER_READERS, releases RELEASE_READERS).
 export const clientReaders = ["clients.view", "clients.manage"];
 // the onboarding wizard (W-1): clients.onboard itself; it has no role default, an Owner assigns it
@@ -148,6 +151,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.roles", to: "/roles", icon: KeyRound, anyPermission: roleReaders },
       { labelKey: "nav.lists", to: LISTS_PATH, icon: ListChecks, anyPermission: listReaders },
       { labelKey: "nav.staff", to: "/staff", icon: Users, anyPermission: staffReaders },
+      { labelKey: "nav.serverAccess", to: SERVER_ACCESS_PATH, icon: KeySquare, anyPermission: serverAccessKeepers },
       { labelKey: "nav.pipeline", to: "/pipeline", icon: GitBranch, anyPermission: pipelineReaders },
       { labelKey: "nav.audit", to: "/audit", icon: ScrollText, anyPermission: auditReaders },
     ],
@@ -225,7 +229,7 @@ export function visibleNavGroups(me: Me, groups: NavGroup[] = NAV_GROUPS): NavGr
  * The pages shown inside the Settings area, in its menu's order: General, the Admin pages (the audit log has its own page, like the
  * CRM's Activity page), the lists, the feature packages, the server lists, the CRM's pipeline and the finance Settings.
  */
-export const SETTINGS_PATHS = [SETTINGS_PATH, "/staff", "/roles", LISTS_PATH, "/packages", SERVER_LISTS_PATH, "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
+export const SETTINGS_PATHS = [SETTINGS_PATH, "/staff", "/roles", SERVER_ACCESS_PATH, LISTS_PATH, "/packages", SERVER_LISTS_PATH, "/pipeline", FINANCE_SETTINGS_PATH, FX_RATES_PATH, EXPENSE_CATEGORIES_PATH, "/audit"];
 
 export function settingsPages(me: Me, groups: NavGroup[] = NAV_GROUPS): NavItem[] {
   const open = visibleNavGroups(me, groups).flatMap((group) => group.items);

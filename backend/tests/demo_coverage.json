@@ -150,6 +150,7 @@
     "/settings": {"page": "/settings", "api": ["me/", "finance/settings/"]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
+    "/server-access": {"exempt": "the seed adds no person's SSH key: a listed key would open every server prepared from this panel, so the page says that nobody is on the list yet"},
     "/pipeline": {
       "page": "/pipeline",
       "api": [{"path": "crm/options/", "check": ["stages", "lost_reasons", "sources"]}],

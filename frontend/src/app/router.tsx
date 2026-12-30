@@ -4,13 +4,14 @@ import {
   aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, listReaders, paymentReaders, packageManagers, serverListManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
-  roleReaders, serverReaders, staffReaders,
+  roleReaders, serverAccessKeepers, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AlertsPage } from "@/features/alerts/AlertsPage";
 import { InboxPage } from "@/features/inbox/InboxPage";
 import { AuditPage } from "@/features/audit/AuditPage";
+import { ServerAccessPage } from "@/features/server-access/ServerAccessPage";
 import { BusinessPage, ClientBusinessPage } from "@/features/business/BusinessPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
@@ -159,6 +160,8 @@ export const routes: RouteObject[] = [
               // the CRM's pipeline: read by CRM readers, edited with pipeline.configure only
               { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
               { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
+              // the SSH keys of the people who can log in to the servers: under Team
+              { path: "server-access", element: <RequirePermission anyOf={serverAccessKeepers}><ServerAccessPage /></RequirePermission> },
               // the audit log: the last tab of Settings
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
               { path: "*", element: <NotFoundPage /> },
