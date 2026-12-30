@@ -34,6 +34,7 @@ import {
   type DeliveryServer,
   type FeatureFile,
   type RequestState,
+  sentByItself,
   type SigningRequest,
   useCancelSigningRequestMutation,
   useDeliverFileMutation,
@@ -234,6 +235,11 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
                 ? tx("Approved by {name}: the signer checks everything again and signs it now.", { name: row.approved_by })
                 : tx("When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details.")}
           </p>
+          {sentByItself(row) && (
+            <p className="font-medium">
+              {tx("If nobody cancels it, it is then signed and sent to the client's server by itself. Cancel it before that if it is not wanted.")}
+            </p>
+          )}
         </div>
       </div>
       {owner && (

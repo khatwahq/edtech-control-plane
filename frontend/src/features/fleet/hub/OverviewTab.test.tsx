@@ -82,6 +82,13 @@ describe("Overview Platform card and header follow the board", () => {
     expect(screen.queryByRole("link", { name: "Create server" })).toBeNull();
   });
 
+  it("a client that went live has its production on the server it has: no empty row and no Create server", async () => {
+    renderApp("/clients/c1", meWith("clients.view", "servers.view", "servers.manage"), serve({ ...CLIENT, stage: "live" }, [], [SERVER]));
+    expect(await screen.findByText("client-a-staging-1")).toBeVisible();
+    expect(screen.queryByText("Production · not created")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Create server" })).toBeNull();
+  });
+
   it("two real servers fill both of the board's rows; the empty row is gone", async () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view"), serve(CLIENT, [], [SERVER, SERVER_2]));
     expect(await screen.findByText("client-a-prod-1")).toBeVisible();
