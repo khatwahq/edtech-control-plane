@@ -223,6 +223,13 @@ NET = Sum(
 )
 
 
+def _dealt_in(partner, code: str) -> str | None:
+    """``code`` if this partner has an entry in it, reversed ones included: a wrong entry can be reversed and recorded
+    again after its currency was hidden."""
+    # guard: unscoped-ok: one fact about the locked partner, for the currencies list's exception
+    return code if PartnerEntry.objects.filter(partner=partner, currency=code).exists() else None
+
+
 def _loans_cover(partner_id, code: str, day: date, change: int) -> bool:
     """Whether the partner's loans less repayments in one currency stay at zero or above on every day once ``change``
     is added on ``day``. Called under the partner lock."""
@@ -273,7 +280,7 @@ def record(
             raise Invalid("This partner does not exist.", "unknown_partner")
         repays = kind == Kind.LOAN_REPAYMENT
         if not repays:  # a repayment needs a loan in its currency (below), and a loan can always be repaid
-            require_listed(values["currency"], "currency")
+            require_listed(values["currency"], "currency", kept=_dealt_in(row, values["currency"]))
         if not row.active and not repays:  # what the company still owes can always be repaid
             raise Invalid("This partner is switched off.", "inactive_partner")
         if repays and not _loans_cover(row.pk, values["currency"], happened_on, -values["amount_minor"]):

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from django.db.models import Q
 
-from fleet.models import Client, Server
+from fleet.models import Client, Server, ServerCostChange
 
 from .models import Adjustment, ContractVersion, FxRate, Invoice, Payment, ServerCostMonth, ServiceCharge
 
@@ -27,6 +27,16 @@ def deals_in(client: Client, code: str) -> bool:
     )
 
 
+def currencies_of(client: Client) -> list[str]:
+    """Every currency this client deals in, by code: what its payment form offers beside the Settings list."""
+    found: set[str] = set()
+    for model, of_client in _OF_A_CLIENT.items():
+        # guard: unscoped-ok: the currency codes of one client, for a reader of every client's finance (scope all)
+        rows = model.objects.filter(**{of_client: client}).order_by()
+        found.update(rows.values_list("currency", flat=True).distinct())
+    return sorted(found)
+
+
 def holds(code: str) -> bool:
     """Whether a rate, a money row of any client or a server's cost is in it."""
     # guard: unscoped-ok: a yes or no about one ISO code, for the currencies list's exception
@@ -34,6 +44,9 @@ def holds(code: str) -> bool:
         return True
     # guard: unscoped-ok: the same question about the servers' costs
     if Server.objects.filter(cost_currency=code).exists():
+        return True
+    # guard: unscoped-ok: the same question about what they cost before, whose months may not be worked out yet
+    if ServerCostChange.objects.filter(currency=code).exists():
         return True
     # guard: unscoped-ok: the same question about every kind of money row
     return any(model.objects.filter(currency=code).exists() for model in (*_OF_A_CLIENT, ServerCostMonth))

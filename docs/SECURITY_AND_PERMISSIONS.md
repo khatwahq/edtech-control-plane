@@ -1533,6 +1533,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
 | link a payment to an invoice it pays (`POST /api/finance/payments/<id>/allocations/`), or while recording it (`invoice`, `allocate_minor` on the record request: one transaction) | `finance.record_payment` + step-up `finance.payment`; for an invoice with a commission line, `clients.business_metrics` too (403 `business_numbers_hidden`, before any amount is compared) | checked first (403, audited); 404 `not_found`, `invoice_not_found`; one client (409 `other_client`) and currency (409 `currency_mismatch`); a payment (409 `not_a_payment`; recording: 400 `refund_pays_nothing`, `invoice_required`) not reversed (409 `payment_reversed`); an issued invoice (409 `not_issued`, `invoice_void`); within the payment (409 `exceeds_payment`) and what is open (409 `exceeds_open`). No version: it changes no row, and the sums are read under the locks (design/finance.md §1.9) |
 | cancel such a link (`POST /api/finance/allocations/<id>/cancel/`) | the same | a reason (400); once (409 `already_cancelled`); never a cancellation (409 `cannot_cancel_cancellation`); not of a reversed payment, whose links no longer count (409 `payment_reversed`) |
+| read the currencies a client already deals in (`GET /api/finance/clients/<id>/currencies/`) | `finance.view` | codes only, no amount |
 | read what a payment could pay (`GET /api/finance/clients/<id>/open-invoices/?amount_minor=&currency=`) | `finance.view` | suggestions only; an invoice whose total is hidden gives no open amount and never says it matches |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
@@ -2032,7 +2033,8 @@ and GBP); the other lists start empty.
   contract, an invoice, a payment, an adjustment or a service charge in the currency; the repayment of a loan in it; and
   a new month's exchange rate for a currency that a rate, any of those rows, an expense or a server's cost already
   holds (never a partner's entry: those records are private and in no report). So can the next bill
-  of a vendor that already has one in the currency (owner, 30 Dec); its answer lists them in `billed_in`.
+  of a vendor that already has one in the currency (owner, 30 Dec); its answer lists them in `billed_in`. The same
+  holds for a partner's entry (`currencies`) and for the cost of a server that had one in it.
 - **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
   `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
   transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency
