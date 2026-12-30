@@ -275,7 +275,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="w-[560px] max-w-full rounded-[14px] border border-line-panel bg-raised p-6">
         <DialogHeader>
-          <DialogTitle className="text-[16px] font-semibold text-t1 [overflow-wrap:anywhere]">{tx("Go live")} · <bdi>{client.name}</bdi></DialogTitle>
+          <DialogTitle className="text-[16px] font-semibold text-t1 [overflow-wrap:anywhere]">{tx("Go live")} · <span dir="auto">{client.name}</span></DialogTitle>
           <DialogDescription className="text-[13px] leading-[1.6] text-t3">
             {tx("This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
           </DialogDescription>
