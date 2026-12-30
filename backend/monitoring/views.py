@@ -44,7 +44,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.periods import parse_period
-from fleet.models import BUSINESS_READERS, SERVER_READERS, Client, Server, business_source_missing
+from fleet.models import (
+    BUSINESS_READERS,
+    SERVER_READERS,
+    Client,
+    Server,
+    business_source_missing,
+    counted_days,
+    in_totals,
+)
 from rbac import services as rbac
 
 from . import business, ingest, limits, provider, status, tokens
@@ -158,8 +166,9 @@ class BusinessClientsView(_BusinessView):
 
 
 class CompanyBusinessView(_BusinessView):
-    """All clients together and each one, over ``period`` (the last 30 days when none is named). Our own internal
-    clients are left out unless ``internal=true``: their numbers are tests."""
+    """The clients that count in the totals (``fleet.models.in_totals``) together and each one, over ``period`` (the
+    last 30 days when none is named), each from the day it went live. A trial is not there; our own internal clients
+    only with ``internal=true``: their numbers are tests."""
 
     def get(self, request):
         internal = request.query_params.get("internal", "false")
@@ -167,11 +176,13 @@ class CompanyBusinessView(_BusinessView):
             raise ValidationError({"internal": ["true or false."]})
         today = timezone.localdate()
         period = parse_period(request.query_params, today) or parse_period({"period": "30d"}, today)
-        clients = Client.business.for_user(request.user, BUSINESS)
-        if internal == "false":
-            clients = clients.exclude(kind=Client.Kind.INTERNAL)
+        every = Client.business.for_user(request.user, BUSINESS)
+        clients = in_totals(every)
+        if internal == "true":
+            clients |= every.filter(kind=Client.Kind.INTERNAL)
         rows = list(clients.order_by("name", "id").values("id", "name", "status"))
         days = BusinessDay.objects.for_user(request.user, BUSINESS).filter(client_id__in=[row["id"] for row in rows])
+        days = counted_days(days)
         return Response(business.company(days, rows, today, period))
 
 
