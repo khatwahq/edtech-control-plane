@@ -54,8 +54,6 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     months = last_months(first, day, SERIES)[-SERIES_MAX:]
     linked = ai.linked_clients(user)
     clients = {row.pk: row for row in clients_of(client, day)}
-    if client is not None:
-        clients = clients or {client.pk: client}
     start = min(first, months[0], before.first if before else first)
     held = monitoring.daily_reports(user, list(clients), start - timedelta(days=7), day)
     now = {pk: monitoring.newest_speaking(held.get(pk, {}), day) for pk in clients}
@@ -183,8 +181,8 @@ def _has_money(figures: dict) -> bool:
 
 
 def _by_client(clients: dict, linked: set, held: dict, now: dict, money: dict, first: date, day: date) -> list[dict]:
-    """The subscribed clients and any other that used it, the most minutes first. A client that is not counted and has
-    real money in the period keeps its row (``counted`` false), with its money and none of its numbers."""
+    """The subscribed clients and any other that used it, the most minutes first. A client that is not counted (an
+    archived one too) and has real money in the period keeps its row (``counted`` false), with its money and none of its numbers."""
     paid, rows = money["clients"] or {}, []
     for pk, client in clients.items():
         used = _span({pk: held.get(pk, {})}, first, day)
@@ -205,7 +203,7 @@ def _by_client(clients: dict, linked: set, held: dict, now: dict, money: dict, f
         )
     others = [pk for pk, figures in paid.items() if pk not in {str(pk) for pk in clients} and _has_money(figures)]
     # guard: unscoped-ok: the names of clients whose AI money the reader reads
-    for client in Client.objects.filter(pk__in=others).exclude(status=Client.Status.ARCHIVED):
+    for client in Client.objects.filter(pk__in=others):
         rows.append(
             {
                 "client": {"id": str(client.pk), "name": client.name},
