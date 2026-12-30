@@ -308,3 +308,51 @@ def test_only_the_worker_may_hold_a_contabo_credential(name):
     for result in (_prod(**{name: value}), _ssh_worker(**{name: value})):
         assert result.returncode != 0
         assert name in result.stderr and value not in result.stderr
+
+
+# --- the hosted-video service's account credential: the ssh-worker only (remote.vstream) ------------------------------
+
+VIDEO_CREDENTIAL = "a-made-up-account-credential"
+SETS_VIDEO_CREDENTIAL = re.compile(r"^\s+VSTREAM_ADMIN_KEY:", re.M)
+
+
+def test_only_the_ssh_worker_starts_with_the_video_service_credential():
+    """It can delete every client's library, so web (and beat, migrate), the default worker and the signer refuse it."""
+    held = {"VSTREAM_ADMIN_KEY": VIDEO_CREDENTIAL}
+    assert _ssh_worker(**held).returncode == 0
+    signer = {"PANEL_SERVICE": "signer", "SSH_KEK": None, "SIGN_KEK": GOOD_KEK}
+    assert _ssh_worker(**signer).returncode == 0
+    for result in (_prod(**held), _prod(PANEL_SERVICE="worker", **held), _ssh_worker(**signer, **held)):
+        assert result.returncode != 0
+        assert "only the ssh-worker (SSH_KEK set) may have: VSTREAM_ADMIN_KEY" in result.stderr
+        assert VIDEO_CREDENTIAL not in result.stderr
+
+
+def test_the_compose_files_give_the_video_credential_to_the_ssh_worker_alone():
+    for name in ("deploy/compose.prod.yml", "deploy/compose.proxy.yml", "deploy/compose.selfupdate.yml"):
+        compose = (REPO / name).read_text()
+        count = 1 if name.endswith("prod.yml") else 0
+        assert len(SETS_VIDEO_CREDENTIAL.findall(compose)) == compose.count("VSTREAM_ADMIN_KEY") / 2 == count, name
+    compose = (REPO / "deploy" / "compose.prod.yml").read_text()
+    worker = _service(compose, "ssh-worker")
+    assert "VSTREAM_ADMIN_KEY: ${VSTREAM_ADMIN_KEY:-}" in worker
+    for switch in ("VIDEO_BILLING_ENABLED", "VIDEO_LIBRARY_ENABLED"):  # the claim checks both again
+        assert (
+            f"{switch}: ${{{switch}:-}}" in worker and f"{switch}: ${{{switch}:-}}" in compose.split("\nservices:")[0]
+        )
+
+    dev = (REPO / "docker-compose.dev.yml").read_text()
+    assert 'VSTREAM_ADMIN_KEY: ""' in dev.split("\nservices:\n", 1)[0]
+    assert "VSTREAM_ADMIN_KEY: ${VSTREAM_ADMIN_KEY:-}" in _service(dev, "ssh-worker")
+    assert 'VSTREAM_ADMIN_KEY: ""' in _service(dev, "signer")  # its environment is its own: .env must not reach it
+
+
+def test_the_video_credential_is_in_no_setting_and_read_in_one_place():
+    named = {
+        str(path.relative_to(BACKEND))
+        for path in BACKEND.rglob("*.py")
+        if "tests" not in path.relative_to(BACKEND).parts and "VSTREAM_ADMIN_KEY" in path.read_text(encoding="utf-8")
+    }
+    assert named == {"remote/vstream.py", "config/settings/base.py", "config/settings/prod.py"}
+    for line in (BACKEND / "config/settings/base.py").read_text().splitlines():
+        assert "VSTREAM_ADMIN_KEY" not in line or line.startswith("#")

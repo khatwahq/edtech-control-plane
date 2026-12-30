@@ -34,7 +34,10 @@ class FakeService:
         self.cost_rows: list[dict] | None = None  # GET /admin/reports/costs; None: an older service, 404
         self.spend: dict | None = None  # GET /admin/reports/provider-spend; None: an older service, 404
         self.providers: list[dict] | None = None  # GET /admin/providers; None: an older service, 404
+        self.settings: dict | None = None  # GET /admin/settings; None: an older service, 404
+        self.settings_history: list[dict] = []  # newest first
         self.tested: list[str] = []
+        self.timeouts: list[int] = []  # of every connection, in order
         self.queries: list[tuple[str, dict]] = []
         self.calls: list[tuple[str, str, dict | None]] = []
         self.fail: dict[tuple[str, str], object] = {}  # (method, path) -> an exception, or (status, body bytes)
@@ -126,6 +129,28 @@ class FakeService:
         status, data = self.route(method, path.strip("/").split("/")[1:], parse_qs(parts.query), body)
         return status, json.dumps(data).encode()
 
+    def settings_route(self, method, p, query, body):
+        """As the service: all of the changes or none, on the version they name."""
+        if self.settings is None:
+            return 404, {"detail": "Not Found"}
+        if len(p) == 2:
+            before = int(query.get("before", [2**31])[0])
+            rows = [row for row in self.settings_history if row["version"] < before]
+            return 200, {"changes": rows[: int(query["limit"][0])]}
+        if method == "PATCH":
+            if body["version"] != self.settings["version"]:
+                return 409, {"code": "stale_version", "settings": []}
+            held = self.settings["settings"]
+            changes = []
+            for name, value in body["changes"].items():
+                changes.append({"name": name, "before": held[name]["value"], "after": value})
+                held[name]["value"] = held[name]["default"] if value is None else value
+                held[name]["source"] = "env" if value is None else "panel"
+            head = {"version": body["version"] + 1, "changed_at": NOW, "changed_by": body["changed_by"]}
+            self.settings.update(head)
+            self.settings_history.insert(0, {**head, "changes": changes})
+        return 200, self.settings
+
     def route(self, method, p, query, body):
         if p[0] == "reports":
             self.queries.append((p[1], {name: values[0] for name, values in query.items()}))
@@ -140,6 +165,8 @@ class FakeService:
                 return 200, {"providers": self.providers}
             self.tested.append(p[1])
             return 200, {"ok": True, "code": None, "checked_at": NOW}
+        if p[0] == "settings":
+            return self.settings_route(method, p, query, body)
         if p == ["tenants"]:
             if method == "GET":
                 return 200, list(self.tenants.values())
@@ -245,6 +272,7 @@ def fake(monkeypatch) -> FakeService:
     class Connection:
         def __init__(self, host, port, timeout, context):
             assert (host, port) == (HOST, 443) and context.check_hostname
+            server.timeouts.append(timeout)
 
         def request(self, method, url, body=None, headers=None):
             self.answer = server.handle(method, url, json.loads(body) if body else None, headers)

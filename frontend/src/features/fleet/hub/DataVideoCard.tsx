@@ -1,15 +1,15 @@
-import { useState } from "react";
-
 import { QueryError } from "@/components/ui/query-error";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { hasPermission } from "@/features/auth/permissions";
+import { useMe } from "@/features/auth/useMe";
 import { useGetServerStatusQuery } from "@/features/status/statusApi";
+import { VIDEO_VIEW, useGetVideoLibraryQuery } from "@/features/video/videoApi";
 import { useT } from "@/i18n";
 import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { Card } from "./parts";
+import { Card, NotAvailable } from "./parts";
 
 /** The board's rows are 130 px wide in this card (the Domain card's are 120). */
 const LABEL = "w-[130px] flex-none text-[12.5px] text-t3";
@@ -43,35 +43,42 @@ function RecoveryCopy({ serverId }: { serverId: string | undefined }) {
 }
 
 /**
- * The board's "Data and video" card. Recovery copy is the server's own nightly backup report (the first server in
- * service). Video storage has one real answer today, the client's own server: VStream is shown locked, «Soon», and
- * nothing here changes where videos are kept.
+ * Where the client's videos are set up to be kept, from the same answer as the video library card below it. While the
+ * switch is off (404) or there is no library, it is the client's own server. A connected library is not yet said to hold
+ * the videos: the platform uses it only once the feature is switched on there.
  */
-export function DataVideoCard({ serverId }: { serverId: string | undefined }) {
+function VideoStorage({ clientId }: { clientId: string }) {
   const tx = useBoardText();
-  const [where, setWhere] = useState("server");
-  const word = (name: string, text: string) => (
-    <div className="flex items-start gap-2 text-[12px] leading-[1.6] text-t3">
-      <span className="whitespace-nowrap font-medium text-t2">{name}</span><span>{text}</span>
+  const reads = hasPermission(useMe(), VIDEO_VIEW);
+  const library = useGetVideoLibraryQuery(clientId, { skip: !reads });
+  if (!reads) return <NotAvailable>{tx("Not available for your role")}</NotAvailable>;
+  const off = (library.error as { status?: number } | undefined)?.status === 404;
+  if (library.isError && !off) return <QueryError compact title={tx("Could not load")} error={library.error} retry={library.refetch} />;
+  if (!off && !library.currentData) return <span className="text-[12.5px] text-t3">…</span>;
+  const data = off ? undefined : library.currentData;
+  const [tone, state, note] = !data?.library_id ? ["neutral", "On the server", "Videos stay on the client's own server. Simpler, but it uses that server's disk and bandwidth."] as const
+    : data.connected_at === null ? ["warn", "VStream library linked, not connected yet", "The steps left are in the video library card below."] as const
+      : ["blue", "VStream library set up", "Videos go there once VStream video is switched on in Features."] as const;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      <StatusBadge tone={tone} dot>{tx(state)}</StatusBadge>
+      <span className="text-[12px] leading-[1.6] text-t3">{tx(note)}</span>
     </div>
   );
+}
+
+/**
+ * The board's "Data and video" card. Recovery copy is the server's own nightly backup report (the first server in
+ * service). The board draws video storage as a choice; it is a state here, since nothing on this card changes it.
+ */
+export function DataVideoCard({ clientId, serverId }: { clientId: string; serverId: string | undefined }) {
+  const tx = useBoardText();
   return (
     <Card title={tx("Data and video")}>
       <div className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1.5"><span className={LABEL}>{tx("Recovery copy")}</span><RecoveryCopy serverId={serverId} /></div>
       <div className="flex flex-col items-start gap-x-3 gap-y-2 border-t border-line pt-3.5 sm:flex-row">
         <span className={`${LABEL} pt-1`}>{tx("Video storage")}</span>
-        <div className="flex min-w-0 flex-col gap-2.5">
-          <div className="flex">
-            <SegmentedControl size="sm" label={tx("Video storage")} value={where} onValueChange={setWhere} options={[
-              { value: "vstream", label: tx("VStream"), locked: true, lockedReason: tx("Soon") },
-              { value: "server", label: tx("On the server") },
-            ]} />
-          </div>
-          <div className="flex flex-col gap-1">
-            {word(tx("VStream"), tx("Videos are stored and streamed by Khatwa's video service. Light on the client server."))}
-            {word(tx("On the server"), tx("Videos stay on the client's own server. Simpler, but it uses that server's disk and bandwidth."))}
-          </div>
-        </div>
+        <VideoStorage clientId={clientId} />
       </div>
     </Card>
   );
