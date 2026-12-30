@@ -1,7 +1,7 @@
-"""Settings, Catalogs (CA1 to CA3): the providers, regions and server plans that forms offer.
+"""Settings, Catalogs (CA1 to CA3): the providers, regions, server plans and OS images that forms offer.
 
 No row is seeded and none is ever deleted: an entry no longer wanted is hidden (``is_active`` false). A server stores
-its provider, region, plan and specs as its own text and numbers, so no edit here changes a server.
+its provider, region, plan, OS and specs as its own text and numbers, so no edit here changes a server.
 """
 
 from __future__ import annotations
@@ -93,5 +93,19 @@ class Plan(Entry):
                 condition=Q(monthly_price_minor__isnull=True, currency="")
                 | Q(monthly_price_minor__isnull=False, monthly_price_minor__gte=0, currency__regex=CURRENCY),
                 name="catalogs_plan_price_complete",
+            ),
+        ]
+
+
+class OSImage(Entry):
+    """An operating system a server can be ordered with: one list, of no provider."""
+
+    class Meta(Entry.Meta):
+        constraints = [
+            models.UniqueConstraint(Lower("name"), name="catalogs_os_image_name_once"),
+            models.UniqueConstraint("is_default", condition=Q(is_default=True), name="catalogs_os_image_one_default"),
+            models.CheckConstraint(condition=~Q(name=""), name="catalogs_os_image_named"),
+            models.CheckConstraint(
+                condition=Q(is_default=False) | Q(is_active=True), name="catalogs_os_image_default_active"
             ),
         ]
