@@ -12,7 +12,7 @@ export function RootRecovery({ label, run }: { label: string; run: PrepareRun })
   const reached = UNKNOWN_END.includes(run.failure_code) && run.stages.some((stage) => stage.name === "harden");
   if (!reached && run.failure_code !== "auth_refused") return null;
   return (
-    <details open={reached} className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-gray-800">
+    <details open={reached} className="rounded-md border border-border bg-warn-tint p-3 text-sm text-t1">
       <summary className="cursor-pointer font-medium">
         {reached ? "If running again is refused: open root login from the provider's console" : "Did an earlier try reach the last step? Open root login again"}
       </summary>
