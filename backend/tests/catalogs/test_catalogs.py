@@ -344,4 +344,3 @@ def test_os_images_are_one_list_of_no_provider_and_count_the_servers_that_name_t
     order = [{"id": row["id"], "version": row["version"]} for row in reversed(listed(manager, "os_images"))]
     answer = manager.send("post", f"{URL}os_images/order/", {"items": order})
     assert [row["name"] for row in answer.json()["results"]] == ["Ubuntu 22.04", "Ubuntu 24.04"]
-
