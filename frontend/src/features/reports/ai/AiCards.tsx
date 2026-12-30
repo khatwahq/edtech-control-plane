@@ -10,7 +10,7 @@ import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { AiReport } from "../reportsApi";
-import { ATTEMPTS, CLIENTS, counted, countText, MONTHS } from "../words";
+import { ATTEMPTS, CLIENTS, counted, countText, MONTHS, numberWord } from "../words";
 import { UNKNOWN, whyText } from "./words";
 
 const number = (value: number | null) => (value === null ? <NotMeasured /> : <span className="font-mono">{countText(value)}</span>);
@@ -85,7 +85,7 @@ export function LeftCard({ report }: { report: AiReport }) {
   const soon = !first ? (over ? "" : fill("Every balance lasts until it renews."))
     : first.runs_out_on === today ? fill("{client} runs out today, before it renews: offer it a top-up.", { client: first.client.name })
       : ending.length === 1 ? fill("{client} runs out around {day}, before it renews: offer it a top-up.", { client: first.client.name, day: formatDayShortIn(first.runs_out_on, language) })
-      : fill("{n} run out before they renew. The first: {client}, around {day}.", { n: ending.length, client: first.client.name, day: formatDayShortIn(first.runs_out_on, language) });
+      : fill("{n} run out before they renew. The first: {client}, around {day}.", { n: numberWord(ending.length, language), client: first.client.name, day: formatDayShortIn(first.runs_out_on, language) });
   const sub = [over, soon].filter(Boolean).join(" ");
   const ends = (row: (typeof clients)[number]) => (isOut(row) ? fill("Has run out") : row.runs_out_on ? day(row.runs_out_on) : fill("Lasts · report"));
   return (
