@@ -445,7 +445,17 @@ def test_confirming_needs_the_host_key_step_up(boss, clock, world, scan):
     assert current(world).state == P.HOST_KEY_SHOWN
 
 
-def test_the_setup_waits_for_the_pins_hold(boss, clock, world, scan):
+def test_a_new_server_runs_right_after_the_pin(boss, clock, world, scan):
+    """Owner, 17 Dec 2026: no hold for a server that was never prepared."""
+    ask(boss, clock, world)
+    scanned(world)
+    assert confirm(boss, clock, world).status_code == 200
+    assert Server.objects.get(pk=world.server.pk).host_hold_until is None
+    assert start(boss, clock, world).status_code == 202
+
+
+def test_the_setup_of_a_server_prepared_before_waits_for_the_pins_hold(boss, clock, world, scan):
+    Server.objects.filter(pk=world.server.pk).update(status="provisioned")
     ask(boss, clock, world)
     scanned(world)
     assert confirm(boss, clock, world).status_code == 200
@@ -473,6 +483,80 @@ def test_a_host_key_changed_before_the_ssh_worker_claims_fails_the_run(boss, clo
     Server.objects.filter(pk=world.server.pk).update(ssh_host_key_fingerprint=OTHER_PIN)
     row = run_setup(fake, world)
     assert row.state == P.FAILED and row.failure_code in ("host_key_changed",) and fake.calls == []
+
+
+def move(actor, server) -> None:
+    """The server goes to another client, through the panel's own edit."""
+    other = make_client(slug="client-q", domain="client-q.example.com")
+    version = Server.objects.get(pk=server.pk).version
+    response = actor.send("patch", f"/api/servers/{server.pk}/", {"client": str(other.pk), "version": version})
+    assert response.status_code == 200, response.content
+
+
+def test_a_server_moved_to_another_client_is_not_prepared_for_the_first_one(boss, clock, world, scan):
+    """The open page names the first client; the run would work as root in the second one's folder."""
+    to_confirmed(boss, clock, world, scan)
+    move(boss, world.server)
+    response = start(boss, clock, world)
+    assert response.status_code == 409 and response.json()["code"] == "client_changed"
+    assert current(world).state == P.CONFIRMED  # the Owner cancels it and starts a new one
+
+
+def test_a_host_key_is_not_confirmed_for_another_client(boss, clock, world, scan):
+    assert ask(boss, clock, world).status_code == 202
+    scanned(world)
+    move(boss, world.server)
+    response = confirm(boss, clock, world)
+    assert response.status_code == 409 and response.json()["code"] == "client_changed"
+    assert Server.objects.get(pk=world.server.pk).ssh_host_key_fingerprint == ""
+
+
+def test_a_server_moved_before_the_ssh_worker_claims_fails_the_run(boss, clock, world, scan, fetched, fake):
+    to_running(boss, clock, world, scan, fetched)
+    move(boss, world.server)
+    row = run_setup(fake, world)
+    assert row.state == P.FAILED and row.failure_code in ("client_changed",) and fake.calls == []
+
+
+def test_a_server_moved_after_the_claim_is_not_connected_to(boss, clock, world, scan, fetched, fake, monkeypatch):
+    to_running(boss, clock, world, scan, fetched)
+    claim = provisioning.claim_baseline
+
+    def then_moved(prepare_id):
+        claimed = claim(prepare_id)
+        move(boss, world.server)
+        return claimed
+
+    monkeypatch.setattr(provisioning, "claim_baseline", then_moved)
+    row = run_setup(fake, world)
+    assert row.state == P.FAILED and row.failure_code in ("client_changed",) and fake.calls == []
+
+
+def test_a_server_moved_between_two_steps_stops_before_the_next(boss, clock, world, scan, fetched, fake, monkeypatch):
+    to_running(boss, clock, world, scan, fetched)
+    claim = provisioning.claim_run
+
+    def moved_first(prepare_id):
+        move(boss, world.server)
+        return claim(prepare_id)
+
+    monkeypatch.setattr(provisioning, "claim_run", moved_first)
+    row = run_setup(fake, world)
+    assert row.state == P.FAILED and row.failure_code in ("client_changed",)
+    assert len(fake.calls) == 1  # the baseline, which has no client in it
+
+
+def test_the_panels_root_key_is_still_removed_from_a_moved_server(boss, clock, world, scan, fetched, fake, monkeypatch):
+    to_running(boss, clock, world, scan, fetched)
+    claim = provisioning.claim_close
+
+    def moved_first(prepare_id):
+        move(boss, world.server)
+        return claim(prepare_id)
+
+    monkeypatch.setattr(provisioning, "claim_close", moved_first)
+    row = run_setup(fake, world)
+    assert row.state == P.OK and row.root_line_removed
 
 
 def test_a_server_presenting_another_key_at_the_run_fails_closed(boss, clock, world, scan, fetched, fake):
