@@ -472,11 +472,6 @@
  "features/finance/ServerTabs.tsx": {
   "text-muted-foreground": 3
  },
- "features/finance/Terms.tsx": {
-  "border-gray-200": 1,
-  "text-foreground": 1,
-  "text-muted-foreground": 3
- },
  "features/finance/Transactions.tsx": {
   "text-muted-foreground": 3
  },
