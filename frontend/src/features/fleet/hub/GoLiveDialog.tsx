@@ -138,7 +138,7 @@ function PurgeFailure({ purge, overall, fresh }: { purge: DemoPurge; overall?: s
   const own = purge.failure_code && !purge.servers.some((row) => row.failure_code === purge.failure_code);
   return (
     <div role="alert" className="flex flex-col gap-2 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
-      <p className="m-0">
+      <p className="m-0 [overflow-wrap:anywhere]">
         {stoppedSentence(purge, fill, language)}
         {own ? <> {describePurgeCode(purge.failure_code, language)}</> : null}
         {" "}{dataSentence(purge, overall, fresh, fill, language)}
@@ -195,7 +195,7 @@ function PurgeProgress({ purge, stale, tx, onClose }: { purge: DemoPurge; stale:
   const { language } = useT();
   const fill = useFilledBoardText();
   return (
-    <div className="flex flex-col gap-4" role="status">
+    <div className="flex min-w-0 flex-col gap-4" role="status">
       <div className="flex items-center gap-2.5 text-[13.5px] text-t1"><Spinner />{tx("Getting the client's servers ready to go live…")}</div>
       <p className="m-0 text-[13px] leading-[1.6] text-t3">{tx("The client goes live when every server has finished. You can close this window; nothing is lost.")}</p>
       <ul className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
@@ -282,7 +282,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
         </DialogHeader>
         {state.error && !state.currentData ? <QueryError title={tx("The checks could not be loaded")} error={state.error} retry={() => state.refetch()} /> : !state.currentData ? <Spinner /> : (
           running ? <PurgeProgress purge={latest!} stale={state.isError} tx={tx} onClose={onClose} /> :
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
             {latest?.state === "failed" && <PurgeFailure purge={latest} overall={state.currentData.demo_data_removed} fresh={state.fresh} />}
             <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
               {checks.map((check, index) => (
