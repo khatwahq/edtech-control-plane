@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "clientlist",
     "catalogs",
     "learning",
+    "video",
 ]
 
 MIDDLEWARE = [
@@ -158,6 +159,10 @@ SALES_BATCHES_PER_HOUR = env_int("SALES_BATCHES_PER_HOUR", default=600)
 # sent again in one night at most.
 LEARNING_RECEIVER_ENABLED = env_bool("LEARNING_RECEIVER_ENABLED", default=False)
 LEARNING_DOCUMENTS_PER_HOUR = env_int("LEARNING_DOCUMENTS_PER_HOUR", default=120)
+
+# The hosted-video service's billing, client by client (backend/video): off by default, and then every /api/video/
+# route answers 404. No price stands in a setting: rates and plans are typed in the panel.
+VIDEO_BILLING_ENABLED = env_bool("VIDEO_BILLING_ENABLED", default=False)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
@@ -461,7 +466,13 @@ CELERY_TASK_ROUTES = {
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs", "remote.endpoint_jobs"]
+CELERY_INCLUDE = [
+    "remote.deploy_jobs",
+    "remote.feature_jobs",
+    "remote.prepare_jobs",
+    "remote.endpoint_jobs",
+    "remote.purge_jobs",
+]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 
