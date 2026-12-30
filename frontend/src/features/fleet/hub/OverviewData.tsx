@@ -77,7 +77,7 @@ export function StudentsStat({ clientId }: { clientId: string }) {
   if (!business.currentData) return <Stat label={label} value={pending} sub={<Skeleton aria-hidden className="h-3.5 w-24" />} />;
   const latest = business.currentData.latest;
   if (!latest || latest.students_total === null) return <Stat label={label} value={dash} sub={tx("No numbers yet")} />;
-  return <Stat label={label} value={<Mono className="font-sans">{String(latest.students_total)}</Mono>} sub={`${tx("as of")} ${formatDayIn(latest.day, language)}`} />;
+  return <Stat label={label} value={<Mono className="font-sans">{latest.students_total.toLocaleString("en-US")}</Mono>} sub={`${tx("as of")} ${formatDayIn(latest.day, language)}`} />;
 }
 
 const OPEN_LABEL: Record<string, string> = {

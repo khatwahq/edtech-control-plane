@@ -219,5 +219,7 @@ describe("activity helpers", () => {
     expect(orderCount([{ currency: "EGP", count: 3, amount: 1 }, { currency: "USD", count: 1, amount: 1 }])).toBe(4);
     expect(orderCount([{ currency: "EGP", count: null, amount: null }])).toBeNull();
     expect(orderCount([])).toBeNull();
+    expect(orderCount([], false)).toBeNull();
+    expect(orderCount([], true)).toBe(0);
   });
 });

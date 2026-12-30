@@ -19,6 +19,8 @@ export interface BusinessDay {
   active_30d: number | null;
   registrations: number | null;
   orders: Orders[];
+  /** Days only: whether the orders were measured. With `orders` empty, true is "no orders" and false "not measured". */
+  orders_known?: boolean;
   watch_hours: number | null;
   exam_attempts: number | null;
   interactive_answers: number | null;
