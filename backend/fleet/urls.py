@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import access_key_views, views
 
 # No DELETE route on clients or servers: they are archived and restored (a contact, personal data, is removed).
 urlpatterns = [
@@ -26,6 +26,12 @@ urlpatterns = [
         "clients/<uuid:pk>/contacts/<uuid:contact_pk>/remove/",
         views.ClientContactRemoveView.as_view(),
         name="fleet-client-contact-remove",
+    ),
+    path("server-access/", access_key_views.ServerAccessView.as_view(), name="fleet-server-access"),
+    path(
+        "server-access/<uuid:pk>/remove/",
+        access_key_views.ServerAccessRemoveView.as_view(),
+        name="fleet-server-access-remove",
     ),
     path("servers/", views.ServerListView.as_view(), name="fleet-servers"),
     path("servers/<uuid:pk>/", views.ServerDetailView.as_view(), name="fleet-server"),
