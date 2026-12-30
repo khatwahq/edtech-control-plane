@@ -16,7 +16,7 @@ from monitoring.models import BusinessDay
 from reports import health, views
 from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.finance.test_revenue import invoice as make_invoice
-from tests.fleet.conftest import live_client, make_server, uncounted_clients
+from tests.fleet.conftest import live_client, make_server, out_of_totals
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -202,7 +202,7 @@ def test_a_client_that_is_not_counted_changes_no_total(reader):
     say(one, TODAY - timedelta(days=30), month=50)
     say(one, TODAY)
     before = read(reader)
-    for row in uncounted_clients():
+    for row in out_of_totals():
         row.server = make_server(client=row)
         for back in (30, 0):
             say(row, TODAY - timedelta(days=back), students=1_000, month=900, speaking_minutes=5, exam_attempts=3)
@@ -229,7 +229,7 @@ def test_a_client_is_counted_from_the_day_it_went_live(reader):
 
 
 def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
-    for row in uncounted_clients():
+    for row in out_of_totals():
         row.server = make_server(client=row)
         say(row, TODAY - timedelta(days=30), month=50)
         say(row, TODAY)
