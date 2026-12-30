@@ -1,6 +1,7 @@
 import { useClientOptions } from "@/features/finance/expenses/useExpenseData";
 import { ServerBoardIcon } from "@/components/layout/boardIcons";
 import { useT } from "@/i18n";
+import { formatClock } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { waitText } from "../crm/words";
@@ -30,8 +31,8 @@ export function OperationsReportPage() {
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
 
   return (
-    <ReportShell current="operations" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.servers}
-      source={data && data.servers > 0 && (data.servers === 1 ? fill(data.measured === 1 ? "The server is checked." : "The server is not checked.") : fill(data.measured === 0 ? "None of {servers} is checked." : data.measured === 1 ? "One of {servers} is checked." : "{n} of {servers} are checked.", { n: numberWord(data.measured, language), servers: counted(data.servers, language, SERVERS) }))}>
+    <ReportShell current="operations" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && !data.uptime.starts_at && data.measured < data.servers}
+      source={data && data.servers > 0 && (data.uptime.starts_at ? fill("The checks of today begin at {time}.", { time: formatClock(data.uptime.starts_at) }) : data.servers === 1 ? fill(data.measured === 1 ? "The server is checked." : "The server is not checked.") : fill(data.measured === 0 ? "None of {servers} is checked." : data.measured === 1 ? "One of {servers} is checked." : "{n} of {servers} are checked.", { n: numberWord(data.measured, language), servers: counted(data.servers, language, SERVERS) }))}>
       <ReportBody query={query} filters={filters}>
         {(report) => report.servers === 0 ? (
           <ReportEmpty icon={ServerBoardIcon} title={report.client ? fill("{name} has no server in service", { name: report.client.name }) : fill("No server in service yet")} text={fill("A server shows here once it is in service.")} />
@@ -59,7 +60,7 @@ function OperationsKpis({ report, compare }: { report: OperationsReport; compare
   const none = <span className="text-[16px] font-medium tracking-normal"><NotMeasured /></span>;
   return (
     <div className="grid grid-cols-2 gap-3 min-[1000px]:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
-      <KpiCard label={fill("Servers up")} sub={uptime.bp === null ? fill("No server is checked") : uptime.down_minutes === 0 ? fill("Never down in this period") : fill("Down for {time} in this period", { time: waitText(uptime.down_minutes, language) })}>
+      <KpiCard label={fill("Servers up")} sub={uptime.starts_at ? fill("The checks begin at {time}", { time: formatClock(uptime.starts_at) }) : uptime.bp === null ? fill("No server is checked") : uptime.down_minutes === 0 ? fill("Never down in this period") : fill("Down for {time} in this period", { time: waitText(uptime.down_minutes, language) })}>
         {uptime.bp === null ? none : <bdi dir="ltr" className="font-sans">{uptimeText(uptime.bp)}</bdi>}
       </KpiCard>
       {!deployments.hidden && (

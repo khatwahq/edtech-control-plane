@@ -158,7 +158,9 @@ export interface AiReport {
 interface Worth { amount_minor: number; without_rate: Left[]; without_estimate: number }
 interface SalesCount { count: number; previous: number | null; change_bp: number | null }
 interface LeadGroup { name: string | null; count: number; share_bp: number | null; won: number; won_bp: number | null }
-interface SourceFigures { count: number; demos: number; won: number; won_bp: number | null; days_to_win: number | null; collected_minor: number | null }
+interface SourceFigures { count: number; demos: number; won: number; won_bp: number | null; days_to_win: number | null; collected_minor: number | null;
+  /** Payments without an exchange rate, not in `collected_minor`; null when the money is hidden. An older server sends none. */
+  without_rate?: Left[] | null }
 export interface SalesReport {
   period: Span; compared_with: Span | null; scope: string;
   new: SalesCount; won: SalesCount;
@@ -203,6 +205,8 @@ export interface OperationsReport {
   period: Span; compared_with: Span | null; client: ClientRef | null; servers: number; measured: number;
   uptime: {
     bp: number | null; previous_bp: number | null; down_minutes: number;
+    /** Set only while the period is today and its checks (a UTC day) have not begun: when they do. */
+    starts_at?: string | null;
     /** `days` is empty for a period over 92 days; a day that was not checked is null. */
     rows: { server: ServerRef; client: ClientRef | null; bp: number | null; down_minutes: number | null; days: (number | null)[] }[];
   };
