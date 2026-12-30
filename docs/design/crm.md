@@ -581,3 +581,27 @@ stage, the follow-up it completes, the next one), with three additions:
   audit event and one of the reveal budget. It is not an action: `last_action` and `never_contacted` do not count it.
 
 "Snooze" is the follow-up's reschedule.
+
+**CRM Activity (Screen 73)**, for `crm.view` or `crm.manage`; under `own`, the actions on the caller's own leads.
+
+- `GET /api/crm/activity/`: what people did, newest first, 50 a page at most. Each row: who, when, the lead (id, name, brand, stage
+  now), `kind`, `outcome`, `body` (contacts typed into it shown as `•••`), and `from_stage` and `to_stage` when the action moved the lead. `days` gives each day of the page
+  with its count over the whole filtered list, for the headings.
+  Filters: `seller` (`me`, or an id at scope `all`), `kind`, `outcome`, `stage`, and `period` with `from` and `to`; "today" and
+  "yesterday" are `period=custom` with that day twice.
+- A move without an action (the board, a bulk move) is not in the default list; `kind=stage_changed` lists the moves.
+- `GET /api/crm/activity/summary/`: `totals` and `sellers`, each with calls today and how many were answered, WhatsApp messages and
+  meetings today, and since **Saturday**: calls, leads contacted, follow-ups done; and follow-ups still overdue. "Answered" is a call
+  with any result but no answer, busy or wrong number. A lead two sellers spoke to counts once in the total and for each of them.
+- The Excel file of this list comes with the leads' export.
+
+**Sales Today (Screen 74)**, `GET /api/crm/today/`, for `crm.view` or `crm.manage`. `assignee` = `me` (default), or `anyone` or an id at
+scope `all`. One request holds the page:
+
+- `groups.overdue`, `groups.today` and `groups.never_contacted`, each with its `count` and its first 100 rows. A row is the leads list's
+  own; its `next_follow_up` is the follow-up that put the lead there. A lead is on the page once: overdue before today.
+- "Never contacted" is here only for open leads with **nothing planned**; one with a first call planned for Thursday comes up on Thursday.
+  The list's own filter counts both.
+- `done` and `to_go`: leads. Done is a follow-up completed today or a first contact made today, on a lead that is in no group any more.
+  A snoozed follow-up is not done and not to go.
+- `tomorrow`: its count and its first 5 follow-ups. The team's figures come from the activity summary.

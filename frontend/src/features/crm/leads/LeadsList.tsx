@@ -1,12 +1,12 @@
 import { File, LayoutGrid } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 
 import { ListHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { SelectField } from "@/components/ui/select-field";
-import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { ClientsEmpty, ClientsError, DownloadIcon, SearchBox, SoonButton, StatusTabs } from "@/features/fleet/ClientsBoard";
@@ -17,7 +17,6 @@ import { crmErrorText } from "../codes";
 import {
   type Prospect, type ProspectFilters, useGetAssigneesQuery, useGetCrmOptionsQuery, useGetProspectCountsQuery, useGetProspectQuery, useGetProspectsQuery,
 } from "../crmApi";
-import { useGetFollowUpRemindersQuery } from "../followUpsApi";
 import { maySearchAsYouType } from "../format";
 import { ProspectEditor } from "../ProspectForm";
 import { LeadColumnsMenu, LeadFilterMenu } from "./LeadMenus";
@@ -26,23 +25,9 @@ import { LogSheet } from "./LogSheet";
 import { LeadsFooter, LeadsTable } from "./LeadsTable";
 import { ALL_LEAD_COLUMNS, DEFAULT_SORT } from "./leadColumns";
 import { LEAD_VIEWS, type LeadFilter, type LeadValues, type LeadView, MENU_FILTERS, type MenuValues, activeMenu, askedOf, viewFilter, viewOf } from "./leadViews";
+import { LeadTabs } from "./LeadTabs";
 import { useLeadLookup } from "./useLeadLookup";
 import { useShownContacts } from "./useShownContacts";
-
-const TAB = "me-[22px] inline-flex h-10 items-center gap-1.5 whitespace-nowrap border-b-2 text-[13.5px]";
-
-/** The three pages of the leads: this list, the follow-ups due, and what was done. */
-function LeadTabs() {
-  const tx = useBoardText();
-  const due = useGetFollowUpRemindersQuery(undefined).currentData?.attention;
-  return (
-    <nav aria-label={tx("Leads pages")} className="flex border-b border-line">
-      <Link to="/crm/leads" aria-current="page" className={`${TAB} -mb-px border-primary font-semibold text-t1`}>{tx("All leads")}</Link>
-      <Link to="/crm/follow-ups" className={`${TAB} -mb-px border-transparent font-medium text-t3 hover:text-t1`}>{tx("Today · control")}{due ? <span dir="ltr" className="font-mono text-[11px] text-bad">{due}</span> : null}</Link>
-      <Tooltip content={tx("Soon")}><span tabIndex={0} aria-disabled="true" className={`${TAB} -mb-px cursor-not-allowed border-transparent font-medium text-t3`}>{tx("Activity")}</span></Tooltip>
-    </nav>
-  );
-}
 
 /** The action's sheet needs the whole lead (its version, which contacts it has): asked for when the button is pressed. */
 function LogLead({ lead, onClose, onNext }: { lead: Prospect; onClose: () => void; onNext?: () => void }) {
@@ -105,7 +90,7 @@ export function LeadsList({ values, page, apply, setPage }: {
         <SoonButton><File aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export Excel")}</SoonButton>
         {create}
       </>} className="max-md:[&>div]:ms-0 max-md:[&>div]:flex-wrap" />
-      <LeadTabs />
+      <LeadTabs current="/crm/leads" />
       <div className="flex flex-wrap items-center gap-2">
         <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
           <StatusTabs label={tx("Lead views")} value={lookup !== null ? "" : view} dim={lookup !== null}

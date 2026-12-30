@@ -16,6 +16,7 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/prospects/<id>/stage/``, ``lost/``, ``reopen/`` | | crm.manage | |
 | ``/api/crm/prospects/<id>/assign/`` | | crm.assign | |
 | ``/api/crm/prospects/assign/`` (bulk, at most 50) | | crm.assign | |
+| ``/api/crm/activity/``, ``/api/crm/activity/summary/``, ``/api/crm/today/`` | crm.view or crm.manage | | |
 | ``/api/crm/prospects/move/`` (bulk, at most 50, to an open stage) | | crm.manage | |
 | ``/api/crm/prospects/lookup/`` (phone or email in the body) | | crm.view or crm.manage | |
 | ``/api/crm/prospects/<id>/reveal/`` | | crm.manage | |
@@ -53,11 +54,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import StaffUser
+from core.periods import parse_period
 from core.querysets import ALL
 from fleet.models import CLIENT_READERS
 from rbac import services as rbac
 
-from . import pipeline, services
+from . import feed, pipeline, sales_today, services
 from . import serializers as s
 from .exceptions import StaleVersion
 from .models import (
@@ -68,6 +70,7 @@ from .models import (
     DUE,
     LOST,
     OPEN_STATUSES,
+    OUTCOMES,
     OVERDUE,
     PEOPLE_KINDS,
     PROSPECT_READERS,
@@ -91,6 +94,7 @@ from .services import reader_key, visible_followups
 from .throttles import DuplicateCheckThrottle, RevealThrottle
 
 SEARCH_MAX = 100
+TOMORROW_MAX = 5  # follow-ups of tomorrow beside Sales Today
 _PRIORITY = Case(
     When(priority=Priority.HIGH, then=3), When(priority=Priority.MEDIUM, then=2), default=1,
     output_field=IntegerField(),
@@ -751,6 +755,100 @@ class ProspectTimelineView(_ProspectView):
         paginator = Pages()
         page = paginator.paginate_queryset(rows.order_by("-occurred_at", "-created_at", "-id"), request, view=self)
         return _no_store(paginator.get_paginated_response(s.ActivitySerializer(page, many=True).data))
+
+
+def _seller(request, value: str):
+    """A seller's id from the query: ``me``, or anyone's for a reader at scope ``all`` (as the list's ``assignee``)."""
+    if value == "me":
+        return request.user.pk
+    if rbac.effective_permissions(request.user).get(reader_key(request.user)) != ALL:
+        raise ValidationError({"seller": ["Only 'me' at your scope."]})
+    try:
+        return s.serializers.UUIDField().to_internal_value(value)
+    except s.serializers.ValidationError:
+        raise ValidationError({"seller": ["'me' or a staff user's id."]}) from None
+
+
+def _one_of(params, name: str, allowed) -> str:
+    value = params.get(name, "")
+    if value and value not in allowed:
+        raise ValidationError({name: [f"One of {', '.join(sorted(allowed))}."]})
+    return value
+
+
+class SalesTodayView(APIView):
+    """The leads to work on today (``crm.sales_today``), each group with its whole count and its first rows, the
+    list's own; ``next_follow_up`` is the follow-up that put the lead there. ``?assignee=`` as ``_assigned_rows``:
+    the person of the follow-up, and for the leads never contacted the lead's own."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        now = timezone.now()
+        steps, leads = _assigned_rows(request), visible(request.user)
+        if (assignee := request.query_params.get("assignee", "me")) != "anyone":
+            leads = ProspectListView._by_assignee(request, leads, assignee)
+        found = sales_today.groups(steps, leads, now)
+        shown = {name: found[name][: sales_today.GROUP_MAX] for name in ("overdue", "today", "never_contacted")}
+        pairs = [pair for rows in shown.values() for pair in rows]
+        prospects = {row.pk: row for row in visible(request.user).filter(pk__in=[lead for lead, _ in pairs])}
+        facts = row_facts(prospects.values(), now)
+        chosen = {step.pk: step for step in steps.filter(pk__in=[step for _, step in pairs if step is not None])}
+        facts["steps"] = {step.prospect_id: step for step in chosen.values()}
+        rows = {name: [prospects[lead] for lead, _ in pairs] for name, pairs in shown.items()}
+        coming = sales_today.tomorrow(steps, now)
+        answer = {
+            "date": timezone.localtime(now).date().isoformat(),
+            "done": found["done"],
+            "to_go": sum(len(found[name]) for name in shown),
+            "groups": {
+                name: {
+                    "count": len(found[name]),
+                    "results": s.ProspectRowSerializer(page, many=True, context=facts).data,
+                }
+                for name, page in rows.items()
+            },
+            "tomorrow": {"count": coming.count(), "results": _followups(coming[:TOMORROW_MAX], request)},
+        }
+        return _no_store(Response(answer))
+
+
+class CrmActivityView(APIView):
+    """Every action on the leads the caller may see, newest first (``crm.feed``). Filters: ``seller``, ``kind`` (any,
+    also what the services recorded), ``outcome``, ``stage`` (the lead's now), ``period`` with ``from`` and ``to``.
+    ``days``: each day of the page with its count over the whole filtered list."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        params = request.query_params
+        outcomes = {word for words in OUTCOMES.values() for word in words}
+        rows = feed.actions(
+            request.user,
+            reader_key(request.user),
+            author=_seller(request, params["seller"]) if params.get("seller") else None,
+            kind=_one_of(params, "kind", ActivityKind.values),
+            outcome=_one_of(params, "outcome", outcomes),
+            stage=params.get("stage", ""),
+            period=parse_period(params),
+        )
+        paginator = Pages()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        answer = paginator.get_paginated_response(s.FeedSerializer(page, many=True).data)
+        answer.data["days"] = feed.day_counts(rows, page)
+        return _no_store(answer)
+
+
+class CrmActivitySummaryView(APIView):
+    """What the sellers did today and since Saturday (``crm.feed.summary``)."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        return _no_store(Response(feed.summary(request.user, reader_key(request.user))))
 
 
 def _activity_response(result: dict, status_code=status.HTTP_201_CREATED) -> Response:

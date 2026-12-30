@@ -10,7 +10,10 @@ Telegram alert. Owners hold it through the system role. The catalog gives it to 
 Admin role is created by code: an Owner who builds one decides.
 
 ``clients.go_live`` (SECURITY_AND_PERMISSIONS.md §4.4): the one ``uat -> live`` transition (``deployments.golive``).
-Dangerous, scope ``all``; every use needs a fresh step-up (purpose ``clients.go_live``) and the client's slug typed."""
+Dangerous, scope ``all``; every use needs a fresh step-up (purpose ``clients.go_live``) and the client's slug typed.
+
+``servers.access.manage`` (owner decision O4, 17 Dec; ``fleet.access_keys``): the list of people whose public SSH keys
+go on new servers. Dangerous, scope ``all``; every change needs a fresh step-up and tells every Owner."""
 
 PERMISSIONS = [
     {"key": "clients.view", "label": "View clients and their contacts"},
@@ -31,6 +34,11 @@ PERMISSIONS = [
     {
         "key": "servers.set_host_key",
         "label": "Change a server's address or SSH host-key fingerprint after it leaves 'planned'",
+        "dangerous": True,
+    },
+    {
+        "key": "servers.access.manage",
+        "label": "Choose whose SSH keys can log in to client servers",
         "dangerous": True,
     },
     {

@@ -744,6 +744,9 @@ def log_activity(
         if next_followup is not None:
             followup_values = _check_followup(next_followup, now)
         rbac.require_session(actor, request)
+        going = moved_to.slug if stage is not None else LOST if lost is not None else prospect.stage_id
+        if going != prospect.stage_id:  # the move is on the action too, so the feed shows them as one
+            values |= {"from_stage": prospect.stage_id, "to_stage": going}
         activity = _append_activity(actor, prospect, values, request)
         if stage is not None:
             _move(actor, prospect, moved_to, request)
