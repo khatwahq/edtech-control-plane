@@ -51,6 +51,22 @@ export function Change({ bp, against, up = "good" }: { bp: number; against: stri
   );
 }
 
+/** A percentage that rose or fell: "▲ 9%", "▼ 31%"; no arrow for none. */
+export function Growth({ bp }: { bp: number }) {
+  const tx = useBoardText();
+  return (
+    <Mono className={cn("text-[12px] font-semibold", bp > 0 ? "text-ok-text" : bp < 0 ? "text-bad" : "text-t2")}>
+      <span aria-hidden="true">{bp > 0 ? "▲ " : bp < 0 ? "▼ " : ""}</span><span className="sr-only">{bp > 0 ? tx("up") : bp < 0 ? tx("down") : ""} </span>{percentOf(Math.abs(bp))}
+    </Mono>
+  );
+}
+
+/** "Not measured" in a table of numbers: a small dashed box, so that it is not read as a value. */
+export function NotMeasuredBox() {
+  const tx = useBoardText();
+  return <span className="inline-flex items-center whitespace-nowrap rounded-md border border-dashed border-line-panel px-1 py-px text-[11.5px] text-t3 en:px-0.5 en:text-[10.5px]">{tx("Not measured")}</span>;
+}
+
 /** "—" where there is no number to give: why, on hover and for a screen reader. */
 export function Dash({ why }: { why: string }) {
   return (
@@ -64,4 +80,9 @@ export function Dash({ why }: { why: string }) {
 export function NotMeasured() {
   const tx = useBoardText();
   return <span className="text-t3">{tx("Not measured")}</span>;
+}
+
+/** A client in a table: cut at its end, never at its start, in either language. */
+export function ClientName({ name }: { name: string }) {
+  return <span dir="auto" title={name} className="block w-fit max-w-full truncate text-[13.5px] font-medium text-t1">{name}</span>;
 }

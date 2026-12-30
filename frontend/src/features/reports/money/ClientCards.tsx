@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { formatMonthLongIn, formatMonthNameIn } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { Dash, NotMeasured, RowMoney } from "../kit/Figures";
+import { ClientName, Dash, NotMeasured, RowMoney } from "../kit/Figures";
 import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
@@ -15,10 +15,6 @@ import { CLIENTS, counted, countText, DAYS, numberWord, percentOf } from "../wor
 
 const SHOWN = 6;
 const HALF = 5000; // basis points
-
-function ClientName({ name }: { name: string }) {
-  return <span dir="auto" title={name} className="block w-fit max-w-full truncate text-[13.5px] font-medium text-t1">{name}</span>;
-}
 
 /** The board's "What should come in over the next 3 months?": nothing in the panel says it yet, so the card says that. */
 export function ForecastCard() {

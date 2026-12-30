@@ -60,6 +60,31 @@ export interface MoneyReport {
   by_client: (EgpAmount & { client: ClientRef; by_month: number[]; cost_minor: number | null; margin_bp: number | null; per_student_minor: number | null })[];
 }
 
+export const HEALTH_STATES = ["at_risk", "watch", "healthy", "not_measured"] as const;
+export type HealthState = (typeof HEALTH_STATES)[number];
+export const FEATURES = ["courses", "exams", "video_questions", "payments", "khatwa_ai"] as const;
+export type Feature = (typeof FEATURES)[number];
+export type HealthPart = "activity" | "growth" | "payment" | "features";
+export type HealthReason = "no_report" | "no_students" | "active_fell" | "few_active" | "invoice_late" | "growing" | "steady";
+
+export interface HealthRow {
+  client: ClientRef; score: number | null; state: HealthState; points: Record<HealthPart, number | null>;
+  /** The most urgent first. */
+  reasons: HealthReason[];
+  students: number | null; active_7d: number | null; active_30d: number | null; active_share_bp: number | null; growth_bp: number | null;
+  last_report: string | null; features: Record<Feature, boolean | null>; ai_minutes_30d: number | null; days_late: number;
+}
+/** As of one day; every change is over the 30 days before it, whatever the period. */
+export interface HealthReport {
+  period: Span; as_of: string; client: AskedClient | null; measured: number; clients: number;
+  counts: Record<HealthState, number>;
+  rows: HealthRow[];
+  totals: Record<"students" | "active_7d" | "active_30d" | "ai_minutes_30d", number | null>;
+  by_month: ({ month: string } & Record<HealthState, number>)[];
+  features: { used_by: Record<Feature, { clients: number; of: number }>; not_reported: string[] };
+  rules: { points: Record<HealthPart, number>; healthy_from: number; watch_from: number };
+}
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
     getMoneyReport: build.query<MoneyReport, ReportParams>({
@@ -67,7 +92,12 @@ const reportsApi = api.injectEndpoints({
       providesTags: ["Payments", "Expenses"],
       extraOptions: { silent: true },
     }),
+    getHealthReport: build.query<HealthReport, ReportParams>({
+      query: (params) => ({ url: "reports/client-health/", params }),
+      providesTags: ["Clients", "Payments"],
+      extraOptions: { silent: true },
+    }),
   }),
 });
 
-export const { useGetMoneyReportQuery } = reportsApi;
+export const { useGetHealthReportQuery, useGetMoneyReportQuery } = reportsApi;
