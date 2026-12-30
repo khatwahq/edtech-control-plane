@@ -2246,8 +2246,11 @@ read or written.
   a server a server reader, a staff member `users.view` or `users.manage` (or it is the reader), a role a role reader, a
   release, package or prospect its own reader (a prospect at the reader's scope), and a deployment (named by its server)
   a deploy reader who may see the client. Otherwise, and for every other type, it is null, the same as for a row that
-  does not exist. `search` looks in the action's key and label, the actor's label and the target's id, never in a
-  target's name, so a search cannot confirm a hidden name. `GET /api/audit/actions/` lists the fixed catalog.
+  does not exist. `search` looks in the action's key and label, the actor's label and name, the target's id, and an
+  invoice number or release tag in the details. It looks in a target's name only among the names this reader is shown
+  (the same `for_user` rows), so a search cannot confirm a hidden name. `search_action` names catalog actions whose words in the
+  reader's language match the search (the panel holds them) and only widens it; `area` keeps one part of the panel
+  (`audit/catalog.py`, `AREAS`). `GET /api/audit/actions/` lists the fixed catalog.
 - **Verification**: `manage.py verify_audit_chain [--from-seq N]` recomputes the chain with every key of the ring and
   exits non-zero at the first broken seq: a gap, a duplicate or out-of-order seq, a wrong `prev_hash`, a wrong hash, an
   unknown key id, or a head that does not name the last event.
