@@ -1,5 +1,5 @@
 import { Lock } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router";
 
 import { Field } from "@/components/ui/field";
@@ -9,6 +9,9 @@ import { type CatalogEntry, useGetCatalogsQuery } from "@/features/catalogs/cata
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import type { Draft } from "./versionedDraft";
+
+/** Read again when the form opens and when the person comes back from Settings, so an entry just added is offered. */
+const FRESH = { refetchOnFocus: true, refetchOnMountOrArgChange: true };
 
 /** The one system the platform supports, until Settings keeps a list of OS images (Smart forms board). */
 export const FIXED_OS = "Ubuntu 24.04 LTS";
@@ -54,7 +57,7 @@ export function ServerPlanFields({ draft, set, errorOf, creating, provider_ref, 
   sizes: ReactNode;
 }) {
   const tx = useBoardText();
-  const catalogs = useGetCatalogsQuery();
+  const catalogs = useGetCatalogsQuery(undefined, FRESH);
   const data = catalogs.currentData;
   const providers = data?.providers ?? [];
   const provider = named(providers, draft.provider ?? "");
@@ -89,7 +92,7 @@ export function ServerPlanFields({ draft, set, errorOf, creating, provider_ref, 
     if (first && !draft.provider) chooseProvider(first.name);
   });
 
-  if (catalogs.isError) {
+  if (catalogs.isError && !data) {
     return (
       <>
         <div className="grid items-start gap-x-3.5 gap-y-[18px] sm:grid-cols-2">
@@ -149,14 +152,17 @@ export function ServerPlanFields({ draft, set, errorOf, creating, provider_ref, 
 }
 
 /** The operating system: a choice once Settings keeps the list; until then the one supported system, stated. */
-export function ServerOsField({ draft, set, errorOf, creating }: Props & { creating: boolean }) {
+export function ServerOsField({ draft, set, errorOf, creating, recorded = "" }: Props & {
+  creating: boolean;
+  /** The system the server is recorded with now; it moves when someone else changed it meanwhile. */
+  recorded?: string;
+}) {
   const tx = useBoardText();
-  const catalogs = useGetCatalogsQuery();
+  const catalogs = useGetCatalogsQuery(undefined, FRESH);
   const data = catalogs.currentData;
   const images = data?.os_images ?? [];
   const offered = images.some((entry) => entry.is_active);
   // a server recorded with another system, or with none, says so and can be corrected
-  const [recorded] = useState(draft.os ?? "");
   const differs = !creating && !same(recorded, FIXED_OS);
   const started = useRef(false);
   useEffect(() => {
@@ -166,7 +172,7 @@ export function ServerOsField({ draft, set, errorOf, creating }: Props & { creat
     if (first && !draft.os) set("os")({ target: { value: first } });
   });
 
-  if (catalogs.isError) {
+  if (catalogs.isError && !data) {
     return <Field label={tx("Operating system")} error={errorOf("os")}><Input value={draft.os} maxLength={100} dir="ltr" onChange={set("os")} /></Field>;
   }
   if (offered || differs) {

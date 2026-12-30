@@ -121,7 +121,7 @@ function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
           </div>
         )} />
       <FieldPair>
-        <ServerOsField draft={draft} set={set} errorOf={errorOf} creating={!base} />
+        <ServerOsField draft={draft} set={set} errorOf={errorOf} creating={!base} recorded={base?.os} />
         <Field label={tx("Renewal date")} error={errorOf("renewal_date")}>
           <DatePicker placeholder={tx("Pick a date")} value={draft.renewal_date ?? ""} onChange={(value) => set("renewal_date")({ target: { value } })} />
         </Field>

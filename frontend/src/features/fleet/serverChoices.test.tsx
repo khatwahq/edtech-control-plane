@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { setupListeners } from "@reduxjs/toolkit/query/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onTestFinished } from "vitest";
 
-import { meWith, page } from "@/test/api";
+import { apiError, meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 const entry = (id: string, name: string, extra = {}) => ({ id, name, order: 1, is_active: true, is_default: false, version: 1, servers: 0, ...extra });
@@ -28,12 +30,12 @@ function serve(sent: unknown[], catalogs: object = CATALOGS) {
 async function openCreate(catalogs?: object) {
   const user = userEvent.setup();
   const sent: unknown[] = [];
-  renderApp("/servers", meWith("servers.view", "servers.manage"), serve(sent, catalogs));
+  const { store } = renderApp("/servers", meWith("servers.view", "servers.manage"), serve(sent, catalogs));
   await user.click((await screen.findAllByRole("button", { name: /^(Create|New) server$/ }))[0]!);
   const form = within(await screen.findByRole("dialog", { name: "Create server" }));
   await user.type(form.getByLabelText(/^Label/), "demo-1");
   const create = () => user.click(form.getByRole("button", { name: "Create server" }));
-  return { user, sent, form, create };
+  return { user, sent, form, create, store };
 }
 
 describe("the server form picks from the catalogs", () => {
@@ -60,6 +62,19 @@ describe("the server form picks from the catalogs", () => {
     await waitFor(() => expect(sent).toEqual([{ label: "demo-1", provider: "Hetzner", os: "Ubuntu 24.04 LTS" }]));
   });
 
+  it("offers a provider added in Settings meanwhile, and keeps what was typed", async () => {
+    const lists = { providers: [] as object[], plans: [], regions: [] };
+    const { user, form, store } = await openCreate(lists);
+    onTestFinished(setupListeners(store.dispatch)); // as App does
+    await form.findByRole("link", { name: "Add providers in Settings" });
+    lists.providers.push(entry("p9", "New host"));
+    fireEvent.focus(window);
+    await waitFor(() => expect(form.queryByRole("link", { name: "Add providers in Settings" })).toBeNull());
+    await user.click(form.getByRole("combobox", { name: "Provider" }));
+    expect(await screen.findByRole("option", { name: "New host" })).toBeVisible();
+    expect(screen.getByLabelText(/^Label/)).toHaveValue("demo-1");
+  });
+
   it("offers a list of OS images once Settings keeps one", async () => {
     const { sent, form, create } = await openCreate({ ...CATALOGS, os_images: [entry("o1", "Debian 13", { is_default: true })] });
     await waitFor(() => expect(form.getByRole("combobox", { name: "Operating system" })).toHaveTextContent("Debian 13"));
@@ -76,7 +91,7 @@ describe("the server form picks from the catalogs", () => {
 });
 
 describe("editing a server", () => {
-  async function openEdit(server: object) {
+  async function openEdit(server: object, stale?: object) {
     const user = userEvent.setup();
     const sent: Record<string, unknown>[] = [];
     const row = {
@@ -88,7 +103,10 @@ describe("editing a server", () => {
       if (url.pathname === "/api/catalogs/") return Response.json(CATALOGS);
       if (url.pathname === "/api/servers/") return Response.json(page([row]));
       if (url.pathname === "/api/servers/s1/") {
-        if (request.method === "PATCH") sent.push(await request.json() as Record<string, unknown>);
+        if (request.method === "PATCH") {
+          sent.push(await request.json() as Record<string, unknown>);
+          if (stale) return apiError(409, "stale_version", { version: 2, current: { ...row, ...stale, version: 2 } });
+        }
         return Response.json(row);
       }
       return url.pathname === "/api/clients/" ? Response.json(page([])) : undefined;
@@ -110,6 +128,15 @@ describe("editing a server", () => {
 
   it("does not call another system the only supported one", async () => {
     const { form } = await openEdit({ os: "Debian 12" });
+    expect(await form.findByRole("combobox", { name: "Operating system" })).toHaveTextContent("Debian 12");
+    expect(form.queryByText("The only supported system.")).toBeNull();
+  });
+
+  it("after someone else set another system, offers it as recorded and never as the only supported one", async () => {
+    const { user, form } = await openEdit({ os: "Ubuntu 24.04 LTS" }, { os: "Debian 12" });
+    expect(await form.findByText("The only supported system.")).toBeVisible();
+    await user.type(form.getByLabelText(/^Label/), "x");
+    await user.click(form.getByRole("button", { name: "Save changes" }));
     expect(await form.findByRole("combobox", { name: "Operating system" })).toHaveTextContent("Debian 12");
     expect(form.queryByText("The only supported system.")).toBeNull();
   });
