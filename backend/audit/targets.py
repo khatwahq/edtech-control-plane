@@ -13,6 +13,9 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 
+from django.db.models import Q, TextField
+from django.db.models.functions import Cast
+
 from accounts.models import StaffUser
 from core.querysets import ALL, SELF
 from crm.models import PROSPECT_READERS, Prospect
@@ -66,6 +69,19 @@ NAMED = {
     "server": (_rows(Server, SERVER_READERS), "label"),
     "staff_user": (_staff, "name"),
 }
+
+
+def named_like(user, text: str) -> Q:
+    """The events about a target whose name holds ``text``, among the names ``names`` shows this ``user``: a search
+    never tells that a name they may not see exists."""
+    held = rbac.effective_permissions(user)
+    found = Q(pk__in=[])
+    for kind, (visible, field) in NAMED.items():
+        rows = visible(user, held)
+        if rows is not None:
+            ids = rows.filter(**{f"{field}__icontains": text}).annotate(audit_id=Cast("pk", TextField()))
+            found |= Q(target_type=kind, target_id__in=ids.order_by().values("audit_id"))
+    return found
 
 
 def names(user, events) -> dict[tuple[str, str], str]:
