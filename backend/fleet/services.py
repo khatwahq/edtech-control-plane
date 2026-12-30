@@ -629,6 +629,12 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
         rbac.require_session(actor, request)
         if not fields and not moving:
             return server
+        # Prepare may use a new server's address and key at once. Marking it as set up by hand skips Prepare: the hold
+        # that the pin did not start begins now.
+        by_hand = "status" in fields and changes["status"] != Server.Status.DECOMMISSIONED and _never_in_use(server)
+        held = by_hand and bool(server.address or server.ssh_host_key_fingerprint)
+        if held:
+            server.host_hold_until = timezone.now() + HOST_HOLD
         for name in fields:
             setattr(server, name, changes[name])
         if moving:
@@ -636,7 +642,8 @@ def update_server(actor, server: Server, *, changes: dict, version: int | None, 
         server.version += 1
         try:
             with transaction.atomic():  # a savepoint: a taken label is a 409, not a broken transaction
-                server.save(update_fields=[*fields, *(["client"] if moving else []), "version", "updated_at"])
+                extra = [*(["client"] if moving else []), *(["host_hold_until"] if held else [])]
+                server.save(update_fields=[*fields, *extra, "version", "updated_at"])
         except IntegrityError:
             raise Conflict("A server with this label exists.", "label_taken") from None
         sources = _settle_sources(clients)
@@ -873,6 +880,12 @@ def host_hold_active(server: Server, now=None) -> bool:
     return server.host_hold_until is not None and server.host_hold_until > (now or timezone.now())
 
 
+def _never_in_use(server: Server) -> bool:
+    """A server that was never prepared or deployed: nothing of ours is on it, so there is nothing a hold would protect
+    (owner, 17 Dec 2026). No status leads back to ``planned`` (``NEXT_STATUS``), so a server in use never counts."""
+    return server.status == Server.Status.PLANNED and server.installed_release_id is None
+
+
 def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, reverted: bool) -> None:
     """Every change of a server's address or pin, and every revert, is told to all Owners at once (§2.1). Public
     values only: the label, the fingerprints and the end of the hold; never an address in the subject."""
@@ -885,12 +898,20 @@ def _tell_owners_host_change(server: Server, actor, *, old_fingerprint: str, rev
             f"The hold has ended. Host key now: {new_fingerprint or '(none)'}."
         )
     else:
-        local = timezone.localtime(until).strftime("%Y-%m-%d %H:%M %Z")
         subject = f"Server {label}: address or host key changed"
+        if until is None:
+            after = (
+                "It takes effect at once, as the server is new. If you did not expect this, change it in the panel now."
+            )
+        else:
+            local = timezone.localtime(until).strftime("%Y-%m-%d %H:%M %Z")
+            after = (
+                f"SSH jobs for this server wait until {local}. If you did not expect this, revert it in the panel now: "
+                "any Owner can, during the hold."
+            )
         body = (
             f"{who} changed the address or SSH host key of server {label}. Host key: {old_fingerprint or '(none)'} -> "
-            f"{new_fingerprint or '(none)'}. SSH jobs for this server wait until {local}. If you did not expect this, "
-            "revert it in the panel now: any Owner can, during the hold."
+            f"{new_fingerprint or '(none)'}. {after}"
         )
     transaction.on_commit(lambda: accounts.notify_owners(subject, body))
 
@@ -917,7 +938,10 @@ def set_host_key(actor, server: Server, *, changes: dict, version: int | None, r
     """Changes a server's address and/or SSH host-key fingerprint: ``servers.set_host_key`` (dangerous) and a fresh
     step-up, spent only on a change that would happen.
 
-    Every change starts a **1-hour hold** (design/phase-3.md §2.1): SSH jobs for the server wait until it ends, all
+    A change of a server that was never prepared or deployed takes effect at once (:func:`_never_in_use`): every Owner
+    is told, and there is no hold to revert, so a mistake is corrected by another change. If the server is then marked
+    as set up by hand, without Prepare, the hold starts at that moment (``update_server``). Every other change starts a
+    **1-hour hold** (design/phase-3.md §2.1): SSH jobs for the server wait until it ends, all
     Owners are told at once, and any Owner can revert during it (``revert_host_key``). When no hold is running, the
     values before this change become the revert target; a change during a hold (a chained change) keeps the target it
     had and starts a new hour. Changing back to an earlier value by this path is a change like any other."""
@@ -939,7 +963,7 @@ def set_host_key(actor, server: Server, *, changes: dict, version: int | None, r
             server.host_prior_address, server.host_prior_fingerprint = server.address, old_fingerprint
         for name in fields:
             setattr(server, name, changes[name])
-        server.host_hold_until = now + HOST_HOLD
+        server.host_hold_until = None if _never_in_use(server) else now + HOST_HOLD
         server.version += 1
         server.save(
             update_fields=[

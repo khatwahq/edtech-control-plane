@@ -16,7 +16,7 @@ exist (§9.2). The services check the scope again under the locks (a visible pro
 | ``/api/crm/prospects/<id>/stage/``, ``lost/``, ``reopen/`` | | crm.manage | |
 | ``/api/crm/prospects/<id>/assign/`` | | crm.assign | |
 | ``/api/crm/prospects/assign/`` (bulk, at most 50) | | crm.assign | |
-| ``/api/crm/activity/``, ``/api/crm/activity/summary/`` | crm.view or crm.manage | | |
+| ``/api/crm/activity/``, ``/api/crm/activity/summary/``, ``/api/crm/today/`` | crm.view or crm.manage | | |
 | ``/api/crm/prospects/move/`` (bulk, at most 50, to an open stage) | | crm.manage | |
 | ``/api/crm/prospects/lookup/`` (phone or email in the body) | | crm.view or crm.manage | |
 | ``/api/crm/prospects/<id>/reveal/`` | | crm.manage | |
@@ -57,7 +57,7 @@ from core.querysets import ALL
 from fleet.models import CLIENT_READERS
 from rbac import services as rbac
 
-from . import feed, pipeline, services
+from . import feed, pipeline, sales_today, services
 from . import serializers as s
 from .exceptions import StaleVersion
 from .lead_list import (
@@ -97,6 +97,8 @@ from .models import (
 )
 from .services import reader_key, visible_followups
 from .throttles import DuplicateCheckThrottle, RevealThrottle
+
+TOMORROW_MAX = 5  # follow-ups of tomorrow beside Sales Today
 
 
 class Pages(PageNumberPagination):
@@ -600,6 +602,44 @@ class ProspectTimelineView(_ProspectView):
         paginator = Pages()
         page = paginator.paginate_queryset(rows.order_by("-occurred_at", "-created_at", "-id"), request, view=self)
         return _no_store(paginator.get_paginated_response(s.ActivitySerializer(page, many=True).data))
+
+
+class SalesTodayView(APIView):
+    """The leads to work on today (``crm.sales_today``), each group with its whole count and its first rows, the
+    list's own; ``next_follow_up`` is the follow-up that put the lead there. ``?assignee=`` as ``_assigned_rows``:
+    the person of the follow-up, and for the leads never contacted the lead's own."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
+
+    def get(self, request):
+        now = timezone.now()
+        steps, leads = _assigned_rows(request), visible(request.user)
+        if (assignee := request.query_params.get("assignee", "me")) != "anyone":
+            leads = ProspectListView._by_assignee(request, leads, assignee)
+        found = sales_today.groups(steps, leads, now)
+        shown = {name: found[name][: sales_today.GROUP_MAX] for name in ("overdue", "today", "never_contacted")}
+        pairs = [pair for rows in shown.values() for pair in rows]
+        prospects = {row.pk: row for row in visible(request.user).filter(pk__in=[lead for lead, _ in pairs])}
+        facts = row_facts(prospects.values(), now)
+        chosen = {step.pk: step for step in steps.filter(pk__in=[step for _, step in pairs if step is not None])}
+        facts["steps"] = {step.prospect_id: step for step in chosen.values()}
+        rows = {name: [prospects[lead] for lead, _ in pairs] for name, pairs in shown.items()}
+        coming = sales_today.tomorrow(steps, now)
+        answer = {
+            "date": timezone.localtime(now).date().isoformat(),
+            "done": found["done"],
+            "to_go": sum(len(found[name]) for name in shown),
+            "groups": {
+                name: {
+                    "count": len(found[name]),
+                    "results": s.ProspectRowSerializer(page, many=True, context=facts).data,
+                }
+                for name, page in rows.items()
+            },
+            "tomorrow": {"count": coming.count(), "results": _followups(coming[:TOMORROW_MAX], request)},
+        }
+        return _no_store(Response(answer))
 
 
 class CrmActivityView(APIView):
