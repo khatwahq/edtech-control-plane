@@ -22,8 +22,6 @@ logger = logging.getLogger(__name__)
 
 DRY_RUN, APPLY = (services.TIMEOUTS[step] for step in (RemoteAction.PURGE_DEMO_DRY_RUN, RemoteAction.PURGE_DEMO_APPLY))
 SOFT_LIMIT = 2 * DRY_RUN + APPLY + 120
-    2 * services.TIMEOUTS[RemoteAction.PURGE_DEMO_DRY_RUN] + services.TIMEOUTS[RemoteAction.PURGE_DEMO_APPLY] + 120
-)
 
 
 def _call(claim, session):
