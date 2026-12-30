@@ -160,7 +160,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
       {asksKey && isOwner(me) && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} onSent={() => setAccepted(shown)} />}
       {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? LOST_ANSWER : failureText(lost.failure_code))}{lost.state === "failed" && <Code code={unknownFailure(lost.failure_code)} />}</p>}
       {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
-      {starts && !asksKey && <div><Button type="button" size="compact" disabled={busy} onClick={() => void ask(automatic ? "setup" : "create")}>{fill(start)}</Button></div>}
+      {starts && !asksKey && <div><Button type="button" size="compact" variant={fixFirst(steps, job) ? "secondary" : "default"} disabled={busy} onClick={() => void ask(automatic ? "setup" : "create")}>{fill(start)}</Button></div>}
       {!automatic && linked && !connected && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The panel cannot do the rest by itself yet.")}</p>}
       {allDone && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] leading-[1.7] text-t2">
