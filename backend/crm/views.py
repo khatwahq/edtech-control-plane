@@ -785,7 +785,7 @@ class ProspectActivitiesView(_ProspectView):
         data = _valid(s.ActivityCreateSerializer, request)
         stage, version = data.pop("stage", None), data.pop("version", None)
         completes = data.pop("completes", None)
-        next_followup = data.pop("next_follow_up", None)
+        next_followup, lost = data.pop("next_follow_up", None), data.pop("lost", None)
         prospect = self._prospect(request, pk)
         try:
             result = services.log_activity(
@@ -796,6 +796,7 @@ class ProspectActivitiesView(_ProspectView):
                 version=version,
                 completes=(completes["id"], completes.get("version")) if completes else None,
                 next_followup=next_followup,
+                lost=lost,
                 request=request._request,
             )
         except StaleVersion as exc:
