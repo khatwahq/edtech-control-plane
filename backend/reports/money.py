@@ -12,8 +12,10 @@ from datetime import date
 from core.periods import Period, compared_with, last_months
 from expenses import services as expenses
 from finance import services as finance
-from fleet.models import Client, counted_from
+from fleet.models import Client
 from monitoring import services as monitoring
+
+from .clients import asked_client
 
 CURRENCY = "EGP"
 SERIES = 6  # months, or the whole period when it is longer
@@ -56,21 +58,6 @@ def change_bp(now: int | None, then: int | None) -> int | None:
 def _card(now: Amount, then: Amount | None) -> dict:
     before = then.egp if then is not None else None
     return {**now.data(), "previous_minor": before, "change_bp": change_bp(now.egp, before)}
-
-
-def asked_client(client: Client | None) -> dict | None:
-    """The one client a report is asked for. ``counted`` false: it is in no total of the whole company (a trial, one of
-    our own, an archived one), and the report is of its own numbers. ``counted_from``: the day it went live; a day
-    before it is in none of the numbers of a counted client."""
-    if client is None:
-        return None
-    since = None if client.status == Client.Status.ARCHIVED else counted_from(client)
-    return {
-        "id": str(client.pk),
-        "name": client.name,
-        "counted": since is not None,
-        "counted_from": since.isoformat() if since else None,
-    }
 
 
 def report(user, key: str, period: Period, client: Client | None = None) -> dict:
