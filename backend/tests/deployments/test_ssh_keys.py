@@ -75,6 +75,8 @@ def test_the_owner_asks_and_the_worker_makes_both(boss, clock, bare, queued, dja
     fleet.chain_ssh_events()
     (asked,) = events("server.ssh_keys_requested")
     assert asked.details["replace"] is False
+    (ended,) = events("server.ssh_keys_ended")  # once: the repeated task adds none
+    assert (ended.outcome, ended.details["result"]) == ("success", "ok")
     made = events("server.ssh_key_generated")
     assert {row.details["kind"] for row in made} == {"ssh_bootstrap", "ssh_edtech_ops"}
     assert "PRIVATE" not in str([row.details for row in made])
@@ -160,6 +162,8 @@ def test_the_worker_checks_everything_again(boss, clock, bare, monkeypatch, what
     row.refresh_from_db()
     assert row.state == "failed" and row.failure_code in (code,)
     assert active(bare, BOOTSTRAP) is None and active(bare, OPS) is None
+    (ended,) = events("server.ssh_keys_ended")
+    assert ended.outcome == "refused" and ended.details["result"] in (code,)
 
 
 def test_both_keys_or_none(boss, clock, bare, monkeypatch, caplog):  # noqa: F811
@@ -178,6 +182,8 @@ def test_both_keys_or_none(boss, clock, bare, monkeypatch, caplog):  # noqa: F81
     row.refresh_from_db()
     assert row.state == "failed" and row.failure_code in ("worker_error",)
     assert active(bare, BOOTSTRAP) is None
+    (ended,) = events("server.ssh_keys_ended")  # written although the making was rolled back
+    assert ended.details["result"] in ("worker_error",)
     assert "PRIVATE" not in caplog.text and "stopped half way" not in caplog.text
 
 

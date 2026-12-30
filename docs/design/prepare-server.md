@@ -243,7 +243,15 @@ them after the setup, one pull request each. **This section covers the frame the
     then sees root refuse the key, which is the proof it needs, and destroys the key.
   - The firewall drops more than five new SSH connections in 30 seconds from one address. From the `ping` to the end the panel opens
     four.
-  - `harden_lost`: the server may be locked down already. "Run again" then cannot log in as root; the provider's console can.
+  - `harden_lost` (also `harden_no_result`, or `timeout` during this step): the server may be locked down already, and then
+    "Run again" cannot log in as root. The dialog shows the way back, and shows it again under `auth_refused`:
+    1. Contabo Customer Panel (my.contabo.com) → Servers & Hosting → VPS/VDS → More (three dots) → Access → VNC Control: the VNC
+       address, port and password. If VNC is off: "Toggle VNC enabled/disabled", confirm, and reboot when asked.
+    2. Connect with a VNC viewer. At the Linux prompt log in as `root` with the server's password, not the VNC one (forgotten:
+       Manage → Password reset).
+    3. `rm /etc/ssh/sshd_config.d/00-hardening.conf && systemctl reload ssh`
+    4. `grep -c cp-bootstrap-<label> /root/.ssh/authorized_keys`; on 0, add the line the dialog shows under "Run again".
+    5. `logout`, turn VNC off again, press "Run again". The last step closes root and password login again.
 - **A release without `server_files`** (before v1.3.1) ends after the setup, as before.
 - **A new refusal at the request, `slug_length`:** the client's short name must have 3 to 40 characters. The platform's scripts
   take no other, and a failure after the setup would come too late.

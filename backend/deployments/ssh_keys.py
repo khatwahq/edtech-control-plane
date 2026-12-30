@@ -121,6 +121,11 @@ def latest(server: Server) -> dict | None:
 def _end(row: ServerKeyRequest, code: str = "") -> None:
     row.state, row.failure_code, row.finished_at = S.FAILED if code else S.OK, code, timezone.now()
     row.save(update_fields=["state", "failure_code", "finished_at", "updated_at"])
+    audit.record(
+        "server.ssh_keys_ended", actor=audit.SYSTEM, target_type="server", target_id=row.server_id,
+        outcome=audit.REFUSED if code else audit.SUCCESS,
+        details={"request_id": str(row.pk), "result": code or S.OK.value},
+    )  # fmt: skip
 
 
 def _lock(request_id) -> ServerKeyRequest | None:

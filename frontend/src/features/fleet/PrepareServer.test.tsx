@@ -394,6 +394,35 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
     expect(dialog.queryByRole("region", { name: "Platform setup" })).toBeNull();
   });
 
+  const stage = { name: "harden" as const, started_at: "2026-12-16T09:00:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" };
+
+  it.each(["harden_lost", "harden_no_result", "timeout"])("%s at the last step: the way back from the provider's console", async (code) => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: code, stages: [stage] });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    const dialog = await openPrepare(user);
+    const steps = dialog.getByText(/If running again is refused/, { selector: "summary" }).closest("details")!;
+    expect(steps).toHaveAttribute("open");
+    expect(steps).toHaveTextContent("rm /etc/ssh/sshd_config.d/00-hardening.conf && systemctl reload ssh");
+    expect(steps).toHaveTextContent("grep -c cp-bootstrap-fresh-box /root/.ssh/authorized_keys");
+  });
+
+  it("a refused root key folds the same steps", async () => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: "auth_refused" });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText(/Did an earlier try reach the last step/).closest("details")).not.toHaveAttribute("open");
+  });
+
+  it("a time limit before the last step shows no console steps", async () => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: "timeout" });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByText(/open root login/i)).toBeNull();
+  });
+
   it("an older release is not offered, and says why", async () => {
     const user = userEvent.setup();
     const view = { ...VIEW, releases: [], refused_releases: [{ tag: "v1.2.9", code: "baseline_missing" }] };
