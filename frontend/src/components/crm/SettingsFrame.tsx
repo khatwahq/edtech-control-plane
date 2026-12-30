@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { EXPENSE_CATEGORIES_PATH, FINANCE_SETTINGS_PATH, FX_RATES_PATH, LISTS_PATH, SERVER_LISTS_PATH, settingsPages } from "@/components/layout/navigation";
+import { EXPENSE_CATEGORIES_PATH, FINANCE_SETTINGS_PATH, FX_RATES_PATH, LISTS_PATH, SERVER_LISTS_PATH, SETTINGS_PATH, settingsPages } from "@/components/layout/navigation";
 import { useMe } from "@/features/auth/useMe";
 import { Soon } from "@/features/finance/expenses/bits";
 import { ListsNav } from "@/features/lists/ListsNav";
@@ -12,7 +12,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 
 /** The board's tabs and the pages each one holds, its first page first. A tab with no page yet is "Soon". */
 const TABS = [
-  { id: "general", label: "General", paths: [] },
+  { id: "general", label: "General", paths: [SETTINGS_PATH] },
   { id: "team", label: "Team and roles", paths: ["/staff", "/roles"] },
   { id: "lists", label: "Lists · section", paths: [LISTS_PATH, "/packages", SERVER_LISTS_PATH, "/pipeline", EXPENSE_CATEGORIES_PATH] },
   { id: "integrations", label: "Integrations", paths: [] },

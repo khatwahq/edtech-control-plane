@@ -79,11 +79,10 @@ describe("protected layout", () => {
   it.each([
     ["/staff", "Staff"],
     ["/roles", "Roles"],
-  ])("hides the Settings link and denies direct access to %s without a read permission", async (path, label) => {
+  ])("hides the link and denies direct access to %s without a read permission", async (path, label) => {
     renderAt(path, 200, ME);
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(screen.queryByRole("link", { name: label })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
   it("says in Arabic that the page is not theirs to open, with the way back", async () => {
@@ -103,7 +102,7 @@ describe("protected layout", () => {
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
     // Roles and Staff are Settings pages: Settings in the sidebar leads to them, and the Settings menu lists them
     expect(within(screen.getByRole("navigation", { name: menu })).getByRole("link", { name: label })).toHaveAttribute("href", path);
-    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/roles");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
   it("shows not found inside the shell", async () => {

@@ -65,8 +65,9 @@ describe("Pipeline settings: the entry, the tabs and who may change them", () =>
     const user = userEvent.setup();
     const { router } = renderApp("/account", CONFIGURER, pipelineServer().server);
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    await user.click(nav.getByRole("link", { name: "Settings" })); // Settings opens the first Settings page: the lists, for a configurer
-    expect(router.state.location.pathname).toBe("/lists");
+    await user.click(nav.getByRole("link", { name: "Settings" })); // Settings opens General; the Lists tab opens its first page this person may see
+    await user.click(within(await screen.findByRole("navigation", { name: "Settings" })).getByRole("link", { name: "Lists" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/lists"));
     await user.click(await screen.findByRole("link", { name: /^Sales stages/ }));
     expect(router.state.location.pathname).toBe("/pipeline");
     const menu = within(screen.getByRole("navigation", { name: "Settings" }));

@@ -71,7 +71,7 @@ describe("Exchange rates", () => {
     expect(screen.queryByRole("button", { name: "Enter a rate" })).toBeNull();
     expect(screen.getByText("Only someone with finance.manage can enter a rate.")).toBeVisible();
     expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent))
-      .toEqual(["Finance settings", "Exchange rates"]);
+      .toEqual(["General settings", "Finance settings", "Exchange rates"]);
   });
 
   it("finance.manage enters a rate as a string, naming the rate it replaces, after a fresh code", async () => {
