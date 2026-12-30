@@ -54,8 +54,7 @@ async function openClient(user: ReturnType<typeof userEvent.setup>) {
   return within(screen.getByRole("main"));
 }
 
-async function openServer(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "web-1" }));
+async function openServer() {
   return within(await screen.findByRole("dialog", { name: "web-1" }));
 }
 
@@ -166,14 +165,14 @@ describe("Server panel: installed release and client names", () => {
   it("records any release, a withdrawn one included, on the server's version", async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
-    renderApp("/servers", meWith("servers.manage", "releases.view"), serve(CLIENT, SERVER, async (request, url) => {
+    renderApp("/servers?server=s1", meWith("servers.manage", "releases.view"), serve(CLIENT, SERVER, async (request, url) => {
       if (url.pathname === "/api/servers/s1/installed/") {
         sent.push(await request.json());
         return Response.json({ ...SERVER, version: 6, installed_release: "r3", installed_release_tag: "v1.3.0", installed_recorded_at: "2026-12-04T08:00:00Z", installed_attention: "withdrawn" });
       }
       return undefined;
     }));
-    const panel = await openServer(user);
+    const panel = await openServer();
     const installed = within(panel.getByRole("region", { name: "Installed release" }));
     const picker = await installed.findByRole("combobox", { name: "Record the installed release" });
     await waitFor(async () => expect((await optionsOf(user, picker)).map((option) => option.name)).toEqual(["Choose a release", "v1.5.0", "v1.4.0", "v1.3.0 (withdrawn)"]));
@@ -183,10 +182,9 @@ describe("Server panel: installed release and client names", () => {
   });
 
   it("warns when the installed release is under an integrity alert, and shows the client's name from the server", async () => {
-    const user = userEvent.setup();
     const bad = { ...SERVER, installed_release: "r1", installed_release_tag: "v1.4.0", installed_recorded_at: "2026-12-01T08:00:00Z", installed_attention: "integrity_alert" as const };
-    renderApp("/servers", meWith("servers.view"), serve(CLIENT, bad));
-    const panel = await openServer(user);
+    renderApp("/servers?server=s1", meWith("servers.view"), serve(CLIENT, bad));
+    const panel = await openServer();
     const installed = within(panel.getByRole("region", { name: "Installed release" }));
     expect(installed.getByText("v1.4.0")).toBeVisible();
     expect(installed.getByText(/· recorded/)).toHaveTextContent("· recorded 1 Dec 2026, 10:00"); // Cairo time
@@ -196,7 +194,7 @@ describe("Server panel: installed release and client names", () => {
   });
 
   it("says when the client choices were cut short", async () => {
-    renderApp("/servers", meWith("servers.view"), serve(CLIENT, SERVER, (_request, url) =>
+    renderApp("/servers?server=s1", meWith("servers.view"), serve(CLIENT, SERVER, (_request, url) =>
       url.pathname === "/api/clients/choices/" ? Response.json({ results: [], truncated: true }) : undefined));
     expect(await screen.findByText(/Only the first 500 clients are listed/)).toBeVisible();
   });

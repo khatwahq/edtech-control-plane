@@ -55,7 +55,7 @@ export function ServerStatusPage() {
     <section className="container min-w-0 space-y-4">
       <PageHeader title="Server status" />
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-gray-500">
-        <Link to="/fleet/status" className="hover:text-primary-text hover:underline">Fleet status</Link>
+        <Link to="/servers" className="hover:text-primary-text hover:underline">Servers</Link>
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
         <span className="text-gray-700">{data?.server.label ?? "Server"}</span>
       </nav>
@@ -91,7 +91,8 @@ export function ServerStatusPage() {
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline"><Link to={`/servers?server=${encodeURIComponent(id)}`}>Server details</Link></Button>
           <span id="refresh-label" className="text-sm text-gray-500">Auto-refresh</span>
           <SelectField aria-label="Auto-refresh" value={refresh} onValueChange={setRefresh} options={REFRESH_OPTIONS} className="h-9 w-28" />
           <Button type="button" variant="outline" onClick={refreshNow} disabled={status.isFetching}>

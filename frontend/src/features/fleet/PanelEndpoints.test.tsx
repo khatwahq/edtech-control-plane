@@ -63,8 +63,7 @@ function serve(view: () => EndpointsView, extra: Handler = () => undefined, serv
   };
 }
 
-async function openSheet(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "box-one" }));
+async function openSheet() {
   const sheet = within(await screen.findByRole("dialog", { name: "box-one" }));
   await sheet.findByRole("heading", { name: "Panel endpoints" });
   await sheet.findByRole("button", { name: "Check now" });
@@ -73,27 +72,22 @@ async function openSheet(user: ReturnType<typeof userEvent.setup>) {
 
 describe("Panel endpoints", () => {
   it("is shown to an Owner only", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view", "servers.manage", "servers.set_host_key"), serve(() => VIEW));
-    await user.click(await screen.findByRole("button", { name: "box-one" }));
+    renderApp("/servers?server=s1", meWith("servers.view", "servers.manage", "servers.set_host_key"), serve(() => VIEW));
     const sheet = within(await screen.findByRole("dialog", { name: "box-one" }));
     await sheet.findByText("Address and SSH host key");
     expect(sheet.queryByRole("heading", { name: "Panel endpoints" })).toBeNull();
   });
 
   it("is not shown for a server that is not in service", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => VIEW, undefined, { ...SERVER, status: "planned" }));
-    await user.click(await screen.findByRole("button", { name: "box-one" }));
+    renderApp("/servers?server=s1", OWNER, serve(() => VIEW, undefined, { ...SERVER, status: "planned" }));
     const sheet = within(await screen.findByRole("dialog", { name: "box-one" }));
     await sheet.findByText("Address and SSH host key");
     expect(sheet.queryByRole("heading", { name: "Panel endpoints" })).toBeNull();
   });
 
   it("warns when the server points at another panel, and a never-set report address counts", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => MISMATCH));
-    const sheet = await openSheet(user);
+    renderApp("/servers?server=s1", OWNER, serve(() => MISMATCH));
+    const sheet = await openSheet();
     expect(sheet.getByText("This server does not point at this panel.")).toBeVisible();
     expect(sheet.getByText(/reporting agent's address was never set/)).toBeVisible();
     expect(sheet.getByText(OLD_REGISTRY)).toBeVisible();
@@ -106,7 +100,7 @@ describe("Panel endpoints", () => {
     const user = userEvent.setup();
     const posts: string[] = [];
     let current = VIEW;
-    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => current, async (request, url) => {
       if (url.pathname === "/api/servers/s1/endpoints/show/" && request.method === "POST") {
         posts.push(url.pathname);
         current = { ...VIEW, latest: job({ state: "queued", finished_at: null, exit_status: null }) };
@@ -114,7 +108,7 @@ describe("Panel endpoints", () => {
       }
       return undefined;
     }));
-    const sheet = await openSheet(user);
+    const sheet = await openSheet();
     expect(sheet.queryByText("This server does not point at this panel.")).toBeNull();
     expect(sheet.getAllByText("not read yet")).toHaveLength(2);
     await user.click(sheet.getByRole("button", { name: "Check now" }));
@@ -129,7 +123,7 @@ describe("Panel endpoints", () => {
     const proofs: unknown[] = [];
     let proven = false;
     let current = MISMATCH;
-    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => current, async (request, url) => {
       if (url.pathname === "/api/auth/step-up/") {
         proofs.push(await request.json());
         proven = true;
@@ -143,7 +137,7 @@ describe("Panel endpoints", () => {
       }
       return undefined;
     }));
-    const sheet = await openSheet(user);
+    const sheet = await openSheet();
     await user.click(sheet.getByRole("button", { name: "Update panel endpoints" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Update panel endpoints" }));
     expect(dialog.getByText(REGISTRY)).toBeVisible();
@@ -165,7 +159,7 @@ describe("Panel endpoints", () => {
   it("asks for the client's slug for a batch and lists the servers skipped", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    renderApp("/servers", OWNER, serve(() => MISMATCH, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => MISMATCH, async (request, url) => {
       if (url.pathname === "/api/servers/s1/endpoints/set/" && request.method === "POST") {
         bodies.push(await request.json());
         return Response.json({
@@ -176,7 +170,7 @@ describe("Panel endpoints", () => {
       }
       return undefined;
     }));
-    const sheet = await openSheet(user);
+    const sheet = await openSheet();
     await user.click(sheet.getByRole("button", { name: "Update panel endpoints" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Update panel endpoints" }));
     await user.click(dialog.getByRole("combobox", { name: "Which servers" }));
@@ -189,31 +183,28 @@ describe("Panel endpoints", () => {
   });
 
   it("names the release to re-run the setup from when the server's scripts are too old", async () => {
-    const user = userEvent.setup();
     const old = { ...VIEW, latest: job({ state: "failed", failure_code: "scripts_too_old", exit_status: 126 }) };
-    renderApp("/servers", OWNER, serve(() => old));
-    const sheet = await openSheet(user);
+    renderApp("/servers?server=s1", OWNER, serve(() => old));
+    const sheet = await openSheet();
     expect(sheet.getByText("Reading the server failed.")).toBeVisible();
     expect(sheet.getByText("This server's ops scripts are too old for this. Re-run the setup from release v1.3.0 first.")).toBeVisible();
   });
 
   it("shows a finished update and its agent restart", async () => {
-    const user = userEvent.setup();
     const done = {
       ...VIEW, current: { ...MISMATCH.current!, registry_host: REGISTRY, hooks_base_url: HOOKS }, mismatch: [],
       latest: job({ action: "set", result: { status: "updated", exit_code: 0, retagged: 3, untagged: 3, agent: "restarted", backup: "" } }),
     } satisfies EndpointsView;
-    renderApp("/servers", OWNER, serve(() => done));
-    const sheet = await openSheet(user);
+    renderApp("/servers?server=s1", OWNER, serve(() => done));
+    const sheet = await openSheet();
     expect(sheet.getByText("The server now points at this panel.")).toBeVisible();
     expect(sheet.getByText(/3 image tags moved to the new registry host. Reporting agent: restarted./)).toBeVisible();
     expect(sheet.queryByText("This server does not point at this panel.")).toBeNull();
   });
 
   it("keeps Update off while the panel's own values are not set", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, panel: { registry_host: "", hooks_base_url: "", problem: "not_configured" } })));
-    const sheet = await openSheet(user);
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, panel: { registry_host: "", hooks_base_url: "", problem: "not_configured" } })));
+    const sheet = await openSheet();
     await waitFor(() => expect(sheet.getByRole("button", { name: "Update panel endpoints" })).toBeDisabled());
     expect(sheet.getByText(ENDPOINTS_FAILURE_TEXT.not_configured!)).toBeVisible();
   });
