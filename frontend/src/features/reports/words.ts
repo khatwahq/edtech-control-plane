@@ -4,7 +4,7 @@ import type { FilledText } from "@/pages/designV2/useBoardText";
 import { currencyWord } from "@/features/finance/expenses/expenseMath";
 import { formatMinor } from "@/features/finance/format";
 
-import type { AskedClient, ClientRef, Left, Span } from "./reportsApi";
+import type { AskedClient, Left, Span } from "./reportsApi";
 
 type Language = "en" | "ar";
 
@@ -108,10 +108,10 @@ export function shortText(value: number, places = 1): string {
 }
 
 /** Where a page's student numbers come from, and who is missing from them. */
-export function platformSource(found: { measured: number; clients: number; client: ClientRef | null }, language: Language, fill: FilledText): string {
+export function platformSource(found: { measured: number; clients: number; client: AskedClient | null }, language: Language, fill: FilledText): string {
   const silent = found.clients - found.measured;
   if (found.client && found.clients === 0) return "";
-  if (found.client) return silent > 0 ? fill("{name} sent no report, so its numbers show as “Not measured”.", { name: found.client.name }) : fill("Platform numbers: {name} only.", { name: found.client.name });
+  if (found.client) return (silent > 0 ? fill("{name} sent no report, so its numbers show as “Not measured”.", { name: found.client.name }) : fill("Platform numbers: {name} only.", { name: found.client.name })) + sinceText(found.client, language, fill);
   const clients = counted(found.clients, language, CLIENTS);
   return silent > 0 ? fill("Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.", { n: found.measured, clients, silent }) : fill("Platform numbers from all {clients}.", { clients });
 }

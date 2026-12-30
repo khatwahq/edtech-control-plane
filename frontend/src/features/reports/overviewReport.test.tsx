@@ -29,9 +29,9 @@ describe("Reports, Overview", () => {
   });
 
   it.each([
-    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Only its money is counted.", "Counted from 5 Oct 2026."],
-    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "فلوسه بس هي المحسوبة.", "محسوب من 5 أكتوبر 2026."],
-  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, money, since) => {
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Only its money is counted.", "Its students and use are counted from", "5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "فلوسه بس هي المحسوبة.", "طلابه واستخدامه محسوبين من", "5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, money, since, day) => {
     const show = (changes: Partial<OverviewReport>) => renderApp("/reports/overview?client=c1", { ...meWith(...ALL), language }, (_request, url) =>
       Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, clients: { ...OVERVIEW_REPORT.clients, count: 1 }, ...changes } : { results: [], count: 0, next: null, previous: null }));
     const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
@@ -44,12 +44,12 @@ describe("Reports, Overview", () => {
     expect((await screen.findByRole("note")).textContent).toBe(note);
     cleanup();
     show({ client: { ...one, counted: true, counted_from: "2026-10-05" } });
-    await waitFor(() => expect(plain()).toContain(since));
+    await waitFor(() => expect(plain()).toContain(`${since} ${day}`));
     expect(screen.queryByRole("note")).toBeNull();
     cleanup();
     show({ client: one });
-    await screen.findAllByRole("region");
-    expect(plain()).not.toContain(since.split(" ")[0]);
+    await kpi(language === "ar" ? "العميل" : "Client"); // not any region: the toasts' one is there before the numbers are
+    expect(plain()).not.toContain(since);
     expect(screen.queryByRole("note")).toBeNull();
     cleanup();
     show({ client: trial, clients: { ...OVERVIEW_REPORT.clients, count: 0 } }); // archived: the page itself says so
