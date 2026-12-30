@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  firstDeployPath, PREPARE_POLL_MS, type PrepareRun, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation, useGetPrepareQuery,
+  firstDeployPath, PREPARE_POLL_MS, type PrepareRun, type PrepareView, WORKING, useCancelPrepareMutation, useConfirmHostKeyMutation, useGetPrepareQuery, useMakeServerKeysMutation,
   useRemovePrepareKeyMutation, useRequestPrepareMutation, useRunPrepareMutation,
 } from "@/features/fleet/prepareApi";
 import { PREPARE_FAILURE_TEXT, prepareFailureText } from "@/features/fleet/prepareCodes";
@@ -39,12 +39,12 @@ function Note({ tone, title, children, role }: { tone: keyof typeof NOTE; title:
 /** A public value in full; one click selects all of it (the panel makes no clipboard call). */
 const Whole = ({ children }: { children: string }) => <Mono className="block select-all whitespace-normal break-all rounded-lg bg-soft px-3 py-2.5 text-[12.5px] text-t1">{children}</Mono>;
 
-function Problem({ error }: { error: unknown }) {
+function Problem({ error, words = {} }: { error: unknown; words?: Record<string, string> }) {
   const tx = useBoardText();
   const { language } = useT();
   if (!error) return null;
   const { code } = error as Partial<ApiError>;
-  const known = refusalWords(code) ?? (code && Object.hasOwn(PREPARE_FAILURE_TEXT, code) ? prepareFailureText(code) : undefined);
+  const known = (code && Object.hasOwn(words, code) ? words[code] : null) ?? refusalWords(code) ?? (code && Object.hasOwn(PREPARE_FAILURE_TEXT, code) ? prepareFailureText(code) : undefined);
   return <p role="alert" className="m-0 text-[13px] text-bad">{known ? tx(known) : language === "ar" ? tx("That did not work. Try again.") : describeApiError(error)}</p>;
 }
 
@@ -66,20 +66,71 @@ function useSend(): [(send: () => Promise<{ error?: unknown }>) => Promise<void>
   return [async (send) => { setError(null); const result = await send(); if (result.error) setError(result.error); }, error];
 }
 
+const KEY_CODES = ["no_provisioning_key", "provisioning_key_expired", "no_edtech_ops_key"];
+/** Why making the keys ended, where Prepare's own sentence for the code would speak of a prepare. */
+const KEYS_FAILED: Record<string, string> = { timeout: "The panel did not make the keys in time. Try again.", worker_error: "The keys were not made. Try again." };
+
+/** The server's two SSH keys: a button makes them (only a backend without it shows the host commands), then the public line to add. */
+function Keys({ view, alone }: { view: PrepareView; alone?: boolean }) {
+  const tx = useBoardText();
+  const { language } = useT();
+  const { provisioning_key: key, keys_request: asked } = view;
+  const [make, making] = useMakeServerKeysMutation();
+  const [send, error] = useSend();
+  const [here, setHere] = useState(false);
+  const [replacing, setReplacing] = useState(false); // asked, before the code: a working line is about to stop
+  const works = key && !view.blockers.includes("provisioning_key_expired");
+  const waiting = asked?.state === "requested";
+  const press = (replace: boolean) => { setHere(true); setReplacing(false); void send(() => make({ serverId: view.server.id, replace })); };
+  const failed = asked?.state === "failed" && (here || !works || !view.edtech_ops_key) ? asked.failure_code : null;
+  const shown = works && !waiting && (
+    <div className="flex flex-col items-start gap-1.5">
+      <p className="m-0 text-[13px] text-t2">{tx(alone ? "First add this one line to /root/.ssh/authorized_keys on the new server, from the provider's console. It is the public half only, and the panel removes it when it is done." : "First add this one line to root's authorized keys on the new server, from Contabo's console. It is the public half only, and the panel removes it when it is done.")}</p>
+      <Whole>{key.public_key}</Whole>
+      {key.expires_at && <p className="m-0 text-[12px] text-t3">{tx("Works until")} {formatExactIn(key.expires_at, language)}</p>}
+    </div>
+  );
+  if (asked === undefined) {
+    return (
+      <>
+        {shown || <Note tone="warn" title={tx("The panel's setup key for this server was not made yet.")}>{tx("A technical person makes it on the panel's own server with this command:")}<Whole>{view.host_commands.provisioning_key}</Whole></Note>}
+        {!view.edtech_ops_key && <Note tone="warn" title={tx("The panel's deploy key for this server was not made yet.")}>{tx("A technical person makes it on the panel's own server with this command:")}<Whole>{view.host_commands.edtech_ops_key}</Whole></Note>}
+      </>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {shown}
+      {waiting ? <p role="status" className="m-0 flex items-center gap-2 text-[13px] text-t2"><Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />{tx("Making the server's keys…")}</p>
+        : works && view.edtech_ops_key ? (replacing ? (
+          <Note tone="warn" title={tx("Replace the setup line?")}>
+            <div className="flex flex-col items-start gap-2.5"><span>{tx("The line above stops working as soon as the new one is made. If it is already on the server, the panel cannot get in until you put the new line there in its place, from the provider's console. The panel's deploy key does not change.")}</span>
+              <div className="flex flex-wrap gap-2"><Button type="button" disabled={making.isLoading} onClick={() => press(true)}>{tx("Replace it")}</Button><Button type="button" variant="ghost" autoFocus onClick={() => setReplacing(false)}>{tx("Keep this line")}</Button></div></div>
+          </Note>
+        ) : <div><Button type="button" variant="ghost" size="compact" disabled={making.isLoading} onClick={() => setReplacing(true)}>{tx("Make a new line")}</Button></div>)
+          : (
+            <Note tone="warn" title={tx(key && !works ? "The setup line has expired. Make a new one." : "This server's keys are not made yet.")}>
+              <div className="flex flex-col items-start gap-2.5"><span>{tx("The panel makes them itself, and the private halves never leave it. You then get one line to add to the server.")}</span>
+                <Button type="button" disabled={making.isLoading} onClick={() => press(false)}>{tx("Make the keys")}</Button></div>
+            </Note>
+          )}
+      {failed && !waiting && !error && <Problem error={{ code: failed }} words={KEYS_FAILED} />}
+      <Problem error={error} />
+    </div>
+  );
+}
+
 /** `alone`: in the Prepare dialog of a server, outside the wizard, where nothing before it said what the server must be. */
 function Request({ view, alone }: { view: PrepareView; alone?: boolean }) {
   const tx = useBoardText();
-  const { language } = useT();
-  const { server, provisioning_key: key } = view;
+  const { server } = view;
   const [release, setRelease] = useState(view.releases[0]?.id ?? "");
   const [typed, setTyped] = useState("");
   const [request, requesting] = useRequestPrepareMutation();
   const [send, error] = useSend();
-  const missing = [
-    !server.client && "The server is not assigned to a client yet.", !server.address && "The server has no address yet.", !view.edtech_ops_key && "The panel's deploy key for this server was not made yet.",
-    !view.from_configured && "The panel's own address is not set, so it cannot prepare a server.", !view.releases.length && "No release can prepare a server yet.",
-  ].filter((line): line is string => Boolean(line));
-  const ready = !missing.length && Boolean(key) && Boolean(release);
+  // the keys have their own place above; everything else the server would refuse, before anything is pressed
+  const missing = view.blockers.filter((code) => !KEY_CODES.includes(code)).map((code) => refusalWords(code) ?? "Something this step needs is still missing.");
+  const ready = !view.blockers.length && Boolean(release);
   const submit = (event: FormEvent) => { event.preventDefault(); if (ready && !requesting.isLoading && typed.trim() === server.label) void send(() => request({ serverId: server.id, release, confirm: typed.trim() })); };
   return (
     <form onSubmit={submit} aria-label={tx("Read the fingerprint")} className="flex flex-col gap-4">
@@ -88,16 +139,7 @@ function Request({ view, alone }: { view: PrepareView; alone?: boolean }) {
           {tx("The panel installs Docker and the packages the setup needs, sets the time zone, and adds a 4 GB swap file if there is none. Keep root key login on until it has finished.")}
         </Note>
       )}
-      {key ? (
-        <div className="flex flex-col gap-1.5">
-          <p className="m-0 text-[13px] text-t2">{tx(alone ? "First add this one line to /root/.ssh/authorized_keys on the new server, from the provider's console. It is the public half only, and the panel removes it when it is done." : "First add this one line to root's authorized keys on the new server, from Contabo's console. It is the public half only, and the panel removes it when it is done.")}</p>
-          <Whole>{key.public_key}</Whole>
-          {key.expires_at && <p className="m-0 text-[12px] text-t3">{tx("Works until")} {formatExactIn(key.expires_at, language)}</p>}
-        </div>
-      ) : (
-        <Note tone="warn" title={tx("The panel's setup key for this server was not made yet.")}>{tx("A technical person makes it on the panel's own server with this command:")}<Whole>{view.host_commands.provisioning_key}</Whole></Note>
-      )}
-      {!view.edtech_ops_key && <Note tone="warn" title={tx("The panel's deploy key for this server was not made yet.")}>{tx("A technical person makes it on the panel's own server with this command:")}<Whole>{view.host_commands.edtech_ops_key}</Whole></Note>}
+      <Keys view={view} alone={alone} />
       {missing.length > 0 && <ul aria-label={tx("Still needed")} className="m-0 list-disc ps-5 text-[13px] text-t2">{missing.map((line) => <li key={line}>{tx(line)}</li>)}</ul>}
       {view.releases.length > 1 && (
         <div className="flex max-w-[360px] flex-col gap-1.5"><span className="text-[12.5px] font-medium text-t2">{tx("Release that sets the server up")}</span>
@@ -135,7 +177,7 @@ function Fingerprint({ view, run, alone }: { view: PrepareView; run: PrepareRun;
       <div className="flex flex-col gap-1.5"><p className="m-0 text-[13px] text-t2">{tx(alone ? "The server showed this fingerprint. Compare it, letter by letter, with what the provider's console prints for this command:" : "The server showed this fingerprint. Compare it, letter by letter, with what Contabo's console prints for this command:")}</p>
         <Mono className="block select-all whitespace-normal break-all text-[12px] text-t3">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Mono><Whole>{run.presented_fingerprint}</Whole></div>
       <div className="flex items-start gap-2.5 text-[13px] text-t1"><Checkbox id={id} className="mt-0.5" checked={compared} onCheckedChange={(value) => setCompared(value === true)} /><label htmlFor={id}>{tx("I compared it with the server's own console and it is the same.")}</label></div>
-      <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{tx("Confirming asks for your code and tells every Owner. Then the panel waits one hour, so a mistake can be undone.")}</p>
+      <p className="m-0 text-[12.5px] leading-[1.6] text-t3">{tx("Confirming asks for your code and tells every Owner.")}</p>
       <Problem error={error} />
       <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={!compared || confirming.isLoading}>{tx("Confirm the fingerprint")}</Button><Stop view={view} run={run} /></div>
     </form>
@@ -270,7 +312,7 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
   const view = query.currentData;
   const run = view?.prepare ?? null;
   // while a worker is busy, and during the hour's wait, the page asks again by itself
-  const every = run && WORKING.includes(run.state) ? PREPARE_POLL_MS : run?.state === "confirmed" ? 30_000 : 0;
+  const every = (run && WORKING.includes(run.state)) || view?.keys_request?.state === "requested" ? PREPARE_POLL_MS : run?.state === "confirmed" ? 30_000 : 0;
   useEffect(() => setPoll(every), [every]);
   // the step's own line, its done mark and the server's state follow the prepare at once, not at the next look
   const dispatch = useDispatch();
