@@ -25,7 +25,9 @@ function tick(at: string, range: ChartRange, language: "en" | "ar"): string {
 }
 
 /**
- * One history chart of the status page: lines on a shared time axis, a legend of coloured squares, and a visually hidden summary (the last value of each line) for screen readers and tests.
+ * One history chart of the status page: lines on a shared time axis, a legend of coloured squares, and a visually
+ * hidden summary (the last value of each line) for screen readers and tests. In Arabic time runs right to left, as on the
+ * reports: the newest point is on the left and the values are on the right.
  */
 export default function LineChartCard({ title, at, series, range, format }: {
   title: string;
@@ -69,8 +71,8 @@ export default function LineChartCard({ title, at, series, range, format }: {
         `${item.dataset.label ?? ""}: ${item.parsed.y === null ? "—" : format(item.parsed.y)}` } },
     },
     scales: {
-      x: { grid: { display: false }, border: { color: themeColor("line") }, ticks: { ...text, maxTicksLimit: 7, maxRotation: 0, autoSkip: true } },
-      y: { beginAtZero: true, grid: { color: themeColor("line") }, border: { display: false }, ticks: { ...text, maxTicksLimit: 5, callback: (value: number | string) => format(Number(value)) } },
+      x: { reverse: language === "ar", grid: { display: false }, border: { color: themeColor("line") }, ticks: { ...text, maxTicksLimit: 7, maxRotation: 0, autoSkip: true } },
+      y: { position: language === "ar" ? "right" as const : "left" as const, beginAtZero: true, grid: { color: themeColor("line") }, border: { display: false }, ticks: { ...text, maxTicksLimit: 5, callback: (value: number | string) => format(Number(value)) } },
     },
   };
   const last = (values: (number | null)[]) => [...values].reverse().find((value) => value !== null) ?? null;
