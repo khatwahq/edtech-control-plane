@@ -18,7 +18,7 @@ from .conftest import SPECS, URL, add, edit, listed, make_server, refused, sign_
 
 pytestmark = pytest.mark.django_db
 
-LISTS = ("providers", "regions", "plans", "os_images")
+LISTS = ("providers", "regions", "plans", "os_images", "currencies")
 
 
 def events(outcome: str = "success"):
@@ -28,8 +28,10 @@ def events(outcome: str = "success"):
 # --- permissions ------------------------------------------------------------------------------------------------------
 
 
-def test_nothing_is_seeded(manager):
-    assert manager.get(URL).json() == {"providers": [], "regions": [], "plans": [], "os_images": []}
+def test_only_the_currencies_are_seeded(manager):
+    body = manager.get(URL).json()
+    assert len(body.pop("currencies")) == 6
+    assert body == {"providers": [], "regions": [], "plans": [], "os_images": []}
 
 
 @pytest.mark.parametrize(
@@ -47,7 +49,7 @@ def test_every_write_is_refused_and_audited_without_servers_manage_before_any_40
     for name in LISTS:
         for method, path in [("post", ""), ("patch", f"{uuid.uuid4()}/"), ("post", "order/")]:
             refused(actor.send(method, f"{URL}{name}/{path}", {"nonsense": 1}), 403, "permission_denied")
-    assert len(events("refused")) == 12
+    assert len(events("refused")) == 15
     assert events("refused")[0].details == {"refusal": "permission_denied"}
 
 
@@ -296,6 +298,7 @@ def test_the_use_count_matches_the_servers_text(manager):
         "regions": [2, 0],
         "plans": [1, 1],
         "os_images": [],
+        "currencies": [None] * 6,  # not counted, never 0
     }
 
 
