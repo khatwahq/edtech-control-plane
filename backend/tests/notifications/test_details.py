@@ -19,6 +19,7 @@ from finance import invoices, overdue
 from notifications import details, services
 from notifications.models import Alert
 from tests.accounts.test_today import TODAY, _overdue_invoice
+from tests.currencies import placeholder_currencies  # noqa: F401  (autouse)
 from tests.fleet.conftest import make_client, make_server
 
 from .conftest import sign_in
