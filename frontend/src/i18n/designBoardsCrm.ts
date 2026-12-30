@@ -2,8 +2,8 @@
 export const CRM_AR: Record<string, string> = {
   // the board
   "Show as a list": "اعرضهم كجدول", "The lead": "العميل", "{name} moved to {stage}.": "{name} اتنقل لمرحلة {stage}.",
-  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وEscape بيلغي.",
-  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وEscape بيلغي.",
+  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، و Escape بيلغي.",
+  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، و Escape بيلغي.",
   "{name} is not over a stage.": "{name} مش فوق أي مرحلة.", "{name} is over {stage}.": "{name} فوق مرحلة {stage}.", "{name} was not moved.": "{name} متنقلش.",
   "{name} was dropped on {stage}: choose the lost reason.": "{name} اتحط في {stage}: اختار سبب الخسارة.", "{name} was dropped on {stage}.": "{name} اتحط في {stage}.",
   "Moving {name} was cancelled. It stays where it was.": "نقل {name} اتلغى. فضل مكانه.",
@@ -73,7 +73,7 @@ export const CRM_AR: Record<string, string> = {
   "After you save, press “Convert to client” above.": "بعد الحفظ، دوس «حوّل لعميل» اللي فوق.",
   // marking it lost
   "Mark as lost": "علّمه إنه خسارة", "Mark lost": "سجّل الخسارة", "Mark {name} lost": "سجّل إننا خسرنا {name}", "Its open follow-ups are cancelled. It can be reopened later.": "المتابعات المفتوحة هتتلغي. وتقدر تفتحه تاني بعدين.", "Lead marked lost.": "اتسجّل إننا خسرناه.",
-  "Reason": "السبب", "Choose a reason": "اختار سبب", "Description · section": "التفاصيل", "This reason needs a few words.": "السبب ده محتاج كلمتين توضيح.",
+  "Reason": "السبب", "Choose a reason": "اختار سبب", "Description · control": "التفاصيل", "This reason needs a few words.": "السبب ده محتاج كلمتين توضيح.",
   // the conversion
   "Convert to client": "حوّل لعميل", "Convert {name} to a client": "حوّل {name} لعميل", "Convert": "حوّله", "Converting…": "بنحوّله…", "{name} is now a client": "{name} بقى عميل", "Record the contract": "سجّل العقد", "Open {name}": "افتح {name}", "Open the client": "افتح صفحة العميل",
   "{name} was created as a customer client in UAT. The lead stays converted and keeps its history.": "اتعمل عميل باسم {name} على بيئة UAT. وصفحة العميل المحتمل فضلت زي ما هي بكل اللي حصل فيها.", "No contract was recorded: the price and terms belong to the client's finance page.": "العقد لسه متسجّلش: السعر والشروط مكانهم صفحة مالية العميل.",

@@ -337,7 +337,7 @@ export function DeploymentPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6 [line-height:normal]">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-        <h1 className="m-0 text-[28px] font-semibold leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">{fill(row && ASKING.has(row.state) ? "Deploy · state" : row && RUNNING.has(row.state) ? "Deploying" : "Deployment")}</h1>
+        <h1 className="m-0 text-[28px] font-semibold leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">{fill(row && ASKING.has(row.state) ? "Deploy · state" : row && RUNNING.has(row.state) ? "Deploying" : "Deployment · section")}</h1>
         {row && <Mono className="max-w-full truncate text-[13px] text-t3">{row.server_label}</Mono>}
         <Link to="/deployments" className="ms-auto text-[13px] font-medium text-t2 hover:text-t1 hover:underline">{fill("All deployments")}</Link>
       </div>

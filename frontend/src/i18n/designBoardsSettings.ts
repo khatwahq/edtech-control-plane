@@ -155,7 +155,7 @@ export const SETTINGS_AR: Record<string, string> = {
   "Only the client's newest signed file can be delivered, and not one that failed.": "بيتبعت آخر ملف متوقّع للعميل بس، ومش ملف فشل قبل كده.",
   "This file goes with a key rotation, and delivering a rotation is not built yet.": "الملف ده تبع تغيير المفتاح، وإرساله من هنا لسه ما اتعملش.",
   "Every server of this client in service has confirmed this file already.": "كل سيرفرات العميل الشغّالة أكّدت استلام الملف ده خلاص.",
-  "This client has no server in service.": "العميل ده مفيش عنده سيرفر شغّال.",
+  "This client has no server in service.": "العميل ده مالوش سيرفر شغّال.",
   "This server has never run a release, so its installer cannot check a features file. Its first deploy ships the file.": "السيرفر ده لسه ما شغّلش أي نسخة، فمش هيقدر يتأكد من ملف المزايا. أول نشر هيبعته معاه.",
   "The person who asked no longer holds the permission to deliver features files.": "اللي طلب ما بقاش عنده صلاحية إرسال ملفات المزايا.",
   "The session the delivery was asked in has ended.": "الجلسة اللي اتطلب منها الإرسال انتهت.",
