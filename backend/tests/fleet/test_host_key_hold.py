@@ -19,7 +19,7 @@ from fleet import services
 from fleet.models import Server
 from tests.rbac.conftest import commit_per_request  # noqa: F401  (a fixture)
 
-from .conftest import make_server, sign_in
+from .conftest import make_release, make_server, sign_in
 
 pytestmark = pytest.mark.django_db
 PURPOSE = "servers.set_host_key"
@@ -143,23 +143,53 @@ def test_a_revert_names_the_version(owner, server, clock):
     assert _values(server) == B
 
 
-def test_the_first_pin_of_a_planned_server_is_a_held_change_told_to_every_owner(
-    clock, django_capture_on_commit_callbacks
-):
+def test_a_new_server_marked_as_set_up_by_hand_waits_the_hour(clock, django_capture_on_commit_callbacks):
     """design/phase-3.md §2.1: the pin is confirmed by an Owner. Entering it is servers.set_host_key with a fresh
-    step-up, like any later change: it starts the 1-hour hold, every Owner hears of it, and moving the server on to
-    provisioned does not end the hold."""
+    step-up, like any later change, and every Owner hears of it. Only Prepare may use it at once: moving the server on
+    to provisioned by hand starts the 1-hour hold."""
     sign_in(clock, "first-pin-owner@example.test", owner=True)
     holder = sign_in(clock, "first-pin@example.test", {"servers.set_host_key": "all", "servers.manage": "all"})
     server = make_server()
     with django_capture_on_commit_callbacks(execute=True):
         answer = _set(holder, clock, server, A)
-    assert answer["host_hold_until"] is not None
+    assert answer["host_hold_until"] is None
     assert (answer["host_prior_address"], answer["host_prior_fingerprint"]) == ("", "")
     assert [message.to for message in mail.outbox] == [["first-pin-owner@example.test"]]
     assert "(none) -> " + A[1] in mail.outbox[0].body
     moved = holder.send("patch", f"/api/servers/{server.pk}/", {"version": _version(server), "status": "provisioned"})
-    assert moved.status_code == 200 and moved.json()["host_hold_until"] == answer["host_hold_until"]
+    assert moved.status_code == 200 and moved.json()["host_hold_until"] is not None
     assert services.host_hold_active(Server.objects.get(pk=server.pk))
     event = AuditEvent.objects.get(action="server.host_key_set")
     assert event.details["old_fingerprint"] == "" and event.details["new_fingerprint"] == A[1]
+
+
+@pytest.mark.usefixtures("commit_per_request")
+def test_a_new_server_takes_its_address_and_key_at_once(owner, clock):
+    """Owner, 17 Dec 2026: no hold before the first prepare. Every Owner is still told, and it is still audited."""
+    server = make_server(status="planned")
+    for values in (A, B):  # the first pin, and a correction of it
+        body = _set(owner, clock, server, values)
+        assert body["host_hold_until"] is None and _values(server) == values
+    message = [m for m in mail.outbox if "address or host key changed" in m.subject][-1]
+    assert "takes effect at once" in message.body and "wait until" not in message.body
+    # guard: unscoped-ok: test
+    event = AuditEvent.objects.filter(action="server.host_key_set", outcome="success").latest("seq")
+    assert event.details["hold_until"] is None and event.details["new_fingerprint"] == B[1]
+    refused = _revert(owner, clock, server)
+    assert (refused.status_code, refused.json()["code"]) == (409, "no_host_hold")
+
+
+@pytest.mark.parametrize("status", ["provisioned", "ready"])
+def test_a_server_already_set_up_keeps_its_hold(owner, clock, status):
+    server = make_server(status=status, address=A[0], ssh_host_key_fingerprint=A[1])
+    assert _set(owner, clock, server, B)["host_hold_until"] is not None
+
+
+def test_a_planned_server_with_a_recorded_release_keeps_its_hold(owner, clock):
+    server = make_server(status="planned", installed_release=make_release(), installed_recorded_at=timezone.now())
+    assert _set(owner, clock, server, A)["host_hold_until"] is not None
+
+
+def test_no_status_leads_back_to_planned():
+    """The rule above depends on it: a server in use can never lose its hold."""
+    assert all(Server.Status.PLANNED not in after for after in services.NEXT_STATUS.values())

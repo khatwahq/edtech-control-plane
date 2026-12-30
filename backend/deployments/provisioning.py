@@ -395,7 +395,8 @@ def _row_of(server: Server, prepare: ServerPrepare, states) -> ServerPrepare:
 @audit.refusals("server.prepare_host_key_confirmed", target_type="server", target_arg="server")
 def confirm_host_key(actor, server: Server, prepare: ServerPrepare, *, fingerprint: str, request=None) -> ServerPrepare:
     """The Owner confirms the presented host key (compared with the provider's console): it is pinned through
-    ``fleet.set_host_key`` (step-up ``servers.set_host_key``, every Owner told, the 1-hour hold, revertable)."""
+    ``fleet.set_host_key`` (step-up ``servers.set_host_key``, every Owner told; the 1-hour hold only when the server
+    was prepared before)."""
     with transaction.atomic():
         actor, _permissions = rbac.lock_actor(actor)
         _owner(actor)
