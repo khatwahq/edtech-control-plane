@@ -80,6 +80,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Add a package in Settings": "ضيف باقة من الإعدادات",
   "Your role cannot read the packages, so the plan's name is typed.": "دورك مش مسموح له يشوف الباقات، فاسم الباقة بيتكتب بالإيد.",
   "There are no packages in Settings yet, so the plan's name is typed.": "لسه مفيش باقات في الإعدادات، فاسم الباقة بيتكتب بالإيد.",
+  "The packages can be read now: leave this field to pick one.": "الباقات ظهرت دلوقتي: اطلع من الخانة عشان تختار واحدة.",
   "The packages could not be loaded, so the plan's name is typed.": "ما قدرناش نحمّل الباقات، فاسم الباقة بيتكتب بالإيد.",
   "Choose the commission terms.": "اختار شروط نسبة الإيراد.",
   // the server's word about one field of the form

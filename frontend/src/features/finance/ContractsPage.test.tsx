@@ -414,6 +414,44 @@ describe("Contracts", () => {
     });
 
     it.each([
+      ["Go", "Everything", null],
+      ["Gold", "Gold", "p1"],
+    ])("when the list comes back while %j is typed, the field stays until it is left, then %s is offered", async (typed, name, linked) => {
+      let answer = () => apiError(500, "server_error");
+      const { user, dialog, store } = await open(() => answer());
+      onTestFinished(setupListeners(store.dispatch));
+      const plan = await dialog.findByRole("textbox", { name: "Plan" });
+      await user.clear(plan);
+      await user.type(plan, typed);
+      answer = list(pack("p1", name));
+      fireEvent.focus(window);
+      expect(await dialog.findByText(/The packages can be read now/)).toBeVisible();
+      expect(plan).toBeVisible();
+      expect(plan).toHaveValue(typed);
+      await user.type(plan, "{Enter}"); // not a way to record a typed name
+      const select = await dialog.findByRole("combobox", { name: "Plan" });
+      await waitFor(() => expect(select).toHaveTextContent(linked ? "Gold" : "Choose the plan"));
+      await user.click(select);
+      expect((await screen.findAllByRole("option")).map((option) => option.textContent?.replace(/[\u2068\u2069]/g, "")).filter((text) => text !== "Choose the plan")).toEqual([name, "Growth"]);
+    });
+
+    it("a name typed while there was no package is linked to the package of that name added since", async () => {
+      const rows: object[] = [];
+      const view = await open(() => Response.json({ results: rows }));
+      onTestFinished(setupListeners(view.store.dispatch));
+      const plan = await view.dialog.findByRole("textbox", { name: "Plan" });
+      await view.user.clear(plan);
+      await view.user.type(plan, "Gold");
+      await view.user.tab();
+      rows.push(pack("p7", "Gold"));
+      fireEvent.focus(window);
+      expect(await view.dialog.findByRole("combobox", { name: "Plan" })).toHaveTextContent("Gold");
+      await record(view);
+      await waitFor(() => expect(view.bodies).toHaveLength(1));
+      expect(view.bodies[0]).toMatchObject({ plan: "Gold", package: "p7" });
+    });
+
+    it.each([
       ["the role may not read packages", ["finance.manage"], list(pack("p1", "Everything")), /Your role cannot read the packages/, false],
       ["the list does not load", READER, () => apiError(500, "server_error"), /could not be loaded/, true],
       ["there are no packages", READER, list(), /no packages in Settings yet/, true],

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { Field } from "@/components/ui/field";
@@ -20,7 +21,8 @@ export interface PlanChoice {
  * The plan a contract is for, picked from the packages in Settings; the contract keeps the name and the package. The plan
  * the newest version was recorded with stays offered when it is not in the list (renamed, archived, or typed before).
  * Nothing new is typed while the list can be read. It is typed, and the form says why, where there is nothing to pick:
- * this person may not read packages, the list did not load, or it is empty.
+ * this person may not read packages, the list did not load, or it is empty. When the list arrives after all, the field
+ * waits until the person leaves it; what was typed is then the package of that name, or is asked for again.
  */
 export function ContractPlanField({ value, recorded, onChange, error }: {
   value: PlanChoice;
@@ -39,30 +41,43 @@ export function ContractPlanField({ value, recorded, onChange, error }: {
     plan,
     package: plan === recorded?.plan ? recorded.package : packages.find((entry) => entry.name === plan)?.id ?? null,
   });
+  const [typing, setTyping] = useState(false);
+  const listed = allowed && packages.length > 0;
+  // typed here, and neither a package picked from the list nor the plan the contract already had
+  const loose = value.plan !== "" && !value.package && value.plan !== recorded?.plan;
+  useEffect(() => {
+    if (!listed || typing || !loose) return;
+    const same = packages.find((entry) => entry.name === value.plan.trim());
+    onChange(same ? { plan: same.name, package: same.id } : { plan: "", package: null });
+  });
   const link = allowed && (
     <Link to="/packages" target="_blank" className="w-fit text-[12px] text-t3 underline underline-offset-2 hover:text-t1">{tx("Add a package in Settings")}</Link>
   );
 
-  if (!allowed || (list.currentData ? !packages.length : list.isError)) {
+  if (typing || !allowed || (list.currentData ? !packages.length : list.isError || loose)) {
     const why = !allowed ? "Your role cannot read the packages, so the plan's name is typed."
+      : listed ? "The packages can be read now: leave this field to pick one."
       : list.currentData ? "There are no packages in Settings yet, so the plan's name is typed."
         : "The packages could not be loaded, so the plan's name is typed.";
     return (
       <div className="flex flex-col gap-1.5">
         <Field required label={tx("Plan")} hint={tx(why)} error={error}>
-          <Input maxLength={100} value={value.plan} onChange={(event) => choose(event.target.value)} />
+          <Input maxLength={100} value={value.plan} onBlur={() => setTyping(false)}
+            onChange={(event) => { setTyping(true); choose(event.target.value); }}
+            // Enter would record the typed name although there is a list to pick from
+            onKeyDown={(event) => { if (event.key === "Enter" && listed) { event.preventDefault(); setTyping(false); } }} />
         </Field>
         {link}
       </div>
     );
   }
-  const names = [...new Set([...packages.map((entry) => entry.name), recorded?.plan, value.plan])].filter((name): name is string => !!name);
+  const names = [...new Set([...packages.map((entry) => entry.name), recorded?.plan, loose ? "" : value.plan])].filter((name): name is string => !!name);
   return (
     <div className="flex flex-col gap-1.5">
-      <LabeledSelect required label={tx("Plan")} value={value.plan} onValueChange={choose} error={error}
+      <LabeledSelect required label={tx("Plan")} value={loose ? "" : value.plan} onValueChange={choose} error={error}
         hint={tx("The commercial name of what the client signed for.")}
         options={[
-          ...(value.plan ? [] : [{ value: "", label: tx(list.currentData ? "Choose the plan" : "Loading packages…"), disabled: true }]),
+          ...(value.plan && !loose ? [] : [{ value: "", label: tx(list.currentData ? "Choose the plan" : "Loading packages…"), disabled: true }]),
           ...names.map((name) => ({ value: name, label: `\u2068${name}\u2069` })),
         ]} />
       {link}
