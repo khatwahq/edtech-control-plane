@@ -1533,6 +1533,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
 | link a payment to an invoice it pays (`POST /api/finance/payments/<id>/allocations/`), or while recording it (`invoice`, `allocate_minor` on the record request: one transaction) | `finance.record_payment` + step-up `finance.payment`; for an invoice with a commission line, `clients.business_metrics` too (403 `business_numbers_hidden`, before any amount is compared) | checked first (403, audited); 404 `not_found`, `invoice_not_found`; one client (409 `other_client`) and currency (409 `currency_mismatch`); a payment (409 `not_a_payment`; recording: 400 `refund_pays_nothing`, `invoice_required`) not reversed (409 `payment_reversed`); an issued invoice (409 `not_issued`, `invoice_void`); within the payment (409 `exceeds_payment`) and what is open (409 `exceeds_open`). No version: it changes no row, and the sums are read under the locks (design/finance.md §1.9) |
 | cancel such a link (`POST /api/finance/allocations/<id>/cancel/`) | the same | a reason (400); once (409 `already_cancelled`); never a cancellation (409 `cannot_cancel_cancellation`); not of a reversed payment, whose links no longer count (409 `payment_reversed`) |
+| read the currencies a client already deals in (`GET /api/finance/clients/<id>/currencies/`) | `finance.view` or `finance.record_payment` | codes only, no amount |
 | read what a payment could pay (`GET /api/finance/clients/<id>/open-invoices/?amount_minor=&currency=`) | `finance.view` | suggestions only; an invoice whose total is hidden gives no open amount and never says it matches |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
@@ -2041,7 +2042,7 @@ Definitions: `docs/design/reports.md`.
 
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
-What a form may offer. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
+What a form may offer, and which currencies new money may use. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
 and GBP); the other lists start empty.
 
 | Action | Who | Server checks |
@@ -2056,14 +2057,36 @@ and GBP); the other lists start empty.
   with its provider.
 - **One default** among the providers, one among the OS images, one among the currencies, and one among each provider's regions and plans; never a hidden one
   (409 `default_hidden`). A new default clears the old one.
+- **EGP is never hidden or renamed** (409 `currency_of_totals`): every total is in it, and a rate has to name it.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.
-- **A currency only says what a form offers.** Finance, expenses and leads never check a code against the list (they may
-  not import `catalogs`, import-linter): money in a hidden or missing currency is still recorded, corrected, credited,
-  refunded and reversed. Its use count is null, never 0: no honest count is possible without reading
-  `finance`, which `catalogs` may not import, and money its readers may not see.
-- **Which currencies.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
+- **New money uses a listed currency.** A currency a person chooses must be on the list and not hidden, else 400
+  `currency_not_listed` with the field's name and one sentence that says where the list is. Checked for: a contract
+  version and its commission terms, a payment or refund, a month's exchange rate (both sides), an expense and its rate's
+  currency (an AI wallet top-up is one), a partner entry, a vendor's default, the default commission terms, a lead's
+  estimate, a server's cost and a server plan's price.
+- **What keeps its currency is never blocked by the list.** An edit, a contract's next version in the same currency, a
+  corrected exchange rate for the same month and pair, a reversal, a credit note, an adjustment and a payment's link to
+  an invoice all keep the currency they have, even if it is hidden now. So does everything the panel computes (drafts,
+  service charges at a price already approved, cost months) and everything a client's server reports: those keep their
+  own checks. Reading, filtering and exporting never ask the list.
+- **Who already uses a currency may go on using it.** A payment or refund, a new contract, a contract's next version
+  and its commission terms, of a client that already has a contract, an invoice, a payment, an adjustment or a service
+  charge in the currency; the repayment of a loan in it; and
+  a new month's exchange rate for a currency that a rate, any of those rows, an expense or a server's cost already
+  holds (never a partner's entry: those records are private and in no report). So can the next bill
+  of a vendor whose own currency it is, or that already has a bill in it, or one billed in it and paid in another (owner,
+  30 Dec); its answer lists those bills' currencies in `billed_in`. The same
+  holds for a partner's entry (`currencies`) and for the cost of a server that had one in it.
+- **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
+  `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
+  transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency
+  whose hiding was saved before that read is refused; a write that read first is kept, even if it is saved after the
+  hiding. A plan's price holds the catalogs' own lock, so there the two never overlap.
+- **A currency has no use count** (null, never 0): no honest count is possible without reading `finance`, which
+  `catalogs` may not import, and money its readers may not see.
+- **Which currencies the list takes.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
   A code with three (KWD, BHD, JOD) or none (JPY) is refused (400 `currency_not_two_decimals`): a server's cost, its
   text on the status pages, and the orders of the client activity page and file still write two decimals for every
   currency, so an amount could be recorded or shown wrongly.
@@ -2148,6 +2171,7 @@ read or written.
 | link a library (`PUT clients/<id>/library/`) | `video.manage` | step-up `video.client`; the version; not an archived client; the client has no library now (`already_linked`), and the library no client (`library_taken`) |
 | unlink it (`DELETE clients/<id>/library/?version=`) | `video.manage` | step-up `video.client`; the version. The row stays, dated |
 | record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead. A plan with no margin: an Owner and a reason (below) |
+| type a client's GPU minutes of a month (`POST clients/<id>/months/<yyyy-mm>/extra/`) | `video.manage` | the version (of that month); not an archived client; a month that has begun. No step-up: it changes no plan, price or library |
 | see the cost list (`GET rates/`) | `video.costs` | read only |
 | record a cost list (`POST rates/`) | an Owner | step-up `video.rates`; the version; the same bounds of the first day |
 | see the selling prices (`GET prices/`) | `video.costs` | read only. `at_or_below_cost` names the items that today's list sells at or below today's cost |
@@ -2168,7 +2192,7 @@ read or written.
 - A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
   shows it. No plan is put on that price list (`409 price_list_too_low`) unless an Owner had recorded the list with a
   reason. Plans already on it stay.
-- A package price above 0 is not compared with a cost: the cost depends on the use, which is not read yet.
+- A package price above 0 is not compared with a cost: the cost depends on the use.
 - Check constraints hold the same shapes. The one for the plan's reason was added as `NOT VALID` (migration 0006):
   Postgres checks every new row and leaves the older ones, which are append-only and cannot get a reason. So a plan
   with no margin and no reason is older than the rule. The comparison with the cost is the service's alone.
@@ -2177,7 +2201,28 @@ read or written.
 - A write without a version answers `428 version_required`; one made on an older version, `409 stale_version`.
 - Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice, and the reason's
   code. Never a price, a markup, a limit, a rate or the note.
-- No price stands in the code or in a setting. The app calls no server and holds no credential.
+- No price stands in the code or in a setting. The app calls no server but for the hourly reading below.
+
+**Reading the use** (`video/usage_client.py`, `video/usage_reader.py`, `video/usage.py`; the command `video_usage_read`,
+hourly in `web`, deploy/RUNBOOK.md step 16c).
+
+- **The credential.** `VSTREAM_ACCOUNT_KEY` is a separate key of the service with the scope `analytics:read`, so it can
+  change nothing there. Only `web` has it: compose hands it to no other service, and production settings stop the
+  default worker, the ssh-worker or the signer that holds it. `beat` and `migrate` cannot be told from `web` by a
+  setting; a test reads the compose files. `check-env.sh` refuses the account-wide key in its place. It is never in the
+  database, an error, an audit event or a log. No request of the panel's API reaches this code (import contract).
+- **The client**: one fixed `https` host, certificates checked, no redirect, no retry, 8 seconds, 1 MB, `GET` only,
+  strict parsing, fixed error codes. A value of a wrong type fails the whole reading. A missing one is kept as null.
+- **What is kept**: a row for today at every run, and a row for another day of the trend when a value is new or changed.
+  Nothing is changed or deleted. One library's failure stops no other. A second run at the same time reads nothing.
+- **Whose day**: the client's that had the library on it. On the day a library moves, the new client's alone.
+- **In the answer** (`use` of `GET clients/<id>/`): this month so far and up to twelve ended months, each with the mean
+  storage, the delivery and the typed GPU minutes, the days read and the ended days missing. A value that is not known
+  is null with a reason (`no_library`, `not_read`, `not_typed`). No cost is worked out yet.
+- **Alert** `video.reading_missing`: a library linked for 26 hours or more with no storage read in the last 26 hours. One
+  per client, opened and closed by the default worker's tick.
+- Audit: `video.extra_usage_recorded` with the month and the version, never the minutes. A reading by the command is no
+  audit event: the row itself is the record.
 
 **A client's library at the service** (`video/library_jobs.py`, `video/library_requests.py`, `remote/video_jobs.py`,
 `remote/vstream.py`; no screen; off by default). These routes answer `404` unless `VIDEO_LIBRARY_ENABLED` is on too.
@@ -2203,8 +2248,12 @@ read or written.
   A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
-  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
-  colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
+  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on.
+  The window that lists the player's features and keyboard keys is off too; the keys still work. The student's watermark
+  is on (`watermark_enabled`) and small, so that the name, phone and date fit a phone; its settings are sent whole. The
+  player's own `watermark` feature is not what draws it and is off, as in the set the platform tested on a real library.
+  A library set up before any of these shows the difference at its next check, and an apply puts it right. The colour
+  is the client's main brand colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
   the player's dark bar: the same rule as the platform's own players. A client with no finished brand in the panel gets
   a neutral grey. A job keeps the colour it was asked with. After a brand change a check shows the difference and an
   apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If

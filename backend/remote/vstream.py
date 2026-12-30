@@ -31,6 +31,7 @@ MAX_BODY = 1024 * 1024
 MAX_PAGES = 40  # the list has 15 libraries on a page unless told otherwise
 MAX_DOMAINS = 200
 MAX_EVENTS = 50
+MAX_NUMBER = 86_400  # of a number among the options, such as seconds
 # printable ASCII without spaces: anything else is refused BEFORE http.client, whose header check quotes the value
 _ADMIN_KEY = re.compile(r"[\x21-\x7e]{16,255}")
 _WORD = re.compile(r"[a-z0-9_]{1,64}")
@@ -170,9 +171,20 @@ def _player(value) -> dict:
     return found
 
 
+def _watermark(value) -> dict:
+    """As ``_player``: the options the panel sets, and no other."""
+    if not isinstance(value, dict):
+        raise ValueError("watermark")
+    return {name: _like(value[name], like) for name, like in video.library_jobs.WATERMARK.items() if name in value}
+
+
 def _like(value, like):
     if isinstance(like, bool):
         return _yes_no(value)
+    if isinstance(like, int | float):
+        if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= MAX_NUMBER:
+            raise ValueError("number")
+        return value
     if isinstance(like, list):
         if not isinstance(value, list) or len(value) > MAX_EVENTS:
             raise ValueError("list")
@@ -193,6 +205,8 @@ _SETTINGS = {
 _LOOSE = {
     "player_settings_source": _word,
     "player_settings": _player,
+    "watermark_enabled": _yes_no,
+    "watermark_settings": _watermark,
     "webhook_url": _url,
     "webhook_enabled": _yes_no,
     "webhook_events": _events,

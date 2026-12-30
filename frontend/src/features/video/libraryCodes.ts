@@ -107,6 +107,8 @@ export const SETTING_TEXT: Record<string, string> = {
   basic_drm_enabled: "Basic DRM",
   player_settings_source: "Source of the player settings",
   player_settings: "Player options",
+  watermark_enabled: "Watermark on the video",
+  watermark_settings: "Look of the watermark",
   webhook_url: "Address that gets the messages",
   webhook_enabled: "Messages to the platform",
   webhook_events: "Kinds of messages",
@@ -121,6 +123,8 @@ export const OPTION_TEXT: Record<string, string> = {
   quizOnTop: "Questions over the video", progressTracking: "Follow the student's progress", resumePlayback: "Go on from where it stopped", shortcuts: "Keyboard shortcuts",
   featuresModal: "Features window", contextMenuBlock: "Block the right-click menu", tokenRefresh: "Renew the viewing link", download: "Download the video",
   screenshot: "Take a picture", screenshotEditor: "Edit the picture", pip: "Picture in picture",
+  opacity: "Opacity", font_size: "Letter size", color: "Colour of the watermark", move_interval_seconds: "Moves every (seconds)", show_ip: "Student's IP address",
+  show_session_code: "Session code",
 };
 export const CONTROL_TEXT: Record<string, string> = {
   play: "Play · control", volume: "Volume · control", fullscreen: "Full screen", speed: "Speed · control", captions: "Subtitles", quality: "Quality · control", seek: "Timeline",

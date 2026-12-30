@@ -93,6 +93,16 @@ def newest_expenses(ledger, vendors) -> dict:
     return {row.vendor_id: row for row in rows}
 
 
+def currencies(ledger, vendors) -> dict:
+    """vendor id -> the currencies of its bills in ``ledger``, by code, in one query: those they were paid in, and
+    those they were billed in when paid in another."""
+    found: dict = {}
+    rows = ledger.filter(vendor__in=vendors).order_by().values_list("vendor_id", "currency", "fx_currency")
+    for vendor_id, *codes in rows.distinct():
+        found.setdefault(vendor_id, set()).update(code for code in codes if code)
+    return {vendor_id: sorted(codes) for vendor_id, codes in found.items()}
+
+
 def _money(row: Expense) -> dict:
     return {"amount_minor": row.amount_minor, "currency": row.currency, "exponent": exponent(row.currency)}
 

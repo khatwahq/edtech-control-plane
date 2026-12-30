@@ -80,6 +80,12 @@ fi
 if [ -n "$sign_kek" ] && { [ "$sign_kek" = "$data_kek" ] || [ "$sign_kek" = "$ssh_kek" ]; }; then
     problem "SIGN_KEK must differ from DATA_KEK and SSH_KEK (one key per purpose)"
 fi
+# The video service's two credentials: the reading one is the backend's, the account-wide one the ssh-worker's only.
+video_read="$(value_of VSTREAM_ACCOUNT_KEY || true)"
+if [ -n "$video_read" ] && [ "$video_read" = "$(value_of VSTREAM_ADMIN_KEY || true)" ]; then
+    problem "VSTREAM_ACCOUNT_KEY must differ from VSTREAM_ADMIN_KEY (a separate key with the scope analytics:read only)"
+fi
+unset video_read
 hold_minutes="$(value_of FEATURES_HOLD_MINUTES || true)"
 if [ -n "$hold_minutes" ] && ! { [[ "$hold_minutes" =~ ^[1-9][0-9]{1,3}$ ]] && [ "$hold_minutes" -ge 60 ] && [ "$hold_minutes" -le 1440 ]; }; then
     problem "FEATURES_HOLD_MINUTES must be a number of minutes from 60 to 1440 (empty = 60)"
