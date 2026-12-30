@@ -161,7 +161,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Last report": "آخر تقرير",
   "Monthly cost": "التكلفة الشهرية",
   "stale": "قديم",
-  "UAT": "UAT",
+  "UAT": "تجربة",
   "Live": "لايف",
   "Planned": "متخطط",
   "Provisioned": "اتجهّز",

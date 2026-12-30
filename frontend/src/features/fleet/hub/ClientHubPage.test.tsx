@@ -143,6 +143,19 @@ describe("Client hub", () => {
     expect((card.textContent ?? "").replace("client-a", "").match(/[A-Za-z']{2,}/g)).toBeNull();
   });
 
+  it.each([["uat", "تجربة"], ["live", "لايف"]] as const)("in Arabic the stage and the server's environment are Arabic (%s)", async (stage, word) => {
+    const answer = (request: Request, url: URL) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json({ ...CLIENT, stage }) : serve(request, url));
+    renderApp("/clients/c1", { ...meWith("clients.view", "servers.view", "servers.manage"), language: "ar" }, answer);
+    // the page's header and the Overview card
+    await waitFor(() => expect(screen.getAllByText(word).length).toBeGreaterThanOrEqual(2));
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live|Staging|Production)\b/);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "المنصة" }));
+    expect(await screen.findByText("دومين الإنتاج")).toBeVisible();
+    expect(screen.getByText("عنوان سيرفر التجربة")).toBeVisible();
+    expect(screen.getAllByText(stage === "live" ? "إنتاج" : "تجربة").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live|Staging|Production)\b/);
+  });
+
   it("the People tab lists the contacts; Add person only with clients.manage", async () => {
     renderApp("/clients/c1?tab=people", meWith("clients.view"), serve);
     expect(await screen.findByText("Pat Contact")).toBeVisible();

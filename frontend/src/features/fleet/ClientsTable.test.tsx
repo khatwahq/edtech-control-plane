@@ -125,6 +125,15 @@ describe("Clients table", () => {
     expect((dialog.textContent ?? "").match(/[A-Za-z']{2,} [A-Za-z']{2,}/g)).toBeNull();
   });
 
+  it("in Arabic a client's stage is «تجربة» or «لايف», on the tabs and in the rows", async () => {
+    renderApp("/clients", { ...meWith("clients.manage"), language: "ar" }, serve());
+    const alpha = (await screen.findByRole("link", { name: "Alpha" })).closest("tr, [role=row]") as HTMLElement;
+    expect(within(alpha).getByText(/^(تجربة|لايف)$/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /تجربة/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /لايف/ })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live)\b/);
+  });
+
   it("selects all rows on the page, and the archived tab offers Restore instead", async () => {
     const user = userEvent.setup();
     renderApp("/clients?status=archived", meWith("clients.manage"), serve());
