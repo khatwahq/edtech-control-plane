@@ -147,6 +147,7 @@
     "/finance/invoices": {"page": "/finance/invoices", "api": ["finance/invoices/"]},
     "/finance/revenue": {"page": "/finance/revenue", "note": "the Revenue tab: this month's share per client and the last 12 months", "api": [{"path": "finance/revenue-share/", "check": ["results", "series"]}]},
     "/finance/revenue/by-month": {"page": "/finance/revenue/by-month", "note": "paid and outstanding are not shown apart here (PR F8)", "api": [{"path": "finance/revenue/", "check": ["clients", "providers", "fleet.revenue", "fleet.cost"]}]},
+    "/settings": {"page": "/settings", "api": ["me/", "finance/settings/"]},
     "/roles": {"page": "/roles", "api": ["roles/", "permissions/"]},
     "/staff": {"page": "/staff", "api": ["users/"]},
     "/pipeline": {

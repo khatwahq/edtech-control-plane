@@ -72,7 +72,7 @@ describe("Feature packages page", () => {
   it("shows only the tabs with a page this person may open", async () => {
     renderApp("/packages", MANAGER, serve());
     const tabs = within(await screen.findByRole("navigation", { name: "Settings" }));
-    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["Catalogs and packages", "Security"]);
+    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Catalogs and packages", "Security"]);
   });
 
   it("updates each client on an older version by its own button, with the reason", async () => {

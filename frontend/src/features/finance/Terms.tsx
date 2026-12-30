@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { CurrencySelect } from "@/components/ui/currency-select";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
@@ -125,10 +126,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
       )}
       {withCurrency && draft.model && (
         <>
-          <Field label={tx("Currency")} hint={tx("Its three-letter code, in capitals. Leave empty to use each contract version's currency.")}>
-            <Input maxLength={3} autoCapitalize="characters" value={draft.currency}
-              onChange={(event) => set({ currency: event.target.value.toUpperCase() })} />
-          </Field>
+          <CurrencySelect label={tx("Currency")} hint={tx("Leave empty to use each contract version's currency.")} none={tx("Each version's currency")}
+            value={draft.currency} onValueChange={(currency) => set({ currency })} />
           <FormError message={say(errors.currency)} />
         </>
       )}

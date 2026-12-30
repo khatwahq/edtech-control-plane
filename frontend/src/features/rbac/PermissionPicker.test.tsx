@@ -2,50 +2,62 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { PermissionPicker } from "./PermissionPicker";
+import { setAll } from "./permissionRules";
 import type { Permission } from "./rbacApi";
 
 const catalog: Permission[] = [
-  { key: "users.view", label: "View users", scopes: ["own", "all"], dangerous: false },
-  { key: "roles.manage", label: "Manage roles", scopes: ["all"], dangerous: true },
+  { key: "crm.view", label: "server label", scopes: ["own", "all"], dangerous: false },
+  { key: "roles.manage", label: "server label", scopes: ["all"], dangerous: true },
+  { key: "made.up", label: "A permission of a newer server", scopes: ["all"], dangerous: false },
 ];
 
 describe("PermissionPicker", () => {
-  it("groups permissions, explains danger and shows pending grants and scope restrictions", async () => {
-    const user = userEvent.setup();
+  it("shows plain sentences in groups, which ones ask each time, a waiting grant and what this person cannot give", () => {
     render(
-      <PermissionPicker
-        value={{ "roles.manage": "all" }}
-        onChange={vi.fn()}
-        catalog={catalog}
-        actorPermissions={{ "roles.manage": "all" }}
-        grants={[{ key: "roles.manage", scope: "all", added_at: null, effective_at: "2099-01-01T00:00:00Z" }]}
-      />,
+      <PermissionPicker value={{ "roles.manage": "all" }} onChange={vi.fn()} catalog={catalog} actorPermissions={{ "roles.manage": "all" }}
+        grants={[{ key: "roles.manage", scope: "all", added_at: null, effective_at: "2099-01-01T00:00:00Z" }]} />,
     );
-    const users = within(screen.getByRole("group", { name: "users" }));
-    expect(users.getByRole("heading", { name: "users Permissions" })).toBeVisible();
-    expect(users.getByRole("switch", { name: /View users/ })).toBeDisabled();
-    expect(users.getByText("You can only grant what you hold at this scope.")).toBeVisible();
-    await user.click(screen.getByRole("tab", { name: "roles" }));
-    const roles = within(screen.getByRole("group", { name: "roles" }));
-    expect(roles.getByText("Dangerous")).toBeVisible();
-    expect(roles.getByText("Granting it needs a fresh authenticator code, and holders get it only after a 24-hour wait. All Owners are notified.")).toBeVisible();
-    expect(roles.getByText(/Waiting until/)).toHaveTextContent("Waiting until 1 Jan 2099, 02:00");
+    const crm = within(screen.getByRole("region", { name: "CRM" }));
+    expect(crm.getByRole("switch", { name: "View leads without contact data" })).toBeDisabled();
+    expect(crm.getByText("You can only give what you hold yourself.")).toBeVisible();
+    expect(crm.queryByText("Asks each time")).toBeNull();
+    const team = within(screen.getByRole("region", { name: "Team" }));
+    expect(team.getByRole("switch", { name: "Create, edit and delete roles" })).toBeChecked();
+    expect(team.getByText("Asks each time")).toBeVisible();
+    expect(team.getByText(/^Starts/)).toHaveTextContent("Starts 1 Jan 2099, 02:00");
+    // a permission this version has no sentence for is still shown, with the server's words
+    expect(within(screen.getByRole("region", { name: "Other" })).getByRole("switch", { name: "A permission of a newer server" })).toBeVisible();
   });
 
-  it("adds a permission, updates its scope, and removes it without losing other grants", async () => {
+  it("adds a permission at the narrowest reach, widens it, and removes it without losing other grants", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    const props = { catalog, onChange, actorPermissions: { "users.view": "all" } as const };
+    const props = { catalog, onChange, actorPermissions: { "crm.view": "all" } as const };
     const previous = { "roles.manage": "all" } as const;
     const { rerender } = render(<PermissionPicker {...props} value={previous} />);
-    await user.click(screen.getByRole("switch", { name: /View users/ }));
-    expect(onChange).toHaveBeenLastCalledWith({ ...previous, "users.view": "own" });
-    rerender(<PermissionPicker {...props} value={{ ...previous, "users.view": "own" }} />);
+    const view = () => screen.getByRole("switch", { name: "View leads without contact data" });
+    await user.click(view());
+    expect(onChange).toHaveBeenLastCalledWith({ ...previous, "crm.view": "own" });
+    rerender(<PermissionPicker {...props} value={{ ...previous, "crm.view": "own" }} />);
     await user.click(screen.getByRole("radio", { name: "All" }));
-    expect(onChange).toHaveBeenLastCalledWith({ ...previous, "users.view": "all" });
-    await user.click(screen.getByRole("switch", { name: /View users/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ ...previous, "crm.view": "all" });
+    await user.click(view());
     expect(onChange).toHaveBeenLastCalledWith(previous);
-    rerender(<PermissionPicker {...props} value={{ "users.view": "own" }} actorPermissions={{ "users.view": "own" }} />);
-    expect(screen.getByRole("radio", { name: "All" })).toBeDisabled();
+    onChange.mockClear();
+    rerender(<PermissionPicker {...props} value={{ "crm.view": "own" }} actorPermissions={{ "crm.view": "own" }} />);
+    await user.click(screen.getByRole("radio", { name: /^All/ }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is read only without onChange", () => {
+    render(<PermissionPicker value={{ "crm.view": "own" }} catalog={catalog} actorPermissions={{ "crm.view": "all", "roles.manage": "all", "made.up": "all" }} />);
+    for (const one of screen.getAllByRole("switch")) expect(one).toBeDisabled();
+    expect(screen.queryByText("You can only give what you hold yourself.")).toBeNull();
+  });
+
+  it("Select all and Clear all change only what this person may change", () => {
+    expect(setAll(catalog, { "roles.manage": "all" }, { "crm.view": "own" }, true)).toEqual({ "roles.manage": "all", "crm.view": "own" });
+    expect(setAll(catalog, { "roles.manage": "all", "crm.view": "own" }, { "crm.view": "own" }, false)).toEqual({ "roles.manage": "all" });
+    expect(setAll(catalog, { "crm.view": "all" }, { "crm.view": "own" }, false)).toEqual({ "crm.view": "all" });
   });
 });

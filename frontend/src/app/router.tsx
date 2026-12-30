@@ -52,6 +52,7 @@ import { PackagesPage } from "@/features/packages/PackagesPage";
 import { ConflictPage } from "@/features/finance/ConflictPage";
 import { FleetStatusPage } from "@/features/status/FleetStatusPage";
 import { ServerStatusPage } from "@/features/status/ServerStatusPage";
+import { GeneralPage } from "@/features/settings/GeneralPage";
 import { RolesPage } from "@/features/rbac/RolesPage";
 import { ReleasesPage } from "@/features/releases/ReleasesPage";
 import { StaffPage } from "@/features/rbac/StaffPage";
@@ -119,6 +120,11 @@ export const routes: RouteObject[] = [
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
               // a conflicting monthly report (FQ12): finance.view itself, as the API asks; reached from its alert's link
               { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
+              { path: "settings", element: <GeneralPage /> },
+              { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+              { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
+              { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
+              { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
               { path: "catalogs", element: <RequirePermission permission="servers.manage"><CatalogsPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               { path: "packages/:id", element: <RequirePermission anyOf={packageManagers}><PackageEditorPage /></RequirePermission> },
@@ -150,13 +156,9 @@ export const routes: RouteObject[] = [
               {
                 element: <SettingsLayout />,
                 children: [
-                  { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
-                  { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
-                  { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
                   { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
-                  { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

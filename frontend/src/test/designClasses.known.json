@@ -437,18 +437,6 @@
   "text-gray-600": 1,
   "text-muted-foreground": 3
  },
- "features/finance/FinanceSettingsPage.tsx": {
-  "bg-white": 1,
-  "border-gray-100": 1,
-  "text-foreground": 1,
-  "text-gray-600": 1,
-  "text-gray-800": 1,
-  "text-muted-foreground": 8
- },
- "features/finance/FxRatesPage.tsx": {
-  "text-gray-600": 1,
-  "text-muted-foreground": 4
- },
  "features/finance/MoneyChart.tsx": {
   "bg-white": 1,
   "text-gray-800": 1
@@ -618,58 +606,6 @@
  },
  "features/packages/MacRotation.tsx": {
   "text-muted-foreground": 5
- },
- "features/rbac/InviteStaffDialog.tsx": {
-  "mr-2": 1
- },
- "features/rbac/PermissionPicker.tsx": {
-  "bg-amber-50": 1,
-  "bg-gray-200": 1,
-  "bg-gray-50": 1,
-  "bg-white": 1,
-  "text-amber-800": 2,
-  "text-gray-600": 3
- },
- "features/rbac/RolesPage.tsx": {
-  "bg-blue-50": 1,
-  "bg-gray-50": 1,
-  "bg-red-50": 1,
-  "bg-white": 2,
-  "border-white": 1,
-  "left-3": 1,
-  "mr-2": 1,
-  "pl-10": 1,
-  "text-blue-500": 1,
-  "text-blue-600": 1,
-  "text-blue-800": 1,
-  "text-gray-400": 1,
-  "text-gray-500": 2,
-  "text-gray-900": 1,
-  "text-green-500": 1,
-  "text-red-600": 1,
-  "text-red-800": 1
- },
- "features/rbac/StaffDetails.tsx": {
-  "bg-blue-50": 1,
-  "bg-gray-50": 2,
-  "bg-green-50": 1,
-  "text-blue-700": 1,
-  "text-gray-500": 1,
-  "text-gray-600": 1,
-  "text-green-700": 1
- },
- "features/rbac/StaffPage.tsx": {
-  "bg-gray-50": 1,
-  "bg-white": 3,
-  "left-3": 1,
-  "pl-10": 1,
-  "text-gray-400": 1,
-  "text-gray-500": 1
- },
- "features/rbac/StaffRolePicker.tsx": {
-  "bg-amber-50": 1,
-  "text-amber-700": 1,
-  "text-gray-500": 2
  },
  "features/releases/ReleaseRebuilds.tsx": {
   "text-gray-500": 6,

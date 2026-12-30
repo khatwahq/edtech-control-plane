@@ -1,14 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, meWith, requestsOf } from "@/test/api";
+import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { FxRate } from "./financeApi";
 
-// Made-up rates between the test currencies XTS and XXX.
+// Made-up rates between the currencies USD and EGP.
 const CURRENT: FxRate = {
-  id: "r2", month: "2026-11", from_currency: "XTS", to_currency: "XXX", rate: "48.125", source_note: "Made-up sheet",
+  id: "r2", month: "2026-11", from_currency: "USD", to_currency: "EGP", rate: "48.125", source_note: "Made-up sheet",
   entered_by: { id: "u9", name: "Fin Ance" }, entered_at: "2026-12-02T09:00:00Z", current: true,
 };
 const OLD: FxRate = { ...CURRENT, id: "r1", rate: "47", source_note: "", entered_at: "2026-12-01T09:00:00Z", current: false };
@@ -44,11 +44,11 @@ async function confirmStepUp(user: ReturnType<typeof userEvent.setup>) {
 async function fill(user: ReturnType<typeof userEvent.setup>, values: { month: string; from: string; to: string; rate: string; note?: string }) {
   await user.click(await screen.findByRole("button", { name: "Enter a rate" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Enter an exchange rate" }));
-  await user.type(dialog.getByLabelText("Month"), values.month);
-  await user.type(dialog.getByLabelText("From currency"), values.from);
-  await user.type(dialog.getByLabelText("To currency"), values.to);
+  if (values.month) await chooseOption(user, dialog.getByRole("combobox", { name: "Month" }), values.month);
+  await chooseOption(user, dialog.getByRole("combobox", { name: "From currency" }), values.from);
+  await chooseOption(user, dialog.getByRole("combobox", { name: "To currency" }), values.to);
   await user.type(dialog.getByLabelText("Rate"), values.rate);
-  if (values.note) await user.type(dialog.getByLabelText("Source note"), values.note);
+  if (values.note) await user.type(dialog.getByLabelText("Where the rate is from (optional)"), values.note);
   await user.click(dialog.getByRole("button", { name: "Save rate" }));
   return dialog;
 }
@@ -64,24 +64,26 @@ describe("Exchange rates", () => {
     renderApp("/finance/rates", meWith("finance.view"), serve([CURRENT, OLD]).handler);
     const table = await screen.findByRole("table", { name: "Exchange rates" });
     const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^Nov 2026XTS to XXX48\.125Made-up sheetFin Ance, .*In use$/),
-      expect.stringMatching(/^Nov 2026XTS to XXX47—Fin Ance, .*Replaced$/),
+    expect(rows.map((row) => within(row).getAllByRole("cell").slice(1).map((cell) => cell.textContent))).toEqual([
+      ["1 USD = 48.125 EGPIn use", "Made-up sheet", expect.stringMatching(/^Fin Ance2 Dec 2026/), "In use"],
+      ["1 USD = 47 EGPReplaced", "—", expect.stringMatching(/^Fin Ance1 Dec 2026/), "Replaced"],
     ]);
+    expect(within(rows[0]!).getAllByRole("cell")[0]).toHaveTextContent(/^Nov 2026/);
     expect(screen.queryByRole("button", { name: "Enter a rate" })).toBeNull();
-    expect(screen.getByText("Only someone with finance.manage can enter a rate.")).toBeVisible();
+    expect(screen.getByText("Only someone who may change the finance settings can enter a rate.")).toBeVisible();
     expect(within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").map((link) => link.textContent))
-      .toEqual(["Finance settings", "Exchange rates"]);
+      .toEqual(["General", "Security", "Invoices"]);
+    expect(within(screen.getByRole("navigation", { name: "Invoices" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["Finance settings", "Exchange rates"]);
   });
 
   it("finance.manage enters a rate as a string, naming the rate it replaces, after a fresh code", async () => {
     const user = userEvent.setup();
     const { handler, bodies } = serve([CURRENT, OLD]);
     const { fetch } = renderApp("/finance/rates", meWith("finance.manage"), handler);
-    await fill(user, { month: "2026-11", from: "xts", to: "xxx", rate: "49.5", note: "Made-up bank" });
+    await fill(user, { month: "Nov 2026", from: "USD", to: "EGP", rate: "49.5", note: "Made-up bank" });
     await confirmStepUp(user);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Enter an exchange rate" })).toBeNull());
-    expect(bodies).toEqual([{ month: "2026-11", from_currency: "XTS", to_currency: "XXX", rate: "49.5", source_note: "Made-up bank", replaces: "r2" }]);
+    expect(bodies).toEqual([{ month: "2026-11", from_currency: "USD", to_currency: "EGP", rate: "49.5", source_note: "Made-up bank", replaces: "r2" }]);
     expect(typeof bodies[0]!.rate).toBe("string");
     expect(requestsOf(fetch).join("\n")).not.toContain("246810");
   });
@@ -90,17 +92,16 @@ describe("Exchange rates", () => {
     const user = userEvent.setup();
     const { handler, bodies } = serve([CURRENT]);
     renderApp("/finance/rates", meWith("finance.manage"), handler);
-    await fill(user, { month: "2026-10", from: "XTS", to: "XXX", rate: "3" });
+    await fill(user, { month: "Oct 2026", from: "USD", to: "EGP", rate: "3" });
     await confirmStepUp(user);
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]!.replaces).toBeNull();
   });
 
   it.each([
-    [{ month: "11-2026", from: "XTS", to: "XXX", rate: "1" }, "Give the month as YYYY-MM."],
-    [{ month: "2026-11", from: "XT", to: "XXX", rate: "1" }, "Give a currency as its three-letter ISO code, in capitals."],
-    [{ month: "2026-11", from: "XXX", to: "XXX", rate: "1" }, "A rate converts between two different currencies."],
-    [{ month: "2026-11", from: "XTS", to: "XXX", rate: "1,5" }, "Write the rate in digits, with at most one dot."],
+    [{ month: "", from: "USD", to: "EGP", rate: "1" }, "Choose the month."],
+    [{ month: "Nov 2026", from: "EGP", to: "EGP", rate: "1" }, "A rate converts between two different currencies."],
+    [{ month: "Nov 2026", from: "USD", to: "EGP", rate: "1,5" }, "Write the rate in digits, with at most one dot."],
   ])("checks the form before anything is sent (%j)", async (values, message) => {
     const user = userEvent.setup();
     const { handler, bodies } = serve([]);
@@ -114,7 +115,7 @@ describe("Exchange rates", () => {
     const user = userEvent.setup();
     const { handler } = serve([CURRENT], () => apiError(409, "stale_version", { replaces: "r9" }));
     const { fetch } = renderApp("/finance/rates", meWith("finance.manage"), handler);
-    const dialog = await fill(user, { month: "2026-11", from: "XTS", to: "XXX", rate: "50" });
+    const dialog = await fill(user, { month: "Nov 2026", from: "USD", to: "EGP", rate: "50" });
     await confirmStepUp(user);
     expect(await dialog.findByText(/Someone else entered a rate for this month and pair meanwhile/)).toBeVisible();
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "GET /api/finance/fx-rates/")).toHaveLength(2));
@@ -124,7 +125,7 @@ describe("Exchange rates", () => {
     const user = userEvent.setup();
     const { handler } = serve([], () => apiError(400, "month_in_future"));
     renderApp("/finance/rates", meWith("finance.manage"), handler);
-    const dialog = await fill(user, { month: "2026-12", from: "XTS", to: "XXX", rate: "2" });
+    const dialog = await fill(user, { month: "Dec 2026", from: "USD", to: "EGP", rate: "2" });
     await confirmStepUp(user);
     expect(await dialog.findByText("A rate is entered for this month or an earlier one.")).toBeVisible();
   });
