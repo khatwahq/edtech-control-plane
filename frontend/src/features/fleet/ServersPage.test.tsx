@@ -51,7 +51,7 @@ describe("Servers page", () => {
     renderApp("/servers", VIEWER, serve());
     await screen.findByRole("row", { name: /client-01-prod/ });
     expect(names()).toEqual(["client-02-uat", "client-03-prod", "client-01-prod", "spare-1"]);
-    expect(screen.getByRole("link", { name: "client-01-prod" })).toHaveAttribute("href", "/fleet/servers/s1/status");
+    expect(screen.getByRole("link", { name: "client-01-prod" })).toHaveAttribute("href", "/servers/s1");
     expect(screen.getByText("4 of 4 servers · click a row to open the server page")).toBeVisible();
   });
 

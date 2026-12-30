@@ -220,7 +220,7 @@ export function ServersPage() {
             <Table busy={loading}>
               {loading ? LOADING : shown.map(({ row, closed: word }) => (
                 <ServerRow key={row.id} row={row} now={now} closed={word}
-                  to={word ? detailsOf(row.id) : `/fleet/servers/${encodeURIComponent(row.id)}/status`} state={word ? { fromList: true } : undefined} />
+                  to={word ? detailsOf(row.id) : `/servers/${encodeURIComponent(row.id)}`} state={word ? { fromList: true } : undefined} />
               ))}
             </Table>
             {closed && [archived, ended].some((list) => list.currentData?.next) && <p role="note" className="m-0 px-3.5 pt-2 text-[12.5px] text-t3">{tx("Only the first 100 of each kind are listed here, by name.")}</p>}
