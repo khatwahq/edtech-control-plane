@@ -20,18 +20,25 @@ _NOT_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]"
 _CELL_MAX = 32_767  # Excel's own limit
 _DAY_ZERO = date(1899, 12, 30)  # day 0 of Excel's calendar
 CONTENT_TYPE = f"{_TYPES}.sheet"
-_BOLD, _DAY, _TWO = 1, 2, 3  # places in cellXfs below
+_BOLD, _DAY = 1, 2  # places in cellXfs below
+# a number shows as many decimals as it was given, zeros included: 1.500 KWD, 500 JPY, 1500.00 EGP
+_DECIMALS = {0: 3, 1: 4, 2: 5, 3: 6}
+_MORE = 7  # two at least and eight at most: a small amount in dollars, an exchange rate
 _ZIP_DAY = (1980, 1, 1, 0, 0, 0)  # the same rows give the same bytes, so the same sha256
 
 _STYLES = (
     f'{_HEAD}<styleSheet xmlns="{_MAIN}">'
-    '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/></numFmts>'
+    '<numFmts count="4"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/>'
+    '<numFmt numFmtId="165" formatCode="#,##0.0"/><numFmt numFmtId="166" formatCode="#,##0.000"/>'
+    '<numFmt numFmtId="167" formatCode="#,##0.00######"/></numFmts>'
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
     '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
     '</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>'
-    '<cellXfs count="4"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/>'
-    '<xf numFmtId="4" applyNumberFormat="1"/></cellXfs>'
+    '<cellXfs count="8"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/>'
+    '<xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/>'
+    '<xf numFmtId="4" applyNumberFormat="1"/><xf numFmtId="166" applyNumberFormat="1"/>'
+    '<xf numFmtId="167" applyNumberFormat="1"/></cellXfs>'
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
 )
 
@@ -55,13 +62,19 @@ def _cell(place: str, value) -> str:
     if isinstance(value, bool):
         return _text(place, "yes" if value else "no")
     if isinstance(value, Decimal):
-        style = _TWO if value.as_tuple().exponent >= -2 else 0  # an exchange rate keeps every decimal it has
+        style = _DECIMALS.get(max(0, -value.as_tuple().exponent), _MORE)
         return f'<c r="{place}" s="{style}"><v>{value:f}</v></c>'
     if isinstance(value, int):
         return f'<c r="{place}"><v>{value}</v></c>'
     if isinstance(value, date) and not isinstance(value, datetime):
         return f'<c r="{place}" s="{_DAY}"><v>{(value - _DAY_ZERO).days}</v></c>'
     return _text(place, str(value))
+
+
+def _width(heading: str, column: str, rows: list[dict]) -> int:
+    """Wide enough for the heading and the texts under it, up to a limit."""
+    longest = max((len(row[column]) for row in rows if isinstance(row.get(column), str)), default=0)
+    return max(12, min(60, max(len(heading) + 4, longest + 2)))
 
 
 def _sheet(headings: list[str], columns: list[str], rows: list[dict], right_to_left: bool) -> str:
@@ -72,8 +85,8 @@ def _sheet(headings: list[str], columns: list[str], rows: list[dict], right_to_l
         cells = "".join(_cell(f"{n}{number}", row.get(c)) for n, c in zip(names, columns, strict=True))
         lines.append(f'<row r="{number}">{cells}</row>')
     widths = "".join(
-        f'<col min="{i}" max="{i}" width="{max(12, min(40, len(h) + 4))}" customWidth="1"/>'
-        for i, h in enumerate(headings, start=1)
+        f'<col min="{i}" max="{i}" width="{_width(h, c, rows)}" customWidth="1"/>'
+        for i, (h, c) in enumerate(zip(headings, columns, strict=True), start=1)
     )
     view = ' rightToLeft="1"' if right_to_left else ""
     return (

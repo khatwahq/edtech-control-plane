@@ -168,4 +168,4 @@ def _create(actor, data, attempt: dict, request) -> ReportFile:
         # last, so that a proof is spent only on a file that is otherwise allowed; one code, one file
         accounts.require_step_up(getattr(request, "staff_session", None), exports.PURPOSE)
         _audit(locked, request, attempt, sheets=len(sheets), sha256=digest)
-    return ReportFile(f"report-{key}-{timezone.localdate():%Y-%m-%d}.xlsx", content, digest)
+    return ReportFile(f"report-{key}-{timezone.localtime():%Y-%m-%d-%H%M}.xlsx", content, digest)

@@ -282,6 +282,16 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
 PARTIAL_ALERT = "clients.golive_partial"
 
 
+def _partial_text(name: str, servers: list[str]) -> str:
+    """In both languages: whoever reads it has to act. A check alone can find it too, with no go-live before it."""
+    labels = ", ".join(servers)
+    return (
+        f"العميل {name} لسه في UAT، بس السيرفرات دي متعلّمة Live أو ممكن تكون: {labels}. اطلب الانتقال لـ Live "
+        f"تاني عشان يكمل. | Client {name} is still in UAT, but these servers are or may be marked Live: {labels}. "
+        "Ask for go-live again to finish it."
+    )
+
+
 def _partial(client: Client) -> list[str]:
     """The servers in service that are, or may be, marked Live while the client is not. The alert says the same: it is
     opened, closed, or replaced when it names others. The caller holds the client's lock."""
@@ -298,8 +308,7 @@ def _partial(client: Client) -> list[str]:
         Severity.CRITICAL,
         subject_type=Subject.CLIENT,
         subject_id=client.pk,
-        text=f"Go-live of client {client.name} stopped half way: {', '.join(found)} may be marked Live already, and "
-        "the client is still in UAT. Ask for go-live again to finish it.",
+        text=_partial_text(client.name, found),
         dedupe=dedupe,
         link=f"/clients/{client.pk}",
     )

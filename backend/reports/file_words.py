@@ -13,7 +13,7 @@ SHEETS = {
     "money_by_month": ("Money by month", "الفلوس بالشهر"),
     "collected_by_kind": ("Collected, for what", "التحصيل مقابل إيه"),
     "largest_clients": ("Largest clients", "أكبر العملاء"),
-    "late_invoices": ("Latest unpaid invoices", "أكتر فواتير متأخرة"),
+    "late_invoices": ("Most overdue invoices", "أكتر فواتير متأخرة"),
     "attention": ("Needs attention", "محتاج تدخّل"),
     "week_collected": ("Collected in 7 days", "تحصيل آخر 7 أيام"),
     "week_students": ("Students, 7 days", "الطلاب في 7 أيام"),
