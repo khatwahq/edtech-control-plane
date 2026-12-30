@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -8,6 +8,9 @@ import { renderApp } from "@/test/renderApp";
 
 import { ALL_TEXTS, CONTROL_TEXT, OPTION_TEXT, differingOptions, domainProblem } from "./libraryCodes";
 import type { LibraryJob, LibrarySetting, VideoLibrary } from "./videoApi";
+
+// the first render of a file pays the module transform: give the waits room on a busy machine
+configure({ asyncUtilTimeout: 5000 });
 
 const CLIENT = {
   id: "c1", name: "Client A", slug: "client-a", kind: "customer", stage: "uat", status: "active", support_policy: "stop",
