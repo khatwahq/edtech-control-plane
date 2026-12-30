@@ -34,14 +34,14 @@ export function RootRecovery({ view, run }: { view: PrepareView; run: PrepareRun
           forgotten: <b>Manage</b>, then <b>Password reset</b>.
         </li>
         <li>
-          Run: <code className="break-all">rm /etc/ssh/sshd_config.d/00-hardening.conf &amp;&amp; systemctl reload ssh</code>
+          Run: <code className="break-words">rm /etc/ssh/sshd_config.d/00-hardening.conf &amp;&amp; systemctl reload ssh</code>
         </li>
         <li>
           {end ? (
             <>
-              Run: <code className="break-all">grep -cF &apos;{end}&apos; /root/.ssh/authorized_keys</code> (the end of the panel&apos;s present
+              Run: <code className="break-words">grep -cF &apos;{end}&apos; /root/.ssh/authorized_keys</code> (the end of the panel&apos;s present
               key). If it prints 0, add the key line that this dialog shows after <b>Run again</b>. An older line ending{" "}
-              <code className="break-all">cp-bootstrap-{view.server.label}</code> does not count.
+              <code className="break-words">cp-bootstrap-{view.server.label}</code> does not count.
             </>
           ) : (
             <>The panel&apos;s key has expired. Press <b>Run again</b>, make a new key, and add the line that this dialog then shows.</>
