@@ -17,7 +17,7 @@ from deployments.models import ServerPrepare
 from fleet.models import AccessKey, ClientContact, Server
 from monitoring.models import ProviderInstance, ProviderSync, ServerHealth
 from onboarding import readiness, services
-from onboarding.models import STEP_KEYS, STEPS, Onboarding
+from onboarding.models import OPTIONAL_STEPS, STEP_KEYS, STEPS, Onboarding
 from releases.models import Release
 
 from .conftest import (
@@ -50,7 +50,8 @@ def states(draft):
 
 def test_the_steps_are_the_checks():
     assert tuple(step for step, _ in readiness.CHECKS) == STEP_KEYS
-    assert len(STEPS) == 12
+    assert len(STEPS) == 13 and OPTIONAL_STEPS == ("video",)
+    assert readiness.step_keys() == tuple(key for key in STEP_KEYS if key != "video")  # off by default: 12
     batched = set(readiness._DONE) | set(readiness._REGISTERED) | {"brand"}
     assert set(STEP_KEYS) == batched
     assert all(len(key) <= Onboarding._meta.get_field("current_step").max_length for key in STEP_KEYS)
@@ -112,7 +113,7 @@ def test_the_company_wide_steps_are_done_for_every_client_at_once(clock, setting
     assert got["team_access"] == ("done", True) and got["recovery_key"] == ("done", True)
 
 
-@pytest.mark.parametrize("step", ["package", "support", "live", "", None, 3, ["brand"], {"a": 1}])
+@pytest.mark.parametrize("step", ["package", "support", "live", "video", "", None, 3, ["brand"], {"a": 1}])
 def test_only_the_12_steps_can_be_kept(clock, step):
     actor = sign_in(clock, "one@example.test", ONBOARDER)
     draft = start(actor)
