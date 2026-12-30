@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 
+import { countedAr } from "@/components/crm/countedNoun";
 import { ListHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -200,7 +201,9 @@ function ClientsList() {
           : clients.currentData && count === 0 ? (
             hasFilters ? (
               <ClientsEmpty icon="search" title={tx("No client matches")}
-                text={`${tx("Nothing matches · rule")} ${terms}. ${tx("Clear the filters to see all · rule")} ${everyone ?? ""} ${tx("clients · rule")}.`}
+                text={`${tx("Nothing matches · rule")} ${terms}. ${everyone && everyone > 2
+                  ? `${tx("Clear the filters to see all · rule")} ${(language === "ar" && countedAr("clients", everyone)) || `${everyone} ${tx("clients · rule")}`}`
+                  : tx("Clear the filters to see every client · rule")}.`}
                 actions={<Button type="button" variant="secondary" onClick={clearAll}>{tx("Clear filters")}</Button>} />
             ) : (
               <ClientsEmpty icon="users" title={tx("No clients yet")}
