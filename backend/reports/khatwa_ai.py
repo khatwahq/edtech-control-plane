@@ -182,7 +182,8 @@ def _has_money(figures: dict) -> bool:
 
 def _by_client(clients: dict, linked: set, held: dict, now: dict, money: dict, first: date, day: date) -> list[dict]:
     """The subscribed clients and any other that used it, the most minutes first. A client that is not counted (an
-    archived one too) and has real money in the period keeps its row (``counted`` false), with its money and none of its numbers."""
+    archived one too) and has real money in the period keeps its row (``counted`` false), with its money and none of
+    its numbers."""
     paid, rows = money["clients"] or {}, []
     for pk, client in clients.items():
         used = _span({pk: held.get(pk, {})}, first, day)
