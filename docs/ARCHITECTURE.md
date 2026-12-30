@@ -195,7 +195,8 @@ audit event**, whatever the result.
 
 **AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
 outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
-the panel stores only the client-to-tenant link and the usage history it has read (append-only, `AiUsageMonth`). Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
+the panel stores only the client-to-tenant link and the usage history it has read (append-only, `AiUsageMonth`).
+The service's own runtime settings and their history (`/api/ai-reviewer/service-settings/`) are read and changed there and kept by the service alone. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
 
 ## 6. Notifications
 

@@ -275,6 +275,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'aireviewer.plan_recorded': 'اشتراك AI Speaking Reviewer اتسجّل',
   'aireviewer.packs_replaced': 'باقات الدقايق الزيادة لعميل اتغيّرت',
   'aireviewer.settings_changed': 'إعدادات تقرير Khatwa AI اتغيّرت',
+  'aireviewer.service_settings_changed': 'إعدادات خدمة Khatwa AI اتغيّرت',
   'aireviewer.key_issued': 'بيانات اعتماد AI Speaking Reviewer اتصدرت',
   'aireviewer.key_revoked': 'بيانات اعتماد AI Speaking Reviewer اتلغت',
   'aireviewer.extra_decided': 'دقايق التحدّث الإضافية اتوافق عليها أو اترفضت',

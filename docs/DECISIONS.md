@@ -435,7 +435,14 @@ own list; that number is given in brackets. References in the code and docs use 
     allowance; the month is a UTC one. Owners get a warning from 80%
     on; a critical alert when Azure has taken no recording for ten minutes, whatever the reason; a warning when the free
     key is refused (with `auto` everything is then paid); and one after five "too many requests" answers in 24 hours.
-    The panel changes no tier.
+    The tier itself is one of the service's own settings (below).
+    **The service's own settings** (`aireviewer/service_settings.py`; contract: the service's main at
+    7e2298b45337e24660f88089488e6ef2fff6d60b, to ship as its v1.1.0): the panel reads them, changes them and shows their
+    history; the service keeps both. A change names the version it was made on, and is all or nothing. The service marks
+    the settings that are for Owners alone and does not check who the person is, so the refusal is the panel's: it
+    reads the mark in the same request and refuses a setting it cannot read. The service gets the person's opaque id,
+    and the audit log the names of the settings, never a value. The panel shows only settings it knows by name, because a new one could be a price;
+    `incomplete` says that something was left out. An older service without them is `supported: false`, not an error.
     **Prosody** (intonation and rhythm, scored too) is a choice per client, off by default, changed with
     `aireviewer.manage` and a step-up (owner, 2026-12-24: options, not fixed rules). The service keeps the switch and
     charges the higher rate in its own ledger, so the panel's cost already has it. The extra cost shown is the
