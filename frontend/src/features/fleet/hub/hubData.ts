@@ -5,7 +5,6 @@ import { type Payment, clientContractsPath } from "@/features/finance/financeApi
 import { useGetOnboardingChecksQuery, useGetOnboardingsQuery } from "@/features/onboarding/onboardingApi";
 import { useGetFleetStatusQuery } from "@/features/status/statusApi";
 
-import { clientSheetPath } from "../clientPath";
 
 export type Health = "down" | "warn" | "ok";
 
@@ -36,6 +35,7 @@ export const STEP_LABELS: Record<string, string> = {
   client: "Client details", contract: "Contract", payment: "Payment", server: "Server", server_setup: "Server setup",
   server_confirm: "Server confirmation", domain: "Domain", team_access: "Team access", recovery_key: "Recovery key",
   prepare: "Preparation", brand: "Brand", deploy: "Deploy",
+  video: "Video",
 };
 
 /** Where each step is done: only routes that exist. */
@@ -43,7 +43,7 @@ export function stepPath(step: string, clientId: string, readsFinance: boolean):
   const hub = `/clients/${encodeURIComponent(clientId)}`;
   switch (step) {
     case "contract":
-    case "payment": return readsFinance ? clientContractsPath(clientId) : clientSheetPath(clientId);
+    case "payment": return readsFinance ? clientContractsPath(clientId) : hub;
     case "server":
     case "server_setup":
     case "server_confirm":
@@ -53,7 +53,7 @@ export function stepPath(step: string, clientId: string, readsFinance: boolean):
     case "team_access": return `${hub}?tab=people`;
     case "brand": return `${hub}?tab=brand`;
     case "deploy": return `${hub}?tab=platform`;
-    default: return clientSheetPath(clientId);
+    default: return hub;
   }
 }
 
@@ -62,13 +62,17 @@ export function useNextStep(clientId: string) {
   const me = useMe();
   const allowed = onboardReaders.some((key) => hasPermission(me, key));
   const onboardings = useGetOnboardingsQuery(undefined, { skip: !allowed });
-  const onboardingId = onboardings.currentData?.results.find((row) => row.client.id === clientId)?.id;
+  const onboarding = onboardings.currentData?.results.find((row) => row.client.id === clientId);
+  const onboardingId = onboarding?.id;
   const checksQuery = useGetOnboardingChecksQuery(onboardingId ?? "", { skip: !onboardingId });
-  const checks = checksQuery.currentData?.results;
+  const checks = checksQuery.currentData?.results.filter((check) => !check.optional); // a step the client may skip is never "next", nor counted
   const index = checks ? checks.findIndex((check) => check.status !== "ok" && check.status !== "off") : -1;
+  const next = checks && index >= 0 ? checks[index] : undefined;
+  // the API counts the steps, so that this and the wizard say the same number; an older one does not, and its checks are counted
+  const counted = next?.number != null && onboarding ? { number: next.number, total: onboarding.steps_total } : { number: index + 1, total: checks?.length ?? 0 };
   const failed = onboardings.isError ? onboardings : checksQuery.isError ? checksQuery : undefined;
   return {
-    allowed, checks, next: checks && index >= 0 ? checks[index] : undefined, index,
+    allowed, checks, next, index, ...counted,
     loading: allowed && (onboardings.isLoading || (!!onboardingId && checksQuery.isLoading)),
     error: failed?.error, refetch: failed?.refetch,
   };

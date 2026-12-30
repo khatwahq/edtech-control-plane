@@ -17,7 +17,7 @@ counters, and nothing in it must survive a restart.
         ┌────────────┴─────────────────────────────────────────┐
         │ edge: Caddy (TLS) on the control-plane VPS           │
         │  cp.<domain>        staff SPA + /api/      (could go behind VPN/allowlist later)
-        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/ , /hooks/sales/ , /hooks/sales-totals/  (public, signed or token)
+        │  hooks.<domain>     /hooks/github/ , /hooks/report/ , /hooks/monthly/ , /hooks/sales/ , /hooks/sales-totals/ , /hooks/learning/  (public, signed or token)
         │  registry.<domain>  Zot image registry               (public, client servers pull)
         │  portal.<domain>    Teacher Panel (later)            (public, client users)
         └────────────┬─────────────────────────────────────────┘
@@ -54,9 +54,10 @@ so code review stays mandatory.
 | `releases` | `Release`, `ReleaseImage`, `ReleaseMigration`, webhook + poll, `release.json` validation, the mirror job | deploys |
 | `registry` | Zot configuration: per-client pull accounts (htpasswd hashes + `accessControl`), the mirror account | holding a signing key (there is none) |
 | `deployments` | `DeployJob`, `Deployment`, `DeploymentStep`, `DeployEvent` (built in phase 3 PR 3f): pre-checks, the deploy state machine, exit-code map, verify and reconcile. Its ssh-side tasks are `remote.deploy_jobs` (the ssh-worker), which call it; it never imports `remote` (import-linter) | opening SSH; seeing the registry password |
-| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh` | anything else |
+| `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh`. Also `video_jobs` and `vstream`: a client's library at the hosted-video service, over HTTPS, because only this worker has that account's credential | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
+| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPrice`, `VideoPlan`, `VideoLibraryJob`: which library of the hosted-video service is whose, what the service costs us, our selling prices and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service (the ssh-worker's `remote.video_jobs` makes them, through `remote.vstream`); reading use, months and charges (not built yet); a price in code or settings |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
@@ -124,6 +125,10 @@ A deployment is not a `Job` row: its own state machine is the record (DATA_MODEL
   dry-run), marks a run with no result after 30 minutes `unknown`, verifies finished runs against the agent's
   reported version (10 minutes), and settles `unknown` ones only from 3 agreeing reports (else `needs_human` after
   15 minutes, critical).
+- `remote.video_jobs.run(job_id)`, on the `ssh` queue: `video.library_jobs.claim` checks everything again, `remote.vstream`
+  calls the service, `video.library_jobs.record` keeps the result. `video.tasks.library_tick` (beat, every minute, the
+  default worker) ends a job past its deadline (`unknown` when a create or a change was running) and records every ended
+  one in the audit log.
 
 Serialization: one active job per client and one active deployment per server (partial unique indexes; the pre-checks
 refuse first with `client_busy`/`server_busy`), and the ssh-worker runs one deployment per client at a time.
@@ -190,11 +195,13 @@ audit event**, whatever the result.
 | Monthly report (as built, F2) | `POST https://<HOOKS_DOMAIN>/hooks/monthly/` (the edge serves it next to `/hooks/report/`, bodies ≤ 32 KB); the agent's report token and source rule, then 10 requests per server an hour; an Ed25519 signature by the server's trusted report key over `edtech-monthly/1\n` + the payload, kept as signed; a strict schema of integer minor units; `204` with no body. Inbound only: no new outbound destination (design/finance.md §2, SECURITY_AND_PERMISSIONS.md §6.2q) |
 | Sales events (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales/`; the agent's report token and source rule, then an Ed25519 signature by the server's trusted report key over `edtech-sales/1\n` + the payload; idempotent, gapless and append-only per client, written only by the client's business source server. Inbound only (SECURITY_AND_PERMISSIONS.md §6.2zf) |
 | Sales totals (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/sales-totals/`; as the sales events, with its own signing prefix `edtech-sales-totals/1\n`; a monthly snapshot compared with the stored events (SECURITY_AND_PERMISSIONS.md §6.2zg). Inbound only |
+| Learning documents (as built, off by default) | `POST https://<HOOKS_DOMAIN>/hooks/learning/`; as the sales totals, with its own signing prefix `edtech-learning/1\n`, its own switch and one more for each client; one document for each closed Cairo day, counts only, gzip allowed, ≤ 256 KB as sent and 512 KB of payload; append-only (SECURITY_AND_PERMISSIONS.md §6.2zm). Inbound only |
 | Poll | daily 06:00 Africa/Cairo + "sync now" (`releases.sync`) |
 
 **AI Speaking Reviewer (decision 52).** `aireviewer` calls that service's admin API from `web` (the one synchronous
 outbound call of a request: a new client key must not pass through a task). Only `aireviewer.client` has network code;
-the panel stores only the client-to-tenant link and the usage history it has read (append-only, `AiUsageMonth`). Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
+the panel stores only the client-to-tenant link and the usage history it has read (append-only, `AiUsageMonth`).
+The service's own runtime settings and their history (`/api/ai-reviewer/service-settings/`) are read and changed there and kept by the service alone. Off unless `AI_REVIEWER_BASE_URL` and `AI_REVIEWER_ADMIN_KEY` are set.
 
 ## 6. Notifications
 
@@ -249,7 +256,8 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 - **Data layer: RTK Query** (one `createApi`, one `baseQuery`).
 - **Base query**: `credentials: 'include'`, `X-CSRFToken` on unsafe methods, one error shape
-  `{status, code, message, fields}`. `401 session_expired` → clear the cache, go to login with a validated
+  `{status, code, message, fields}`. A nested field's key is its path (`first_version.plan`, `items.2.version`), beside
+  its parent's, which holds all the messages inside it. `401 session_expired` → clear the cache, go to login with a validated
   **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. As built in phase 1 PR 2: not signed in is
   `401` (`not_authenticated`, or `session_expired` when a presented session ended), never `403`; a
   `step_up_required` body adds `purpose`, the one purpose the proof must be for. Every `/api/` response is
@@ -290,12 +298,13 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 | `DATA_KEK` (TOTP seeds, the audit chain) | yes | yes | **no** | **no** |
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
+| `VSTREAM_ADMIN_KEY` (the hosted-video service's whole account; it can delete every client's library) | **no** | **no** | yes (optional) | **no** |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | the mirror's bcrypt **hash** only (keeps its htpasswd line) | no |
 | write access to Zot's htpasswd file and its generated config (per-deploy pull passwords, access rules; the `zot-auth` volume) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |
 | webhook secret, SMTP, Telegram token, DB password | as needed | as needed | DB only | DB only |
 
-  The ssh-worker holds `SSH_KEK` and the database only (PR 3e; production settings refuse it `DATA_KEK`, the Django
+  The ssh-worker holds `SSH_KEK`, the video service's account credential when it is set, and the database only (PR 3e; production settings refuse it `DATA_KEK`, the Django
   secret key, SMTP, Telegram and GitHub credentials, and compose gives it its own short environment). So it writes no
   audit event, opens no alert and sends no notice: what it did or refused is a `fleet.SshEvent` row, written in the
   same transaction, and the default `worker` records it in the audit chain, opens the critical host-key alert and

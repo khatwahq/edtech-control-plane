@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { meWith, page, requestsOf } from "@/test/api";
@@ -70,15 +70,14 @@ describe("Client hub", () => {
     expect(screen.queryByText("Manage client")).toBeNull();
   });
 
-  it("Platform is the servers, the domain card and the data card: no Deployments table, no pin section", async () => {
+  it("Platform holds the servers, the domain and data cards, then the pinned release and the client's deployments with Deploy", async () => {
     renderApp("/clients/c1?tab=platform", meWith("clients.view", "servers.view", "deploy.uat", "clients.manage"), serve);
     expect(await screen.findByText("Domain and deploy")).toBeVisible();
     expect(screen.getByText("Data and video")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Deploy" })).toBeNull();
-    expect(screen.queryByText("Pinned release", { selector: "h2" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Pinned release" })).getByText("v1.3.1")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Deployments" })).getByRole("button", { name: "Deploy" })).toBeVisible();
     const card = within(screen.getByText("Domain and deploy").closest("section")!);
     expect(card.getByRole("link", { name: "Deployments" })).toHaveAttribute("href", "/deployments");
-    expect(card.getByRole("link", { name: "Pinned release" })).toBeVisible();
   });
 
   it("Create server opens the real create dialog for this client, only with servers.manage", async () => {
@@ -101,10 +100,54 @@ describe("Client hub", () => {
     expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("data-state", "active");
   });
 
-  it("a deploy reader without servers.view gets no Platform tab", async () => {
-    renderApp("/clients/c1?tab=platform", meWith("clients.view", "deploy.uat"), serve);
-    await screen.findByRole("heading", { name: "Client A", level: 1 });
-    expect(screen.queryByRole("tab", { name: "Platform" })).toBeNull();
+  it("a deploy reader without servers.view finds the client's deployments on Platform, and no server is asked for", async () => {
+    const { fetch } = renderApp("/clients/c1?tab=platform", meWith("clients.view", "deploy.uat"), serve);
+    expect(await screen.findByRole("region", { name: "Deployments" })).toBeVisible();
+    expect(screen.queryByText("Domain and deploy")).toBeNull();
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/servers"))).toEqual([]);
+  });
+
+  it("an old link to the client's side sheet opens this page, on the tab it named", async () => {
+    const { router } = renderApp("/clients?client=c1&tab=deployments", meWith("clients.view", "servers.view"), serve);
+    expect(await screen.findByText("Domain and deploy")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/clients/c1");
+  });
+
+  it.each([["contacts", "people"], ["package", "features"], ["features-file", "features"], ["releases", "releases"]])(
+    "an old ?tab=%s link to the sheet lands on the tab that holds it", async (old, now) => {
+      const { router } = renderApp(`/clients?client=c1&tab=${old}`, meWith("clients.view", "servers.view", "features.manage"), serve);
+      await screen.findByRole("heading", { name: "Client A", level: 1 });
+      expect(router.state.location.search).toBe(`?tab=${now}`);
+    });
+
+  it("an archived client can be restored from the menu, and offers no Edit", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderApp("/clients/c1", meWith("clients.manage"), async (request, url) => {
+      if (url.pathname === "/api/clients/c1/restore/" || url.pathname === "/api/clients/c1/archive/") { sent.push(url.pathname, await request.json()); return Response.json(CLIENT); }
+      return url.pathname === "/api/clients/c1/" ? Response.json({ ...CLIENT, status: "archived" }) : serve(request, url);
+    });
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    await user.click(await screen.findByRole("menuitem", { name: "Restore client" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Restore Client A?" })).getByRole("button", { name: "Restore client" }));
+    await waitFor(() => expect(sent).toEqual(["/api/clients/c1/restore/", { version: 1 }]));
+  });
+
+  it("a reader without clients.manage gets no Edit and no archive menu", async () => {
+    renderApp("/clients/c1", meWith("clients.view"), serve);
+    expect(await screen.findByText("Support policy")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+  });
+
+  it("in Arabic the support, contract, release and deployment parts are Arabic", async () => {
+    renderApp("/clients/c1?tab=platform", { ...meWith("clients.manage", "deploy.uat"), language: "ar" }, serve);
+    const pin = await screen.findByRole("region", { name: "الإصدار المثبّت" });
+    expect(pin.textContent).toContain("تسجيل بس");
+    await userEvent.setup().click(screen.getByRole("tab", { name: "نظرة عامة" }));
+    const card = (await screen.findByRole("heading", { name: "الدعم والعقد" })).closest("section")!;
+    expect((card.textContent ?? "").replace("client-a", "").match(/[A-Za-z']{2,}/g)).toBeNull();
   });
 
   it("the People tab lists the contacts; Add person only with clients.manage", async () => {
@@ -156,7 +199,7 @@ describe("Client hub", () => {
 });
 
 const row = (state: string, client_id: string | null = "c1") => ({ id: `s-${state}`, label: state, client_id, state });
-function serveHeader(states: string[], checks: { step: string; status: string }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
+function serveHeader(states: string[], checks: { step: string; status: string; optional?: boolean; number?: number | null }[] = [], onboardings: object[] = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
   return (request: Request, url: URL) => {
     if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [...states.map((state) => row(state)), row("down", "other")] });
     if (url.pathname === "/api/onboarding/") return Response.json({ results: onboardings });
@@ -196,6 +239,26 @@ describe("Client hub header: health and next step", () => {
     expect(link).toHaveAttribute("href", "/clients/c1?tab=platform");
   });
 
+  it("a step the client may skip is never the next step, and is not counted", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok", optional: false }, { step: "video", status: "warn", optional: true }, { step: "brand", status: "warn", optional: false },
+    ]));
+    expect(await screen.findByRole("link", { name: /Next step: Brand/ })).toBeVisible();
+    expect(await screen.findByText("Step 2 of 2 · Brand")).toBeVisible();
+    cleanup();
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "video", status: "warn", optional: true }]));
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Next step/ })).toBeNull());
+  });
+
+  it("says the step's number and the total as the API counts them", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok", optional: false, number: 1 }, { step: "video", status: "warn", optional: true, number: null }, { step: "brand", status: "warn", optional: false, number: 11 },
+    ], [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" }, steps_total: 12 }]));
+    expect(await screen.findByText("Step 11 of 12 · Brand")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Step 11 of 12 · Brand" })).toHaveAttribute("aria-valuemax", "12");
+  });
+
   it("Next step is hidden when every step is ok, without an onboarding row, and without onboarding access", async () => {
     for (const [me, handler] of [
       [SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "brand", status: "off" }])],
@@ -209,6 +272,12 @@ describe("Client hub header: health and next step", () => {
       cleanup();
     }
   });
+});
+
+it("says the client's stage in Arabic, in the header and on Overview", async () => {
+  renderApp("/clients/c1", { ...meWith("clients.view"), language: "ar" }, (request, url) => url.pathname === "/api/clients/c1/" ? Response.json({ ...CLIENT, stage: "live" }) : serve(request, url));
+  expect((await screen.findAllByText("لايف")).length).toBe(2);
+  expect(screen.queryByText("Live")).toBeNull();
 });
 
 describe("hub activity text", () => {
