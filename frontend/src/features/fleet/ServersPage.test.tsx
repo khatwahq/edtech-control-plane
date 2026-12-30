@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { FleetRow, FleetStatus } from "@/features/status/statusApi";
+import { api } from "@/lib/api/api";
 import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import { agoOf, certificateOf, healthNote, healthOf, specsOf } from "./serversBoardData";
+import { agoOf, certificateOf, healthNote, healthOf, serversOf, specsOf } from "./serversBoardData";
 
 const NOW = "2026-12-27T18:00:00Z";
 const ROW: FleetRow = {
@@ -28,6 +29,7 @@ const serve = (rows = ROWS, more: (url: URL) => Response | undefined = () => und
   if (url.pathname === "/api/servers/") return Response.json(page([]));
   return undefined;
 };
+const OLD = { id: "s9", label: "old-1", client: null, client_name: null, provider: "Contabo", address: "", vcpu: 4, ram_mb: 8192, disk_gb: 150, status: "ready", installed_release_tag: null, renewal_date: null, archived_at: "2026-12-01T09:00:00Z", version: 1 };
 const names = () => screen.getAllByRole("link").map((link) => link.getAttribute("title")).filter(Boolean);
 const VIEWER = meWith("servers.view");
 
@@ -104,12 +106,77 @@ describe("Servers page", () => {
 
   it("archived and decommissioned servers are one click away and open their details", async () => {
     const user = userEvent.setup();
-    const old = { id: "s9", label: "old-1", client: null, client_name: null, provider: "Contabo", address: "", vcpu: 4, ram_mb: 8192, disk_gb: 150, status: "ready", installed_release_tag: null, renewal_date: null };
-    renderApp("/servers", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true" ? Response.json(page([old])) : undefined)));
+    renderApp("/servers", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true" ? Response.json(page([OLD])) : undefined)));
     await screen.findByRole("row", { name: /client-01-prod/ });
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Servers4");
     await user.click(screen.getByRole("button", { name: "Archived and decommissioned" }));
     expect(await screen.findByRole("row", { name: /old-1/ })).toHaveTextContent("Archived");
     expect(screen.getByRole("link", { name: "old-1" })).toHaveAttribute("href", "/servers?closed=true&server=s9");
+    // this view's own number, not the live list's
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Servers1");
+    expect(screen.getByText("1 of 1 server")).toBeVisible();
+  });
+
+  it("the archived view counts every server it holds when it lists only the first 100", async () => {
+    renderApp("/servers?closed=true", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true"
+      ? Response.json({ count: 130, next: "/api/servers/?page=2", previous: null, results: [OLD] }) : undefined)));
+    expect(await screen.findByText("1 of 130 servers")).toBeVisible();
+    expect(screen.getByText("Only the first 100 of each kind are listed here, by name.")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Servers130");
+  });
+
+  it.each(["Back", "the close button"])("a row of the archived view keeps the filters and adds one step to the history: %s", async (way) => {
+    const user = userEvent.setup();
+    const list = "?closed=true&search=old&provider=Contabo";
+    const { router } = renderApp("/", VIEWER, serve(ROWS, (url) => {
+      if (url.pathname === "/api/servers/s9/") return Response.json(OLD);
+      return url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true" ? Response.json(page([OLD])) : undefined;
+    }));
+    await act(() => router.navigate(`/servers${list}`));
+    await user.click(await screen.findByRole("link", { name: "old-1" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(router.state.location.search).toBe(`${list}&server=s9`);
+    if (way === "Back") await act(() => router.navigate(-1));
+    else await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.state.location.search).toBe(list);
+    await act(() => router.navigate(-1)); // the page before the list: nothing repeated in between
+    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("a server created on an empty list appears at once", async () => {
+    const user = userEvent.setup();
+    let created = false;
+    renderApp("/servers", meWith("servers.view", "servers.manage"), (request, url) => {
+      if (url.pathname === "/api/servers/" && request.method === "POST") {
+        created = true;
+        return Response.json({ ...OLD, id: "s1", label: "client-01-prod", archived_at: null }, { status: 201 });
+      }
+      return serve(created ? [ROW] : [])(request, url);
+    });
+    await screen.findByText("No servers yet");
+    await user.click(screen.getAllByRole("button", { name: "New server" })[0]!);
+    const form = within(await screen.findByRole("dialog"));
+    await user.type(form.getByRole("textbox", { name: "Label" }), "client-01-prod");
+    await user.click(form.getByRole("button", { name: "Create server" }));
+    expect(await screen.findByRole("row", { name: /client-01-prod/ })).toBeVisible();
+    expect(screen.queryByText("No servers yet")).toBeNull();
+  });
+
+  it.each(["Servers", "Clients"] as const)("a write that changes %s asks for the list again", async (tag) => {
+    const { fetch, store } = renderApp("/servers", VIEWER, serve());
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    const asked = () => requestsOf(fetch).filter((line) => line.includes("/api/monitoring/fleet/")).length;
+    const before = asked();
+    act(() => { store.dispatch(api.util.invalidateTags([tag])); });
+    await waitFor(() => expect(asked()).toBe(before + 1));
+  });
+
+  it("the sidebar counts the servers the page lists, without the decommissioned ones", async () => {
+    renderApp("/servers", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/"
+      ? Response.json({ ...page([]), count: url.searchParams.get("status") === "decommissioned" ? 3 : 7 }) : undefined)));
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /^Servers/ })[0]).toHaveTextContent("Servers4"));
   });
 });
 
@@ -120,6 +187,11 @@ describe("a server's row in words", () => {
     expect(healthOf({ ...ROW, alerts: { critical: 1, warning: 0, info: 0 } })).toBe("warning");
     expect(healthOf({ ...ROW, probe_fresh: false })).toBe("unknown"); // an old "ok" proves nothing
     expect(healthOf({ ...ROW, state: "down", status: "maintenance" })).toBe("maintenance");
+  });
+
+  it("counts servers in words", () => {
+    expect([0, 1, 2, 3, 10, 11, 103].map((n) => serversOf(n, "ar"))).toEqual(["0 سيرفر", "سيرفر واحد", "سيرفرين", "3 سيرفرات", "10 سيرفرات", "11 سيرفر", "103 سيرفرات"]);
+    expect([1, 2].map((n) => serversOf(n, "en"))).toEqual(["1 server", "2 servers"]);
   });
 
   it("times and certificates in Egyptian Arabic", () => {
