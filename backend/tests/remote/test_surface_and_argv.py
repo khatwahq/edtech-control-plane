@@ -10,8 +10,12 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import inspect
+import io
 import json
+import subprocess
+import tarfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -85,8 +89,8 @@ HOSTILE_DOMAINS = [
 
 SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
-    "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_close", "endpoints_show", "endpoints_update",
-    "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
+    "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
+    "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
 }  # fmt: skip
 
 
@@ -95,7 +99,8 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
     assert own - {"RemoteRefused"} == SURFACE
     assert set(remote.__all__) == SURFACE
-    assert set(RemoteAction.values) == SURFACE
+    # the ping is part of prepare_harden: nothing else can ask for it
+    assert set(RemoteAction.values) == SURFACE | {"prepare_ping"}
 
 
 @pytest.mark.parametrize(
@@ -120,6 +125,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.prepare_app, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_env, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_sites, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_harden, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
@@ -570,6 +576,77 @@ def test_the_sites_command_is_the_one_fixed_form():
 def test_the_sites_command_refuses_a_value_out_of_form(bad):
     with pytest.raises(actions.InvalidArgument):
         sites_command(**bad)
+
+
+HARDEN_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-harden.sh" </dev/null || rc=$?; cd /; rm -rf -- "$d"; [ "$rc" -eq 0 ] || exit "$rc"; '
+    "( f=/root/.ssh/authorized_keys; t=$(mktemp /root/.ssh/.cp-prepare.XXXXXX) && "
+    f'{{ grep -v -F -- \'{RECOVERY.split()[1]}\' "$f" > "$t" || [ $? -eq 1 ]; }} && '
+    'chmod 600 "$t" && mv -f -- "$t" "$f" ) >/dev/null 2>&1 || true; exit 0'
+)
+
+
+def test_the_harden_command_is_the_one_fixed_form():
+    assert actions.prepare_harden_command(RECOVERY + " cp-bootstrap-x") == HARDEN_COMMAND
+    for changed in (HARDEN_COMMAND + ";", HARDEN_COMMAND.replace(" </dev/null", " --adopt </dev/null"),
+                    HARDEN_COMMAND.replace("server-harden.sh", "other.sh")):  # fmt: skip
+        assert not actions.PREPARE_HARDEN_FORM.fullmatch(changed)
+    for bad in ("", "ssh-ed25519 x", "ssh-ed25519 AAAA'; id; '"):
+        with pytest.raises(actions.InvalidArgument):
+            actions.prepare_harden_command(bad)
+
+
+@pytest.mark.parametrize(("script_exit", "file_there"), [(0, True), (0, False), (5, True)])
+def test_the_harden_command_in_a_real_shell(tmp_path, script_exit, file_there):
+    """The command itself, with the root paths moved to a temporary folder and a stand-in script: the result line stays
+    the last one, the panel's key line goes only after a success, and other keys stay."""
+    ssh = tmp_path / "root" / ".ssh"
+    ssh.mkdir(parents=True)
+    keys = ssh / "authorized_keys"
+    other = "ssh-ed25519 AAAAother someone"
+    if file_there:
+        keys.write_text(f"{RECOVERY} cp-bootstrap-x\n{other}\n")
+    script = f'echo working\necho \'{{"step":"result"}}\'\nexit {script_exit}\n'.encode()
+    sums = f"{hashlib.sha256(script).hexdigest()}  server-harden.sh\n".encode()
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name, content in (("server-harden.sh", script), ("SHA256SUMS", sums)):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "sha256sum").write_text(
+        "#!/bin/sh\nexit 0\n"
+    )  # its own flags differ off Linux; the sums are not the point
+    (tools / "sha256sum").chmod(0o755)
+    command = HARDEN_COMMAND.replace("/root/", f"{tmp_path}/root/")
+    done = subprocess.run(
+        ["bash", "-c", command], input=buffer.getvalue(), capture_output=True, check=False, timeout=30,
+        env={"PATH": f"{tools}:/usr/bin:/bin"},
+    )  # fmt: skip
+    assert done.returncode == script_exit, done.stdout
+    assert done.stdout.decode().splitlines()[-1] == '{"step":"result"}'
+    if file_there:
+        left = keys.read_text().splitlines()
+        assert left == ([other] if script_exit == 0 else [f"{RECOVERY} cp-bootstrap-x", other])
+    assert not (tmp_path / "root" / "edtech-prepare").exists()
+
+
+def test_the_ping_answer_is_the_dispatchers_own():
+    good = '{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"verb":"ping"}'
+    assert actions.ping_ok(["motd", good])
+    for lines in (
+        [],
+        ["ok"],
+        [good, "more"],
+        [good.replace("ping", "deploy")],
+        [good.replace('"ok"', '"failed"')],
+        ["[]"],
+    ):
+        assert not actions.ping_ok(lines)
 
 
 def test_a_role_is_a_plain_name_in_the_files_folder():

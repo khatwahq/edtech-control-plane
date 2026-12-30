@@ -14,7 +14,7 @@ from . import server_scripts
 from .models import Release
 
 # The scripts of the steps after the setup: a release with files and without one of them is refused
-STEP_SCRIPTS = ("server-app.sh", "server-env.sh", "server-sites.sh")
+STEP_SCRIPTS = ("server-app.sh", "server-env.sh", "server-sites.sh", "server-harden.sh")
 ROLE = re.compile(r"[a-z][a-z_]{0,39}")  # server-app.sh's own form of a role in SHA256SUMS
 PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 MODES = frozenset({"0644", "0755"})

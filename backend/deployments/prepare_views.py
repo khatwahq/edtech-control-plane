@@ -4,6 +4,8 @@
 - ``GET /api/servers/<id>/prepare/``: the dialog's state: the provisioning key's public half, the usable releases, the
   latest prepare (its scrubbed log included) and ``blockers`` (the codes a request would be refused with now).
   ``POST``: request a prepare (``release``, ``confirm`` = the server's label; step-up ``deploy.provision``).
+- ``POST .../prepare/keys/``: make the server's missing SSH keys in the ssh-worker (``new_provisioning_key``: replace a
+  provisioning key that still works; step-up ``deploy.provision``). ``keys_request`` in the state says how it went.
 - ``POST .../prepare/<prepare>/confirm-host-key/``: pin the presented fingerprint (``fingerprint``; step-up
   ``servers.set_host_key``).
 - ``POST .../prepare/<prepare>/run/``: run the setup (``confirm``; step-up ``deploy.provision``).
@@ -24,7 +26,7 @@ from fleet import services as fleet
 from fleet.models import Server, ServerCredential
 from rbac import services as rbac
 
-from . import provisioning
+from . import provisioning, ssh_keys
 from .exceptions import Forbidden
 from .models import ServerPrepare, ServerPrepareStage
 from .serializers import ClosedSerializer, EmptySerializer
@@ -46,6 +48,10 @@ class RequestSerializer(ClosedSerializer):
 
 class LabelSerializer(ClosedSerializer):
     confirm = serializers.CharField(max_length=100)
+
+
+class KeysSerializer(ClosedSerializer):
+    new_provisioning_key = serializers.BooleanField(default=False)
 
 
 class FingerprintSerializer(ClosedSerializer):
@@ -169,6 +175,7 @@ class _Base(APIView):
                 "expires_at": key.expires_at,
             },
             "edtech_ops_key": None if ops is None else {"fingerprint": ops.fingerprint},
+            "keys_request": ssh_keys.latest(server),  # the newest "make the keys", or null
             "from_configured": bool(provisioning.configured_from()),
             "blockers": provisioning.blockers(server),  # what a request would be refused with now; [] = it may be made
             "releases": [{"id": str(release.pk), "tag": release.tag} for release in provisioning.usable_releases()],
@@ -194,6 +201,15 @@ class PrepareView(_Base):
         server = self._server(pk)
         provisioning.request(
             request.user, server, release_id=data["release"], confirm_label=data["confirm"], request=request._request
+        )
+        return self._answer(pk, status.HTTP_202_ACCEPTED)
+
+
+class KeysView(_Base):
+    def post(self, request, pk):
+        data = _valid(KeysSerializer, request)
+        ssh_keys.request(
+            request.user, self._server(pk), new_provisioning_key=data["new_provisioning_key"], request=request._request
         )
         return self._answer(pk, status.HTTP_202_ACCEPTED)
 
