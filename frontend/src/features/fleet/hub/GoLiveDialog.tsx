@@ -179,7 +179,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
-  const dataRemoved = DATA_REMOVED[state.currentData?.demo_data_removed ?? "maybe"] ?? DATA_REMOVED.maybe!;
+  const dataRemoved = DATA_REMOVED[(state.fresh && state.currentData?.demo_data_removed) || "maybe"] ?? DATA_REMOVED.maybe!;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
