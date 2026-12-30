@@ -70,6 +70,7 @@ _PROTECTED_TABLES = (
     "learning_learningdocument",
     "video_videolibrary",
     "video_videorate",
+    "video_videoprice",
     "video_videoplan",
 )
 

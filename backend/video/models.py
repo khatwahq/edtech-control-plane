@@ -8,6 +8,29 @@ from core.querysets import ScopedManager, ScopedQuerySet
 VIEW, MANAGE, COSTS = "video.view", "video.manage", "video.costs"
 
 
+# what the cost list and the selling price list both hold, one price each: compared item by item
+PRICED_ITEMS = (
+    "storage_gb_month_micro",
+    "delivery_gb_basic_micro",
+    "delivery_gb_enterprise_micro",
+    "gpu_hour_micro",
+)
+NOTE_MAX = 200
+
+
+class NoMarginReason(models.TextChoices):
+    """Why an Owner chose to sell with no margin."""
+
+    TEST_CLIENT = "test_client"
+    OWN_CLIENT = "own_client"
+    AGREEMENT = "agreement"
+    OTHER = "other"
+
+
+GIVEN = Q(reason__in=["test_client", "own_client", "agreement", "other"])
+NOT_GIVEN = Q(reason="", note="")
+
+
 class AppendOnlyError(Exception):
     """An attempt to change or delete a row that is history."""
 
@@ -40,6 +63,10 @@ class VideoPlanQuerySet(_KeptQuerySet):
 
 
 class VideoRateQuerySet(_KeptQuerySet):
+    scope_permissions = frozenset({COSTS})
+
+
+class VideoPriceQuerySet(_KeptQuerySet):
     scope_permissions = frozenset({COSTS})
 
 
@@ -135,12 +162,41 @@ class VideoRate(_Record):
         constraints = [models.CheckConstraint(condition=Q(version__gte=1), name="video_rate_version_from_one")]
 
 
+class VideoPrice(_Record):
+    """What a client on the ``price_list`` plan pays per unit, as an Owner typed it: whole millionths of a US dollar.
+    Each item has its own price, so storage and delivery carry margins of their own. ``reason`` says why an item was
+    allowed at or below our cost (the comparison is the service's: a constraint cannot read the cost list)."""
+
+    version = models.PositiveIntegerField(unique=True)  # 1, 2, ... over the whole table
+    storage_gb_month_micro = models.PositiveBigIntegerField()
+    delivery_gb_basic_micro = models.PositiveBigIntegerField()
+    delivery_gb_enterprise_micro = models.PositiveBigIntegerField()
+    gpu_hour_micro = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=12, choices=NoMarginReason.choices, blank=True, default="")
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # free text: never in the audit log
+
+    objects = ScopedManager.from_queryset(VideoPriceQuerySet)()
+
+    class Meta:
+        ordering = ["version"]
+        constraints = [
+            models.CheckConstraint(condition=Q(version__gte=1), name="video_price_version_from_one"),
+            models.CheckConstraint(condition=GIVEN | NOT_GIVEN, name="video_price_reason_known"),
+        ]
+
+
 class VideoPlan(_Record):
-    """What a client pays for its videos. ``pass_through``: our cost. ``markup``: our cost and ``markup_bp`` basis
-    points of it (100 is 1%). ``package``: ``package_price_micro`` (millionths of a US dollar) a month, up to the two
-    limits. The fields of the other modes are null, by a check constraint."""
+    """What a client pays for its videos. ``price_list`` (the default): the selling price list of the day.
+    ``pass_through``: our cost. ``markup``: our cost and ``markup_bp`` basis points of it (100 is 1%). ``package``:
+    ``package_price_micro`` (millionths of a US dollar) a month, up to the two limits. The fields of the other modes
+    are null, by a check constraint.
+
+    ``pass_through`` and a package price of 0 carry no margin: they need a ``reason``, and no other plan has one.
+    Migration 0006 adds that constraint as NOT VALID: Postgres holds every new row to it and leaves the rows made
+    before it alone. So a plan with no margin and no reason was recorded before the rule."""
 
     class Mode(models.TextChoices):
+        PRICE_LIST = "price_list"
         PASS_THROUGH = "pass_through"  # noqa: S105  (a billing mode, not a password)
         MARKUP = "markup"
         PACKAGE = "package"
@@ -158,6 +214,8 @@ class VideoPlan(_Record):
     delivery_limit_bytes = models.PositiveBigIntegerField(null=True, blank=True)
     drm_tier = models.CharField(max_length=10, choices=DrmTier.choices)
     gpu_allowed = models.BooleanField()
+    reason = models.CharField(max_length=12, choices=NoMarginReason.choices, blank=True, default="")
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # free text: never in the audit log
 
     objects = ScopedManager.from_queryset(VideoPlanQuerySet)()
 
@@ -169,7 +227,7 @@ class VideoPlan(_Record):
             models.CheckConstraint(condition=Q(drm_tier__in=["basic", "enterprise"]), name="video_plan_drm_known"),
             models.CheckConstraint(
                 condition=Q(
-                    mode="pass_through",
+                    mode__in=["price_list", "pass_through"],
                     markup_bp__isnull=True,
                     package_price_micro__isnull=True,
                     storage_limit_bytes__isnull=True,
@@ -194,6 +252,11 @@ class VideoPlan(_Record):
                     delivery_limit_bytes__gt=0,
                 ),
                 name="video_plan_shape",
+            ),
+            models.CheckConstraint(
+                condition=((Q(mode="pass_through") | Q(mode="package", package_price_micro=0)) & GIVEN)
+                | ((Q(mode__in=["price_list", "markup"]) | Q(mode="package", package_price_micro__gt=0)) & NOT_GIVEN),
+                name="video_plan_no_margin_says_why",
             ),
         ]
 
