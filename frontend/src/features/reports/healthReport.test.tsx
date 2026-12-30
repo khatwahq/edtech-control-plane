@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -53,6 +53,34 @@ describe("Reports, Client health", () => {
     expect(trend.getByText("Worse: at risk went from 0 in July to 2 in December.")).toBeVisible();
     await userEvent.click(trend.getByRole("radio", { name: "Table" }));
     expect(row(trend, "Dec")).toEqual(["Dec", "5", "2", "2", "2"]);
+  });
+
+  it.each([
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Counted from 5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "محسوب من 5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since) => {
+    const show = (client: HealthReport["client"]) => renderApp("/reports/client-health?client=c1", { ...meWith(...MAY), language }, (_request, url) => Response.json(url.pathname === "/api/reports/client-health/"
+      ? { ...HEALTH_REPORT, client, clients: 1, measured: 1, rows: HEALTH_REPORT.rows.slice(0, 1) } : { results: [], count: 0, next: null, previous: null }));
+    const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    const one = { id: "c1", name: "Sample Client 01" };
+    show({ ...one, counted: false, counted_from: null });
+    expect((await screen.findByRole("note")).textContent).toBe(note); // and nothing about money: none is on this page
+    expect(plain()).not.toContain(since);
+    cleanup();
+    show({ ...one, counted: true, counted_from: "2026-10-05" });
+    await waitFor(() => expect(plain()).toContain(since));
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    show(one);
+    await screen.findAllByRole("region");
+    expect(plain()).not.toContain(since.split(" ")[0]);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("says that no client is live yet, not that there is no client", async () => {
+    open({ ...HEALTH_REPORT, clients: 0, measured: 0, rows: [] });
+    expect(await screen.findByText("No live client yet")).toBeVisible();
+    expect(screen.getByText("The first client that goes live shows here, with a score after its first report.")).toBeVisible();
   });
 
   it("shows what is used, and names what the platform does not report", async () => {

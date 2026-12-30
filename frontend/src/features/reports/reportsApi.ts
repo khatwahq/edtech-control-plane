@@ -76,7 +76,7 @@ export interface HealthRow {
 }
 /** As of one day; every change is over the 30 days before it, whatever the period. */
 export interface HealthReport {
-  period: Span; as_of: string; client: ClientRef | null; measured: number; clients: number;
+  period: Span; as_of: string; client: AskedClient | null; measured: number; clients: number;
   counts: Record<HealthState, number>;
   rows: HealthRow[];
   totals: Record<"students" | "active_7d" | "active_30d" | "ai_minutes_30d", number | null>;
