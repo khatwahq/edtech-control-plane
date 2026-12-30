@@ -1,4 +1,4 @@
-"""Payments recorded by hand (design/finance.md §1.3, §7, §9.3), PR F4. No gateway, no card data, no receipt file.
+"""Payments recorded by hand (design/finance.md §1.3, §7, §9.3), PR F4. No gateway, no card data.
 
 Every write needs ``finance.record_payment`` and a **fresh step-up** (purpose ``finance.payment``, single use, spent
 only on a write that would happen), and is audited with ids, the kind, the method and flags. **Never an amount, a
@@ -16,9 +16,10 @@ reference or a free text** (§7.3: ``audit.view`` holders are not finance reader
 - **service** (``finance.payment_service`` has the rule): ``lms``, ``khatwa_ai``, ``vstream`` or none ("not said"),
   kept beside the row as a ``PaymentServiceTag``, so ``tag_service`` can correct it later without changing the row or
   its money: a new tag, the newest counts. The correction names the version it saw (428/409).
-- **fx_rate** (``finance.payment_fx``): what one unit of the currency was worth in EGP that day, optional, not for EGP.
-  A refund states its own; a reversal copies its row's. The profit and loss converts by it, no balance reads it, and
-  the audit says only whether one was given.
+- **fx_rate** (``finance.payment_fx``): what one unit of the currency was worth in EGP that day. A new row in another
+  currency needs it (400 ``fx_rate_required``, the last check: a duplicate or a missing step-up comes first), EGP none.
+  A refund states its own; a reversal copies its row's. The profit and loss converts by it, no balance reads it, and the
+  audit says only whether one was given.
 - **duplicates** (§9.3, decision 45): two warnings, each recorded only when the person confirms
   (``confirm_duplicate``) with a reason code, which is stored on the row and audited as a code. Reversed rows and
   reversals never count.
@@ -332,6 +333,8 @@ def _record(
             paid = allocations.lock_invoice(permissions, client, pays[0])
             allocations.check(permissions, paid, pays[1], currency=values["currency"], left=values["amount_minor"])
         _step_up(actor, request)
+        # last, so every earlier refusal answers as before; it rolls back, so the step-up proof is kept
+        payment_fx.require(values["fx_rate"], values["currency"])
         # guard: unscoped-ok: system write under the client lock
         payment = Payment.objects.create(
             client=client,

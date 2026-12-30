@@ -76,7 +76,9 @@ function refusalsIn(name: string): string[] {
 }
 // GAP 7: `_rotation_pair` (features rotate) refuses only for a features delivery too
 const FEATURES_ONLY = new Set([...refusalsIn("_features_file"), ...refusalsIn("_rotation_pair")]);
-const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !FEATURES_ONLY.has(code)), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
+// only a prepare asks whether the server is still its client's; its own words: fleet/prepareCodes.ts
+const PREPARE_ONLY = new Set(refusalsIn("_same_client"));
+const channelCodes = new Set([...all(remote, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !FEATURES_ONLY.has(code) && !PREPARE_ONLY.has(code)), ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g)]);
 const registryCodes = new Set(all(registry, /RegistryRefused\("([a-z_]+)"\)/g));
 
 /** Deployment.State's values (models.py: the State class inside Deployment, up to its ApprovalRule). */
@@ -90,6 +92,7 @@ function missing(codes: Iterable<string>, has: (code: string) => boolean): strin
 describe("the deploy screen's codes cover the backend's", () => {
   it("finds the codes in the backend files (the patterns still match)", () => {
     expect([...FEATURES_ONLY].sort()).toEqual(["file_not_for_server", "file_not_found", "file_not_the_pair", "file_too_large", "rotation_framing"]);
+    expect([...PREPARE_ONLY]).toEqual(["client_changed"]);
     expect(precheckCodes).toContain("live_gate_closed");
     expect(precheckCodes).toContain("features_file_not_confirmed");
     expect(precheckCodes).toContain("support_ended_policy_stop");
@@ -116,7 +119,7 @@ describe("the deploy screen's codes cover the backend's", () => {
     const warnings = Object.fromEntries(
       [...block.matchAll(/^ {4}"([a-z_]+)": ((?:"[^"]*"\s*)+),$/gm)].map((match) => [match[1]!, all(match[2]!, /"([^"]*)"/g).join("")]),
     );
-    expect(Object.keys(warnings)).toEqual(["backup_unverified_no_agent"]);
+    expect(Object.keys(warnings)).toEqual(["backup_unverified_no_agent", "prepare_unfinished"]);
     expect(WARNING_TEXT).toEqual(warnings);
     expect(Object.keys(WARNING_TEXT).filter((code) => precheckCodes.has(code))).toEqual([]);
   });
