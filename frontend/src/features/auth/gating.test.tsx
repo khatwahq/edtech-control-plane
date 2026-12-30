@@ -37,9 +37,9 @@ function renderAt(path: string, status: number, body: unknown) {
 describe("protected layout", () => {
   it("sends an unknown session to login with a safe next", async () => {
     const router = renderAt("/servers?page=2", 401, { status: 401, code: "not_authenticated", message: "", fields: {} });
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Khatwa Control" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
-    expect(screen.getByTestId("next-path")).toHaveTextContent("/servers?page=2");
+    expect(new URLSearchParams(router.state.location.search).get("next")).toBe("/servers?page=2");
   });
 
   it("renders the shell for a signed-in user, from the server's answer", async () => {
