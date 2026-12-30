@@ -10,8 +10,10 @@ asks again, and a create looks for the library by its name first.
 
 **The audit log.** The ssh-worker cannot write it, so ``tick`` (the default worker, every minute) records each ended
 job. It opens one alert, ``video.library_unsure``, for a job that may have left something behind at the service that no
-page of the panel shows. The job may run long after its request, so the person who asked may no longer be looking. A
-plain failure changed nothing, stays on the job, and opens none.
+page of the panel shows, and another, ``video.settings_not_applied``, when the service's own answer does not confirm the
+settings an apply or a create sent: the lectures may be less protected than they must be. The job may run long after its
+request, so the person who asked may no longer be looking. A plain failure changed nothing, stays on the job, and opens
+none.
 
 **Locks:** the client, the job, then (``tick``) the alert and the audit event."""
 
@@ -44,6 +46,7 @@ TASK = "remote.video_jobs.run"
 QUEUE_LIMIT = timedelta(hours=1)  # the ssh-worker runs one task at a time: a job may wait behind deploys
 RUN_LIMIT = timedelta(minutes=10)  # from the claim; the task's own time limit is shorter
 UNSURE_ALERT = "video.library_unsure"
+SETTINGS_ALERT = "video.settings_not_applied"
 
 # The hosts of a client's platform that show videos: the site, with and without www, and the staff dashboard.
 WEB_PREFIXES = ("", "www.", "dashboard.")
@@ -78,6 +81,7 @@ SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
 
 NOT_SET_UP = "created_not_set_up"  # made and linked, but its player is not known to be right: an apply repairs it
 TEST_FAILURES = ("test_not_sent", "test_refused", "test_unsure")  # the settings are right, the test message is not
+NOT_CONFIRMED = (NOT_SET_UP, "not_applied")  # failures that may leave the lectures less protected than they must be
 LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
 
 
@@ -208,6 +212,10 @@ def _differing(rows: list[dict]) -> list[str]:
     return [row["name"] for row in rows if row["state"] == DIFFERS]
 
 
+def _found_right(rows: list[dict]) -> bool:
+    return bool(rows) and all(row["state"] == SAME for row in rows if row["applied"])
+
+
 def all_right(found: dict, asked, connected: bool) -> bool:
     """Whether the answer says that every setting an apply would send is right already."""
     return all(row["state"] == SAME for row in compare(found, asked, connected) if row["applied"])
@@ -238,13 +246,18 @@ def refuse_if_active(client: Client) -> None:
         raise Conflict("The video service is being asked about this client's library now.", "job_active")
 
 
-def _dedupe(client_id) -> str:
-    return f"{UNSURE_ALERT}:client:{client_id}"
+def _dedupe(client_id, kind: str = UNSURE_ALERT) -> str:
+    return f"{kind}:client:{client_id}"
 
 
 def settled(client: Client) -> None:
     """A person linked a library, or a later job ended well: nothing is unsure any more."""
     alerts.resolve_alert(_dedupe(client.pk))
+
+
+def settings_settled(client: Client) -> None:
+    """The library is known to be set right, or it is no longer this client's."""
+    alerts.resolve_alert(_dedupe(client.pk, SETTINGS_ALERT))
 
 
 # --- the ssh-worker's side ------------------------------------------------------------------------------------------
@@ -427,8 +440,22 @@ def _chain(client: Client, row: VideoLibraryJob) -> None:
             dedupe=_dedupe(client.pk),
             link=f"/clients/{client.pk}",
         )
+    elif row.failure_code in NOT_CONFIRMED:
+        alerts.open_alert(
+            SETTINGS_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.CLIENT,
+            subject_id=client.pk,
+            text=f"The video library of client {client.name} did not take every protection and player setting "
+            f"({row.failure_code}). Its lectures may be less protected than they must be. Apply the settings again.",
+            dedupe=_dedupe(client.pk, SETTINGS_ALERT),
+            link=f"/clients/{client.pk}",
+        )
     elif row.state == S.DONE and row.action != A.CHECK:
         settled(client)
+        settings_settled(client)
+    elif row.state == S.DONE and _found_right(row.settings_found):
+        settings_settled(client)
     common = {"target_type": "client", "target_id": client.pk}
     library = str(row.library_uuid) if row.library_uuid else ""
     if row.link_version is not None:  # the same event as a link by hand, of the person who asked for it

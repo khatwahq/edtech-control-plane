@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import NOTE_MAX, NoMarginReason, VideoPlan
+from .models import NOTE_MAX, PRICED_ITEMS, NoMarginReason, VideoPlan
 
 # typing guards, not business rules; every one is below 2^53, so a browser reads the number exactly
 MAX_PRICE_MICRO = 1_000_000_000_000  # a million dollars
@@ -114,8 +114,13 @@ class RateSerializer(Closed):
 
 class PriceSerializer(_WithReason):
     version = _version()
+    no_margin_items = serializers.MultipleChoiceField(choices=PRICED_ITEMS, required=False, allow_null=True)
     storage_gb_month_micro = _price()
     delivery_gb_basic_micro = _price()
     delivery_gb_enterprise_micro = _price()
     gpu_hour_micro = _price()
     starts_on = serializers.DateField()
+
+    def validate(self, attrs):
+        named = attrs.get("no_margin_items") or ()
+        return {**super().validate(attrs), "no_margin_items": [name for name in PRICED_ITEMS if name in named]}

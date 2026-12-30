@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 
@@ -165,13 +166,16 @@ class VideoRate(_Record):
 class VideoPrice(_Record):
     """What a client on the ``price_list`` plan pays per unit, as an Owner typed it: whole millionths of a US dollar.
     Each item has its own price, so storage and delivery carry margins of their own. ``reason`` says why an item was
-    allowed at or below our cost (the comparison is the service's: a constraint cannot read the cost list)."""
+    allowed at or below our cost (the comparison is the service's: a constraint cannot read the cost list), and
+    ``no_margin_items`` names the items it is said for, and no other. Migration 0008 adds the constraint of the two as
+    NOT VALID, so a list recorded before it excuses no item."""
 
     version = models.PositiveIntegerField(unique=True)  # 1, 2, ... over the whole table
     storage_gb_month_micro = models.PositiveBigIntegerField()
     delivery_gb_basic_micro = models.PositiveBigIntegerField()
     delivery_gb_enterprise_micro = models.PositiveBigIntegerField()
     gpu_hour_micro = models.PositiveBigIntegerField()
+    no_margin_items = ArrayField(models.CharField(max_length=40), default=list, blank=True)
     reason = models.CharField(max_length=12, choices=NoMarginReason.choices, blank=True, default="")
     note = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # free text: never in the audit log
 
@@ -182,6 +186,10 @@ class VideoPrice(_Record):
         constraints = [
             models.CheckConstraint(condition=Q(version__gte=1), name="video_price_version_from_one"),
             models.CheckConstraint(condition=GIVEN | NOT_GIVEN, name="video_price_reason_known"),
+            models.CheckConstraint(
+                condition=Q(reason="", no_margin_items=[]) | (~Q(reason="") & ~Q(no_margin_items=[])),
+                name="video_price_reason_has_items",
+            ),
         ]
 
 
@@ -191,7 +199,8 @@ class VideoPlan(_Record):
     ``package_price_micro`` (millionths of a US dollar) a month, up to the two limits. The fields of the other modes
     are null, by a check constraint.
 
-    ``pass_through`` and a package price of 0 carry no margin: they need a ``reason``, and no other plan has one.
+    ``pass_through`` and a package price of 0 carry no margin: they need a ``reason``. So does a package priced at or
+    below what its two limits cost us, which only the service can tell: here a package may have a reason or not.
     Migration 0006 adds that constraint as NOT VALID: Postgres holds every new row to it and leaves the rows made
     before it alone. So a plan with no margin and no reason was recorded before the rule."""
 
@@ -255,7 +264,8 @@ class VideoPlan(_Record):
             ),
             models.CheckConstraint(
                 condition=((Q(mode="pass_through") | Q(mode="package", package_price_micro=0)) & GIVEN)
-                | ((Q(mode__in=["price_list", "markup"]) | Q(mode="package", package_price_micro__gt=0)) & NOT_GIVEN),
+                | (Q(mode__in=["price_list", "markup"]) & NOT_GIVEN)
+                | (Q(mode="package", package_price_micro__gt=0) & (GIVEN | NOT_GIVEN)),
                 name="video_plan_no_margin_says_why",
             ),
         ]

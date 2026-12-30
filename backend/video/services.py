@@ -6,11 +6,12 @@ cost list and the selling price list need ``video.costs``, and an Owner with a s
 pays (a markup or a package price) is shown to a holder of ``video.costs``, and to a holder of ``video.manage``, who
 types it; the rule of the AI service's plans (decision 57).
 
-**No margin is an Owner's explicit choice.** A plan at our cost (``pass_through``), a package for 0, and a selling
-price at or below our cost on a day the price list counts: each needs an Owner and a reason from a closed list. The
-reason goes into the audit log; the optional note stays on the row. Any other plan or price list refuses a reason. A
-cost list recorded later can still reach a selling price: the cost is a fact and is taken, ``prices`` names the items,
-and no plan is put on that price list until an Owner records another.
+**No margin is an Owner's explicit choice.** A plan at our cost (``pass_through``), a package at or below what its two
+limits cost us, and a selling price at or below our cost, on any day it counts: each needs an Owner and a reason from a
+closed list. A price list names the items the reason is for, so a mistyped price is never excused by the reason of
+another. The reason goes into the audit log; the optional note stays on the row. Any other plan or price list refuses a
+reason. A cost list recorded later can still reach a selling price: the cost is a fact and is taken, ``prices`` names
+the items, and no plan is put on that price list until an Owner records another.
 
 **The rules.** Nothing is deleted or overwritten. A plan or a list counts from its ``starts_on`` until the next
 one's, and of one day's the highest version counts. It may start in the past (a correction) or up to a year ahead (an
@@ -45,6 +46,7 @@ CLIENT_PURPOSE = "video.client"
 RATES_PURPOSE = "video.rates"
 RATES_LOCK = 734_611  # pg advisory lock: one new cost or price list at a time (a table may hold no row to lock)
 AHEAD = timedelta(days=366)
+GB = 10**9  # bytes, as the service writes it; if it counts 2^30, a package is judged a little too strictly
 
 
 def enabled() -> bool:
@@ -75,6 +77,16 @@ def _check_reason(no_margin: bool, values: dict) -> None:
         raise Invalid("This leaves no margin. Say why.", "reason_required")
     if not no_margin and (values.get("reason") or values.get("note")):
         raise Invalid("This has a margin: a reason is not used.", "reason_not_used")
+
+
+def _check_items(low: list[str], named: list[str]) -> None:
+    """The Owner names exactly the items sold with no margin: a price nobody meant to be that low is not let through by
+    the reason given for another."""
+    if set(low) - set(named):
+        missing = ", ".join(name for name in low if name not in named)
+        raise Invalid(f"These are at or below our cost and are not named: {missing}.", "no_margin_items_missing")
+    if set(named) - set(low):
+        raise Invalid("Only an item at or below our cost is named.", "no_margin_items_unused")
 
 
 # Checked by the view before it reads the request or looks anything up: a refused caller gets 403 (audited), never a
@@ -271,6 +283,7 @@ def unlink_library(actor, client_id, *, version: int | None, request=None) -> De
             raise NotFound("This client has no library.", "not_linked")
         library_jobs.refuse_if_active(client)
         _confirm(actor, request, CLIENT_PURPOSE)
+        library_jobs.settings_settled(client)
         row.unlinked_at, row.unlinked_by = timezone.now(), actor
         row.save(update_fields=sorted(VideoLibrary.UNLINKING))
         _record(
@@ -279,38 +292,59 @@ def unlink_library(actor, client_id, *, version: int | None, request=None) -> De
         return _detail(actor, MANAGE, client)
 
 
-def _has_no_margin(values: dict) -> bool:
-    return values["mode"] == VideoPlan.Mode.PASS_THROUGH or values.get("package_price_micro") == 0
+def _has_no_margin(values: dict, plans: Iterable[VideoPlan]) -> bool:
+    """A package is judged as if the client used both limits whole, on every day it counts. GPU time has no limit in a
+    package, so it is not in the comparison. A caller who may not see the costs is told only yes or no."""
+    if values["mode"] != VideoPlan.Mode.PACKAGE:
+        return values["mode"] == VideoPlan.Mode.PASS_THROUGH
+    if values["package_price_micro"] == 0:
+        return True
+    # guard: unscoped-ok: the cost list, to judge the package by; nothing of it is answered
+    costs = list(VideoRate.objects.all())
+    if in_force(costs, values["starts_on"]) is None:
+        raise Conflict(
+            "No cost list counts on this day. An Owner records what the service costs first.", "no_cost_list"
+        )
+    enterprise = values["drm_tier"] == VideoPlan.DrmTier.ENTERPRISE
+    delivery = "delivery_gb_enterprise_micro" if enterprise else "delivery_gb_basic_micro"
+    days = _days_to_judge(values["starts_on"], plans, costs)
+    return any(
+        values["package_price_micro"] * GB
+        <= values["storage_limit_bytes"] * cost.storage_gb_month_micro
+        + values["delivery_limit_bytes"] * getattr(cost, delivery)
+        for cost in (in_force(costs, day) for day in days)
+    )
 
 
 def _check_price_list(day: date) -> None:
-    """A plan on the price list needs one in force on its first day, and one with a margin unless an Owner chose it
-    without. No price is told: the caller may not see them."""
+    """A plan on the price list needs one in force on its first day, and one with a margin on every item, unless an
+    Owner named the item. No price is told: the caller may not see them."""
     # guard: unscoped-ok: the selling price list, to judge a plan by; nothing of it is answered
     price = in_force(VideoPrice.objects.all(), day)
     if price is None:
         raise Conflict("No selling price list counts on this day. An Owner records one first.", "no_price_list")
     # guard: unscoped-ok: the cost list, to judge the price list by; nothing of it is answered
     costs = list(VideoRate.objects.all())
-    if not price.reason and _without_margin(price, costs, [day]):
+    if set(_without_margin(price, costs, [day])) - set(price.no_margin_items):
         raise Conflict("The selling prices no longer cover our cost. An Owner records new ones.", "price_list_too_low")
 
 
 @audit.refusals("video.plan_recorded", target_type="client")
 def set_plan(actor, client_id, *, values: dict, version: int | None, request=None) -> Detail:
     """A new version of the client's plan. The client needs no library yet: a plan may be agreed first."""
-    no_margin = _has_no_margin(values)
     with _changing(actor, client_id) as (actor, client):
-        if no_margin:
-            _owner_only(actor, "Only an Owner can give a plan with no margin.")
-        _check_reason(no_margin, values)
         _writable(client)
         before = _detail(actor, MANAGE, client)
         _check_version(version, _newest(before.plans))
         _check_day(values["starts_on"])
         if values["mode"] == VideoPlan.Mode.PRICE_LIST:
             _check_price_list(values["starts_on"])
+        # before the margin is judged: the answer says on which side of our cost a price is (a refusal is audited)
         _confirm(actor, request, CLIENT_PURPOSE)
+        no_margin = _has_no_margin(values, before.plans)
+        if no_margin:
+            _owner_only(actor, "Only an Owner can give a plan with no margin.")
+        _check_reason(no_margin, values)
         row = VideoPlan.objects.create(client=client, version=version + 1, created_by=actor, **values)
         _record(
             "video.plan_recorded",
@@ -360,9 +394,9 @@ def set_rates(actor, *, values: dict, version: int | None, request=None) -> tupl
         return rates(actor)
 
 
-def _days_to_judge(starts_on: date, prices: Iterable[VideoPrice], rates: Iterable[VideoRate]) -> list[date]:
+def _days_to_judge(starts_on: date, prices: Iterable, rates: Iterable[VideoRate]) -> list[date]:
     """The days on which a new price list first meets a cost list: its own first day, and the first day of each cost
-    list that starts later, up to the next price list's first day."""
+    list that starts later, up to the next price list's first day. The same for a client's new plan, among its plans."""
     later = [row.starts_on for row in prices if row.starts_on > starts_on]
     end = min(later, default=date.max)
     return [starts_on, *sorted({row.starts_on for row in rates if starts_on < row.starts_on < end})]
@@ -380,7 +414,9 @@ def set_prices(
         if in_force(costs, values["starts_on"]) is None:
             raise Conflict("No cost list counts on this day. Record what the service costs first.", "no_cost_list")
         row = VideoPrice(version=version + 1, created_by=actor, **values)
-        _check_reason(bool(_without_margin(row, costs, _days_to_judge(row.starts_on, rows, costs))), values)
+        low = _without_margin(row, costs, _days_to_judge(row.starts_on, rows, costs))
+        _check_reason(bool(low), values)
+        _check_items(low, row.no_margin_items)
         _confirm(actor, request, RATES_PURPOSE)
         row.save()
         audit.record(
@@ -389,6 +425,11 @@ def set_prices(
             target_type="video_price",
             target_id=row.pk,
             request=request,
-            details={"version": row.version, "starts_on": row.starts_on.isoformat(), **_why(row)},
+            details={
+                "version": row.version,
+                "starts_on": row.starts_on.isoformat(),
+                **_why(row),
+                **({"no_margin_items": row.no_margin_items} if row.no_margin_items else {}),
+            },
         )
         return _prices(actor)

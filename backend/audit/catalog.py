@@ -1150,7 +1150,9 @@ _register(
     "reason",  # why a plan has no margin: a code of a closed list (video.models.NoMarginReason), never the note
 )
 _register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
-_register("video.prices_recorded", "Video selling price list recorded", "version", "starts_on", "reason")
+_register(
+    "video.prices_recorded", "Video selling price list recorded", "version", "starts_on", "reason", "no_margin_items",
+)  # fmt: skip
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.

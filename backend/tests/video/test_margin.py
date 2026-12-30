@@ -46,6 +46,10 @@ def day(ahead: int) -> str:
     return (timezone.localdate() + timedelta(days=ahead)).isoformat()
 
 
+def other_than(item: str) -> str:
+    return next(name for name in PRICED_ITEMS if name != item)
+
+
 def refusals(action: str) -> list:
     return [event.details for event in events(action) if event.outcome == "refused"]
 
@@ -108,18 +112,27 @@ def test_a_price_at_or_below_the_cost_needs_a_reason_and_one_above_refuses_it(ow
     for low in (RATE[item], RATE[item] - 1, 0):
         for change in ({}, {"reason": None}, {"note": NOTE}):
             assert answer(prices(owner, clock, **{item: low}, **change)) == (400, "reason_required")
+        for named in ({}, {"no_margin_items": None}, {"no_margin_items": [other_than(item)]}):
+            unnamed = prices(owner, clock, **{item: low}, reason="other", **named)
+            assert answer(unnamed) == (400, "no_margin_items_missing") and item in unnamed.json()["message"]
+        more = prices(owner, clock, **{item: low}, reason="other", no_margin_items=[item, other_than(item)])
+        assert answer(more) == (400, "no_margin_items_unused")
     for change in ({"reason": "other"}, {"note": NOTE}):
         assert answer(prices(owner, clock, **{item: RATE[item] + 1}, **change)) == (400, "reason_not_used")
+    unused = prices(owner, clock, **{item: RATE[item] + 1}, no_margin_items=[item])
+    assert answer(unused) == (400, "no_margin_items_unused")
     assert prices(owner, clock, **{item: RATE[item] + 1}).status_code == 201
-    kept = prices(owner, clock, 1, **{item: RATE[item]}, reason="agreement", note=NOTE)
+    kept = prices(owner, clock, 1, **{item: RATE[item]}, reason="agreement", note=NOTE, no_margin_items=[item])
     assert kept.status_code == 201
     body = kept.json()
+    assert body["current"]["no_margin_items"] == [item] and body["history"][1]["no_margin_items"] == []
     assert (body["current"]["reason"], body["current"]["note"]) == ("agreement", NOTE)
     assert body["at_or_below_cost"] == [item]
     assert events("video.prices_recorded")[-1].details == {
         "version": 2,
         "starts_on": "2026-01-01",
         "reason": "agreement",
+        "no_margin_items": [item],
     }
 
 
@@ -149,8 +162,18 @@ def test_a_risen_cost_is_taken_and_shown_and_stops_new_plans_on_the_list(owner, 
 
 def test_an_owner_may_keep_a_list_without_margin_and_plans_go_on_it(owner, manager, clock):
     rates(owner, clock)
-    prices(owner, clock, gpu_hour_micro=0, reason="other")
+    prices(owner, clock, gpu_hour_micro=0, reason="other", no_margin_items=["gpu_hour_micro"])
     assert plan(manager, clock, make_client(), mode="price_list").status_code == 201
+
+
+def test_the_reason_of_one_item_does_not_excuse_another_whose_cost_rises(owner, manager, clock):
+    rates(owner, clock)
+    prices(owner, clock, gpu_hour_micro=0, reason="other", no_margin_items=["gpu_hour_micro"])
+    rates(owner, clock, 1, storage_gb_month_micro=9_000, starts_on=day(0))
+    assert owner.get(f"{API}prices/").json()["at_or_below_cost"] == ["storage_gb_month_micro", "gpu_hour_micro"]
+    refused = plan(manager, clock, make_client(), mode="price_list", starts_on=day(0))
+    assert answer(refused) == (409, "price_list_too_low")
+    assert plan(manager, clock, make_client(), mode="price_list").status_code == 201  # on a day before the cost rose
 
 
 # --- the default plan -----------------------------------------------------------------------------------------------
@@ -190,6 +213,43 @@ def test_the_default_plan_needs_a_price_list_on_its_first_day(owner, manager, cl
 # --- a plan with no margin ------------------------------------------------------------------------------------------
 
 
+# 11 GB kept at 1,111 and 13 GB viewed at 2,222 (basic) or 3,333 (enterprise)
+AT_COST = {"basic": 41_107, "enterprise": 55_550}
+
+
+@pytest.mark.parametrize("tier", ["basic", "enterprise"])
+def test_a_package_is_judged_by_what_its_limits_cost(owner, manager, clock, tier):
+    values = {**PACKAGE, "drm_tier": tier}
+    client = make_client()
+    # nobody can tell without a cost list, not even with a reason; 0 is always below the cost
+    for more in ({}, {"reason": "other"}):
+        assert answer(plan(owner, clock, client, **values, **more)) == (409, "no_cost_list")
+    rates(owner, clock)
+    assert (
+        plan(manager, clock, make_client(), **{**values, "package_price_micro": AT_COST[tier] + 1}).status_code == 201
+    )
+    for price in (AT_COST[tier], 1):
+        low = {**values, "package_price_micro": price}
+        assert answer(plan(manager, clock, client, **low)) == (403, "owner_required")
+        assert answer(plan(owner, clock, client, **low)) == (400, "reason_required")
+    kept = plan(owner, clock, client, **low, reason="agreement")
+    assert (kept.status_code, kept.json()["plan"]["reason"]) == (201, "agreement")
+    # the answer tells on which side of the cost a price is: it is never given without a step-up, nor unrecorded
+    guess = manager.send("post", path(client, "plan/"), {**low, "version": 1})
+    assert answer(guess) == (403, "step_up_required")
+    assert refusals("video.plan_recorded").count({"refusal": "owner_required"}) == 2
+
+
+def test_a_package_is_judged_on_every_day_it_counts(owner, clock):
+    rates(owner, clock)
+    rates(owner, clock, 1, storage_gb_month_micro=1_000_000, starts_on="2026-06-01")
+    client = make_client()
+    assert answer(plan(owner, clock, client, **PACKAGE)) == (400, "reason_required")
+    assert plan(owner, clock, client, mode="price_list", starts_on="2026-06-01").status_code == 409  # no price list
+    assert plan(owner, clock, client, **{**MARKUP, "starts_on": "2026-06-01"}).status_code == 201
+    assert plan(owner, clock, client, 1, **PACKAGE).status_code == 201  # it ends where the other plan begins
+
+
 @pytest.mark.parametrize("values", [PASS, FREE])
 def test_no_margin_is_an_owners_choice_with_a_reason(owner, manager, viewer, clock, values):
     client = make_client()
@@ -217,7 +277,7 @@ def test_no_margin_is_an_owners_choice_with_a_reason(owner, manager, viewer, clo
     }
 
 
-@pytest.mark.parametrize("values", [{**LISTED, "mode": "price_list"}, MARKUP, {**PACKAGE, "package_price_micro": 1}])
+@pytest.mark.parametrize("values", [{**LISTED, "mode": "price_list"}, MARKUP, PACKAGE])
 def test_a_plan_with_a_margin_refuses_a_reason(owner, clock, values):
     rates(owner, clock)
     prices(owner, clock)

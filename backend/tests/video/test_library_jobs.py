@@ -123,9 +123,13 @@ def events(action: str) -> list[AuditEvent]:
     return list(AuditEvent.objects.filter(action=action, outcome="success").order_by("seq"))  # guard: unscoped-ok: test
 
 
-def alerts():
+def alerts(kind="video.library_unsure"):
     # guard: unscoped-ok: test
-    return Alert.objects.filter(kind="video.library_unsure", resolved_at=None)
+    return Alert.objects.filter(kind=kind, resolved_at=None)
+
+
+def unprotected():
+    return alerts("video.settings_not_applied")
 
 
 def work(client, *answers) -> VideoLibraryJob:
@@ -496,7 +500,30 @@ def test_an_apply_the_answer_does_not_confirm_fails(manager, clock, school, libr
     before = {**GOOD, "allowed_domains": []}
     done = work(school, (200, {"data": row(library, **before)}), (200, {"data": row(library, **after)}))
     assert ended(done) == ("failed", reason)
-    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+    # guard: not-a-secret: one of the fixed failure codes
+    drm = reason == "drm_changed"
+    assert (alerts().count(), unprotected().count()) == ((1, 0) if drm else (0, 1))
+
+
+@pytest.mark.parametrize("ending", ["apply", "check", "unlink"])
+def test_settings_that_were_not_confirmed_stay_an_alert_until_they_are_right(manager, clock, school, library, ending):
+    def do(action, answer):
+        ask(manager, clock, school, action, 1)
+        got = (200, {"data": row(library, **answer)})
+        return work(school, *([got] if action == "check" else [(200, {"data": row(library, allowed_domains=[])}), got]))
+
+    bad = {**GOOD, "require_signed_urls": False}
+    do("apply", bad)
+    alert = unprotected().get()
+    assert (alert.subject_id, alert.severity, alert.link) == (school.pk, "warning", f"/clients/{school.pk}")
+    do("check", bad)
+    do("apply", bad)
+    assert unprotected().get().pk == alert.pk  # still the one alert
+    if ending == "unlink":
+        assert unlink(manager, clock, school, 1).status_code == 200
+    else:
+        assert do(ending, GOOD).state == "done"
+    assert not unprotected().exists()
 
 
 def test_a_lost_apply_is_unknown_and_the_next_good_one_closes_the_alert(manager, clock, school, library):
@@ -535,7 +562,7 @@ def test_a_library_whose_player_was_not_set_is_linked_and_says_so(manager, clock
     done = work(school, EMPTY, (201, {"data": row(made)}), last)
     assert ended(done) == ("failed", "created_not_set_up")
     assert linked(school).library_uuid == made and len(events("video.library_linked")) == 1
-    assert not alerts().exists()  # the panel shows it, and an apply repairs it
+    assert not alerts().exists() and unprotected().count() == 1  # an apply repairs it
     ask(manager, clock, school, "apply", 1)
     assert ended(work(school, (200, {"data": row(made)}), (200, {"data": row(made, **GOOD)}))) == ("done", "")
 
@@ -687,7 +714,9 @@ def test_a_test_message_that_was_not_sent_never_hides_what_the_change_did(
     changed = (200, {"data": row(library, **{**GOOD, **HOOK, **after})})
     done = connect(manager, clock, school, library, before, changed, (429, b""))
     assert ended(done) == ("failed", reason) and done.test_sent is False  # both are kept
-    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+    # guard: not-a-secret: one of the fixed failure codes
+    drm = reason == "drm_changed"
+    assert (alerts().count(), unprotected().count()) == ((1, 0) if drm else (0, 1))
     assert manager.get(path(school, "library/job/")).json()["job"]["test_sent"] is False
 
 
