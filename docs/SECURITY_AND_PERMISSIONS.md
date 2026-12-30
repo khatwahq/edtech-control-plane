@@ -1533,6 +1533,7 @@ docs/design/crm.md §2.3, §2.4, §4.1, PR C2. No new permission: activities, no
 | classify or correct what a payment or refund is for (`POST /api/finance/payments/<id>/purpose/`) | the same | the same, with a known purpose or null (409 `purpose_unchanged`); design/finance.md §1.3 |
 | link a payment to an invoice it pays (`POST /api/finance/payments/<id>/allocations/`), or while recording it (`invoice`, `allocate_minor` on the record request: one transaction) | `finance.record_payment` + step-up `finance.payment`; for an invoice with a commission line, `clients.business_metrics` too (403 `business_numbers_hidden`, before any amount is compared) | checked first (403, audited); 404 `not_found`, `invoice_not_found`; one client (409 `other_client`) and currency (409 `currency_mismatch`); a payment (409 `not_a_payment`; recording: 400 `refund_pays_nothing`, `invoice_required`) not reversed (409 `payment_reversed`); an issued invoice (409 `not_issued`, `invoice_void`); within the payment (409 `exceeds_payment`) and what is open (409 `exceeds_open`). No version: it changes no row, and the sums are read under the locks (design/finance.md §1.9) |
 | cancel such a link (`POST /api/finance/allocations/<id>/cancel/`) | the same | a reason (400); once (409 `already_cancelled`); never a cancellation (409 `cannot_cancel_cancellation`); not of a reversed payment, whose links no longer count (409 `payment_reversed`) |
+| read the currencies a client already deals in (`GET /api/finance/clients/<id>/currencies/`) | `finance.view` or `finance.record_payment` | codes only, no amount |
 | read what a payment could pay (`GET /api/finance/clients/<id>/open-invoices/?amount_minor=&currency=`) | `finance.view` | suggestions only; an invoice whose total is hidden gives no open amount and never says it matches |
 
 - **Immutable from creation.** A payment is never updated or deleted (model, queryset and database triggers refusing
@@ -2041,7 +2042,7 @@ Definitions: `docs/design/reports.md`.
 
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
 
-What a form may offer. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
+What a form may offer, and which currencies new money may use. No new permission key. Only the currencies are seeded (EGP, the default, then USD, EUR, SAR, AED
 and GBP); the other lists start empty.
 
 | Action | Who | Server checks |
@@ -2056,14 +2057,36 @@ and GBP); the other lists start empty.
   with its provider.
 - **One default** among the providers, one among the OS images, one among the currencies, and one among each provider's regions and plans; never a hidden one
   (409 `default_hidden`). A new default clears the old one.
+- **EGP is never hidden or renamed** (409 `currency_of_totals`): every total is in it, and a rate has to name it.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.
-- **A currency only says what a form offers.** Finance, expenses and leads never check a code against the list (they may
-  not import `catalogs`, import-linter): money in a hidden or missing currency is still recorded, corrected, credited,
-  refunded and reversed. Its use count is null, never 0: no honest count is possible without reading
-  `finance`, which `catalogs` may not import, and money its readers may not see.
-- **Which currencies.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
+- **New money uses a listed currency.** A currency a person chooses must be on the list and not hidden, else 400
+  `currency_not_listed` with the field's name and one sentence that says where the list is. Checked for: a contract
+  version and its commission terms, a payment or refund, a month's exchange rate (both sides), an expense and its rate's
+  currency (an AI wallet top-up is one), a partner entry, a vendor's default, the default commission terms, a lead's
+  estimate, a server's cost and a server plan's price.
+- **What keeps its currency is never blocked by the list.** An edit, a contract's next version in the same currency, a
+  corrected exchange rate for the same month and pair, a reversal, a credit note, an adjustment and a payment's link to
+  an invoice all keep the currency they have, even if it is hidden now. So does everything the panel computes (drafts,
+  service charges at a price already approved, cost months) and everything a client's server reports: those keep their
+  own checks. Reading, filtering and exporting never ask the list.
+- **Who already uses a currency may go on using it.** A payment or refund, a new contract, a contract's next version
+  and its commission terms, of a client that already has a contract, an invoice, a payment, an adjustment or a service
+  charge in the currency; the repayment of a loan in it; and
+  a new month's exchange rate for a currency that a rate, any of those rows, an expense or a server's cost already
+  holds (never a partner's entry: those records are private and in no report). So can the next bill
+  of a vendor whose own currency it is, or that already has a bill in it, or one billed in it and paid in another (owner,
+  30 Dec); its answer lists those bills' currencies in `billed_in`. The same
+  holds for a partner's entry (`currencies`) and for the cost of a server that had one in it.
+- **How it is asked.** `core/currencies.py` is the one place. `catalogs` answers it, because `catalogs` imports `fleet`:
+  `fleet`, `finance`, `expenses` and `crm` never import `catalogs` (import-linter). The service asks inside the write's
+  transaction, after the permission check and before the step-up is spent. The list is read without a lock: a currency
+  whose hiding was saved before that read is refused; a write that read first is kept, even if it is saved after the
+  hiding. A plan's price holds the catalogs' own lock, so there the two never overlap.
+- **A currency has no use count** (null, never 0): no honest count is possible without reading `finance`, which
+  `catalogs` may not import, and money its readers may not see.
+- **Which currencies the list takes.** A real ISO 4217 code (`catalogs/currencies.py`; else 400 `invalid_currency`) with two decimals.
   A code with three (KWD, BHD, JOD) or none (JPY) is refused (400 `currency_not_two_decimals`): a server's cost, its
   text on the status pages, and the orders of the client activity page and file still write two decimals for every
   currency, so an amount could be recorded or shown wrongly.

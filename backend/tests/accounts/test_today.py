@@ -18,6 +18,7 @@ from finance import services as finance_services
 from finance.models import ContractVersion, Invoice, InvoiceLine
 from notifications import services as alerts
 from tests.crm.conftest import make_followup, make_prospect
+from tests.currencies import placeholder_currencies  # noqa: F401  (autouse)
 from tests.finance.conftest import create, first_version
 from tests.finance.noise import without_random_values
 from tests.fleet.conftest import make_client

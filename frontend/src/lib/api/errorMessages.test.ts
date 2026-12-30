@@ -8,6 +8,7 @@ describe("API error messages", () => {
     ["step_up_required", "Confirmation with your authenticator is required. Try again and enter a code."],
     ["actor_inactive", "Your account is no longer active."],
     ["owner_host_only", "Owners and the Owner role are managed only with the host commands."],
+    ["currency_not_listed", "Choose a currency from the list in Settings, Catalogs."],
     ["constructor", "Server detail."],
     ["role_in_use", "Server detail."],
   ])("describes %s", (code, expected) => {

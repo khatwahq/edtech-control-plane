@@ -113,8 +113,9 @@ class OSImage(Entry):
 
 
 class Currency(Entry):
-    """A currency a form offers; ``name`` is its ISO 4217 code (``currencies.TWO_DECIMALS``). It only offers: a
-    contract, payment, rate or expense keeps its own code and is never checked against this list."""
+    """A currency money may be recorded in; ``name`` is its ISO 4217 code (``currencies.TWO_DECIMALS``). New money is
+    checked against the entries not hidden (``core.currencies``); a contract, payment, rate or expense stores its own
+    code, with no foreign key, and keeps it whatever happens here."""
 
     class Meta(Entry.Meta):
         constraints = [

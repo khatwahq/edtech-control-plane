@@ -10,9 +10,10 @@ belongs to one provider for good. A name is used once in its list, whatever its 
 one list, and so are its plans). At most one default per list, never a hidden one (409 ``default_hidden``); choosing a
 new default clears the old one, which gets a new version and its own event. A reorder names the whole list.
 
-**Currencies.** A name is an ISO 4217 code with two decimals (``catalogs.currencies`` says why). The list says what a
-form offers and nothing else: no app checks money against it, so hiding a currency never stops a contract, payment,
-rate or expense in it, nor its correction or reversal.
+**Currencies.** A name is an ISO 4217 code with two decimals (``catalogs.currencies`` says why). Money a
+person records in ``fleet``, ``finance``, ``expenses``, ``crm`` or a plan here must use a currency that is on the list
+and not hidden (400 ``currency_not_listed``, through ``core.currencies``, which says what is asked and when). A row that
+already holds a currency keeps it: hiding one never stops its edit, correction or reversal, nor a read.
 
 **Use count.** Servers keep free text. An entry counts the servers, archived ones left out, whose text equals its name
 once case and spaces are evened out: the provider for a provider; the OS for an OS image; provider and region, or
@@ -34,6 +35,7 @@ from dataclasses import dataclass
 from django.db import IntegrityError, connection, transaction
 
 from audit import services as audit
+from core.currencies import TOTALS, require_listed
 from core.querysets import ALL
 from fleet.models import SERVER_READERS, Server
 from rbac import services as rbac
@@ -96,6 +98,13 @@ def currencies():
     """The currencies in their order, hidden ones included, for any signed-in staff member (the view checks that)."""
     # guard: unscoped-ok: a list of ISO codes, no secret; finance people read it without a server permission
     return Currency.objects.all()
+
+
+def offered(code: str) -> bool:
+    """Whether the list has this currency and it is not hidden: the answer behind ``core.currencies``. Read only, with
+    no lock: a write of money never waits for an edit of the lists."""
+    # guard: unscoped-ok: a yes or no about one ISO code; the caller checked its own permission
+    return Currency.objects.filter(name=code, is_active=True).exists()
 
 
 def tidy(value: str) -> str:
@@ -261,6 +270,7 @@ def create(actor, kind: Kind, *, values: dict, request=None):
         if len(rows) >= LIST_MAX:
             raise Conflict(f"A list holds at most {LIST_MAX} entries.", "list_full")
         values["name"] = _checked_name(kind, rows, values["name"])
+        require_listed(values.get("currency"), "currency")
         for field, value in values.items():
             setattr(row, field, value)
         row.order = max((other.order for other in rows), default=0) + 10
@@ -288,7 +298,12 @@ def update(actor, kind: Kind, row, *, changes: dict, version: int | None, reques
         changes = dict(changes)
         if "name" in changes:
             changes["name"] = _checked_name(kind, rows, changes["name"], row)
+        if "currency" in changes:
+            require_listed(changes["currency"], "currency", kept=row.currency)
         fields = [field for field, value in changes.items() if getattr(row, field) != value]
+        gone = "name" in fields or ("is_active" in fields and not changes["is_active"])
+        if gone and isinstance(row, Currency) and row.name == TOTALS:
+            raise Conflict(f"Every total is in {TOTALS}: it stays on the list, with its code.", "currency_of_totals")
         for field in fields:
             setattr(row, field, changes[field])
         _check_entry(row)

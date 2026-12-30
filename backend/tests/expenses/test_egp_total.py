@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.currencies import offer
+
 from .conftest import add_vendor, category
 from .test_ledger import REPORT, day, reverse, spend
 
@@ -67,6 +69,7 @@ def test_each_row_is_rounded_once_half_up(clock, manager, vendor):
     ],
 )
 def test_currency_decimals_and_large_values_are_exact(clock, manager, vendor, currency, amount, rate, expected):
+    offer("JPY", "KWD")  # the panel's own list never takes it: an amount an older row may hold
     spend(manager, clock, vendor, amount_minor=amount, currency=currency, **rated(rate))
     assert read(manager)["converted"]["amount_minor"] == expected
 
