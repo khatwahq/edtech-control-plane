@@ -8,6 +8,29 @@ from core.querysets import ScopedManager, ScopedQuerySet
 VIEW, MANAGE, COSTS = "video.view", "video.manage", "video.costs"
 
 
+# what the cost list and the selling price list both hold, one price each: compared item by item
+PRICED_ITEMS = (
+    "storage_gb_month_micro",
+    "delivery_gb_basic_micro",
+    "delivery_gb_enterprise_micro",
+    "gpu_hour_micro",
+)
+NOTE_MAX = 200
+
+
+class NoMarginReason(models.TextChoices):
+    """Why an Owner chose to sell with no margin."""
+
+    TEST_CLIENT = "test_client"
+    OWN_CLIENT = "own_client"
+    AGREEMENT = "agreement"
+    OTHER = "other"
+
+
+GIVEN = Q(reason__in=["test_client", "own_client", "agreement", "other"])
+NOT_GIVEN = Q(reason="", note="")
+
+
 class AppendOnlyError(Exception):
     """An attempt to change or delete a row that is history."""
 
@@ -41,6 +64,14 @@ class VideoPlanQuerySet(_KeptQuerySet):
 
 class VideoRateQuerySet(_KeptQuerySet):
     scope_permissions = frozenset({COSTS})
+
+
+class VideoPriceQuerySet(_KeptQuerySet):
+    scope_permissions = frozenset({COSTS})
+
+
+class VideoLibraryJobQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset({VIEW, MANAGE})
 
 
 class VideoLibrary(BaseModel):
@@ -131,12 +162,41 @@ class VideoRate(_Record):
         constraints = [models.CheckConstraint(condition=Q(version__gte=1), name="video_rate_version_from_one")]
 
 
+class VideoPrice(_Record):
+    """What a client on the ``price_list`` plan pays per unit, as an Owner typed it: whole millionths of a US dollar.
+    Each item has its own price, so storage and delivery carry margins of their own. ``reason`` says why an item was
+    allowed at or below our cost (the comparison is the service's: a constraint cannot read the cost list)."""
+
+    version = models.PositiveIntegerField(unique=True)  # 1, 2, ... over the whole table
+    storage_gb_month_micro = models.PositiveBigIntegerField()
+    delivery_gb_basic_micro = models.PositiveBigIntegerField()
+    delivery_gb_enterprise_micro = models.PositiveBigIntegerField()
+    gpu_hour_micro = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=12, choices=NoMarginReason.choices, blank=True, default="")
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # free text: never in the audit log
+
+    objects = ScopedManager.from_queryset(VideoPriceQuerySet)()
+
+    class Meta:
+        ordering = ["version"]
+        constraints = [
+            models.CheckConstraint(condition=Q(version__gte=1), name="video_price_version_from_one"),
+            models.CheckConstraint(condition=GIVEN | NOT_GIVEN, name="video_price_reason_known"),
+        ]
+
+
 class VideoPlan(_Record):
-    """What a client pays for its videos. ``pass_through``: our cost. ``markup``: our cost and ``markup_bp`` basis
-    points of it (100 is 1%). ``package``: ``package_price_micro`` (millionths of a US dollar) a month, up to the two
-    limits. The fields of the other modes are null, by a check constraint."""
+    """What a client pays for its videos. ``price_list`` (the default): the selling price list of the day.
+    ``pass_through``: our cost. ``markup``: our cost and ``markup_bp`` basis points of it (100 is 1%). ``package``:
+    ``package_price_micro`` (millionths of a US dollar) a month, up to the two limits. The fields of the other modes
+    are null, by a check constraint.
+
+    ``pass_through`` and a package price of 0 carry no margin: they need a ``reason``, and no other plan has one.
+    Migration 0006 adds that constraint as NOT VALID: Postgres holds every new row to it and leaves the rows made
+    before it alone. So a plan with no margin and no reason was recorded before the rule."""
 
     class Mode(models.TextChoices):
+        PRICE_LIST = "price_list"
         PASS_THROUGH = "pass_through"  # noqa: S105  (a billing mode, not a password)
         MARKUP = "markup"
         PACKAGE = "package"
@@ -154,6 +214,8 @@ class VideoPlan(_Record):
     delivery_limit_bytes = models.PositiveBigIntegerField(null=True, blank=True)
     drm_tier = models.CharField(max_length=10, choices=DrmTier.choices)
     gpu_allowed = models.BooleanField()
+    reason = models.CharField(max_length=12, choices=NoMarginReason.choices, blank=True, default="")
+    note = models.CharField(max_length=NOTE_MAX, blank=True, default="")  # free text: never in the audit log
 
     objects = ScopedManager.from_queryset(VideoPlanQuerySet)()
 
@@ -165,7 +227,7 @@ class VideoPlan(_Record):
             models.CheckConstraint(condition=Q(drm_tier__in=["basic", "enterprise"]), name="video_plan_drm_known"),
             models.CheckConstraint(
                 condition=Q(
-                    mode="pass_through",
+                    mode__in=["price_list", "pass_through"],
                     markup_bp__isnull=True,
                     package_price_micro__isnull=True,
                     storage_limit_bytes__isnull=True,
@@ -190,5 +252,83 @@ class VideoPlan(_Record):
                     delivery_limit_bytes__gt=0,
                 ),
                 name="video_plan_shape",
+            ),
+            models.CheckConstraint(
+                condition=((Q(mode="pass_through") | Q(mode="package", package_price_micro=0)) & GIVEN)
+                | ((Q(mode__in=["price_list", "markup"]) | Q(mode="package", package_price_micro__gt=0)) & NOT_GIVEN),
+                name="video_plan_no_margin_says_why",
+            ),
+        ]
+
+
+class VideoLibraryJob(BaseModel):
+    """One request about a client's library at the video service, carried out by the ssh-worker, the only process with
+    the account's credential (``remote.video_jobs``; the rules: ``video.library_jobs``).
+
+    ``create`` makes the library, links it and sets its player; ``check`` reads its settings; ``apply`` reads them and
+    puts the protection, the domains and the player right; ``connect`` does the same, points the library's webhook at
+    the client's server and asks for a test message.
+
+    ``queued`` -> ``running`` -> ``done``, ``failed`` or ``unknown`` (it was sent, and whether the service did it is not
+    known). A job never runs twice. The row is its own outbox: ``chained_at`` is when the default worker recorded its
+    end in the audit log, which the ssh-worker cannot write."""
+
+    class Action(models.TextChoices):
+        CREATE = "create"
+        CHECK = "check"
+        APPLY = "apply"
+        CONNECT = "connect"
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+        UNKNOWN = "unknown"
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=7, choices=Action.choices)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=63)  # the client's slug and domains as they were asked for
+    domains = models.JSONField()
+    colour = models.CharField(max_length=7, default="#64748B")  # the player's, from the brand as it was then
+    # check, apply, connect: the client's library. create: the one made, or the one already there under that name
+    library_uuid = models.UUIDField(null=True, blank=True)
+    link_version = models.PositiveIntegerField(null=True, blank=True)  # create: the ``VideoLibrary`` it wrote
+    state = models.CharField(max_length=7, choices=State.choices, default=State.QUEUED)
+    failure_code = models.CharField(max_length=32, blank=True, default="")
+    settings_before = models.JSONField(default=list, blank=True)  # apply, connect: as read before the change
+    settings_found = models.JSONField(default=list, blank=True)  # as last read (``library_jobs.compare``)
+    test_sent = models.BooleanField(null=True, blank=True)  # connect: did the service take the test's request
+    deadline = models.DateTimeField(null=True, blank=True)  # while active: the tick ends a job past it
+    finished_at = models.DateTimeField(null=True, blank=True)
+    chained_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(VideoLibraryJobQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        indexes = [
+            models.Index(
+                fields=["finished_at"],
+                condition=Q(finished_at__isnull=False, chained_at__isnull=True),
+                name="video_library_job_pending",
+            )
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client"], condition=Q(state__in=["queued", "running"]), name="video_library_job_one_active"
+            ),
+            models.CheckConstraint(
+                condition=Q(state__in=["queued", "running"], finished_at__isnull=True, deadline__isnull=False)
+                | Q(state__in=["done", "failed", "unknown"], finished_at__isnull=False),
+                name="video_library_job_ends_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(state__in=["queued", "running", "done"], failure_code="")
+                | (Q(state__in=["failed", "unknown"]) & ~Q(failure_code="")),
+                name="video_library_job_says_why",
             ),
         ]
