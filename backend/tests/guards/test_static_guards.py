@@ -511,6 +511,7 @@ def test_no_module_but_the_listed_network_modules_imports_a_network_client():
         "monitoring/contabo.py",
         "aireviewer/client.py",
         "cloudflare/api.py",
+        "remote/vstream.py",
     } == s.NETWORK_MODULES_ALLOWED
     assert not any(name.startswith("tests/") for name in scanned)
 

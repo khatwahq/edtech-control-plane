@@ -354,6 +354,27 @@ def test_contacts_are_always_masked_and_the_audit_holds_no_value(owner, clock):
 @pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20"])
 def test_a_text_cell_never_starts_a_formula(start):
     assert csvfile.cell(f"{start}1+1") == f"'{start}1+1"
+    for before in (
+        " ",
+        "  ",
+        "\u3000",
+        "\u00a0",
+        "\u200b",
+        "\u200f",
+        "\ufeff",
+        " \u200e ",
+        "\u0301",
+        "\ufe0f",
+        "\u034f",
+        "\u3164",
+        "\u2800",
+    ):
+        assert csvfile.cell(f"{before}{start}1+1") == f"'{before}{start}1+1"
+
+
+@pytest.mark.parametrize("text", ["", "  ", " Vendor A", "\u200fمحمد", "3 = 1+2", "a@example.test", "01-02"])
+def test_an_ordinary_text_cell_stays_as_it_is(text):
+    assert csvfile.cell(text) == text
 
 
 def test_numbers_stay_numbers():
