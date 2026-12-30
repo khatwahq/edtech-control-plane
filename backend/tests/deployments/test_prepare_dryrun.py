@@ -32,6 +32,9 @@ def test_nothing_in_the_way(boss, world):  # noqa: F811
     assert not ServerPrepare.objects.exists()  # guard: unscoped-ok: test
 
 
+STEP_CODES = ["no_access_key", "no_recovery_key", "endpoints_not_configured", "no_features_key", "no_contact_email"]
+
+
 def test_every_blocker_is_listed_and_the_first_is_the_request_s(boss, clock, world, settings):  # noqa: F811
     settings.REMOTE_PREPARE_FROM = ""
     Server.objects.filter(pk=world.server.pk).update(address="")  # guard: unscoped-ok: test
@@ -43,6 +46,7 @@ def test_every_blocker_is_listed_and_the_first_is_the_request_s(boss, clock, wor
         "no_address",
         "not_configured",
         "no_usable_release",
+        *STEP_CODES,  # known before a release that needs them is here (QA on #429)
         "no_provisioning_key",
         "no_edtech_ops_key",
     ]

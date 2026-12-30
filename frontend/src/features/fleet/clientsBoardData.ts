@@ -9,7 +9,7 @@ export const COLUMNS: ColumnSpec[] = [
   { id: "client", menu: "Client", head: "Client", width: "minmax(0,1.3fr)", locked: true },
   { id: "stage", menu: "Stage", head: "Stage", width: "62px" },
   { id: "health", menu: "Health", head: "Health", width: "92px" },
-  { id: "version", menu: "Version", head: "Version", width: "64px" },
+  { id: "version", menu: "Version", head: "Version", width: "108px" },
   { id: "next", menu: "Next step", head: "Next step", width: "minmax(0,1.5fr)", soon: true },
   { id: "balance", menu: "Balance due", head: "Balance due", width: "108px", align: "end", soon: true },
   { id: "support", menu: "Support policy", head: "Support", width: "90px" },
