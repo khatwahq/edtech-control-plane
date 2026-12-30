@@ -1,5 +1,7 @@
 /** Arabic of the invoice settings and the exchange rates (Screen 29, features/finance/{FinanceSettingsPage,FxRatesPage}). */
 export const INVOICE_SETTINGS_AR: Record<string, string> = {
+  "Leave empty to use each contract version's currency.": "سيبها فاضية عشان تبقى بعملة كل نسخة عقد.",
+  "Each version's currency": "عملة كل نسخة عقد",
   "Due after": "الاستحقاق بعد",
   "Counted from the day the invoice is issued.": "بتتحسب من يوم إصدار الفاتورة.",
   "Remind after": "ذكّر بعد",

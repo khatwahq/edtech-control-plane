@@ -135,12 +135,12 @@ describe("Finance settings", () => {
     // the panel offers no rate: the field starts empty
     expect(share.getByLabelText("Rate (%)")).toHaveValue("");
     await user.type(share.getByLabelText("Rate (%)"), "7.5");
-    await user.type(share.getByLabelText("Currency"), "xxx");
+    await chooseOption(user, share.getByRole("combobox", { name: "Currency" }), "USD");
     await user.clear(invoices.getByLabelText("Due after"));
     await user.type(invoices.getByLabelText("Due after"), "20");
     await user.click(share.getByRole("button", { name: "Save" }));
     await confirmStepUp(user);
-    const terms = { model: "percent", rate_bp: 750, minimum_minor: null, bands: null, currency: "XXX" };
+    const terms = { model: "percent", rate_bp: 750, minimum_minor: null, bands: null, currency: "USD" };
     await waitFor(() => expect(share.getByRole("button", { name: "Save" })).toBeDisabled());
     expect(bodies).toEqual([{ version: 1, commission_terms: terms }]);
     // the other form keeps its edit, and is saved on the version the first save made
