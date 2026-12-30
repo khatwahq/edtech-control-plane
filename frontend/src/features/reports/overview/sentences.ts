@@ -4,15 +4,18 @@ import type { FilledText } from "@/pages/designV2/useBoardText";
 import { HEALTH_REPORT_PATH } from "../paths";
 import type { AttentionItem, OverviewReport } from "../reportsApi";
 import { daysSince, sinceText } from "../health/words";
-import { amountText, CLIENTS, counted, countText, DAYS, DEMOS, INVOICES, LEADS, percentOf, SERVERS } from "../words";
+import { amountText, CLIENTS, counted, countText, DAYS, DEMOS, LEADS, percentOf, SERVERS } from "../words";
 
 type Language = "en" | "ar";
 export interface Told { key: string; tone: "bad" | "warn"; title: string; detail: string; to: string }
 
-/** "a", "a, and b", "a, b, and 3 more": the first two are named. In Arabic a word follows «و»: it never touches a name or a number. */
-function named(parts: string[], count: number, language: Language, fill: FilledText): string {
+const LATE: Parameters<typeof counted>[2] = { en: ["invoice is late", "invoices are late"], ar: ["فاتورة واحدة متأخرة", "فاتورتين متأخرين", "فواتير متأخرة", "فاتورة متأخرة"] };
+
+/** "a", "a, and b", "a, b, and 3 more": the first two are named. In Arabic a word follows «و»: it never touches a name or a number. `another`: "one more" of what is counted. */
+function named(parts: string[], count: number, language: Language, fill: FilledText, another = "واحد كمان"): string {
   const shown = parts.slice(0, 2);
   const rest = count - shown.length;
+  if (language === "ar" && (rest === 1 || rest === 2)) return `${shown.join("، ")}، و${rest === 1 ? another : "اتنين كمان"}`;
   const all = rest > 0 ? [...shown, fill("{n} more", { n: rest })] : shown;
   return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(language === "ar" ? "، " : ", ")}${language === "ar" ? "، وكمان " : ", and "}${all.at(-1)}`;
 }
@@ -42,8 +45,8 @@ export function attentionText(item: AttentionItem, asOf: string, query: string, 
         : fill("{client} · {number} · {amount}", { client: row.client.name, number: row.invoice, amount: amountText(row.amount_minor, row.without_rate, language) });
       return {
         key: item.code, tone: "bad", to: one ? `/finance/invoices?search=${encodeURIComponent(first.invoice)}` : "/finance/invoices?state=late",
-        title: one ? fill("Invoice {number} is {days} late", { number: first.invoice, days: counted(first.days, language, DAYS) }) : fill("{invoices} are late, the oldest by {days}", { invoices: counted(item.count, language, INVOICES), days: counted(first.days, language, DAYS) }),
-        detail: named(item.rows.map(amount), item.count, language, fill),
+        title: one ? fill("Invoice {number} is {days} late", { number: first.invoice, days: counted(first.days, language, DAYS) }) : fill("{invoices}, the oldest by {days}", { invoices: counted(item.count, language, LATE), days: counted(first.days, language, DAYS) }),
+        detail: named(item.rows.map(amount), item.count, language, fill, "واحدة كمان"),
       };
     }
     case "no_report":

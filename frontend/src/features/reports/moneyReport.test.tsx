@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -6,6 +6,7 @@ import { apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 import { MONEY_REPORT } from "@/test/reports";
 
+import { unbroken } from "./kit/unbroken";
 import type { MoneyReport } from "./reportsApi";
 
 const MAY = ["finance.revenue", "clients.business_metrics", "finance.expenses.view"];
@@ -160,6 +161,42 @@ describe("Reports, Money", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Compare with the period before" }));
     expect(await screen.findByText("1 to 27 Dec 2026.")).toBeVisible();
     expect(await kpi("Collected")).not.toHaveTextContent("vs");
+  });
+
+  const inArabic = (body: MoneyReport, path = "/reports/money", clients: { id: string; name: string }[] = []) => renderApp(path, { ...meWith(...MAY, "clients.view"), language: "ar" }, (_request, url) =>
+    Response.json(url.pathname === "/api/reports/money/" ? body : { results: url.pathname === "/api/clients/" ? clients : [], count: 0, next: null, previous: null }));
+
+  it.each([
+    [0, null, null], [1, "فاتورة واحدة لسه ما اتدفعتش كلها، فمش محسوبة هنا.", "واحد من 12 مالوش تكلفة متسجلة أو ما دفعش، فمش متقاس."],
+    [2, "فاتورتين لسه ما اتدفعوش كلهم، فمش محسوبين هنا.", "اتنين من 13 مالهمش تكلفة متسجلة أو ما دفعوش، فمش متقاسين."],
+    [3, "3 فواتير لسه ما اتدفعتش كلها، فمش محسوبة هنا.", "3 من 14 مالهمش تكلفة متسجلة أو ما دفعوش، فمش متقاسين."],
+    [11, "11 فاتورة لسه ما اتدفعتش كلها، فمش محسوبة هنا.", "11 من 22 مالهمش تكلفة متسجلة أو ما دفعوش، فمش متقاسين."],
+  ])("counts unpaid invoices and clients without a margin in Arabic: %i", async (n, invoices, clients) => {
+    const known = Array.from({ length: 11 }, (_, index) => ({ ...MONEY_REPORT.by_client[0]!, client: { id: `k${index}`, name: `Known ${index}` }, margin_bp: 5000 + index }));
+    const unknown = Array.from({ length: n }, (_, index) => ({ ...MONEY_REPORT.by_client[0]!, client: { id: `u${index}`, name: `Unknown ${index}` }, margin_bp: null }));
+    inArabic({ ...MONEY_REPORT, by_client: [...known, ...unknown], days_to_pay: { ...MONEY_REPORT.days_to_pay, unpaid: n } });
+    await screen.findByRole("group", { name: "اتحصّل" });
+    if (invoices && clients) for (const text of [invoices, clients]) expect(plain()).toContain(text);
+    else expect(plain()).not.toMatch(/لسه ما اتدفع|فمش متقاس/);
+  });
+
+  it("keeps the start of a long English client name in the Arabic filter, with the whole name on hover", async () => {
+    const name = "Sample Long Client Name 04";
+    inArabic(MONEY_REPORT, "/reports/money?client=c4", [{ id: "c4", name }]);
+    const filter = await screen.findByRole("combobox", { name: "العميل" });
+    await waitFor(() => expect(filter).toHaveAttribute("title", name));
+    expect(within(filter).getByText(name)).toHaveAttribute("dir", "auto");
+    expect(within(filter).getByText(name)).toHaveClass("truncate", "max-w-full");
+    await userEvent.click(filter);
+    await userEvent.click(await screen.findByRole("option", { name: "العميل: الكل" }));
+    expect(filter).toHaveTextContent("العميل: الكل");
+    expect(filter).not.toHaveAttribute("title");
+  });
+
+  it("keeps a code of a sentence on one line", () => {
+    const { container } = render(<p>{unbroken("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1")}</p>);
+    expect([...container.querySelectorAll(".whitespace-nowrap")].map((one) => one.textContent)).toEqual(["DEMO-SEED-H01-12", "demo-staging-1"]);
+    expect(container).toHaveTextContent("Sample Client 01 · DEMO-SEED-H01-12 · EGP 4,500 top-up, and demo-staging-1");
   });
 
   it("offers this year when the period has nothing", async () => {
