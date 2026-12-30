@@ -32,6 +32,7 @@ import { ActivityTab } from "./ActivityTab";
 import { useActivityAccess } from "./activityAccess";
 import { initialsOf } from "./hubData";
 import { FeaturesTab } from "./FeaturesTab";
+import { GoLiveButton } from "./GoLiveDialog";
 import { MoneyActions, MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
 import { PeopleTab } from "./PeopleTab";
@@ -91,6 +92,7 @@ export function ClientHubPage() {
   if (error) return <section className="container"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container"><Spinner /></section>;
 
+  const ownActions = TAB_HEADER_ACTIONS[tab]?.(client);
   const choose = (value: string) => setParams(value === "overview" ? {} : { tab: value }, { replace: true });
   return (
     <section className="container min-w-0">
@@ -102,6 +104,7 @@ export function ClientHubPage() {
           <>
             <StatusBadge tone="blue" dot className={BADGE}>{tx(labelOf(STAGE_LABELS, client.stage))}</StatusBadge>
             {client.status !== "active" && <StatusBadge tone="warn" dot className={BADGE}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</StatusBadge>}
+            {client.offsite_backup_waived && <StatusBadge tone="warn" dot className={BADGE}>{tx("Live without off-site backup")}</StatusBadge>}
             <HealthChip clientId={client.id} className={BADGE} />
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
             {client.pinned_release_tag && <span className="text-t3">·</span>}
@@ -111,18 +114,16 @@ export function ClientHubPage() {
         actions={(
           <>
             {canSuspend && <SuspendActions client={client} />}
-            {TAB_HEADER_ACTIONS[tab]?.(client) ?? (
-              <>
-                {client.domain && (
-                  <Button variant="secondary" asChild>
-                    <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}
-                    </a>
-                  </Button>
-                )}
-                <NextStepButton clientId={client.id} />
-              </>
-            )}
+            {ownActions ?? (client.domain && (
+              <Button variant="secondary" asChild>
+                <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}
+                </a>
+              </Button>
+            ))}
+            {/* always mounted: it follows a running go-live, also from a tab with its own buttons */}
+            <GoLiveButton key={client.id} client={client} hidden={Boolean(ownActions)} />
+            {!ownActions && <NextStepButton clientId={client.id} />}
             {canManage && <ArchiveMenu client={client} />}
           </>
         )}

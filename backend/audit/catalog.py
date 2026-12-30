@@ -194,6 +194,17 @@ _register(
     "counts", "kept", "backup_id",
 )  # fmt: skip
 _register(
+    "client.golive_servers_checked", "The client's servers were asked whether they can be marked Live", "server_ids",
+)  # fmt: skip
+_register(
+    "client.demo_purge_verified", "A server confirmed that no demo data is left", "purge_id", "server_id", "left",
+    "kept",
+)  # fmt: skip
+_register(
+    "client.demo_purge_unconfirmed", "Demo data may have been removed from a server: its answer did not arrive or "
+    "could not be read", "purge_id", "server_id", "counts", "reason", "backup_id",
+)  # fmt: skip
+_register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip
@@ -1171,6 +1182,18 @@ _register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE
 # --- data export (decision 56) ----------------------------------------------------------------------------------------
 # every attempt, refused ones too: the dataset, the filters as codes and ids, the row count and the file's sha256,
 # NEVER a value from a row
+_register(
+    "reports.exported",
+    "A report downloaded as an Excel file, or refused",
+    "report",
+    "language",
+    "filter_period",
+    "filter_from",
+    "filter_to",
+    "filter_client",
+    "sheets",
+    "sha256",
+)
 _register(
     "exports.created",
     "A data file exported, or an export refused",

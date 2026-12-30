@@ -1167,6 +1167,7 @@ FILE_ANSWERS = {
     "onboarding/views.py",
     "expenses/receipt_views.py",
     "finance/payment_receipt_views.py",
+    "reports/library_views.py",  # a report as an Excel file: exports' writer, step-up and audit
 }
 TABLE_WRITERS = {"exports/csvfile.py", "exports/xlsxfile.py", "exports/views.py"}
 _FILE_ANSWER = re.compile(r"Content-Disposition|\bFileResponse\b|\bas_attachment\b", re.I)

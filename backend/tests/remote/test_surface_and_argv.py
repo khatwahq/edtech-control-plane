@@ -91,6 +91,7 @@ SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
     "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
     "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
+    "set_stage_check",
 }  # fmt: skip
 
 
@@ -132,6 +133,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.purge_demo_dry_run, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.purge_demo_apply, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.set_stage_live, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.set_stage_check, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -674,8 +676,9 @@ def test_the_purge_commands_are_two_literals_and_one_bounded_line_of_stdin():
             actions.purge_demo_stdin(request, slug, digest)
 
 
-def test_set_stage_is_one_literal_and_one_line_of_stdin():
+def test_set_stage_is_two_literals_and_one_line_of_stdin():
     assert actions.set_stage_command() == "set-stage live"
+    assert actions.set_stage_command(check=True) == "set-stage check"
     for command in ("set-stage", "set-stage uat", "set-stage live x", "set-stage  live", "set-stage live; id"):
         assert not actions.SET_STAGE_FORM.fullmatch(command)
     request = "0b9d6c0e-2f55-4d86-9a57-6f4a4a1a2b3c"
