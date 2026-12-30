@@ -6,7 +6,7 @@ export const ENDPOINTS_FAILURE_TEXT: Record<string, string> = {
   timeout: "It took longer than its limit. If it was an update, check the server again to see what it holds now.",
   lost: "The connection dropped. The outcome is unknown: check the server again.",
   worker_error: "The worker stopped with an error. Nothing more runs for this attempt.",
-  requester_not_owner: "The person who asked for it is no longer an Owner.",
+  requester_not_owner: "The person who asked for this job is no longer an Owner.",
   no_result_line: "The server's last line was not a valid result line, so the panel cannot tell what happened.",
   result_mismatch: "The server's result line did not agree with how the session ended.",
   scripts_too_old: "This server's ops scripts are too old.",

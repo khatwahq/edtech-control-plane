@@ -21,6 +21,11 @@ export interface FleetRow {
   client_name: string | null;
   stage: string | null;
   provider: string;
+  /** "" when none is recorded. */
+  address: string;
+  vcpu: number | null;
+  ram_mb: number | null;
+  disk_gb: number | null;
   status: string;
   state: HealthState;
   since: string | null;
@@ -33,8 +38,12 @@ export interface FleetRow {
   uptime_30d: number | null;
   last_report_at: string | null;
   report_fresh: boolean;
+  /** Whether the outside check is recent; an older server leaves it out. */
+  probe_fresh?: boolean;
   alerts: AlertCounts;
   features_days_left: number | null;
+  /** Whole days, 0 on the last one, negative once expired; null when no certificate was read. */
+  certificate_days_left: number | null;
   renewal_date: string | null;
   worst: number;
   /**
@@ -205,7 +214,8 @@ export const statusApi = api.injectEndpoints({
   endpoints: (build) => ({
     getFleetStatus: build.query<FleetStatus, FleetFilters>({
       query: (filters) => ({ url: "monitoring/fleet/", params: Object.fromEntries(Object.entries(filters).filter(([, value]) => value)) }),
-      providesTags: ["Status"],
+      // a row carries the server's own fields and its client's name and stage: a write to either shows here at once
+      providesTags: ["Status", "Servers", "Clients"],
     }),
     getServerStatus: build.query<ServerStatus, string>({
       query: (id) => serverPath(id),

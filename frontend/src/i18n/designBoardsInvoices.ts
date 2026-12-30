@@ -44,7 +44,7 @@ export const INVOICES_AR: Record<string, string> = {
   "Credited by credit notes: {notes}.": "واتخصم بإشعارات دائن: {notes}.",
   "{open} more comes off the client's next invoice by itself.": "لسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
   "Orders of this invoice were reversed, and {open} comes off the client's next invoice by itself.":
-    "في أوردرات من الفاتورة دي اترجعت، و{open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
+    "في أوردرات من الفاتورة دي اترجعت، ولسه {open} هيتخصموا لوحدهم من فاتورة العميل الجاية.",
   "This credit note is for": "إشعار الدائن ده بتاع",
   "Choose": "اختار",
   "The reversed orders: it is taken off that automatic credit": "الأوردرات اللي اترجعت: يتشال من الخصم التلقائي ده",

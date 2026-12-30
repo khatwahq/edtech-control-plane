@@ -30,7 +30,7 @@ export const LISTS_AR: Record<string, string> = {
   "Read only. Changing the pipeline needs the permission to configure it.": "للعرض بس. تغيير مراحل البيع محتاج صلاحية ضبطها.",
   "Order saved.": "الترتيب اتحفظ.",
   "Add the first one to offer it on leads.": "ضيف أول واحد عشان يظهر في العملاء المحتملين.",
-  "Press Space to pick the row up, the arrows to move it, Space again to put it down, and Escape to leave it where it was.": "دوس مسافة عشان تشيل السطر، والأسهم عشان تحركه، ومسافة تاني عشان تحطه، وEscape عشان يفضل مكانه.",
+  "Press Space to pick the row up, the arrows to move it, Space again to put it down, and Escape to leave it where it was.": "دوس مسافة عشان تشيل السطر، والأسهم عشان تحركه، ومسافة تاني عشان تحطه، و Escape عشان يفضل مكانه.",
   "Picked up {name}.": "شلت {name}.",
   "{name} is at place {place}.": "{name} في المكان رقم {place}.",
   "{name} was put at place {place}.": "{name} اتحط في المكان رقم {place}.",

@@ -265,8 +265,7 @@ const FORMS: Record<string, Form> = {
   "a server's cost": {
     save: "Save cost", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["cost_currency", "Currency"]],
     open: async (user, language, handler) => {
-      renderApp("/servers", as(language, "servers.view", "servers.costs"), handler);
-      await user.click(await screen.findByRole("button", { name: "web-1" }));
+      renderApp("/servers?server=s1", as(language, "servers.view", "servers.costs"), handler);
       await press(user, language, "Edit cost");
       return screen.findByRole("dialog", { name: language === "ar" ? /^تكلفة/ : /^Cost of/ });
     },
@@ -396,12 +395,11 @@ describe.each(BOTH)("a server priced earlier in a currency hidden since (%s)", (
     const user = userEvent.setup();
     const now = { ...SERVER, cost_currency: "EGP" };
     const rest = api();
-    renderApp("/servers", as(language, "servers.view", "servers.costs"), (request, url) => {
+    renderApp("/servers?server=s1", as(language, "servers.view", "servers.costs"), (request, url) => {
       if (request.method === "GET" && url.pathname === "/api/servers/") return Response.json(page([now]));
       if (request.method === "GET" && url.pathname === "/api/servers/s1/") return Response.json({ ...now, cost_currencies: earlier });
       return rest(request, url);
     });
-    await user.click(await screen.findByRole("button", { name: "web-1" }));
     await press(user, language, "Edit cost");
     const at = await screen.findByRole("dialog", { name: language === "ar" ? /^تكلفة/ : /^Cost of/ });
     await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, [...offers]));
@@ -427,8 +425,7 @@ describe.each(BOTH)("a record whose currency someone else changed while its form
       store = renderApp("/finance/contracts/c1", as(language, "finance.manage"), handler).store;
       await press(user, language, "New version");
     } else {
-      store = renderApp("/servers", as(language, "servers.view", "servers.costs"), handler).store;
-      await user.click(await screen.findByRole("button", { name: "web-1" }));
+      store = renderApp("/servers?server=s1", as(language, "servers.view", "servers.costs"), handler).store;
       await press(user, language, "Edit cost");
     }
     const at = (await screen.findAllByRole("dialog")).at(-1)!;

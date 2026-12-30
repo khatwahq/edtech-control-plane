@@ -588,7 +588,7 @@ describe("Today: Arabic", () => {
 
 const READER: Me = { ...ME, permissions: { ...ME.permissions, "servers.view": "all" } };
 const row = (id: string, state: HealthState): FleetRow => ({
-  id, label: `srv-${id}`, client_id: null, client_name: null, stage: null, provider: "x", status: "active", state, since: null, version: null,
+  id, label: `srv-${id}`, client_id: null, client_name: null, stage: null, provider: "x", address: "", vcpu: null, ram_mb: null, disk_gb: null, certificate_days_left: null, status: "active", state, since: null, version: null,
   cpu_pct: null, mem_pct: null, disk_pct: null, p95_ms: null, errors_5xx_pct: null, uptime_30d: null, last_report_at: null, report_fresh: true,
   alerts: { critical: 0, warning: 0, info: 0 }, features_days_left: null, renewal_date: null, worst: 0,
 });

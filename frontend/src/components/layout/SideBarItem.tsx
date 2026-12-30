@@ -36,7 +36,7 @@ export function RailIcon({ icon: Icon, active, count }: { icon: LucideIcon; acti
   return (
     <span className={cn("relative flex h-[34px] w-9 items-center justify-center rounded-lg transition-colors", active ? "bg-track" : "hover:bg-soft")}>
       <Icon aria-hidden="true" strokeWidth={1.75} className={cn("size-4", active ? "text-t1" : "text-t3")} />
-      {count ? <span aria-hidden="true" className="absolute -end-1 -top-1 rounded-full bg-canvas px-1 leading-none"><Num className="text-[10px] font-medium text-t2">{count > 99 ? "99+" : count}</Num></span> : null}
+      {count ? <span aria-hidden="true" className="absolute -end-2 -top-1.5 rounded-full bg-canvas px-1 py-0.5 leading-none"><Num className="text-[10px] font-medium text-t2">{count > 99 ? "99+" : count}</Num></span> : null}
     </span>
   );
 }

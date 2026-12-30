@@ -52,15 +52,13 @@ async function openLimits(user: ReturnType<typeof userEvent.setup>) {
 
 describe("Alert limits", () => {
   it("is no longer in the server sheet, which links to the status page instead", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view", "monitoring.limits"), async (_request, url) => {
+    renderApp("/servers?server=s1", meWith("servers.view", "monitoring.limits"), async (_request, url) => {
       if (url.pathname === "/api/servers/") return Response.json({ count: 1, next: null, previous: null, results: [SERVER] });
       if (url.pathname === "/api/servers/s1/") return Response.json(SERVER);
       if (url.pathname === "/api/servers/s1/report-tokens/") return Response.json({ results: [] });
       if (url.pathname === "/api/clients/choices/") return Response.json({ results: [], truncated: false });
       return undefined;
     });
-    await user.click(await screen.findByRole("button", { name: "web-1" }));
     const sheet = within(await screen.findByRole("dialog", { name: "web-1" }));
     expect(await sheet.findByRole("link", { name: /Open the system status/ })).toHaveAttribute("href", "/fleet/servers/s1/status");
     expect(sheet.queryByRole("table", { name: "Alert limits" })).toBeNull();
@@ -108,5 +106,34 @@ describe("Alert limits", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "CPU limits" }));
     await user.click(dialog.getByRole("button", { name: "Save for every server" }));
     expect(await dialog.findByText("That value is outside the rule's allowed range.")).toBeInTheDocument();
+  });
+
+  it("after a colleague's change: says what is saved now, keeps the edit, and the next save goes on the new version", async () => {
+    const user = userEvent.setup();
+    const sent: { version: number; warning: number }[] = [];
+    let saved = CPU;
+    renderApp(STATUS, meWith("servers.view", "monitoring.limits"), serve(async (request, url) => {
+      if (request.method === "GET" && url.pathname === "/api/servers/s1/limits/") return Response.json({ ...LIMITS, results: [saved, PORT] });
+      if (request.method !== "POST") return undefined;
+      const body = await request.json() as { version: number; warning: number };
+      sent.push(body);
+      if (body.version !== 4) {
+        saved = { ...CPU, override_version: 4, effective: { warning: 60, critical: 90, sustained: 120 } };
+        return apiError(409, "stale_version");
+      }
+      return Response.json(LIMITS);
+    }));
+    const panel = await openLimits(user);
+    await user.click(await panel.findByRole("button", { name: "Change CPU" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "CPU limits" }));
+    const warning = dialog.getByRole("textbox", { name: /Warning/ });
+    await user.clear(warning);
+    await user.type(warning, "٧٠");
+    await user.click(dialog.getByRole("button", { name: "Save for this server" }));
+    expect(await dialog.findByText("Saved now: warning 60 %, critical 90 %, for 120 s.")).toBeVisible();
+    expect(warning).toHaveValue("70");
+    await user.click(dialog.getByRole("button", { name: "Save for this server" }));
+    await waitFor(() => expect(sent.map((one) => [one.version, one.warning])).toEqual([[3, 70], [4, 70]]));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "CPU limits" })).toBeNull());
   });
 });

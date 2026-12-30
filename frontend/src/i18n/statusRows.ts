@@ -58,7 +58,7 @@ const PHRASES: [en: string, ar: string][] = [
   ["none open", "مفيش مفتوح"], ["none reported", "مفيش تقارير"], ["none", "مفيش"], ["unknown", "مش معروف"], ["yes", "أيوه"], ["no", "لأ"],
   ["not connected", "مش متصل"], ["connected", "متصل"], ["inactive", "مقفول"], ["active", "شغال"], ["up", "شغال"], ["down", "واقف"], ["enabled", "شغال"], ["disabled", "مقفول"],
   ["{t} ago (failed)", "من {t} (فشلت)"], ["{t} ago", "من {t}"], ["{n} s ahead", "سابقة بـ {n} ثانية"], ["{n} s behind", "متأخرة بـ {n} ثانية"],
-  ["{n} req/min", "{n} طلب في الدقيقة"], ["not in maintenance", "مش في الصيانة"], ["in maintenance", "في الصيانة"], ["valid", "ساري"], ["expired", "مدته خلصت"], ["missing", "مش موجود"], ["invalid", "مش صالح"],
+  ["{n} failures", "{n} مرات فشل"], ["{n} req/min", "{n} طلب في الدقيقة"], ["not in maintenance", "مش في الصيانة"], ["in maintenance", "في الصيانة"], ["valid", "ساري"], ["expired", "مدته خلصت"], ["missing", "مش موجود"], ["invalid", "مش صالح"],
   // detail lines
   ["no domain recorded", "مفيش دومين متسجّل"], ["error: {x}", "الخطأ: {x}"], ["expires {d} ({n} days left)", "بينتهي {d} (باقي {n} يوم)"], ["expires {d}", "بتنتهي {d}"],
   ["not covered: {x}", "مش شاملة: {x}"], ["covers the four names", "شاملة الأربع أسماء"], ["the agent reports every {t}", "الإيجنت بيبعت تقرير كل {t}"],
@@ -67,7 +67,7 @@ const PHRASES: [en: string, ar: string][] = [
   ["read {r}", "قراءة {r}"], ["write {r}", "كتابة {r}"], ["in {r}", "داخل {r}"], ["out {r}", "خارج {r}"], ["errors {n}", "أخطاء {n}"], ["drops {n}", "ضايع {n}"],
   ["1 min {n}", "دقيقة {n}"], ["5 min {n}", "5 دقايق {n}"], ["15 min {n}", "15 دقيقة {n}"], ["since the last boot", "من آخر تشغيل"],
   ["every reported container of the platform's compose project", "كل الـ containers اللي المنصة بلّغت بيها"], ["most: {x}", "الأكتر: {x}"], ["{n} since created", "{n} من وقت إنشائها"],
-  ["images {s}", "images {s}"], ["volumes {s}", "volumes {s}"], ["build cache {s}", "كاش البناء {s}"],
+  ["images {s}", "الـ images {s}"], ["volumes {s}", "الـ volumes {s}"], ["build cache {s}", "كاش البناء {s}"],
   ["checked after each deploy's verify window (rule with 3d)", "بتتراجع بعد كل نشر"], ["a fixed SELECT 1", "استعلام ثابت: SELECT 1"],
   ["idle in transaction {n}", "واقفة جوه عملية {n}"], ["idle {n}", "ساكنة {n}"], ["active {n}", "نشطة {n}"],
   ["running longer than 30 s (backup sessions left out)", "شغالة أكتر من 30 ثانية (من غير جلسات النسخ الاحتياطي)"], ["reads served from memory", "قراءات من الميموري"],
