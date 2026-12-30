@@ -128,7 +128,7 @@ def test_freeze_needs_the_publish_permission_and_the_drafts_version(publisher, e
         freeze(publisher, client_row, 2)
     with pytest.raises(Conflict) as refused:
         freeze(publisher, make_client(), 0)
-    assert refused.value.code == "nothing_to_publish"
+    assert refused.value.code == "nothing_to_publish"  # guard: not-a-secret: an error code
     assert not ContentVersion.objects.exists()  # guard: unscoped-ok: test
 
 
@@ -143,7 +143,7 @@ def test_freeze_checks_the_draft_against_the_release_of_now(publisher, client_ro
     monkeypatch.setattr(catalog, "of_client", lambda client: None)
     with pytest.raises(Conflict) as refused:
         freeze(publisher, client_row, 1)
-    assert refused.value.code == "no_content_catalog"
+    assert refused.value.code == "no_content_catalog"  # guard: not-a-secret: an error code
 
 
 def test_freeze_has_no_route():
