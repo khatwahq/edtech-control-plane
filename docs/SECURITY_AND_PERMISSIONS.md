@@ -842,7 +842,7 @@ Added after review:
 | `aireviewer.keys` (issue and revoke a client's key, shown once; step-up `aireviewer.key`) | all | **yes** |
 | `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 | `video.view` (clients' video libraries and plans, without prices; as built §6.2zn) | all | |
-| `video.manage` (link or unlink a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
+| `video.manage` (link, unlink, create or set up a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
 | `video.costs` (what the video service costs us, and what each client pays; a new cost list also needs an Owner and the step-up `video.rates`) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
@@ -2101,6 +2101,37 @@ read or written.
 - Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice. Never a price,
   a markup, a limit or a rate.
 - No price stands in the code or in a setting. The app calls no server and holds no credential.
+
+**A client's library at the service** (`video/library_jobs.py`, `video/library_requests.py`, `remote/video_jobs.py`,
+`remote/vstream.py`; no screen; off by default). These routes answer `404` unless `VIDEO_LIBRARY_ENABLED` is on too.
+
+| action | who | checks |
+|---|---|---|
+| create a library and link it (`POST clients/<id>/library/create/`) | `video.manage` | step-up `video.client`; the link's version; not an archived client; no library now; a main domain on record (`no_domain`, `domain_not_apex`); no other job (`job_active`) |
+| read a library's settings (`POST clients/<id>/library/check/`) | `video.manage` | the same, with a library linked. No step-up: it changes nothing |
+| apply the settings (`POST clients/<id>/library/apply/`) | `video.manage` | the same as a check, and the step-up `video.client` |
+| see the newest job (`GET clients/<id>/library/job/`) | `video.view` | read only: codes, ids, the settings wanted and found. Never the credential or an answer as received |
+
+- **The credential.** `VSTREAM_ADMIN_KEY` covers the whole account and could delete every client's library. Only the
+  ssh-worker has it: compose hands it to no other service, and production settings stop any other service that holds it.
+  So web only writes a job, and sends its id. The credential is never in the database, a task, an audit event, an error
+  or a log. The HTTP client has no delete: a test reads its source.
+- **The client** (`remote/vstream.py`): one fixed `https` host, certificates checked, no redirect, no retry, 8 seconds,
+  1 MB, strict parsing, fixed error codes.
+- **Create.** The library's name is the client's slug. Signed links are on, Basic DRM is on, Enterprise DRM is off, and
+  only the client's own sites may show videos (the domain, `www.` and `dashboard.`). The whole list is read first: a
+  library of that name stops the job (`library_exists`) for a person to decide, and so does a list that cannot be read
+  to its end. A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
+- **Apply.** It reads first, then sends signed links and the domains only, and nothing when they are right already. A
+  DRM difference is shown and never fixed, because DRM costs money; if the answer shows that DRM changed all the same,
+  the job fails with `drm_changed`. A setting that the answer does not hold is `not_reported`.
+- **Each check runs again** when the ssh-worker takes the job: the switches, the person's permission, the client, its
+  slug, its domains and its link. While a job is active, the library is not linked or unlinked by hand.
+- **Audit and alert.** `video.library_job_requested`, `video.library_job_finished`, and for a created library the same
+  `video.library_linked` as a link by hand. One alert, `video.library_unsure`: a job that ended `unknown`, a created
+  library that could not be linked, or a DRM change nobody asked for. Something may then be at the service that no page
+  of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or
+  apply that ends well, closes it. A plain failure opens none: nothing was changed.
 
 ## 7. Audit log
 
