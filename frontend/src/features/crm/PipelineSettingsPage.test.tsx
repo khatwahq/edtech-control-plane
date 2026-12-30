@@ -60,8 +60,8 @@ function pipelineServer(refuse: (request: Request, url: URL, body: Body) => Resp
 const rowNames = (list: HTMLElement) => within(list).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
 const rowOf = (name: string) => screen.getByRole("heading", { level: 3, name }).closest("li") as HTMLElement;
 
-describe("Pipeline settings: the entry, the tabs and who may change them", () => {
-  it("is a Settings page for a configurer, with Stages, Lost reasons and Sources as tabs kept in the URL", async () => {
+describe("Pipeline settings: the entry, the row of lists and who may change them", () => {
+  it("is a Settings page for a configurer, with Stages, Lost reasons and Sources in the one row of lists, each at its own address", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/account", CONFIGURER, pipelineServer().server);
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
@@ -80,18 +80,39 @@ describe("Pipeline settings: the entry, the tabs and who may change them", () =>
     expect(rowNames(system)).toEqual(["Converted", "Lost"]);
     expect(within(system).queryByRole("button", { name: /Move/ })).toBeNull();
     expect(within(system).queryByRole("switch")).toBeNull();
-    await user.click(screen.getByRole("tab", { name: /^Lost reasons/ }));
+    await user.click(screen.getByRole("link", { name: "Lost reasons" }));
     expect(router.state.location.search).toBe("?tab=lost-reasons");
     expect(rowNames(await screen.findByRole("list", { name: "Lost reasons" }))).toEqual(["Price", "Other"]);
     expect(within(rowOf("Other")).getByText("Asks for a few words")).toBeVisible();
-    await user.click(screen.getByRole("tab", { name: /^Sources/ }));
+    await user.click(screen.getByRole("link", { name: "Lead sources" }));
+    expect(router.state.location.search).toBe("?tab=sources");
     expect(rowNames(await screen.findByRole("list", { name: "Sources" }))).toEqual(["Referral", "Website"]);
   });
 
-  it("opens on the tab the URL names", async () => {
-    renderApp("/pipeline?tab=sources", CONFIGURER, pipelineServer().server);
-    expect(await screen.findByRole("list", { name: "Sources" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: /^Sources/ })).toHaveAttribute("aria-selected", "true");
+  it.each([
+    ["/pipeline", "Stages", "Sales stages"], ["/pipeline?tab=stages", "Stages", "Sales stages"], ["/pipeline?tab=lost-reasons", "Lost reasons", "Lost reasons"],
+    ["/pipeline?tab=sources", "Sources", "Lead sources"], ["/pipeline?tab=gone", "Stages", "Sales stages"],
+  ])("the old link %s still opens %s, the only list marked in the row, and the page has no tabs of its own", async (path, list, link) => {
+    renderApp(path, CONFIGURER, pipelineServer().server);
+    expect(await screen.findByRole("list", { name: list })).toBeVisible();
+    const row = within(screen.getByRole("navigation", { name: "Lists" }));
+    expect(row.getAllByRole("link").filter((item) => item.getAttribute("aria-current") === "page").map((item) => item.textContent)).toEqual([link]);
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("every list is reached with the keyboard alone, and the row keeps the focus and marks the new one", async () => {
+    const user = userEvent.setup();
+    renderApp("/pipeline", CONFIGURER, pipelineServer().server);
+    await screen.findByRole("list", { name: "Stages" });
+    screen.getByRole("link", { name: "Sales stages" }).focus();
+    for (const [link, list] of [["Lost reasons", "Lost reasons"], ["Lead sources", "Sources"]] as const) {
+      await user.tab();
+      expect(screen.getByRole("link", { name: link })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(await screen.findByRole("list", { name: list })).toBeVisible();
+      expect(screen.getByRole("link", { name: link })).toHaveFocus();
+      expect(screen.getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
+    }
   });
 
   it("pipeline.configure alone opens it (the options are read for it)", async () => {

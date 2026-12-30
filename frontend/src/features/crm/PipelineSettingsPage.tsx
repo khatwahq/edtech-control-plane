@@ -19,12 +19,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { QueryError } from "@/components/ui/query-error";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { TabsContent } from "@/components/ui/tabs";
-import { UnderlineTab, UnderlineTabs, UnderlineTabsList } from "@/components/ui/underline-tabs";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { EmptyBlock, LoadingLine } from "@/features/finance/expenses/states";
 import { PlusMark } from "@/features/finance/page/parts";
+import type { ListId } from "@/features/lists/lists";
 import { EditButton, ItemList, ItemRow, ListPart, OfferSwitch } from "@/features/settings/ItemRows";
 import { HINT } from "@/features/settings/parts";
 import type { ApiError } from "@/lib/api/errors";
@@ -41,27 +40,27 @@ import { TonePill } from "./look";
 
 /**
  * The Pipeline settings (docs/design/crm.md §6), in Settings: the stages, the lost reasons and the sources, each a list
- * in its tab (`?tab=`). Holders of pipeline.configure add, rename, recolour, reorder (drag), switch off and on again; the
+ * at its own address (`?tab=`), reached from the row of lists above. Holders of pipeline.configure add, rename, recolour, reorder (drag), switch off and on again; the
  * server checks every write again. Other CRM readers see the same lists. Nothing is deleted: a row that is off keeps its
  * leads and is no longer offered. Converted and Lost are system stages: renamed and recoloured only, always last.
  */
 
 type Row = Stage | LostReason | Source;
-type Tab = { list: PipelineList; label: string; text: string; none: string; add: string; addTitle: string; offText: string };
+type Tab = { list: PipelineList; /** Its name in Settings, Lists. */ id: ListId; label: string; text: string; none: string; add: string; addTitle: string; offText: string };
 
 const TABS: Tab[] = [
   {
-    list: "stages", label: "Stages", none: "No stages yet", add: "Add stage", addTitle: "Add a stage",
+    list: "stages", id: "stages", label: "Stages", none: "No stages yet", add: "Add stage", addTitle: "Add a stage",
     text: "The steps a lead moves through, in this order. Converted and Lost always come last.",
     offText: "It is no longer offered. Leads already in it stay there until someone moves them. Nothing is deleted.",
   },
   {
-    list: "lost-reasons", label: "Lost reasons", none: "No lost reasons yet", add: "Add lost reason", addTitle: "Add a lost reason",
+    list: "lost-reasons", id: "lost_reasons", label: "Lost reasons", none: "No lost reasons yet", add: "Add lost reason", addTitle: "Add a lost reason",
     text: "Why a lead was lost. A reason can ask for a few written words.",
     offText: "It is no longer offered. Leads that already have it keep it. Nothing is deleted.",
   },
   {
-    list: "sources", label: "Sources", none: "No sources yet", add: "Add source", addTitle: "Add a source",
+    list: "sources", id: "sources", label: "Sources", none: "No sources yet", add: "Add source", addTitle: "Add a source",
     text: "Where a lead came from.",
     offText: "It is no longer offered. Leads that already have it keep it. Nothing is deleted.",
   },
@@ -83,7 +82,7 @@ const isReason = (row: Row): row is LostReason => "requires_description" in row;
 export function PipelineSettingsPage() {
   const fill = useFilledBoardText();
   const canConfigure = hasPermission(useMe(), "pipeline.configure", "all");
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const tab = TABS.find((candidate) => candidate.list === params.get("tab")) ?? TABS[0]!;
   const options = useGetCrmOptionsQuery();
   const lists: Record<PipelineList, Row[]> | undefined = options.data && {
@@ -91,16 +90,9 @@ export function PipelineSettingsPage() {
   };
 
   return (
-    <SettingsFrame at="/pipeline" list={tab.list === "lost-reasons" ? "lost_reasons" : tab.list} title={fill("Settings")}>
-      <UnderlineTabs value={tab.list} onValueChange={(value) => setParams(value === "stages" ? {} : { tab: value }, { replace: true })}>
-        <UnderlineTabsList aria-label={fill("Pipeline")}>
-          {TABS.map((item) => <UnderlineTab key={item.list} value={item.list} count={lists?.[item.list].length}>{fill(item.label)}</UnderlineTab>)}
-        </UnderlineTabsList>
-        <TabsContent value={tab.list} className="mt-6 focus-visible:outline-none">
-          {options.isError && !lists ? <QueryError title={fill("Could not load the pipeline")} error={options.error} retry={options.refetch} />
-            : !lists ? <LoadingLine>{fill("Loading")}</LoadingLine> : <PipelineListPanel key={tab.list} tab={tab} rows={lists[tab.list]} canConfigure={canConfigure} />}
-        </TabsContent>
-      </UnderlineTabs>
+    <SettingsFrame at="/pipeline" list={tab.id} title={fill("Settings")}>
+      {options.isError && !lists ? <QueryError title={fill("Could not load the pipeline")} error={options.error} retry={options.refetch} />
+        : !lists ? <LoadingLine>{fill("Loading")}</LoadingLine> : <PipelineListPanel key={tab.list} tab={tab} rows={lists[tab.list]} canConfigure={canConfigure} />}
     </SettingsFrame>
   );
 }

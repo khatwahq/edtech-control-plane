@@ -1,6 +1,5 @@
 /** Arabic of the lists people keep in Settings: the pipeline (stages, lost reasons, sources) and the expense categories. */
 export const LISTS_AR: Record<string, string> = {
-  "Pipeline": "مراحل البيع",
   "Stages": "المراحل",
   "No stages yet": "لسه مفيش مراحل",
   "Add stage": "ضيف مرحلة",
