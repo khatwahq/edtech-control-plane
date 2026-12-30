@@ -143,7 +143,7 @@ def money_row(plan: int | None, packs: int, costs: list | None, server: int | No
         "packs_revenue_micro": packs,
         "revenue_micro": None if plan is None else plan + packs,
         **dict.fromkeys(("azure_micro", "llm_micro", "provider_micro", "unsplit_micro", "server_micro", "cost_micro")),
-        "llm": {"anthropic_micro": None, "deepseek_micro": None},
+        "llm": {f"{name}_micro": None for name in service.FEEDBACK_IDS},
         "used_ms": None,
         "assessments": None,
     }
@@ -162,7 +162,7 @@ def money_row(plan: int | None, packs: int, costs: list | None, server: int | No
             row["azure_micro"] = sum(cost.speech_micro_usd for cost in costs)
             row["llm_micro"] = sum(sum(cost.feedback.values()) for cost in costs)
             row["llm"] = {
-                f"{name}_micro": sum(cost.feedback.get(name, 0) for cost in costs) for name in ("anthropic", "deepseek")
+                f"{name}_micro": sum(cost.feedback.get(name, 0) for cost in costs) for name in service.FEEDBACK_IDS
             }
     row["profit_micro"] = _less(row["revenue_micro"], row["cost_micro"])
     row["margin_bp"] = margin_bp(row["profit_micro"], row["revenue_micro"])
@@ -186,8 +186,8 @@ def money_totals(rows: list[dict], *, costs_available: bool, server: int | None,
     for name in ("azure_micro", "llm_micro", "provider_micro", "unsplit_micro", "used_ms", "assessments"):
         total[name] = column(name) if costs_available else None
     total["llm"] = {
-        name: known_total([row["llm"][name] for row in rows]) if costs_available else None
-        for name in ("anthropic_micro", "deepseek_micro")
+        f"{name}_micro": known_total([row["llm"][f"{name}_micro"] for row in rows]) if costs_available else None
+        for name in service.FEEDBACK_IDS
     }
     known = costs_available and server is not None
     total["server_micro"] = server if known else None
@@ -196,6 +196,23 @@ def money_totals(rows: list[dict], *, costs_available: bool, server: int | None,
     total["profit_micro"] = _less(total["revenue_micro"], total["cost_micro"]) if plans_known else None
     total["margin_bp"] = margin_bp(total["profit_micro"], total["revenue_micro"])
     return total
+
+
+def recordings(costs: list | None, totals: dict) -> dict | None:
+    """The teachers' recordings, which the totals hold and no assessment does: how many, their time and their cost with
+    their share of the server, by time, as a client's. None when the service gives no report; ``cost_micro`` is null
+    while the server cost is unknown."""
+    if costs is None:
+        return None
+    used_ms, cost = sum(row.references_billed_ms for row in costs), sum(row.references_cost_micro_usd for row in costs)
+    server = totals["server_micro"]
+    if server is not None and used_ms:
+        cost += divide(server * used_ms, totals["used_ms"])
+    return {
+        "count": sum(row.references for row in costs),
+        "used_ms": used_ms,
+        "cost_micro": None if server is None else cost,
+    }
 
 
 def gpu_readiness(used_ms: int | None, break_even_month_ms: int, first: date, last: date) -> dict:
@@ -304,7 +321,9 @@ def report(actor, period: Period) -> dict:
         UNLINKED_USAGE: None in rows,
         UNDATED_REQUEST: any(row.price_minor and row.decided_at is None for row in approved),
     }
-    cost, assessments, used_ms = totals["cost_micro"], totals["assessments"], totals["used_ms"]
+    used_ms, assessments, taught = totals["used_ms"], totals["assessments"], recordings(costs, totals)
+    # an average is of the assessments alone: the teachers' recordings are taken off first
+    cost = _less(totals["cost_micro"], taught["cost_micro"] if taught else None)
     current = in_force(settings, last)
     return {
         "period": period.data(first),
@@ -314,7 +333,8 @@ def report(actor, period: Period) -> dict:
         "totals": totals,
         "incomplete": [reason for reason, applies in reasons.items() if applies],
         "cost_per_assessment_micro": divide(cost, assessments) if assessments and cost is not None else None,
-        "seconds_per_assessment": divide(used_ms, 1000 * assessments) if assessments else None,
+        "seconds_per_assessment": divide(used_ms - taught["used_ms"], 1000 * assessments) if assessments else None,
+        "teacher_recordings": taught,
         "gpu": gpu_readiness(used_ms, current.break_even_ms if current else DEFAULT_BREAK_EVEN_MS, first, last),
     }
 

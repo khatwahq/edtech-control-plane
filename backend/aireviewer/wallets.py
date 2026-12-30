@@ -274,6 +274,7 @@ def overview(actor) -> dict:
         "providers": [
             {**_wallet(rows, name, report, why), "azure_tier": tier if name == free_tier.AZURE else None}
             for name in service.PROVIDER_IDS
+            if name not in service.OPTIONAL_IDS or (report and name in report.providers) or rows.filter(provider=name)
         ],
     }
 

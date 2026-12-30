@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from core.querysets import ALL
-from fleet.models import DELIVERY_STATUSES, Client, Server
+from fleet.models import Client, Server
 from rbac import services as rbac
 
 from . import dns, gate
@@ -126,6 +126,6 @@ def _of(client: Client, setup: DomainSetup | None, servers: list) -> tuple[str, 
         if any(record["proxied"] for record in observed["api"]) and not setup.params.get("proxy_api"):
             return "dns_api_proxied", WARN  # Cloudflare's upload limit: large uploads fail
         return "dns_pointed", OK
-    if not any(server.status in DELIVERY_STATUSES for server in mine):
-        return "dns_waiting_for_server", WARN  # the panel writes records only for a provisioned server or later
+    if not any(gate.records_ready(server) for server in mine):
+        return "dns_waiting_for_server", WARN  # no server yet whose address and host key are confirmed
     return "dns_records_incomplete", BLOCKED

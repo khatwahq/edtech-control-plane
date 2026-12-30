@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 
 import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
+import { openClientHub } from "@/test/clientHub";
 import { renderApp } from "@/test/renderApp";
 
 import type { ClientDetail, Server } from "@/features/fleet/fleetApi";
@@ -71,13 +72,7 @@ function serve(client: ClientDetail, extra: Handler = () => undefined, data: Cli
   };
 }
 
-async function openDeploymentsTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "More: Client A" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
-  const sheet = within(await screen.findByRole("dialog", { name: "Client A" }));
-  await user.click(sheet.getByRole("tab", { name: "Deployments" }));
-  return sheet;
-}
+const openDeploymentsTab = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user, "Platform");
 
 async function openDeployDialog(user: ReturnType<typeof userEvent.setup>) {
   const sheet = await openDeploymentsTab(user);
@@ -93,9 +88,7 @@ describe("Deploy on a client", () => {
     const { fetch, router } = renderApp("/clients", meWith("clients.view", "servers.view"), serve(CLIENT));
     expect(await screen.findByRole("link", { name: "Clients" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Deployments" })).toBeNull();
-    await user.click(await screen.findByRole("button", { name: "More: Client A" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Quick details" }));
-    const sheet = within(await screen.findByRole("dialog", { name: "Client A" }));
+    const sheet = await openClientHub(user);
     expect(sheet.queryByRole("tab", { name: "Deployments" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Deploy" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("deployments"))).toEqual([]);

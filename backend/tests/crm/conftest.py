@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from crm import contacts
 from crm.models import FollowUp, Prospect
-from crm.throttles import ContactThrottle
+from crm.throttles import DuplicateCheckThrottle, RevealThrottle
 from tests.accounts.conftest import make_user
 from tests.rbac.conftest import give, make_role, sign_in  # noqa: F401  (re-exported)
 
@@ -69,8 +69,9 @@ def error_of(response) -> str:
 
 @pytest.fixture
 def low_contact_budget(monkeypatch):
-    """The contact throttle at 2 requests an hour, so a test reaches the limit quickly."""
-    monkeypatch.setattr(ContactThrottle, "rate", "2/hour", raising=False)
+    """Each contact budget at 2 requests an hour, so a test reaches the limit quickly."""
+    for budget in (RevealThrottle, DuplicateCheckThrottle):
+        monkeypatch.setattr(budget, "rate", "2/hour", raising=False)
 
 
 def make_followup(prospect, *, assignee=..., created_by=None, **fields):
