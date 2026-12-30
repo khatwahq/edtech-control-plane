@@ -25,9 +25,10 @@ function serve(write: (request: Request, url: URL) => Response | undefined | Pro
 const OWNER = meWith("servers.view", "servers.manage", "servers.costs");
 
 describe("Settings, Catalogs", () => {
-  it("is closed to someone who reads no server, and asks nothing", async () => {
-    const { fetch } = renderApp("/catalogs", meWith("clients.view"), serve());
+  it("is for those who manage servers: a viewer is turned away, and nothing is asked", async () => {
+    const { fetch } = renderApp("/catalogs", meWith("servers.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/catalogs"))).toEqual([]);
   });
 
@@ -40,12 +41,9 @@ describe("Settings, Catalogs", () => {
     expect(screen.getByRole("link", { name: "Catalogs and packages" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("shows no price and no way to change anything to a reader", async () => {
-    renderApp("/catalogs", meWith("servers.view"), serve());
-    const row = await screen.findByRole("row", { name: /Cloud VPS 10/ });
-    expect(row).not.toHaveTextContent("EUR");
-    expect(screen.queryByRole("button", { name: "Add plan" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Actions/ })).toBeNull();
+  it("shows no price without servers.costs", async () => {
+    renderApp("/catalogs", meWith("servers.manage"), serve());
+    expect(await screen.findByRole("row", { name: /Cloud VPS 10/ })).not.toHaveTextContent("EUR");
   });
 
   it("adds a plan: the RAM goes in MB and the price in minor units, under the shown provider", async () => {

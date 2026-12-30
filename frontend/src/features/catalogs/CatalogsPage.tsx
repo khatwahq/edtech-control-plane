@@ -34,13 +34,12 @@ const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_100px_100px_40px] max-[760px]
 const MID = "max-[760px]:hidden";
 
 /**
- * Settings, Catalogs (Screen 4): the providers, plans, regions and OS images the server forms offer. Server readers see them;
- * servers.manage adds and edits; a plan's price is for servers.costs. Nothing is deleted: an entry is hidden.
+ * Settings, Catalogs (Screen 4): the providers, plans, regions and OS images the server forms offer, for servers.manage
+ * (who fills in those forms); a plan's price is for servers.costs. Nothing is deleted: an entry is hidden.
  */
 export function CatalogsPage() {
   const fill = useFilledBoardText();
   const me = useMe();
-  const manage = hasPermission(me, "servers.manage");
   const prices = hasPermission(me, "servers.costs");
   const [wanted, setList] = useUrlFilter("list", "plans");
   const catalogs = useGetCatalogsQuery();
@@ -56,7 +55,7 @@ export function CatalogsPage() {
   // the sheet: "new", an entry's id, or closed
   const [editing, setEditing] = useState<string | null>(null);
   const edited = rows.find((item) => item.id === editing);
-  const keys = useListKeys({ count: rows.length, onOpen: (index) => { const item = rows[index]; if (item && manage) setEditing(item.id); } });
+  const keys = useListKeys({ count: rows.length, onOpen: (index) => { const item = rows[index]; if (item) setEditing(item.id); } });
   const plans = list.value === "plans";
   const cols = plans ? (prices ? PLAN_COLS : PLAN_COLS_NO_PRICE) : COLS;
   const needsProvider = ofProvider && !provider;
@@ -67,7 +66,7 @@ export function CatalogsPage() {
 
   return (
     <SettingsFrame at="/catalogs" title={fill("Catalogs")} sub={fill("The server forms offer these. Hidden entries stay on the servers that have them.")}
-      action={manage && data && !needsProvider && <Button type="button" onClick={() => setEditing("new")}><PlusMark />{fill(list.add)}</Button>}>
+      action={data && !needsProvider && <Button type="button" onClick={() => setEditing("new")}><PlusMark />{fill(list.add)}</Button>}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SegmentedControl label={fill("List shown")} value={list.value} onValueChange={setList} className="w-fit"
           options={lists.map((item) => ({
@@ -83,14 +82,14 @@ export function CatalogsPage() {
       {catalogs.isError ? <QueryError title={fill("Could not load the catalogs")} error={catalogs.error} retry={catalogs.refetch} />
         : !data ? <LoadingLine>{fill("Loading")}</LoadingLine>
           : needsProvider ? <EmptyBlock icon={Library} title={fill("Add a provider first")} text={fill("Plans and regions belong to a provider.")} />
-            : !rows.length ? <EmptyBlock icon={Library} title={fill(list.empty)} text={fill(manage ? "What you add here is offered in the server forms." : "Someone who can manage servers adds them.")} /> : (
+            : !rows.length ? <EmptyBlock icon={Library} title={fill(list.empty)} text={fill("What you add here is offered in the server forms.")} /> : (
               <ListTable label={fill(list.label)} cols={cols} head={plans
                 ? <><Head>{fill(list.noun)}</Head><Head>{fill("vCPU")}</Head><Head>{fill("RAM")}</Head><Head>{fill("Disk")}</Head>{prices && <Head>{fill("Cost / month")}</Head>}<Head>{fill("Status")}</Head><Head /></>
                 : <><Head>{fill(list.noun)}</Head><Head>{fill("Servers")}</Head><Head>{fill("Status")}</Head><Head /></>}>
                 {rows.map((item, index) => {
                   const props = keys.rowProps(index);
                   return (
-                    <ListRow key={item.id} tall cols={cols} active={props.selected} rowRef={props.rowRef} onOpen={manage ? () => setEditing(item.id) : undefined}>
+                    <ListRow key={item.id} tall cols={cols} active={props.selected} rowRef={props.rowRef} onOpen={() => setEditing(item.id)}>
                       <span role="rowheader" className="flex min-w-0 flex-wrap items-center gap-2">
                         <bdi className={cn("min-w-0 truncate text-[13.5px] font-semibold", item.is_active ? "text-t1" : "text-t3")}>{item.name}</bdi>
                         {item.is_default && <StatusBadge>{fill("Default · state")}</StatusBadge>}
@@ -109,17 +108,15 @@ export function CatalogsPage() {
                         </>
                       ) : <span role="cell" className={MID}><Mono className="text-[13px] text-t1">{item.servers}</Mono></span>}
                       <span role="cell" className={MID}>{badge(item)}</span>
-                      {manage ? (
-                        <RowMenu of={item.name}>
-                          <DropdownMenuItem onSelect={() => setEditing(item.id)}>{fill("Edit · section")}</DropdownMenuItem>
-                        </RowMenu>
-                      ) : <span />}
+                      <RowMenu of={item.name}>
+                        <DropdownMenuItem onSelect={() => setEditing(item.id)}>{fill("Edit · section")}</DropdownMenuItem>
+                      </RowMenu>
                     </ListRow>
                   );
                 })}
               </ListTable>
             )}
-      {manage && editing && (editing === "new" || edited) && (
+      {editing && (editing === "new" || edited) && (
         <CatalogEntrySheet key={editing} list={list.value} entry={edited} provider={ofProvider ? provider : undefined} prices={prices} onClose={() => setEditing(null)} />
       )}
     </SettingsFrame>

@@ -119,7 +119,7 @@ export const routes: RouteObject[] = [
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
               // a conflicting monthly report (FQ12): finance.view itself, as the API asks; reached from its alert's link
               { path: "finance/conflicts/:id", element: <RequirePermission permission="finance.view"><ConflictPage /></RequirePermission> },
-              { path: "catalogs", element: <RequirePermission anyOf={serverReaders}><CatalogsPage /></RequirePermission> },
+              { path: "catalogs", element: <RequirePermission permission="servers.manage"><CatalogsPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
               { path: "packages/:id", element: <RequirePermission anyOf={packageManagers}><PackageEditorPage /></RequirePermission> },
               {

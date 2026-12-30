@@ -24,7 +24,6 @@ export const CATALOGS_AR: Record<string, string> = {
   "No plans for this provider yet": "لسه مفيش باقات للمزوّد ده",
   "No regions for this provider yet": "لسه مفيش مناطق للمزوّد ده",
   "What you add here is offered in the server forms.": "اللي تضيفه هنا بيظهر في فورم السيرفر.",
-  "Someone who can manage servers adds them.": "اللي مسموح له يدير السيرفرات هو اللي بيضيفهم.",
   "Add a provider first": "ضيف مزوّد الأول",
   "Plans and regions belong to a provider.": "الباقات والمناطق بتتبع مزوّد.",
   "Could not load the catalogs": "ما قدرناش نحمّل الكتالوجات",

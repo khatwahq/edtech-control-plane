@@ -109,7 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.followUps", to: FOLLOW_UPS_PATH, icon: CalendarClock, anyPermission: crmReaders },
       { labelKey: "nav.businessNumbers", to: "/business", icon: BarChart3, anyPermission: businessReaders },
       { labelKey: "nav.packages", to: "/packages", icon: Boxes, anyPermission: packageManagers },
-      { labelKey: "nav.catalogs", to: "/catalogs", icon: Library, anyPermission: serverReaders },
+      { labelKey: "nav.catalogs", to: "/catalogs", icon: Library, permission: "servers.manage" },
     ],
   },
   {
