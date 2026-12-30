@@ -112,6 +112,28 @@ describe("Clients table", () => {
     expect(archived).toHaveLength(2); // the refused one is not sent again on the newer version
   });
 
+  it("asks in Arabic, and says in Arabic which client was not archived and why", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", { ...meWith("clients.manage"), language: "ar" }, serve((_request, url) =>
+      url.pathname.endsWith("/archive/") ? apiError(409, "stale_version", { version: 8 }) : undefined));
+    await screen.findByRole("link", { name: "Alpha" });
+    for (const box of screen.getAllByRole("checkbox").slice(1, 3)) await user.click(box);
+    await user.click(screen.getByRole("button", { name: /^أرشف / }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "أرشف العملاء" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/متأرشفوش:.*فاتساب زي ما هو/);
+    expect((dialog.textContent ?? "").match(/[A-Za-z']{2,} [A-Za-z']{2,}/g)).toBeNull();
+  });
+
+  it("in Arabic a client's stage is «تجربة» or «لايف», on the tabs and in the rows", async () => {
+    renderApp("/clients", { ...meWith("clients.manage"), language: "ar" }, serve());
+    const alpha = (await screen.findByRole("link", { name: "Alpha" })).closest("tr, [role=row]") as HTMLElement;
+    expect(within(alpha).getByText(/^(تجربة|لايف)$/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /تجربة/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /لايف/ })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live)\b/);
+  });
+
   it("selects all rows on the page, and the archived tab offers Restore instead", async () => {
     const user = userEvent.setup();
     renderApp("/clients?status=archived", meWith("clients.manage"), serve());

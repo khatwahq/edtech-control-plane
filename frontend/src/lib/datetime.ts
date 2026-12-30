@@ -245,7 +245,6 @@ export function formatInstantDayShortIn(value: string, language: "en" | "ar"): s
   return parts ? formatDayShortIn(`${parts.year}-${two(parts.month)}-${two(parts.day)}`, language) : "—";
 }
 
-/** "3 دقايق", "ساعتين", "11 يوم": a counted unit as Egyptian Arabic says it. */
 /**
  * How long ago something was done, on Cairo's calendar: minutes and hours for today, "Yesterday", then whole days
  * ("3 days ago", "من 3 أيام"). Two in the afternoon of the day before is yesterday, not "22 h ago".

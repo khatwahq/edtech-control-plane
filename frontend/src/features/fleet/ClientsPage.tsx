@@ -194,7 +194,7 @@ function ClientsList() {
           <SearchBox className="ms-auto max-sm:w-full" label="Search clients" placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
         </div>
         <BoardSelectionBar count={chosen.length} onClear={() => setSelection({})}>
-          <BulkArchive label={tx(archivedTab ? "Restore" : "Archive")} restore={archivedTab} onDone={() => setSelection({})}
+          <BulkArchive restore={archivedTab} onDone={() => setSelection({})}
             clients={chosen.filter((client) => (client.status === "archived") === archivedTab)} />
         </BoardSelectionBar>
 
