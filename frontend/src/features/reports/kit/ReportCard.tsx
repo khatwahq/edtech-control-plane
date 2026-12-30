@@ -3,6 +3,8 @@ import { type ReactNode, useState } from "react";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
+import { unbroken } from "./unbroken";
+
 /** A card of a report: its title, one line under it, and "Chart / Table" when it has both. `foot` stays under either. */
 export function ReportCard({ title, sub, chart, table, action, foot }: {
   title: string; sub?: ReactNode; chart?: ReactNode; table?: ReactNode; action?: ReactNode; foot?: ReactNode;
@@ -15,7 +17,7 @@ export function ReportCard({ title, sub, chart, table, action, foot }: {
       <div className="flex items-center gap-2.5">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="m-0 text-[14.5px] font-semibold text-t1">{title}</h2>
-          {sub && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{sub}</p>}
+          {sub && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{unbroken(sub)}</p>}
         </div>
         <span className="ms-auto inline-flex flex-none items-center gap-2">
           {action}
@@ -24,7 +26,7 @@ export function ReportCard({ title, sub, chart, table, action, foot }: {
         </span>
       </div>
       {both ? (view === "chart" ? chart : table) : chart ?? table}
-      {foot && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{foot}</p>}
+      {foot && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{unbroken(foot)}</p>}
     </section>
   );
 }

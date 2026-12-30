@@ -74,6 +74,8 @@ export function counted(n: number, language: Language, words: { en: [string, str
   const rest = n % 100;
   return `${countText(n)} ${rest >= 3 && rest <= 10 ? few : many}`;
 }
+/** A number that stands for people or things already named: in Arabic one and two are words ("واحد", "اتنين"). */
+export const numberWord = (n: number, language: Language): string => (language === "ar" && n === 1 ? "واحد" : language === "ar" && n === 2 ? "اتنين" : countText(n));
 export const INVOICES = { en: ["invoice", "invoices"] as [string, string], ar: ["فاتورة واحدة", "فاتورتين", "فواتير", "فاتورة"] as [string, string, string, string] };
 export const CLIENTS = { en: ["client", "clients"] as [string, string], ar: ["عميل واحد", "عميلين", "عملاء", "عميل"] as [string, string, string, string] };
 export const STUDENTS = { en: ["student", "students"] as [string, string], ar: ["طالب واحد", "طالبين", "طلاب", "طالب"] as [string, string, string, string] };
@@ -113,6 +115,13 @@ export function platformSource(found: { measured: number; clients: number; clien
   const silent = found.clients - found.measured;
   if (found.client && found.clients === 0) return "";
   if (found.client) return (silent > 0 ? fill("{name} sent no report, so its numbers show as “Not measured”.", { name: found.client.name }) : fill("Platform numbers: {name} only.", { name: found.client.name })) + sinceText(found.client, language, fill);
-  const clients = counted(found.clients, language, CLIENTS);
-  return silent > 0 ? fill("Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.", { n: found.measured, clients, silent }) : fill("Platform numbers from all {clients}.", { clients });
+  return platformText(found, language, fill);
+}
+
+/** Which clients the platform's numbers are of, and how many of them sent no report. */
+export function platformText({ clients: all, measured }: { clients: number; measured: number }, language: Language, fill: FilledText): string {
+  const [silent, clients] = [all - measured, counted(all, language, CLIENTS)];
+  if (silent === 0) return fill(all > 2 ? "Platform numbers from all {clients}." : "Platform numbers from {clients}.", { clients });
+  return fill(silent === 1 ? "Platform numbers from {n} of {clients}. {silent} sent no report and shows as “Not measured”." : "Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.",
+    { n: numberWord(measured, language), clients, silent: numberWord(silent, language) });
 }
