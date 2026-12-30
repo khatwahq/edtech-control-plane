@@ -17,6 +17,7 @@ import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
+import { ContractPlanField, type PlanChoice } from "./ContractPlanField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -29,11 +30,10 @@ import { useFinanceText } from "./text";
 
 type Commission = "" | "settings" | "custom" | "none";
 
-interface Draft {
+interface Draft extends PlanChoice {
   client: string;
   number: string;
   starts_on: string;
-  plan: string;
   fee: string;
   currency: string;
   signed_on: string;
@@ -53,6 +53,7 @@ function toDraft(contract?: Contract, client = ""): Draft {
     number: "",
     starts_on: "",
     plan: newest?.plan ?? "",
+    package: newest?.package ?? null,
     fee: amountText(newest?.base_fee_minor, currency),
     currency,
     signed_on: "",
@@ -66,7 +67,7 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
   if (needsClient && !draft.client) errors.client = "Choose the client.";
   if (needsNumber && !draft.number.trim()) errors.number = "Give the contract's number.";
   if (!draft.starts_on) errors.starts_on = "Choose the day this version starts.";
-  if (!draft.plan.trim()) errors.plan = "Give the plan's name.";
+  if (!draft.plan.trim()) errors.plan = "Choose or write the plan.";
   const currency = draft.currency.trim();
   if (!CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
   const fee = CURRENCY_RE.test(currency) ? parseAmount(draft.fee, currency) : { minor: null };
@@ -82,6 +83,7 @@ function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
   const version: VersionInput = {
     starts_on: draft.starts_on,
     plan: draft.plan.trim(),
+    ...(draft.package && { package: draft.package }),
     base_fee_minor: fee.minor,
     currency,
     billing_period: "month",
@@ -224,9 +226,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         hint={contract ? tx("After the newest version's start. The newest version ends the day before.") : undefined} error={errorFor("starts_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.starts_on} onChange={(starts_on) => set({ starts_on })} />
       </Field>
-      <Field required label={tx("Plan")} hint={tx("The commercial name of what the client signed for.")} error={errorFor("plan")}>
-        <Input maxLength={100} value={draft.plan} onChange={(event) => set({ plan: event.target.value })} />
-      </Field>
+      <ContractPlanField value={draft} recorded={contract?.versions.at(-1)} onChange={set} error={errorFor("plan")} />
       <FieldPair>
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
