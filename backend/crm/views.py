@@ -53,7 +53,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import StaffUser
-from core.periods import parse_period
 from core.querysets import ALL
 from fleet.models import CLIENT_READERS
 from rbac import services as rbac
@@ -80,7 +79,6 @@ from .models import (
     DUE,
     LOST,
     OPEN_STATUSES,
-    OUTCOMES,
     OVERDUE,
     PROSPECT_READERS,
     TABS,
@@ -604,25 +602,6 @@ class ProspectTimelineView(_ProspectView):
         return _no_store(paginator.get_paginated_response(s.ActivitySerializer(page, many=True).data))
 
 
-def _seller(request, value: str):
-    """A seller's id from the query: ``me``, or anyone's for a reader at scope ``all`` (as the list's ``assignee``)."""
-    if value == "me":
-        return request.user.pk
-    if rbac.effective_permissions(request.user).get(reader_key(request.user)) != ALL:
-        raise ValidationError({"seller": ["Only 'me' at your scope."]})
-    try:
-        return s.serializers.UUIDField().to_internal_value(value)
-    except s.serializers.ValidationError:
-        raise ValidationError({"seller": ["'me' or a staff user's id."]}) from None
-
-
-def _one_of(params, name: str, allowed) -> str:
-    value = params.get(name, "")
-    if value and value not in allowed:
-        raise ValidationError({name: [f"One of {', '.join(sorted(allowed))}."]})
-    return value
-
-
 class CrmActivityView(APIView):
     """Every action on the leads the caller may see, newest first (``crm.feed``). Filters: ``seller``, ``kind`` (any,
     also what the services recorded), ``outcome``, ``stage`` (the lead's now), ``period`` with ``from`` and ``to``.
@@ -632,17 +611,7 @@ class CrmActivityView(APIView):
         return [IsAuthenticated(), HoldsAny(*PROSPECT_READERS)]
 
     def get(self, request):
-        params = request.query_params
-        outcomes = {word for words in OUTCOMES.values() for word in words}
-        rows = feed.actions(
-            request.user,
-            reader_key(request.user),
-            author=_seller(request, params["seller"]) if params.get("seller") else None,
-            kind=_one_of(params, "kind", ActivityKind.values),
-            outcome=_one_of(params, "outcome", outcomes),
-            stage=params.get("stage", ""),
-            period=parse_period(params),
-        )
+        rows = feed.listed(request.user, request.query_params)
         paginator = Pages()
         page = paginator.paginate_queryset(rows, request, view=self)
         answer = paginator.get_paginated_response(s.FeedSerializer(page, many=True).data)

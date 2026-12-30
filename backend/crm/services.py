@@ -1121,6 +1121,32 @@ def leads_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | No
     ]
 
 
+def activity_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | None:
+    """The rows of the feed of every action (``feed.listed``) for ``params``, whole and in its order, for the exports,
+    as ``leads_as_listed``: the same scope, filters and serializer. The feed hides a contact typed into an action's
+    text; here the lead's name and brand lose theirs too. ``stage_names`` of each row are the names of its lead's
+    stage now and of the stages it moved the lead from and to. ``None`` when there are more than ``limit``."""
+    from . import feed, serializers  # here: both are built on this module
+
+    found = list(feed.listed(user, params)[: limit + 1])
+    if len(found) > limit:
+        return None
+    # guard: unscoped-ok: reference data (the pipeline's names), the same for every CRM reader
+    names = dict(Stage.objects.values_list("slug", "name"))
+    rows = []
+    for row in serializers.FeedSerializer(found, many=True).data:
+        lead = row["prospect"]
+        stages = {"lead": lead["stage"], "from": row["from_stage"], "to": row["to_stage"]}
+        rows.append(
+            {
+                **row,
+                "prospect": {**lead, **{field: contacts.hide_in_text(lead[field]) for field in ("name", "brand_name")}},
+                "stage_names": {which: names.get(slug) for which, slug in stages.items()},
+            }
+        )
+    return rows
+
+
 def _without_contacts(row: dict) -> dict:
     """A list's row for a file: no phone number or email address left in the words people typed."""
     step = row["next_follow_up"]
