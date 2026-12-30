@@ -282,7 +282,7 @@ describe("Go live: the demo data", () => {
     });
     await openAndSubmit(user);
     const dialog = within(await screen.findByRole("dialog"));
-    expect(await dialog.findByText("Removing the demo data from the client's servers…")).toBeVisible();
+    expect(await dialog.findByText("Getting the client's servers ready to go live…")).toBeVisible();
     expect(dialog.getByText("client-a-1")).toBeVisible();
     expect(dialog.queryByText("Client is live")).toBeNull();
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 8000 });
@@ -311,7 +311,7 @@ describe("Go live: the demo data", () => {
     });
     await user.click(await screen.findByRole("button", { name: "Go live" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(await dialog.findByText("Removing the demo data from the client's servers…")).toBeVisible();
+    expect(await dialog.findByText("Getting the client's servers ready to go live…")).toBeVisible();
     expect(dialog.queryByLabelText(/Type the client's slug/)).toBeNull();
   });
 
@@ -340,7 +340,7 @@ describe("Go live: the demo data", () => {
     renderApp("/clients/c1", ME("clients.go_live"), serveRun(LIVE).handler);
     await openAndSubmit(user);
     const dialog = within(await screen.findByRole("dialog"));
-    await dialog.findByText("Removing the demo data from the client's servers…");
+    await dialog.findByText("Getting the client's servers ready to go live…");
     await user.click(dialog.getAllByRole("button", { name: "Close" })[0]!);
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Go live" })).toBeNull(), { timeout: 10000 });
     expect(told.mock.calls.filter(([text]) => text === "Client is live")).toHaveLength(1);
@@ -354,7 +354,7 @@ describe("Go live: the demo data", () => {
     renderApp("/clients/c1", ME("clients.go_live", "finance.view"), run.handler);
     await openAndSubmit(user);
     const dialog = within(await screen.findByRole("dialog"));
-    await dialog.findByText("Removing the demo data from the client's servers…");
+    await dialog.findByText("Getting the client's servers ready to go live…");
     await user.click(dialog.getAllByRole("button", { name: "Close" })[0]!);
     await user.click(await screen.findByRole("tab", { name: "Money" }));
     expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
@@ -427,12 +427,12 @@ describe("Go live: the demo data", () => {
     renderApp("/clients/c1", ME("clients.go_live"), run.handler);
     await openAndSubmit(user);
     const dialog = within(await screen.findByRole("dialog"));
-    expect(await dialog.findByText("Removing the demo data from the client's servers…")).toBeVisible();
+    expect(await dialog.findByText("Getting the client's servers ready to go live…")).toBeVisible();
     expect(dialog.queryByRole("button", { name: "Go live" })).toBeNull();
     expect(run.posts()).toBe(1);
   });
 
-  it.each([["ready", "Checked, waiting for the other servers"], ["purged", "Demo data removed"], ["queued", "Waiting for its turn"]])("a server that is %s says so, never that its data is being removed", async (state, text) => {
+  it.each([["ready", "Checked, waiting for the other servers"], ["purged", "No demo data left, waiting for the other servers"], ["queued", "Waiting for its turn"]])("a server that is %s says so, never that its data is being removed", async (state, text) => {
     const user = userEvent.setup();
     const run = { ...RUNNING, servers: [{ ...RUNNING.servers[0], state }] };
     renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json({ ...STATE(true), demo_purge: run }) : serve(true)(request, url)));

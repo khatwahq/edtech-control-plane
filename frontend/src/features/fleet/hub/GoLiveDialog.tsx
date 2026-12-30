@@ -59,8 +59,8 @@ interface GoLiveQuery { /** Read since the window was opened, and the last read 
 /** The refusals about a server's own state and its SSH channel (backend prechecks.check_channel). */
 const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_pinned", "host_hold", "no_ssh_key"]);
 
-/** Where one server is, in words. `ready`: it can be marked live and nothing is removed yet. `purged`: its demo data is gone and it waits for the others before it is marked live. */
-const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", ready: "Checked, waiting for the other servers", purged: "Demo data removed", done: "Done", failed: "Failed" };
+/** Where one server is, in words. `ready`: it can be marked live and nothing is removed yet. `purged`: no demo data is on it (removed, or there was none) and it waits for the others before it is marked live. */
+const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", ready: "Checked, waiting for the other servers", purged: "No demo data left, waiting for the other servers", done: "Done", failed: "Failed" };
 
 /**
  * What a failed go-live says of the demo data, from the server's answer over all the client's attempts. One attempt cannot
@@ -105,7 +105,7 @@ function PurgeProgress({ purge, stale, tx, onClose }: { purge: DemoPurge; stale:
   const { language } = useT();
   return (
     <div className="flex flex-col gap-4" role="status">
-      <div className="flex items-center gap-2.5 text-[13.5px] text-t1"><Spinner />{tx("Removing the demo data from the client's servers…")}</div>
+      <div className="flex items-center gap-2.5 text-[13.5px] text-t1"><Spinner />{tx("Getting the client's servers ready to go live…")}</div>
       <p className="m-0 text-[13px] leading-[1.6] text-t3">{tx("The client goes live when every server has finished. You can close this window; nothing is lost.")}</p>
       <ul className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
         {purge.servers.map((row, index) => (
