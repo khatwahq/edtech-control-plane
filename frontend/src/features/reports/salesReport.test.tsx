@@ -75,6 +75,23 @@ describe("Reports, CRM sales", () => {
     expect(stuck.getByText("5 more are stuck. The total counts them.")).toBeVisible();
   });
 
+  it.each([
+    [0, ["0 عميل محتمل مفتوح"]],
+    [1, ["عميل محتمل واحد مفتوح", "فيه واحد كمان واقف، ومحسوب في الإجمالي.", "23 يوم في المجموع، للعميل الوحيد اللي اتكسب.", "مادة تانية"]],
+    [2, ["عميلين محتملين مفتوحين", "فيه اتنين كمان واقفين، ومحسوبين في الإجمالي.", "23 يوم في المجموع، متوسط عميلين محتملين اتكسبوا.", "مادتين تانيين"]],
+    [3, ["3 عملاء محتملين مفتوحين", "فيه 3 كمان واقفين، ومحسوبين في الإجمالي.", "23 يوم في المجموع، متوسط 3 عملاء محتملين اتكسبوا.", "مواد تانية (3)"]],
+    [11, ["11 عميل محتمل مفتوح", "فيه 11 كمان واقفين، ومحسوبين في الإجمالي.", "23 يوم في المجموع، متوسط 11 عميل محتمل اتكسبوا.", "مواد تانية (11)"]],
+  ])("counts in Arabic: %i", async (n, texts) => {
+    const { stuck, subjects } = SALES_REPORT;
+    const body: SalesReport = { ...SALES_REPORT, open: { ...SALES_REPORT.open, count: n }, stage_days: { ...SALES_REPORT.stage_days, leads: n }, stuck: { ...stuck, count: stuck.rows.length + n },
+      subjects: { ...subjects, others: { ...subjects.others, subjects: n, count: n } } };
+    renderApp("/reports/sales", { ...meWith("crm.view"), language: "ar" }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/sales/" ? body : { results: [], count: 0, next: null, previous: null }));
+    await screen.findByText(texts[0]!);
+    const page = document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of texts) expect(page).toContain(text);
+  });
+
   it("says why leads are lost, and after which stage", async () => {
     open();
     const lost = await card("Why do we lose them?");

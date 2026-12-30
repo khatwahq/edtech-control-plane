@@ -13,7 +13,7 @@ import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { SalesReport } from "../reportsApi";
-import { amountText, countText, moneyText, percentOf } from "../words";
+import { amountText, counted, countText, moneyText, numberWord, percentOf } from "../words";
 import { parts, planName } from "./words";
 
 const LEADS_PATH = "/crm/leads";
@@ -28,7 +28,7 @@ export function StuckCard({ report }: { report: SalesReport }) {
   const { stuck } = report;
   const more = stuck.count - stuck.rows.length;
   return (
-    <ReportCard title={title} sub={fill("In the same stage for more than {n} days.", { n: stuck.after_days })} foot={more > 0 ? fill("{n} more are stuck. The total counts them.", { n: more }) : undefined}
+    <ReportCard title={title} sub={fill("In the same stage for more than {n} days.", { n: stuck.after_days })} foot={more > 0 ? fill(more === 1 ? "{n} more is stuck. The total counts it." : "{n} more are stuck. The total counts them.", { n: numberWord(more, language) }) : undefined}
       action={<Button asChild variant="ghost" size="compact"><Link to={LEADS_PATH}>{fill("Open in the CRM")}</Link></Button>}
       table={stuck.rows.length === 0 ? <CardNote>{fill("No open lead is stuck.")}</CardNote> : (
         <ReportTable label={title} min={760} cols="1.2fr 1.1fr 1fr .8fr 1fr 1.1fr" columns={["Lead · report", "Brand · report", "Stage · report", "Days in it", "Worth", "Assigned to · report"].map((head) => ({ key: head, head: fill(head) }))}
@@ -94,16 +94,18 @@ export function PackagesCard({ report }: { report: SalesReport }) {
   );
 }
 
+const OTHER_SUBJECTS: Parameters<typeof counted>[2] = { en: ["other subject", "other subjects"], ar: ["مادة تانية", "مادتين تانيين", "مواد تانية", "مادة تانية"] };
 const ENOUGH = 5; // leads of a subject, before the page names it as the one that closes most
 
 /** Which subjects' teachers become clients. */
 export function SubjectsCard({ report }: { report: SalesReport }) {
   const fill = useFilledBoardText();
+  const { language } = useT();
   const title = fill("Which teachers close the most?");
   const { rows, others } = report.subjects;
   if (report.new.count === 0) return <ReportCard title={title} chart={<CardNote>{fill("No lead came in during this period.")}</CardNote>} />;
   const all = [...rows.map((row) => ({ key: row.name ?? "none", name: row.name ?? fill("No subject written"), count: row.count, won: row.won, bp: row.won_bp })),
-    ...(others.count > 0 ? [{ key: "others", name: fill("{n} other subjects", { n: others.subjects }), count: others.count, won: others.won, bp: others.won_bp }] : [])];
+    ...(others.count > 0 ? [{ key: "others", name: others.subjects < 3 ? counted(others.subjects, language, OTHER_SUBJECTS) : fill("{n} other subjects", { n: others.subjects }), count: others.count, won: others.won, bp: others.won_bp }] : [])];
   const best = rows.filter((row) => row.name !== null && row.count >= ENOUGH && row.won > 0).sort((a, b) => (b.won_bp ?? 0) - (a.won_bp ?? 0));
   const sub = best[0] && best[0].won_bp !== best[1]?.won_bp ? fill("{subject} closes {p}, the most of those with {n} leads or more.", { subject: best[0].name!, p: percent(best[0].won_bp), n: ENOUGH }) : fill("The share of each that became a client.");
   const highest = Math.max(1, ...all.map((row) => row.bp ?? 0)) * 1.15;

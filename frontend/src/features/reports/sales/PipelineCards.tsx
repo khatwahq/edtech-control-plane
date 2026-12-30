@@ -75,7 +75,7 @@ export function StageDaysCard({ report }: { report: SalesReport }) {
   const longest = Math.max(...stages.map((row) => row.days ?? 0));
   const slow = stages.filter((row) => row.days === longest);
   const whole = Math.round(days);
-  const sub = [fill("{days} in all, on average over {leads} won.", { days: whole < 1 ? fill("Less than a day") : counted(whole, language, DAYS), leads: counted(leads, language, LEADS) }),
+  const sub = [fill(leads === 1 ? "{days} in all, for the one lead won." : "{days} in all, on average over {leads} won.", { days: whole < 1 ? fill("Less than a day") : counted(whole, language, DAYS), leads: counted(leads, language, LEADS) }),
     longest > 0 && slow.length === 1 ? fill("The longest: “{stage}”.", { stage: fill(slow[0]!.name) }) : ""].filter(Boolean).join(" ");
   const value = (one: number | null) => (one === null ? "—" : String(one));
   return (
