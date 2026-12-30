@@ -755,6 +755,9 @@ class StageCheck(BaseModel):
     state = models.CharField(max_length=7, choices=State.choices, default=State.QUEUED)
     failure_code = models.CharField(max_length=48, blank=True)
     checked_at = models.DateTimeField(null=True, blank=True)
+    # the stage the server said, and when it was asked: ``purge.marked_live`` learns from it too
+    stage = models.CharField(max_length=4, blank=True, db_default="", choices=[(s, s) for s in ("uat", "live")])
+    asked_at = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
 
@@ -815,16 +818,22 @@ class DemoPurgeServer(BaseModel):
     deleted = models.JSONField(default=dict)  # the same, from the apply
     kept = models.PositiveIntegerField(default=0)  # demo courses left because real users use them
     backup_id = models.CharField(max_length=120, blank=True)
-    ready = models.BooleanField(default=False)  # the server said, in this run, that it can be marked Live
+    # ``db_default``: after a rollback the older code writes its rows without these columns
+    # the server said, in this run, that it can be marked Live
+    ready = models.BooleanField(default=False, db_default=False)
     # the apply was sent and its answer does not say what happened: the demo data may be gone
-    may_have_removed = models.BooleanField(default=False)
+    may_have_removed = models.BooleanField(default=False, db_default=False)
     applied = models.BooleanField(default=False)  # False and purged: the server had nothing to remove
-    none_left = models.BooleanField(default=False)  # the server said, in this run, that no demo data is left
+    # the server said, in this run, that no demo data is left
+    none_left = models.BooleanField(default=False, db_default=False)
     # the server's demo data is gone (kept after the run: the retry rule, deployments.purge.record_dry_run)
     purged = models.BooleanField(default=False)
     stage_live = models.BooleanField(default=False)  # the server confirmed it is marked Live
     # what this run last learned of the server's own stage; "" while it said nothing (``purge.marked_live``)
-    stage_known = models.CharField(max_length=5, blank=True, choices=[(s, s) for s in ("uat", "maybe", "live")])
+    stage_known = models.CharField(
+        max_length=5, blank=True, db_default="", choices=[(s, s) for s in ("uat", "maybe", "live")]
+    )
+    stage_known_at = models.DateTimeField(null=True, blank=True)
     deadline = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()

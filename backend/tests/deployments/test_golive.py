@@ -168,13 +168,14 @@ def owner_actor(clock):
     return sign_in(clock, "boss@example.test", owner=True)
 
 
-def answered(world, actor, *, ago=timedelta(minutes=1), state="ok", servers=None) -> None:
+def answered(world, actor, *, ago=timedelta(minutes=1), state="ok", servers=None, stage="") -> None:
     """Every server's answer to the check, as an earlier question left it."""
     client = client_of(world)
     for server in golive.servers_of(client) if servers is None else servers:
         StageCheck.objects.create(
-            client=client, server=server, actor=actor.user, state=state, checked_at=timezone.now() - ago
-        )
+            client=client, server=server, actor=actor.user, state=state, checked_at=timezone.now() - ago,
+            stage=stage, asked_at=timezone.now() - ago,
+        )  # fmt: skip
 
 
 def promote(actor, clock, world, *, step_up=True, capture=None, checked=True, **changes):
@@ -921,6 +922,117 @@ def test_a_server_that_says_later_that_it_is_in_uat_is_live_no_more(
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
     assert half(boss, world)[label][1] == "no" and not partial().exists()
+
+
+def watch(capture):
+    with capture(execute=True):
+        golive.watch()
+
+
+def stopped_on_second(clock, world, server, purged, capture, monkeypatch, boss) -> Server:
+    """The first server is Live and the second one's answer to ``set-stage live`` was lost."""
+    other = second_server(world, monkeypatch)
+    server.order = lambda task: task[0] != purge.FINISH and on_second(task[1])
+    server.by_address[SECOND, "stage"] = {"outcome": lost()}
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    server.by_address.clear()
+    server.order = lambda task: 0
+    return other
+
+
+def test_the_alert_names_the_servers_of_now_and_the_watch_leaves_a_true_one_alone(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    proven(clock, world, fake)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    other = stopped_on_second(clock, world, server, purged, capture, monkeypatch, boss)
+    first = Server.objects.get(pk=world.server.pk)
+    alert = partial().get()
+    assert first.label in alert.text and "second" in alert.text
+    watch(capture)
+    assert (partial().get().pk, partial().get().times_seen) == (alert.pk, alert.times_seen)  # no message each minute
+    Server.objects.filter(pk=other.pk).update(archived_at=timezone.now())
+    watch(capture)
+    now = partial().get()
+    assert now.pk != alert.pk and first.label in now.text and "second" not in now.text
+    Server.objects.filter(pk=first.pk).update(status="decommissioned")
+    watch(capture)
+    assert not partial().exists()
+
+
+@pytest.mark.parametrize("fields", [{"status": "archived"}, {"stage": "live"}])
+def test_the_alert_ends_with_the_client(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch, fields
+):
+    proven(clock, world, fake)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    stopped_on_second(clock, world, server, purged, capture, monkeypatch, boss)
+    assert partial().exists()
+    Client.objects.filter(pk=world.client.pk).update(**fields)
+    watch(capture)
+    assert not partial().exists()
+
+
+def test_a_check_after_a_hand_reset_settles_it_and_one_asked_before_the_run_does_not(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    proven(clock, world, fake)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    stopped_on_second(clock, world, server, purged, capture, monkeypatch, boss)
+    first = Server.objects.get(pk=world.server.pk).label
+    server.stages = dict.fromkeys(server.stages, "uat")  # somebody put them back by hand
+    answered(world, boss, ago=timedelta(hours=1), stage="uat")  # an older answer says nothing of now
+    assert half(boss, world)[first][1] == "yes"
+    ask(boss, world, capture)
+    purged()
+    assert {live for _, live in half(boss, world).values()} == {"no"}
+    watch(capture)
+    assert not partial().exists()
+
+
+def test_a_server_known_to_be_live_stays_so_when_the_next_answer_is_lost(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    proven(clock, world, fake)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    stopped_on_second(clock, world, server, purged, capture, monkeypatch, boss)
+    first = Server.objects.get(pk=world.server.pk)
+    server.by_address[first.address, "stage"] = {"outcome": lost()}
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert half(boss, world)[first.label][1] == "yes"
+
+
+def test_the_watch_says_nothing_of_a_go_live_that_runs(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    """One server is Live before the next one by design."""
+    proven(clock, world, fake)
+    second_server(world, monkeypatch)
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    real, seen = purge.record_stage, []
+
+    def between(*args, **kwargs):
+        real(*args, **kwargs)
+        golive.watch()
+        seen.append(partial().exists())
+
+    monkeypatch.setattr(purge, "record_stage", between)
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert seen == [False, False] and client_of(world).stage == "live"
+
+
+def test_the_code_from_before_these_columns_can_still_write_its_rows(world):
+    """After a rollback of the panel: the database fills what the older code does not know."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'deployments_demopurgeserver' "
+            "AND is_nullable = 'NO' AND column_default IS NULL"
+        )
+        needed = {name for (name,) in cursor.fetchall()}
+    assert not needed & {"stage_known", "ready", "none_left", "may_have_removed"}
 
 
 def test_a_stage_that_ran_out_of_time_may_be_live(
