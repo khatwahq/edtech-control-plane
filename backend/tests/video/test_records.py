@@ -106,6 +106,7 @@ def test_one_library_per_client_and_one_client_per_library_at_a_time(owner):
         {"mode": "markup", "markup_bp": 1},
         {"mode": "package", **FULL},
         {"mode": "package", **FULL, "package_price_micro": 0, "reason": "own_client"},
+        {"mode": "package", **FULL, "reason": "agreement", "note": "x"},
     ],
 )
 def test_a_plan_with_its_modes_fields_is_kept(owner, fields):
@@ -128,7 +129,9 @@ def test_a_plan_with_its_modes_fields_is_kept(owner, fields):
         {"mode": "price_list", "reason": "other"},
         {"mode": "price_list", "note": "x"},
         {"mode": "markup", "markup_bp": 1, "reason": "other"},
-        {"mode": "package", **FULL, "reason": "other"},
+        # a package may have a reason: only the service can compare its price with the cost of its limits
+        {"mode": "package", **FULL, "note": "x"},
+        {"mode": "package", **FULL, "reason": "friend"},
         {"mode": "markup"},
         {"mode": "markup", "markup_bp": 0},
         *({"mode": "markup", "markup_bp": 1, name: value} for name, value in FULL.items()),
@@ -146,7 +149,16 @@ def test_the_database_refuses_a_plan_of_another_shape(owner, fields):
         make_plan(owner.user, make_client(), **{**EMPTY, **fields})
 
 
-@pytest.mark.parametrize("fields", [{"reason": "friend"}, {"note": "x"}, {"version": 0}])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"reason": "friend", "no_margin_items": ["gpu_hour_micro"]},
+        {"note": "x"},
+        {"version": 0},
+        {"reason": "other"},  # for which item?
+        {"no_margin_items": ["gpu_hour_micro"]},  # why?
+    ],
+)
 def test_the_database_refuses_a_price_list_of_another_shape(owner, fields):
     with pytest.raises(IntegrityError), transaction.atomic():
         make_price(owner.user, **fields)
