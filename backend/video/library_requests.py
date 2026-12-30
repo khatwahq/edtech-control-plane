@@ -27,8 +27,9 @@ A = VideoLibraryJob.Action
 
 @dataclass(frozen=True)
 class Latest:
-    """``library_uuid``: the library linked now; None: none. ``connected_at``: when the linked library's webhook was last pointed at the client's server. ``server``: the
-    line a person runs on the client's server, with no secret in it; None without a library or a domain."""
+    """``library_uuid``: the library linked now; None: none. ``connected_at``: when its webhook was last pointed at the
+    client's server. ``server``: the line a person runs on the client's server, with no secret in it; None without a
+    library or a domain."""
 
     library_version: int
     job: VideoLibraryJob | None
