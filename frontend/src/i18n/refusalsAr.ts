@@ -62,6 +62,8 @@ export const REFUSALS_AR: Record<string, string> = {
   signed_out_elsewhere: "سجّلت خروج من تبويب تاني. سجّل دخول تاني.",
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
+  currency_not_listed: "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
+  currency_of_totals: "كل الإجماليات بالجنيه المصري، فلازم يفضل في القايمة بالكود بتاعه.",
 };
 
 export const UNREACHABLE_AR = "معرفناش نوصل للسيرفر.";

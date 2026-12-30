@@ -110,6 +110,12 @@ def _forecast(user, key: str, server: Server, current: float | None, reported_at
     now_pct, age = (points[-1][1], today.toordinal() - points[-1][0]) if points else (None, 0)
     if current is not None:
         now_pct, age = current, (today - reported_at.astimezone(UTC).date()).days
+    return disk_outlook(points, now_pct, age)
+
+
+def disk_outlook(points: list[tuple[int, float]], now_pct: float | None, age: int) -> dict:
+    """The line through ``points`` (the day's ordinal and its mean use in %), from ``now_pct``, which is ``age`` days
+    old (``_forecast``)."""
     days = None
     if now_pct is not None and now_pct >= FORECAST_PCT:
         outlook = "passed"
