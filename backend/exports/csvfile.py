@@ -1,15 +1,28 @@
 """The one place that writes a CSV. A text cell that a spreadsheet would read as a formula gets a leading ``'``; a
-number (``int`` or ``Decimal``) is written as it is, so a negative amount stays a number."""
+number (``int`` or ``Decimal``) is written as it is, so a negative amount stays a number.
+
+What stands before the sign does not hide it: a spreadsheet may trim spaces (an Arabic or ideographic one too) and the
+marks nobody can see, and then read the formula."""
 
 from __future__ import annotations
 
 import csv
 import io
+import unicodedata
 from decimal import Decimal
 
 # = + - @, tab, CR and LF, and the full-width forms of the four signs
 _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
 _BOM = "\ufeff"  # Excel reads the file as UTF-8 (Arabic names)
+
+
+def _is_formula(text: str) -> bool:
+    for char in text:
+        if char in _FORMULA_STARTS:
+            return True
+        if not char.isspace() and unicodedata.category(char) not in ("Cf", "Cc"):
+            return False
+    return False
 
 
 def cell(value) -> str:
@@ -22,7 +35,7 @@ def cell(value) -> str:
     if isinstance(value, int):
         return str(value)
     text = str(value)
-    return f"'{text}" if text.startswith(_FORMULA_STARTS) else text
+    return f"'{text}" if _is_formula(text) else text
 
 
 def render(columns: tuple[str, ...], rows: list[dict]) -> bytes:
