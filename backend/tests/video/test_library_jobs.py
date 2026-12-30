@@ -1,0 +1,509 @@
+"""A client's library at the video service: the requests, the ssh-worker's job against a fake HTTP connection, what is
+kept, and where the account credential may be. Nothing here reaches the service."""
+
+from __future__ import annotations
+
+import http.client
+import inspect
+import json
+import logging
+import uuid
+from datetime import timedelta
+
+import pytest
+from celery.exceptions import SoftTimeLimitExceeded
+from django.utils import timezone
+
+from audit.models import AuditEvent
+from config.celery import app
+from notifications.models import Alert
+from remote import video_jobs, vstream
+from tests.accounts.conftest import new_client
+from tests.fleet.conftest import make_client
+from tests.video.conftest import CLIENT, answer, link, path, sign_in, unlink
+from video import library_jobs
+from video.models import VideoLibrary, VideoLibraryJob
+
+pytestmark = pytest.mark.django_db
+
+CREDENTIAL = "made-up-account-credential"
+LIST, NEXT = ("GET", "/api/v1/libraries?page=1"), ("GET", "/api/v1/libraries?page=2")
+CREATE = ("POST", "/api/v1/libraries")
+DOMAINS = ["school.example.test", "www.school.example.test", "dashboard.school.example.test"]
+GOOD = {
+    "require_signed_urls": True,
+    "allowed_domains_enabled": True,
+    "allowed_domains": DOMAINS,
+    "drm_policy": "aes128_signed",
+    "basic_drm_enabled": True,
+}
+
+
+class Connection:
+    """Answers in order: a (status, body) pair, or an exception raised once the request is out."""
+
+    calls: list = []
+    answers: list = []
+    refuse = False
+
+    def __init__(self, host, port, **kwargs):
+        assert (host, port, kwargs["timeout"]) == ("api.v-stream.net", 443, 8) and kwargs["context"].check_hostname
+
+    def connect(self):
+        if self.refuse:
+            raise ConnectionRefusedError(CREDENTIAL)
+
+    def request(self, method, path, body=None, headers=None):
+        assert headers["Authorization"] == f"Bearer {CREDENTIAL}"  # guard: not-a-secret: a made-up value
+        self.calls.append((method, path, json.loads(body) if body else None))
+
+    def getresponse(self):
+        found = self.answers.pop(0)
+        if isinstance(found, BaseException):
+            raise found
+        self.status, self.body = found
+        return self
+
+    def read(self, limit):
+        return (self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode())[:limit]
+
+    def close(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def service(monkeypatch, settings):
+    settings.VIDEO_LIBRARY_ENABLED = True
+    monkeypatch.setenv("VSTREAM_ADMIN_KEY", CREDENTIAL)
+    monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
+    Connection.calls, Connection.answers, Connection.refuse = [], [], False
+    return Connection
+
+
+@pytest.fixture(autouse=True)
+def queued(monkeypatch, django_capture_on_commit_callbacks):
+    sent = []
+    monkeypatch.setattr(app, "send_task", lambda name, args: sent.append((name, args)))
+    return sent
+
+
+@pytest.fixture
+def school(db):
+    return make_client(slug="school-one", domain=DOMAINS[0])
+
+
+def ask(actor, clock, client, action, version=0, step_up=True):
+    if step_up:
+        actor.step_up(clock, CLIENT)
+    return actor.send("post", path(client, f"library/{action}/"), {"version": version})
+
+
+def row(library_id=None, name="school-one", **found):
+    return {"uuid": str(library_id or uuid.uuid4()), "name": name, **found}
+
+
+def job(client) -> VideoLibraryJob:
+    return VideoLibraryJob.objects.filter(client=client).first()  # guard: unscoped-ok: test
+
+
+def linked(client) -> VideoLibrary | None:
+    return VideoLibrary.objects.filter(client=client, unlinked_at=None).first()  # guard: unscoped-ok: test
+
+
+def events(action: str) -> list[AuditEvent]:
+    return list(AuditEvent.objects.filter(action=action, outcome="success").order_by("seq"))  # guard: unscoped-ok: test
+
+
+def alerts():
+    # guard: unscoped-ok: test
+    return Alert.objects.filter(kind="video.library_unsure", resolved_at=None)
+
+
+def work(client, *answers) -> VideoLibraryJob:
+    """The ssh-worker runs the client's waiting job against these answers, then the default worker's tick."""
+    Connection.calls, Connection.answers = [], list(answers)
+    video_jobs.run(str(job(client).pk))
+    library_jobs.tick()
+    assert Connection.answers == []  # every answer was asked for
+    return job(client)
+
+
+def sent() -> list[tuple]:
+    return [call[:2] for call in Connection.calls]
+
+
+def ended(row) -> tuple[str, str]:
+    return row.state, row.failure_code
+
+
+def states(rows) -> dict:
+    return {item["name"]: item["state"] for item in rows}
+
+
+EMPTY = (200, {"data": [], "meta": {}})
+
+
+# --- who may ask ----------------------------------------------------------------------------------------------------
+
+
+def test_both_switches_are_needed_and_the_new_one_is_off_by_default(owner, school, settings):
+    from config.settings import base
+
+    assert base.VIDEO_LIBRARY_ENABLED is False
+    routes = [("get", "job"), ("post", "create"), ("post", "check"), ("post", "apply")]
+    for billing, library in ((True, False), (False, True)):
+        settings.VIDEO_BILLING_ENABLED, settings.VIDEO_LIBRARY_ENABLED = billing, library
+        for method, tail in routes:
+            assert answer(owner.send(method, path(school, f"library/{tail}/"))) == (404, "not_found")
+            assert new_client().get(path(school, f"library/{tail}/")).status_code == 401
+    settings.VIDEO_BILLING_ENABLED, settings.VIDEO_LIBRARY_ENABLED = True, False
+    assert owner.get(path(school)).status_code == 200  # the billing pages do not need it
+
+
+def test_who_may_ask_and_who_may_read(viewer, manager, clock, school):
+    nobody = sign_in(clock, "video.nobody@example.test", {"clients.view": "all"})
+    for action in ("create", "check", "apply"):  # refused before the body is read, and audited
+        assert answer(viewer.send("post", path(school, f"library/{action}/"), {"x": 1})) == (403, "permission_denied")
+    refused = AuditEvent.objects.filter(action="video.library_job_requested")  # guard: unscoped-ok: test
+    assert {event.outcome for event in refused} == {"refused"} and refused.count() == 3
+    assert viewer.get(path(school, "library/job/")).json() == {"library_version": 0, "job": None}
+    assert nobody.get(path(school, "library/job/")).status_code == 403
+
+    response = ask(manager, clock, school, "create", step_up=False)
+    assert (*answer(response), response.json()["purpose"]) == (403, "step_up_required", CLIENT)
+    assert job(school) is None
+    link(manager, clock, school)
+    assert ask(manager, clock, make_client(domain="b.example.test"), "create").status_code == 202
+    fresh = sign_in(clock, "video.second@example.test", {"video.view": "all", "video.manage": "all"})
+    assert answer(ask(fresh, clock, school, "apply", 1, step_up=False)) == (403, "step_up_required")
+    assert ask(fresh, clock, school, "check", 1, step_up=False).status_code == 202  # changes nothing
+
+
+def test_a_request_that_cannot_be_right_is_refused(manager, clock, school):
+    assert answer(manager.send("post", path(school, "library/create/"), {})) == (428, "version_required")
+    assert manager.send("post", path(school, "library/create/"), {"version": 0, "name": "x"}).status_code == 400
+    assert answer(ask(manager, clock, school, "create", 3)) == (409, "stale_version")
+    assert answer(ask(manager, clock, school, "apply")) == (404, "not_linked")
+    assert answer(ask(manager, clock, make_client(), "create")) == (400, "no_domain")
+    assert answer(ask(manager, clock, make_client(domain="www.a.example.test"), "create")) == (400, "domain_not_apex")
+    archived = make_client(domain="c.example.test", status="archived")
+    assert answer(ask(manager, clock, archived, "create")) == (409, "client_archived")
+    link(manager, clock, school)
+    assert answer(ask(manager, clock, school, "create", 1)) == (409, "already_linked")
+    assert VideoLibraryJob.objects.count() == 0  # guard: unscoped-ok: test
+
+
+def test_one_active_job_and_no_link_by_hand_meanwhile(
+    manager, clock, school, queued, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        response = ask(manager, clock, school, "create")
+    assert response.status_code == 202 and response.json()["job"]["state"] == "queued"
+    assert queued == [("remote.video_jobs.run", [str(job(school).pk)])]  # the id only
+    assert app.amqp.router.route({}, queued[0][0])["queue"].name == "ssh"
+    assert "remote.video_jobs" in app.conf.include
+    assert Connection.calls == []  # web calls nobody
+    assert answer(ask(manager, clock, school, "create")) == (409, "job_active")
+    assert answer(link(manager, clock, school)) == (409, "job_active")
+
+    other = make_client(domain="d.example.test")
+    link(manager, clock, other)
+    ask(manager, clock, other, "check", 1)
+    assert answer(unlink(manager, clock, other, 1)) == (409, "job_active")
+
+
+# --- create ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_library_is_created_protected_and_linked(manager, viewer, clock, school):
+    ask(manager, clock, school, "create")
+    made = uuid.uuid4()
+    others = (200, {"data": [row(name="school-one-old"), row(name="School-One")]})
+    done = work(school, others, EMPTY, (201, {"data": row(made, require_signed_urls=True, drm_policy="aes128_signed")}))
+    assert ended(done) == ("done", "")
+    assert sent() == [LIST, NEXT, CREATE]
+    assert Connection.calls[2][2] == {"name": "school-one", **GOOD}
+
+    now = linked(school)
+    assert (now.library_uuid, now.version, now.linked_by) == (made, 1, manager.user)
+    (event,) = events("video.library_linked")
+    assert event.actor_id == manager.user.pk and event.details == {"library_ref": str(made), "version": 1}
+    (event,) = events("video.library_job_finished")
+    assert event.actor_label == "system" and event.details["state"] == "done"
+
+    body = viewer.get(path(school, "library/job/")).json()
+    assert body["library_version"] == 1 and body["job"]["library_id"] == str(made)
+    assert states(body["job"]["settings"]) == {
+        "require_signed_urls": "same",
+        "allowed_domains_enabled": "not_reported",  # not in the answer: never guessed
+        "allowed_domains": "not_reported",
+        "drm_policy": "same",
+        "basic_drm_enabled": "not_reported",
+    }
+    library_jobs.tick()  # recorded once
+    assert len(events("video.library_job_finished")) == 1 and not alerts().exists()
+
+
+def test_a_library_of_that_name_stops_the_job_for_a_person(manager, clock, school):
+    ask(manager, clock, school, "create")
+    found = uuid.uuid4()
+    done = work(school, (200, {"data": [row(name="another")]}), (200, {"data": [row(found)]}), EMPTY)
+    assert (*ended(done), done.library_uuid) == ("failed", "library_exists", found)
+    assert CREATE not in sent() and linked(school) is None
+    ask(manager, clock, school, "create")
+    done = work(school, (200, {"data": [row(), row()]}), EMPTY)
+    assert (*ended(done), done.library_uuid) == ("failed", "library_exists", None)  # two: neither is suggested
+    assert not alerts().exists()
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [(200, b"<html>")],
+        [(200, [])],
+        [(200, {"data": {}})],
+        [(200, {"data": [{"name": "another"}]})],
+        [(200, {"data": [{"uuid": str(uuid.uuid4())}]})],
+        [(200, {"data": [row(uuid.UUID(int=7), "a")]}), (200, {"data": [row(uuid.UUID(int=7), "a")]})],
+        [(302, b"")],
+        [(500, b"")],
+    ],
+    ids=["html", "no-object", "no-list", "no-id", "no-name", "same-page-again", "redirect", "server-error"],
+)
+def test_a_list_that_cannot_be_read_to_its_end_creates_nothing(manager, clock, school, answers):
+    ask(manager, clock, school, "create")
+    done = work(school, *answers)
+    assert ended(done) == ("failed", "bad_response")
+    assert CREATE not in sent()
+
+
+@pytest.mark.parametrize(
+    ("last", "reason"),
+    [
+        (TimeoutError(CREDENTIAL), "network"),
+        (http.client.RemoteDisconnected(CREDENTIAL), "network"),
+        ((500, CREDENTIAL.encode()), "bad_response"),
+        ((302, b""), "bad_response"),
+        ((201, b"x" * (vstream.MAX_BODY + 1)), "bad_response"),
+        ((201, {"data": {"name": "school-one"}}), "bad_response"),
+        ((201, {"data": row(name="another")}), "bad_response"),
+        ((201, {"data": row(require_signed_urls="yes")}), "bad_response"),
+        (SoftTimeLimitExceeded(), "worker_error"),
+    ],
+)
+def test_a_lost_or_unreadable_answer_is_unknown_and_never_sent_again(manager, clock, school, caplog, last, reason):
+    caplog.set_level(logging.DEBUG)
+    ask(manager, clock, school, "create")
+    done = work(school, EMPTY, last)
+    assert (*ended(done), linked(school)) == ("unknown", reason, None)
+    alert = alerts().get()
+    assert alert.subject_id == school.pk and CREDENTIAL not in alert.text + caplog.text
+
+    video_jobs.run(str(done.pk))  # the same message again
+    assert sent() == [LIST, CREATE]
+
+    # the next try looks first, finds it, and stops; the person links it by hand
+    ask(manager, clock, school, "create")
+    made = uuid.uuid4()
+    again = work(school, (200, {"data": [row(made)]}), EMPTY)
+    assert (*ended(again), sent()) == ("failed", "library_exists", [LIST, NEXT])
+    assert alerts().exists()
+    assert link(manager, clock, school, made).status_code == 201
+    assert not alerts().exists()
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [(401, "unauthorized"), (403, "unauthorized"), (402, "rejected"), (422, "rejected"), (429, "too_soon")],
+)
+def test_a_refused_create_is_a_plain_failure(manager, clock, school, status, reason):
+    ask(manager, clock, school, "create")
+    done = work(school, EMPTY, (status, {"message": CREDENTIAL}))
+    assert ended(done) == ("failed", reason) and not alerts().exists()
+    assert CREDENTIAL not in json.dumps(manager.get(path(school, "library/job/")).json())
+
+
+def test_a_created_library_that_is_another_clients_is_not_linked(manager, clock, school):
+    taken = uuid.uuid4()
+    link(manager, clock, make_client(), taken)
+    ask(manager, clock, school, "create")
+    done = work(school, EMPTY, (201, {"data": row(taken)}))
+    assert (*ended(done), linked(school)) == ("failed", "created_not_linked", None)
+    assert alerts().count() == 1
+
+
+@pytest.mark.parametrize("value", [None, "", "short", "made-up-credential\nInjected: 1"])
+def test_without_a_usable_credential_nothing_is_sent(manager, clock, school, monkeypatch, value):
+    monkeypatch.delenv("VSTREAM_ADMIN_KEY") if value is None else monkeypatch.setenv("VSTREAM_ADMIN_KEY", value)
+    ask(manager, clock, school, "create")
+    done = work(school)
+    assert (*ended(done), sent()) == ("failed", "not_configured", [])
+
+
+def test_a_service_that_cannot_be_reached_got_nothing(manager, clock, school, service):
+    link(manager, clock, school)
+    ask(manager, clock, school, "apply", 1)
+    service.refuse = True
+    assert ended(work(school)) == ("failed", "network")
+
+
+def test_a_change_that_never_left_is_not_unsure(service):
+    service.refuse = True
+    with pytest.raises(vstream.ServiceError) as raised:
+        vstream.create_library("school-one", GOOD)
+    assert raised.value.unsure is False and str(raised.value) == "network"
+
+
+# --- the claim, and a worker that is lost ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("change", ["off", "permission", "archived", "domain", "slug"])
+def test_everything_is_checked_again_before_the_service_is_called(manager, clock, school, settings, change):
+    ask(manager, clock, school, "create")
+    clients = type(school).objects.filter(pk=school.pk)  # guard: unscoped-ok: test
+    if change == "off":
+        settings.VIDEO_LIBRARY_ENABLED = False
+    elif change == "permission":
+        type(manager.user).objects.filter(pk=manager.user.pk).update(is_active=False)  # guard: unscoped-ok: test
+    else:
+        new = {"archived": {"status": "archived"}, "domain": {"domain": ""}, "slug": {"slug": "school-two"}}
+        clients.update(**new[change])
+    done = work(school)
+    expected = {"off": "switched_off", "permission": "requester_not_allowed", "archived": "client_archived"}
+    assert ended(done) == ("failed", expected.get(change, "client_changed"))
+    assert sent() == []
+
+
+def test_a_job_nobody_took_fails_and_a_lost_one_is_unknown(manager, clock, school):
+    ask(manager, clock, school, "create")
+    library_jobs.tick()
+    assert job(school).state == "queued"
+    library_jobs.tick(timezone.now() + timedelta(hours=2))
+    assert ended(job(school)) == ("failed", "not_started")
+    video_jobs.run(str(job(school).pk))  # the message comes late: the job is over
+    assert sent() == [] and not alerts().exists()
+
+    ask(manager, clock, school, "create")
+    assert library_jobs.claim(job(school).pk) is not None
+    assert library_jobs.claim(job(school).pk) is None  # once
+    library_jobs.tick(timezone.now() + timedelta(hours=2))
+    assert ended(job(school)) == ("unknown", "worker_lost")
+    library_jobs.record(job(school).pk, library_jobs.Result(library_uuid=uuid.uuid4(), after={}))
+    assert job(school).state == "unknown" and linked(school) is None and alerts().count() == 1
+
+    link(manager, clock, school)
+    ask(manager, clock, school, "check", 1)
+    library_jobs.claim(job(school).pk)
+    library_jobs.tick(timezone.now() + timedelta(hours=2))
+    assert job(school).state == "failed" and not alerts().exists()  # a reading changes nothing
+
+
+# --- check and apply ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def library(manager, clock, school):
+    library_id = uuid.uuid4()
+    link(manager, clock, school, library_id)
+    return library_id
+
+
+def test_a_check_shows_what_differs_and_changes_nothing(manager, clock, school, library):
+    ask(manager, clock, school, "check", 1)
+    found = {"require_signed_urls": False, "allowed_domains": ["OTHER.example.test"], "drm_policy": "widevine_fairplay"}
+    done = work(school, (200, {"data": row(library, **found, basic_drm_enabled=None)}))
+    assert sent() == [("GET", f"/api/v1/libraries/{library}")]
+    assert done.state == "done" and states(done.settings_found) == {
+        "require_signed_urls": "differs",
+        "allowed_domains_enabled": "not_reported",
+        "allowed_domains": "differs",
+        "drm_policy": "differs",
+        "basic_drm_enabled": "not_reported",
+    }
+    assert [item["name"] for item in done.settings_found if item["applied"]] == list(library_jobs.PROTECTION)
+    (event,) = events("video.library_job_finished")
+    assert event.details["differs"] == ["require_signed_urls", "allowed_domains", "drm_policy"]
+
+
+def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock, school, library):
+    ask(manager, clock, school, "apply", 1)
+    drm = {"drm_policy": "widevine_fairplay", "basic_drm_enabled": False}
+    before, after = row(library, require_signed_urls=False, **drm), row(library, require_signed_urls=True, **drm)
+    done = work(school, (200, {"data": before}), (200, {"data": after}))
+    assert ended(done) == ("done", "")
+    where = f"/api/v1/libraries/{library}"
+    body = {name: GOOD[name] for name in ("require_signed_urls", "allowed_domains_enabled", "allowed_domains")}
+    assert Connection.calls == [("GET", where, None), ("PUT", where, body)]
+    assert states(done.settings_before)["require_signed_urls"] == "differs"
+    assert states(done.settings_found)["require_signed_urls"] == "same"
+    assert states(done.settings_found)["drm_policy"] == "differs"  # shown, not fixed
+
+
+def test_an_apply_with_nothing_to_put_right_sends_no_change(manager, clock, school, library):
+    ask(manager, clock, school, "apply", 1)
+    found = {**GOOD, "allowed_domains": [name.upper() for name in reversed(DOMAINS)]}
+    assert work(school, (200, {"data": row(library, **found)})).state == "done"
+    assert [method for method, _ in sent()] == ["GET"]
+
+
+@pytest.mark.parametrize(
+    ("after", "reason"),
+    [
+        ({**GOOD, "drm_policy": "none"}, "drm_changed"),  # what a PUT does to a field it does not name: undocumented
+        ({**GOOD, "require_signed_urls": False}, "not_applied"),
+    ],
+)
+def test_an_apply_the_answer_does_not_confirm_fails(manager, clock, school, library, after, reason):
+    ask(manager, clock, school, "apply", 1)
+    before = {**GOOD, "allowed_domains": []}
+    done = work(school, (200, {"data": row(library, **before)}), (200, {"data": row(library, **after)}))
+    assert ended(done) == ("failed", reason)
+    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+
+
+def test_a_lost_apply_is_unknown_and_the_next_good_one_closes_the_alert(manager, clock, school, library):
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, (200, {"data": row(library)}), TimeoutError())
+    assert ended(done) == ("unknown", "network") and alerts().count() == 1
+    ask(manager, clock, school, "apply", 1)
+    assert work(school, (200, {"data": row(library, **GOOD)})).state == "done"
+    assert not alerts().exists()
+
+
+@pytest.mark.parametrize("found", [{"name": "x", "uuid": str(uuid.uuid4())}, {"allowed_domains": "a.example.test"}])
+def test_an_answer_about_another_library_or_of_another_shape_is_refused(manager, clock, school, library, found):
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": {**row(library), **found}}))
+    assert ended(done) == ("failed", "bad_response") and done.settings_found == []
+
+
+# --- the credential -------------------------------------------------------------------------------------------------
+
+
+def test_the_client_cannot_delete_and_follows_nothing():
+    source = inspect.getsource(vstream)
+    methods = {call.split('"')[0] for call in source.split('_request("')[1:]}
+    assert methods == {"GET", "POST", "PUT"} and "DELETE" not in source and "PATCH" not in source
+    assert "urlopen" not in source and "logg" not in source.split('"""', 2)[2]
+
+
+def test_the_credential_is_kept_nowhere(manager, clock, school, caplog):
+    caplog.set_level(logging.DEBUG)
+    ask(manager, clock, school, "create")
+    work(school, EMPTY, (500, CREDENTIAL.encode()))
+    kept = [
+        *VideoLibraryJob.objects.values(),  # guard: unscoped-ok: test
+        *AuditEvent.objects.values(),  # guard: unscoped-ok: test
+        *Alert.objects.values(),  # guard: unscoped-ok: test
+    ]
+    assert CREDENTIAL not in str(kept) + caplog.text
+
+
+def test_the_job_ends_once_and_says_why(manager, clock, school):
+    from django.db import IntegrityError, transaction
+
+    ask(manager, clock, school, "create")
+    rows = VideoLibraryJob.objects.filter(client=school)  # guard: unscoped-ok: test
+    for change in ({"state": "done"}, {"state": "failed", "finished_at": timezone.now()}, {"failure_code": "network"}):
+        with pytest.raises(IntegrityError), transaction.atomic():
+            rows.update(**change)

@@ -1,0 +1,323 @@
+"""A client's library at the video service: what it must look like, and the workers' side of its jobs. No network here.
+
+**Why a job.** The service's account credential can delete every client's library, so only the ssh-worker has it. Web
+writes a ``VideoLibraryJob`` (``video.library_requests``) and sends its id. The ssh-worker claims it, calls the service
+(``remote.video_jobs``) and records the result here.
+
+**The end of a job.** ``failed``: nothing was changed at the service, or the code says what was. ``unknown``: a create
+or a change was sent and no readable answer came, or the worker was lost. Nothing is sent again by itself. A person
+asks again, and a create looks for the library by its name first.
+
+**The audit log.** The ssh-worker cannot write it, so ``tick`` (the default worker, every minute) records each ended
+job. It opens one alert, ``video.library_unsure``, for a job that may have left something behind at the service that no
+page of the panel shows. The job may run long after its request, so the person who asked may no longer be looking. A
+plain failure changed nothing, stays on the job, and opens none.
+
+**Locks:** the client, the job, then (``tick``) the alert and the audit event."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.db.models import Max
+from django.utils import timezone
+
+from audit import services as audit
+from fleet.models import Client
+from notifications import services as alerts
+from notifications.models import Severity, Subject
+from rbac import services as rbac
+
+from .exceptions import Conflict, Invalid
+from .models import MANAGE, VideoLibrary, VideoLibraryJob
+
+logger = logging.getLogger(__name__)
+
+A, S = VideoLibraryJob.Action, VideoLibraryJob.State
+TASK = "remote.video_jobs.run"
+QUEUE_LIMIT = timedelta(hours=1)  # the ssh-worker runs one task at a time: a job may wait behind deploys
+RUN_LIMIT = timedelta(minutes=10)  # from the claim; the task's own time limit is shorter
+UNSURE_ALERT = "video.library_unsure"
+
+# The hosts of a client's platform that show videos: the site, with and without www, and the staff dashboard.
+WEB_PREFIXES = ("", "www.", "dashboard.")
+DERIVED_PREFIXES = ("www.", "api.", "dashboard.")
+
+# What an apply puts right, and what it only shows: DRM costs money.
+PROTECTION = ("require_signed_urls", "allowed_domains_enabled", "allowed_domains")
+DRM = ("drm_policy", "basic_drm_enabled")
+SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
+
+LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
+
+
+def enabled() -> bool:
+    return settings.VIDEO_BILLING_ENABLED and settings.VIDEO_LIBRARY_ENABLED
+
+
+# --- what a library must look like ----------------------------------------------------------------------------------
+
+
+def domains_of(client: Client) -> list[str]:
+    domain = client.domain
+    if not domain:
+        raise Invalid("Record the client's domain first.", "no_domain")
+    if domain.startswith(DERIVED_PREFIXES):
+        raise Invalid("The client's domain must be the main one, without www., api. or dashboard.", "domain_not_apex")
+    return [prefix + domain for prefix in WEB_PREFIXES]
+
+
+def wanted(domains: list[str]) -> dict:
+    """Signed links only, the client's own sites only, Basic DRM on and Enterprise DRM (``widevine_fairplay``) off."""
+    return {
+        "require_signed_urls": True,
+        "allowed_domains_enabled": True,
+        "allowed_domains": domains,
+        "drm_policy": "aes128_signed",
+        "basic_drm_enabled": True,
+    }
+
+
+def _comparable(value):
+    return sorted({item.lower() for item in value}) if isinstance(value, list) else value
+
+
+def compare(found: dict, domains: list[str]) -> list[dict]:
+    """One row per setting. ``found`` holds only what the service's answer held: the rest is ``not_reported``."""
+    rows = []
+    for name, value in wanted(domains).items():
+        if name not in found:
+            state = NOT_REPORTED
+        else:
+            state = SAME if _comparable(found[name]) == _comparable(value) else DIFFERS
+        row = {"name": name, "wanted": value, "found": found.get(name), "state": state, "applied": name in PROTECTION}
+        rows.append(row)
+    return rows
+
+
+def _differing(rows: list[dict]) -> list[str]:
+    return [row["name"] for row in rows if row["state"] == DIFFERS]
+
+
+def protected(found: dict, domains: list[str]) -> bool:
+    """Whether the answer says that every setting an apply would send is right already."""
+    return all(row["state"] == SAME for row in compare(found, domains) if row["name"] in PROTECTION)
+
+
+# --- the link -------------------------------------------------------------------------------------------------------
+
+
+def link(client: Client, library_uuid, linked_by) -> VideoLibrary | None:
+    """Links the library to the client, whose row is locked and who has none now. None: it is another client's."""
+    # guard: unscoped-ok: the numbers of the locked client's own links
+    newest = VideoLibrary.objects.filter(client=client).aggregate(newest=Max("version"))["newest"] or 0
+    try:
+        with transaction.atomic():
+            return VideoLibrary.objects.create(  # guard: unscoped-ok: a write on the locked client
+                client=client, version=newest + 1, library_uuid=library_uuid, linked_by=linked_by
+            )
+    except IntegrityError as exc:
+        if getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None) != "video_library_one_client":
+            raise
+        return None
+
+
+def refuse_if_active(client: Client) -> None:
+    """The client's row is locked: no job can start meanwhile."""
+    # guard: unscoped-ok: whether the locked client has a job under way
+    if VideoLibraryJob.objects.filter(client=client, state__in=VideoLibraryJob.ACTIVE).exists():
+        raise Conflict("The video service is being asked about this client's library now.", "job_active")
+
+
+def _dedupe(client_id) -> str:
+    return f"{UNSURE_ALERT}:client:{client_id}"
+
+
+def settled(client: Client) -> None:
+    """A person linked a library, or a later job ended well: nothing is unsure any more."""
+    alerts.resolve_alert(_dedupe(client.pk))
+
+
+# --- the ssh-worker's side ------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Claim:
+    action: str
+    name: str
+    domains: list[str]
+    library_uuid: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class Result:
+    """What the service answered. ``code``: a fixed word, "" for a success. ``unsure``: something was sent and its
+    outcome is not known. ``before``, ``after``: the settings its answers held, None when there was no answer."""
+
+    code: str = ""
+    unsure: bool = False
+    library_uuid: uuid.UUID | None = None
+    before: dict | None = None
+    after: dict | None = None
+
+
+def _locked(job_id) -> tuple[Client, VideoLibraryJob] | None:
+    """The job's client, then the job, under their locks."""
+    # guard: unscoped-ok: the job the task names; its client never changes
+    client_id = VideoLibraryJob.objects.filter(pk=job_id).values_list("client_id", flat=True).first()
+    if client_id is None:
+        return None
+    # guard: unscoped-ok: the job's client, locked (a worker's system read)
+    client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
+    # guard: unscoped-ok: the job the task names, locked
+    return client, VideoLibraryJob.objects.select_for_update(no_key=True).get(pk=job_id)
+
+
+def _end(row: VideoLibraryJob, state: str, code: str = "") -> None:
+    row.state, row.failure_code = state, code
+    row.finished_at, row.deadline = timezone.now(), None
+    row.save()
+
+
+def _refusal(client: Client, row: VideoLibraryJob) -> str:
+    """Every check of the request again, just before the service is called."""
+    if not enabled():
+        return "switched_off"
+    if MANAGE not in rbac.effective_permissions(row.requested_by):
+        return "requester_not_allowed"
+    if client.status == Client.Status.ARCHIVED:
+        return "client_archived"
+    try:
+        same = (client.slug, domains_of(client)) == (row.name, row.domains)
+    except Invalid:
+        same = False
+    if not same:
+        return "client_changed"
+    # guard: unscoped-ok: the locked client's library
+    now = VideoLibrary.objects.filter(client=client, unlinked_at__isnull=True).values_list("library_uuid", flat=True)
+    return "" if now.first() == row.library_uuid else "link_changed"
+
+
+def claim(job_id) -> Claim | None:
+    """Takes the job, once. None: it is not waiting (any more), or it was refused and has ended."""
+    with transaction.atomic():
+        found = _locked(job_id)
+        if found is None:
+            return None
+        client, row = found
+        if row.state != S.QUEUED:
+            return None
+        refusal = _refusal(client, row)
+        if refusal:
+            _end(row, S.FAILED, refusal)
+            return None
+        row.state, row.deadline = S.RUNNING, timezone.now() + RUN_LIMIT
+        row.save()
+        return Claim(row.action, row.name, row.domains, row.library_uuid)
+
+
+def _judge(row: VideoLibraryJob, result: Result) -> str:
+    """The code of a change the service says it made, from its own answer."""
+    before, after = result.before or {}, result.after or {}
+    if row.action != A.APPLY:
+        return ""
+    if any(name in before and name in after and before[name] != after[name] for name in DRM):
+        return "drm_changed"  # never asked for: what a change without a field does to it is undocumented
+    if set(_differing(compare(after, row.domains))) & set(PROTECTION):
+        return "not_applied"
+    return ""
+
+
+def record(job_id, result: Result) -> None:
+    with transaction.atomic():
+        found = _locked(job_id)
+        if found is None or found[1].state != S.RUNNING:
+            return  # past its deadline: it has ended already
+        client, row = found
+        if result.library_uuid is not None:
+            row.library_uuid = result.library_uuid
+        if result.before is not None:
+            row.settings_before = compare(result.before, row.domains)
+        if result.after is not None:
+            row.settings_found = compare(result.after, row.domains)
+        code = result.code or _judge(row, result)
+        if not code and row.action == A.CREATE:
+            linked = link(client, result.library_uuid, row.requested_by)
+            row.link_version = linked.version if linked else None
+            code = "" if linked else "created_not_linked"
+        state = S.UNKNOWN if result.unsure else (S.FAILED if code else S.DONE)
+        _end(row, state, code)
+
+
+# --- the default worker's side --------------------------------------------------------------------------------------
+
+
+def tick(now=None) -> None:
+    """Beat, every minute: ends the jobs past their deadline, then records every ended job."""
+    now = now or timezone.now()
+    # guard: unscoped-ok: a system sweep over jobs past their deadline
+    late = VideoLibraryJob.objects.filter(state__in=VideoLibraryJob.ACTIVE, deadline__lte=now)
+    _each(late, _expire)
+    # guard: unscoped-ok: a system sweep over ended jobs that are not in the audit log yet
+    ended = VideoLibraryJob.objects.filter(finished_at__isnull=False, chained_at__isnull=True)
+    _each(ended.order_by("finished_at", "id"), _chain)
+
+
+def _each(rows, handle) -> None:
+    for pk in list(rows.values_list("pk", flat=True)[:500]):
+        try:
+            with transaction.atomic(), audit.batch():
+                handle(*_locked(pk))
+        except Exception:
+            logger.exception("could not finish video library job %s; the next tick tries again", pk)
+
+
+def _expire(client: Client, row: VideoLibraryJob) -> None:
+    if row.state == S.QUEUED:
+        _end(row, S.FAILED, "not_started")
+    elif row.state == S.RUNNING:
+        _end(row, S.FAILED if row.action == A.CHECK else S.UNKNOWN, "worker_lost")
+
+
+def _chain(client: Client, row: VideoLibraryJob) -> None:
+    if row.finished_at is None or row.chained_at is not None:
+        return
+    row.chained_at = timezone.now()
+    row.save(update_fields=["chained_at", "updated_at"])
+    if row.state == S.UNKNOWN or row.failure_code in LEFT_BEHIND:
+        alerts.open_alert(
+            UNSURE_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.CLIENT,
+            subject_id=client.pk,
+            text=f"The video library of client {client.name} needs a look at the video service: a request about it "
+            f"ended without a sure result ({row.failure_code}).",
+            dedupe=_dedupe(client.pk),
+            link=f"/clients/{client.pk}",
+        )
+    elif row.state == S.DONE and row.action != A.CHECK:
+        settled(client)
+    common = {"target_type": "client", "target_id": client.pk}
+    library = str(row.library_uuid) if row.library_uuid else ""
+    if row.link_version is not None:  # the same event as a link by hand, of the person who asked for it
+        details = {"library_ref": library, "version": row.link_version}
+        audit.record("video.library_linked", actor=row.requested_by, details=details, **common)
+    audit.record(
+        "video.library_job_finished",
+        actor=audit.SYSTEM,
+        details={
+            "job_id": str(row.pk),
+            "action": row.action,
+            "state": row.state,
+            "failure": row.failure_code,
+            "library_ref": library,
+            "differed_before": _differing(row.settings_before),
+            "differs": _differing(row.settings_found),
+        },
+        **common,
+    )

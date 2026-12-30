@@ -43,6 +43,10 @@ class VideoRateQuerySet(_KeptQuerySet):
     scope_permissions = frozenset({COSTS})
 
 
+class VideoLibraryJobQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset({VIEW, MANAGE})
+
+
 class VideoLibrary(BaseModel):
     """Which library of the video service is which client's, from ``created_at`` until ``unlinked_at``.
 
@@ -190,5 +194,72 @@ class VideoPlan(_Record):
                     delivery_limit_bytes__gt=0,
                 ),
                 name="video_plan_shape",
+            ),
+        ]
+
+
+class VideoLibraryJob(BaseModel):
+    """One request about a client's library at the video service, carried out by the ssh-worker, the only process with
+    the account's credential (``remote.video_jobs``; the rules: ``video.library_jobs``).
+
+    ``create`` makes the library and links it; ``check`` reads its settings; ``apply`` reads them and puts the
+    protection and the domains right. ``queued`` -> ``running`` -> ``done``, ``failed`` or ``unknown`` (it was sent, and
+    whether the service did it is not known). A job never runs twice. The row is its own outbox: ``chained_at`` is when
+    the default worker recorded its end in the audit log, which the ssh-worker cannot write."""
+
+    class Action(models.TextChoices):
+        CREATE = "create"
+        CHECK = "check"
+        APPLY = "apply"
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+        UNKNOWN = "unknown"
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=6, choices=Action.choices)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=63)  # the client's slug and domains as they were asked for
+    domains = models.JSONField()
+    # check, apply: the client's library. create: the one made, or the one already there under that name
+    library_uuid = models.UUIDField(null=True, blank=True)
+    link_version = models.PositiveIntegerField(null=True, blank=True)  # create: the ``VideoLibrary`` it wrote
+    state = models.CharField(max_length=7, choices=State.choices, default=State.QUEUED)
+    failure_code = models.CharField(max_length=32, blank=True, default="")
+    settings_before = models.JSONField(default=list, blank=True)  # apply: as read before the change
+    settings_found = models.JSONField(default=list, blank=True)  # as last read (``library_jobs.compare``)
+    deadline = models.DateTimeField(null=True, blank=True)  # while active: the tick ends a job past it
+    finished_at = models.DateTimeField(null=True, blank=True)
+    chained_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(VideoLibraryJobQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        indexes = [
+            models.Index(
+                fields=["finished_at"],
+                condition=Q(finished_at__isnull=False, chained_at__isnull=True),
+                name="video_library_job_pending",
+            )
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client"], condition=Q(state__in=["queued", "running"]), name="video_library_job_one_active"
+            ),
+            models.CheckConstraint(
+                condition=Q(state__in=["queued", "running"], finished_at__isnull=True, deadline__isnull=False)
+                | Q(state__in=["done", "failed", "unknown"], finished_at__isnull=False),
+                name="video_library_job_ends_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(state__in=["queued", "running", "done"], failure_code="")
+                | (Q(state__in=["failed", "unknown"]) & ~Q(failure_code="")),
+                name="video_library_job_says_why",
             ),
         ]

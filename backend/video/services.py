@@ -1,4 +1,5 @@
-"""Which video library is whose, what the service costs us, and what each client pays. No server is called here.
+"""Which video library is whose, what the service costs us, and what each client pays. No server is called here: a
+library is created and set up at the service by jobs (``library_requests``, ``library_jobs``).
 
 **Who.** Reading needs ``video.view``; linking a library and setting a plan need ``video.manage`` and a step-up. The
 cost list needs ``video.costs``, and an Owner with a step-up to change it. What a client pays (a markup or a package
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from django.conf import settings
-from django.db import IntegrityError, connection, transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -30,6 +31,7 @@ from core.periods import EARLIEST
 from fleet.models import Client
 from rbac import services as rbac
 
+from . import library_jobs as library_jobs  # the ssh-worker's way in, remote.video_jobs
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import COSTS, MANAGE, VIEW, VideoLibrary, VideoPlan, VideoRate
 
@@ -166,7 +168,7 @@ def rates(actor) -> tuple[VideoRate | None, list[VideoRate]]:
 def _changing(actor, client_id):
     """One change of one client: yields the actor and the client under their locks. The caller makes its own checks,
     then ``_confirm``, then the change."""
-    with transaction.atomic():
+    with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions, MANAGE)
         # guard: unscoped-ok: the client the caller named; video.manage is scope all, checked above
@@ -200,16 +202,12 @@ def link_library(actor, client_id, *, library_id, version: int | None, request=N
         _check_version(version, before.library_version)
         if before.library is not None:
             raise Conflict("This client has a library. Unlink it first.", "already_linked")
+        library_jobs.refuse_if_active(client)
+        library_jobs.settled(client)
         _confirm(actor, request, CLIENT_PURPOSE)
-        try:
-            with transaction.atomic():
-                row = VideoLibrary.objects.create(
-                    client=client, version=before.library_version + 1, library_uuid=library_id, linked_by=actor
-                )
-        except IntegrityError as exc:
-            if getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None) != "video_library_one_client":
-                raise
-            raise Conflict("This library is another client's.", "library_taken") from None
+        row = library_jobs.link(client, library_id, actor)
+        if row is None:
+            raise Conflict("This library is another client's.", "library_taken")
         _record("video.library_linked", actor, request, client, library_ref=str(library_id), version=row.version)
         return _detail(actor, MANAGE, client)
 
@@ -223,6 +221,7 @@ def unlink_library(actor, client_id, *, version: int | None, request=None) -> De
         row = before.library
         if row is None:
             raise NotFound("This client has no library.", "not_linked")
+        library_jobs.refuse_if_active(client)
         _confirm(actor, request, CLIENT_PURPOSE)
         row.unlinked_at, row.unlinked_by = timezone.now(), actor
         row.save(update_fields=sorted(VideoLibrary.UNLINKING))
