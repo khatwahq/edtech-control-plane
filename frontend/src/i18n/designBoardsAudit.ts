@@ -54,7 +54,7 @@ export const AUDIT_AR: Record<string, string> = {
   "No fresh code was entered.": "ما كتبش كود تأكيد جديد.",
   "Someone else had changed it first.": "حد تاني كان غيّره قبله.",
   "Too many tries in a short time.": "محاولات كتير في وقت قصير.",
-  "Only an Owner may do it.": "ده للـ Owner بس.",
+  "Only an Owner may do it.": "ده للمالك بس.",
   "Nobody approves their own request.": "محدش بيوافق على طلب نفسه.",
   "It gives more than they have themselves.": "ده بيدّي صلاحيات أكتر من اللي معاه.",
   "The panel did not allow it. The code is in the details.": "اللوحة ما سمحتش بكده. الكود موجود في التفاصيل.",

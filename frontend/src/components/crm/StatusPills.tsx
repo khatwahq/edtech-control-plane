@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 interface Stage {
   name: string;
@@ -22,6 +23,7 @@ export const StatusPills = ({
   onStageChange,
   "aria-label": label,
 }: StatusPillsProps) => {
+  const tx = useBoardText();
   const [showLeftArrow, setShowLeftArrow] = useState(false);
   const [showRightArrow, setShowRightArrow] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -65,7 +67,7 @@ export const StatusPills = ({
           variant="ghost"
           size="icon"
           className="absolute left-0 z-10 h-8 w-8 rounded-full bg-white shadow-md hover:bg-gray-100"
-          aria-label="Scroll left"
+          aria-label={tx("Scroll left")}
           onClick={() => scroll("left")}
         >
           <ChevronLeft className="h-4 w-4" />
@@ -105,7 +107,7 @@ export const StatusPills = ({
           variant="ghost"
           size="icon"
           className="absolute right-0 z-10 h-8 w-8 rounded-full bg-white shadow-md hover:bg-gray-100"
-          aria-label="Scroll right"
+          aria-label={tx("Scroll right")}
           onClick={() => scroll("right")}
         >
           <ChevronRight className="h-4 w-4" />

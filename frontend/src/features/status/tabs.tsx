@@ -433,7 +433,7 @@ function RuntimeTab({ data }: { data: ServerStatus }) {
             window.ended_at
               ? <><RelativeTime value={window.ended_at} now={data.now} />{window.ended_by_system ? ` ${tx("(at its planned end)")}` : ""}</>
               : <ValueBadge badge="muted">{tx("open now")}</ValueBadge>,
-            <span dir="auto" className="block min-w-[12rem] max-w-[28rem] whitespace-normal">{window.reason}</span>,
+            <span className="block min-w-[12rem] max-w-[28rem] whitespace-normal text-start"><bdi>{window.reason}</bdi></span>,
           ])} />
       </Section>
     </div>

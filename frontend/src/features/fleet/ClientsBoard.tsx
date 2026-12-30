@@ -277,7 +277,7 @@ export function BoardSelectionBar({ count, onClear, children }: { count: number;
   const tx = useBoardText();
   if (!count) return null;
   return (
-    <div role="region" aria-label="Selected rows" className="flex min-h-[46px] flex-wrap items-center gap-3 rounded-lg border border-blue-tint-edge bg-blue-tint px-3.5 py-1.5">
+    <div role="region" aria-label={tx("Selected rows")} className="flex min-h-[46px] flex-wrap items-center gap-3 rounded-lg border border-blue-tint-edge bg-blue-tint px-3.5 py-1.5">
       <span className="text-[13.5px] ar:text-[14px] font-semibold text-primary-text"><Num>{count}</Num> {tx("selected · rule")}</span>
       <span className="ms-2 inline-flex flex-wrap gap-2 max-sm:ms-0">
         <SoonButton size="compact">{tx("Send reminder")}</SoonButton>
@@ -396,7 +396,7 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, s
   const tx = useBoardText();
   return (
     <div role="row" className={cn(GRID, "gap-x-3 border-b border-line px-3.5 py-2.5 max-[640px]:hidden")} style={gridOf(order, shown, selectable)}>
-      {selectable && <div className="flex items-center"><Checkbox checked={all} onCheckedChange={(next) => onAll(next === true)} aria-label="Select all rows on this page" /></div>}
+      {selectable && <div className="flex items-center"><Checkbox checked={all} onCheckedChange={(next) => onAll(next === true)} aria-label={tx("Select all rows on this page")} /></div>}
       {order.filter((id) => shown.includes(id)).map((id) => {
         const column = byId(id);
         const text = tx(column.head);
@@ -461,7 +461,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
   return (
     <div role="row" onClick={open} aria-selected={selectable ? selected : undefined} className={cn(GRID, "cursor-pointer hover:bg-soft min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
       style={gridOf(order, shown, selectable)}>
-      {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={`Select ${client.name}`} /></div>}
+      {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={tx("Select {name}").replace("{name}", client.name)} /></div>}
       {order.filter((id) => shown.includes(id)).map((id) => <div key={id} role="cell" className={cn("flex min-w-0 items-center [&>*]:min-w-0", dropped(id))}>{cells[id]}</div>)}
       <div role="cell" className="flex min-w-0 items-center justify-end">
         <DropdownMenu modal={false}>

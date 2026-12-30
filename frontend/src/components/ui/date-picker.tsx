@@ -9,12 +9,13 @@ import { useT } from "@/i18n";
 import { formatDayIn } from "@/lib/datetime";
 import { focusCalendarDay, parseDay } from "@/lib/day";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 /**
  * The panel's date field (32 px, as every other field): it opens the calendar in a popover. The
  * value stays the API's "YYYY-MM-DD" day; choosing the selected day again clears it.
  */
-export function DatePicker({ value, onChange, placeholder = "Pick a date", display, id, className, "aria-label": label, "aria-describedby": describedBy }: {
+export function DatePicker({ value, onChange, placeholder, display, id, className, "aria-label": label, "aria-describedby": describedBy }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -27,6 +28,7 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", displ
 }) {
   const [open, setOpen] = useState(false);
   const { language } = useT();
+  const tx = useBoardText();
   const date = parseDay(value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -44,7 +46,7 @@ export function DatePicker({ value, onChange, placeholder = "Pick a date", displ
             className,
           )}
         >
-          <span className="min-w-0 truncate">{date ? (display ? display(value) : formatDayIn(value, language)) : placeholder}</span>
+          <span className="min-w-0 truncate">{date ? (display ? display(value) : formatDayIn(value, language)) : placeholder ?? tx("Pick a date")}</span>
           <CalendarIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-3.5 shrink-0 text-t3" />
         </Button>
       </PopoverTrigger>

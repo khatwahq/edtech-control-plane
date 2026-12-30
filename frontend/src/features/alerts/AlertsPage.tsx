@@ -21,6 +21,7 @@ import { InboxTop } from "@/features/inbox/InboxTop";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { useT } from "@/i18n";
 import { ALERT_KIND_TITLES } from "@/i18n/alertKinds";
+import { alertTextAr } from "@/i18n/alertText";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { formatRowTimeIn, formatExactIn } from "@/lib/datetime";
@@ -115,6 +116,7 @@ function AlertSheet({ id, canAck, close, returnFocus }: { id: string; canAck: bo
   const { currentData: alert, error, isFetching, refetch } = useGetAlertQuery(id);
   const link = openableLink(me, alert?.link);
   const words = alert && wordsOf(alert);
+  const arabic = alert && language === "ar" ? alertTextAr(alert.text) : null;
   const rows: [string, ReactNode][] = !alert ? [] : [
     ["Severity", <StatusBadge key="s" tone={SEVERITY[alert.severity][1]} dot>{tx(SEVERITY[alert.severity][0])}</StatusBadge>],
     ["State · section", <StatusBadge key="t" tone={STATE[alert.state][1]} dot>{tx(STATE[alert.state][0])}</StatusBadge>],
@@ -144,8 +146,12 @@ function AlertSheet({ id, canAck, close, returnFocus }: { id: string; canAck: bo
               {/* the server's own sentence has the numbers the Arabic title leaves out */}
               {language === "ar" && words!.title !== alert.text && (
                 <div className="rounded-lg bg-soft px-3.5 py-3 text-[13px] leading-[1.65] text-t2">
-                  <span className="mb-1 block text-[12px] text-t3">{tx("As the server wrote it")}</span>
-                  <p dir="ltr" lang="en" className="m-0 [overflow-wrap:anywhere]">{alert.text}</p>
+                  {arabic ? <p className="m-0 [overflow-wrap:anywhere]">{arabic}</p> : (
+                    <>
+                      <span className="mb-1 block text-[12px] text-t3">{tx("As the server wrote it")}</span>
+                      <p dir="ltr" lang="en" className="m-0 [overflow-wrap:anywhere]">{alert.text}</p>
+                    </>
+                  )}
                 </div>
               )}
               <section aria-label={tx("Messages")} className="flex flex-col gap-2">

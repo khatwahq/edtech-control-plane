@@ -16,7 +16,7 @@ export const INVOICE_SETTINGS_AR: Record<string, string> = {
   "The company name is empty, so no invoice is emailed.": "اسم الشركة فاضي، فمفيش فاتورة بتتبعت بالإيميل.",
   "Write it in General": "اكتبه في عام",
   "Revenue share · section": "نسبة الإيراد",
-  "The default a new contract starts from. A signed contract keeps the share it was signed with.": "الافتراضي اللي بيبدأ منه أي عقد جديد. العقد المتوقّع بيفضل على النسبة اللي اتوقّع بيها.",
+  "The default a new contract starts from. A signed contract keeps the share it was signed with.": "الافتراضي اللي بيبدأ منه أي عقد جديد. العقد اللي اتمضى بيفضل على النسبة اللي اتمضى بيها.",
   "Your role does not see its numbers, so it cannot change them.": "دورك مش بيشوف أرقامها، فمش هتقدر تغيّرها.",
   "No default share": "من غير نسبة افتراضية",
   "No default share yet. Each contract is given its own.": "لسه مفيش نسبة افتراضية. كل عقد بياخد نسبته.",

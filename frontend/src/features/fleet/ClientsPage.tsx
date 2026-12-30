@@ -144,7 +144,7 @@ function ClientsList() {
 
   const table = (
     <div className={clients.isFetching && !loading ? "opacity-55 transition-opacity" : undefined}>
-      <div className="relative overflow-x-auto"><div role="table" aria-label="Clients" className="min-[640px]:min-w-[660px]">
+      <div className="relative overflow-x-auto"><div role="table" aria-label={tx("Clients")} className="min-[640px]:min-w-[660px]">
         <ClientsTableHead order={order} shown={shown} selectable={selectable} all={allChosen} sort={sortable ? sort : ""} sortable={sortable} label={tx("Sort by")}
           onAll={(on) => setSelection(on ? Object.fromEntries(rows.map((client) => [client.id, true])) : {})}
           onSort={() => setSort(sort === "" ? "asc" : sort === "asc" ? "desc" : "")} />
@@ -185,13 +185,13 @@ function ClientsList() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="max-w-full overflow-x-auto"><StatusTabs label="Client status" value={tabOf(values)} dim={loading}
+          <div className="max-w-full overflow-x-auto"><StatusTabs label={tx("Client status")} value={tabOf(values)} dim={loading}
             tabs={TABS.map((tab) => ({ value: tab.value, name: tx(tab.label), count: counts?.[tab.value] }))}
             onChange={(value) => { const tab = TABS.find((candidate) => candidate.value === value); if (tab) set(tab.filter); }} /></div>
           <FilterMenu values={{ stage, status, support_policy, kind, health, updates_blocked }} search={search} readsHealth={readsHealth}
             onApply={(next) => set(next)} />
           <ColumnsMenu order={order} shown={shown} onOrder={setOrder} onShown={setShown} />
-          <SearchBox className="ms-auto max-sm:w-full" label="Search clients" placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
+          <SearchBox className="ms-auto max-sm:w-full" label={tx("Search clients")} placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
         </div>
         <BoardSelectionBar count={chosen.length} onClear={() => setSelection({})}>
           <BulkArchive restore={archivedTab} onDone={() => setSelection({})}

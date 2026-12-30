@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
+import { useBoardText } from "@/pages/designV2/useBoardText";
+
 /** The CRM's four card colours (a soft surface and a stronger icon tile), the first in the Khatwa palette. */
 const TONES = {
   primary: { card: "bg-brand-soft", icon: "bg-primary" },
@@ -19,13 +21,14 @@ interface InfoCardProps {
 }
 
 export default function InfoCard({ icon, tone, name, value, detail, to }: InfoCardProps) {
+  const tx = useBoardText();
   const content = (
     <>
       <div className={`icon w-fit p-2 rounded-lg text-white ${TONES[tone].icon}`}>
         {icon}
       </div>
       {value === undefined ? (
-        <div role="status" aria-label={`Loading ${name}`} className="mt-4 h-8 w-16 rounded bg-gray-200 animate-pulse" />
+        <div role="status" aria-label={tx("Loading {name}").replace("{name}", name)} className="mt-4 h-8 w-16 rounded bg-gray-200 animate-pulse" />
       ) : (
         <h2 className="text-2xl font-semibold mt-4">{value.toLocaleString()}</h2>
       )}

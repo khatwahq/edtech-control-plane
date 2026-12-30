@@ -87,9 +87,6 @@
   "text-white": 1
  },
  "components/ui/calendar.tsx": {
-  "left-4": 1,
-  "pr-1.5": 1,
-  "right-4": 1,
   "text-muted-foreground": 3
  },
  "components/ui/card.tsx": {

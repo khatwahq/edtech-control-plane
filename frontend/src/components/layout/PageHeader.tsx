@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { Num } from "@/components/ds/Num";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 /**
  * The three page headers of the Panel v2 shell (design DS-4): Home (the approved Today header), List and Detail.
@@ -42,9 +43,10 @@ export function DetailHeader({ crumbs, avatar, title, meta, actions, tabs, class
   tabs?: ReactNode;
   className?: string;
 }) {
+  const tx = useBoardText();
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] leading-[normal] text-t3">
+      <nav aria-label={tx("Breadcrumb")} className="flex items-center gap-1.5 text-[12.5px] leading-[normal] text-t3">
         {crumbs.map((crumb, index) => (
           <span key={crumb.label} className="flex items-center gap-1.5">
             {index > 0 && <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-3 rtl:rotate-180" />}
