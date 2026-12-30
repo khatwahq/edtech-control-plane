@@ -405,18 +405,6 @@
   "text-green-700": 1,
   "text-red-700": 2
  },
- "features/finance/FinanceSettingsPage.tsx": {
-  "bg-white": 1,
-  "border-gray-100": 1,
-  "text-foreground": 1,
-  "text-gray-600": 1,
-  "text-gray-800": 1,
-  "text-muted-foreground": 8
- },
- "features/finance/FxRatesPage.tsx": {
-  "text-gray-600": 1,
-  "text-muted-foreground": 4
- },
  "features/finance/ServerTabs.tsx": {
   "text-muted-foreground": 3
  },

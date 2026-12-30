@@ -1,5 +1,4 @@
-import { Lock } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { toast } from "sonner";
 
 import { SettingsFrame } from "@/components/crm/SettingsFrame";
@@ -23,32 +22,10 @@ import { formatInstantDayIn } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { LeaveQuestion } from "./LeaveQuestion";
+import { Card, Columns, Fixed, HINT, LABEL } from "./parts";
 
 const COMPANY_NAME_MAX = 200;
 const SAMPLE_DAY = "2026-12-04T10:00:00Z";
-const LABEL = "text-[13px] font-medium text-t1";
-const HINT = "m-0 text-[12.5px] leading-[1.65] text-t3";
-
-function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-4 rounded-xl border border-line p-[18px]">
-      <div className="flex min-h-6 items-center gap-2.5"><h2 className="m-0 text-[15px] font-semibold text-t1">{title}</h2>{action && <span className="ms-auto">{action}</span>}</div>
-      {children}
-    </section>
-  );
-}
-
-/** A value of the whole panel that nobody changes from here: shown with a lock. */
-function Fixed({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <span className={LABEL}>{label}</span>
-      <StatusBadge className="w-fit"><Lock aria-hidden="true" strokeWidth={1.75} className="size-3" />{children}</StatusBadge>
-      <p className={HINT}>{hint}</p>
-    </div>
-  );
-}
-
 /** The company name an invoice carries: the finance settings hold it, so their readers see it and finance.manage changes it. */
 function CompanyName({ settings, formId, onDirty, onBusy }: { settings: FinanceSettings; formId: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void }) {
   const fill = useFilledBoardText();
@@ -170,10 +147,10 @@ export function GeneralPage() {
   const fill = useFilledBoardText();
   return (
     <SettingsFrame at="/settings" title={fill("Settings")}>
-      <div className="grid grid-cols-1 items-start gap-6 min-[1240px]:grid-cols-[minmax(0,1fr)_380px]">
+      <Columns>
         <div className="flex min-w-0 flex-col gap-5"><Workspace /><Notifications /></div>
         <MyDisplay />
-      </div>
+      </Columns>
     </SettingsFrame>
   );
 }

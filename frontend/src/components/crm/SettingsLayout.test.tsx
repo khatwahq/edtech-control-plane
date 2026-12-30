@@ -5,7 +5,7 @@ import { renderApp } from "@/test/renderApp";
 
 describe("The Settings layout", () => {
   it("stacks the menu above the content below md (a row of tabs that scrolls), and puts it beside from md", async () => {
-    renderApp("/finance/rates", meWith("finance.view"));
+    renderApp("/finance/expense-categories", meWith("finance.expenses.view"));
     const nav = await screen.findByRole("navigation", { name: "Settings" });
     // the menu's card comes before the content's card in the page, so stacked it sits above
     const menu = nav.closest(".md\\:w-64")!;
@@ -18,9 +18,9 @@ describe("The Settings layout", () => {
   });
 
   it("marks the open page aria-current, for the keyboard and a screen reader", async () => {
-    renderApp("/finance/rates", meWith("finance.view", "finance.manage"));
+    renderApp("/finance/expense-categories", meWith("finance.expenses.view", "finance.expenses.manage"));
     const nav = await screen.findByRole("navigation", { name: "Settings" });
     const current = within(nav).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
-    expect(current.map((link) => link.getAttribute("href"))).toEqual(["/finance/rates"]);
+    expect(current.map((link) => link.getAttribute("href"))).toEqual(["/finance/expense-categories"]);
   });
 });

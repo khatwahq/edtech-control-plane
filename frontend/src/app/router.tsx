@@ -124,6 +124,8 @@ export const routes: RouteObject[] = [
               { path: "lists", element: <RequirePermission anyOf={listReaders}><ListsPage /></RequirePermission> },
               { path: "catalogs", element: <RequirePermission anyOf={serverListManagers}><CatalogsPage /></RequirePermission> },
               { path: "settings", element: <GeneralPage /> },
+              { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
+              { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
               { path: "roles", element: <RequirePermission anyOf={roleReaders}><RolesPage /></RequirePermission> },
               { path: "staff", element: <RequirePermission anyOf={staffReaders}><StaffPage /></RequirePermission> },
               { path: "packages", element: <RequirePermission anyOf={packageManagers}><PackagesPage /></RequirePermission> },
@@ -158,9 +160,7 @@ export const routes: RouteObject[] = [
                 children: [
                   // the CRM's pipeline (PR C7): read by CRM readers, edited with pipeline.configure only
                   { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
-                  { path: "finance/settings", element: <RequirePermission anyOf={financeReaders}><FinanceSettingsPage /></RequirePermission> },
                   { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
-                  { path: "finance/rates", element: <RequirePermission anyOf={financeReaders}><FxRatesPage /></RequirePermission> },
                 ],
               },
               // The audit log is its own page, in the look of the CRM's Activity page

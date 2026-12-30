@@ -97,12 +97,14 @@ export interface FinanceSettings {
   overdue_proposal_days: number;
   /** The seller an emailed invoice names (PR F9); null until set, and nothing is emailed meanwhile. */
   company_name: string | null;
+  /** One line at the foot of every invoice issued from now on; null when there is none. */
+  invoice_footer: string | null;
   version: number;
   updated_at: string;
 }
 
 export type SettingsChange = Partial<
-  Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days" | "company_name">
+  Pick<FinanceSettings, "commission_terms" | "student_count_source" | "payment_terms_days" | "overdue_proposal_days" | "company_name" | "invoice_footer">
 >;
 
 /** The commission terms a new version is given: the body (custom), or none. */
