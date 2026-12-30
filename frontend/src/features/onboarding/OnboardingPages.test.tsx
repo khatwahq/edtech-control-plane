@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { api } from "@/lib/api/api";
 import { apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -174,7 +175,7 @@ describe("the onboarding wizard (W-1)", () => {
     const video = { ...numbered[at]!, key: "video", title: "Video library", state: "current" as const, number: null, optional: true };
     const d = detail({ resume_step: "video", steps: [...numbered.slice(0, at), video, ...numbered.slice(at)] });
     const found = { results: [...checks().results, { step: "video", code: "library_missing", status: "warn" }] };
-    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view", "video.view"), wizard(d, found));
+    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view", "servers.view", "video.view"), wizard(d, found));
     const steps = within(await screen.findByRole("navigation", { name: "Wizard steps" }));
     expect(steps.getByText("Setting up the client · 2 of 12 done")).toBeVisible();
     expect(steps.getByRole("button", { current: "step" })).toHaveTextContent("Video libraryOptional · The client's own video library.");
@@ -185,9 +186,20 @@ describe("the onboarding wizard (W-1)", () => {
     expect(screen.getByText("Step 8 of 12")).toBeVisible(); // team access, its place without the video step
   });
 
-  it("the video step offers no link to someone who may not see the libraries", async () => {
+  it("opens the step to resume when the video step it was on is gone from a newer answer", async () => {
+    const base = detail({ resume_step: "contract" });
+    let d = detail({ resume_step: "video", steps: [...base.steps, { ...base.steps[0]!, key: "video", number: null, optional: true }] });
+    const { store } = renderApp("/onboarding/o1", meWith("clients.onboard"), (request, url) => wizard(d)(request, url));
+    expect(await screen.findByText("Optional step")).toBeVisible();
+    d = base;
+    store.dispatch(api.util.invalidateTags(["Onboarding"]));
+    expect(await screen.findByRole("heading", { name: "Contract", level: 2 })).toBeVisible();
+    expect(screen.getByText("Step 2 of 12")).toBeVisible();
+  });
+
+  it.each([["the libraries", ["clients.view", "servers.view"]], ["the servers", ["clients.view", "video.view"]]])("the video step offers no link to someone who may not see %s", async (_what, keys) => {
     const base = detail();
-    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view"), wizard(detail({ resume_step: "video", steps: [...base.steps, { ...base.steps[0]!, key: "video", number: null, optional: true }] }), { results: [{ step: "video", code: "hidden", status: "off" }] }));
+    renderApp("/onboarding/o1", meWith("clients.onboard", ...keys), wizard(detail({ resume_step: "video", steps: [...base.steps, { ...base.steps[0]!, key: "video", number: null, optional: true }] }), { results: [{ step: "video", code: "hidden", status: "off" }] }));
     expect(await screen.findByText("Only someone who may see the video libraries sees where this stands.")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Open the video library" })).toBeNull();
   });

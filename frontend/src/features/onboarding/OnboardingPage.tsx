@@ -90,7 +90,10 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { steps } = detail;
-  const [chosen, setChosen] = useState<string>(() => detail.resume_step ?? steps.find((step) => step.state === "current")?.key ?? steps.at(-1)!.key);
+  const resume = detail.resume_step ?? steps.find((step) => step.state === "current")?.key ?? steps.at(-1)!.key;
+  const [picked, setChosen] = useState<string>(resume);
+  // the open step may be gone from a newer answer (the optional video one, once it is switched off): then the one to resume
+  const chosen = steps.some((step) => step.key === picked) ? picked : resume;
   const open = Math.max(0, steps.findIndex((step) => step.key === chosen));
   const step = steps[open]!;
   const words = wordsOf(step);

@@ -134,11 +134,11 @@ function Prepare({ detail, part, onStep }: { detail: OnboardingDetail; part: "co
   );
 }
 
-/** The library's own card is on the client's Platform tab, for whoever may see the libraries. */
+/** The library's own card is on the client's Platform tab, which opens only for someone who may see the servers. */
 function VideoLibrary({ detail }: { detail: OnboardingDetail }) {
   const tx = useBoardText();
   const reads = useReads();
-  return reads(clientReaders) && reads(["video.view"]) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the video library")}</Go></Actions> : null;
+  return reads(clientReaders) && reads(serverReaders) && reads(["video.view"]) ? <Actions><Go primary to={`${clientPagePath(detail.client.id)}?tab=platform`}>{tx("Open the video library")}</Go></Actions> : null;
 }
 
 /** The list is one for every client, in Settings; only its keepers may open it (backend fleet/access_keys.py). */
