@@ -14,6 +14,7 @@ import { useMe } from "@/features/auth/useMe";
 import { useGetInvoicesQuery } from "@/features/finance/financeApi";
 import { openInvoiceCount } from "@/features/finance/moneyTotals";
 import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
+import { VIDEO_VIEW, useGetVideoLibraryQuery } from "@/features/video/videoApi";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
@@ -77,7 +78,11 @@ export function ClientHubPage() {
 
   const wanted = params.get("tab");
   // the servers, domain and data (a server reader), the client's deployments (a deploy reader) and its pinned release
-  const readsPlatform = readsServers || canManage || deployReaders.some((key) => hasPermission(me, key));
+  const readsRelease = readsServers || canManage || deployReaders.some((key) => hasPermission(me, key));
+  // or the client's video library alone, while its switch is on (404 when it is off: the tab would be empty)
+  const videoOnly = !readsRelease && hasPermission(me, VIDEO_VIEW);
+  const video = useGetVideoLibraryQuery(clientId, { skip: !videoOnly });
+  const readsPlatform = readsRelease || (videoOnly && (video.error as { status?: number } | undefined)?.status !== 404);
   // The old `?tab=deployments` and `?tab=releases` addresses now open Platform.
   const tab = (["platform", "deployments", "releases"].includes(wanted ?? "") && readsPlatform) ? "platform"
     : (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
@@ -140,7 +145,7 @@ export function ClientHubPage() {
         {client.business_source_missing && <div className="mb-5"><NoBusinessSource /></div>}
         {tab === "brand" && editsBrand && client.kind === "customer" && <div className="mb-5 empty:hidden"><BrandEditNote clientId={client.id} /></div>}
         {tab === "platform" ? (
-          <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} /></div>
+          <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} readsRelease={readsRelease} /></div>
         ) : tab === "features" ? <div className={BOARD_LEADING}><FeaturesTab client={client} /></div>
           : tab === "brand" ? <div className={BOARD_LEADING}><BrandTab client={client} /></div>
           : tab === "money" ? <MoneyTab client={client} />

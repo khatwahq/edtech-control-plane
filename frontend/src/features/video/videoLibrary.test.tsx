@@ -28,6 +28,8 @@ const job = (extra: Partial<LibraryJob> = {}): LibraryJob => ({
 });
 const setting = (extra: Partial<LibrarySetting>): LibrarySetting => ({ name: "basic_drm_enabled", group: "drm", wanted: true, found: true, state: "same", applied: false, ...extra });
 
+const GUARDED = ["require_signed_urls", "allowed_domains_enabled", "allowed_domains"].map((name) => setting({ name, group: "protection", applied: true }));
+
 interface Sent { method: string; path: string; body: unknown }
 /** `answers` are the reads in order, the last one again and again. */
 function serve(answers: (VideoLibrary | Response)[], { client = {}, write }: { client?: object; write?: (sent: Sent) => Response } = {}) {
@@ -82,6 +84,27 @@ describe("The client's video library: who sees it", () => {
     expect((await card()).getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  it("someone with video.view alone gets the Platform tab with this card only, and asks nothing they may not read", async () => {
+    const { fetch } = open(serve([LINKED]), ["clients.view", "video.view"]);
+    expect((await card()).getByText(COMMAND)).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Platform" })).toHaveAttribute("aria-selected", "true");
+    for (const name of ["Servers", "Domain and deploy", "Data and video", "Pinned release", "Deployments"]) expect(screen.queryByRole("heading", { name })).toBeNull();
+    const asked = requestsOf(fetch);
+    expect(asked.filter((line) => /\/api\/(servers|releases|monitoring)|\/(running|deployments)\//.test(line))).toEqual([]);
+  });
+
+  it("someone with video.view alone has no empty Platform tab while the switch is off", async () => {
+    open(serve([apiError(404, "not_found")]), ["clients.view", "video.view"]);
+    expect(await screen.findByRole("tab", { name: "Overview" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Platform" })).toBeNull());
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each([[["features.manage"], true], [["features.sign"], true], [[], false]] as [string[], boolean][])("with %j the link to Features is there: %s", async (more, there) => {
+    open(serve([LINKED]), [...MANAGE, ...more]);
+    expect((await card()).queryAllByRole("link", { name: /Features/ })).toHaveLength(there ? 1 : 0);
+  });
+
   it.each([["a viewer", VIEW, {}], ["an archived client", MANAGE, { status: "archived" }]])("reads only for %s", async (_who, keys, client) => {
     open(serve([LINKED], { client }), keys);
     const box = await card();
@@ -108,6 +131,19 @@ describe("The client's video library: its steps", () => {
     expect(box.getByText(COMMAND)).toBeVisible();
     expect(box.getByRole("button", { name: "Connect" })).toBeEnabled();
   }, 20_000);
+
+  it.each([
+    ["linked by hand, never read", job({ state: "failed", failure_code: "library_exists" }), /were not checked yet/],
+    ["read as right", job({ action: "check", settings: GUARDED }), /^VStream showed it protected/],
+    ["read as different", job({ action: "check", settings: [...GUARDED.slice(1), { ...GUARDED[0]!, state: "differs", found: false }] }), /showed different protection settings/],
+    ["read in part", job({ action: "check", settings: GUARDED.slice(1) }), /were not checked yet/],
+    ["read of another library", job({ action: "check", settings: GUARDED, library_id: "22222222-2222-4222-8222-222222222222" }), /were not checked yet/],
+  ])("says that the library is protected only when that was read: %s", async (_case, newest, text) => {
+    open(serve([{ ...LINKED, job: newest }]));
+    const box = await card();
+    expect(box.getByText(text)).toBeVisible();
+    expect(box.queryByText(/^The panel makes it at VStream/)).toBeNull();
+  });
 
   it("a check needs no code; connect and apply do", async () => {
     const user = userEvent.setup();
@@ -234,7 +270,7 @@ describe("The client's video library: how a request ended", () => {
       setting({ name: "require_signed_urls", group: "protection", applied: true }),
       setting({ name: "player_settings_source", group: "player", wanted: "custom", found: "custom", applied: true }),
     ];
-    open(serve([{ ...LINKED, job: job({ action: "apply", state: "failed", failure_code: "not_applied", settings: rows, settings_before: [{ ...rows[4]!, state: "differs", found: false }, { ...rows[5]!, state: "differs", found: "servers" }] }) }]));
+    open(serve([{ ...LINKED, job: job({ action: "apply", state: "failed", failure_code: "not_applied", settings: rows, settings_before: [{ ...rows[4]!, state: "not_reported", found: null }, { ...rows[5]!, state: "differs", found: "servers" }] }) }]));
     const box = await card();
     expect(box.getByText("Settings that need a look: 4 of 6")).toBeVisible();
     expect(box.getByText("b.example.test")).toBeVisible();
@@ -257,10 +293,22 @@ describe("The client's video library: the line to run", () => {
     expect(line).toHaveClass("select-all", "whitespace-pre");
     expect(line.parentElement).toHaveClass("overflow-x-auto");
     expect(line.parentElement).toHaveAttribute("dir", "ltr");
-    expect(box.getByText(/API key, then the webhook secret. It needs a terminal: over ssh, use ssh -\u2060t\./)).toBeVisible();
+    expect(box.getByText(/API key, then the webhook secret. It needs a terminal: over ssh, use/).textContent).toMatch(/ use ssh -t\.$/);
     expect(box.getByText(/does not mean that VStream accepted them/)).toBeVisible();
     expect(box.getByText(/API restarts, for about a minute/)).toBeVisible();
-    expect(box.getByText(/only after v1\.4\.2 is deployed there .* \(edtech-ops-setup\.sh\) ran once/)).toBeVisible();
+    expect(box.getByText(/^The script is on a server only after/).textContent).toMatch(/only after v1\.4\.2 is deployed there .* \(edtech-ops-setup\.sh\) ran once\.$/);
+  });
+
+  it.each(["en", "ar"] as const)("nothing a person may copy holds an invisible or no-break character (%s)", async (language) => {
+    open(serve([LINKED]), MANAGE, language);
+    const box = await card(language === "ar" ? "مكتبة الفيديو (VStream)" : undefined);
+    const codes = [...box.getByText(COMMAND).closest("section")!.querySelectorAll("code")];
+    expect(codes.map((item) => item.textContent)).toEqual(["ssh -t", "v1.4.2", "edtech-ops-setup.sh", COMMAND]);
+    for (const item of codes) {
+      expect(item.textContent).toMatch(/^[\x20-\x7e]+$/); // plain characters only
+      expect(item.className).toMatch(/whitespace-(nowrap|pre)/);
+      for (const beside of [item.previousSibling, item.nextSibling]) expect(beside?.textContent ?? "").not.toMatch(/[\u00a0\u200b-\u200f\u2028-\u202f\u2060-\u2069\ufeff]/);
+    }
   });
 });
 
@@ -313,6 +361,13 @@ describe("The client's video library: words and rules", () => {
     open(serve([NONE]), MANAGE, "ar");
     const box = await card("مكتبة الفيديو (VStream)");
     expect(box.getByRole("button", { name: "اعمل المكتبة" })).toBeVisible();
+  });
+
+  it("asks for the code in Arabic", async () => {
+    const user = userEvent.setup();
+    open(serve([LINKED]), MANAGE, "ar");
+    await user.click((await card("مكتبة الفيديو (VStream)")).getByRole("button", { name: "وصّل" }));
+    expect(await within(await screen.findByRole("dialog")).findByText(/تغيير مكتبة الفيديو أو باقة الفيديو بتاعة عميل\./)).toBeVisible();
   });
 
   it("compares options as the API does: order and letter case mean nothing, what else VStream holds is not ours", () => {

@@ -87,7 +87,22 @@ export const CONTROL_TEXT: Record<string, string> = {
   play: "Play · control", volume: "Volume · control", fullscreen: "Full screen", speed: "Speed · control", captions: "Subtitles", quality: "Quality · control", seek: "Timeline",
 };
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, TEST_NOT_SENT_EITHER, UNSURE_CREATE, UNSURE_CHANGE);
+/** What the panel knows of a linked library's protection. */
+export const PROTECTION_TEXT = {
+  right: "VStream showed it protected and open only to the client's own sites.",
+  wrong: "VStream showed different protection settings: look at the list below.",
+  unchecked: "Its settings were not checked yet, so the panel does not say that it is protected. Check settings reads them from VStream.",
+};
+const PROTECTION = ["require_signed_urls", "allowed_domains_enabled", "allowed_domains"];
+
+/** Told only from what the newest job read of the library that is linked now. */
+export function protectionOf(job: LibraryJob | null, libraryId: string | null): keyof typeof PROTECTION_TEXT {
+  const read = job && job.library_id === libraryId ? job.settings.filter((row) => PROTECTION.includes(row.name)) : [];
+  if (read.some((row) => row.state === "differs")) return "wrong";
+  return read.length === PROTECTION.length && read.every((row) => row.state === "same") ? "right" : "unchecked";
+}
+
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, TEST_NOT_SENT_EITHER, UNSURE_CREATE, UNSURE_CHANGE);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>

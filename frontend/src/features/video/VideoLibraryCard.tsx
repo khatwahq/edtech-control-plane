@@ -15,14 +15,12 @@ import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText, testText } from "./libraryCodes";
+import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText, protectionOf, testText } from "./libraryCodes";
 import {
   type LibraryAction, type LibraryJob, type LibrarySetting, VIDEO_MANAGE, VIDEO_VIEW, useGetVideoLibraryQuery, useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
 
 const POLL_MS = 5_000;
-/** Kept on one line: a space and a joiner that do not break. */
-const SSH = { command: "ssh\u00a0-\u2060t" };
 /** The platform release that brings the server script, and the setup that puts it on a server. */
 const SCRIPT_FROM = { version: "v1.4.2", setup: "edtech-ops-setup.sh" };
 const JOB_TONE: Record<LibraryJob["state"], BadgeTone> = { queued: "neutral", running: "blue", done: "ok", failed: "bad", unknown: "warn" };
@@ -41,7 +39,9 @@ export function VideoLibraryCard({ client }: { client: ClientDetail }) {
 function Library({ client }: { client: ClientDetail }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  const manages = hasPermission(useMe(), VIDEO_MANAGE) && client.status !== "archived";
+  const me = useMe();
+  const manages = hasPermission(me, VIDEO_MANAGE) && client.status !== "archived";
+  const opensFeatures = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // the Features tab's own
   const [poll, setPoll] = useState(0);
   const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true });
   const [request, requesting] = useRequestLibraryJobMutation();
@@ -81,17 +81,17 @@ function Library({ client }: { client: ClientDetail }) {
       {problem && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill(REFUSAL_TEXT[problem]!)}</p>}
       <ol className="m-0 flex list-none flex-col p-0">
         <Step n={1} title={fill("Create the library")} badge={linked && <StatusBadge tone="ok" dot>{fill("Linked · state")}</StatusBadge>} action={!linked && button("create", "Create library", "default")}>
-          {fill("The panel makes it at VStream with this client's name, protected and open only to the client's own sites.")}
+          {fill(!linked ? "The panel makes it at VStream with this client's name, protected and open only to the client's own sites." : PROTECTION_TEXT[protectionOf(newest, data.library_id)])}
         </Step>
         <Step n={2} title={fill("Get the two secrets from VStream")}>
           {fill("In VStream's dashboard, open this library, make its API key and show its webhook secret. Keep them there until the next step: never write them in the panel, a chat or an email.")}
         </Step>
         <Step n={3} title={fill("Run this on the client's server")}>
           <ul className="m-0 list-disc ps-4">
-            <li>{fill("It asks for two hidden values: the library's API key, then the webhook secret. It needs a terminal: over ssh, use {command}.", SSH)}</li>
+            <li><WithCode text={fill("It asks for two hidden values: the library's API key, then the webhook secret. It needs a terminal: over ssh, use {command}.")} code={{ command: "ssh -t" }} /></li>
             <li>{fill("When it says ready, the values are set on the server. That does not mean that VStream accepted them.")}</li>
             <li>{fill("The site's API restarts, for about a minute: choose a quiet moment.")}</li>
-            <li>{fill("The script is on a server only after {version} is deployed there and that release's server setup ({setup}) ran once.", SCRIPT_FROM)}</li>
+            <li><WithCode text={fill("The script is on a server only after {version} is deployed there and that release's server setup ({setup}) ran once.")} code={SCRIPT_FROM} /></li>
           </ul>
           {data.server ? (
             <div className="mt-1.5">
@@ -107,7 +107,7 @@ function Library({ client }: { client: ClientDetail }) {
             ? fill("Last asked for: {when}. This does not say that the message arrived: check it on the client's platform.", { when: when(data.connected_at) })
             : fill("After step 3: VStream then sends its messages to the client's server, and a test message is asked for.")}
         </Step>
-        <Step n={5} title={fill("Switch on the feature")} action={<TextLink to="?tab=features">{fill("Features")}</TextLink>}>
+        <Step n={5} title={fill("Switch on the feature")} action={opensFeatures && <TextLink to="?tab=features">{fill("Features")}</TextLink>}>
           {fill("In Features, switch on VStream video and send the file to the server.")}
         </Step>
       </ol>
@@ -143,6 +143,14 @@ function Library({ client }: { client: ClientDetail }) {
   );
 }
 
+/** A sentence whose {places} are typed by a person: each on one line and left to right by its element, so that a copy holds no invisible character. */
+function WithCode({ text, code }: { text: string; code: Record<string, string> }) {
+  return text.split(/(\{\w+\})/).map((part, index) => {
+    const value = code[part.slice(1, -1)];
+    return value ? <code key={index} dir="ltr" className="whitespace-nowrap font-mono text-[12px] text-t2">{value}</code> : part;
+  });
+}
+
 function Step({ n, title, badge, action, children }: { n: number; title: string; badge?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <li className={cn("flex gap-3 py-3", n > 1 && "border-t border-line")}>
@@ -169,7 +177,7 @@ function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: Libr
   const word = (of: unknown): ReactNode => Array.isArray(of) ? <bdi>{of.map((item) => fill(CONTROL_TEXT[String(item)] ?? String(item))).join(language === "ar" ? "، " : ", ")}</bdi>
     : typeof of === "boolean" ? fill(of ? "On · state" : "Off · state") : value(of);
   const isObject = (of: unknown) => of !== null && typeof of === "object" && !Array.isArray(of);
-  const fixed = before.filter((row) => row.state === "differs" && rows.find((now) => now.name === row.name)?.state === "same");
+  const fixed = before.filter((row) => row.state !== "same" && rows.find((now) => now.name === row.name)?.state === "same");
   const wrong = rows.filter((row) => row.state !== "same");
   return (
     <div className="flex flex-col gap-2 text-[12.5px]">
