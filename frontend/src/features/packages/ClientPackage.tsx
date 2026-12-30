@@ -7,8 +7,9 @@ import { Field, FormError } from "@/components/ui/field";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { ManageListLink } from "@/features/lists/ManageListLink";
-import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { FeatureBadges, FeaturePicker } from "./FeaturePicker";
 import {
@@ -18,6 +19,7 @@ import {
   useGetPackagesQuery,
   useReapplyPackageMutation,
 } from "./packagesApi";
+import { packageErrorText } from "./words";
 
 export const CUSTOM = "__custom__";
 
@@ -41,6 +43,7 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
   const [version, setVersion] = useState(data.version);
   const [choose, saving] = useChoosePackageMutation();
   const [error, setError] = useState<unknown>(null);
+  const fill = useFilledBoardText();
   const fields = fieldErrors(error);
 
   async function submit(event: FormEvent) {
@@ -55,35 +58,35 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
       if (latest !== undefined) setVersion(latest);
       return;
     }
-    toast.success("Chosen package recorded. Nothing was delivered.");
+    toast.success(fill("Recorded. Nothing was sent to the client's server."));
     onDone();
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Field label="Package" manage={<ManageListLink list="packages" />}>
+      <Field label={fill("Package")} manage={<ManageListLink list="packages" />}>
         <SelectField
           value={choice}
           onValueChange={setChoice}
-          aria-label="Package"
+          aria-label={fill("Package")}
           options={[
-            { value: "", label: "Choose a package", disabled: true },
-            ...packages.map((item) => ({ value: item.id, label: `${item.name} (version ${item.version})` })),
-            { value: CUSTOM, label: "A custom set" },
+            { value: "", label: fill("Choose a package"), disabled: true },
+            ...packages.map((item) => ({ value: item.id, label: fill("{name} (version {version})", { name: item.name, version: item.version }) })),
+            { value: CUSTOM, label: fill("A custom set") },
           ]}
         />
       </Field>
-      {choice === CUSTOM && <FeaturePicker catalog={catalog} value={features} onChange={setFeatures} legend="Custom set" />}
+      {choice === CUSTOM && <FeaturePicker catalog={catalog} value={features} onChange={setFeatures} legend={fill("Modules")} />}
       {choice && choice !== CUSTOM && (
         <FeatureBadges catalog={catalog} features={packages.find((item) => item.id === choice)?.features ?? []} />
       )}
-      <Field label="Reason" hint="Why this client gets this set. Kept with the choice; the audit log records only that a reason was given.">
+      <Field label={fill("Reason")} hint={fill("Why this client gets this set. It is kept with the choice.")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
-      <FormError message={error && !fields.reason ? describeApiError(error) : null} />
+      <FormError message={error && !fields.reason ? fill(packageErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !choice || !reason.trim()}>Confirm and record</Button>
+        <Button type="submit" loading={saving.isLoading} disabled={!choice || !reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
@@ -94,6 +97,7 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
   const [version, setVersion] = useState(data.version);
   const [reapply, saving] = useReapplyPackageMutation();
   const [error, setError] = useState<unknown>(null);
+  const fill = useFilledBoardText();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -106,18 +110,23 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
       if (latest !== undefined) setVersion(latest);
       return;
     }
-    toast.success("The package's current version is recorded for this client. Nothing was delivered.");
+    toast.success(fill("Recorded. Nothing was sent to the client's server."));
     onDone();
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Field label="Reason">
+      {data.chosen_package?.package && (
+        <p className="m-0 text-[13px] leading-[1.65] text-t2">
+          {fill("This client has version {old} of {name}. It moves to version {new}.", { old: data.chosen_package.package_version ?? "", name: data.chosen_package.package.name, new: data.chosen_package.package.version })}
+        </p>
+      )}
+      <Field label={fill("Reason")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
-      <FormError message={error ? describeApiError(error) : null} />
+      <FormError message={error ? fill(packageErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !reason.trim()}>Confirm and record</Button>
+        <Button type="submit" loading={saving.isLoading} disabled={!reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
