@@ -172,7 +172,7 @@ function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: Libr
   const label = (name: string) => fill(SETTING_TEXT[name] ?? name);
   const value = (of: unknown): ReactNode => typeof of === "boolean" ? fill(of ? "Yes · state" : "No · state")
     : of === null || of === undefined || of === "" ? "—"
-      : Array.isArray(of) ? of.map((item, index) => <bdi key={index} dir="ltr" className="me-2 inline-block max-w-full [overflow-wrap:anywhere]">{String(item)}{index < of.length - 1 && ","}</bdi>)
+      : Array.isArray(of) ? of.map((item, index) => <bdi key={index} dir="ltr" className="me-3 inline-block max-w-full [overflow-wrap:anywhere]">{String(item)}</bdi>)
         : <bdi className="[overflow-wrap:anywhere]">{String(of)}</bdi>;
   const word = (of: unknown): ReactNode => Array.isArray(of) ? <bdi>{of.map((item) => fill(CONTROL_TEXT[String(item)] ?? String(item))).join(language === "ar" ? "، " : ", ")}</bdi>
     : typeof of === "boolean" ? fill(of ? "On · state" : "Off · state") : value(of);
