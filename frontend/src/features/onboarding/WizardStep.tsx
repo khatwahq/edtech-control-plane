@@ -18,6 +18,7 @@ import { useBoardText } from "@/pages/designV2/useBoardText";
 import { type BrandDraft, BrandStep } from "./BrandStep";
 import { DomainSetup } from "./DomainSetup";
 import type { OnboardingCheck, OnboardingDetail } from "./onboardingApi";
+import { RecoveryKey } from "./RecoveryKey";
 import { ServerSetup } from "./ServerSetup";
 import { Note } from "./setupParts";
 import { checkWords } from "./wizardSteps";
@@ -168,6 +169,7 @@ export function StepBody({ step, detail, draft, onStep }: { step: string; detail
     case "server_confirm": case "prepare": return <Prepare key={step} detail={detail} part={step === "prepare" ? "prepare" : "confirm"} onStep={onStep} />;
     case "domain": return <DomainSetup clientId={detail.client.id} />;
     case "team_access": return <TeamAccess />;
+    case "recovery_key": return <RecoveryKey detail={detail} />;
     case "brand": return <BrandStep key={detail.id} detail={detail} draft={draft} />;
     case "deploy": return <Deploy detail={detail} />;
     default: return null;

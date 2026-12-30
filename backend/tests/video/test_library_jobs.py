@@ -236,7 +236,7 @@ def test_a_library_is_created_protected_and_linked(manager, viewer, clock, schoo
     ask(manager, clock, school, "create")
     made = uuid.uuid4()
     others = (200, {"data": [row(name="school-one-old"), row(name="School-One")]})
-    changed = (200, {"data": row(made, require_signed_urls=True, drm_policy="aes128_signed")})
+    changed = (200, {"data": row(made, require_signed_urls=True, watermark_enabled=True, drm_policy="aes128_signed")})
     done = work(school, others, EMPTY, (201, {"data": row(made)}), changed)
     assert ended(done) == ("done", "")
     where = f"/api/v1/libraries/{made}"
@@ -261,7 +261,7 @@ def test_a_library_is_created_protected_and_linked(manager, viewer, clock, schoo
         "basic_drm_enabled": "not_reported",
         "player_settings_source": "not_reported",
         "player_settings": "not_reported",
-        "watermark_enabled": "not_reported",
+        "watermark_enabled": "same",
         "watermark_settings": "not_reported",
     }
     assert body["connected_at"] is None
@@ -473,7 +473,10 @@ def test_a_check_shows_what_differs_and_changes_nothing(manager, clock, school, 
 def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock, school, library):
     ask(manager, clock, school, "apply", 1)
     drm = {"drm_policy": "widevine_fairplay", "basic_drm_enabled": False}
-    before, after = row(library, require_signed_urls=False, **drm), row(library, require_signed_urls=True, **drm)
+    before, after = (
+        row(library, require_signed_urls=False, **drm),
+        row(library, require_signed_urls=True, watermark_enabled=True, **drm),
+    )
     done = work(school, (200, {"data": before}), (200, {"data": after}))
     assert ended(done) == ("done", "")
     where = f"/api/v1/libraries/{library}"
@@ -544,21 +547,24 @@ def test_settings_that_were_not_confirmed_stay_an_alert_until_they_are_right(man
 
 
 def test_an_answer_that_leaves_the_settings_out_confirms_nothing_and_closes_nothing(manager, clock, school, library):
+    told = {"require_signed_urls": True, "watermark_enabled": True}  # what the service is known to answer
+
     def apply(**after):
         ask(manager, clock, school, "apply", 1)
         return work(school, (200, {"data": row(library)}), (200, {"data": row(library, **after)}))
 
     assert ended(apply()) == ("failed", "not_applied")
+    assert ended(apply(require_signed_urls=True)) == ("failed", "not_applied")  # nothing of the watermark
     alert = unprotected().get()
     # what the service's document promises, and nothing else was ever found wrong
-    assert apply(require_signed_urls=True).state == "done" and not unprotected().exists()
+    assert apply(**told).state == "done" and not unprotected().exists()
 
     assert ended(apply(**{**GOOD, "player_settings_source": "default"})) == ("failed", "not_applied")
     again = unprotected().get()
     assert again.pk != alert.pk
-    assert apply(require_signed_urls=True).state == "done"  # it says nothing of what was wrong
+    assert apply(**told).state == "done"  # it says nothing of what was wrong
     assert unprotected().get().pk == again.pk
-    assert apply(require_signed_urls=True, player_settings_source="custom").state == "done"
+    assert apply(**told, player_settings_source="custom").state == "done"
     assert not unprotected().exists()
 
 
@@ -611,7 +617,7 @@ def test_the_player_never_lets_a_lecture_out_and_shows_a_short_bar():
     options = PLAYER["player_settings"]["features"]
     off = {name for name, on in options.items() if not on}
     out = {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
-    assert off == out | {"featuresModal", "watermark"} and options["shortcuts"] is True
+    assert off == out | {"featuresModal", "watermark", "notes", "repeat"} and options["shortcuts"] is True
     assert len(options) == 27  # all of them are named
     assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
 

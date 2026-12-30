@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, requestsOf } from "@/test/api";
+import { readFrontendFile } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
 import { FIELD_NAMES } from "./brandFields";
@@ -181,7 +182,101 @@ describe("the onboarding wizard (W-1)", () => {
     expect(await screen.findByText("No one is on the list yet.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Open Server access" })).toHaveAttribute("href", "/server-access");
     await user.click(screen.getByRole("button", { name: /^Company recovery key/ }));
-    expect(screen.getByText("The company recovery key is set.")).toBeVisible();
+    expect(screen.getByText("The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.")).toBeVisible();
+  });
+
+  const KEY = { fingerprint: "SHA256:exampleexampleexampleexampleexampleexample0" };
+  const SERVER = (label: string, sealed_at: string | null, stored_at: string | null = null) => ({ server: label, label, sealed_at, stored_at });
+  const SET = { en: "The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.", ar: "مفتاح طوارئ الشركة متحدّد. التجهيز بيضيفه للسيرفر لوحده، ومفيش حاجة تعملها هنا." };
+  const NOT_SET = { en: /^The company recovery key is not set yet. It is set once for the whole company, not for this client/, ar: /^مفتاح طوارئ الشركة لسه متحدّدش. بيتحدّد مرة واحدة للشركة كلها، مش للعميل ده/ };
+
+  describe.each(["en", "ar"] as const)("the company recovery key step (%s)", (language) => {
+    const say = (english: string) => (language === "ar" ? BOARD_AR[english]! : english);
+    async function open(over: Partial<OnboardingDetail>, code: [string, string]) {
+      renderApp("/onboarding/o1", { ...meWith("clients.onboard"), language }, wizard(detail({ resume_step: "recovery_key", ...over }), checks({ recovery_key: code })));
+      const step = within(await screen.findByRole("region", { name: say("Company recovery key") }));
+      // what it is, once; and no work for the reader, whatever the state
+      expect(await step.findByText(say("It is a lock that only the company's owners can open. They keep its key offline, and the panel itself cannot open it."))).toBeVisible();
+      expect(step.queryByText(say("What you do"))).toBeNull();
+      expect(step.getAllByRole("button").map((button) => button.textContent)).toEqual([say("Back"), say("Continue")]);
+      expect(step.queryByRole("link")).toBeNull();
+      return step;
+    }
+    const SAVED: [string, string] = ["recovery_key_set", "ok"];
+
+    it.each([
+      ["planned", null, "It is added with Prepare"],
+      ["provisioned", null, "It is added with Prepare"],
+      // no reason is given: it may have been prepared before the panel recorded this, or sealed to an earlier company key
+      ["ready", "Not recorded yet for this server", null],
+      ["maintenance", "Not recorded yet for this server", null],
+      [undefined, "Not recorded yet for this server", null],
+      ["a_word_from_later", "Not recorded yet for this server", null],
+    ])("a server with no day (%s) is no alarm, and asks for nothing", async (status, title, beside) => {
+      const steps = detail().steps.map((row) => (row.key === "recovery_key" ? { ...row, state: "done" as const } : row));
+      const step = await open({ recovery_key: KEY, recovery_servers: [{ ...SERVER("example-co-prod", null), status }], steps }, SAVED);
+      const row = await step.findByRole("listitem");
+      expect(row.textContent).toBe(`${title ? say(title) : ""}example-co-prod${beside ? say(beside) : ""}`);
+      expect(row).toHaveClass("bg-soft");
+      expect(row.querySelector("[class*=warn], [class*=bad]")).toBeNull();
+      expect(step.getByText(SET[language])).toBeVisible();
+      expect(step.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { current: "step" })).toHaveTextContent(say("done")); // the step stays done
+    });
+
+    it("a server that has the key says so whatever its status", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [{ ...SERVER("example-co-prod", "2026-12-20T10:00:00Z"), status: "ready" }] }, SAVED);
+      expect((await step.findByRole("listitem")).textContent).toContain(say("The company recovery key was added to this server"));
+      expect(step.queryByText(say("Not recorded yet for this server"))).toBeNull();
+    });
+
+    it("set, with no server named: Prepare adds it by itself, and its fingerprint can be selected", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [] }, SAVED);
+      expect(await step.findByText(SET[language])).toBeVisible();
+      expect(step.getByText(KEY.fingerprint)).toHaveClass("select-all");
+      expect(step.queryByRole("list")).toBeNull();
+    });
+
+    it("on its servers: one line each, with the day; a locked copy in the panel is told only when there is one", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [
+        SERVER("example-co-prod", "2026-12-20T10:00:00Z", "2026-12-21T10:00:00Z"), SERVER("example-co-media", "2026-12-22T10:00:00Z"), SERVER("example-co-new", null),
+      ] }, SAVED);
+      const rows = (await step.findAllByRole("listitem")).map((row) => row.textContent!.replace(/[\u2066-\u2069]/g, ""));
+      expect(rows).toEqual(language === "ar"
+        ? ["مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "مش متسجّل عندنا لسه للسيرفر دهexample-co-new"]
+        : ["The company recovery key was added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "The company recovery key was added to this serverexample-co-media22 Dec 2026", "Not recorded yet for this serverexample-co-new"]);
+      expect(step.getAllByText(KEY.fingerprint)).toHaveLength(1);
+      expect(step.queryByText(SET[language])).toBeNull();
+    });
+
+    it("for someone who may not see servers the list is empty: the key is set, and nothing is said of any server", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [] }, SAVED);
+      expect(await step.findByText(SET[language])).toBeVisible();
+      expect(step.getByText(KEY.fingerprint)).toBeVisible();
+      expect(step.queryByRole("list")).toBeNull();
+      expect(step.queryByText(say("Not recorded yet for this server"))).toBeNull();
+    });
+
+    it("not set: who sets it, once for the company, and nothing to press", async () => {
+      const step = await open({ recovery_key: null, recovery_servers: [] }, ["recovery_key_missing", "blocked"]);
+      expect(await step.findByText(NOT_SET[language])).toBeVisible();
+      expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
+      expect(step.queryByText(/Mac/)).toBeNull();
+    });
+
+    it.each([[SAVED, SET], [["recovery_key_missing", "blocked"] as [string, string], NOT_SET]] as const)("a panel that does not name the key yet still says where it stands (%s)", async (code, text) => {
+      const step = await open({}, [...code]);
+      expect(await step.findByText(text[language])).toBeVisible();
+      expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
+      expect(step.queryByRole("list")).toBeNull();
+    });
+  });
+
+  it("reads the names the backend sends", () => {
+    const view = readFrontendFile("../backend/onboarding/readiness.py"), servers = readFrontendFile("../backend/deployments/sealed_servers.py");
+    for (const name of ["recovery_key", "recovery_servers"]) expect(view).toContain(`"${name}": `);
+    for (const name of Object.keys(SERVER("a", null))) expect(servers).toContain(`"${name}": `);
+    expect(readFrontendFile("../backend/envbackup/services.py")).toContain('{"fingerprint": ');
   });
 
   it("offers a step's own action only to who may do it, and says who else can", async () => {
@@ -289,5 +384,5 @@ describe("the onboarding wizard (W-1)", () => {
 
 it("every sentence of the wizard has its Arabic", () => {
   const words = [...ALL_CHECK_WORDS, ...Object.values(STEP_WORDS).flatMap((step) => Object.values(step))];
-  expect(words.filter((word) => !Object.hasOwn(BOARD_AR, word))).toEqual([]);
+  expect(words.filter((word) => word && !Object.hasOwn(BOARD_AR, word))).toEqual([]);
 });

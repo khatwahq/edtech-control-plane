@@ -78,6 +78,18 @@ export interface OnboardingSummary {
   created_at: string;
 }
 
+/** One of the client's servers and the company recovery key. */
+export interface RecoveryServer {
+  server: string;
+  label: string;
+  /** When Prepare added the key to it. Null before that, for a server prepared before the panel recorded this, and for one sealed to an earlier company key: not a sign that it is missing. */
+  sealed_at: string | null;
+  /** When the panel got the server's locked copy; null as long as it has none, which is no fault. */
+  stored_at: string | null;
+  /** planned or provisioned: Prepare can still run on it; ready or maintenance: it cannot. Absent from an older server. */
+  status?: string;
+}
+
 export interface OnboardingDetail extends OnboardingSummary {
   version: number;
   steps: OnboardingStep[];
@@ -86,6 +98,13 @@ export interface OnboardingDetail extends OnboardingSummary {
   labels: Record<string, string>;
   assets: Record<AssetRole, { present: boolean; size: number; suffix: string }>;
   brand_request: { enabled: boolean; reason: string };
+  /** The company recovery key's public side, one for every client; null when none is set. Absent from an older server. */
+  recovery_key?: { fingerprint: string } | null;
+  /**
+   * Empty says nothing about the servers: also for someone who may not see them, and while no key is set. Absent from an
+   * older server.
+   */
+  recovery_servers?: RecoveryServer[];
   /** The surfaces the preview draws on, as the contrast check uses them. */
   preview: { light_surface: string; dark_surface: string; header_text: string };
 }

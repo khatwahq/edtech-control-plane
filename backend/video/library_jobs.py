@@ -67,9 +67,11 @@ PLAYER_COLOUR = "#64748B"
 # Off: what takes a lecture, or a picture of it, out of the player, where nobody has seen the student's watermark on it.
 # Full screen too: on an iPhone it opens the system's own player. The client's page has a full-screen button of its own.
 # And ``featuresModal``, the bar's window that lists the player's features and its keyboard keys; the keys themselves
-# (``shortcuts``) still work.
+# (``shortcuts``) still work. The owner wants no ``notes`` and no ``repeat`` either; from platform v1.4.3 on
+# the buttons of those two panels would not answer to the mouse.
 PLAYER_OFF = (
     "download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen", "featuresModal", "watermark",
+    "notes", "repeat",
 )  # fmt: skip
 # The student's name, phone and date come with the signed link, and ``watermark_enabled`` shows them. The player's own
 # ``watermark`` feature is not what draws them: the platform tested this whole set on a real library with it off. Small,
@@ -84,8 +86,8 @@ WATERMARK = {
 }
 # Named even where the service's default is the same: what a change does to an option it does not name is undocumented.
 PLAYER_ON = (
-    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl", "repeat",
-    "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
+    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl",
+    "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization",
     "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "shortcuts", "contextMenuBlock", "tokenRefresh",
 )  # fmt: skip
 CONTROLS = ("play", "volume", "speed", "captions", "quality", "seek")
@@ -96,7 +98,8 @@ SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
 NOT_SET_UP = "created_not_set_up"  # made and linked, but its player is not known to be right: an apply repairs it
 TEST_FAILURES = ("test_not_sent", "test_refused", "test_unsure")  # the settings are right, the test message is not
 NOT_CONFIRMED = (NOT_SET_UP, "not_applied")  # failures that may leave the lectures less protected than they must be
-PROMISED = ("require_signed_urls",)
+# the document promises the first; the platform read the second in a real answer (30 December 2026)
+PROMISED = ("require_signed_urls", "watermark_enabled")
 LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
 
 
@@ -230,8 +233,8 @@ def _differing(rows: list[dict]) -> list[str]:
 
 
 def _not_confirmed(rows: list[dict]) -> set[str]:
-    """What an apply sends and the answer to it does not show as right. Of these settings the service's document
-    promises ``PROMISED`` alone in an answer: that one must be there; any other counts only when it differs."""
+    """What an apply sends and the answer to it does not show as right. Of these settings the service is
+    known to tell ``PROMISED`` in an answer: those must be there; any other counts only when it differs."""
     states = {row["name"]: row["state"] for row in rows if row["applied"]}
     return {name for name, state in states.items() if state == DIFFERS} | {
         name for name in PROMISED if states.get(name) != SAME

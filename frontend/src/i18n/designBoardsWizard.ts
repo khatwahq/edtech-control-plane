@@ -2,7 +2,7 @@
 export const WIZARD_AR: Record<string, string> = {
   "Client details": "بيانات العميل", "Name, owner and WhatsApp.": "الاسم وصاحب العميل وواتساب.", "Contract": "العقد", "Dates, plan and price.": "التواريخ والباقة والسعر.", "First payment": "أول دفعة", "What the client paid first.": "أول حاجة العميل دفعها.",
   "Create server": "إنشاء السيرفر", "Provider, plan and address.": "المزوّد والباقة والعنوان.", "Server set up by Contabo": "Contabo بيجهّز السيرفر", "Contabo builds the server.": "Contabo بيبني السيرفر.", "Confirm the server": "تأكيد السيرفر", "The panel reads its fingerprint.": "البانل بيقرا بصمته.",
-  "Domain & Cloudflare": "الدومين مع Cloudflare", "Connect the client domain.": "اربط دومين العميل.", "Team access · section": "دخول الفريق", "Company recovery key": "مفتاح طوارئ الشركة", "The company's spare key.": "نسخة المفتاح بتاعة الشركة.",
+  "Domain & Cloudflare": "الدومين مع Cloudflare", "Connect the client domain.": "اربط دومين العميل.", "Team access · section": "دخول الفريق", "Company recovery key": "مفتاح طوارئ الشركة",
   "Prepare": "التجهيز", "The panel sets the server up.": "البانل بيجهّز السيرفر.", "Brand": "البراند", "Logo and colours.": "اللوجو والألوان.", "First deploy": "أول نشر", "Put the platform live.": "انشر المنصة.",
   "Confirm this is your server": "اتأكد إن ده سيرفرك", "Domain and Cloudflare": "الدومين مع Cloudflare", "Prepare the server": "جهّز السيرفر",
   "What happens": "إيه اللي بيحصل", "What you do": "إنت بتعمل إيه", "Back": "رجوع", "Continue": "كمّل", "Setting up": "قيد التجهيز", "Save and leave": "احفظ واخرج", "Soon": "قريباً",
@@ -55,8 +55,11 @@ export const WIZARD_AR: Record<string, string> = {
   "Make sure at least one person is on the list. Prepare does not start while it is empty.": "اتأكد إن فيه شخص واحد على الأقل في القايمة. التجهيز مش هيبدأ وهي فاضية.",
   "Open Server access": "افتح دخول السيرفرات", "Only someone who may change that list opens it. Ask an Owner.": "القايمة دي بيفتحها اللي مسموح له يغيّرها بس. اسأل مالك.",
   "At least one person is on the list.": "فيه شخص واحد على الأقل في القايمة.", "No one is on the list yet.": "لسه مفيش حد في القايمة.",
-  "One key for the whole company, whose private half lives only in the company's safe. The panel locks a copy of each server's secrets with it, so they can be read back if a server is lost.": "مفتاح واحد للشركة كلها، ونصه الخاص محفوظ في خزنة الشركة بس. البانل بيقفل بيه نسخة من أسرار كل سيرفر، علشان ترجع لو السيرفر ضاع.",
-  "Nothing, when it is set. It is set once for the panel, not for each client.": "ولا حاجة لو متحدّد. بيتحدّد مرة واحدة للبانل كله، مش لكل عميل.",
-  "The company recovery key is set.": "مفتاح طوارئ الشركة متحدّد.", "The company recovery key is not set yet. A technical person sets it on the panel's own server.": "مفتاح طوارئ الشركة لسه متحدّدش. حد تقني بيحدّده على سيرفر البانل نفسه.",
+  "One for the company. It is added by itself.": "واحد للشركة كلها، وبيتضاف لوحده.",
+  "It is a lock that only the company's owners can open. They keep its key offline, and the panel itself cannot open it.": "ده قفل محدش يقدر يفتحه غير مُلّاك الشركة. مفتاحه محفوظ معاهم بعيد عن النت، واللوحة نفسها متقدرش تفتحه.",
+  "The company recovery key is set. Prepare adds it to the server by itself; there is nothing to do here.": "مفتاح طوارئ الشركة متحدّد. التجهيز بيضيفه للسيرفر لوحده، ومفيش حاجة تعملها هنا.",
+  "The company recovery key is not set yet. It is set once for the whole company, not for this client: whoever looks after the panel's own server puts it there. After that it is added to every server by itself.": "مفتاح طوارئ الشركة لسه متحدّدش. بيتحدّد مرة واحدة للشركة كلها، مش للعميل ده: اللي مسؤول عن سيرفر اللوحة نفسه بيحطه عليه. بعدها بيتضاف لكل سيرفر لوحده.",
+  "The company recovery key was added to this server": "مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر ده", "Not recorded yet for this server": "مش متسجّل عندنا لسه للسيرفر ده", "It is added with Prepare": "هيتضاف مع التجهيز",
+  "The key on this client's servers": "المفتاح على سيرفرات العميل ده", "The key's fingerprint": "بصمة المفتاح", "Its locked copy is in the panel since {day}": "نسخته المقفولة محفوظة في اللوحة من {day}",
   "Confirm the server first: the records need its address and its fingerprint.": "أكّد السيرفر الأول: السجلات محتاجة عنوانه مع بصمته.",
 };

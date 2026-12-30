@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from deployments import prechecks, provisioning
 from deployments.models import ServerPrepare, ServerPrepareFile, ServerPrepareStage
+from envbackup import services as envbackup
 from features.models import SigningKey
 from fleet import services as fleet
 from fleet.models import AccessKey, AccessKeyPlacement, Client, Server, ServerCredential
@@ -479,7 +480,8 @@ def test_the_env_files_are_sealed_to_the_recovery_key(boss, clock, apps, scan, f
     sent = members(fake.calls[3])
     assert sent["recovery.pub"] == RECOVERY.encode() + b"\n" and b"  recovery.pub\n" in sent["SHA256SUMS"]
     assert "recovery.pub" not in members(fake.calls[2])
-    assert boss.get(url(apps)).json()["prepare"]["stages"][1]["summary"]["sealed_sha256"] == "b" * 64
+    shown = boss.get(url(apps)).json()["prepare"]["stages"][1]["summary"]
+    assert shown["sealed_sha256"] == "b" * 64 and shown["sealed_to"] == envbackup.configured_tag()
 
 
 def test_a_recovery_key_out_of_form_stops_the_step_before_its_connection(boss, clock, apps, scan, fetched, fake,  # noqa: F811

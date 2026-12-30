@@ -17,6 +17,7 @@ from accounts.services import STEP_UP_PURPOSES
 from expenses.models import ExpenseChangeError, PartnerEntry, PartnerShare
 from finance.services import cairo_today
 from rbac import catalog as permissions
+from tests.finance.noise import without_random_values
 
 from .conftest import events, sign_in
 
@@ -399,7 +400,7 @@ def test_the_audit_carries_no_name_share_amount_or_text(clock, manager, partner)
     assert [event.outcome for event in recorded] == ["success"] * 4
     assert recorded[1].details == {"partner_ids": [partner], "starts_on": day()}
     assert recorded[2].details["kind"] == "loan" and recorded[3].details["reversed_entry_id"] == made["id"]
-    stored = str([event.details for event in recorded])
+    stored = without_random_values(str([event.details for event in recorded]))
     for private in ("Partner A", "9876", "7654321", "Private", "XXX"):
         assert private not in stored
 

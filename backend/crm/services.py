@@ -1162,6 +1162,11 @@ def _without_contacts(row: dict) -> dict:
 # --- for the Reports section (docs/design/reports.md §7) --------------------------------------------------------------
 
 
+def hide_contacts(text: str) -> str:
+    """Words that a person typed about a lead, for a file: no phone number or email address is left in them."""
+    return contacts.hide_in_text(text)
+
+
 def report_leads(user, key: str, stages: list[str]):
     """The leads the caller may see, for sums only: ``report_rows.Leads``."""
     from . import report_rows

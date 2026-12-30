@@ -221,7 +221,13 @@ them after the setup, one pull request each. **This section covers the frame the
   client's slug and domain, the panel's active signing key (its public part) and the panel's registry host. Never `--adopt`.
   - **Sealed copy:** always (owner decision O5). `ENV_BACKUP_RECIPIENT`'s line goes along as `recovery.pub` with `--seal-to`, and the
     server keeps `/root/edtech-env-<slug>.age`, which only the recovery key's holder can open. The step shows its sha256. Without the
-    key a prepare is refused, `no_recovery_key`. Bringing the copy into the panel's vault is not built yet.
+    key a prepare is refused, `no_recovery_key`. Bringing the copy into the panel's vault is not built yet: until then it is
+    lost with its server, unless a person uploads one (`envbackup`).
+    The wizard's "recovery key" step asks nothing of anybody: the key is one for the whole company. `GET /api/onboarding/<id>/`
+    has `recovery_key` (the public half's fingerprint, as `ssh-keygen -l` shows it; null while it is not set) and
+    `recovery_servers`, for who may see servers: when each was sealed to **that** key (`sealed_at`, from the env step, which
+    keeps the key's tag as `sealed_to`) and when the vault got a copy (`stored_at`). A copy sealed to an earlier key is none, nor is
+    one from before the tag was kept: "Prepare server" run again says it.
   - **Asked for before anything runs**, for a release that brings the step: `no_domain`, `domain_not_apex` (`www.`, `api.` and
     `dashboard.` are added by the script), `endpoints_not_configured`, `no_features_key`.
   - A second run keeps both files. A changed domain or signing key is therefore **not** written into files that exist.

@@ -11,7 +11,8 @@ class DeploymentsConfig(AppConfig):
     def ready(self):
         from onboarding import services as onboarding
 
-        from . import deploy_check, prepare_check
+        from . import deploy_check, prepare_check, sealed_servers
 
         onboarding.register_check("prepare", prepare_check.check, prepare_check.statuses)
         onboarding.register_check("deploy", deploy_check.check, deploy_check.statuses)
+        onboarding.register_sealed(sealed_servers.of_client)
