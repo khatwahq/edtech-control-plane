@@ -9,7 +9,7 @@ export const STEP_WORDS: Record<string, StepWords> = {
   video: { name: "Video library", line: "The client's own video library.", title: "Video library (VStream)", happens: "The client's videos live in a library of their own at VStream, protected and open only to the client's sites.", todo: "Create the library from the client's Platform tab. The rest of its steps come after the first deploy. You can skip this step: the client's videos then stay on their own server." },
   server_setup: { name: "Server set up by Contabo", line: "Contabo builds the server.", title: "Server set up by Contabo", happens: "Contabo builds the server. The panel only reads Contabo: it cannot order, build or reinstall a server from here.", todo: "Order the server on Contabo's own site, with Ubuntu 24.04. The panel then checks that Contabo shows a running server with this address." },
   server_confirm: { name: "Confirm the server", line: "The panel reads its fingerprint.", title: "Confirm this is your server", happens: "The panel connects to the server and reads its fingerprint (host key), without logging in. You confirm it once, and the panel warns you if it ever changes.", todo: "Compare the fingerprint with what Contabo's console shows, then confirm it. After that the panel waits one hour before it logs in." },
-  domain: { name: "Domain & Cloudflare", line: "Connect the client domain.", title: "Domain and Cloudflare", happens: "The client's four addresses must point at the server. When the domain is on the company Cloudflare account, the panel can do it.", todo: "Check the client's domain, and that its records point at the server." },
+  domain: { name: "Domain & Cloudflare", line: "Connect the client domain.", title: "Domain and Cloudflare", happens: "The client's four addresses must point at the server. When the domain is on the company Cloudflare account, the panel can do it.", todo: "Type the domain, add it to Cloudflare and write the records. If it was bought somewhere else, change its two nameservers there once." },
   team_access: { name: "Team access · section", line: "Choose who can log in.", title: "Choose who can log in to this server", happens: "The public keys of the people you pick are placed on the server, so they can log in themselves. The panel never sees anyone's private key.", todo: "Nothing here yet: the panel cannot place these keys today. A technical person adds them on the server." },
   recovery_key: { name: "Company recovery key", line: "The company's spare key.", title: "Company recovery key", happens: "One key for every client, whose private half lives only in the company's safe. It is the way back in if every other key is lost.", todo: "Nothing here yet: the panel cannot place this key today. A technical person adds it on the server." },
   prepare: { name: "Prepare", line: "The panel sets the server up.", title: "Prepare the server", happens: "The panel logs in once and sets up the base system, Docker, the deploy user and the folders. Then it removes its own way in.", todo: "Start it and wait. You can close the page: the work keeps going." },
@@ -44,8 +44,21 @@ const REFUSED: Record<string, string> = {
   owner_required: "Only an Owner can do this. After an account recovery an Owner has to wait too.", unknown_release: "That release cannot set a server up any more. Choose another.", wrong_state: "Something changed meanwhile. The page shows where it stands now.",
   step_up_required: "It needs your code. Try again.", server_archived: "This server is archived.",
 };
-export const refusalWords = (code: string | undefined): string | null => (code === undefined ? null : Object.hasOwn(REFUSED, code) ? REFUSED[code]! : Object.hasOwn(CODES, code) ? CODES[code]! : null);
-export const ALL_REFUSALS = Object.values(REFUSED);
+export const refusalWords = (code: string | undefined): string | null => (code === undefined ? null : Object.hasOwn(REFUSED, code) ? REFUSED[code]! : Object.hasOwn(DOMAIN, code) ? DOMAIN[code]! : Object.hasOwn(CODES, code) ? CODES[code]! : null);
+export const ALL_REFUSALS = () => [...Object.values(REFUSED), ...Object.values(DOMAIN)];
+export const DOMAIN_CODES = () => Object.keys(DOMAIN);
+
+/** The domain step: how the last Cloudflare step ended, what a request was refused for, and what stops going through Cloudflare. */
+const DOMAIN: Record<string, string> = {
+  cloudflare_disabled: "Cloudflare is not connected yet", no_domain: "The client has no domain yet.", panel_domain: "The panel itself uses this domain.", domain_changed: "The client's domain changed meanwhile. Start this step again.", busy: "A step is still running. Wait for it to finish.",
+  no_zone: "Add the domain to Cloudflare first.", server_unknown: "The client has no set-up server with a public address.", server_address: "The server has no public address.", panel_host: "This server is the panel's own, so it cannot go through Cloudflare.",
+  min_release_unset: "No platform release is marked as ready for Cloudflare yet.", version_unknown: "The server has not reported its version lately.", release_too_old: "The server runs a release that is too old for this.", real_ip_unconfirmed: "An Owner has not confirmed the server's nginx yet.",
+  label_mismatch: "The name you typed is not the server's name.", owner_only: "Only an Owner can do this. After an account recovery an Owner has to wait too.", permission_denied: "You do not have the permission to do this.", invalid_domain: "Type only the domain name, like name.com", stale_version: "Someone else changed this client meanwhile. Reload the page.", domain_taken: "Another client already has this domain.",
+  needs_confirmation: "Some names already have another record. Look at them below and try again.", needs_zone_confirmation: "The SSL mode belongs to the whole domain. Confirm it below and try again.",
+  timeout: "The step took too long and was stopped. Try again.", worker_error: "The step stopped with an error. Try again.", network: "Cloudflare could not be reached. Try again.", rate_limited: "Cloudflare refused for now: too many requests. Try again later.",
+  unauthorized: "Cloudflare refused the panel's access. An Owner has to check the company account's connection.", rejected: "Cloudflare refused this change.", bad_response: "Cloudflare answered something unexpected. Try again.",
+};
+export const domainWords = (code: string): string => (code === "not_configured" ? DOMAIN.cloudflare_disabled! : Object.hasOwn(DOMAIN, code) ? DOMAIN[code]! : Object.hasOwn(CODES, code) ? CODES[code]! : "The last Cloudflare step failed.");
 
 /** Who may see where a step stands, by step: said in place of a bare refusal. */
 const WHO: Record<string, string> = {
@@ -56,3 +69,6 @@ const WHO: Record<string, string> = {
 /** One sentence for a check; a code the panel does not know yet still says where the step stands. */
 export const checkWords = (code: string, status: keyof typeof BY_STATUS, step = ""): string => (code === "hidden" && Object.hasOwn(WHO, step) ? WHO[step]! : Object.hasOwn(CODES, code) ? CODES[code]! : BY_STATUS[status]);
 export const ALL_CHECK_WORDS = [...Object.values(CODES), ...Object.values(BY_STATUS), ...Object.values(WHO)];
+
+/** The server's own rule in short, to answer while typing; the server checks again. */
+export const looksLikeDomain = (value: string) => value.length <= 253 && /^(?!.*\.\d+$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(value);

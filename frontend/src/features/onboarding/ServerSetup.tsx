@@ -1,10 +1,8 @@
-import { Check, CircleAlert, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { useDispatch } from "react-redux";
+import { Check, Loader2 } from "lucide-react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -13,56 +11,13 @@ import {
 } from "@/features/fleet/prepareApi";
 import { prepareFailureText } from "@/features/fleet/prepareCodes";
 import { useT } from "@/i18n";
-import { api } from "@/lib/api/api";
-import { describeApiError } from "@/lib/api/errorMessages";
-import type { ApiError } from "@/lib/api/errors";
 import { formatExactIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { refusalWords } from "./wizardSteps";
-
-const NOTE = { ok: ["bg-ok-tint", "text-ok-text", CircleCheck], warn: ["bg-warn-tint", "text-warn-text", TriangleAlert], bad: ["bg-bad-tint", "text-bad", CircleAlert] } as const;
-
-function Note({ tone, title, children, role }: { tone: keyof typeof NOTE; title: string; children?: ReactNode; role?: "alert" | "status" }) {
-  const [box, mark, Icon] = NOTE[tone];
-  return (
-    <div role={role} className={cn("flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.6] text-t1", box)}>
-      <Icon aria-hidden="true" strokeWidth={1.75} className={cn("mt-[3px] size-4 flex-none", mark)} />
-      <div className="min-w-0"><p className="m-0 font-medium">{title}</p>{children && <div className="text-t2">{children}</div>}</div>
-    </div>
-  );
-}
-
-/** A public value in full; one click selects all of it (the panel makes no clipboard call). */
-const Whole = ({ children }: { children: string }) => <Mono className="block select-all whitespace-normal break-all rounded-lg bg-soft px-3 py-2.5 text-[12.5px] text-t1">{children}</Mono>;
-
-function Problem({ error }: { error: unknown }) {
-  const tx = useBoardText();
-  const { language } = useT();
-  if (!error) return null;
-  const known = refusalWords((error as Partial<ApiError>).code);
-  return <p role="alert" className="m-0 text-[13px] text-bad">{known ? tx(known) : language === "ar" ? tx("That did not work. Try again.") : describeApiError(error)}</p>;
-}
-
-/** The server's name typed by hand: the last check before something runs on it. */
-function Typed({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  const tx = useBoardText();
-  const id = useId();
-  return (
-    <div className="flex max-w-[360px] flex-col gap-1.5">
-      <label htmlFor={id} className="text-[12.5px] font-medium text-t2">{tx("Type the server's name to confirm")} <Mono className="text-[12px] text-t3">{label}</Mono></label>
-      <Input id={id} dir="ltr" autoComplete="off" spellCheck={false} value={value} onChange={(event) => onChange(event.target.value)} />
-    </div>
-  );
-}
-
-/** One request at a time, with its refusal shown under the form. */
-function useSend(): [(send: () => Promise<{ error?: unknown }>) => Promise<void>, unknown] {
-  const [error, setError] = useState<unknown>(null);
-  return [async (send) => { setError(null); const result = await send(); if (result.error) setError(result.error); }, error];
-}
+import { useFollow, useSend } from "./setupHooks";
+import { Note, Problem, Typed, Whole } from "./setupParts";
 
 function Request({ view }: { view: PrepareView }) {
   const tx = useBoardText();
@@ -234,14 +189,7 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
   // while a worker is busy, and during the hour's wait, the page asks again by itself
   const every = run && WORKING.includes(run.state) ? PREPARE_POLL_MS : run?.state === "confirmed" ? 30_000 : 0;
   useEffect(() => setPoll(every), [every]);
-  // the step's own line, its done mark and the server's state follow the prepare at once, not at the next look
-  const dispatch = useDispatch();
-  const seen = useRef<string | null>(null);
-  const now = view ? `${run?.id ?? ""}:${run?.state ?? ""}` : null;
-  useEffect(() => {
-    if (seen.current !== null && now !== null && seen.current !== now) dispatch(api.util.invalidateTags(["Onboarding", "Servers"]));
-    if (now !== null) seen.current = now;
-  }, [now, dispatch]);
+  useFollow(view ? `${run?.id ?? ""}:${run?.state ?? ""}` : null);
   if (query.isError && !view) return <Problem error={query.error} />;
   if (!view) return <Skeleton aria-hidden className="h-32 rounded-xl" />;
   const early = !run || ["requested", "host_key_shown", "failed"].includes(run.state);

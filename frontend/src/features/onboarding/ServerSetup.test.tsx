@@ -161,5 +161,5 @@ describe("the wizard's server steps", () => {
 });
 
 it("every failure and refusal has its Arabic", () => {
-  expect([...Object.values(PREPARE_FAILURE_TEXT), prepareFailureText("no_such_code"), ...ALL_REFUSALS].filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);
+  expect([...Object.values(PREPARE_FAILURE_TEXT), prepareFailureText("no_such_code"), ...ALL_REFUSALS()].filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);
 });
