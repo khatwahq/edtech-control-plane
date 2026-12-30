@@ -80,13 +80,8 @@ export function RolesPage() {
                         <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span dir="auto" className={cn("block w-fit max-w-full truncate text-[13.5px]", current ? "font-semibold text-primary-text" : "font-medium text-t1")}>{names([one])}</span>
                           {one.is_system && <span className="text-[12px] text-t3">{fill("System role · read only")}</span>}
-                          <span className="sr-only">{`${holders} · ${count}`}</span>
                         </span>
-                        <span aria-hidden="true" className="flex flex-none items-center gap-3 text-[13px]">
-                          {([["Members · section", holders, one.holders], ["Permissions · section", count, one.permissions.length]] as const).map(([label, title, n]) => (
-                            <span key={label} title={title} className="flex flex-col items-center gap-0.5"><Mono className="text-t1">{n}</Mono><span className="text-[11.5px] text-t3">{fill(label)}</span></span>
-                          ))}
-                        </span>
+                        <span className="flex flex-none flex-col items-end gap-1 text-[12px]"><span className="text-t2">{holders}</span><span className="text-t3">{count}</span></span>
                       </Button>
                     </li>
                   );

@@ -146,8 +146,6 @@ export const TEAM_AR: Record<string, string> = {
   "Select all": "اختار الكل",
   "Save role": "احفظ الدور",
   "Add role": "ضيف دور",
-  "Members · section": "أعضاء",
-  "Permissions · section": "صلاحيات",
   "New role": "دور جديد",
   "Asks each time": "بيسأل كل مرة",
   "Role name": "اسم الدور",
