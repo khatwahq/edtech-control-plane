@@ -183,6 +183,19 @@ describe("Fleet status page", () => {
     expect(scroller).not.toContainElement(screen.getByRole("combobox", { name: "Reachability" }));
   });
 
+  it("on a phone every value is on the server's card under its column's name, in Arabic too", async () => {
+    renderApp("/fleet/status", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(true));
+    const table = await screen.findByRole("table", { name: "حالة السيرفرات" });
+    const heads = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(heads).toHaveLength(11);
+    for (const row of within(table).getAllByRole("row").slice(1)) {
+      expect(within(row).getAllByRole("cell").map((cell) => cell.getAttribute("data-label"))).toEqual(heads);
+    }
+    // the cards and their labels are for phones alone; the wide table keeps its least width from 760px
+    expect(table).toHaveClass("max-[760px]:[&_tbody_tr]:grid", "max-[760px]:[&_td[data-label]]:before:content-[attr(data-label)]", "min-[760px]:min-w-[1060px]!");
+    expect(table).not.toHaveClass("min-w-[1060px]!");
+  });
+
   it("marks the side of the table that hides columns, and follows the scroll", async () => {
     renderApp("/fleet/status", meWith("servers.view"), serve());
     await screen.findByRole("table", { name: "Fleet status" });

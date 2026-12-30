@@ -39,6 +39,19 @@ export function WorstBadge({ severity }: { severity: "critical" | "warning" }) {
   );
 }
 
+/**
+ * On a phone a wide table's rows become cards (put on the `table`): the first value across the card, the others two in a
+ * line, each under its column's name, which its cell carries in `data-label`. The heads are then only read out. The
+ * elements also carry their table roles, which a browser drops with the table's own layout. From 760px nothing changes.
+ */
+export const PHONE_CARDS =
+  "max-[760px]:block max-[760px]:w-full! max-[760px]:min-w-0! " +
+  "max-[760px]:[&_thead]:sr-only max-[760px]:[&_tbody]:block " +
+  "max-[760px]:[&_tbody_tr]:grid max-[760px]:[&_tbody_tr]:grid-cols-2 max-[760px]:[&_tbody_tr]:gap-x-4 max-[760px]:[&_tbody_tr]:gap-y-3 max-[760px]:[&_tbody_tr]:p-4 " +
+  "max-[760px]:[&_td]:block max-[760px]:[&_td]:min-w-0 max-[760px]:[&_td]:p-0! max-[760px]:[&_td]:wrap-anywhere " +
+  "max-[760px]:[&_td:first-child]:col-span-2 max-[760px]:[&_td:last-child:nth-child(even)]:col-span-2 " +
+  "max-[760px]:[&_td[data-label]]:before:mb-0.5 max-[760px]:[&_td[data-label]]:before:block max-[760px]:[&_td[data-label]]:before:text-[12px] max-[760px]:[&_td[data-label]]:before:font-normal max-[760px]:[&_td[data-label]]:before:text-t3 max-[760px]:[&_td[data-label]]:before:content-[attr(data-label)]";
+
 /** "Source: server agent · last check 2 min ago · data fresh · limits: warning 80, critical 95", the time on hover. */
 export function SourceLine({ row, now }: { row: ValueRow; now: string }) {
   const { language } = useT();
