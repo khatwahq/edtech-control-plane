@@ -1,7 +1,7 @@
 """The datasets that can be exported: their columns (listed here, nothing else is written), filters, permissions and
 rows. Every row comes from ``for_user`` with the read permission of the matching page, and what that page hides is
 empty here too. Free text a person typed (notes, references, reasons, a vendor's purpose) and join links are no
-column, but for what the leads list itself shows (``leads``)."""
+column, but for what the CRM's own lists show (``leads``, ``crm_activity``)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from rest_framework import serializers
 
 from core.periods import PERIODS, parse_period
 from crm.models import PROSPECT_READERS
-from crm.services import leads_as_listed
+from crm.services import activity_as_listed, leads_as_listed
 from expenses.models import LABEL_MAX, Expense, ExpenseAllocation, Service, Vendor
 from expenses.models import READERS as EXPENSE_READERS
 from expenses.models import VIEW as EXPENSES_VIEW
@@ -135,17 +135,19 @@ class ActivityFilters(_Filters):
         return attrs
 
 
-class LeadFilters(_Filters):
-    """The query of the leads list (``GET /api/crm/prospects/``) by the same names, without its paging. Only the type
-    is checked here: the list itself decides which values it takes. The words of a search are a person's own text, so
-    the audit names these filters and holds none of their values.
+class _ListQuery(_Filters):
+    """The query of a CRM list by the same names, without its paging. Only the type is checked here: the list itself
+    decides which values it takes. The words of a search are a person's own text, so the audit names these filters and
+    holds none of their values.
 
-    An empty filter is no filter there, so it is none here; but for ``sort``, which the list refuses empty. Spaces are
-    kept, for the list to read them its own way."""
+    An empty filter is no filter there, so it is none here; but for ``refused_empty``, which the list refuses empty.
+    Spaces are kept, for the list to read them its own way."""
+
+    refused_empty: tuple[str, ...] = ()
 
     def to_internal_value(self, data):
         if isinstance(data, dict):  # ``validate`` still sees every name that was sent
-            data = {name: value for name, value in data.items() if value != "" or name == "sort"}
+            data = {name: value for name, value in data.items() if value != "" or name in self.refused_empty}
         return super().to_internal_value(data)
 
     def get_fields(self):
@@ -154,6 +156,12 @@ class LeadFilters(_Filters):
             if isinstance(field, serializers.CharField):
                 field.trim_whitespace = False
         return fields
+
+
+class LeadFilters(_ListQuery):
+    """The leads list, ``GET /api/crm/prospects/``."""
+
+    refused_empty = ("sort",)
 
     search = serializers.CharField(required=False)
     stage = serializers.CharField(required=False)
@@ -170,6 +178,23 @@ class LeadFilters(_Filters):
     activity_from = serializers.DateField(required=False)
     activity_to = serializers.DateField(required=False)
     sort = serializers.CharField(required=False)
+
+
+class CrmActivityFilters(_ListQuery):
+    """The feed of every action on every lead, ``GET /api/crm/activity/``."""
+
+    refused_empty = ("period", "from", "to")
+
+    seller = serializers.CharField(required=False)
+    kind = serializers.CharField(required=False)
+    outcome = serializers.CharField(required=False)
+    stage = serializers.CharField(required=False)
+    period = serializers.CharField(required=False)
+    to = serializers.CharField(required=False)
+
+    def get_fields(self):
+        # a Python keyword
+        return {**super().get_fields(), "from": serializers.CharField(required=False, trim_whitespace=False)}
 
 
 class NoFilters(_Filters):
@@ -666,20 +691,25 @@ def _moment(value) -> str | None:
     return timezone.localtime(moment).isoformat(timespec="seconds")
 
 
+def _as_listed(rows_of: Callable, user, filters: dict) -> list[dict]:
+    """The rows a CRM list makes for the same query (``rows_of``), with its refusals as an export's own."""
+    query = {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in filters.items()}
+    try:
+        found = rows_of(user, query, MAX_ROWS)
+    except serializers.ValidationError:
+        raise Invalid("Some filters are unknown or invalid.", "invalid_filters") from None
+    if found is None:
+        raise TooManyRows(f"More than {MAX_ROWS} rows. Narrow the filters.", "too_many_rows")
+    return found
+
+
 def _lead_rows(user, held: dict, filters: dict) -> list[dict]:
     """The rows of the leads list for the same query, in its order, under the caller's own CRM scope. The list makes
     them (``crm.services.leads_as_listed``), so what it masks is masked here for everybody, whoever may reveal it: the
     phone, and any phone or email in the last action's line. In a file so is one typed into the name, the brand, the
     subject or the next step's title."""
-    query = {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in filters.items()}
-    try:
-        found = leads_as_listed(user, query, MAX_ROWS)
-    except serializers.ValidationError:
-        raise Invalid("Some filters are unknown or invalid.", "invalid_filters") from None
-    if found is None:
-        raise TooManyRows(f"More than {MAX_ROWS} rows. Narrow the filters.", "too_many_rows")
     rows = []
-    for lead in found:
+    for lead in _as_listed(leads_as_listed, user, filters):
         package, step, last = (lead[name] or {} for name in ("package", "next_follow_up", "last_action"))
         currency, minor = lead["estimate_currency"], lead["estimate_minor"]
         rows.append(
@@ -713,6 +743,37 @@ def _lead_rows(user, held: dict, filters: dict) -> list[dict]:
                 "last_activity_at": _moment(lead["last_activity_at"]),
                 "created_at": _moment(lead["created_at"]),
                 "updated_at": _moment(lead["updated_at"]),
+            }
+        )
+    return rows
+
+
+def _crm_activity_rows(user, held: dict, filters: dict) -> list[dict]:
+    """The rows of the feed of every action for the same query, newest first, under the caller's own CRM scope
+    (``crm.services.activity_as_listed``). A phone or email typed into the action's text, the lead's name or its brand
+    is hidden for everybody."""
+    rows = []
+    for action in _as_listed(activity_as_listed, user, filters):
+        lead, stages = action["prospect"], action["stage_names"]
+        rows.append(
+            {
+                "id": action["id"],
+                "occurred_at": _moment(action["occurred_at"]),
+                "author_id": action["author"],
+                "author_name": action["author_name"],
+                "lead_id": lead["id"],
+                "lead_name": lead["name"],
+                "lead_brand_name": lead["brand_name"],
+                "lead_stage_slug": lead["stage"],
+                "lead_stage_name": stages["lead"],
+                "action_kind": action["kind"],
+                "action_outcome": action["outcome"],
+                "duration_minutes": action["duration_minutes"],
+                "action_text": action["body"],
+                "from_stage_slug": action["from_stage"],
+                "from_stage_name": stages["from"],
+                "to_stage_slug": action["to_stage"],
+                "to_stage_name": stages["to"],
             }
         )
     return rows
@@ -985,10 +1046,38 @@ LEADS = Dataset(
     filter_names_only=True,
 )
 
+CRM_ACTIVITY = Dataset(
+    key="crm_activity",
+    permission="crm.export",
+    readers=PROSPECT_READERS,
+    filters=CrmActivityFilters,
+    columns=(
+        "id",
+        "occurred_at",
+        "author_id",
+        "author_name",
+        "lead_id",
+        "lead_name",
+        "lead_brand_name",
+        "lead_stage_slug",
+        "lead_stage_name",
+        "action_kind",
+        "action_outcome",
+        "duration_minutes",
+        "action_text",
+        "from_stage_slug",
+        "from_stage_name",
+        "to_stage_slug",
+        "to_stage_name",
+    ),
+    rows=_crm_activity_rows,
+    filter_names_only=True,
+)
+
 DATASETS = {
     dataset.key: dataset
     for dataset in (
         FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS, CONTRACTS, INVOICES, PAYMENTS, REVENUE_SHARE,
-        PROFIT_AND_LOSS, ACTIVITY, LEADS,
+        PROFIT_AND_LOSS, ACTIVITY, LEADS, CRM_ACTIVITY,
     )
 }  # fmt: skip

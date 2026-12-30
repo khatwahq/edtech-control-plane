@@ -80,8 +80,9 @@ def listed(actor, **query) -> list[dict]:
 def test_the_permission_is_its_own_and_dangerous(clock):
     assert catalog.get("crm.export").dangerous
     actor = sign_in(clock, "lead@example.test", READ)
-    [row] = actor.get("/api/exports/datasets/").json()["results"]
-    assert row["dataset"] == "leads" and set(row["filters"]) == set(LeadFilters().fields)
+    row, other = actor.get("/api/exports/datasets/").json()["results"]
+    assert (row["dataset"], other["dataset"]) == ("leads", "crm_activity")
+    assert set(row["filters"]) == set(LeadFilters().fields)
 
 
 @pytest.mark.parametrize(

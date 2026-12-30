@@ -596,4 +596,5 @@ stage, the follow-up it completes, the next one), with three additions:
 - `GET /api/crm/activity/summary/`: `totals` and `sellers`, each with calls today and how many were answered, WhatsApp messages and
   meetings today, and since **Saturday**: calls, leads contacted, follow-ups done; and follow-ups still overdue. "Answered" is a call
   with any result but no answer, busy or wrong number. A lead two sellers spoke to counts once in the total and for each of them.
-- The Excel file of this list comes with the leads' export.
+- **As a file**: dataset `crm_activity` of `POST /api/exports/` (SECURITY_AND_PERMISSIONS.md §6.2zh) takes the same filters and
+  gives the same rows, whole, in CSV or Excel.

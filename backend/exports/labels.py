@@ -8,7 +8,8 @@ from __future__ import annotations
 LANGUAGES = ("en", "ar")
 IDS = frozenset(
     ("id", "client_id", "client_slug", "related_id", "vendor_id", "category_id", "expense_id", "reverses_id",
-     "reversed_by_id", "stage_slug", "source_slug", "lost_reason_slug", "assignee_id", "package_id")
+     "reversed_by_id", "stage_slug", "source_slug", "lost_reason_slug", "assignee_id", "package_id",
+     "author_id", "lead_id", "lead_stage_slug", "from_stage_slug", "to_stage_slug")
 )  # fmt: skip
 
 DATASETS = {
@@ -24,6 +25,7 @@ DATASETS = {
     "profit_and_loss": ("Profit and loss", "الأرباح والخسائر"),
     "activity": ("Client activity", "نشاط العملاء"),
     "leads": ("Leads", "العملاء المحتملين"),
+    "crm_activity": ("CRM activity", "نشاط المبيعات"),
 }
 
 COLUMNS = {
@@ -151,6 +153,17 @@ COLUMNS = {
     "last_activity_at": ("Last activity", "آخر نشاط"),
     "created_at": ("Added at", "اتضاف في"),
     "updated_at": ("Changed at", "اتعدّل في"),
+    "occurred_at": ("When", "إمتى"),
+    "author_name": ("By", "مين"),
+    "lead_name": ("Lead", "العميل المحتمل"),
+    "lead_brand_name": ("Lead's brand", "براند العميل"),
+    "lead_stage_name": ("Lead's stage now", "مرحلة العميل دلوقتي"),
+    "action_kind": ("Action", "الحركة"),
+    "action_outcome": ("Result", "النتيجة"),
+    "duration_minutes": ("Minutes", "المدة بالدقايق"),
+    "action_text": ("Text", "التفاصيل"),
+    "from_stage_name": ("Moved from", "اتنقل من"),
+    "to_stage_name": ("Moved to", "اتنقل لـ"),
 }
 
 YES_NO = {True: ("yes", "أيوه"), False: ("no", "لأ")}
@@ -159,7 +172,8 @@ YES_NO = {True: ("yes", "أيوه"), False: ("no", "لأ")}
 CODED = frozenset(
     ("record_type", "status", "method", "purpose", "service", "settlement", "kind", "client_kind", "expense_kind",
      "stage", "support_policy", "cycle", "value_kind", "reconciliation", "share_source",
-     "priority", "next_step_kind", "next_step_status", "last_action_kind", "last_action_outcome")
+     "priority", "next_step_kind", "next_step_status", "last_action_kind", "last_action_outcome",
+     "action_kind", "action_outcome")
 )  # fmt: skip
 WORDS = {
     "invoice": ("Invoice", "فاتورة"),
@@ -223,6 +237,19 @@ WORDS = {
     "no_show": ("No show", "محضرش"),
     "rescheduled": ("Rescheduled", "اتأجّل"),
     "cancelled": ("Cancelled", "اتلغى"),
+    "call_back_later": ("Call back later", "نكلّمه بعدين"),
+    "interested": ("Interested", "مهتم"),
+    "not_interested": ("Not interested", "مش مهتم"),
+    "created": ("Lead added", "العميل اتضاف"),
+    "stage_changed": ("Stage changed", "المرحلة اتغيّرت"),
+    "assigned": ("Assigned", "اتحدد المسؤول"),
+    "lost": ("Marked lost", "اتسجّل خسارة"),
+    "reopened": ("Reopened", "اتفتح تاني"),
+    "converted": ("Converted", "بقى عميل"),
+    "erased": ("Personal data erased", "البيانات الشخصية اتمسحت"),
+    "revealed": ("Contact shown", "بيانات التواصل اتعرضت"),
+    "phone": ("Phone", "التليفون"),
+    "email": ("Email", "الإيميل"),
     "upcoming": ("Upcoming", "جاية"),
     "due": ("Due", "وقتها دلوقتي"),
 }

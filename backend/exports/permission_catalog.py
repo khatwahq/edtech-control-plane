@@ -15,7 +15,7 @@ PERMISSIONS = [
     },
     {
         "key": "crm.export",
-        "label": "Export the leads list as a file, phones masked (also needs crm.view or crm.manage)",
+        "label": "Export the leads list and the CRM activity, contacts masked (also needs crm.view or crm.manage)",
         "dangerous": True,
     },
     {
