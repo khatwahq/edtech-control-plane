@@ -6,6 +6,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { setStepUpHandler } from "@/lib/api/stepUp";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { useAuthError } from "./authErrors";
 import { STEP_UP_LABELS, sentence, useStepUpMutation } from "./authApi";
@@ -22,6 +23,7 @@ interface Pending {
  */
 export function StepUpDialog() {
   const { t } = useT();
+  const tx = useBoardText();
   const authErrorMessage = useAuthError();
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
@@ -58,12 +60,13 @@ export function StepUpDialog() {
     else close(true);
   }
 
+  const label = pending && STEP_UP_LABELS[pending.purpose];
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => (open ? undefined : close(false))}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("auth.stepUp.title")}</DialogTitle></DialogHeader>
         <DialogDescription>
-          {sentence((pending && STEP_UP_LABELS[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
+          {sentence(label ? tx(label) : t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
         </DialogDescription>
         <form className="grid gap-4" onSubmit={submit}>
           <Field label={t("auth.totp.codeLabel")}>

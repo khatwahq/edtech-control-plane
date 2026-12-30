@@ -272,6 +272,33 @@ def _clients(context: Context) -> dict[str, Client]:
     return found
 
 
+# The day each live demo client went live, in days before the seed first ran: reports count a client from that day on.
+# The clients in UAT and the internal one have none, so the demo also shows a client that no total counts.
+LIVE_FOR = {
+    f"{demo.PREFIX}northwind": 330,
+    f"{demo.PREFIX}bluebird": 210,
+    f"{demo.PREFIX}orchid": 120,
+    f"{demo.PREFIX}foxglove": 60,
+    client_slug("01"): 150,
+    client_slug("02"): 90,
+    client_slug("05"): 270,
+}
+
+
+def _go_live(context: Context) -> None:
+    """Gives the seed's own live clients their day, once. Written here and not by the go-live service, which needs a
+    signed-off UAT, backups and a step-up: these are made-up rows of a development panel (tests/guards,
+    ``_LIVE_SEEDS``). A day already set is kept."""
+    # guard: unscoped-ok: the seed's own rows, by their marks
+    clients = Client.objects.filter(
+        notes__in=[MARK, demo.MARK], slug__in=LIVE_FOR, stage=Client.Stage.LIVE, went_live_at__isnull=True
+    )
+    for client in clients:
+        client.went_live_at = timezone.now() - timedelta(days=LIVE_FOR[client.slug])
+        client.save(update_fields=["went_live_at", "updated_at"])
+        context.count("go-live days")
+
+
 def _archive(context: Context, clients: dict[str, Client]) -> None:
     for number, _stage, archived in CLIENTS:
         if number not in clients:
@@ -804,6 +831,7 @@ def seed(stdout=None) -> Context:
             call_command(PARTS[0], context=context, stdout=stdout)  # roles and staff first: the CRM assigns to them
         demo.seed()  # the status pages and the business numbers (``seed_status_demo``'s own rows)
         clients = _clients(context)
+        _go_live(context)
         servers = _servers(context, clients)
         _prepare(context, servers)
         found = _releases(context, clients)
