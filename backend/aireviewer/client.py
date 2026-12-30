@@ -49,7 +49,9 @@ NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, CONFLICT, REJECTED, BAD_RESPON
 
 TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
-PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
+PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek", "openai")
+FEEDBACK_IDS = PROVIDER_IDS[1:]  # those that write the feedback
+OPTIONAL_IDS = ("openai",)  # the service names it only once it is set up; until then no screen shows it
 PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
 TIERS = ("F0", "S0")  # Azure: free, paid
 # the service's fixed codes; anything else becomes "error", so no text of its answer reaches the screen
@@ -68,7 +70,6 @@ ERROR_CODES = frozenset(
         "error",
     }
 )
-FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
 _AMOUNT = re.compile(r"-?[0-9]{1,12}(\.[0-9]{1,12})?")
@@ -190,6 +191,10 @@ class TenantCost:
     feedback: dict[str, int]
     unsplit_micro_usd: int
     cost_micro_usd: int
+    # the teachers' recordings: inside the two sums above, and never in ``attempts``. An older service has none
+    references: int = 0
+    references_billed_ms: int = 0
+    references_cost_micro_usd: int = 0
 
 
 @dataclass(frozen=True)
@@ -540,8 +545,12 @@ def _cycle_usage(row: dict) -> CycleUsage:
 
 def _tenant_cost(row: dict) -> TenantCost:
     feedback = {
-        _one_of(part["provider"], FEEDBACK_SOURCES): _whole(part["micro_usd"]) for part in _rows(row["feedback"])
+        # any name (``template``, or one the panel does not know yet): its cost counts, and one new name must not take
+        # the whole report down
+        _code(part["provider"]): _whole(part["micro_usd"])
+        for part in _rows(row["feedback"])
     }
+    references = row.get("references", {"count": 0, "billed_ms": 0, "cost_micro_usd": 0})
     cost = TenantCost(
         tenant_id=_uuid(row["tenant_id"]),
         attempts=_whole(row["attempts"]),
@@ -550,7 +559,12 @@ def _tenant_cost(row: dict) -> TenantCost:
         feedback=feedback,
         unsplit_micro_usd=_whole(row.get("unsplit_micro_usd", 0)),
         cost_micro_usd=_whole(row["cost_micro_usd"]),
+        references=_whole(references["count"]),
+        references_billed_ms=_whole(references["billed_ms"]),
+        references_cost_micro_usd=_whole(references["cost_micro_usd"]),
     )
+    if cost.references_billed_ms > cost.billed_ms or cost.references_cost_micro_usd > cost.cost_micro_usd:
+        raise ValueError("a part is more than its whole")
     if cost.speech_micro_usd + sum(feedback.values()) + cost.unsplit_micro_usd != cost.cost_micro_usd:
         raise ValueError("the parts do not add up")
     return cost
