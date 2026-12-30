@@ -10,8 +10,10 @@ import { NotMeasuredBox } from "../kit/Figures";
 import { ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { OperationsReport } from "../reportsApi";
-import { counted, DAYS, SERVERS } from "../words";
+import { counted, SERVERS } from "../words";
 import { dayAt, uptimeText } from "./words";
+
+const CHECKED: Parameters<typeof counted>[2] = { en: ["day checked", "days checked"], ar: ["يوم واحد عليه مراقبة", "يومين عليهم مراقبة", "أيام عليها مراقبة", "يوم عليه مراقبة"] };
 
 /** Each server's days of the period, how long it was down and the share of the checks it answered. */
 export function UptimeTable({ report }: { report: OperationsReport }) {
@@ -28,7 +30,7 @@ export function UptimeTable({ report }: { report: OperationsReport }) {
   const strip = (days: (number | null)[]) => {
     const bad = days.flatMap((bp, index) => (bp !== null && bp < 10_000 ? [`${formatDayShortIn(dayAt(from, index), language)} ${uptimeText(bp)}`] : []));
     const checked = days.filter((bp) => bp !== null).length;
-    const said = `${fill("{days} checked", { days: counted(checked, language, DAYS) })}. ${bad.length === 0 ? fill("Every check was answered.") : `${fill("Not every check was answered on:")} ${bad.join(language === "ar" ? "، " : ", ")}`}`;
+    const said = `${counted(checked, language, CHECKED)}. ${bad.length === 0 ? fill("Every check was answered.") : `${fill("Not every check was answered on:")} ${bad.join(language === "ar" ? "، " : ", ")}`}`;
     return (
       <span role="img" aria-label={said} className="flex h-4 w-full gap-0.5">
         {days.map((bp, index) => <span key={index} title={`${formatDayShortIn(dayAt(from, index), language)}: ${bp === null ? fill("Not measured") : uptimeText(bp)}`} className={cn("h-full min-w-0 max-w-3.5 flex-1 rounded-[2px]", bp === null ? "bg-soft" : bp < 10_000 ? "bg-bad-fill" : "bg-success")} />)}

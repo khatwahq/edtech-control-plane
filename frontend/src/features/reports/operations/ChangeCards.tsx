@@ -8,9 +8,12 @@ import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { OperationsAlerts, OperationsDeployments, OperationsReport } from "../reportsApi";
-import { CLIENTS, counted, countText, percentOf, SERVERS } from "../words";
+import { CLIENTS, counted, countText, MONTHS, numberWord, percentOf, SERVERS } from "../words";
 
 const mono = (text: string) => <span className="font-mono">{text}</span>;
+const MORE_KINDS: Parameters<typeof counted>[2] = {
+  en: ["more kind is in the table.", "more kinds are in the table."], ar: ["نوع واحد كمان في الجدول.", "نوعين كمان في الجدول.", "أنواع كمان في الجدول.", "نوع كمان في الجدول."],
+};
 const SHOWN = 6; // bars in a card; the table has them all
 
 /** The deployments that ended in each month: those whose version was seen running, and the rest. */
@@ -22,7 +25,7 @@ export function DeploymentsCard({ deployments }: { deployments: OperationsDeploy
   if (rows.every((row) => row.worked + row.failed === 0)) return <ReportCard title={title} chart={<CardNote>{fill("Nothing was deployed in these months.")}</CardNote>} />;
   const names = rows.map((row) => formatMonthNameIn(row.month, language));
   return (
-    <ReportCard title={title} sub={rows.length === 1 ? formatMonthLongIn(rows[0]!.month, language) : fill("The last {n} months", { n: rows.length })}
+    <ReportCard title={title} sub={rows.length === 1 ? formatMonthLongIn(rows[0]!.month, language) : fill("The last {months}", { months: counted(rows.length, language, MONTHS) })}
       chart={<Columns whole labels={names} text={countText} series={[{ label: fill("Worked"), fill: "blue", values: rows.map((row) => row.worked) }, { label: fill("Failed · report"), fill: "bad", values: rows.map((row) => row.failed) }]} />}
       table={<ReportTable label={title} columns={["Month", "Worked", "Failed · report", "Share that worked"].map((head) => ({ key: head, head: fill(head) }))}
         rows={rows.map((row, index) => ({ key: row.month, cells: [names[index], mono(countText(row.worked)), mono(countText(row.failed)), mono(row.worked + row.failed === 0 ? "—" : percentOf((row.worked / (row.worked + row.failed)) * 10_000))] }))} />} />
@@ -40,11 +43,11 @@ export function AlertsCard({ alerts }: { alerts: OperationsAlerts }) {
   const open = rows.filter((row) => row.open > 0);
   const closed = alerts.count - alerts.open;
   const state = alerts.open === 0 ? fill("All of them are closed.")
-    : fill("{closed} closed, {open} still open ({kinds}).", { closed, open: alerts.open, kinds: open.slice(0, 2).map((row) => name(row.kind)).join(language === "ar" ? "، " : ", ") + (open.length > 2 ? "…" : "") });
+    : fill(closed === 0 ? "None closed, {open} still open ({kinds})." : closed === 1 ? "One closed, {open} still open ({kinds})." : "{closed} closed, {open} still open ({kinds}).", { closed: numberWord(closed, language), open: numberWord(alerts.open, language), kinds: open.slice(0, 2).map((row) => name(row.kind)).join(language === "ar" ? "، " : ", ") + (open.length > 2 ? "…" : "") });
   const more = rows.length - SHOWN;
   const highest = rows[0]!.count;
   return (
-    <ReportCard title={title} foot={more > 0 ? `${state} ${fill("{n} more kinds are in the table.", { n: more })}` : state}
+    <ReportCard title={title} foot={more > 0 ? `${state} ${counted(more, language, MORE_KINDS)}` : state}
       chart={<Meters names="long" rows={rows.slice(0, SHOWN).map((row) => ({ key: row.kind, label: name(row.kind), share: row.count / highest, value: <span className="font-mono font-semibold text-t1">{countText(row.count)}</span> }))} />}
       table={<ReportTable label={title} cols="2.4fr 1fr 1fr" columns={[{ key: "kind", head: fill("Kind · report") }, { key: "count", head: fill("Alerts · report") }, { key: "open", head: fill("Still open") }]}
         rows={rows.map((row) => ({ key: row.kind, cells: [name(row.kind), mono(countText(row.count)), mono(countText(row.open))] }))} />} />

@@ -10,7 +10,7 @@ import { ReportShell } from "../kit/ReportShell";
 import { ReportEmpty } from "../kit/ReportStates";
 import { type OperationsReport, useGetOperationsReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { againstText, counted, countText, percentOf, SERVERS } from "../words";
+import { againstText, counted, countText, numberWord, percentOf, SERVERS } from "../words";
 import { AlertsCard, DeploymentsCard, VersionsCard } from "./ChangeCards";
 import { DisksCard, RecoveryCard, ResponseCard } from "./SpeedCards";
 import { UptimeTable } from "./UptimeTable";
@@ -31,7 +31,7 @@ export function OperationsReportPage() {
 
   return (
     <ReportShell current="operations" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.servers}
-      source={data && data.servers > 0 && (data.servers === 1 ? fill(data.measured === 1 ? "The server is checked." : "The server is not checked.") : fill("{n} of {servers} are checked.", { n: data.measured, servers: counted(data.servers, language, SERVERS) }))}>
+      source={data && data.servers > 0 && (data.servers === 1 ? fill(data.measured === 1 ? "The server is checked." : "The server is not checked.") : fill(data.measured === 0 ? "None of {servers} is checked." : data.measured === 1 ? "One of {servers} is checked." : "{n} of {servers} are checked.", { n: numberWord(data.measured, language), servers: counted(data.servers, language, SERVERS) }))}>
       <ReportBody query={query} filters={filters}>
         {(report) => report.servers === 0 ? (
           <ReportEmpty icon={ServerBoardIcon} title={report.client ? fill("{name} has no server in service", { name: report.client.name }) : fill("No server in service yet")} text={fill("A server shows here once it is in service.")} />
