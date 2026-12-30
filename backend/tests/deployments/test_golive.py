@@ -57,9 +57,9 @@ class ClientSide:
     def run(self, **kwargs):
         command, address = kwargs["command"], kwargs["address"]
         asked = json.loads(kwargs["stdin"])
-        if command in ("set-stage check",):
+        if command == "set-stage check":
             return self.check(address, asked)
-        mode = "stage" if command in ("set-stage live",) else command.removeprefix("purge-demo ")
+        mode = "stage" if command == "set-stage live" else command.removeprefix("purge-demo ")
         self.sent.append((mode, asked))
         answer = dict(self.by_address.get((address, mode), self.answers[mode]))
         stage = self.stages.setdefault(address, self.unmarked)
@@ -573,7 +573,8 @@ def ask(actor, world, capture):
 
 def scripts_item(actor, world) -> dict:
     shown = actor.get(f"/api/clients/{world.client.pk}/go-live/").json()
-    [item] = [row for row in shown["checklist"] if row["code"] in ("golive_scripts_too_old",)]
+    # guard: not-a-secret: a fixed checklist code
+    [item] = [row for row in shown["checklist"] if row["code"] == "golive_scripts_too_old"]
     assert "owner_may_override" not in item
     return {"ok": item["ok"], "servers": [(row["state"], row["failure_code"]) for row in shown["server_checks"]]}
 

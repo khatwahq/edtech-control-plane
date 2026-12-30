@@ -331,8 +331,9 @@ def record_apply(row_id, outcome, *, refusal: str = "") -> None:
         code, result = _failure(outcome, refusal, mode="apply", request_id=str(row.pk))
         # not sent, not known there, or refused: nothing was deleted. Any other failure leaves it open
         told = result is not None and (result.status == "refused" or result.reason in _BEFORE_DELETING)
-        sent = outcome is not None or refusal in ("worker_error",)
-        maybe = sent and not told and code not in ("scripts_too_old",)
+        sent = outcome is not None or refusal == "worker_error"
+        # guard: not-a-secret: one of the fixed failure codes
+        maybe = sent and not told and code != "scripts_too_old"
         # deleted without a backup to name is not an answer the panel accepts
         if not code and result.status == "applied" and not result.backup_id:
             code = "no_backup_id"
