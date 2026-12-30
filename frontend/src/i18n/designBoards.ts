@@ -1,3 +1,4 @@
+import { STATUS_AR } from "./designBoardsStatus";
 import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
@@ -913,4 +914,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...STATUS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
