@@ -17,6 +17,7 @@ from django.db import IntegrityError, transaction
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
+from core.periods import parse_period
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -351,3 +352,13 @@ def client_costs_in_egp(user, key: str, first, last) -> dict:
     from . import reports
 
     return reports.client_costs(user, key, first, last)
+
+
+def profit_and_loss(user, query: dict) -> dict:
+    """The profit and loss page's answer to ``query`` (``period``, ``from``, ``to``), for the exports: refused as the
+    page refuses, with the page's own default period."""
+    from . import profit_loss  # here: it reads finance, which nothing else in this module does
+
+    key = profit_loss.may_read(user)
+    period = parse_period(query, profit_loss.cairo_today()) or profit_loss.default_period()
+    return profit_loss.report(user, key, period)
