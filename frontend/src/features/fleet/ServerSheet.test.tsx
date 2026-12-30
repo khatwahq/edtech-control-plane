@@ -109,6 +109,18 @@ describe("Server sheet: rules", () => {
   });
 });
 
+describe("a sheet opened from the server's panel", () => {
+  it.each([["Edit", /^Edit server/], ["Set address and host key", /^Set the address/], ["Edit cost", /^Cost of/]])("covers it whole, with no strip of the panel beside it: %s", async (opens, name) => {
+    renderApp("/servers?server=s1", meWith("servers.manage", "servers.costs", "servers.set_host_key"), serve(SERVER));
+    const panel = await screen.findByRole("dialog", { name: "web-1" });
+    await userEvent.setup().click(within(panel).getByRole("button", { name: opens }));
+    const sheet = await screen.findByRole("dialog", { name });
+    const place = (node: HTMLElement) => [...node.classList].filter((part) => /^(fixed|(inset|top|bottom|start|end|left|right|w|max-w)-)/.test(part)).sort();
+    expect(place(sheet)).toContain("w-[540px]");
+    expect(place(sheet)).toEqual(place(panel));
+  });
+});
+
 describe("Servers page: address and host key", () => {
   it("hostAccess: the step-up action with servers.set_host_key at any status, else read only", () => {
     const manage = meWith("servers.manage");
