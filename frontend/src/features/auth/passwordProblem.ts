@@ -1,8 +1,9 @@
 import type { Language, MessageKey } from "@/i18n";
 
-/** The server's password rules (Django's four validators) by their English sentence: the API sends no code for them. */
+/** The server's password rules (Django's four validators, and the field's own longest length) by their English sentence: the API sends no code for them. */
 const RULES: [RegExp, MessageKey][] = [
   [/too short.*?(\d+)/, "auth.password.tooShort"],
+  [/no more than (\d+)/, "auth.password.tooLong"],
   [/too common/, "auth.password.tooCommon"],
   [/entirely numeric/, "auth.password.onlyNumbers"],
   [/too similar/, "auth.password.tooSimilar"],
