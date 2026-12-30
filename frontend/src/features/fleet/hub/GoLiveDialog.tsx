@@ -59,8 +59,8 @@ interface GoLiveQuery { currentData?: GoLiveState; error?: unknown; isError: boo
 /** The refusals about a server's own state and its SSH channel (backend prechecks.check_channel). */
 const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_pinned", "host_hold", "no_ssh_key"]);
 
-/** Where one server is, in words. `purged`: its demo data is gone and it waits for the others before it is marked live. */
-const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", purged: "Demo data removed", done: "Done", failed: "Failed" };
+/** Where one server is, in words. `ready`: it can be marked live and nothing is removed yet. `purged`: its demo data is gone and it waits for the others before it is marked live. */
+const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", ready: "Checked, waiting for the other servers", purged: "Demo data removed", done: "Done", failed: "Failed" };
 
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
 

@@ -378,6 +378,16 @@ describe("Go live: the demo data", () => {
     expect(run.posts()).toBe(1);
   });
 
+  it.each([["ready", "Checked, waiting for the other servers"], ["purged", "Demo data removed"], ["queued", "Waiting for its turn"]])("a server that is %s says so, never that its data is being removed", async (state, text) => {
+    const user = userEvent.setup();
+    const run = { ...RUNNING, servers: [{ ...RUNNING.servers[0], state }] };
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json({ ...STATE(true), demo_purge: run }) : serve(true)(request, url)));
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText(text)).toBeVisible();
+    expect(dialog.queryByText("Working")).toBeNull();
+  });
+
   it("a state that could not be loaded again keeps the progress and says so", async () => {
     const user = userEvent.setup();
     let gets = 0;
