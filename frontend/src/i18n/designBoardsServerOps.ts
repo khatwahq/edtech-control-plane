@@ -52,7 +52,6 @@ export const SERVER_OPS_AR: Record<string, string> = {
   "Edit cost": "عدّل التكلفة",
   "Cost of {name}": "تكلفة {name}",
   "Only people who may see server costs see and change this.": "اللي ليهم صلاحية تكلفة السيرفرات بس بيشوفوا ده ويغيّروه.",
-  "Three letters, for example EUR or USD.": "تلات حروف، مثلًا EUR أو USD.",
   "Write an amount, with two decimals at most.": "اكتب مبلغ، بالكتير رقمين بعد العلامة.",
   "Per month": "كل شهر",
   "Per year": "كل سنة",

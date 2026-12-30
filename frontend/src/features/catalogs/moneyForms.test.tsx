@@ -2,7 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useEffect } from "react";
 
+import { NewContractDialog } from "@/features/finance/ContractDialogs";
 import { CurrencyField } from "@/features/finance/CurrencyField";
+import { RecordPaymentDialog } from "@/features/finance/Payments";
 import { AI_AR } from "@/features/khatwa-ai/text";
 import { usePreferences } from "@/i18n";
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -207,10 +209,10 @@ const FORMS: Record<string, Form> = {
     },
   },
   "a payment": {
-    save: "Record payment · rule", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["currency", "Currency"]],
+    save: "Record payment", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["currency", "Currency"]],
     open: async (user, language, handler) => {
       renderApp("/finance/contracts/c1?tab=payments", as(language, "finance.view", "finance.record_payment"), handler);
-      await press(user, language, "Record payment · rule");
+      await press(user, language, "Record payment");
       return screen.findByRole("dialog", button(language, "Record payment"));
     },
     ready: async (user, form, language) => {
@@ -299,6 +301,34 @@ describe.each(BOTH)("the money forms (%s)", (language) => {
     await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose")));
     await user.click(within(at).getByRole("button", button(language, form.save)));
     expect(await within(at).findByText(say(language, "Choose a currency."))).toBeVisible();
+  });
+
+  // an amount typed before the list is there takes no currency with it: the panel does not know yet what is offered
+  it.each([
+    ["contract", "Base fee per month", async (user: User, handler: Handler) => {
+      renderPart(<In language={language}><NewContractDialog clientId="c1" /></In>, as(language, "finance.manage"), handler);
+      await press(user, language, "New contract");
+      return screen.findByRole("dialog");
+    }],
+    ["payment", "Amount", async (user: User, handler: Handler) => {
+      renderPart(<In language={language}><RecordPaymentDialog clientId="c1" currency="" rows={[]} /></In>, as(language, "finance.record_payment"), handler);
+      await press(user, language, "Record payment");
+      return screen.findByRole("dialog");
+    }],
+    ["expense", "Amount", (user: User, handler: Handler) => FORMS["a new expense"]!.open(user, language, handler)],
+  ] as const)("a new %s whose amount is typed before the list arrives starts on no hidden currency", async (_name, amount, open) => {
+    const user = userEvent.setup();
+    let arrive = () => {};
+    const late = new Promise<void>((resolve) => { arrive = resolve; });
+    const rest = api();
+    const at = await open(user, ((request: Request, url: URL) => (
+      url.pathname === "/api/catalogs/currencies/" ? late.then(() => listed([row("EGP", { is_default: true, is_active: false }), row("USD"), row("SAR")])) : rest(request, url)
+    )) as unknown as Handler);
+    await user.type(field(language, at, amount), "100");
+    expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Loading"));
+    arrive();
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose")));
+    expect(field(language, at, amount)).toHaveValue("100");
   });
 
   it("starts a new expense on the only currency of the list", async () => {

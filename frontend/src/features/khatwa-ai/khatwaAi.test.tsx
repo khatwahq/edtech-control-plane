@@ -715,6 +715,58 @@ describe("Khatwa AI: the providers' balances", () => {
     expect(sent[0]!.body).not.toHaveProperty("fx_rate");
   });
 
+  describe.each(["en", "ar"] as const)("a top-up's currency (%s)", (language) => {
+    const say = (text: string) => (language === "ar" ? AI_AR[text]! : text);
+    const row = (name: string, is_active = true) => ({ id: name, name, order: 1, is_active, is_default: name === "EGP", version: 1 });
+    async function open(currencies: () => Response, refuse?: string) {
+      const user = userEvent.setup();
+      const base = serve({ "wallets/": () => Response.json(walletsOf()), "/api/finance/vendors/": () => Response.json({ results: VENDORS }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [] }) });
+      renderApp("/khatwa-ai?tab=providers", { ...meWith(...BUYER), language }, (request, url) => {
+        if (url.pathname === "/api/catalogs/currencies/") return currencies();
+        if (refuse && request.method === "POST" && url.pathname.includes("/wallets/")) return apiError(400, "currency_not_listed", { fields: { [refuse]: ["Choose a currency from the list in Settings, Catalogs."] } });
+        return base.handler(request, url);
+      });
+      await user.click((await screen.findAllByRole("button", { name: new RegExp(`^${say("Record a top-up")}`) }))[0]!);
+      const box = within(await screen.findByRole("dialog"));
+      return { user, box, field: await box.findByRole("combobox", { name: say("Currency") }) };
+    }
+
+    it("is picked from the list, on dollars, and never a hidden one", async () => {
+      const { user, field } = await open(() => Response.json({ results: [row("EGP"), row("USD"), row("SAR"), row("GBP", false)] }));
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+      await user.click(field);
+      expect((await screen.findAllByRole("option")).map((option) => /[A-Z]{3}/.exec(option.textContent!)![0])).toEqual(["EGP", "USD", "SAR"]);
+    });
+
+    it("starts on none when the list hides dollars, and asks for one", async () => {
+      const { user, box, field } = await open(() => Response.json({ results: [row("EGP"), row("USD", false)] }));
+      await user.type(box.getByLabelText(say("Amount paid")), "25");
+      expect(field).toHaveTextContent(say("Choose"));
+      await user.click(box.getByRole("button", { name: say("Record a top-up") }));
+      expect(await box.findByRole("alert")).toHaveTextContent(say("Choose a currency."));
+    });
+
+    it("says that the list could not be read, and reads it again", async () => {
+      let fails = true;
+      const { user, box, field } = await open(() => (fails ? apiError(500, "server_error") : Response.json({ results: [row("EGP"), row("USD")] })));
+      expect(await box.findByRole("alert")).toHaveTextContent(language === "ar" ? "ما قدرناش نحمّل العملات" : "Could not load the currencies");
+      fails = false;
+      await user.click(within(box.getByRole("alert")).getByRole("button"));
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+    });
+
+    it.each(["currency", "fx_currency"])("says a refused %s at its field, once", async (name) => {
+      const { user, box, field } = await open(() => Response.json({ results: [row("EGP"), row("USD")] }), name);
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+      await user.type(box.getByLabelText(say("Amount paid")), "25");
+      await user.type(box.getByLabelText(say("Pounds for one dollar")), "48");
+      await user.click(box.getByRole("button", { name: say("Record a top-up") }));
+      expect(await box.findByText(say("Choose a currency from the list in Settings, Catalogs."))).toBeVisible();
+      if (name === "fx_currency") expect(box.getByLabelText(say("Pounds for one dollar"))).toBeInvalid();
+      else expect(field.parentElement).toContainElement(box.getByRole("alert"));
+    });
+  });
+
   it("asks whether a same-day balance already held the top-up only when the API asks", async () => {
     const user = userEvent.setup();
     const { sent } = walletApp(BUYER, walletsOf(), (_path, body) => ("in_balance" in body ? undefined : apiError(400, "in_balance_required")));
