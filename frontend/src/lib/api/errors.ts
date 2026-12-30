@@ -11,7 +11,7 @@ export interface ApiError {
   /** Only on `409 stale_version`: the current version and the current state of what the write would have replaced. */
   version?: number;
   current?: unknown;
-  /** Only on `429 throttled` from a cooldown (release polling): seconds until the next attempt is accepted. */
+  /** Only on `429 throttled` from a cooldown (release polling) or a CRM contact budget: seconds until the next attempt is accepted. */
   retry_after?: number;
   /** Only on the CRM's `409 already_converted`, to a caller who may see clients: the client it became (PR C6). */
   client_id?: string;

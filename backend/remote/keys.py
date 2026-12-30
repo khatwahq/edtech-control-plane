@@ -1,8 +1,9 @@
 """Generating a per-server SSH key (SECURITY_AND_PERMISSIONS.md §4.1): Ed25519, in the ssh-worker, encrypted at once.
 
-``generate`` returns the private key (OpenSSH format) to its one caller, the host command ``ssh_key``, which hands it
-straight to ``fleet.services.add_ssh_key`` (encrypted there with SSH_KEK) and keeps only the public line and the
-fingerprint. Nothing here logs or prints.
+``generate`` returns the private key (OpenSSH format) to its callers, the host command ``ssh_key`` and
+``deployments.ssh_keys.make`` (the ssh-worker's ``make_keys`` task). They hand it straight to
+``fleet.services.add_ssh_key`` (encrypted there with SSH_KEK) and keep only the public line and the fingerprint.
+Nothing here logs or prints.
 """
 
 from __future__ import annotations
