@@ -319,7 +319,11 @@ def record_ready(row_id, outcome, *, refusal: str = "") -> bool:
         if row is None or row.state != S.RUNNING or row.ready:
             return False
         code = _stage_failure(outcome, refusal, request_id=str(row.pk), check=True)
-        if not code and _one_line(outcome.lines, STAGE_STEP)["stage"] != "uat" and not _purged_before(row):
+        if not code:
+            row.stage_known = _one_line(outcome.lines, STAGE_STEP)["stage"]
+            row.save(update_fields=["stage_known", "updated_at"])
+        # guard: not-a-secret: a stage's word
+        if not code and row.stage_known != "uat" and not _purged_before(row):
             code = "not_uat"
         if code:
             _end(row, S.FAILED, code)
@@ -413,10 +417,17 @@ def record_stage(row_id, outcome, *, refusal: str = "") -> None:
             return
         code = _stage_failure(outcome, refusal, request_id=str(row.pk))
         if code:
+            if code in _STAGE_UNCLEAR:
+                row.stage_known = "maybe"
             _end(row, S.FAILED, code)
             return
-        row.stage_live = True
+        row.stage_live, row.stage_known = True, "live"
         _end(row, S.DONE)
+
+
+# ``set-stage live`` was sent, and nothing the server said tells whether it did it. Any other failure is the server's
+# own refusal, or a command that never reached it
+_STAGE_UNCLEAR = ("lost", "no_result_line", "result_mismatch", "unexpected_result", "worker_error")
 
 
 def start(purge: DemoPurge, servers: list[Server]) -> None:
@@ -533,6 +544,8 @@ def tick(now=None) -> int:
                 continue
             # its plan is known and its purge was running: the apply may have been sent
             row.may_have_removed = row.state == S.RUNNING and bool(row.plan_sha256) and not (row.applied or row.purged)
+            if row.state == S.RUNNING and row.purged:  # ``set-stage live`` may have been sent
+                row.stage_known = "maybe"
             _end(row, S.FAILED, "timeout")
             done += 1
     # guard: unscoped-ok: purges with no server left to run that were never finished
@@ -554,10 +567,24 @@ def demo_data_removed(client: Client) -> str:
     return "maybe" if rows.filter(Q(may_have_removed=True) | running).exists() else "no"
 
 
+def marked_live(client_id) -> dict:
+    """``{server id: "yes" | "maybe" | "no"}`` over every go-live attempt of the client: what the newest attempt that
+    learned the server's stage says. A retry may end before it asks a server that an earlier run marked Live. ``maybe``:
+    ``set-stage live`` was sent and its answer did not say, or it may be running now."""
+    # guard: unscoped-ok: every purge row of a client the caller found
+    rows = DemoPurgeServer.objects.filter(purge__client_id=client_id).order_by("purge__created_at", "purge_id")
+    found: dict = {}
+    for server_id, known, state, purged in rows.values_list("server_id", "stage_known", "state", "purged"):
+        known = "maybe" if state == S.RUNNING and purged else known
+        found[server_id] = {"live": "yes", "maybe": "maybe", "uat": "no"}.get(known) or found.get(server_id, "no")
+    return found
+
+
 def data(purge: DemoPurge | None) -> dict | None:
     """What the go-live screen shows of the latest attempt."""
     if purge is None:
         return None
+    live = marked_live(purge.client_id)
     return {
         "state": purge.state,
         "failure_code": purge.failure_code,
@@ -574,6 +601,8 @@ def data(purge: DemoPurge | None) -> dict | None:
                 "kept": row.kept,
                 "backup_id": row.backup_id,
                 "may_have_removed": row.may_have_removed,
+                "applied": row.applied,
+                "marked_live": live[row.server_id],
             }
             for row in purge.servers.select_related("server")  # guard: unscoped-ok: of a purge found for the view
         ],

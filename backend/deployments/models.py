@@ -823,6 +823,8 @@ class DemoPurgeServer(BaseModel):
     # the server's demo data is gone (kept after the run: the retry rule, deployments.purge.record_dry_run)
     purged = models.BooleanField(default=False)
     stage_live = models.BooleanField(default=False)  # the server confirmed it is marked Live
+    # what this run last learned of the server's own stage; "" while it said nothing (``purge.marked_live``)
+    stage_known = models.CharField(max_length=5, blank=True, choices=[(s, s) for s in ("uat", "maybe", "live")])
     deadline = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()

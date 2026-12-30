@@ -437,7 +437,10 @@ the client's servers in service with those the run began with, and does nothing 
 (`servers_changed`). No answer, an old one or
 any other answer counts as no (`golive_scripts_too_old`), and nobody can override it. When the answer to a deletion is
 lost, the server's row says `may_have_removed` and the audit log has `client.demo_purge_unconfirmed`;
-`demo_data_removed` (yes, maybe, no) answers for every attempt so far, not the latest alone. It writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
+`demo_data_removed` (yes, maybe, no) answers for every attempt so far, not the latest alone. Each server also has
+`applied` and `marked_live` (yes, maybe, no): what the newest attempt that learned the server's stage says, because one
+server can be Live already when the next one refuses. The client is then still in UAT, and the alert
+`clients.golive_partial` stays open until a new go-live ends well or every server says that it is in UAT. It writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
 append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
 fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 

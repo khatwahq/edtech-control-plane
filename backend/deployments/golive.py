@@ -37,6 +37,8 @@ from audit import services as audit
 from fleet import services as fleet
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
+from notifications import services as alerts
+from notifications.models import Severity, Subject
 from rbac import services as rbac
 from releases.models import SignatureState
 
@@ -274,6 +276,31 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
             )  # fmt: skip
 
 
+PARTIAL_ALERT = "clients.golive_partial"
+
+
+def _partial(client: Client) -> list[str]:
+    """The servers in service that are, or may be, marked Live while the client is not. Opens or closes the alert."""
+    live = purge.marked_live(client.pk)
+    rows = purge.in_service(client.pk).order_by("label").values_list("pk", "label")
+    found = [label for pk, label in rows if live.get(pk, "no") != "no"]
+    dedupe = f"{PARTIAL_ALERT}:client:{client.pk}"
+    if not found:
+        alerts.resolve_alert(dedupe)
+        return []
+    alerts.open_alert(
+        PARTIAL_ALERT,
+        Severity.CRITICAL,
+        subject_type=Subject.CLIENT,
+        subject_id=client.pk,
+        text=f"Go-live of client {client.name} stopped half way: {', '.join(found)} may be marked Live already, and "
+        "the client is still in UAT. Ask for go-live again to finish it.",
+        dedupe=dedupe,
+        link=f"/clients/{client.pk}",
+    )
+    return found
+
+
 def _close(run: DemoPurge, state: str, code: str = "") -> None:
     run.state, run.failure_code, run.finished_at = state, code[:48], timezone.now()
     run.save()
@@ -331,6 +358,8 @@ def finish(purge_id) -> str | None:
             body = f"Go-live failed{where} ({code}). The client is still in UAT; ask for go-live again."
             if purge.demo_data_removed(client) != "no":  # by this attempt or an earlier one
                 body += " Demo data was or may have been removed already, by this attempt or an earlier one."
+            if half := _partial(client):
+                body += f" Marked Live already, or maybe: {', '.join(half)}."
             transaction.on_commit(lambda: accounts.notify_owners(subject, body))
             return run.state
         offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
@@ -341,6 +370,7 @@ def finish(purge_id) -> str | None:
         )  # fmt: skip
         fleet.mark_live(client, offsite_backup_waived=waived)
         _close(run, DemoPurge.State.DONE)
+        alerts.resolve_alert(f"{PARTIAL_ALERT}:client:{client.pk}")
         audit.record(
             "client.went_live", actor=run.actor, target_type="client", target_id=client.pk,
             details={
