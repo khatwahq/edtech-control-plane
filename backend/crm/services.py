@@ -1073,3 +1073,24 @@ def today_follow_ups(user, held, limit: int) -> dict | None:
         ],
         "can_act": "crm.manage" in held,
     }
+
+
+def leads_as_listed(user, params: dict[str, str], limit: int) -> list[dict] | None:
+    """The leads list's rows for ``params`` (the list's own query, as strings), whole and in its order, for the exports
+    (decision 56): the same scope, the same serializer, so the phone is masked and no contact is in a note. Each row
+    also has the ``stage_name``, ``source_name`` and ``lost_reason_name`` the list's screen shows. ``None`` when there
+    are more than ``limit``. A bad filter is refused as the list refuses it. Never a contact in clear: that is
+    ``reveal`` alone, one at a time, with its budget and its audit event."""
+    from . import lead_list, serializers  # here: both are built on this module
+
+    now = timezone.now()
+    found = list(lead_list.listed(user, params, now)[: limit + 1])
+    if len(found) > limit:
+        return None
+    context = lead_list.row_facts(found, now)
+    rows = serializers.ProspectRowSerializer(found, many=True, context=context).data
+    names = {}
+    for field, model in (("stage", Stage), ("source", Source), ("lost_reason", LostReason)):
+        # guard: unscoped-ok: reference data (the pipeline's names), the same for every CRM reader
+        names[field] = dict(model.objects.values_list("slug", "name"))
+    return [{**row, **{f"{field}_name": known.get(row[field]) for field, known in names.items()}} for row in rows]

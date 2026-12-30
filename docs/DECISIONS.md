@@ -384,6 +384,8 @@ own list; that number is given in brackets. References in the code and docs use 
     payments, revenue share, profit and loss).
     Added 2026-12-25 (owner: record every number, with an export): clients' daily activity, under its own `activity.export`
     with `clients.business_metrics`. Counts only.
+    Added 2026-12-30: the leads list, under its own `crm.export` with `crm.view` or `crm.manage`. Phones stay masked, for
+    everybody; the audit names the filters and never their values.
 57. **The Khatwa AI management screen** (the owner's priority of 2026-12-24; extends decision 52). The service still holds
     minutes, packs, requests and usage. The panel adds, append-only (a change is a new row, so an earlier month keeps
     the value of its day): what a client pays a month (`AiPlan`), the service's own server cost and the GPU break-even

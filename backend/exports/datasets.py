@@ -1,19 +1,21 @@
 """The datasets that can be exported: their columns (listed here, nothing else is written), filters, permissions and
 rows. Every row comes from ``for_user`` with the read permission of the matching page, and what that page hides is
 empty here too. Free text a person typed (notes, references, reasons, a vendor's purpose) and join links are no
-column."""
+column, but for what the leads list itself shows (``leads``)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from django.utils import timezone
 from rest_framework import serializers
 
 from core.periods import PERIODS, parse_period
+from crm.models import PROSPECT_READERS
+from crm.services import leads_as_listed
 from expenses.models import LABEL_MAX, Expense, ExpenseAllocation, Service, Vendor
 from expenses.models import READERS as EXPENSE_READERS
 from expenses.models import VIEW as EXPENSES_VIEW
@@ -31,7 +33,7 @@ from finance.services import (
 from fleet.models import Client, ClientContact
 from monitoring.models import ACTIVITY_FIELDS, BusinessDay
 
-from .exceptions import TooManyRows
+from .exceptions import Invalid, TooManyRows
 
 MAX_ROWS = 10_000
 BUSINESS = "clients.business_metrics"  # a client's sales figures (decision 33 (3))
@@ -133,6 +135,28 @@ class ActivityFilters(_Filters):
         return attrs
 
 
+class LeadFilters(_Filters):
+    """The query of the leads list (``GET /api/crm/prospects/``) by the same names, without its paging. Only the type
+    is checked here: the list itself decides which values it takes. The words of a search are a person's own text, so
+    the audit names these filters and holds none of their values."""
+
+    search = serializers.CharField(required=False)
+    stage = serializers.CharField(required=False)
+    include_closed = serializers.BooleanField(required=False)
+    next = serializers.CharField(required=False)
+    never_contacted = serializers.BooleanField(required=False)
+    assignee = serializers.CharField(required=False)
+    source = serializers.CharField(required=False)
+    subject = serializers.CharField(required=False)
+    lost_reason = serializers.CharField(required=False)
+    priority = serializers.CharField(required=False)
+    created_from = serializers.DateField(required=False)
+    created_to = serializers.DateField(required=False)
+    activity_from = serializers.DateField(required=False)
+    activity_to = serializers.DateField(required=False)
+    sort = serializers.CharField(required=False)
+
+
 class NoFilters(_Filters):
     pass
 
@@ -146,6 +170,7 @@ class Dataset:
     columns: tuple[str, ...]
     rows: Callable[[object, dict, dict], list[dict]]  # (user, permissions held, filters)
     also: tuple[str, ...] = ()  # every one of these is needed as well, as on the page
+    filter_names_only: bool = False  # the audit says which filters were given, never their values
 
 
 def _capped(queryset, taken: int = 0) -> list:
@@ -615,6 +640,72 @@ def _activity_rows(user, held: dict, filters: dict) -> list[dict]:
     ]
 
 
+# --- leads ------------------------------------------------------------------------------------------------------------
+
+
+def _moment(value) -> str | None:
+    """A time as the panel's day has it (Cairo), to the second."""
+    if not value:
+        return None
+    moment = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+    return timezone.localtime(moment).isoformat(timespec="seconds")
+
+
+def _lead_rows(user, held: dict, filters: dict) -> list[dict]:
+    """The rows of the leads list for the same query, in its order, under the caller's own CRM scope. The list makes
+    them (``crm.services.leads_as_listed``), so what it masks is masked here for everybody, whoever may reveal it: the
+    phone, and any phone or email in the last action's line."""
+    query = {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in filters.items()}
+    try:
+        found = leads_as_listed(user, query, MAX_ROWS)
+    except serializers.ValidationError:
+        raise Invalid("Some filters are unknown or invalid.", "invalid_filters") from None
+    if found is None:
+        raise TooManyRows(f"More than {MAX_ROWS} rows. Narrow the filters.", "too_many_rows")
+    rows = []
+    for lead in found:
+        package, step, last = (lead[name] or {} for name in ("package", "next_follow_up", "last_action"))
+        currency, minor = lead["estimate_currency"], lead["estimate_minor"]
+        rows.append(
+            {
+                "id": lead["id"],
+                "name": lead["name"],
+                "brand_name": lead["brand_name"],
+                "subject": lead["subject"],
+                "phone_masked": lead["phone_masked"],
+                "has_whatsapp": lead["has_whatsapp"],
+                **{f"{field}_slug": lead[field] for field in ("stage", "source", "lost_reason")},
+                **{f"{field}_name": lead[f"{field}_name"] for field in ("stage", "source", "lost_reason")},
+                "priority": lead["priority"],
+                "assignee_id": lead["assignee"],
+                "assignee_name": lead["assignee_name"],
+                "estimate_currency": currency,
+                "estimate_amount": None if minor is None else _money(minor, currency),
+                "package_id": package.get("id"),
+                "package_name": package.get("name"),
+                "next_step_kind": step.get("kind"),
+                "next_step_title": step.get("title"),
+                "next_step_due_on": date.fromisoformat(step["due_on"]) if step else None,
+                "next_step_due_time": _clock(step.get("due_time")),
+                "next_step_status": step.get("status"),
+                "never_contacted": lead["never_contacted"],
+                "last_action_kind": last.get("kind"),
+                "last_action_outcome": last.get("outcome"),
+                "last_action_by": last.get("by_name"),
+                "last_action_at": _moment(last.get("at")),
+                "last_action_text": last.get("text"),
+                "last_activity_at": _moment(lead["last_activity_at"]),
+                "created_at": _moment(lead["created_at"]),
+                "updated_at": _moment(lead["updated_at"]),
+            }
+        )
+    return rows
+
+
+def _clock(value: str | None) -> str | None:
+    return f"{time.fromisoformat(value):%H:%M}" if value else None
+
+
 FINANCE = Dataset(
     key="finance",
     permission="finance.export",
@@ -834,10 +925,54 @@ ACTIVITY = Dataset(
     rows=_activity_rows,
 )
 
+LEADS = Dataset(
+    key="leads",
+    permission="crm.export",
+    readers=PROSPECT_READERS,
+    filters=LeadFilters,
+    columns=(
+        "id",
+        "name",
+        "brand_name",
+        "subject",
+        "phone_masked",
+        "has_whatsapp",
+        "stage_slug",
+        "stage_name",
+        "source_slug",
+        "source_name",
+        "lost_reason_slug",
+        "lost_reason_name",
+        "priority",
+        "assignee_id",
+        "assignee_name",
+        "estimate_currency",
+        "estimate_amount",
+        "package_id",
+        "package_name",
+        "next_step_kind",
+        "next_step_title",
+        "next_step_due_on",
+        "next_step_due_time",
+        "next_step_status",
+        "never_contacted",
+        "last_action_kind",
+        "last_action_outcome",
+        "last_action_by",
+        "last_action_at",
+        "last_action_text",
+        "last_activity_at",
+        "created_at",
+        "updated_at",
+    ),
+    rows=_lead_rows,
+    filter_names_only=True,
+)
+
 DATASETS = {
     dataset.key: dataset
     for dataset in (
         FINANCE, CLIENTS, EXPENSES, EXPENSE_ALLOCATIONS, VENDORS, CONTRACTS, INVOICES, PAYMENTS, REVENUE_SHARE,
-        PROFIT_AND_LOSS, ACTIVITY,
+        PROFIT_AND_LOSS, ACTIVITY, LEADS,
     )
 }  # fmt: skip

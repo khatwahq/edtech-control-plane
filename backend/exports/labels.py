@@ -8,7 +8,7 @@ from __future__ import annotations
 LANGUAGES = ("en", "ar")
 IDS = frozenset(
     ("id", "client_id", "client_slug", "related_id", "vendor_id", "category_id", "expense_id", "reverses_id",
-     "reversed_by_id")
+     "reversed_by_id", "stage_slug", "source_slug", "lost_reason_slug", "assignee_id", "package_id")
 )  # fmt: skip
 
 DATASETS = {
@@ -23,6 +23,7 @@ DATASETS = {
     "revenue_share": ("Revenue share", "نسبة الإيراد"),
     "profit_and_loss": ("Profit and loss", "الأرباح والخسائر"),
     "activity": ("Client activity", "نشاط العملاء"),
+    "leads": ("Leads", "العملاء المحتملين"),
 }
 
 COLUMNS = {
@@ -124,6 +125,32 @@ COLUMNS = {
     "speaking_refused_no_minutes": ("Speaking refused: no minutes", "Speaking مرفوض: مفيش دقايق"),
     "speaking_refused_service": ("Speaking refused: service", "Speaking مرفوض: الخدمة"),
     "orders": ("Paid orders", "الأوردرات المدفوعة"),
+    "brand_name": ("Brand", "البراند"),
+    "subject": ("Subject", "المادة"),
+    "phone_masked": ("Phone (masked)", "التليفون (مخفي)"),
+    "has_whatsapp": ("Has WhatsApp", "عنده واتساب"),
+    "stage_name": ("Stage", "المرحلة"),
+    "source_name": ("Source", "المصدر"),
+    "lost_reason_name": ("Lost because", "سبب الخسارة"),
+    "priority": ("Priority", "الأولوية"),
+    "assignee_name": ("Assigned to", "المسؤول"),
+    "estimate_currency": ("Estimate currency", "عملة التقدير"),
+    "estimate_amount": ("Estimate", "القيمة المتوقعة"),
+    "package_name": ("Package", "الباقة"),
+    "next_step_kind": ("Next step", "الخطوة الجاية"),
+    "next_step_title": ("Next step: what", "الخطوة الجاية: إيه"),
+    "next_step_due_on": ("Next step: day", "الخطوة الجاية: اليوم"),
+    "next_step_due_time": ("Next step: time", "الخطوة الجاية: الساعة"),
+    "next_step_status": ("Next step: status", "الخطوة الجاية: الحالة"),
+    "never_contacted": ("Never contacted", "محدش كلّمه"),
+    "last_action_kind": ("Last action", "آخر حركة"),
+    "last_action_outcome": ("Last action: result", "آخر حركة: النتيجة"),
+    "last_action_by": ("Last action: by", "آخر حركة: مين"),
+    "last_action_at": ("Last action: when", "آخر حركة: إمتى"),
+    "last_action_text": ("Last action: first line", "آخر حركة: أول سطر"),
+    "last_activity_at": ("Last activity", "آخر نشاط"),
+    "created_at": ("Added at", "اتضاف في"),
+    "updated_at": ("Changed at", "اتعدّل في"),
 }
 
 YES_NO = {True: ("yes", "أيوه"), False: ("no", "لأ")}
@@ -131,7 +158,8 @@ YES_NO = {True: ("yes", "أيوه"), False: ("no", "لأ")}
 # the codes in the columns of ``CODED``; one that is not here is written as it is
 CODED = frozenset(
     ("record_type", "status", "method", "purpose", "service", "settlement", "kind", "client_kind", "expense_kind",
-     "stage", "support_policy", "cycle", "value_kind", "reconciliation", "share_source")
+     "stage", "support_policy", "cycle", "value_kind", "reconciliation", "share_source",
+     "priority", "next_step_kind", "next_step_status", "last_action_kind", "last_action_outcome")
 )  # fmt: skip
 WORDS = {
     "invoice": ("Invoice", "فاتورة"),
@@ -176,6 +204,27 @@ WORDS = {
     "no_report": ("No report", "مفيش تقرير"),
     "billed": ("Issued invoice", "فاتورة صادرة"),
     "estimated": ("Estimate", "تقديري"),
+    "high": ("High", "عالية"),
+    "medium": ("Medium", "متوسطة"),
+    "low": ("Low", "منخفضة"),
+    "call": ("Call", "مكالمة"),
+    "whatsapp": ("WhatsApp", "واتساب"),
+    "meeting": ("Meeting", "اجتماع"),
+    "demo": ("Demo", "ديمو"),
+    "note": ("Note", "ملاحظة"),
+    "answered": ("Answered", "رد"),
+    "no_answer": ("No answer", "مردش"),
+    "busy": ("Busy", "مشغول"),
+    "wrong_number": ("Wrong number", "رقم غلط"),
+    "replied": ("Replied", "رد على الرسالة"),
+    "no_reply": ("No reply", "مردش على الرسالة"),
+    "sent": ("Sent", "اتبعتت"),
+    "held": ("Held", "حصل"),
+    "no_show": ("No show", "محضرش"),
+    "rescheduled": ("Rescheduled", "اتأجّل"),
+    "cancelled": ("Cancelled", "اتلغى"),
+    "upcoming": ("Upcoming", "جاية"),
+    "due": ("Due", "وقتها دلوقتي"),
 }
 
 

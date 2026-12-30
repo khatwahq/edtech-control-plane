@@ -1128,6 +1128,7 @@ _register(
     "filter_service",
     "filter_recurring",
     "filter_paid_from",
+    "filter_names",  # of a dataset whose filters may hold a person's own text: which were given, never a value
     "row_count",
     "sha256",
 )

@@ -566,5 +566,8 @@ Also in the Supervisor's `QUESTIONS.md`, under "For Moataz (morning, 9 Dec): CRM
 The saved filters: `assignee=me`, `next=today`, `next=overdue`, `never_contacted=true`; also `priority=` and the sort `-priority`.
 `counts/` gives `mine`, `due_today`, `overdue` and `never_contacted` over the open leads, as those filters list them.
 
+**As a file**: dataset `leads` of `POST /api/exports/` (SECURITY_AND_PERMISSIONS.md §6.2zh) takes the same filters and sort,
+and gives the same rows, whole, with the phone masked.
+
 **In bulk**: `POST /api/crm/prospects/assign/` as before, and `POST /api/crm/prospects/move/` (`stage`, `items` of `id` and
 `version`, at most 50): all or nothing, to an open stage only. Lost needs a reason and converted a client.

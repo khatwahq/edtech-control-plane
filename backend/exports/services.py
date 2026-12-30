@@ -1,7 +1,7 @@
 """Making an export (decision 56). One transaction in the global lock order (DEVELOPMENT.md, "Lock order"): the actor's
 account row, the actor's session confirmed live, the audit event last. **Every attempt is audited**, a refused one
-too: the dataset, the filters (codes and ids only), the row count and the file's sha256, never a value from a row. The
-file is made in memory and returned; nothing is stored."""
+too: the dataset, the filters (codes and ids; only their names for ``filter_names_only``), the row count and the
+file's sha256, never a value from a row. The file is made in memory and returned; nothing is stored."""
 
 from __future__ import annotations
 
@@ -50,6 +50,9 @@ def available(user) -> list[dict]:
 def _audit(actor, request, attempt: dict, **extra) -> None:
     filters = attempt["filters"]
     refusal = extra.get("refusal")
+    names = None
+    if filters and DATASETS[attempt["dataset"]].filter_names_only:
+        names, filters = sorted(filters), {}
     details = {
         "dataset": attempt["dataset"],
         "format": attempt["format"],
@@ -67,6 +70,7 @@ def _audit(actor, request, attempt: dict, **extra) -> None:
         "filter_service": filters.get("service"),
         "filter_recurring": filters.get("recurring"),
         "filter_paid_from": True if filters.get("paid_from") else None,  # that it was given, never the label
+        **({"filter_names": names} if names else {}),
         "row_count": extra.get("row_count"),
         "sha256": extra.get("sha256"),
     }
