@@ -70,6 +70,53 @@ describe("the server form picks from the catalogs", () => {
   it("with no entries yet, sizes can still be typed and the lists are added in Settings", async () => {
     const { form } = await openCreate({ providers: [], plans: [], regions: [] });
     expect(await form.findByRole("link", { name: "Add providers in Settings" })).toHaveAttribute("href", "/catalogs?list=providers");
+    expect(form.getByRole("link", { name: "Add providers in Settings" })).toHaveAttribute("target", "_blank"); // the typed form stays
     expect(form.getByLabelText("RAM (MB)")).toBeVisible();
+  });
+});
+
+describe("editing a server", () => {
+  async function openEdit(server: object) {
+    const user = userEvent.setup();
+    const sent: Record<string, unknown>[] = [];
+    const row = {
+      id: "s1", version: 1, label: "demo-1", client: null, status: "planned", provider: "Contabo", provider_ref: "", plan: "Cloud VPS 10", region: "Nuremberg", os: "",
+      vcpu: 4, ram_mb: 8192, disk_gb: 75, renewal_date: null, address: "", ssh_host_key_fingerprint: "", host_hold_until: null, installed_release_tag: null, archived_at: null,
+      created_at: "2026-12-01T08:00:00Z", updated_at: "2026-12-01T08:00:00Z", ...server,
+    };
+    renderApp("/servers?server=s1", meWith("servers.view", "servers.manage"), async (request, url) => {
+      if (url.pathname === "/api/catalogs/") return Response.json(CATALOGS);
+      if (url.pathname === "/api/servers/") return Response.json(page([row]));
+      if (url.pathname === "/api/servers/s1/") {
+        if (request.method === "PATCH") sent.push(await request.json() as Record<string, unknown>);
+        return Response.json(row);
+      }
+      return url.pathname === "/api/clients/" ? Response.json(page([])) : undefined;
+    });
+    await user.click(await screen.findByRole("button", { name: /^Edit( server)?$/ }));
+    const form = within(await screen.findByRole("dialog", { name: /Edit/ }));
+    return { user, sent, form };
+  }
+
+  it("does not claim a system the server was not recorded with, and lets it be set", async () => {
+    const { user, sent, form } = await openEdit({ os: "" });
+    const os = await form.findByRole("combobox", { name: "Operating system" });
+    expect(os).toHaveTextContent("Not set");
+    await user.click(os);
+    await user.click(await screen.findByRole("option", { name: "Ubuntu 24.04 LTS" }));
+    await user.click(form.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1, os: "Ubuntu 24.04 LTS" }]));
+  });
+
+  it("does not call another system the only supported one", async () => {
+    const { form } = await openEdit({ os: "Debian 12" });
+    expect(await form.findByRole("combobox", { name: "Operating system" })).toHaveTextContent("Debian 12");
+    expect(form.queryByText("The only supported system.")).toBeNull();
+  });
+
+  it("says once why a provider outside Settings has no plans or regions", async () => {
+    const { form } = await openEdit({ provider: "Old host", plan: "", region: "" });
+    expect(await form.findAllByText(/^This provider is not in Settings/)).toHaveLength(1);
+    expect(form.queryByText("Choose a provider first.")).toBeNull();
   });
 });

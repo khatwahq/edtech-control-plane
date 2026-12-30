@@ -5,6 +5,7 @@ export const FORMS_AR: Record<string, string> = {
   "Add plans in Settings": "ضيف باقات من الإعدادات",
   "Add regions in Settings": "ضيف مناطق من الإعدادات",
   "Choose a provider first.": "اختار المزوّد الأول.",
+  "This provider is not in Settings, so there are no plans or regions to pick.": "المزوّد ده مش في الإعدادات، فمفيش باقات أو مناطق تختار منها.",
   "The plan fills vCPU, RAM and disk.": "الباقة بتملا المعالج والرام والتخزين.",
   "The only supported system.": "النظام الوحيد المدعوم.",
   "Create client": "إنشاء عميل",

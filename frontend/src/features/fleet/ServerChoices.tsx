@@ -1,5 +1,5 @@
 import { Lock } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { Field } from "@/components/ui/field";
@@ -37,8 +37,9 @@ function options(entries: CatalogEntry[], value: string, none: string, describe?
   ];
 }
 
+/** Opens beside the form, so what is typed here stays. */
 function ManageLink({ list, children }: { list: string; children: ReactNode }) {
-  return <Link to={`/catalogs?list=${list}`} className="w-fit text-[12px] text-t3 underline underline-offset-2 hover:text-t1">{children}</Link>;
+  return <Link to={`/catalogs?list=${list}`} target="_blank" className="w-fit text-[12px] text-t3 underline underline-offset-2 hover:text-t1">{children}</Link>;
 }
 
 /**
@@ -64,7 +65,7 @@ export function ServerPlanFields({ draft, set, errorOf, creating, provider_ref, 
   function choosePlan(next: CatalogEntry | undefined, name: string) {
     set("plan")({ target: { value: name } });
     // the sizes a plan filled leave with it
-    if (next) SPECS.forEach((key) => set(key)({ target: { value: String(next[key]) } }));
+    if (next) SPECS.forEach((key) => set(key)({ target: { value: String(next[key] ?? "") } }));
     else if (plan) SPECS.forEach((key) => set(key)({ target: { value: "" } }));
   }
   function chooseProvider(name: string) {
@@ -102,28 +103,31 @@ export function ServerPlanFields({ draft, set, errorOf, creating, provider_ref, 
       </>
     );
   }
-  const describe = (entry: CatalogEntry) => `\u2068${entry.name} · ${entry.vcpu} vCPU · ${(entry.ram_mb ?? 0) / 1024} GB · ${entry.disk_gb} GB\u2069`;
+  const describe = (entry: CatalogEntry) => `\u2068${[entry.name, entry.vcpu && `${entry.vcpu} vCPU`, entry.ram_mb && `${entry.ram_mb / 1024} GB`, entry.disk_gb && `${entry.disk_gb} GB`].filter(Boolean).join(" · ")}\u2069`;
+  /** Recorded, but not in Settings: it stays, and has no plans or regions to pick from. */
+  const unlisted = !!data && !!draft.provider && !provider;
   const custom = !!draft.plan && !plan;
-  const typed = custom || (!plan && (!plans.length || SPECS.some((key) => draft[key])));
+  const typed = custom || (!!plan && SPECS.some((key) => !plan[key])) || (!plan && (!plans.length || SPECS.some((key) => draft[key])));
   return (
     <>
       <div className="grid items-start gap-x-3.5 gap-y-[18px] sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1.5">
           <LabeledSelect label={tx("Provider")} error={errorOf("provider")} value={draft.provider ?? ""} onValueChange={chooseProvider}
+            hint={unlisted ? tx("This provider is not in Settings, so there are no plans or regions to pick.") : undefined}
             options={options(providers, draft.provider ?? "", tx("Not set"))} />
           {data && !providers.length && <ManageLink list="providers">{tx("Add providers in Settings")}</ManageLink>}
         </div>
         {provider_ref}
         <div className="flex min-w-0 flex-col gap-1.5">
           <LabeledSelect label={tx("Region")} error={errorOf("region")} value={draft.region ?? ""} disabled={!provider && !draft.region}
-            hint={!provider ? tx("Choose a provider first.") : undefined}
+            hint={!draft.provider ? tx("Choose a provider first.") : undefined}
             onValueChange={(name) => set("region")({ target: { value: name } })}
             options={options(regions, draft.region ?? "", tx("Not set"))} />
           {provider && !regions.length && <ManageLink list="regions">{tx("Add regions in Settings")}</ManageLink>}
         </div>
         <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
           <LabeledSelect label={tx("Plan")} error={errorOf("plan")} value={draft.plan ?? ""} disabled={!provider && !draft.plan}
-            hint={!provider ? tx("Choose a provider first.") : undefined}
+            hint={!draft.provider ? tx("Choose a provider first.") : undefined}
             onValueChange={(name) => choosePlan(named(plans, name), name)}
             options={options(plans, draft.plan ?? "", tx("Not set"), describe)} />
           {provider && !plans.length && <ManageLink list="plans">{tx("Add plans in Settings")}</ManageLink>}
@@ -151,6 +155,9 @@ export function ServerOsField({ draft, set, errorOf, creating }: Props & { creat
   const data = catalogs.currentData;
   const images = data?.os_images ?? [];
   const offered = images.some((entry) => entry.is_active);
+  // a server recorded with another system, or with none, says so and can be corrected
+  const [recorded] = useState(draft.os ?? "");
+  const differs = !creating && !same(recorded, FIXED_OS);
   const started = useRef(false);
   useEffect(() => {
     if (!creating || !data || started.current) return;
@@ -162,10 +169,11 @@ export function ServerOsField({ draft, set, errorOf, creating }: Props & { creat
   if (catalogs.isError) {
     return <Field label={tx("Operating system")} error={errorOf("os")}><Input value={draft.os} maxLength={100} dir="ltr" onChange={set("os")} /></Field>;
   }
-  if (offered) {
+  if (offered || differs) {
+    const known = offered ? [] : [...new Set([FIXED_OS, recorded])].filter((name) => name && !same(name, draft.os ?? "")).map((name) => ({ value: name, label: name }));
     return (
       <LabeledSelect label={tx("Operating system")} error={errorOf("os")} value={draft.os ?? ""} onValueChange={(name) => set("os")({ target: { value: name } })}
-        options={options(images, draft.os ?? "", tx("Not set"))} />
+        options={[...options(images, draft.os ?? "", tx("Not set")), ...known]} />
     );
   }
   return (
