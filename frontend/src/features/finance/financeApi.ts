@@ -2,6 +2,8 @@ import { api } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
 import type { PeriodParams } from "@/lib/period";
 
+import type { Receipt } from "./expenses/expensesApi";
+
 /**
  * The finance API the F5b screens use (backend finance/views.py, finance/invoice_views.py): a client's contracts with
  * their versions and commission terms, a new contract or version (append-only, never edited), and the finance
@@ -119,6 +121,8 @@ export interface TermsInput {
 export interface VersionInput {
   starts_on: string;
   plan: string;
+  /** The Settings package the plan was picked from; shown only: finance never changes a client's package. */
+  package?: string;
   base_fee_minor: number | null;
   currency: string;
   billing_period: "month";
@@ -352,6 +356,8 @@ export interface Payment {
   allocations?: Allocation[];
   allocations_hidden?: boolean;
   unallocated_minor?: number | null;
+  /** Its receipts, the withdrawn ones marked; never the files themselves. */
+  receipts?: Receipt[];
 }
 
 export interface PaymentInput {
@@ -446,6 +452,21 @@ export const invoiceApi = api.injectEndpoints({
       extraOptions: { silent: true },
       invalidatesTags: (_result, error, { invoice }) => (error ? [] : invoice ? ["Payments", "Invoices", "Alerts"] : ["Payments"]),
     }),
+    /** A receipt has its own code: the payment is recorded already, whatever happens to the file. */
+    addPaymentReceipt: build.mutation<Receipt, { id: string; file: File }>({
+      query: ({ id, file }) => {
+        const body = new FormData();
+        body.append("file", file);
+        return { url: `finance/payments/${encodeURIComponent(id)}/receipts/`, method: "POST", body };
+      },
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "receipt_repeated" && error.code !== "too_many_receipts" ? [] : ["Payments"]),
+    }),
+    withdrawPaymentReceipt: build.mutation<Receipt, { id: string; receipt: string; reason: string }>({
+      query: ({ id, receipt, reason }) => ({ url: `finance/payments/${encodeURIComponent(id)}/receipts/${encodeURIComponent(receipt)}/withdraw/`, method: "POST", body: { reason } }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error) => (error && error.code !== "already_withdrawn" ? [] : ["Payments"]),
+    }),
     /** Corrects what a payment is for (null takes the last correction back); its row and its money never change. */
     tagPaymentPurpose: build.mutation<Payment, { id: string; purpose: PaymentPurpose | null; version: number }>({
       query: ({ id, ...body }) => ({ url: `finance/payments/${encodeURIComponent(id)}/purpose/`, method: "POST", body }),
@@ -528,7 +549,7 @@ export const { useGetHubMoneyQuery } = hubMoneyApi;
 
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCreditInvoiceMutation,
-  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useAddPaymentReceiptMutation, useWithdrawPaymentReceiptMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 
 /**
