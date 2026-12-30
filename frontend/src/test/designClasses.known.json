@@ -442,20 +442,6 @@
   "text-gray-600": 1,
   "text-muted-foreground": 4
  },
- "features/finance/MoneyChart.tsx": {
-  "bg-white": 1,
-  "text-gray-800": 1
- },
- "features/finance/RevenuePage.tsx": {
-  "bg-white": 3,
-  "text-foreground": 3,
-  "text-gray-700": 1,
-  "text-gray-800": 3,
-  "text-green-700": 1,
-  "text-muted-foreground": 8,
-  "text-red-700": 1,
-  "text-white": 1
- },
  "features/finance/ServerTabs.tsx": {
   "text-muted-foreground": 3
  },
@@ -717,8 +703,7 @@
   "text-gray-500": 2,
   "text-gray-600": 1,
   "text-gray-900": 2,
-  "text-red-600": 1,
-  "text-right": 7
+  "text-red-600": 1
  },
  "features/status/ServerStatusPage.tsx": {
   "bg-white": 2,

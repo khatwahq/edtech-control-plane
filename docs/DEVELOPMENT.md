@@ -474,7 +474,7 @@ step by ascending id, so two transactions never wait on each other in a cycle:
    read, never locked. A new expense and the daily reminders take the vendor first, then its alerts (step 2d).
 2g. **inbox rows**: the person's own `InboxState` rows by ascending alert id (`notifications.inbox`). A mark takes no
    other lock: it reads the alert without one, and names the revision it was made on.
-2h. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
+2h. **the catalogs** (`catalogs`): one advisory lock for all the lists, which may hold no row to lock.
 2i. **video**: a client's library link and plan are written under its `Client` row (step 2b); a new cost list and a
    new selling price list take one advisory lock, the same for both, because a table may hold no row to lock and a
    price is judged against the cost. A library job is asked for, claimed and recorded under the

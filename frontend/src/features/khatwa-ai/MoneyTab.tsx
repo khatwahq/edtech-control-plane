@@ -24,7 +24,7 @@ const INCOMPLETE: Record<AiIncomplete, string> = {
 /** What the service brings in against what it costs, as the API adds it up: this page never sums or converts money itself. */
 export function MoneyTab({ params }: { params: PeriodParams }) {
   const { tx } = useAiText();
-  const { t, tc } = useCounts();
+  const { t, tc, recordings } = useCounts();
   const text = useAmountText();
   const allowed = hasPermission(useMe(), AI_COSTS);
   const report = useGetAiMoneyQuery(params, { skip: !allowed });
@@ -35,7 +35,11 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
   if (!data.enabled) return <NotConnected />;
   const { totals, currency, gpu } = data;
   const kpi = (micro: number | null) => <Amount plain micro={micro} currency={currency} className="font-semibold" unitClassName="text-[16.1px] font-medium" />;
-  const { assessments, used_ms: used } = totals;
+  const { assessments } = totals;
+  // the averages leave the teachers' recordings out, so the sentence that explains them does too
+  const taught = data.teacher_recordings?.count ? data.teacher_recordings : null;
+  const used = totals.used_ms === null ? null : totals.used_ms - (taught?.used_ms ?? 0);
+  const cost = totals.cost_micro === null || taught?.cost_micro === null ? null : totals.cost_micro - (taught?.cost_micro ?? 0);
   // an AI service without its cost report also has no split and no server share: one sentence says it all
   const reasons = data.costs_available ? data.incomplete : (["costs_unavailable", ...data.incomplete.filter((reason) => reason === "no_plan" || reason === "unlinked_usage")] satisfies AiIncomplete[]);
   const wholeMonth = gpu.break_even_ms === gpu.break_even_month_ms;
@@ -66,10 +70,15 @@ export function MoneyTab({ params }: { params: PeriodParams }) {
               <span className="text-meta leading-[normal] tracking-normal text-t3">{tx("per assessment")}</span>
             </div>
             <span className="text-meta leading-[1.7] text-t2">
-              {assessments && used !== null && totals.cost_micro !== null
-                ? tx("{cost} of cost over {n} assessments ({m} min at about {s} s each).", { cost: text(totals.cost_micro, currency), n: minutes(assessments * 60_000), m: minutes(used), s: data.seconds_per_assessment === null ? "—" : Math.round(data.seconds_per_assessment) })
+              {assessments && used !== null && cost !== null
+                ? tx("{cost} of cost over {n} assessments ({m} min at about {s} s each).", { cost: text(cost, currency), n: minutes(assessments * 60_000), m: minutes(used), s: data.seconds_per_assessment === null ? "—" : Math.round(data.seconds_per_assessment) })
                 : assessments === 0 ? tx("No assessments in this period.") : "—"}
             </span>
+            {taught && (
+              <span className="text-meta leading-[1.7] text-t3">
+                {tx("Not in this average: {recordings} by teachers, {m} min, {cost}.", { recordings: recordings(taught.count), m: minutes(taught.used_ms), cost: taught.cost_micro === null ? tx("cost not known") : text(taught.cost_micro, currency) })}
+              </span>
+            )}
           </Card>
           <Card title={tx("GPU readiness")}>
             <div className="flex flex-wrap items-baseline gap-2">
@@ -91,6 +100,7 @@ function useCounts() {
   const { t, language } = useT();
   return {
     t: (name: NonNullable<PeriodParams["period"]>) => { const word = t(`period.${name}` as const); return language === "en" ? word.toLowerCase() : word; },
+    recordings: (n: number) => { const shown = n.toLocaleString("en"); return language === "en" ? `${shown} ${n === 1 ? "recording" : "recordings"}` : n === 1 ? "تسجيل واحد" : n === 2 ? "تسجيلين" : `${shown} ${n % 100 >= 3 && n % 100 <= 10 ? "تسجيلات" : "تسجيل"}`; },
     tc: (n: number) => language === "en" ? `${n} ${n === 1 ? "client" : "clients"}` : n === 1 ? "عميل واحد" : n === 2 ? "عميلين" : `${n} ${n >= 3 && n <= 10 ? "عملاء" : "عميل"}`,
   };
 }

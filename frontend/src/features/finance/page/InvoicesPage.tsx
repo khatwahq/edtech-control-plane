@@ -22,6 +22,7 @@ import { InvoiceStateBadge } from "./InvoiceStateBadge";
 import { NewInvoiceButton } from "./NewInvoice";
 import { useCount, useFinanceAccess, useDayText } from "./hooks";
 import { CellAmount, ClientCell, ClientSearch, FinanceError, FinanceFrame, Head, ListRow, ListTable, RowMenu } from "./parts";
+import { PaidOf } from "./PlainWords";
 import { MarkPaidSheet } from "./RecordPayment";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_120px_100px_96px_30px] min-[1180px]:grid-cols-[120px_minmax(0,1.5fr)_120px_112px_92px_150px_30px]";
@@ -88,7 +89,7 @@ export function InvoicesPage() {
             <ClientSearch value={values.search} onChange={(search) => apply({ search })} />
           </div>
           <ListTable label={tx("Invoices · section")} cols={COLS}
-            head={<><Head className={WIDE}>{tx("Number")}</Head><Head>{tx("Client")}</Head><Head end>{tx("Amount")}</Head><Head>{tx("Status")}</Head><Head className={WIDE} sort={{ down: down ?? true, turn: () => setDown(!(down ?? false)) }}>{tx("Due")}</Head><Head end /><Head /></>}
+            head={<><Head className={WIDE}>{tx("Number")}</Head><Head>{tx("Client")}</Head><Head>{tx("Amount")}</Head><Head>{tx("Status")}</Head><Head className={WIDE} sort={{ down: down ?? true, turn: () => setDown(!(down ?? false)) }}>{tx("Due")}</Head><Head end /><Head /></>}
             foot={data && <>{rows.length === 0 ? tx("No invoice matches these filters.") : `${count(rows.length, "invoice")} · ${tx("numbers are given automatically")}`}{data.more && <span className="ms-auto">{tx("Only the newest 200 invoices are listed. Older ones are on the client's Money tab.")}</span>}</>}>
             {!data && [0, 1, 2, 3].map((i) => <div key={i} aria-hidden="true" className="flex min-h-12 items-center gap-3 px-3.5"><Bar className="h-2.5 w-20" /><Bar className="size-[26px] rounded-full" /><Bar className="h-2.5 w-28" /><Bar className="ms-auto h-2.5 w-20" /></div>)}
             {rows.map((row, index) => {
@@ -99,11 +100,12 @@ export function InvoicesPage() {
                   <span role="cell" className={cn("min-w-0 truncate", WIDE)}>{number}</span>
                   <ClientCell name={row.client.name} sub={(
                     <>
+                      <PaidOf invoice={row} />
                       <span className="flex min-w-0 flex-wrap gap-x-1.5 text-[12px] text-t3 min-[1180px]:hidden">{number}{row.due_on && <span>{tx("due {day}", { day: dayText(row.due_on) })}</span>}</span>
                       <span className="flex items-center gap-2 min-[760px]:hidden" onClick={(event) => event.stopPropagation()}><InvoiceStateBadge invoice={row} />{step(row)}</span>
                     </>
                   )} />
-                  <div role="cell" className="flex flex-col items-end pe-5 max-[760px]:pe-0">
+                  <div role="cell" className="flex flex-col items-start max-[760px]:items-end">
                     <CellAmount minor={row.total_minor} currency={row.currency} />
                   </div>
                   <div role="cell" className={MID}><InvoiceStateBadge invoice={row} /></div>
