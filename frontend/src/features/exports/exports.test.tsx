@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { apiError, meWith } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
+import { LIBRARY, MONEY_REPORT } from "@/test/reports";
 
 const FINANCE = ["finance.view", "finance.revenue", "finance.export", "finance.expenses.view", "clients.business_metrics", "clients.view"];
 const EVERY = ["contracts", "invoices", "payments", "revenue_share", "expenses", "vendors", "profit_and_loss"];
@@ -79,5 +80,41 @@ describe("The Export button of the Finance pages", () => {
     renderApp("/finance/vendors", meWith(...FINANCE), serve({ datasets: ["expenses"] }).handler);
     expect(await screen.findByRole("button", { name: "Export" })).toBeDisabled();
   });
-});
 
+  it.each([
+    ["en", "Export", "The file was saved."],
+    ["ar", "تصدير", "الملف اتحفظ."],
+  ] as const)("saves the report of a page, of its days and client, in the reader's language: %s", async (language, label, words) => {
+    const done = vi.spyOn(toast, "success");
+    const asked: unknown[] = [];
+    const reader = { ...meWith("finance.revenue", "clients.business_metrics", "finance.expenses.view"), language } as ReturnType<typeof meWith>;
+    renderApp("/reports/money?period=last_month&client=c1", reader, async (request, url) => {
+      if (url.pathname === "/api/reports/money/") return Response.json({ ...MONEY_REPORT, client: { id: "c1", name: "Sample Client 01" } });
+      if (url.pathname !== "/api/reports/library/") return Response.json({ results: [], count: 0, next: null, previous: null });
+      if (request.method === "GET") return Response.json({ results: LIBRARY });
+      asked.push(await request.json());
+      return new Response("made by the server", { headers: { "Content-Disposition": 'attachment; filename="report-money-2026-12-30.xlsx"' } });
+    });
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: label }));
+    await waitFor(() => expect(saved).toEqual([{ name: "report-money-2026-12-30.xlsx", url: "blob:made" }]));
+    expect(asked).toEqual([{ report: "money", language, period: "last_month", client: "c1" }]);
+    await waitFor(() => expect(done).toHaveBeenCalledWith(words));
+  });
+
+  it("shows in the library that a report was exported now, once its file is saved", async () => {
+    let at: string | null = null;
+    renderApp("/reports/library", meWith("clients.business_metrics"), (request, url) => {
+      if (url.pathname !== "/api/reports/library/") return Response.json({ results: [], count: 0, next: null, previous: null });
+      if (request.method === "GET") return Response.json({ results: LIBRARY.map((row) => (row.report === "profit" ? { ...row, last_exported_at: at } : row)) });
+      at = new Date().toISOString();
+      return new Response("made by the server", { headers: { "Content-Disposition": 'attachment; filename="report-profit-2026-12-30.xlsx"' } });
+    });
+    const row = async () => (await screen.findByRole("rowheader", { name: "Profit and loss" })).closest<HTMLElement>("[role=row]")!;
+    expect(await row()).toHaveTextContent("Not once");
+    await userEvent.click(within(await row()).getByRole("button", { name: "Export: Profit and loss" }));
+    await waitFor(async () => expect(await row()).toHaveTextContent("Today"));
+    expect(saved).toHaveLength(1);
+  });
+});

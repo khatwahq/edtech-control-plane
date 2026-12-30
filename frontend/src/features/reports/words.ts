@@ -4,7 +4,7 @@ import type { FilledText } from "@/pages/designV2/useBoardText";
 import { currencyWord } from "@/features/finance/expenses/expenseMath";
 import { formatMinor } from "@/features/finance/format";
 
-import type { AskedClient, Left, Span } from "./reportsApi";
+import type { AskedClient, Left, Span, LibraryReport } from "./reportsApi";
 
 type Language = "en" | "ar";
 
@@ -139,3 +139,6 @@ export function platformText({ clients: all, measured }: { clients: number; meas
   return fill(silent === 1 ? "Platform numbers from {n} of {clients}. {silent} sent no report and shows as “Not measured”." : "Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.",
     { n: numberWord(measured, language), clients, silent: numberWord(silent, language) });
 }
+
+/** Why a report cannot be exported now, or null when it can. */
+export const whyNot = (row: LibraryReport): string | null => (!row.ready ? "This report has no numbers yet." : row.can_export ? null : "Your role cannot export this report.");

@@ -68,7 +68,7 @@ describe("Reports, CRM follow-up", () => {
     const body: CrmActivityReport = { ...CRM_ACTIVITY_REPORT, first_response: { ...first_response, not_contacted: n }, by_speed: by_speed.map((one) => (one.speed === "over_24h" ? { ...one, leads: n } : one)),
       demos: [{ ...demos[0]!, booked: 12, held: n }], call_times: { ...call_times, rows: call_times.rows.map((one, index) => (index === 0 && n > 0 ? { ...one, calls: n, answered_bp: n < 5 ? null : 5000 } : one)) } };
     renderApp("/reports/crm-activity", { ...meWith("crm.view"), language: "ar" }, (_request, url) =>
-      Response.json(url.pathname.startsWith("/api/reports/") ? body : { results: [], count: 0, next: null, previous: null }));
+      Response.json(url.pathname === "/api/reports/crm-activity/" ? body : { results: [], count: 0, next: null, previous: null }));
     const bare = (text: string | null) => (text ?? "").replace(/[\u2066-\u2069]/g, "");
     await waitFor(() => expect(bare(document.body.textContent)).toContain(texts.at(-1)));
     for (const text of texts) expect(bare(document.body.textContent)).toContain(text);

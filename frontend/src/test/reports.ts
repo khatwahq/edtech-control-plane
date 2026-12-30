@@ -1,4 +1,4 @@
-import type { CrmActivityReport, OperationsReport, AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport } from "@/features/reports/reportsApi";
+import type { CrmActivityReport, OperationsReport, AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport, LibraryReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -137,6 +137,14 @@ const stuckLead = (n: string, brand_name: string, stage: number, days: number, a
 const ended = (reason: string, name: string, share_bp: number, from: [number, number][]) => ({ reason, name, count: from.reduce((sum, [, n]) => sum + n, 0), share_bp, from_stages: from.map(([stage, count]) => ({ stage: LEAD_STAGES[stage]![0], count })) });
 const group = (name: string | null, count: number, won: number) => ({ name, count, share_bp: Math.round((count * 10_000) / 64), won, won_bp: Math.round((won * 10_000) / count) });
 const source = (slug: string, name: string, count: number, demos: number, won: number, days_to_win: number, paid: number) => ({ source: slug, name, count, demos, won, won_bp: Math.round((won * 10_000) / count), days_to_win, collected_minor: paid * 100 });
+/** The library (Screen 82) as an Owner gets it: names and order are the server's. */
+export const LIBRARY: LibraryReport[] = ([
+  ["overview", "overview", "Manager summary", "ملخص المدير"], ["money", "money", "Collections and invoices", "التحصيل والفواتير"], ["profit", "money", "Profit and loss", "الأرباح والخسائر"],
+  ["client_value", "money", "Value of each client", "قيمة كل عميل"], ["client_health", "client-health", "Client health", "صحة العملاء"], ["learning", "learning", "Students and learning", "الطلاب والتعلّم"],
+  ["khatwa_ai", "khatwa-ai", "Khatwa AI use and margin", "استخدام وهامش Khatwa AI"], ["sales", "sales", "CRM sales", "مبيعات CRM"], ["crm_activity", "crm-activity", "CRM follow-up", "متابعة CRM"],
+  ["operations", "operations", "Servers and deployments", "السيرفرات والنشر"],
+] as const).map(([report, page, en, ar]) => ({ report, page, name: { en, ar }, ready: report !== "learning", can_export: report !== "learning", last_exported_at: null }));
+
 export const SALES_REPORT: SalesReport = {
   period: { name: "custom", from: "2026-07-01", to: "2026-12-27" }, compared_with: { name: "custom", from: "2026-01-02", to: "2026-06-30" }, scope: "all",
   new: { count: 64, previous: 57, change_bp: 1228 }, won: { count: 9, previous: 7, change_bp: 2857 }, conversion: { won: 9, of: 64, bp: 1406, previous_bp: 1228 },

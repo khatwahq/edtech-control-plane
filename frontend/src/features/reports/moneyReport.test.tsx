@@ -25,7 +25,7 @@ describe("Reports, Money", () => {
   it("opens from /reports, asks once for this month and says the days and what they are compared with", async () => {
     const { fetch } = open();
     expect(await screen.findByText("1 to 27 Dec 2026, compared with the same days of November.")).toBeVisible();
-    expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
+    expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/") && !line.includes("/library/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
     expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);
     expect(await kpi("Not collected yet")).toHaveTextContent("EGP 1,850 of it is late");
     expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ 7,940 students");

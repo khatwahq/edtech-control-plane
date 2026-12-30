@@ -42,6 +42,7 @@ import { AiReportPage } from "@/features/reports/ai/AiReportPage";
 import { CrmActivityReportPage } from "@/features/reports/crm/CrmActivityReportPage";
 import { OperationsReportPage } from "@/features/reports/operations/OperationsReportPage";
 import { SalesReportPage } from "@/features/reports/sales/SalesReportPage";
+import { LibraryPage } from "@/features/reports/library/LibraryPage";
 import { ReportsIndex } from "@/features/reports/ReportsIndex";
 import { HealthReportPage } from "@/features/reports/health/HealthReportPage";
 import { MoneyReportPage } from "@/features/reports/money/MoneyReportPage";
@@ -148,6 +149,7 @@ export const routes: RouteObject[] = [
               // expenses (backend finance.expenses.view / .manage): the ledger, one expense, the vendors and the profit and loss
               { path: "reports", element: <ReportsIndex /> },
               { path: "reports/overview", element: <RequirePermission permission="clients.business_metrics"><ReportsOverviewPage /></RequirePermission> },
+              { path: "reports/library", element: <RequirePermission permission="clients.business_metrics"><LibraryPage /></RequirePermission> },
               { path: "reports/client-health", element: <RequirePermission allOf={["clients.business_metrics", "finance.view"]}><HealthReportPage /></RequirePermission> },
               { path: "reports/khatwa-ai", element: <RequirePermission allOf={["clients.business_metrics", "aireviewer.view", "aireviewer.costs"]}><AiReportPage /></RequirePermission> },
               { path: "reports/sales", element: <RequirePermission anyOf={crmReaders}><SalesReportPage /></RequirePermission> },
