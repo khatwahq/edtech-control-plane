@@ -660,6 +660,7 @@ def test_one_server_that_cannot_finish_keeps_every_servers_data(
     server.stages[other.address] = "live"  # Live already, and no run of ours purged it: refused before any purge
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
+    # guard: not-a-secret: one of the fixed failure codes
     assert server.sent == [] and DemoPurge.objects.first().failure_code == "not_uat"  # guard: unscoped-ok: test
 
 
@@ -672,6 +673,7 @@ def test_who_may_ask_the_servers(clock, world, fake, fake_zot, django_capture_on
     type(person.user).objects.filter(pk=person.user.pk).update(is_active=False)
     purged()
     assert server.checked == []
+    # guard: not-a-secret: one of the fixed failure codes
     assert StageCheck.objects.get().failure_code == "requester_not_allowed"  # guard: unscoped-ok: test
 
 
