@@ -95,7 +95,7 @@ _register("users.invitation_resent", "Invitation sent again", "invitations_close
 _register("users.invitation_cancelled", "Invitation cancelled", "revoked_count", "invitations_closed")
 _register("users.deactivated", "Staff user deactivated", "revoked_count", "invitations_closed", "dangerous_held")
 _register("users.reinvited", "Deactivated staff user invited again", "roles", "dangerous")
-_register("users.preferences_changed", "Own language or theme changed", "language", "theme")
+_register("users.preferences_changed", "Own language, theme or sidebar changed", "language", "theme", "sidebar")
 _register("users.activated", "Invited staff user activated", "dangerous", "dangerous_effective_at")
 _register("users.totp_reset", "Authenticator reset by an Owner", "reason_given", "dangerous_suspended_until")
 _register(
@@ -220,6 +220,9 @@ _register(
     "hold_until",
     "reverted",
 )
+# the people who may log in to client servers (O4): the public fingerprint and how many servers have the key, no name
+_register("server_access.added", "SSH key added to the server access list", "fingerprint", "servers")
+_register("server_access.removed", "SSH key removed from the server access list", "fingerprint", "servers")
 _register(
     "server.host_key_mismatch",
     "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",
@@ -228,9 +231,8 @@ _register(
     "reason",
     "command",
 )
-_register(
-    "server.ssh_key_generated", "Server SSH key generated (host)", "credential_id", "kind", "fingerprint", "expires_at"
-)
+_register("server.ssh_keys_requested", "Server SSH keys requested", "request_id", "replace")
+_register("server.ssh_key_generated", "Server SSH key generated", "credential_id", "kind", "fingerprint", "expires_at")
 _register(
     "server.ssh_key_rotated",
     "Server SSH key rotated (host)",
@@ -277,7 +279,10 @@ _register(
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
-    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
+    "baseline_status", "baseline_exit", "baseline_changed",
+    "app_status", "app_exit", "app_changed", "env_status", "env_exit",
+    "env_changed", "sites_status", "sites_exit", "sites_changed",
+    "harden_status", "harden_exit", "harden_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
@@ -772,6 +777,13 @@ _register(
     "finance.sales_totals_conflict", "Second sales totals report with the same time and other content: not kept",
     "client_id", "server_id", "period", "payload_sha256", "kept_payload_sha256",
 )  # fmt: skip
+# the daily learning documents (edtech-learning/1): ids, a day, a number and hashes, never a figure
+_register("learning.key_refused", "Learning report refused: the signing key is not trusted", "server_id")
+_register(
+    "learning.conflict", "Second learning report with the same number and other content: not kept",
+    "client_id", "server_id", "day", "revision", "content_sha256", "kept_content_sha256",
+)  # fmt: skip
+_register("learning.collection_changed", "Collecting a client's learning reports turned on or off", "enabled")
 _register(
     "finance.report_key_presented", "Monthly report key presented by a server (stored pending)", "server_id",
     "fingerprint", "rotation",
@@ -1085,6 +1097,14 @@ _register("aireviewer.budget_set", "AI provider budget changed", "provider", "bu
 _register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
 _register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
+
+# --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
+_register("video.library_linked", "Video library linked to a client", "library_ref", "version")
+_register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register(
+    "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
+)
+_register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
