@@ -24,6 +24,7 @@ from tests.video.conftest import (
     make_client,
     path,
     plan,
+    rates,
     sign_in,
     unlink,
 )
