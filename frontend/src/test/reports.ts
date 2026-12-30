@@ -1,4 +1,4 @@
-import type { CrmActivityReport, AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport } from "@/features/reports/reportsApi";
+import type { CrmActivityReport, OperationsReport, AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -169,4 +169,17 @@ export const CRM_ACTIVITY_REPORT: CrmActivityReport = {
   on_time: [82, 79, 74, 71, 76, 84].map((share, i) => ({ month: REPORT_MONTHS[i]!, due: 50, on_time: share / 2, bp: share * 100 })),
   outcomes: [["no_answer", 150], ["interested", 141], ["call_back_later", 118], ["not_interested", 49], ["busy", 47], ["wrong_number", 13]].map(([outcome, count]) => ({ outcome: String(outcome), count: Number(count), share_bp: Math.round((Number(count) * 10_000) / 518) })),
   demos: [[3, 2], [4, 3], [5, 4], [5, 4], [6, 5], [8, 6]].map(([booked, held], i) => ({ month: REPORT_MONTHS[i]!, booked: booked!, held: held! })),
+};
+
+const upRow = (label: string, name: string | null, bp: number | null, down: number | null, bad?: number) => ({ server: { id: label, label }, client: name === null ? null : client(label, name), bp, down_minutes: down, days: Array.from({ length: 27 }, (_, day) => (bp === null ? null : day === bad ? 9720 : 10_000)) });
+const disk = (label: string, used_bp: number | null, status: "passed" | "growing" | "not_growing" | "not_enough_data", days: number | null = null) => ({ server: { id: label, label }, used_bp, forecast: { threshold_pct: 80, status, days, basis_days: 30 } });
+export const OPERATIONS_REPORT: OperationsReport = {
+  period: MONEY_REPORT.period, compared_with: MONEY_REPORT.compared_with, client: null, servers: 8, measured: 7,
+  uptime: { bp: 9992, previous_bp: 9985, down_minutes: 35, rows: [upRow("srv-bluebird", "Bluebird Tutors", 10_000, 0), upRow("srv-sample-01", "Sample Client 01", 10_000, 0), upRow("srv-sample-07", "Sample Academy 07", 9999, 4, 11), upRow("srv-sample-03", "Sample Client 03", 10_000, 0), upRow("srv-sample-12", "Sample Client 12", 9993, 26, 11), upRow("srv-sample-15", "Sample Academy 15", 9999, 5, 11), upRow("srv-staging", null, null, null), upRow("srv-khatwa-ai", "Khatwa AI", 10_000, 0)] },
+  deployments: { hidden: false, worked: 22, failed: 1, success_bp: 9565, previous_bp: 8750, by_month: [[3, 1], [5, 0], [4, 1], [6, 0], [7, 1], [22, 1]].map(([worked, failed], i) => ({ month: REPORT_MONTHS[i]!, worked: worked!, failed: failed! })) },
+  alerts: { hidden: false, count: 10, previous: 13, change_bp: -2308, open: 1, by_kind: [{ kind: "backup.stale", count: 4, open: 1 }, { kind: "health.down", count: 3, open: 0 }, { kind: "rule.disk", count: 2, open: 0 }, { kind: "deploy.failed", count: 1, open: 0 }] },
+  versions: { newest: "v1.4.0", on_newest: 5, unknown: 0, rows: [{ tag: "v1.4.0", published_at: "2026-12-20T09:00:00Z", servers: 5 }, { tag: "v1.3.2", published_at: "2026-12-02T09:00:00Z", servers: 2 }, { tag: "v1.3.0", published_at: "2026-11-12T09:00:00Z", servers: 1 }], pinned: [{ client: client("c9", "Sample Client 09"), tag: "v1.3.0" }] },
+  disks: [disk("srv-sample-12", 8600, "passed"), disk("srv-bluebird", 7400, "growing", 21), disk("srv-sample-01", 5800, "not_growing"), disk("srv-sample-07", 5100, "not_growing"), disk("srv-khatwa-ai", 4400, "not_growing"), disk("srv-sample-03", 3900, "not_growing"), disk("srv-sample-15", 2200, "not_enough_data"), disk("srv-staging", null, "not_enough_data")],
+  response: [420, 405, 390, 410, 360, 310].map((ms, i) => ({ month: REPORT_MONTHS[i]!, ms })),
+  recovery: [42, 31, 55, 18, 14, 12].map((minutes, i) => ({ month: REPORT_MONTHS[i]!, minutes, outages: 3 })),
 };
