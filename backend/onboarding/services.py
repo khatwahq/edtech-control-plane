@@ -14,6 +14,7 @@ There is no network client, no GitHub call and no credential here: "Create brand
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 
 from django.conf import settings
@@ -27,7 +28,17 @@ from rbac import services as rbac
 
 from . import brand_form, brand_rules
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ProblemsFound, StaleVersion, VersionRequired
-from .models import BRAND_STEP, LIVE_STEPS, OPTIONAL_STEPS, STEP_KEYS, STEPS, AssetRole, Onboarding, OnboardingAsset
+from .models import (
+    BRAND_STEP,
+    LIVE_STEPS,
+    OPTIONAL_STEPS,
+    STEP_KEYS,
+    STEPS,
+    AssetRole,
+    BrandEdit,
+    Onboarding,
+    OnboardingAsset,
+)
 from .readiness import progress_of, step_keys, step_numbers
 from .readiness import register as register_check  # noqa: F401  (for the apps that answer a wizard step)
 
@@ -281,6 +292,25 @@ def export_zip(actor, onboarding: Onboarding, *, request=None) -> bytes:
         _require(permissions)
         _record("onboarding.brand_downloaded", request, actor, onboarding.pk, {"step": STEP})
     return buffer.getvalue()
+
+
+# --- for the other apps ---------------------------------------------------------------------------------------------
+
+
+def player_colour(client_id) -> str | None:
+    """The client's main brand colour, as a shade a video player can show (``brand_form.on_dark_bar``): from the last
+    merged brand edit, else from the wizard's finished Brand step. None: the panel holds no finished brand (a client
+    whose brand is code on the platform). The caller has checked its own right to the client; a colour is on the
+    client's public site."""
+    # guard: unscoped-ok: one public colour of a client the caller may already read
+    brand = BrandEdit.objects.filter(client_id=client_id, state=BrandEdit.State.MERGED).order_by("-finished_at")
+    draft = brand.values_list("brand", flat=True).first()
+    if not draft:
+        # guard: unscoped-ok: the same colour, from the wizard
+        done = Onboarding.objects.filter(client_id=client_id, brand_done_at__isnull=False)
+        draft = done.values_list("brand", flat=True).first()
+    colour = brand_form.clean(draft)["color_primary"] if draft else ""
+    return brand_form.on_dark_bar(colour) if re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", colour) else None
 
 
 # --- reading: the wizard's steps and the list's rows ---------------------------------------------------------------

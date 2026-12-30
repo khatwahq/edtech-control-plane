@@ -17,6 +17,7 @@ from django.utils import timezone
 from audit.models import AuditEvent
 from config.celery import app
 from notifications.models import Alert
+from onboarding.models import BrandEdit, Onboarding
 from remote import video_jobs, vstream
 from tests.accounts.conftest import new_client
 from tests.fleet.conftest import make_client
@@ -30,13 +31,21 @@ CREDENTIAL = "made-up-account-credential"
 LIST, NEXT = ("GET", "/api/v1/libraries?page=1"), ("GET", "/api/v1/libraries?page=2")
 CREATE = ("POST", "/api/v1/libraries")
 DOMAINS = ["school.example.test", "www.school.example.test", "dashboard.school.example.test"]
-GOOD = {
+PROTECTED = {
     "require_signed_urls": True,
     "allowed_domains_enabled": True,
     "allowed_domains": DOMAINS,
     "drm_policy": "aes128_signed",
     "basic_drm_enabled": True,
 }
+PLAYER = library_jobs.player("#64748B")  # what a client without a finished brand gets
+HOOK = {
+    "webhook_url": "https://api.school.example.test/api/vstream/webhook/",
+    "webhook_enabled": True,
+    "webhook_events": ["video.uploaded", "video.ready", "video.failed", "video.deleted"],
+}
+GOOD = {**PROTECTED, **PLAYER}
+SENT = {name: value for name, value in GOOD.items() if name not in library_jobs.DRM}
 
 
 class Connection:
@@ -150,7 +159,7 @@ def test_both_switches_are_needed_and_the_new_one_is_off_by_default(owner, schoo
     from config.settings import base
 
     assert base.VIDEO_LIBRARY_ENABLED is False
-    routes = [("get", "job"), ("post", "create"), ("post", "check"), ("post", "apply")]
+    routes = [("get", "job"), *(("post", name) for name in ("create", "check", "apply", "connect"))]
     for billing, library in ((True, False), (False, True)):
         settings.VIDEO_BILLING_ENABLED, settings.VIDEO_LIBRARY_ENABLED = billing, library
         for method, tail in routes:
@@ -162,11 +171,13 @@ def test_both_switches_are_needed_and_the_new_one_is_off_by_default(owner, schoo
 
 def test_who_may_ask_and_who_may_read(viewer, manager, clock, school):
     nobody = sign_in(clock, "video.nobody@example.test", {"clients.view": "all"})
-    for action in ("create", "check", "apply"):  # refused before the body is read, and audited
+    for action in ("create", "check", "apply", "connect"):  # refused before the body is read, and audited
         assert answer(viewer.send("post", path(school, f"library/{action}/"), {"x": 1})) == (403, "permission_denied")
     refused = AuditEvent.objects.filter(action="video.library_job_requested")  # guard: unscoped-ok: test
-    assert {event.outcome for event in refused} == {"refused"} and refused.count() == 3
-    assert viewer.get(path(school, "library/job/")).json() == {"library_version": 0, "job": None}
+    assert {event.outcome for event in refused} == {"refused"} and refused.count() == 4
+    assert viewer.get(path(school, "library/job/")).json() == {
+        "library_version": 0, "library_id": None, "connected_at": None, "server": None, "job": None
+    }  # fmt: skip
     assert nobody.get(path(school, "library/job/")).status_code == 403
 
     response = ask(manager, clock, school, "create", step_up=False)
@@ -175,7 +186,8 @@ def test_who_may_ask_and_who_may_read(viewer, manager, clock, school):
     link(manager, clock, school)
     assert ask(manager, clock, make_client(domain="b.example.test"), "create").status_code == 202
     fresh = sign_in(clock, "video.second@example.test", {"video.view": "all", "video.manage": "all"})
-    assert answer(ask(fresh, clock, school, "apply", 1, step_up=False)) == (403, "step_up_required")
+    for action in ("apply", "connect"):
+        assert answer(ask(fresh, clock, school, action, 1, step_up=False)) == (403, "step_up_required")
     assert ask(fresh, clock, school, "check", 1, step_up=False).status_code == 202  # changes nothing
 
 
@@ -184,6 +196,7 @@ def test_a_request_that_cannot_be_right_is_refused(manager, clock, school):
     assert manager.send("post", path(school, "library/create/"), {"version": 0, "name": "x"}).status_code == 400
     assert answer(ask(manager, clock, school, "create", 3)) == (409, "stale_version")
     assert answer(ask(manager, clock, school, "apply")) == (404, "not_linked")
+    assert answer(ask(manager, clock, school, "connect")) == (404, "not_linked")
     assert answer(ask(manager, clock, make_client(), "create")) == (400, "no_domain")
     assert answer(ask(manager, clock, make_client(domain="www.a.example.test"), "create")) == (400, "domain_not_apex")
     archived = make_client(domain="c.example.test", status="archived")
@@ -219,10 +232,13 @@ def test_a_library_is_created_protected_and_linked(manager, viewer, clock, schoo
     ask(manager, clock, school, "create")
     made = uuid.uuid4()
     others = (200, {"data": [row(name="school-one-old"), row(name="School-One")]})
-    done = work(school, others, EMPTY, (201, {"data": row(made, require_signed_urls=True, drm_policy="aes128_signed")}))
+    changed = (200, {"data": row(made, require_signed_urls=True, drm_policy="aes128_signed")})
+    done = work(school, others, EMPTY, (201, {"data": row(made)}), changed)
     assert ended(done) == ("done", "")
-    assert sent() == [LIST, NEXT, CREATE]
-    assert Connection.calls[2][2] == {"name": "school-one", **GOOD}
+    where = f"/api/v1/libraries/{made}"
+    assert sent() == [LIST, NEXT, CREATE, ("PUT", where)]
+    assert Connection.calls[2][2] == {"name": "school-one", **PROTECTED}
+    assert Connection.calls[3][2] == SENT  # a create has no field for the player; no webhook before a connect
 
     now = linked(school)
     assert (now.library_uuid, now.version, now.linked_by) == (made, 1, manager.user)
@@ -239,7 +255,14 @@ def test_a_library_is_created_protected_and_linked(manager, viewer, clock, schoo
         "allowed_domains": "not_reported",
         "drm_policy": "same",
         "basic_drm_enabled": "not_reported",
+        "player_settings_source": "not_reported",
+        "player_settings": "not_reported",
     }
+    assert body["connected_at"] is None
+    assert body["server"]["command"] == (
+        f"sudo bash /usr/local/lib/edtech/video-install.sh --library {made} "
+        "--site school.example.test,www.school.example.test --staff dashboard.school.example.test"
+    )
     library_jobs.tick()  # recorded once
     assert len(events("video.library_job_finished")) == 1 and not alerts().exists()
 
@@ -327,7 +350,7 @@ def test_a_created_library_that_is_another_clients_is_not_linked(manager, clock,
     taken = uuid.uuid4()
     link(manager, clock, make_client(), taken)
     ask(manager, clock, school, "create")
-    done = work(school, EMPTY, (201, {"data": row(taken)}))
+    done = work(school, EMPTY, (201, {"data": row(taken)}), (200, {"data": row(taken)}))
     assert (*ended(done), linked(school)) == ("failed", "created_not_linked", None)
     assert alerts().count() == 1
 
@@ -419,8 +442,11 @@ def test_a_check_shows_what_differs_and_changes_nothing(manager, clock, school, 
         "allowed_domains": "differs",
         "drm_policy": "differs",
         "basic_drm_enabled": "not_reported",
+        "player_settings_source": "not_reported",
+        "player_settings": "not_reported",
     }
-    assert [item["name"] for item in done.settings_found if item["applied"]] == list(library_jobs.PROTECTION)
+    assert [item["name"] for item in done.settings_found if item["applied"]] == list(SENT)
+    assert [item["group"] for item in done.settings_found] == ["protection"] * 3 + ["drm"] * 2 + ["player"] * 2
     (event,) = events("video.library_job_finished")
     assert event.details["differs"] == ["require_signed_urls", "allowed_domains", "drm_policy"]
 
@@ -432,8 +458,8 @@ def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock,
     done = work(school, (200, {"data": before}), (200, {"data": after}))
     assert ended(done) == ("done", "")
     where = f"/api/v1/libraries/{library}"
-    body = {name: GOOD[name] for name in ("require_signed_urls", "allowed_domains_enabled", "allowed_domains")}
-    assert Connection.calls == [("GET", where, None), ("PUT", where, body)]
+    assert not set(SENT) & {"drm_policy", "basic_drm_enabled"}
+    assert Connection.calls == [("GET", where, None), ("PUT", where, SENT)]
     assert states(done.settings_before)["require_signed_urls"] == "differs"
     assert states(done.settings_found)["require_signed_urls"] == "same"
     assert states(done.settings_found)["drm_policy"] == "differs"  # shown, not fixed
@@ -451,6 +477,7 @@ def test_an_apply_with_nothing_to_put_right_sends_no_change(manager, clock, scho
     [
         ({**GOOD, "drm_policy": "none"}, "drm_changed"),  # what a PUT does to a field it does not name: undocumented
         ({**GOOD, "require_signed_urls": False}, "not_applied"),
+        ({**GOOD, "player_settings_source": "default"}, "not_applied"),
     ],
 )
 def test_an_apply_the_answer_does_not_confirm_fails(manager, clock, school, library, after, reason):
@@ -475,6 +502,196 @@ def test_an_answer_about_another_library_or_of_another_shape_is_refused(manager,
     ask(manager, clock, school, "check", 1)
     done = work(school, (200, {"data": {**row(library), **found}}))
     assert ended(done) == ("failed", "bad_response") and done.settings_found == []
+
+
+# --- the player -----------------------------------------------------------------------------------------------------
+
+
+def test_the_player_never_lets_a_lecture_out_and_keeps_the_watermark():
+    options = PLAYER["player_settings"]["features"]
+    off = {name for name, on in options.items() if not on}
+    assert off == {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
+    assert options["watermark"] is True and len(options) == 27  # all of them are named
+    assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
+
+
+@pytest.mark.parametrize("last", [(422, b"{}"), (500, b""), TimeoutError(), (200, {"data": []}), "answer"])
+def test_a_library_whose_player_was_not_set_is_linked_and_says_so(manager, clock, school, last):
+    ask(manager, clock, school, "create")
+    made = uuid.uuid4()
+    if last == "answer":  # the service says that it did something else
+        last = (200, {"data": row(made, player_settings={"features": {"download": True}})})
+    done = work(school, EMPTY, (201, {"data": row(made)}), last)
+    assert ended(done) == ("failed", "created_not_set_up")
+    assert linked(school).library_uuid == made and len(events("video.library_linked")) == 1
+    assert not alerts().exists()  # the panel shows it, and an apply repairs it
+    ask(manager, clock, school, "apply", 1)
+    assert ended(work(school, (200, {"data": row(made)}), (200, {"data": row(made, **GOOD)}))) == ("done", "")
+
+
+def brand(client, colour, **fields):
+    return Onboarding.objects.create(client=client, brand={"color_primary": colour}, **fields)
+
+
+def colour_sent(call) -> str:
+    return call[2]["player_settings"]["primary_color"]
+
+
+def test_a_new_library_has_the_clients_own_colour(manager, clock, school):
+    brand(school, "#194e6b", brand_done_at=timezone.now())
+    ask(manager, clock, school, "create")
+    made = uuid.uuid4()
+    good = {**GOOD, **library_jobs.player("#30607a")}
+    done = work(school, EMPTY, (201, {"data": row(made)}), (200, {"data": row(made, **good)}))
+    assert ended(done) == ("done", "") and colour_sent(Connection.calls[-1]) == "#30607a"
+
+
+def test_the_last_merged_brand_edit_wins_and_an_unfinished_brand_does_not_count(school):
+    assert library_jobs.colour_of(school) == library_jobs.PLAYER_COLOUR
+    wizard = brand(school, "#aa0000")
+    assert library_jobs.colour_of(school) == library_jobs.PLAYER_COLOUR
+    wizard.brand_done_at = timezone.now()
+    wizard.save()
+    assert library_jobs.colour_of(school) == "#b31a1a"  # lighter: seen on the dark bar
+    for days, state, colour in ((2, "merged", "#0a7d32"), (1, "merged", "#7a3db8"), (0, "refused", "#ff0000")):
+        at = timezone.now() - timedelta(days=days)
+        BrandEdit.objects.create(client=school, state=state, brand={"color_primary": colour}, finished_at=at)
+    assert library_jobs.colour_of(school) == "#7a3db8"
+
+
+def test_after_a_new_brand_a_check_shows_the_old_colour_and_an_apply_changes_it(manager, clock, school, library):
+    wizard = brand(school, "#aa0000", brand_done_at=timezone.now())
+    old = {**GOOD, **library_jobs.player("#b31a1a")}
+    ask(manager, clock, school, "check", 1)
+    wizard.brand = {"color_primary": "#0a7d32"}  # meanwhile: the job keeps the colour it was asked with
+    wizard.save()
+    assert states(work(school, (200, {"data": row(library, **old)})).settings_found)["player_settings"] == "same"
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": row(library, **old)}))
+    assert states(done.settings_found)["player_settings"] == "differs"
+    ask(manager, clock, school, "apply", 1)
+    new = {**GOOD, **library_jobs.player("#0a7d32")}
+    done = work(school, (200, {"data": row(library, **old)}), (200, {"data": row(library, **new)}))
+    assert done.state == "done" and colour_sent(Connection.calls[-1]) == "#0a7d32"
+
+
+def test_a_player_is_compared_by_the_options_the_panel_sets(manager, clock, school, library):
+    ask(manager, clock, school, "check", 1)
+    more = {**PLAYER["player_settings"], "primary_color": "#64748b", "logo_url": "https://x.example.test/a.png"}
+    done = work(school, (200, {"data": row(library, player_settings=more)}))
+    assert states(done.settings_found)["player_settings"] == "same"
+    assert "logo_url" not in str(done.settings_found)
+
+    ask(manager, clock, school, "check", 1)
+    less = {**PLAYER["player_settings"], "features": {"download": False}}
+    assert states(work(school, (200, {"data": row(library, player_settings=less)})).settings_found)[
+        "player_settings"
+    ] == "differs"  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        {"player_settings": "x"},
+        {"player_settings": {"features": []}},
+        {"player_settings": {"features": {"download": 0}}},
+        {"player_settings": {"controls": [1]}},
+        {"player_settings": {"primary_color": "x" * 65}},
+        {"webhook_events": "video.ready"},
+        {"webhook_events": ["<b>"]},
+        {"webhook_url": 5},
+    ],
+)
+def test_a_player_or_a_webhook_that_cannot_be_read_is_not_reported(manager, clock, school, library, found):
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": row(library, **found)}))
+    assert done.state == "done" and set(states(done.settings_found).values()) == {"not_reported"}
+
+
+# --- connect --------------------------------------------------------------------------------------------------------
+
+
+def connect(manager, clock, school, library, *answers):
+    ask(manager, clock, school, "connect", 1)
+    return work(school, *answers)
+
+
+def test_a_connect_sets_the_webhook_and_asks_for_a_test_message(manager, viewer, clock, school, library):
+    good = (200, {"data": row(library, **GOOD, **HOOK)})
+    done = connect(manager, clock, school, library, (200, {"data": row(library, **GOOD)}), good, (200, b"any body"))
+    assert ended(done) == ("done", "")
+    where = f"/api/v1/libraries/{library}"
+    assert Connection.calls == [
+        ("GET", where, None),
+        ("PUT", where, {**SENT, **HOOK}),
+        ("POST", f"{where}/webhooks/test", {}),
+    ]
+    assert states(done.settings_found)["webhook_url"] == "same"
+    body = viewer.get(path(school, "library/job/")).json()
+    assert body["connected_at"] == body["job"]["finished_at"] is not None
+
+    # from now on a change sends the webhook too, and a check shows it
+    ask(manager, clock, school, "apply", 1)
+    work(school, (200, {"data": row(library, **GOOD)}), good)
+    assert Connection.calls[1][2] == {**SENT, **HOOK}
+    ask(manager, clock, school, "check", 1)
+    off = work(school, (200, {"data": row(library, **{**HOOK, "webhook_enabled": False})}))
+    assert states(off.settings_found)["webhook_enabled"] == "differs"
+
+
+def test_connecting_again_sends_only_the_test_message(manager, clock, school, library):
+    good = (200, {"data": row(library, **GOOD, **HOOK)})
+    assert connect(manager, clock, school, library, good, (200, b"")).state == "done"
+    assert [method for method, _ in sent()] == ["GET", "POST"]
+
+
+@pytest.mark.parametrize("last", [(404, b""), (429, b""), (500, b""), TimeoutError()])
+def test_a_test_message_that_was_not_sent_leaves_it_not_connected(manager, clock, school, library, last):
+    done = connect(manager, clock, school, library, (200, {"data": row(library, **GOOD, **HOOK)}), last)
+    assert ended(done) == ("failed", "test_not_sent") and states(done.settings_found)["webhook_url"] == "same"
+    assert done.test_sent is False
+    body = manager.get(path(school, "library/job/")).json()
+    assert body["connected_at"] is None and not alerts().exists()
+
+
+@pytest.mark.parametrize(
+    ("after", "reason"),
+    [({"drm_policy": "none"}, "drm_changed"), ({"require_signed_urls": False}, "not_applied")],
+)
+def test_a_test_message_that_was_not_sent_never_hides_what_the_change_did(
+    manager, clock, school, library, after, reason
+):
+    before = (200, {"data": row(library, **PROTECTED)})
+    changed = (200, {"data": row(library, **{**GOOD, **HOOK, **after})})
+    done = connect(manager, clock, school, library, before, changed, (500, b""))
+    assert ended(done) == ("failed", reason) and done.test_sent is False  # both are kept
+    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+    assert manager.get(path(school, "library/job/")).json()["job"]["test_sent"] is False
+
+
+def test_a_webhook_the_answer_does_not_confirm_is_not_connected(manager, clock, school, library):
+    wrong = row(library, **GOOD, **{**HOOK, "webhook_url": "https://other.example.test/"})
+    done = connect(manager, clock, school, library, (200, {"data": row(library)}), (200, {"data": wrong}), (200, b""))
+    assert ended(done) == ("failed", "not_applied")
+
+
+def test_a_lost_connect_is_unknown(manager, clock, school, library):
+    done = connect(manager, clock, school, library, (200, {"data": row(library)}), TimeoutError())
+    assert ended(done) == ("unknown", "network") and alerts().count() == 1
+    assert sent()[-1][0] == "PUT"  # no test message after it
+
+
+def test_another_library_is_not_connected_by_the_first_ones_connect(manager, clock, school, library):
+    connect(manager, clock, school, library, (200, {"data": row(library, **GOOD, **HOOK)}), (200, b""))
+    type(school).objects.filter(pk=school.pk).update(domain="")  # guard: unscoped-ok: test
+    body = manager.get(path(school, "library/job/")).json()
+    assert (body["library_id"], body["server"]) == (str(library), None)  # linked, and no line without a domain
+    type(school).objects.filter(pk=school.pk).update(domain=DOMAINS[0])  # guard: unscoped-ok: test
+    unlink(manager, clock, school, 1)
+    body = manager.get(path(school, "library/job/")).json()
+    assert (body["library_id"], body["server"]) == (None, None)
+    link(manager, clock, school)
+    assert manager.get(path(school, "library/job/")).json()["connected_at"] is None
 
 
 # --- the credential -------------------------------------------------------------------------------------------------

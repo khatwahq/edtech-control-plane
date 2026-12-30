@@ -202,15 +202,19 @@ class VideoLibraryJob(BaseModel):
     """One request about a client's library at the video service, carried out by the ssh-worker, the only process with
     the account's credential (``remote.video_jobs``; the rules: ``video.library_jobs``).
 
-    ``create`` makes the library and links it; ``check`` reads its settings; ``apply`` reads them and puts the
-    protection and the domains right. ``queued`` -> ``running`` -> ``done``, ``failed`` or ``unknown`` (it was sent, and
-    whether the service did it is not known). A job never runs twice. The row is its own outbox: ``chained_at`` is when
-    the default worker recorded its end in the audit log, which the ssh-worker cannot write."""
+    ``create`` makes the library, links it and sets its player; ``check`` reads its settings; ``apply`` reads them and
+    puts the protection, the domains and the player right; ``connect`` does the same, points the library's webhook at
+    the client's server and asks for a test message.
+
+    ``queued`` -> ``running`` -> ``done``, ``failed`` or ``unknown`` (it was sent, and whether the service did it is not
+    known). A job never runs twice. The row is its own outbox: ``chained_at`` is when the default worker recorded its
+    end in the audit log, which the ssh-worker cannot write."""
 
     class Action(models.TextChoices):
         CREATE = "create"
         CHECK = "check"
         APPLY = "apply"
+        CONNECT = "connect"
 
     class State(models.TextChoices):
         QUEUED = "queued"
@@ -222,17 +226,19 @@ class VideoLibraryJob(BaseModel):
     ACTIVE = (State.QUEUED, State.RUNNING)
 
     client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
-    action = models.CharField(max_length=6, choices=Action.choices)
+    action = models.CharField(max_length=7, choices=Action.choices)
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     name = models.CharField(max_length=63)  # the client's slug and domains as they were asked for
     domains = models.JSONField()
-    # check, apply: the client's library. create: the one made, or the one already there under that name
+    colour = models.CharField(max_length=7, default="#64748B")  # the player's, from the brand as it was then
+    # check, apply, connect: the client's library. create: the one made, or the one already there under that name
     library_uuid = models.UUIDField(null=True, blank=True)
     link_version = models.PositiveIntegerField(null=True, blank=True)  # create: the ``VideoLibrary`` it wrote
     state = models.CharField(max_length=7, choices=State.choices, default=State.QUEUED)
     failure_code = models.CharField(max_length=32, blank=True, default="")
-    settings_before = models.JSONField(default=list, blank=True)  # apply: as read before the change
+    settings_before = models.JSONField(default=list, blank=True)  # apply, connect: as read before the change
     settings_found = models.JSONField(default=list, blank=True)  # as last read (``library_jobs.compare``)
+    test_sent = models.BooleanField(null=True, blank=True)  # connect: did the service take the test's request
     deadline = models.DateTimeField(null=True, blank=True)  # while active: the tick ends a job past it
     finished_at = models.DateTimeField(null=True, blank=True)
     chained_at = models.DateTimeField(null=True, blank=True)

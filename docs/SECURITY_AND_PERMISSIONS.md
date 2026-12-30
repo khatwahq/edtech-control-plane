@@ -2110,6 +2110,7 @@ read or written.
 | create a library and link it (`POST clients/<id>/library/create/`) | `video.manage` | step-up `video.client`; the link's version; not an archived client; no library now; a main domain on record (`no_domain`, `domain_not_apex`); no other job (`job_active`) |
 | read a library's settings (`POST clients/<id>/library/check/`) | `video.manage` | the same, with a library linked. No step-up: it changes nothing |
 | apply the settings (`POST clients/<id>/library/apply/`) | `video.manage` | the same as a check, and the step-up `video.client` |
+| connect the library to the client's server (`POST clients/<id>/library/connect/`) | `video.manage` | the same as an apply |
 | see the newest job (`GET clients/<id>/library/job/`) | `video.view` | read only: codes, ids, the settings wanted and found. Never the credential or an answer as received |
 
 - **The credential.** `VSTREAM_ADMIN_KEY` covers the whole account and could delete every client's library. Only the
@@ -2122,9 +2123,26 @@ read or written.
   only the client's own sites may show videos (the domain, `www.` and `dashboard.`). The whole list is read first: a
   library of that name stops the job (`library_exists`) for a person to decide, and so does a list that cannot be read
   to its end. A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
-- **Apply.** It reads first, then sends signed links and the domains only, and nothing when they are right already. A
+- **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
+  and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
+  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
+  colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
+  the player's dark bar: the same rule as the platform's own players. A client with no finished brand in the panel gets
+  a neutral grey. A job keeps the colour it was asked with. After a brand change a check shows the difference and an
+  apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If
+  that change fails, the library is linked all the same and the job ends `created_not_set_up`; an apply repairs it. The
+  whole player is sent each time: a part of it could reset the rest.
+- **The two secrets the service does not give by API** (the library's API key and the webhook's secret) are typed once
+  by a person on the client's server, by a script of the platform. They never pass through the panel, which shows only
+  the line to run (`server.command`), with the library's id and the client's sites in it.
+- **Connect**, after that: an apply that also sets the webhook (`https://api.<domain>/api/vstream/webhook/` and its four
+  events), then asks the service for a signed test message. `connected_at` says when that was last asked for, not that
+  the message arrived. Once a library is connected, an apply sends the webhook too, so that a change cannot lose it.
+- **Apply.** It reads first, then sends signed links, the domains and the player, and nothing when they are right already. A
   DRM difference is shown and never fixed, because DRM costs money; if the answer shows that DRM changed all the same,
   the job fails with `drm_changed`. A setting that the answer does not hold is `not_reported`.
+  What the change did is judged first: `test_not_sent` is the reason only when the change itself is right, and
+  `test_sent` says it in either case.
 - **Each check runs again** when the ssh-worker takes the job: the switches, the person's permission, the client, its
   slug, its domains and its link. While a job is active, the library is not linked or unlinked by hand.
 - **Audit and alert.** `video.library_job_requested`, `video.library_job_finished`, and for a created library the same
