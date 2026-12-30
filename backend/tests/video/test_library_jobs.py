@@ -710,6 +710,28 @@ def test_after_a_connect_that_was_not_kept_nothing_says_that_all_is_right(manage
     assert manager.get(path(school, "library/job/")).json()["connected_at"] is None  # no test was asked for
 
 
+@pytest.mark.parametrize("last", [(400, b""), (401, b""), (404, b""), (429, b""), (500, b""), TimeoutError()])
+def test_after_a_connect_whose_change_was_refused_the_webhook_is_still_due(manager, clock, school, library, last):
+    before = (200, {"data": row(library, **GOOD)})
+    assert connect(manager, clock, school, library, before, last).state in ("failed", "unknown")
+    ask(manager, clock, school, "check", 1)
+    assert states(work(school, before).settings_found)["webhook_url"] == "not_reported"
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, before, (200, {"data": row(library, **GOOD, **HOOK)}))
+    assert done.state == "done" and Connection.calls[1][2] == {**SENT, **HOOK}
+
+
+def test_a_worker_stopped_at_the_test_message_leaves_the_webhook_due(manager, clock, school, library, monkeypatch):
+    def stopped(library_id):
+        raise RuntimeError
+
+    monkeypatch.setattr(video_jobs.vstream, "send_test_webhook", stopped)
+    right = (200, {"data": row(library, **GOOD, **HOOK)})
+    assert ended(connect(manager, clock, school, library, right)) == ("failed", "worker_error")
+    ask(manager, clock, school, "check", 1)
+    assert states(work(school, right).settings_found)["webhook_url"] == "same"
+
+
 def test_a_connect_that_never_reached_the_settings_makes_no_webhook_due(manager, clock, school, library):
     assert ended(connect(manager, clock, school, library, (401, b""))) == ("failed", "unauthorized")
     ask(manager, clock, school, "check", 1)

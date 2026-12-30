@@ -2138,7 +2138,7 @@ read or written.
   the line to run (`server.command`), with the library's id and the client's sites in it.
 - **Connect**, after that: an apply that also sets the webhook (`https://api.<domain>/api/vstream/webhook/` and its four
   events), then asks the service for a signed test message. `connected_at` says when that was last asked for, not that
-  the message arrived. From the first connect that reached the settings, even one that did not end well, a check shows
+  the message arrived. From the first connect that read the settings, even one whose change was refused, a check shows
   the webhook and an apply sends it too, so that a change cannot lose it and one that was not kept is not called right.
 - **Apply.** It reads first, then sends signed links, the domains and the player, and nothing when they are right already. A
   DRM difference is shown and never fixed, because DRM costs money; if the answer shows that DRM changed all the same,

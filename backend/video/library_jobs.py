@@ -165,13 +165,13 @@ def connected_at(client_id, library_uuid):
 
 
 def webhook_due(client_id, library_uuid) -> bool:
-    """Whether a connect of this library got as far as its settings, even one that did not end well: a person has set
-    up the client's server by then, so the webhook is one of the settings that must be right."""
+    """Whether a connect of this library got as far as reading its settings, even one whose change was then refused or
+    lost: a person has set up the client's server by then, so the webhook is one of the settings that must be right."""
     if library_uuid is None:
         return False
     # guard: unscoped-ok: one fact about a library whose client the caller has locked
     asked = VideoLibraryJob.objects.filter(client_id=client_id, library_uuid=library_uuid, action=A.CONNECT)
-    return asked.filter(Q(state__in=(S.DONE, S.UNKNOWN)) | ~Q(settings_found=[])).exists()
+    return asked.filter(Q(state__in=(S.DONE, S.UNKNOWN)) | ~Q(settings_before=[]) | ~Q(settings_found=[])).exists()
 
 
 def _comparable(value):
