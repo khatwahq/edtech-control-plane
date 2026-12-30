@@ -105,7 +105,7 @@ describe("Business numbers", () => {
   it("names the client as the page's title, with the way back to the list", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve());
     expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
-    expect(within(screen.getByRole("navigation", { name: "breadcrumb" })).getByRole("link", { name: "Business numbers" })).toHaveAttribute("href", "/business");
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Business numbers" })).toHaveAttribute("href", "/business");
   });
 
   it.each(["/business", "/clients/c1/business"])("%s has no English sentence left in Arabic", async (path) => {

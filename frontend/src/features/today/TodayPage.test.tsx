@@ -559,6 +559,17 @@ describe("Today: the keyboard", () => {
     expect(onboarding.getByText("Client C").tagName).toBe("BDI");
   });
 
+  it("says in Arabic an alert it knows, and an onboarding's step, and leaves the others as the server sent them", async () => {
+    const alerts = ["The nightly backup of server web-1 (Sample) failed.", "Something new about web-1."].map((text, index) => ({ ...ALERT, id: `n${index}`, severity: "warning" as const, version: 1, text }));
+    const [first] = FULL.sections.onboardings!.results;
+    open({ sections: { ...FULL.sections, alerts: { ...FULL.sections.alerts!, results: alerts }, onboardings: { ...FULL.sections.onboardings!, results: [{ ...first!, current_step: "Create server" }] } } }, { ...ME, language: "ar" });
+    const rows = await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
+    const said = rows.textContent!.replace(/[\u2066-\u2069]/g, "");
+    expect(said).toContain("النسخة الاحتياطية اليومية بتاعة سيرفر web-1 (Sample) فشلت.");
+    expect(said).toContain("Something new about web-1.");
+    expect(said).toContain("مستني خطوة إنشاء السيرفر");
+  });
+
   it("keeps nothing in the browser's storage", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const user = userEvent.setup();

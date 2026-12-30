@@ -110,7 +110,7 @@ export function InvoicesTab({ clientId, canManage }: { clientId: string; canMana
               <TableHead className={PHONE_CELL}>{tx("Number")}</TableHead>{narrow && <TableHead className={PHONE_CELL}>{tx("Total")}</TableHead>}
               <TableHead>{tx("Month")}</TableHead><TableHead>{tx("Issued on")}</TableHead><TableHead>{tx("Due on")}</TableHead>
               <TableHead>{tx("Status")}</TableHead>{!narrow && <TableHead>{tx("Total")}</TableHead>}<TableHead>{tx("Days overdue")}</TableHead>
-              <TableHead><span className="sr-only">{tx("Open")}</span></TableHead>
+              <TableHead><span className="sr-only">{tx("Open · control")}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

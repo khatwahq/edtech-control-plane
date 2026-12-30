@@ -91,7 +91,7 @@ export function ClientBusinessPage() {
   return (
     <div className="container flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <nav aria-label="breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-t3">
+        <nav aria-label={tx("Breadcrumb")} className="flex min-w-0 items-center gap-1.5 text-[13px] text-t3">
           <Link to="/business" className="hover:text-t1 hover:underline">{tx("Business numbers")}</Link>
           {name && <><ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-3 shrink-0 rtl:rotate-180" /><span dir="auto" className="truncate text-t2">{name}</span></>}
         </nav>

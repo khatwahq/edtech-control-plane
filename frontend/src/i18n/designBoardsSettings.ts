@@ -38,7 +38,7 @@ export const SETTINGS_AR: Record<string, string> = {
   "No clients": "مفيش عملاء",
   "All up to date": "الكل محدّث",
   "Update all": "حدّث الكل",
-  "Edit · section": "تعديل",
+  "Edit · section": "عدّل",
   "Open · section": "افتح",
   "Restore · section": "رجّعها",
   "Archive · section": "أرشفها",
