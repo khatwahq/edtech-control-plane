@@ -87,10 +87,10 @@ def _try(report: Report, name, step, *given) -> None:
 
 def _left(live: set) -> list[tuple]:
     """``(client id, library)`` of the links that ended lately: by the link's own date, not by the last reading, which
-    may be older. An archived client keeps its link and has no date of its own; its row is not changed after that."""
+    may be older. An archived client keeps its link, whose days end with the day it was archived."""
     since = timezone.now() - timedelta(days=FINISH_DAYS)
     ended = Q(unlinked_at__gte=since) | Q(
-        unlinked_at__isnull=True, client__status=Client.Status.ARCHIVED, client__updated_at__gte=since
+        unlinked_at__isnull=True, client__status=Client.Status.ARCHIVED, client__archived_at__gte=since
     )
     # guard: unscoped-ok: the system finishes the days of the libraries that left
     rows = VideoLibrary.objects.filter(ended).order_by().values_list("client_id", "library_uuid").distinct()
@@ -110,8 +110,8 @@ def _finish(client_id, library_uuid, report: Report) -> None:
         # guard: unscoped-ok: the library's client, locked: no link of it changes meanwhile
         client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
         days = _days_of(client, library_uuid, found)
-        if client.status == Client.Status.ARCHIVED:  # its link has no end: its days end with the day it was archived
-            last = timezone.localdate(client.updated_at)
+        if client.archived_at is not None:  # its link has no end: its days end with the day it was archived
+            last = timezone.localdate(client.archived_at)
             days = {day: traffic for day, traffic in days.items() if day <= last}
         rows = _past(client, library_uuid, days, read_at, report)
         VideoUsageReading.objects.bulk_create(rows)  # guard: unscoped-ok: a write on the locked client

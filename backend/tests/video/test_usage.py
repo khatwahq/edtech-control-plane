@@ -20,9 +20,11 @@ from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from fleet import services as fleet
 from fleet.models import Client
 from notifications.models import Alert
 from tests.fleet.conftest import make_client
+from tests.rbac.conftest import as_request
 from tests.remote.test_ssh_worker_config import BASH, REPO, _prod, _service, _ssh_worker
 from tests.test_deploy_env_scripts import check_env, deploy, env_text, valid_env  # noqa: F401
 from tests.test_settings_environments import GOOD_KEK
@@ -311,7 +313,7 @@ def test_one_failing_library_does_not_stop_the_others(owner, time, monkeypatch, 
 def test_clients_archived_or_unlinked_longer_ago_are_not_read(owner, time, school):
     archived, gone, left = make_client(), make_client(), NOON - timedelta(days=8)  # their last days are finished
     linked(owner.user, archived, time)
-    Client.objects.filter(pk=archived.pk).update(status="archived", updated_at=left)  # guard: unscoped-ok: test
+    Client.objects.filter(pk=archived.pk).update(status="archived", archived_at=left)  # guard: unscoped-ok: test
     unlinked(linked(owner.user, gone, time), owner.user, left)
     says(school.link)
     assert run().startswith("video usage: 1 read, 1 rows stored")
@@ -397,12 +399,37 @@ def leaves(row, user, how, when, other, time) -> None:
     kept, time.now = time.now, when
     if how == "archived":
         # guard: unscoped-ok: test
-        Client.objects.filter(pk=row.client_id).update(status="archived", updated_at=when)
+        Client.objects.filter(pk=row.client_id).update(status="archived", archived_at=when)
     else:
         unlinked(row, user, when)
     if how == "moved":
         linked(user, other, time, when + timedelta(hours=30), row.library_uuid)
     time.now = kept
+
+
+def test_an_archived_clients_days_end_with_the_archive_whatever_is_written_to_it_later(owner, time):
+    """A contract that ends after the archive is written on the client's row: no day after the archive becomes its."""
+    client = make_client()
+    row = linked(owner.user, client, time, NOON - timedelta(days=4))
+    says(row, 100, [("2026-03-20", 100, 1)])
+    run()
+    time.now = NOON + timedelta(days=1)
+    fleet.archive_client(owner.user, client, version=client.version, request=as_request(owner.user))
+    client.refresh_from_db()
+    assert client.archived_at == time.now
+    for later in (4, 30):
+        time.now = NOON + timedelta(days=later)
+        assert fleet.mirror_contract_dates(client, start=None, end=time.now.date()) is True
+        days = [("2026-03-21", 900, 5), ("2026-03-22", 50, 1), ("2026-03-24", 60, 1), ("2026-04-02", 70, 1)]
+        says(row, 100, days)
+        run()
+        assert {reading.day for reading in kept(client)} == {date(2026, 3, 20), date(2026, 3, 21)}
+    found = used(client, today=time.now.date())
+    assert found.current.delivery.value is None and found.closed[0].delivery.value == 1_000
+    assert (found.current.delivery.days_missing, found.closed[0].delivery.days_missing) == (0, 0)
+    time.now += timedelta(hours=1)
+    client = fleet.restore_client(owner.user, client, version=client.version, request=as_request(owner.user))
+    assert client.archived_at is None
 
 
 @pytest.mark.parametrize("read_before", [True, False], ids=["read before", "never read"])

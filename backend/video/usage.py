@@ -125,8 +125,11 @@ def of_client(client: Client, links, readings, extras, today: date | None = None
     most = readings.order_by().values_list("library_uuid", "day").annotate(most=Max("bandwidth_bytes"))
     lowered = {(row[0], row[1]) for row in most if row[2] is not None and traffic[row[:2]].bandwidth_bytes < row[2]}
 
+    # an archived client keeps its link, whose days end with the day it was archived
+    last = today if client.archived_at is None else min(today, timezone.localdate(client.archived_at))
+
     def one(month: date) -> MonthUse:
-        end = min(next_month(month) - timedelta(days=1), today)
+        end = min(next_month(month) - timedelta(days=1), last)
         held = {}
         for day in (month + timedelta(days=place) for place in range((end - month).days + 1)):
             mine = [library for library in libraries if holder(links, library, day) == client.pk]
