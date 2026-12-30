@@ -238,7 +238,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
       <div className="grid grid-cols-2 items-start gap-3.5">
         <V2Field label={tx("Amount")} required error={errors.amount ? tx(errors.amount) : null} htmlFor="expense-amount">
           <V2Input id="expense-amount" mono inputMode="decimal" dir="ltr" placeholder="0.00" value={amount} aria-invalid={Boolean(errors.amount) || undefined}
-            onChange={(event) => setAmount(event.target.value)} />
+            onChange={(event) => { setAmount(event.target.value); setCurrency(currency); }} />
         </V2Field>
         <V2Field label={tx("Currency")} required>
           <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />

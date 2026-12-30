@@ -392,7 +392,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
       )}
       <FieldPair>
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
-          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value, ...(!typedDraft.currency && { currency: draft.currency }) })} />
         </Field>
         <CurrencyField value={draft.currency} own={currency} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
       </FieldPair>

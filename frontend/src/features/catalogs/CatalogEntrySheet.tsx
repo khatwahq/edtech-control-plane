@@ -159,7 +159,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
               {prices && (
                 <FieldPair>
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
-                    <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => put({ price: event.target.value })} />
+                    <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
                   <LabeledSelect label={fill("Currency")} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
                     options={codes.map((value) => ({ value, label: currencyLabel(value, language) }))} />

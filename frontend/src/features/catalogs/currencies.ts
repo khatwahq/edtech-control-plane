@@ -28,7 +28,8 @@ export const addableCurrencies = (listed: string[]) => ADDABLE.filter((code) => 
 
 /**
  * The company's one list of currencies (Settings, Catalogs), for every form that offers one: the shown ones, and the
- * record's own even when it is hidden or not in the list. `preselect` is for a new record only.
+ * record's own even when it is hidden or not in the list. `preselect` is for a new record only, and may change when the
+ * list arrives: a form keeps the one it showed as soon as an amount is typed.
  */
 export function useCurrencies(...recorded: (string | null | undefined)[]): { codes: string[]; preselect: string } {
   const listed = useGetCurrenciesQuery().currentData;
