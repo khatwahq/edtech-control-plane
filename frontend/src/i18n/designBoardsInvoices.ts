@@ -83,7 +83,7 @@ export const INVOICES_AR: Record<string, string> = {
   "This amount is too large.": "المبلغ ده كبير زيادة عن اللازم.",
   // an issued invoice corrected after it went out (features/finance/InvoiceCorrection.tsx)
   "Corrected after it went out": "اتصحّحت بعد ما اتصدرت",
-  "Needs a decision": "محتاجة قرار",
+  "Needs a decision · state": "محتاجة قرار",
   "Difference settled": "الفرق اتسوّى",
   "Left as it is": "اتسابت زي ما هي",
   "No difference now": "مبقاش فيه فرق",

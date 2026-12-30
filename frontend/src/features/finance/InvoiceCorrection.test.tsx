@@ -57,6 +57,12 @@ describe("an issued invoice corrected after it went out", () => {
     expect(share).toHaveTextContent(/EGP 800.*EGP 680/);
   });
 
+  it("in Arabic its badge speaks of an invoice, not of two reports that differ", async () => {
+    renderApp("/finance/invoices?invoice=i1", { ...meWith(...ALL), language: "ar" }, serve().handler);
+    expect(await screen.findByText("محتاجة قرار")).toBeVisible();
+    expect(FINANCE_PAGE_AR["Needs a decision"]).toBe("محتاج قرار"); // the conflict page's
+  });
+
   it.each([
     ["a share of the sales has no order count", { orders: null }, ["The month's sales", "Our share of them"]],
     ["an amount per order has no sales", { sales_minor: null }, ["Orders counted", "Our share of them"]],

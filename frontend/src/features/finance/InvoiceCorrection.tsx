@@ -16,7 +16,7 @@ import { PHONE_TABLE } from "./invoiceTable";
 import { useFinanceText } from "./text";
 
 const STATE: Record<CorrectionState, [BadgeTone, string]> = {
-  open: ["warn", "Needs a decision"], settled: ["ok", "Difference settled"], dismissed: ["neutral", "Left as it is"], cleared: ["neutral", "No difference now"],
+  open: ["warn", "Needs a decision · state"], settled: ["ok", "Difference settled"], dismissed: ["neutral", "Left as it is"], cleared: ["neutral", "No difference now"],
 };
 
 /**
