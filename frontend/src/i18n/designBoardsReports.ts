@@ -292,7 +292,7 @@ export const REPORTS_AR: Record<string, string> = {
   "No live client uses Khatwa AI yet": "مفيش عميل لايف بيستخدم Khatwa AI لسه",
   "Compares the one client that was live in both periods": "مقارنة على عميل واحد كان لايف في الفترتين",
   "Compares {clients} that were live in both periods": "مقارنة على {clients} كانوا لايف في الفترتين",
-  "Not counted in this period: a trial, our own, or not live yet. Only its money is here.": "مش محسوب في الفترة دي: لسه في التجربة، أو بتاعنا، أو لسه ما بقاش لايف. فلوسه بس اللي هنا.",
+  "Not counted in this period: a trial, our own, archived, or not live yet. Only its money is here.": "مش محسوب في الفترة دي: لسه في التجربة، أو بتاعنا، أو متأرشف، أو لسه ما بقاش لايف. فلوسه بس اللي هنا.",
   "The first live client you turn it on for shows here after its first recordings.": "أول عميل لايف تشغّله له هيظهر هنا بعد أول تسجيلات.",
   "Do the students who use it do better in exams?": "درجة الامتحان: اللي استخدم الـ AI قصاد الباقي",
   "How are the students' scores spread?": "مستوى الطلاب عامل إزاي؟",

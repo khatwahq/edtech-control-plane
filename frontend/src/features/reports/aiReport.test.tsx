@@ -49,8 +49,8 @@ describe("Reports, Khatwa AI", () => {
   });
 
   it.each([
-    ["en", "Per client and provider", "—Not counted in this period: a trial, our own, or not live yet. Only its money is here."],
-    ["ar", "لكل عميل ومزوّد", "—مش محسوب في الفترة دي: لسه في التجربة، أو بتاعنا، أو لسه ما بقاش لايف. فلوسه بس اللي هنا."],
+    ["en", "Per client and provider", "—Not counted in this period: a trial, our own, archived, or not live yet. Only its money is here."],
+    ["ar", "لكل عميل ومزوّد", "—مش محسوب في الفترة دي: لسه في التجربة، أو بتاعنا، أو متأرشف، أو لسه ما بقاش لايف. فلوسه بس اللي هنا."],
   ] as const)("keeps the money of a client that is not counted, with a dash for each of its numbers (%s)", async (language, title, dash) => {
     const [first, ...rest] = AI_REPORT.by_client;
     inLanguage(language, { by_client: [...rest, { ...first!, counted: false, minutes: null, attempts: null, students: null, score: null }] });
@@ -60,19 +60,19 @@ describe("Reports, Khatwa AI", () => {
   });
 
   it.each([
-    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived. Only its money is counted.", "Counted from 5 Oct 2026."],
-    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف. فلوسه بس هي المحسوبة.", "محسوب من 5 أكتوبر 2026."],
-  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since) => {
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived. Only its money is counted.", "Its students and use are counted from", "5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف. فلوسه بس هي المحسوبة.", "طلابه واستخدامه محسوبين من", "5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since, day) => {
     inLanguage(language, { client: { ...ONE, counted: false, counted_from: null } });
     expect((await screen.findByRole("note")).textContent).toBe(note);
     cleanup();
     inLanguage(language, { client: { ...ONE, counted: true, counted_from: "2026-10-05" } });
-    await waitFor(() => expect(plain()).toContain(since));
+    await waitFor(() => expect(plain()).toContain(`${since} ${day}`));
     expect(screen.queryByRole("note")).toBeNull();
     cleanup();
     inLanguage(language, { client: ONE });
-    await screen.findAllByRole("region");
-    expect(plain()).not.toContain(since.split(" ")[0]);
+    await screen.findByRole("table", { name: language === "ar" ? "لكل عميل ومزوّد" : "Per client and provider" }); // not any region: the toasts' one is there before the numbers are
+    expect(plain()).not.toContain(since);
     expect(screen.queryByRole("note")).toBeNull();
   });
 
@@ -143,12 +143,12 @@ describe("Reports, Khatwa AI", () => {
     expect(screen.getByText("It shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
   });
 
-  it("says that a client is archived when the list of clients says so", async () => {
+  it("says the same of an archived client that never used it, whose own numbers the report is of", async () => {
     const empty = { ...AI_REPORT, client: { id: "c5", name: "Sample Client 05", counted: false, counted_from: null }, subscribed: 0, measured: 0, by_client: [] };
     renderApp("/reports/khatwa-ai?client=c5", meWith(...MAY, "clients.view"), (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
       : url.pathname === "/api/clients/" ? { results: [{ id: "c5", name: "Sample Client 05", status: "archived" }], count: 1, next: null, previous: null } : { results: [], count: 0, next: null, previous: null }));
-    expect(await screen.findByText("Sample Client 05 is archived")).toBeVisible();
-    expect(screen.queryByRole("note")).toBeNull(); // said once
+    expect(await screen.findByText("Sample Client 05 does not use Khatwa AI")).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent("or it is archived");
   });
 
   it("answers whether a minute gets cheaper from the months that are known", async () => {
