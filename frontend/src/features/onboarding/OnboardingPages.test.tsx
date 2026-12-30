@@ -205,8 +205,20 @@ describe("the onboarding wizard (W-1)", () => {
     }
     const SAVED: [string, string] = ["recovery_key_set", "ok"];
 
-    it("set, on no server yet: Prepare adds it by itself, and its fingerprint can be selected", async () => {
-      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", null)] }, SAVED);
+    it.each([["not prepared yet", "next"], ["prepared before the panel recorded this", "done"]] as const)("a server %s: nothing is recorded for it, which is no alarm and asks for nothing", async (_case, state) => {
+      const steps = detail().steps.map((row) => (row.key === "prepare" ? { ...row, state } : row.key === "recovery_key" ? { ...row, state: "done" as const } : row));
+      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", null)], steps }, SAVED);
+      const row = await step.findByRole("listitem");
+      expect(row).toHaveTextContent(`${say("Not recorded yet for this server")}example-co-prod`);
+      expect(row).toHaveClass("bg-soft");
+      expect(row.querySelector("[class*=warn], [class*=bad]")).toBeNull();
+      expect(step.getByText(SET[language])).toBeVisible(); // Prepare adds it, never "prepare it again"
+      expect(step.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { current: "step" })).toHaveTextContent(say("done")); // the step stays done
+    });
+
+    it("set, with no server named: Prepare adds it by itself, and its fingerprint can be selected", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [] }, SAVED);
       expect(await step.findByText(SET[language])).toBeVisible();
       expect(step.getByText(KEY.fingerprint)).toHaveClass("select-all");
       expect(step.queryByRole("list")).toBeNull();
@@ -218,8 +230,8 @@ describe("the onboarding wizard (W-1)", () => {
       ] }, SAVED);
       const rows = (await step.findAllByRole("listitem")).map((row) => row.textContent!.replace(/[\u2066-\u2069]/g, ""));
       expect(rows).toEqual(language === "ar"
-        ? ["مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "لسه مش على السيرفر دهexample-co-new"]
-        : ["The company recovery key was added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "The company recovery key was added to this serverexample-co-media22 Dec 2026", "Not on this server yetexample-co-new"]);
+        ? ["مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح الطوارئ بتاع الشركة اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "مش متسجّل عندنا لسه للسيرفر دهexample-co-new"]
+        : ["The company recovery key was added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "The company recovery key was added to this serverexample-co-media22 Dec 2026", "Not recorded yet for this serverexample-co-new"]);
       expect(step.getAllByText(KEY.fingerprint)).toHaveLength(1);
       expect(step.queryByText(SET[language])).toBeNull();
     });
@@ -229,7 +241,7 @@ describe("the onboarding wizard (W-1)", () => {
       expect(await step.findByText(SET[language])).toBeVisible();
       expect(step.getByText(KEY.fingerprint)).toBeVisible();
       expect(step.queryByRole("list")).toBeNull();
-      expect(step.queryByText(say("Not on this server yet"))).toBeNull();
+      expect(step.queryByText(say("Not recorded yet for this server"))).toBeNull();
     });
 
     it("not set: who sets it, once for the company, and nothing to press", async () => {
