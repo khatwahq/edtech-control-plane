@@ -6,6 +6,6 @@ from __future__ import annotations
 from .models import Expense
 
 
-def holds(code: str) -> bool:
-    # guard: unscoped-ok: a yes or no about one ISO code, for the currencies list's exception
-    return Expense.objects.filter(currency=code).exists()
+def held() -> set[str]:
+    # guard: unscoped-ok: ISO codes alone, for the exchange rates and the currencies list's exception
+    return set(Expense.objects.order_by().values_list("currency", flat=True).distinct())

@@ -135,8 +135,9 @@ def set_rate(
             error.extra = {"replaces": held}
             raise error
         if current is None:  # correcting the pair's rate is never refused, even if a currency of it is hidden now
+            held = in_the_books()
             for code, field in ((from_currency, "from_currency"), (to_currency, "to_currency")):
-                require_listed(code, field, kept=code if in_the_books(code) else None)
+                require_listed(code, field, kept=code if code in held else None)
         rbac.require_session(actor, request)
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
         row = FxRate.objects.create(

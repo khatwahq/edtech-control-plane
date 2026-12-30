@@ -283,6 +283,7 @@ def test_a_rate_is_corrected_and_a_currency_in_the_books_gets_its_next_one(desk)
 def test_one_row_alone_puts_its_currency_in_the_books(desk, held):
     ok(getattr(desk, held)(HELD))
     hide(HELD)
+    assert HELD in desk.actor.get("/api/finance/fx-rates/").json()["currencies_in_use"]
     ok(desk.rate(HELD))
 
 
@@ -291,6 +292,7 @@ def test_a_partners_entry_says_nothing_about_its_currency(desk):
     ok(desk.partner_entry(HELD))
     hide(HELD)
     refused(desk.rate(HELD), "from_currency")
+    assert HELD not in desk.actor.get("/api/finance/fx-rates/").json()["currencies_in_use"]
 
 
 def test_a_loan_in_a_hidden_currency_is_repaid_and_recorded_again_for_that_partner_alone(desk):

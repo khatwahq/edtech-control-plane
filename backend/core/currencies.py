@@ -28,7 +28,7 @@ CODE = "currency_not_listed"
 MESSAGE = "Choose a currency from the list in Settings, Catalogs."
 
 _offered: Callable[[str], bool] | None = None
-_books: list[Callable[[str], bool]] = []
+_books: list[Callable[[], set[str]]] = []
 
 
 class CurrencyNotListed(exceptions.APIException):
@@ -49,15 +49,15 @@ def answered_by(offered: Callable[[str], bool]) -> None:
     _offered = offered
 
 
-def held_by(holds: Callable[[str], bool]) -> None:
-    """``holds``: whether a money row of the calling app is in this currency."""
-    if holds not in _books:
-        _books.append(holds)
+def held_by(held: Callable[[], set[str]]) -> None:
+    """``held``: the currencies the money rows of the calling app are in."""
+    if held not in _books:
+        _books.append(held)
 
 
-def in_the_books(currency: str) -> bool:
-    """Whether money somebody recorded is in this currency: its amounts need each month's rate, hidden or not."""
-    return any(holds(currency) for holds in _books)
+def in_the_books() -> set[str]:
+    """The currencies of the money somebody recorded: its amounts need each month's rate, hidden or not."""
+    return set().union(*(held() for held in _books))
 
 
 def require_listed(currency: str | None, field: str, *, kept: str | None = None) -> None:

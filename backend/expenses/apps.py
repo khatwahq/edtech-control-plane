@@ -18,4 +18,4 @@ class ExpensesConfig(AppConfig):
 
         from . import books
 
-        currencies.held_by(books.holds)
+        currencies.held_by(books.held)
