@@ -107,7 +107,7 @@ export interface OverviewMoney {
 /** The Khatwa AI service's money, in dollars. */
 export interface OverviewAi { hidden: false; why: string | null; currency: string; exponent: number; incomplete: unknown[]; revenue_micro: number | null; cost_micro: number | null; profit_micro: number | null; margin_bp: number | null }
 export interface OverviewReport {
-  period: Span; compared_with: Span | null; client: ClientRef | null;
+  period: Span; compared_with: Span | null; client: AskedClient | null;
   clients: { count: number; reported_today: number; by_month: { month: string; clients: number }[] };
   students: {
     active_30d: number | null; active_7d: number | null; students: number | null; measured: number; clients: number;

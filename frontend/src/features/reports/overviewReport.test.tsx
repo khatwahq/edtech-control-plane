@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -26,6 +26,35 @@ describe("Reports, Overview", () => {
     expect(await kpi("Khatwa AI margin")).toHaveTextContent("73%Cost $257 of $950 revenue");
     expect(await kpi("Live clients")).toHaveTextContent("119 sent a report today");
     expect(await kpi("Students, active in 30 days")).toHaveTextContent(/4,655.*7%.*vs November.*of 7,940/);
+  });
+
+  it.each([
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Only its money is counted.", "Counted from 5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "فلوسه بس هي المحسوبة.", "محسوب من 5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, money, since) => {
+    const show = (changes: Partial<OverviewReport>) => renderApp("/reports/overview?client=c1", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, clients: { ...OVERVIEW_REPORT.clients, count: 1 }, ...changes } : { results: [], count: 0, next: null, previous: null }));
+    const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    const one = { id: "c1", name: "Sample Client 01" };
+    const trial = { ...one, counted: false, counted_from: null };
+    show({ client: trial });
+    expect((await screen.findByRole("note")).textContent).toBe(`${note} ${money}`);
+    cleanup();
+    show({ client: trial, money: { hidden: true }, khatwa_ai: { hidden: true } }); // no money on the page: no word about it
+    expect((await screen.findByRole("note")).textContent).toBe(note);
+    cleanup();
+    show({ client: { ...one, counted: true, counted_from: "2026-10-05" } });
+    await waitFor(() => expect(plain()).toContain(since));
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    show({ client: one });
+    await screen.findAllByRole("region");
+    expect(plain()).not.toContain(since.split(" ")[0]);
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    show({ client: trial, clients: { ...OVERVIEW_REPORT.clients, count: 0 } }); // archived: the page itself says so
+    await waitFor(() => expect(plain()).toContain(one.name));
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it.each([

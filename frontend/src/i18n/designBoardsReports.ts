@@ -230,7 +230,7 @@ export const REPORTS_AR: Record<string, string> = {
   "The 3 largest bring {p} of all the money.": "أكبر 3 عملاء جايبين {p} من كل الإيراد.",
   "The AI service could not be reached.": "معرفناش نوصل لخدمة الـ AI.",
   "The backup of {server} has a problem": "الباك أب بتاع {server} فيه مشكلة",
-  "The first client you add shows here, with its money and its students.": "أول عميل تضيفه هيظهر هنا، بفلوسه وطلابه.",
+  "The first client that goes live shows here, with its money and its students.": "أول عميل يبقى لايف هيظهر هنا، بفلوسه وطلابه.",
   "The last one came {since}": "آخر تقرير وصل {since}",
   "The number of active students did not change.": "عدد الطلاب النشطين ما اتغيّرش.",
   "The other {clients}": "الباقي: {clients}",

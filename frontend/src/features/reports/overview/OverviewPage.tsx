@@ -33,9 +33,10 @@ export function ReportsOverviewPage() {
 
   return (
     <ReportShell current="overview" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.students.measured < data.students.clients}
+      asked={data?.clients.count ? data.client : null} moneyCounts={data && !(data.money.hidden && data.khatwa_ai.hidden)}
       source={data && platformSource({ ...data.students, client: data.client }, language, fill)}>
       <ReportBody query={query} filters={filters}>
-        {(report) => report.clients.count === 0 ? <NoClients client={report.client} text={fill("The first client you add shows here, with its money and its students.")} onAll={() => filters.setClient("")} /> : (
+        {(report) => report.clients.count === 0 ? <NoClients client={report.client} text={fill("The first client that goes live shows here, with its money and its students.")} onAll={() => filters.setClient("")} /> : (
           <>
             {!report.money.hidden && <LeftOut lists={[report.money.collected.without_rate, report.money.owed.without_rate]} />}
             <OverviewKpis report={report} compare={filters.compare} />

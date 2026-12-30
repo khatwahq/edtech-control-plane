@@ -30,7 +30,6 @@ function isEmpty(report: MoneyReport): boolean {
  */
 export function MoneyReportPage() {
   const fill = useFilledBoardText();
-  const { language } = useT();
   const filters = useReportFilters();
   const { clients } = useClientOptions();
   const report = useGetMoneyReportQuery(filters.params);
