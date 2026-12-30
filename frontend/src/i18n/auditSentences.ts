@@ -133,6 +133,7 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "video.plan_recorded": ["Recorded the video plan[ of {t}]", "سجّل باقة الفيديو[ بتاعة {t}]"],
   "video.rates_recorded": ["Recorded what the video service costs us", "سجّل تكلفة خدمة الفيديو"],
   "video.prices_recorded": ["Recorded what we sell the video service for", "سجّل أسعار بيع خدمة الفيديو"],
+  "video.extra_usage_recorded": ["Recorded a client's GPU minutes[ for {month}]", "سجّل دقايق الـ GPU بتاعة عميل[ لشهر {month}]"],
   "learning.key_refused": ["Refused a learning report from the server[ {t}]: its key is not trusted", "رفض تقرير تعليم من السيرفر[ {t}]: مفتاحه مش موثوق"],
   "learning.conflict": ["Refused a second, different learning report[ of {t}] for the same day, and kept the first", "رفض تقرير تعليم تاني مختلف[ للعميل {t}] لنفس اليوم، وساب الأول"],
   "learning.collection_changed": ["Turned the collecting of learning reports on or off[ for {t}]", "شغّل أو قفل تجميع تقارير التعليم[ للعميل {t}]"],
