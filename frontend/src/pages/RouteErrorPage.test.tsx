@@ -2,10 +2,10 @@ import { cleanup, screen, within } from "@testing-library/react";
 
 import { renderApp } from "@/test/renderApp";
 
-const SECRET = "token=abc123 at render (OverviewPage.tsx:12:7)";
+const SECRET = "token=abc123 at render (TodayPage.tsx:12:7)";
 
-vi.mock("@/pages/OverviewPage", () => ({
-  OverviewPage: () => {
+vi.mock("@/features/today/TodayPage", () => ({
+  TodayPage: () => {
     throw new Error(SECRET);
   },
 }));
@@ -14,12 +14,12 @@ describe("route error boundary", () => {
   it("shows a friendly message inside the shell, never the error or its stack", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    renderApp("/overview", { id: "u1", email: "op@example.test", name: "Op", permissions: {} });
+    renderApp("/", { id: "u1", email: "op@example.test", name: "Op", permissions: {} });
     expect(await screen.findByRole("heading", { name: "Something went wrong on this page" })).toBeVisible();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument(); // the shell stays
     expect(screen.getByRole("link", { name: "Back to Today" })).toHaveAttribute("href", "/");
     expect(document.body.textContent).not.toContain("abc123");
-    expect(document.body.textContent).not.toMatch(/OverviewPage\.tsx|Error:|stack/i);
+    expect(document.body.textContent).not.toMatch(/TodayPage\.tsx|Error:|stack/i);
   });
 
   it("says it in Arabic on an Arabic panel", async () => {

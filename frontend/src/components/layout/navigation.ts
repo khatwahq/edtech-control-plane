@@ -1,4 +1,8 @@
-import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark, LayoutDashboard, Library, ListChecks, PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, SlidersHorizontal, Store, Sun, Tags, Target, TrendingUp, type LucideIcon, Users } from "lucide-react";
+import {
+  Activity, ArrowLeftRight, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, GitBranch, Handshake, KeyRound, Landmark,
+  Library, ListChecks, PackageCheck, Pencil, Receipt, Scale, ScrollText, Server, SlidersHorizontal, Store, Sun, Tags, Target,
+  TrendingUp, Users, type LucideIcon,
+} from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
 import { DeploymentsIcon, LeadsIcon, SparkleIcon } from "./boardIcons";
@@ -85,7 +89,6 @@ export const serverListManagers = ["servers.manage"];
 export const listReaders = [...new Set([...packageManagers, ...serverListManagers, ...expenseReaders, ...pipelineReaders])];
 
 export const HOME_ITEM: NavItem = { labelKey: "nav.today", to: "/", icon: Sun };
-export const OVERVIEW_ITEM: NavItem = { labelKey: "nav.overview", to: "/overview", icon: LayoutDashboard };
 
 /**
  * The panel's sections (DECISIONS.md decision 21): Operations, Business, Finance, Admin. Feature PRs add their pages to a group
@@ -195,7 +198,7 @@ export function visibleSidebar(me: Me): { id: SidebarSection["id"]; labelKey?: M
 }
 
 /** Every entry, home first, in sidebar order. */
-export const NAV_ITEMS: NavItem[] = [HOME_ITEM, OVERVIEW_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
+export const NAV_ITEMS: NavItem[] = [HOME_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];
 
 function canOpen(me: Me, { permission, anyPermission, allPermissions }: NavItem): boolean {
   return (!permission || hasPermission(me, permission)) &&

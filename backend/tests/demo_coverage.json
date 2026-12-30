@@ -30,10 +30,7 @@
       "note": "Today: one read, four sections. The owner has an overdue and a due-today follow-up, an open alert, an overdue invoice and an onboarding in progress",
       "api": [{"path": "today/", "check": ["sections.follow_ups.results", "sections.alerts.results", "sections.invoices.results", "sections.onboardings.results"]}]
     },
-    "/overview": {
-      "page": "/overview",
-      "api": ["clients/?page_size=1", "servers/?page_size=1", "releases/?page_size=1", "audit/"]
-    },
+    "/overview": {"exempt": "redirects to Today"},
     "/account": {"page": "/account", "api": ["me/", "auth/sessions/"]},
     "/account/security": {"exempt": "redirects to /account"},
     "/clients/:clientId": {"page": "/clients/{client}", "note": "a redirect to /clients?client=<id> (the suspension proposal's link, PR F6)", "api": ["clients/{client}/"]},

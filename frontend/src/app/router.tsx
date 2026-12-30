@@ -60,7 +60,6 @@ import { DesignSheetPage } from "@/pages/DesignSheetPage";
 import { DesignV2Page } from "@/pages/DesignV2Page";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { TodayPage } from "@/features/today/TodayPage";
-import { OverviewPage } from "@/pages/OverviewPage";
 import { RouteErrorPage } from "@/pages/RouteErrorPage";
 
 export const routes: RouteObject[] = [
@@ -79,9 +78,9 @@ export const routes: RouteObject[] = [
             // Inside the shell: a page that throws shows the error page there, the sidebar and header stay.
             errorElement: <RouteErrorPage />,
             children: [
-              // the page after sign-in: the staff's daily work; the Overview stays one click away
+              // the page after sign-in: the staff's daily work
               { index: true, element: <TodayPage /> },
-              { path: "overview", element: <OverviewPage /> },
+              { path: "overview", element: <Navigate to="/" replace /> },
               { path: "account", element: <AccountPage /> },
               // the v3 building blocks on one page, for reviewing both languages and both themes (no data, no permission)
               { path: "design", element: <DesignSheetPage /> },
