@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
 import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
 import { useCurrencies } from "@/features/catalogs/currencies";
+import { UsualCurrency } from "@/features/catalogs/UsualCurrency";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -259,6 +260,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
         </V2Field>
         <V2Field label={tx("Currency")} required error={money.asks ? tx(ASK_CURRENCY) : errors.currency ? tx(errors.currency) : null}>
           <V2Select label={tx("Currency")} value={currency} onValueChange={(next) => { money.choose(next); setProblems((current) => ({ ...current, currency: "", rate: "" })); }} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={money.asks || Boolean(errors.currency)} options={currencies.options} />
+          <UsualCurrency usual={vendor?.currency} amount={amount} currency={currency} />
           <CurrenciesUnread from={currencies} />
         </V2Field>
       </div>

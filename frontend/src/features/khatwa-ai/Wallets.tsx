@@ -11,6 +11,7 @@ import { useMe } from "@/features/auth/useMe";
 import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
 import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
 import { useCurrencies } from "@/features/catalogs/currencies";
+import { UsualCurrency } from "@/features/catalogs/UsualCurrency";
 import { useGetFxRatesQuery } from "@/features/finance/financeApi";
 import { parseAmount as parseMoney } from "@/features/finance/format";
 import { cairoToday, formatClock, formatDayShort, formatInstantDayShort } from "@/lib/datetime";
@@ -241,7 +242,7 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Paid on")}</FieldLabel><DatePicker aria-label={tx("Paid on")} value={day} display={(chosen) => dayWords(formatDayShort(chosen), language)} onChange={(next) => { if (next) { setDay(next); setAsks(false); setHeld(""); } }} className="h-8 w-full rounded-md border-line-panel px-2.5 text-[13.5px] shadow-none" /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-amount`}>{tx("Amount paid")}</FieldLabel><UnitInput id={`${field}-amount`} autoFocus inputMode="decimal" unit={currency === HOME && language === "ar" ? "ج.م" : currency} value={amount} invalid={problem?.field === "amount"} onChange={(event) => setAmount(event.target.value)} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Currency")}</FieldLabel><Picker label={tx("Currency")} value={currency} onValueChange={(next) => { money.choose(next); setProblem(null); }} placeholder={tx(currencies.loading ? "Loading" : "Choose")} options={currencies.options} />
-              {(money.asks || problem?.field === "currency") && <Problem>{tx(money.asks ? ASK_CURRENCY : problem!.text)}</Problem>}<CurrenciesUnread from={currencies} /></div>
+              {(money.asks || problem?.field === "currency") && <Problem>{tx(money.asks ? ASK_CURRENCY : problem!.text)}</Problem>}<UsualCurrency usual={vendor?.currency} amount={amount} currency={currency} /><CurrenciesUnread from={currencies} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-credit`}>{tx("Dollars the provider added")}</FieldLabel><UnitInput id={`${field}-credit`} inputMode="decimal" unit="USD" value={credit} invalid={problem?.field === "credit"} onChange={(event) => setTypedCredit(event.target.value)} /></div>
             {foreign
               && <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-rate`}>{currency === "USD" ? tx("Pounds for one dollar") : tx("Exchange rate ({currency} to EGP)", { currency })}</FieldLabel><UnitInput id={`${field}-rate`} inputMode="decimal" unit={language === "ar" ? "ج.م" : HOME} value={rate} invalid={problem?.field === "rate"} onChange={(event) => money.typeRate(event.target.value)} /></div>}

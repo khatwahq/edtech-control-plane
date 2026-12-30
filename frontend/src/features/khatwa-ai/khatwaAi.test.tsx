@@ -756,7 +756,7 @@ describe("Khatwa AI: the providers' balances", () => {
 
     describe("a typed amount keeps its currency", () => {
       const LIST = [row("EGP"), row("USD"), row("GBP", false)];
-      const HELD = [{ ...VENDORS[0], billed_in: ["GBP"] }, { ...VENDORS[1], billed_in: [] }];
+      const HELD = [{ ...VENDORS[0], billed_in: ["GBP"] }, { ...VENDORS[1], billed_in: [], currency: "" }, { ...VENDORS[1], id: "v3", name: "Pound biller", billed_in: ["EGP"], currency: "EGP" }];
       const RATE = (code: string) => (code === "USD" ? say("Pounds for one dollar") : say("Exchange rate ({currency} to EGP)").replace("{currency}", code));
       async function start() {
         const sent: Record<string, unknown>[] = [];
@@ -785,6 +785,27 @@ describe("Khatwa AI: the providers' balances", () => {
         await waitFor(() => expect(sent).toHaveLength(1));
         expect(sent[0]).toMatchObject({ vendor: "v2", amount_minor: 10_000, currency: "USD", credit_micro: 130_000_000 });
         expect(sent[0]).not.toHaveProperty("fx_rate");
+      });
+
+      it("says what the vendor usually bills in, while the typed amount is in another currency", async () => {
+        const { user, box, field, sent, choose, amount, save } = await start();
+        const line = () => box.queryByText(language === "ar" ? /^المورّد ده بيحاسب عادةً بـ .*جنيه مصري.*EGP/ : "This vendor usually bills in EGP.");
+        await choose("Vendor", /Pound biller/);
+        expect(line()).toBeNull(); // no amount yet
+        await user.type(amount, "100");
+        expect(line()).toBeVisible();
+        expect(field).toHaveTextContent("USD");
+        await choose("Currency", /EGP/);
+        expect(line()).toBeNull();
+        await choose("Currency", /USD/);
+        expect(line()).toBeVisible();
+        await choose("Vendor", /Other/); // it has no usual currency
+        expect(line()).toBeNull();
+        await choose("Vendor", /Pound biller/);
+        expect(line()).toBeVisible();
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v3", amount_minor: 10_000, currency: "USD" });
       });
 
       it("keeps a currency that is still offered, and its rate", async () => {

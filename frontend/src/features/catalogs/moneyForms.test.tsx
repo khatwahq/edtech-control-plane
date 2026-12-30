@@ -609,6 +609,25 @@ describe.each(BOTH)("a typed amount keeps its currency (%s)", (language) => {
       await send(user, at, SAVE, sent, { vendor: "v2", amount_minor: 10_000, currency: "USD", fx_rate: "50" });
     });
 
+    it("says what the vendor usually bills in, while the typed amount is in another currency", async () => {
+      const user = userEvent.setup();
+      const { sent, at } = await open(user);
+      const line = () => within(at).queryByText(language === "ar" ? /^المورّد ده بيحاسب عادةً بـ .*دولار.*USD/ : "This vendor usually bills in USD.");
+      await pick(user, at, /Sample Cloud/);
+      await choose(user, at, "EGP");
+      expect(line()).toBeNull(); // no amount yet
+      await type(user, at, "Amount", "100");
+      expect(line()).toBeVisible();
+      await nowOn(at, "EGP");
+      await send(user, at, SAVE, sent, { vendor: "v3", amount_minor: 10_000, currency: "EGP" });
+      await choose(user, at, "USD");
+      expect(line()).toBeNull();
+      await choose(user, at, "EGP");
+      expect(line()).toBeVisible();
+      await pick(user, at, /Sample New/); // it has no usual currency
+      expect(line()).toBeNull();
+    });
+
     it("takes the vendor's currency while no amount is typed", async () => {
       const user = userEvent.setup();
       const { sent, at } = await open(user);
