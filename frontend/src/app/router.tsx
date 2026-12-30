@@ -39,6 +39,7 @@ import { ExpenseDetailPage } from "@/features/finance/expenses/ExpenseDetailPage
 import { ExpensesPage } from "@/features/finance/expenses/ExpensesPage";
 import { ProfitLossPage } from "@/features/finance/expenses/ProfitLossPage";
 import { AiReportPage } from "@/features/reports/ai/AiReportPage";
+import { CrmActivityReportPage } from "@/features/reports/crm/CrmActivityReportPage";
 import { SalesReportPage } from "@/features/reports/sales/SalesReportPage";
 import { ReportsIndex } from "@/features/reports/ReportsIndex";
 import { HealthReportPage } from "@/features/reports/health/HealthReportPage";
@@ -149,6 +150,7 @@ export const routes: RouteObject[] = [
               { path: "reports/client-health", element: <RequirePermission allOf={["clients.business_metrics", "finance.view"]}><HealthReportPage /></RequirePermission> },
               { path: "reports/khatwa-ai", element: <RequirePermission allOf={["clients.business_metrics", "aireviewer.view", "aireviewer.costs"]}><AiReportPage /></RequirePermission> },
               { path: "reports/sales", element: <RequirePermission anyOf={crmReaders}><SalesReportPage /></RequirePermission> },
+              { path: "reports/crm-activity", element: <RequirePermission anyOf={crmReaders}><CrmActivityReportPage /></RequirePermission> },
               { path: "reports/money", element: <RequirePermission allOf={revenueReaders}><RequirePermission anyOf={expenseReaders}><MoneyReportPage /></RequirePermission></RequirePermission> },
               { path: "finance/expenses", element: <RequirePermission anyOf={expenseReaders}><ExpensesPage /></RequirePermission> },
               { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },

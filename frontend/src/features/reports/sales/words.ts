@@ -3,7 +3,7 @@ import type { FilledText } from "@/pages/designV2/useBoardText";
 import type { LineFill } from "../kit/tones";
 
 /** The colours of up to six parts, in the boards' order. */
-const FILLS: LineFill[] = ["blue", "blue2", "blue3", "grey", "ink", "pale"];
+const FILLS: LineFill[] = ["blue", "blue2", "blue3", "grey", "pale", "ink"];
 const SHOWN = 5;
 
 export interface Part { key: string; name: string; count: number }

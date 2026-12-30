@@ -89,6 +89,14 @@ export const MONTHS = { en: ["month", "months"] as [string, string], ar: ["شه�
 export const ATTEMPTS = { en: ["attempt", "attempts"] as [string, string], ar: ["محاولة واحدة", "محاولتين", "محاولات", "محاولة"] as [string, string, string, string] };
 export const DAYS = { en: ["day", "days"] as [string, string], ar: ["يوم", "يومين", "أيام", "يوم"] as [string, string, string, string] };
 
+/** The top of an axis of counts: round, and even, so that its middle is a whole number too. */
+export function wholeTop(highest: number): number {
+  for (let power = 1; ; power *= 10) {
+    const top = [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8].map((step) => Math.round(step * power * 10) / 10).find((one) => one >= highest && one % 2 === 0);
+    if (top !== undefined) return top;
+  }
+}
+
 /** The top of a chart's axis: the nearest round number over the highest value. */
 export function axisTop(highest: number): number {
   if (highest <= 0) return 1;

@@ -1,4 +1,4 @@
-import type { AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport } from "@/features/reports/reportsApi";
+import type { CrmActivityReport, AiMoneyFigures, AiReport, EgpAmount, Feature, HealthReason, HealthReport, HealthRow, MoneyReport, OverviewMoney, OverviewReport, SalesReport } from "@/features/reports/reportsApi";
 
 /** The made-up numbers of the Reports boards (Screens 75 to 84), as the server answers them. Not real clients. */
 const egp = (pounds: number, without_rate: EgpAmount["without_rate"] = []): EgpAmount => ({ amount_minor: Math.round(pounds * 100), without_rate });
@@ -154,4 +154,19 @@ export const SALES_REPORT: SalesReport = {
   subjects: { rows: [group("English", 24, 5), group("Maths", 18, 2), group("Science", 12, 1)], others: { subjects: 3, count: 10, won: 1, won_bp: 1000 } },
   sources: { collected: { hidden: false }, rows: [source("facebook", "Facebook", 27, 11, 2, 34, 27000), source("referral", "Referral", 18, 11, 5, 18, 52000), source("whatsapp", "WhatsApp", 12, 6, 1, 26, 16500), source("event", "Event", 7, 3, 1, 21, 15000)], total: { count: 64, demos: 31, won: 9, won_bp: 1406, days_to_win: 23, collected_minor: 11050000 } },
   not_recorded: ["student_count", "source_spend"],
+};
+
+const CALL_SHARES: [number, number[]][] = [[5, [44, 52, 58, 63, 71, 66]], [6, [48, 55, 60, 68, 76, 70]], [0, [40, 49, 54, 61, 74, 72]], [1, [46, 50, 57, 66, 78, 69]], [2, [42, 47, 55, 60, 69, 64]], [3, [38, 45, 49, 52, 55, 48]]];
+const seller = (n: number, calls: number, answered: number, whatsapp: number, demos: number, won: number, won_of_demos_bp: number, first_response_minutes: number, overdue: number) => ({ seller: { id: `u${n}`, name: `Sample Seller ${n}` }, calls, answered_bp: answered * 100, whatsapp, demos, won, won_of_demos_bp, first_response_minutes, overdue });
+export const CRM_ACTIVITY_REPORT: CrmActivityReport = {
+  period: SALES_REPORT.period, compared_with: SALES_REPORT.compared_with, scope: "all",
+  calls: { count: 518, previous: 439, change_bp: 1800 }, answered: { count: 321, bp: 6197, previous_bp: 5900 }, first_response: { median_minutes: 210, leads: 64, not_contacted: 0 }, overdue: { count: 9 },
+  by_week: [["2026-11-07", 16, 8, 1], ["2026-11-14", 18, 10, 1], ["2026-11-21", 20, 9, 2], ["2026-11-28", 17, 12, 1], ["2026-12-05", 22, 13, 2], ["2026-12-12", 24, 14, 2], ["2026-12-19", 19, 11, 1], ["2026-12-26", 26, 16, 3]].map(([from, calls, whatsapp, meetings]) => ({ from: String(from), calls: Number(calls), whatsapp: Number(whatsapp), meetings: Number(meetings) })),
+  by_speed: [{ speed: "under_1h", leads: 14, won: 4, won_bp: 2857 }, { speed: "1h_to_24h", leads: 28, won: 4, won_bp: 1429 }, { speed: "over_24h", leads: 22, won: 1, won_bp: 455 }],
+  call_times: { min_calls: 5, slot_hours: 2, best: { weekday: 1, hour: 18, calls: 14, answered_bp: 7800 }, rows: CALL_SHARES.flatMap(([weekday, shares]) => shares.map((share, i) => ({ weekday, hour: 10 + i * 2, calls: 14, answered_bp: share * 100 }))) },
+  contacts_to_win: [["0", 0], ["1_2", 0], ["3_4", 2], ["5_6", 4], ["7_plus", 3]].map(([contacts, won]) => ({ contacts: String(contacts), won: Number(won) })),
+  sellers: [seller(1, 248, 66, 112, 15, 5, 3333, 246, 3), seller(2, 176, 61, 70, 10, 3, 3000, 132, 2), seller(3, 94, 52, 38, 6, 1, 1667, 540, 4)],
+  on_time: [82, 79, 74, 71, 76, 84].map((share, i) => ({ month: REPORT_MONTHS[i]!, due: 50, on_time: share / 2, bp: share * 100 })),
+  outcomes: [["no_answer", 150], ["interested", 141], ["call_back_later", 118], ["not_interested", 49], ["busy", 47], ["wrong_number", 13]].map(([outcome, count]) => ({ outcome: String(outcome), count: Number(count), share_bp: Math.round((Number(count) * 10_000) / 518) })),
+  demos: [[3, 2], [4, 3], [5, 4], [5, 4], [6, 5], [8, 6]].map(([booked, held], i) => ({ month: REPORT_MONTHS[i]!, booked: booked!, held: held! })),
 };
