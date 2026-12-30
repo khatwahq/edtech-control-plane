@@ -143,12 +143,16 @@ describe("Reports, Khatwa AI", () => {
     expect(screen.getByText("It shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
   });
 
-  it("says the same of an archived client that never used it, whose own numbers the report is of", async () => {
+  it.each([
+    ["en", "archived", "Sample Client 05 does not use Khatwa AI", "It is archived, and there is nothing of its Khatwa AI in this period."],
+    ["ar", "archived", "Sample Client 05 مش بيستخدم Khatwa AI", "العميل ده متأرشف، ومفيش له حاجة على Khatwa AI في الفترة دي."],
+    ["en", "active", "Sample Client 05 does not use Khatwa AI", "It shows here after Khatwa AI is turned on for it and its students record."],
+  ] as const)("does not tell an archived client's reader to turn it on (%s, %s)", async (language, status, title, text) => {
     const empty = { ...AI_REPORT, client: { id: "c5", name: "Sample Client 05", counted: false, counted_from: null }, subscribed: 0, measured: 0, by_client: [] };
-    renderApp("/reports/khatwa-ai?client=c5", meWith(...MAY, "clients.view"), (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
-      : url.pathname === "/api/clients/" ? { results: [{ id: "c5", name: "Sample Client 05", status: "archived" }], count: 1, next: null, previous: null } : { results: [], count: 0, next: null, previous: null }));
-    expect(await screen.findByText("Sample Client 05 does not use Khatwa AI")).toBeVisible();
-    expect(screen.getByRole("note")).toHaveTextContent("or it is archived");
+    renderApp("/reports/khatwa-ai?client=c5", { ...meWith(...MAY, "clients.view"), language }, (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
+      : url.pathname === "/api/clients/" ? { results: [{ id: "c5", name: "Sample Client 05", status }], count: 1, next: null, previous: null } : { results: [], count: 0, next: null, previous: null }));
+    await waitFor(() => expect(plain()).toContain(`${title}${text}`));
+    expect(screen.getByRole("note")).toBeVisible();
   });
 
   it("answers whether a minute gets cheaper from the months that are known", async () => {

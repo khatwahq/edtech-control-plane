@@ -301,6 +301,7 @@ export const REPORTS_AR: Record<string, string> = {
   "Minutes each month": "الدقايق كل شهر",
   "No client sent its Khatwa AI numbers for these days.": "مفيش عميل بعت أرقام Khatwa AI في الأيام دي.",
   "About {attempts} a minute.": "حوالي {attempts} في الدقيقة.",
+  "It is archived, and there is nothing of its Khatwa AI in this period.": "العميل ده متأرشف، ومفيش له حاجة على Khatwa AI في الفترة دي.",
   "It shows here after Khatwa AI is turned on for it and its students record.": "هيظهر هنا لما تشغّل له Khatwa AI وطلابه يسجّلوا.",
   "{client} has run out: offer it a top-up.": "{client} دقايقه خلصت: اعرض عليه شحن.",
   "{clients} have run out: offer them a top-up.": "{clients} دقايقهم خلصت: اعرض عليهم شحن.",
