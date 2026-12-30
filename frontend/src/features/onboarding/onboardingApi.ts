@@ -46,6 +46,8 @@ export interface OnboardingStep {
   hint: string;
   live: boolean;
   state: "done" | "current" | "next";
+  /** It may be skipped; absent from an older server. */
+  optional?: boolean;
   link: string | null;
 }
 
@@ -54,6 +56,8 @@ export interface OnboardingCheck {
   step: string;
   code: string;
   status: "ok" | "blocked" | "warn" | "off";
+  /** Its step may be skipped, so it never holds the client up; absent from an older server. */
+  optional?: boolean;
 }
 
 export interface OnboardingSummary {

@@ -35,6 +35,7 @@ export const STEP_LABELS: Record<string, string> = {
   client: "Client details", contract: "Contract", payment: "Payment", server: "Server", server_setup: "Server setup",
   server_confirm: "Server confirmation", domain: "Domain", team_access: "Team access", recovery_key: "Recovery key",
   prepare: "Preparation", brand: "Brand", deploy: "Deploy",
+  video: "Video",
 };
 
 /** Where each step is done: only routes that exist. */
@@ -63,7 +64,7 @@ export function useNextStep(clientId: string) {
   const onboardings = useGetOnboardingsQuery(undefined, { skip: !allowed });
   const onboardingId = onboardings.currentData?.results.find((row) => row.client.id === clientId)?.id;
   const checksQuery = useGetOnboardingChecksQuery(onboardingId ?? "", { skip: !onboardingId });
-  const checks = checksQuery.currentData?.results;
+  const checks = checksQuery.currentData?.results.filter((check) => !check.optional); // a step the client may skip is never "next", nor counted
   const index = checks ? checks.findIndex((check) => check.status !== "ok" && check.status !== "off") : -1;
   const failed = onboardings.isError ? onboardings : checksQuery.isError ? checksQuery : undefined;
   return {

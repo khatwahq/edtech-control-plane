@@ -192,7 +192,7 @@ describe("Client hub", () => {
 });
 
 const row = (state: string, client_id: string | null = "c1") => ({ id: `s-${state}`, label: state, client_id, state });
-function serveHeader(states: string[], checks: { step: string; status: string }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
+function serveHeader(states: string[], checks: { step: string; status: string; optional?: boolean }[] = [], onboardings = [{ id: "o1", client: { id: "c1", name: "Client A", slug: "client-a" } }]) {
   return (request: Request, url: URL) => {
     if (url.pathname === "/api/monitoring/fleet/") return Response.json({ results: [...states.map((state) => row(state)), row("down", "other")] });
     if (url.pathname === "/api/onboarding/") return Response.json({ results: onboardings });
@@ -230,6 +230,18 @@ describe("Client hub header: health and next step", () => {
     ]));
     const link = await screen.findByRole("link", { name: /Next step: Server setup/ });
     expect(link).toHaveAttribute("href", "/clients/c1?tab=platform");
+  });
+
+  it("a step the client may skip is never the next step, and is not counted", async () => {
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [
+      { step: "client", status: "ok", optional: false }, { step: "video", status: "warn", optional: true }, { step: "brand", status: "warn", optional: false },
+    ]));
+    expect(await screen.findByRole("link", { name: /Next step: Brand/ })).toBeVisible();
+    expect(await screen.findByText("Step 2 of 2 · Brand")).toBeVisible();
+    cleanup();
+    renderApp("/clients/c1", SERVERS_ME, serveHeader([], [{ step: "client", status: "ok" }, { step: "video", status: "warn", optional: true }]));
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Next step/ })).toBeNull());
   });
 
   it("Next step is hidden when every step is ok, without an onboarding row, and without onboarding access", async () => {
