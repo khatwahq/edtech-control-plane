@@ -482,28 +482,6 @@
   "text-gray-900": 1,
   "text-white": 1
  },
- "features/fleet/ClientForm.tsx": {
-  "mr-2": 1
- },
- "features/fleet/HostHold.tsx": {
-  "bg-amber-50": 1,
-  "bg-white": 1,
-  "border-amber-200": 1,
-  "border-amber-300": 1,
-  "text-amber-700": 1,
-  "text-gray-600": 2,
-  "text-gray-900": 1
- },
- "features/fleet/HostKeyDialog.tsx": {
-  "bg-gray-50": 1,
-  "text-gray-900": 1
- },
- "features/fleet/HostWarning.tsx": {
-  "bg-amber-50": 1,
-  "border-amber-200": 1,
-  "text-amber-700": 1,
-  "text-gray-900": 1
- },
  "features/fleet/PanelEndpoints.tsx": {
   "bg-amber-50": 1,
   "bg-gray-50": 1,
