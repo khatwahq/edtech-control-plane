@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -68,10 +68,39 @@ describe("Reports, Client health", () => {
   });
 
   it("says that the client is archived, and leads back to all of them", async () => {
-    const { router } = open({ ...HEALTH_REPORT, client: { id: "x", name: "Old Client" }, clients: 0, measured: 0, rows: [] }, MAY, "/reports/client-health?client=x");
+    const { router } = open({ ...HEALTH_REPORT, client: { id: "x", name: "Old Client", counted: false, counted_from: null }, clients: 0, measured: 0, rows: [] }, MAY, "/reports/client-health?client=x");
     expect(await screen.findByText("Old Client is archived")).toBeVisible();
+    expect(screen.queryByRole("note")).toBeNull(); // said once
     await userEvent.click(screen.getByRole("button", { name: "All clients" }));
     expect(router.state.location.search).toBe("");
+  });
+
+  it.each([
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Its students and use are counted from", "5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "طلابه واستخدامه محسوبين من", "5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, since, day) => {
+    const show = (client: HealthReport["client"]) => renderApp("/reports/client-health?client=c1", { ...meWith(...MAY), language }, (_request, url) => Response.json(url.pathname === "/api/reports/client-health/"
+      ? { ...HEALTH_REPORT, client, clients: 1, measured: 1, rows: HEALTH_REPORT.rows.slice(0, 1) } : { results: [], count: 0, next: null, previous: null }));
+    const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    const one = { id: "c1", name: "Sample Client 01" };
+    show({ ...one, counted: false, counted_from: null });
+    expect((await screen.findByRole("note")).textContent).toBe(note); // and nothing about money: none is on this page
+    expect(plain()).not.toContain(since);
+    cleanup();
+    show({ ...one, counted: true, counted_from: "2026-10-05" });
+    await waitFor(() => expect(plain()).toContain(`${since} ${day}`));
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    show(one);
+    await screen.findByRole("table"); // not a region: the toasts' one is there before the numbers are
+    expect(plain()).not.toContain(since);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("says that no client is live yet, not that there is no client", async () => {
+    open({ ...HEALTH_REPORT, clients: 0, measured: 0, rows: [] });
+    expect(await screen.findByText("No live client yet")).toBeVisible();
+    expect(screen.getByText("The first client that goes live shows here, with a score after its first report.")).toBeVisible();
   });
 
   it("shows what is used, and names what the platform does not report", async () => {

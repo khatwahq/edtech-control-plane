@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -24,8 +24,94 @@ describe("Reports, Overview", () => {
     expect(await kpi("Late")).toHaveTextContent("EGP 1,8501 invoice, 13 days late");
     expect(await kpi("Net profit")).toHaveTextContent("EGP 24,164");
     expect(await kpi("Khatwa AI margin")).toHaveTextContent("73%Cost $257 of $950 revenue");
-    expect(await kpi("Active clients")).toHaveTextContent("119 sent a report today");
+    expect(await kpi("Live clients")).toHaveTextContent("119 sent a report today");
     expect(await kpi("Students, active in 30 days")).toHaveTextContent(/4,655.*7%.*vs November.*of 7,940/);
+  });
+
+  it.each([
+    ["en", "This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived.", "Only its money is counted.", "Its students and use are counted from", "5 Oct 2026."],
+    ["ar", "العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف.", "فلوسه بس هي المحسوبة.", "طلابه واستخدامه محسوبين من", "5 أكتوبر 2026."],
+  ] as const)("says whether the one client is counted, and since when (%s)", async (language, note, money, since, day) => {
+    const show = (changes: Partial<OverviewReport>) => renderApp("/reports/overview?client=c1", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, clients: { ...OVERVIEW_REPORT.clients, count: 1 }, ...changes } : { results: [], count: 0, next: null, previous: null }));
+    const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    const one = { id: "c1", name: "Sample Client 01" };
+    const trial = { ...one, counted: false, counted_from: null };
+    show({ client: trial });
+    expect((await screen.findByRole("note")).textContent).toBe(`${note} ${money}`);
+    cleanup();
+    show({ client: trial, money: { hidden: true }, khatwa_ai: { hidden: true } }); // no money on the page: no word about it
+    expect((await screen.findByRole("note")).textContent).toBe(note);
+    cleanup();
+    show({ client: { ...one, counted: true, counted_from: "2026-10-05" } });
+    await waitFor(() => expect(plain()).toContain(`${since} ${day}`));
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    show({ client: one });
+    await kpi(language === "ar" ? "العميل" : "Client"); // not any region: the toasts' one is there before the numbers are
+    expect(plain()).not.toContain(since);
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    show({ client: trial, clients: { ...OVERVIEW_REPORT.clients, count: 0 } }); // archived: the page itself says so
+    await waitFor(() => expect(plain()).toContain(one.name));
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it.each([
+    ["en", "Live clients", "Client", "Only the clients that are live today: a trial or an archived one is in no month."],
+    ["ar", "عملاء لايف", "العميل", "العملاء اللايف دلوقتي بس: اللي لسه في التجربة أو اتأرشف مش محسوب في أي شهر."],
+  ] as const)("says that the count is of the clients that are live, and not of the one asked for alone (%s)", async (language, live, one, foot) => {
+    const show = (client: OverviewReport["client"]) => renderApp("/reports/overview", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, client } : { results: [], count: 0, next: null, previous: null }));
+    show(null);
+    expect(await kpi(live)).toHaveTextContent("11");
+    expect(screen.getByText(foot)).toBeInTheDocument();
+    cleanup();
+    show({ id: "c1", name: "Sample Client 01" });
+    expect(await kpi(one)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: live })).toBeNull();
+  });
+
+  it.each(["en", "ar"] as const)("cuts a long name in the ring's list at its own end, and keeps it on the page's side (%s)", async (language) => {
+    renderApp("/reports/overview", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? OVERVIEW_REPORT : { results: [], count: 0, next: null, previous: null }));
+    const name = await screen.findByTitle("Khatwa AI");
+    expect(name).toHaveAttribute("dir", "auto");
+    expect(name).toHaveClass("min-w-0", "truncate");
+    expect(name.parentElement).toHaveClass("flex", "min-w-0");
+    expect(name.parentElement).not.toHaveAttribute("dir");
+  });
+
+  it("joins names in Arabic with a word after «و»: it never touches a Latin name or a number", async () => {
+    const rows = ["A", "B", "C"].map((name) => ({ client: { id: name, name }, growth_bp: -2000 }));
+    const { collected } = OVERVIEW_REPORT.week;
+    if (collected.hidden) throw new Error("the sample has its money");
+    const report = { ...OVERVIEW_REPORT,
+      attention: { ...OVERVIEW_REPORT.attention, items: [{ code: "losing_students" as const, count: 7, rows }, ...OVERVIEW_REPORT.attention.items.filter((item) => item.code === "no_report")] },
+      week: { ...OVERVIEW_REPORT.week, collected: { ...collected, clients: 2, rows: ["A", "B"].map((name) => ({ ...collected.rows[0]!, client: { id: name, name } })) } },
+      students: { ...OVERVIEW_REPORT.students, by_week: OVERVIEW_REPORT.students.by_week.map((week, index) => ({ ...week, measured: index === 0 ? 5 : 9 })) } };
+    renderApp("/reports/overview", { ...meWith(...ALL), language: "ar" }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? report : { results: [], count: 0, next: null, previous: null }));
+    await kpi("عملاء لايف");
+    const page = (document.querySelector("main") ?? document.body).textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of ["A نزل 20%، B نزل 20%، وكمان 5 غيرهم", "Sample Client 09 من 9 أيام، وكمان Sample Client 11 من 8 أيام", "أكترهم عند Sample Client 14 وعند Sample Client 03.", "من A ومن B.",
+      "اللي بعتوا تقرير كانوا 5 عملاء في أول أسبوع، وبقوا 9 في الأخير"]) expect(page).toContain(text);
+    expect(page.match(/(?<![\p{Script=Arabic}\p{M}])و\s*[A-Za-z0-9].{0,20}/gu)).toBeNull();
+  });
+
+  it.each([
+    ["en", "What changed this week", /Active students rose by 19\.$/, /Active students rose by 85, the most at Sample Client 14 and Sample Client 03\./],
+    ["ar", "إيه اللي اتغيّر الأسبوع ده", /الطلاب النشطين زادوا 19\.$/, /الطلاب النشطين زادوا 85، أكترهم عند Sample Client 14 وعند Sample Client 03\./],
+  ] as const)("names who moved the students most only among several clients (%s)", async (language, title, alone, together) => {
+    const one = { id: "c1", name: "Sample Client 01" };
+    const show = (changes: Partial<OverviewReport>) => renderApp("/reports/overview", { ...meWith(...ALL), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/overview/" ? { ...OVERVIEW_REPORT, ...changes } : { results: [], count: 0, next: null, previous: null }));
+    const text = async () => (await screen.findByRole("region", { name: title })).textContent!.replace(/[\u2066-\u2069]/g, "");
+    show({});
+    expect(await text()).toMatch(together);
+    cleanup();
+    show({ client: one, week: { ...OVERVIEW_REPORT.week, students: { change: 19, clients: 1, most: [{ client: one, change: 19 }] }, few_active: [] } });
+    expect(await text()).toMatch(alone);
   });
 
   it("lists what needs a person, each with the page where it is dealt with", async () => {

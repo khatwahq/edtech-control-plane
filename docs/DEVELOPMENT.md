@@ -104,6 +104,8 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   `demo-seed-staff…@example.test`, `DEMO-SEED-…`) and a mark the seed sets itself (a note, or its audit tag). Any
   other row with the same name is left alone and listed in the command's output. It never changes the finance
   Settings, the invoice and credit note counters or the release poll's state.
+- Its live clients get a go-live day some months back, once (an older demo gets them on its next run). Reports count a
+  client from that day on; the clients in UAT and the internal one have none and are in no total.
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
   finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
@@ -473,6 +475,8 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 2g. **inbox rows**: the person's own `InboxState` rows by ascending alert id (`notifications.inbox`). A mark takes no
    other lock: it reads the alert without one, and names the revision it was made on.
 2h. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
+2i. **video**: a client's library link and plan are written under its `Client` row (step 2b); a new cost list takes one
+   advisory lock, because the table may hold no row to lock.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's
    included (`accounts.services.lock_sessions`, `revoke_all`), then the request's own session confirmed live by one
    conditional update (`require_live_session`). A path that touches only its own session locks that one row.

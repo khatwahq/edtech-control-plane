@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { currencyWord } from "@/features/finance/expenses/expenseMath";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Mono } from "@/features/finance/expenses/bits";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,15 @@ export function Growth({ bp }: { bp: number }) {
 export function NotMeasuredBox() {
   const tx = useBoardText();
   return <span className="inline-flex items-center whitespace-nowrap rounded-md border border-dashed border-line-panel px-1 py-px text-[11.5px] text-t3 en:px-0.5 en:text-[10.5px]">{tx("Not measured")}</span>;
+}
+
+/** "—" where there is no number to give: why, on hover and for a screen reader. */
+export function Dash({ why }: { why: string }) {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip content={why}><span tabIndex={0} className="text-t3"><span aria-hidden="true">—</span><span className="sr-only">{why}</span></span></Tooltip>
+    </TooltipProvider>
+  );
 }
 
 /** What nobody measured: in words, never a zero. */

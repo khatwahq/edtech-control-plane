@@ -126,7 +126,7 @@ export function ProfitTrendCard({ money }: { money: OverviewMoney }) {
   );
 }
 
-/** How many of today's clients there were at the end of each month. */
+/** How many of the clients that are live today were live at the end of each month. */
 export function ClientsCard({ clients }: { clients: OverviewReport["clients"] }) {
   const fill = useFilledBoardText();
   const { language } = useT();
@@ -138,9 +138,9 @@ export function ClientsCard({ clients }: { clients: OverviewReport["clients"] })
   const months = counted(rows.length, language, MONTHS);
   const sub = added === 0 ? fill("The same number in {months}.", { months }) : fill("From {a} to {b} in {months}.", { a: first.clients, b: last.clients, months });
   return (
-    <ReportCard title={title} sub={sub} foot={fill("Only the clients there are today: an archived one is in no month.")}
-      chart={<Lines whole labels={names} text={countText} series={[{ label: fill("Active clients"), fill: "blue", values: rows.map((row) => row.clients) }]} />}
-      table={<ReportTable label={title} columns={[{ key: "month", head: fill("Month") }, { key: "clients", head: fill("Active clients") }]}
+    <ReportCard title={title} sub={sub} foot={fill("Only the clients that are live today: a trial or an archived one is in no month.")}
+      chart={<Lines whole labels={names} text={countText} series={[{ label: fill("Live clients"), fill: "blue", values: rows.map((row) => row.clients) }]} />}
+      table={<ReportTable label={title} columns={[{ key: "month", head: fill("Month") }, { key: "clients", head: fill("Live clients") }]}
         rows={rows.map((row, index) => ({ key: row.month, cells: [names[index], <span key="n" className="font-mono">{countText(row.clients)}</span>] }))} />} />
   );
 }

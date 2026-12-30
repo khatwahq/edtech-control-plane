@@ -21,6 +21,8 @@ export interface Me {
   /** The user's own display settings, kept on the server; null = follow the browser (language) or the system (theme). */
   language?: "ar" | "en" | null;
   theme?: "light" | "dark" | null;
+  /** The sidebar as this user left it, on every computer; null = never chosen, so open. */
+  sidebar?: "open" | "closed" | null;
 }
 
 /** The single API slice; feature endpoints are added with injectEndpoints. */

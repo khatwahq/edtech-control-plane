@@ -748,11 +748,12 @@ def report_sender(request, now: datetime, path: str):
     return ingest.sender(request, now, path, IN_SERVICE)
 
 
-def report_body_problem(request, max_bytes: int):
-    """The live report's step 4 (JSON, no encoding, a length, at most ``max_bytes``) for another path, or None."""
+def report_body_problem(request, max_bytes: int, encodings: tuple[str, ...] = ("identity",)):
+    """The live report's step 4 (JSON, no encoding, a length, at most ``max_bytes``) for another path, or None. A path
+    that names other ``encodings`` unpacks the body itself, within its own limit."""
     from . import ingest
 
-    return ingest.body_problem(request, max_bytes)
+    return ingest.body_problem(request, max_bytes, encodings)
 
 
 # --- the clients list (clientlist) -----------------------------------------------------------------------------------
@@ -811,10 +812,10 @@ def newest_speaking(reports: dict, day) -> dict | None:
     return business.newest_speaking(reports, day)
 
 
-def first_speaking_day(user):
+def first_speaking_day(user, client=None):
     from . import business
 
-    return business.first_speaking_day(user)
+    return business.first_speaking_day(user, client)
 
 
 def uptime_of(user, key: str, servers: list, first, last) -> dict:

@@ -39,7 +39,7 @@ export function ReportEmpty({ icon: Icon, title, text, children }: { icon: Lucid
 /** A page of clients with none in it: there is none yet, or the one asked for is archived. */
 export function NoClients({ client, text, onAll }: { client: ClientRef | null; text: string; onAll: () => void }) {
   const fill = useFilledBoardText();
-  if (!client) return <ReportEmpty icon={Users} title={fill("No client yet")} text={text} />;
+  if (!client) return <ReportEmpty icon={Users} title={fill("No live client yet")} text={text} />;
   return (
     <ReportEmpty icon={Archive} title={fill("{name} is archived", { name: client.name })} text={fill("The reports are about the clients there are now.")}>
       <Button size="compact" className="h-7 px-3" onClick={onAll}>{fill("All clients · report")}</Button>

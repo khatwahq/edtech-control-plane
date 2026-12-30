@@ -29,7 +29,8 @@ export function Donut({ slices, children }: { slices: Slice[]; /** What stands i
         {slices.map((one) => (
           <li key={one.key} className="grid grid-cols-[9px_minmax(0,1fr)_62px_40px] items-center gap-x-2.5 text-[12.5px]">
             <span aria-hidden="true" className={cn("size-[9px] rounded-[3px]", FILL[one.fill])} />
-            <span className="truncate leading-[1.7] text-t2">{one.label}</span>
+            {/* the page's side, and cut at the name's own end: an English name in an Arabic page too */}
+            <span className="flex min-w-0 leading-[1.7] text-t2"><span dir="auto" title={one.label} className="min-w-0 truncate">{one.label}</span></span>
             <Mono className="font-semibold text-t1">{one.short}</Mono>
             <Mono className="text-[11.5px] text-t3">{percentOf((one.value / total) * 10_000)}</Mono>
           </li>

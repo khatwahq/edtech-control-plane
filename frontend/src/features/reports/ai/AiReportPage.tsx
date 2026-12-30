@@ -7,11 +7,11 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Change, KpiCard, NotMeasured } from "../kit/Figures";
 import { ReportBody } from "../kit/ReportFrame";
 import { ReportShell } from "../kit/ReportShell";
-import { NoClients, ReportEmpty } from "../kit/ReportStates";
+import { ReportEmpty } from "../kit/ReportStates";
 import { UnknownCard } from "../kit/UnknownCard";
 import { type AiReport, useGetAiReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { againstText, CLIENTS, counted, countText, percentOf } from "../words";
+import { againstText, CLIENTS, counted, countText, percentOf, sinceText } from "../words";
 import { CostCard, DaysCard, LeftCard, ScoreCard } from "./AiCards";
 import { AiClientsCard } from "./AiClientsCard";
 import { UNKNOWN, whyText } from "./words";
@@ -26,21 +26,25 @@ export function AiReportPage() {
   const fill = useFilledBoardText();
   const { language } = useT();
   const filters = useReportFilters();
-  const { clients } = useClientOptions();
+  const { clients, loaded } = useClientOptions();
   const query = useGetAiReportQuery(filters.params);
   const data = query.isError ? undefined : query.currentData;
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
-  // the answer does not say that a client is archived; the list of clients does, for a reader of it
-  const listed = clients.find((client) => client.id === data?.client?.id);
-  const archived = data?.client != null && clients.length > 0 && clients.length < 200 && (!listed || listed.status === "archived");
+  // the answer does not say that a client is archived; the list of clients leaves out only those, for a reader of it and when it is whole
+  const missing = data?.client?.counted === false && chosen.length > 0;
+  const archived = missing && loaded && clients.length < 200;
+  const whyEmpty = archived ? "It is archived, and there is nothing of its Khatwa AI in this period."
+    : missing ? "There is nothing of its Khatwa AI in this period."
+      : data?.client ? "It shows here after Khatwa AI is turned on for it and its students record." : "A live client shows here after Khatwa AI is turned on for it and its students record.";
 
   return (
     <ReportShell current="khatwa-ai" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.subscribed}
-      source={data && (data.client ? fill("Platform numbers: {name} only.", { name: data.client.name })
+      asked={data?.client} moneyCounts
+      source={data && (data.client ? fill("Platform numbers: {name} only.", { name: data.client.name }) + sinceText(data.client, language, fill)
         : fill("{clients} on Khatwa AI, {n} sent its numbers this week.", { clients: counted(data.subscribed, language, CLIENTS), n: data.measured }))}>
       <ReportBody query={query} filters={filters}>
-        {(report) => isEmpty(report) && archived ? <NoClients client={report.client} text="" onAll={() => filters.setClient("")} /> : isEmpty(report) ? (
-          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No client uses Khatwa AI yet")} text={report.client ? fill("It shows here after Khatwa AI is turned on for it and its students record.") : fill("The first client you turn it on for shows here after its first recordings.")} />
+        {(report) => isEmpty(report) ? (
+          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI")} text={fill(whyEmpty)} />
         ) : (
           <>
             <AiKpis report={report} compare={filters.compare} />
@@ -62,8 +66,12 @@ function AiKpis({ report, compare }: { report: AiReport; compare: boolean }) {
   const { students } = report;
   const totals = report.money.totals;
   const none = <span className="text-[16px] font-medium tracking-normal"><NotMeasured /></span>;
+  // the change is of the clients that were live in both periods, not of all that the number counts; one client alone needs no such line
+  const basis = (n: number | null | undefined) => (report.client || typeof n !== "number" ? null
+    : <span className="block">{n === 1 ? fill("Compares the one client that was live in both periods") : fill("Compares {clients} that were live in both periods", { clients: counted(n, language, CLIENTS) })}</span>);
   const card = (label: string, one: AiReport["minutes"]) => (
-    <KpiCard label={label} sub={!before || one.count === null ? null : one.change_bp === null ? fill("Nothing to compare with") : <Change bp={one.change_bp} against={againstText(before, language, fill)} />}>
+    <KpiCard label={label} sub={!before || one.count === null ? null : one.change_bp === null || one.compared_clients === 0 ? fill("Nothing to compare with")
+      : <><Change bp={one.change_bp} against={againstText(before, language, fill)} />{basis(one.compared_clients)}</>}>
       {one.count === null ? none : countText(one.count)}
     </KpiCard>
   );
