@@ -24,7 +24,7 @@ async function clientsList(request: Request, url: URL, handler: Handler): Promis
     : { ...body, results: body.results.map((row) => ({ health: hidden, version_running: hidden, share: hidden, package: hidden, ...row })) });
 }
 
-/** The list every money form offers (Settings, Catalogs): a test that needs another one answers `/api/catalogs/currencies/` itself. */
+/** The list every money form offers (Settings, Lists): a test that needs another one answers `/api/catalogs/currencies/` itself. */
 const CURRENCIES = ["EGP", "USD", "EUR", "SAR", "AED", "GBP"].map((name, order) => ({ id: name, name, order, is_active: true, is_default: name === "EGP", version: 1, servers: null }));
 
 /**

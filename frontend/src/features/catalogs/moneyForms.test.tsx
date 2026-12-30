@@ -14,7 +14,7 @@ import { api as panelApi } from "@/lib/api/api";
 import { apiError, chooseOption, meWith, optionsOf, page } from "@/test/api";
 import { renderApp, renderPart } from "@/test/renderApp";
 
-// Every form that takes a currency offers the list of Settings, Catalogs. Made-up people, vendors and amounts.
+// Every form that takes a currency offers the list of Settings, Lists. Made-up people, vendors and amounts.
 type Language = "en" | "ar";
 const BOTH = ["en", "ar"] as const;
 const WORDS: Record<string, string> = { ...AI_AR, ...BOARD_AR, ...FINANCE_PAGE_AR };
@@ -24,7 +24,8 @@ const say = (language: Language, text: string) => {
   if (!WORDS[text]) throw new Error(`No Arabic for "${text}"`);
   return WORDS[text];
 };
-const NOT_LISTED = "Choose a currency from the list in Settings, Catalogs.";
+const NOT_LISTED = "Choose a currency from the list in Settings, Lists.";
+const SERVER_SAYS = "Choose a currency from the list in Settings, Catalogs."; // backend core/currencies.py
 
 const row = (name: string, over: object = {}) => ({ id: name, name, order: 1, is_active: true, is_default: false, version: 1, servers: null, ...over });
 const LIST = [row("EGP", { is_default: true }), row("USD"), row("GBP", { is_active: false })];
@@ -32,7 +33,7 @@ const listed = (rows: object[]) => Response.json({ results: rows });
 /** The server's answer to a currency that is not on the list: the field, and each part of a dotted one. */
 const refused = (field: string) => {
   const names = field.split(".").map((_, index, parts) => parts.slice(0, index + 1).join("."));
-  return apiError(400, "currency_not_listed", { message: NOT_LISTED, fields: Object.fromEntries(names.map((name) => [name, [NOT_LISTED]])) });
+  return apiError(400, "currency_not_listed", { message: SERVER_SAYS, fields: Object.fromEntries(names.map((name) => [name, [SERVER_SAYS]])) });
 };
 
 const NAMES = {
@@ -93,7 +94,9 @@ function api(refuse?: string, currencies: () => Response = () => listed(LIST)) {
     return undefined;
   };
 }
-const as = (language: Language, ...keys: string[]) => ({ ...meWith(...keys), language });
+let also: string[] = []; // held beside what a form needs
+afterEach(() => { also = []; });
+const as = (language: Language, ...keys: string[]) => ({ ...meWith(...keys, ...also), language });
 
 /** The shell sets the language of a page; a part alone sets its own. */
 function In({ language, children }: { language: Language; children: ReactNode }) {
@@ -458,6 +461,12 @@ describe.each(BOTH)("the money forms (%s)", (language) => {
     const offered = (await offeredBy(user, box)).filter((name) => name !== say(language, "Each version's currency"));
     expectNames(offered.slice(-form.offers.length), language, form.offers);
     expect(offered.filter((name) => name !== say(language, "Choose"))).toHaveLength(form.offers.length);
+  });
+
+  it.each(CASES)("%s links to the list it offers, for whoever may open it", async (_name, form) => {
+    also = ["servers.manage"];
+    const at = await form.open(userEvent.setup(), language, api());
+    await waitFor(() => expect(at.querySelector('a[href="/catalogs?list=currencies"][target="_blank"]')).toBeVisible());
   });
 
   it.each(EACH)("%s says a refused %s under \"%s\", in the person's words", async (_name, refusal, label, form) => {

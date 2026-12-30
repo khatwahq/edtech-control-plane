@@ -646,6 +646,14 @@ describe("Khatwa AI: the providers' balances", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("a top-up links to the vendors and to the currencies it offers, for whoever may open them", async () => {
+    walletApp([...BUYER, "servers.manage"], walletsOf());
+    await userEvent.setup().click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    expect(await box.findByRole("link", { name: "Manage this list: Currencies" })).toHaveAttribute("href", "/catalogs?list=currencies");
+    expect(box.getByRole("link", { name: "Manage this list: Vendors" })).toBeVisible();
+  });
+
   it("with no vendor yet, links to the vendors, and offers the one added there", async () => {
     const user = userEvent.setup();
     let vendors: unknown[] = [];
@@ -889,7 +897,7 @@ describe("Khatwa AI: the providers' balances", () => {
       await user.type(box.getByLabelText(say("Amount paid")), "25");
       await user.type(box.getByLabelText(say("Pounds for one dollar")), "48");
       await user.click(box.getByRole("button", { name: say("Record a top-up") }));
-      expect(await box.findByText(say("Choose a currency from the list in Settings, Catalogs."))).toBeVisible();
+      expect(await box.findByText(say("Choose a currency from the list in Settings, Lists."))).toBeVisible();
       if (name === "fx_currency") expect(box.getByLabelText(say("Pounds for one dollar"))).toBeInvalid();
       else expect(field.parentElement).toContainElement(box.getByRole("alert"));
     });

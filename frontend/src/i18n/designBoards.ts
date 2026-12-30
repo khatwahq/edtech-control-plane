@@ -521,7 +521,7 @@ const BASE_AR: Record<string, string> = {
  "Too many requests. Wait a little and try again.": "طلبات كتير أوي. استنى شوية وجرّب تاني.",
  "Every total is in EGP: it stays on the list, with its code.":
    "كل الإجماليات بالجنيه المصري (EGP)، فلازم يفضل في القايمة بنفس الكود.",
- "Choose a currency from the list in Settings, Catalogs.": "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
+ "Choose a currency from the list in Settings, Lists.": "اختار عملة من القايمة اللي في الإعدادات، القوايم.",
  "It no longer exists. Reload the page.": "ده مبقاش موجود. حمّل الصفحة تاني.",
  "Some fields are not part of this form.": "في خانات مش من الفورم ده.",
  "Send the values as text.": "ابعت القيم كنص.",

@@ -41,7 +41,7 @@ export interface CurrencyChoices {
 }
 
 /**
- * The company's one list of currencies (Settings, Catalogs), for every form that offers one: the shown ones, then the
+ * The company's one list of currencies (Settings, Lists), for every form that offers one: the shown ones, then the
  * record's `own` that the list hides or no longer has, marked so. The list is never guessed: while it is not read, only
  * `own` is offered. A form keeps the currency it showed as soon as an amount is typed: the default may change after that.
  */

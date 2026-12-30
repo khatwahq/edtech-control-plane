@@ -64,7 +64,7 @@ export const messages: Record<string, string> = {
   signed_out_elsewhere: "You signed out in another tab. Sign in again.",
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
-  currency_not_listed: "Choose a currency from the list in Settings, Catalogs.", // backend core/currencies.py
+  currency_not_listed: "Choose a currency from the list in Settings, Lists.", // backend core/currencies.py
   currency_of_totals: "Every total is in EGP: it stays on the list, with its code.",
 };
 
@@ -83,7 +83,8 @@ export function describeApiError(error: unknown): string {
 export function fieldErrors(error: unknown): Record<string, string[]> {
   const fields = (error as Partial<ApiError> | null)?.fields;
   if (!fields || typeof fields !== "object") return {};
-  return Object.fromEntries(Object.entries(fields).filter(([, values]) =>
-    Array.isArray(values) && values.every((value) => typeof value === "string"),
-  ));
+  const read = Object.entries(fields).filter(([, values]) => Array.isArray(values) && values.every((value) => typeof value === "string"));
+  // the panel's own words: they name the tab as the menu does, whatever the server calls it
+  const unlisted = (error as Partial<ApiError>).code === "currency_not_listed";
+  return Object.fromEntries(unlisted ? read.map(([name]) => [name, [messages.currency_not_listed!]]) : read);
 }

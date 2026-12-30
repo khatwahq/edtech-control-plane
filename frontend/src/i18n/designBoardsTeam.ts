@@ -93,6 +93,7 @@ export const TEAM_AR: Record<string, string> = {
   "See a client's business numbers": "يشوف أرقام شغل العميل",
   "Export clients' daily numbers as a file": "يصدّر أرقام العملاء اليومية في ملف",
   "Export clients as a file, contacts hidden": "يصدّر العملاء في ملف، من غير بيانات الاتصال",
+  "Export leads as a file, phones hidden": "يصدّر العملاء المحتملين في ملف، من غير أرقام التليفونات",
   "Move a client to Live": "ينقل العميل للتشغيل الفعلي",
   "Suspend a client or end its suspension": "يوقف عميل أو ينهي إيقافه",
   "Edit the packages and choose a client's package": "يعدّل الباقات ويختار باقة العميل",

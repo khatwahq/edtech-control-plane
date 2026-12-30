@@ -11,6 +11,7 @@ export const PERMISSION_GROUPS: { title: string; texts: Record<string, string> }
       "crm.manage": "Create, edit and move leads, and see their contacts",
       "crm.assign": "Assign and reassign leads",
       "crm.archive": "Archive leads and bring them back",
+      "crm.export": "Export leads as a file, phones hidden",
       "crm.delete": "Delete leads (they can be restored)",
       "crm.restore": "Restore deleted leads",
       "crm.view_deleted": "See the deleted leads",
