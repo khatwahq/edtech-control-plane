@@ -185,7 +185,7 @@ def test_neither_the_queries_nor_the_rows_read_grow_with_the_leads(clock, module
     def add() -> None:
         """The same leads again: open, stuck and lost, each with a call and a late follow-up."""
         acts = []
-        for n in range(12):
+        for n in range(24):  # 12 stuck: more than the report names
             row = make_prospect(boss, name="Same", subject="English", source_id="referral")
             came = NOW - timedelta(days=40)
             end = {"stage_id": "lost", "lost_at": came, "lost_reason_id": "price"} if n % 2 else {}
