@@ -27,8 +27,8 @@ from rbac import services as rbac
 
 from . import brand_form, brand_rules
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, ProblemsFound, StaleVersion, VersionRequired
-from .models import BRAND_STEP, LIVE_STEPS, STEP_KEYS, STEPS, AssetRole, Onboarding, OnboardingAsset
-from .readiness import progress_of
+from .models import BRAND_STEP, LIVE_STEPS, OPTIONAL_STEPS, STEP_KEYS, STEPS, AssetRole, Onboarding, OnboardingAsset
+from .readiness import progress_of, step_keys
 from .readiness import register as register_check  # noqa: F401  (for the apps that answer a wizard step)
 
 KEY = "clients.onboard"  # every route of the wizard, and the Today section, needs it at the ``all`` scope
@@ -132,7 +132,7 @@ def problems_of(onboarding: Onboarding) -> dict[str, list[str]]:
 def leave_at(actor, onboarding: Onboarding, step, *, version: int | None, request=None) -> Onboarding:
     """Keeps the step the person is on, for the next visit. It says nothing about what is done. The step already kept:
     nothing is written."""
-    if not isinstance(step, str) or step not in STEP_KEYS:
+    if not isinstance(step, str) or step not in step_keys():
         raise Invalid("Choose one of the wizard's steps.", "unknown_step")
     with transaction.atomic(), audit.batch():
         actor, permissions = rbac.lock_actor(actor)
@@ -286,20 +286,29 @@ def export_zip(actor, onboarding: Onboarding, *, request=None) -> bytes:
 # --- reading: the wizard's steps and the list's rows ---------------------------------------------------------------
 
 
+def _needed(progress: dict) -> dict:
+    """The progress of the steps a client cannot skip."""
+    return {key: done for key, done in progress.items() if key not in OPTIONAL_STEPS}
+
+
 def resume_step(row: Onboarding, progress: dict) -> str | None:
     """The step to open: where the person left, unless it is done meanwhile; then the first step not done. A step nobody
-    checked, or that this person may not know about, is not called open. None: nothing known is left to do."""
-    if row.current_step in STEP_KEYS and progress[row.current_step] is not True:
+    checked, or that this person may not know about, is not called open, nor is an optional one. A saved step that the
+    wizard does not have now (not in ``progress``) counts as none. None: nothing known is left to do."""
+    if row.current_step in progress and progress[row.current_step] is not True:
         return row.current_step
-    return next((key for key in STEP_KEYS if progress[key] is False), None)
+    return next((key for key, done in _needed(progress).items() if done is False), None)
 
 
 def steps_of(row: Onboarding, progress: dict) -> list[dict]:
-    """The 12 steps. ``state``: done (its check says ``ok`` now), current (``resume_step``) or next. ``checked`` false:
-    whether it is done is not known (no check yet, or not for this person), so "next" is not "not done"."""
+    """The steps the wizard has now. ``state``: done (its check says ``ok`` now), current (``resume_step``) or next.
+    ``checked`` false: whether it is done is not known (no check yet, or not for this person), so "next" is not "not
+    done". ``optional``: it may be skipped, and is in neither number of ``summary_of``."""
     current = resume_step(row, progress)
     out = []
     for key, title, hint, link in STEPS:
+        if key not in progress:
+            continue
         state = "done" if progress[key] is True else "current" if key == current else "next"
         out.append(
             {
@@ -310,18 +319,20 @@ def steps_of(row: Onboarding, progress: dict) -> list[dict]:
                 "state": state,
                 "checked": progress[key] is not None,
                 "link": link,
+                "optional": key in OPTIONAL_STEPS,
             }
         )
     return out
 
 
 def summary_of(row: Onboarding, progress: dict) -> dict:
+    needed = _needed(progress)
     return {
         "id": str(row.pk),
         "client": {"id": str(row.client_id), "name": row.client.name, "slug": row.client.slug},
         "brand_done": bool(row.brand_done_at),
-        "steps_done": sum(1 for done in progress.values() if done is True),
-        "steps_total": len(STEPS),
+        "steps_done": sum(1 for done in needed.values() if done is True),
+        "steps_total": len(needed),
         "resume_step": resume_step(row, progress),
         "updated_at": row.updated_at,
         "created_at": row.created_at,
@@ -342,7 +353,8 @@ def today_onboardings(user, held, limit: int) -> dict | None:
     for row in page:
         done = progress[row.pk]
         # nothing known is left: the first step nobody could check, else the last one
-        current = resume_step(row, done) or next((key for key in STEP_KEYS if done[key] is None), STEP_KEYS[-1])
+        unknown = (key for key, known in _needed(done).items() if known is None)
+        current = resume_step(row, done) or next(unknown, STEP_KEYS[-1])
         results.append({**summary_of(row, done), "current_step": titles[current]})
     return {"count": rows.count(), "results": results, "can_act": True}
 

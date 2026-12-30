@@ -46,6 +46,7 @@ export interface OnboardingStep {
   hint: string;
   live: boolean;
   state: "done" | "current" | "next";
+  optional?: boolean;
   link: string | null;
 }
 
