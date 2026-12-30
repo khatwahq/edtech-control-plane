@@ -231,9 +231,8 @@ _register(
     "reason",
     "command",
 )
-_register(
-    "server.ssh_key_generated", "Server SSH key generated (host)", "credential_id", "kind", "fingerprint", "expires_at"
-)
+_register("server.ssh_keys_requested", "Server SSH keys requested", "request_id", "replace")
+_register("server.ssh_key_generated", "Server SSH key generated", "credential_id", "kind", "fingerprint", "expires_at")
 _register(
     "server.ssh_key_rotated",
     "Server SSH key rotated (host)",

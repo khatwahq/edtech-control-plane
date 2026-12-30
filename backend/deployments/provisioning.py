@@ -245,11 +245,11 @@ def _address_problems() -> Iterator[Conflict]:
 def _key_problems(server: Server) -> Iterator[Conflict]:
     key = fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_BOOTSTRAP)
     if key is None:
-        yield Conflict("The server has no provisioning key: generate one with the host command.", "no_provisioning_key")
+        yield Conflict("The server has no provisioning key: make its keys first.", "no_provisioning_key")
     elif key.expires_at is None or key.expires_at <= timezone.now():
-        yield Conflict("The provisioning key has expired: generate a new one.", "provisioning_key_expired")
+        yield Conflict("The provisioning key has expired: make a new one.", "provisioning_key_expired")
     if fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS) is None:
-        yield Conflict("The server has no edtech-ops key: generate one with the host command.", "no_edtech_ops_key")
+        yield Conflict("The server has no edtech-ops key: make its keys first.", "no_edtech_ops_key")
 
 
 def _check_server(server: Server) -> None:

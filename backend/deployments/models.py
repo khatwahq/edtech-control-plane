@@ -441,6 +441,37 @@ class DeliveryEvent(BaseModel):
 # --- GAP 4: prepare a new server (docs/design/prepare-server.md) ------------------------------------------------------
 
 
+class ServerKeyRequest(BaseModel):
+    """An Owner asked for a server's missing SSH keys; the ssh-worker makes them (deployments.ssh_keys). It holds no
+    key: those are ``fleet.ServerCredential`` rows. One waiting request per server."""
+
+    class State(models.TextChoices):
+        REQUESTED = "requested"
+        OK = "ok"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    replace_root = models.BooleanField(default=False)  # make a new provisioning key even if the old one still works
+    state = models.CharField(max_length=16, choices=State.choices, default=State.REQUESTED)
+    failure_code = models.CharField(max_length=48, blank=True)
+    deadline = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"], condition=Q(state="requested"), name="deployments_one_waiting_key_request"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"ssh keys {self.pk}: {self.state}"
+
+
 class ServerPrepare(BaseModel):
     """One attempt to prepare a server: the platform's ``edtech-ops-setup.sh`` from a verified release, run as root
     with the server's one-time provisioning key (``ssh_bootstrap``), then that key's line removed (Owner only;
