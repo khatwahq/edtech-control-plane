@@ -1,8 +1,10 @@
+import { REFUSALS_AR, UNKNOWN_AR, UNREACHABLE_AR } from "@/i18n/refusalsAr";
+
 import type { ApiError } from "./errors";
 
 const sessionEnded = "Your session has ended. Sign in again.";
 const hostOnly = "Owners and the Owner role are managed only with the host commands.";
-const messages: Record<string, string> = {
+export const messages: Record<string, string> = {
   escalation: "You can't grant a permission you don't hold at that scope.",
   own_role: "You can't change a role you hold or your own roles.",
   own_account: "You can't do this to your own account.",
@@ -66,12 +68,16 @@ const messages: Record<string, string> = {
   currency_of_totals: "Every total is in EGP: it stays on the list, with its code.",
 };
 
+/** The sentence for a refusal, in the screen's language (PreferencesProvider sets it on <html>). A code the panel has no
+ * words for keeps the server's own message, which is English. */
 export function describeApiError(error: unknown): string {
   const apiError = error as Partial<ApiError> | null;
-  if (apiError?.status === 0) return "Could not reach the server.";
+  const arabic = document.documentElement.lang === "ar";
+  if (apiError?.status === 0) return arabic ? UNREACHABLE_AR : "Could not reach the server.";
   const code = apiError?.code;
-  const mapped = code && Object.hasOwn(messages, code) ? messages[code] : undefined;
-  return mapped ?? apiError?.message ?? "Something went wrong.";
+  const words = arabic ? REFUSALS_AR : messages;
+  const mapped = code && Object.hasOwn(words, code) ? words[code] : undefined;
+  return mapped ?? apiError?.message ?? (arabic ? UNKNOWN_AR : "Something went wrong.");
 }
 
 export function fieldErrors(error: unknown): Record<string, string[]> {

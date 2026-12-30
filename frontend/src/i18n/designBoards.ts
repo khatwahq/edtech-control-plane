@@ -635,6 +635,7 @@ const BASE_AR: Record<string, string> = {
  "Server confirmation": "تأكيد السيرفر",
  "Team access": "وصول الفريق",
  "Recovery key": "مفتاح الاسترجاع",
+ "Video": "الفيديو",
  "Preparation": "التحضير",
  "Deploy": "النشر",
  "Could not load": "مقدرناش نحمّل",

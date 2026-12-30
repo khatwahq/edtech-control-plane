@@ -1,4 +1,4 @@
-"""Payments recorded by hand (design/finance.md §1.3, §7, §9.3), PR F4. No gateway, no card data, no receipt file.
+"""Payments recorded by hand (design/finance.md §1.3, §7, §9.3), PR F4. No gateway, no card data.
 
 Every write needs ``finance.record_payment`` and a **fresh step-up** (purpose ``finance.payment``, single use, spent
 only on a write that would happen), and is audited with ids, the kind, the method and flags. **Never an amount, a
