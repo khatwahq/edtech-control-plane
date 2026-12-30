@@ -97,7 +97,7 @@ function Differences({ plan, picked, onPick }: { plan: PlanItem[]; picked: strin
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0"><legend className="mb-1.5 p-0 text-[13px] text-t2">{tx("These names already have another record. Tick the ones the panel may replace:")}</legend>
           {asks.map((item) => (
             <div key={item.ref} className="flex items-start gap-2.5 text-[13px]"><Checkbox id={`${id}-${item.ref}`} className="mt-0.5" checked={picked.includes(item.ref)} onCheckedChange={(value) => onPick(item.ref, value === true)} />
-              <label htmlFor={`${id}-${item.ref}`} className="min-w-0"><Mono className="block whitespace-normal break-all text-[12.5px] text-t1">{item.name}</Mono><span className="block text-t3">{tx("Now")} <Mono className="whitespace-normal break-all text-[12px]">{now(item)}</Mono></span><span className="block text-t3">{tx("New")} <Mono className="whitespace-normal break-all text-[12px]">{`${item.type} ${item.content}`}</Mono></span></label></div>
+              <label htmlFor={`${id}-${item.ref}`} className="min-w-0"><Mono className="block whitespace-normal break-all text-[12.5px] text-t1">{item.name}</Mono><span className="block text-t3">{tx("Now")} <Mono className="whitespace-normal break-all text-[12px]">{now(item)}</Mono></span><span className="block text-t3">{tx("New · section")} <Mono className="whitespace-normal break-all text-[12px]">{`${item.type} ${item.content}`}</Mono></span></label></div>
           ))}
         </fieldset>
       )}
