@@ -9,8 +9,9 @@ const PRECHECKS = readFrontendFile("../backend/deployments/prechecks.py");
 const REMOTE = readFrontendFile("../backend/remote/services.py");
 const TRANSPORT = readFrontendFile("../backend/remote/transport.py");
 
-/** Codes remote.services refuses with for a deploy only (a features install never reaches them). */
-const DEPLOY_ONLY = [
+/** Codes remote.services refuses with for a deploy or a prepare only (a features install never reaches them). */
+const NOT_A_DELIVERY = [
+  "client_changed",
   "invalid_mode",
   "invalid_password",
   "invalid_version",
@@ -37,7 +38,7 @@ function deliveryCodes(): string[] {
     ...codes(DELIVERY, /return "((?:requester|permission)_[a-z_]+)"/g),
     ...codes(MODELS, /^(?:CANNOT_RECEIVE|CANNOT_ROTATE|INSTALLER_REFUSED) = "([a-z_]+)"/gm),
     ...codes(body(PRECHECKS, "_check_server"), /refuse\("([a-z_]+)"\)/g),
-    ...codes(REMOTE, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !DEPLOY_ONLY.includes(code)),
+    ...codes(REMOTE, /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => !NOT_A_DELIVERY.includes(code)),
     ...codes(TRANSPORT, /ConnectFailed\("([a-z_]+)"\)/g),
     "installed", "unchanged", "rotated", // the installer's own statuses, stored as the result of a confirmed delivery
   ];

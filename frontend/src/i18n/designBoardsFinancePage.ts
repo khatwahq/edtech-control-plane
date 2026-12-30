@@ -360,6 +360,7 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
 
 /** Arabic of the shared pieces that page uses: health and deployment badges, the data table, a failed read. */
 export const SHARED_PIECES_AR: Record<string, string> = {
+  "Optional": "اختيارية",
   "Live": "لايف",
   "Up": "شغال",
   "Degraded": "شغال بمشاكل",
