@@ -163,6 +163,10 @@ LEARNING_DOCUMENTS_PER_HOUR = env_int("LEARNING_DOCUMENTS_PER_HOUR", default=120
 # The hosted-video service's billing, client by client (backend/video): off by default, and then every /api/video/
 # route answers 404. No price stands in a setting: rates and plans are typed in the panel.
 VIDEO_BILLING_ENABLED = env_bool("VIDEO_BILLING_ENABLED", default=False)
+# Creating a client's library at that service and applying its settings (video.library_jobs): off by default, and it
+# needs the switch above too. The service's account credential (VSTREAM_ADMIN_KEY) is never a Django setting:
+# remote.vstream reads it from the ssh-worker's environment, and prod.py refuses it in every other service.
+VIDEO_LIBRARY_ENABLED = env_bool("VIDEO_LIBRARY_ENABLED", default=False)
 
 # remote (phase 3 PR 3e): the only code that opens SSH. It connects to a server's recorded address only when that is
 # a public address; True lets it reach loopback and private addresses, for the throwaway-container test only.
@@ -406,6 +410,9 @@ CELERY_BEAT_SCHEDULE = {
     "deployments-prepare-tick": {"task": "deployments.tasks.prepare_tick", "schedule": 60},
     # GAP 15, panel endpoints (deployments.endpoints): a show or set job past its deadline ends (timeout).
     "deployments-endpoints-tick": {"task": "deployments.tasks.endpoints_tick", "schedule": 60},
+    # a client's library at the video service (video.library_jobs): a job past its deadline ends, and every ended one
+    # goes into the audit log, which the ssh-worker cannot write.
+    "video-library-tick": {"task": "video.tasks.library_tick", "schedule": 60},
     # features delivery (PR 3h), on the default worker: the ssh-worker's delivery events become audit events and
     # alerts; renewals and files signed after their hold are delivered (a renewal not confirmed again every hour);
     # lost deliveries are confirmed from the server's report; the renewal alerts (10 days, 3 days, expired).
@@ -460,6 +467,7 @@ CELERY_TASK_ROUTES = {
     "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
     "remote.endpoint_jobs.*": {"queue": SSH_QUEUE},  # GAP 15: panel-endpoints show and set
     "remote.purge_jobs.*": {"queue": SSH_QUEUE},  # go-live: the demo purge
+    "remote.video_jobs.*": {"queue": SSH_QUEUE},  # a client's library at the video service: the credential is there
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
     "features.renew_due": {"queue": SIGN_QUEUE},
@@ -471,6 +479,7 @@ CELERY_INCLUDE = [
     "remote.feature_jobs",
     "remote.prepare_jobs",
     "remote.endpoint_jobs",
+    "remote.video_jobs",
     "remote.purge_jobs",
 ]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when

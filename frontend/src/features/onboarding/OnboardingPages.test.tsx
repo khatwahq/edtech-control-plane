@@ -15,7 +15,7 @@ function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
   const brand = Object.fromEntries(FIELD_NAMES.map((name) => [name, ""])) as Record<BrandField, string>;
   Object.assign(brand, { name_primary: "Example Co", color_primary: "#1f3a8a", color_accent: "#f2b01e", font_body: "Cairo", font_display: "Cairo", lang: "ar" });
   return {
-    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 0, steps_total: 12, resume_step: "brand",
+    id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, brand_done: false, steps_done: 2, steps_total: 12, resume_step: "brand",
     updated_at: "2026-12-16T10:00:00Z", created_at: "2026-12-16T09:00:00Z", version: 3,
     steps: STEP_KEYS.map((key, index) => ({
       key, title: key === "brand" ? "Brand" : `Step ${key}`, hint: "A hint", live: key === "brand",
@@ -32,6 +32,24 @@ function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
 const summary = (d: OnboardingDetail) => ({ id: d.id, client: d.client, brand_done: d.brand_done, steps_done: d.steps_done, steps_total: d.steps_total, updated_at: d.updated_at, created_at: d.created_at });
 
 describe("the onboarding wizard (W-1)", () => {
+  it("numbers and counts the steps as the API does: an optional one has no number", async () => {
+    const d = detail({ resume_step: "payment", steps_done: 4, steps_total: 11 });
+    const steps = d.steps.map((step, index) => ({ ...step, optional: index === 1, number: index === 1 ? null : index ? index : 1 }));
+    renderApp("/onboarding/o1", meWith("clients.onboard"), wizard({ ...d, steps }));
+    const nav = await screen.findByRole("navigation", { name: "Wizard steps" });
+    expect(within(nav).getByText("Setting up the client · 4 of 11 done")).toBeVisible();
+    expect(screen.getByText("Step 2 of 11")).toBeVisible(); // third in the list, second by the API's number
+    expect(nav.querySelectorAll("li")[1]).toHaveTextContent("Optional");
+  });
+
+  it("says in Arabic that a step is optional", async () => {
+    const d = detail();
+    const steps = d.steps.map((step, index) => ({ ...step, optional: index === 1 }));
+    renderApp("/onboarding/o1", { ...meWith("clients.onboard"), language: "ar" as const }, (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json({ ...d, steps }) : undefined));
+    const step = (await screen.findByText(/^اختيارية/)).closest("li")!;
+    expect(step).not.toHaveTextContent("Optional");
+  });
+
   it("lists the onboardings in progress and lets a person resume one", async () => {
     const d = detail();
     renderApp("/onboarding", meWith("clients.onboard"), (_request, url) => {

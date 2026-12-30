@@ -56,9 +56,9 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
         ]} />
       <FormError message={say(errors.model)} />
       {uses.bands && (
-        <fieldset className="grid gap-3 rounded-lg border border-gray-200 p-4">
+        <fieldset className="grid gap-3 rounded-lg border border-line p-4">
           <legend className="px-1 text-sm font-medium">{tx("Student bands")}</legend>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-t3">
             {tx("From each student count, the whole month's paid orders at that rate. Leave a rate empty when it is negotiated per contract.")}
           </p>
           {draft.bands.map((band, index) => (
@@ -94,36 +94,32 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
       {uses.rate && (
         <>
           <Field label={tx(draft.model === "student_band" ? "Rate for a negotiated band (%)" : "Rate (%)")}
-            hint={tx(draft.model === "student_band" ? "Used for a band without its own rate. Leave empty when there is none." : "Leave empty while it is not agreed: there is no commission line without it.")}>
+            hint={tx(draft.model === "student_band" ? "Used for a band without its own rate. Leave empty when there is none." : "Leave empty while it is not agreed: there is no commission line without it.")} error={say(errors.rate)}>
             <Input inputMode="decimal" value={draft.rate} onChange={(event) => set({ rate: event.target.value })} />
           </Field>
-          <FormError message={say(errors.rate)} />
         </>
       )}
       {uses.perOrder && (
         <>
-          <Field label={tx("Amount per order")} hint={tx("Taken for each paid order. Leave empty while it is not agreed: there is no commission line without it.")}>
+          <Field label={tx("Amount per order")} hint={tx("Taken for each paid order. Leave empty while it is not agreed: there is no commission line without it.")} error={say(errors.perOrder)}>
             <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.perOrder} onChange={(event) => set({ perOrder: event.target.value })} />
           </Field>
-          <FormError message={say(errors.perOrder)} />
           {isZero(draft.perOrder) && <ZeroNote>{tx("An amount of 0 per order bills nothing.")}</ZeroNote>}
         </>
       )}
       {(uses.minimum || uses.perOrder) && (
         <>
           <Field label={tx(minimumLabel(draft.model))}
-            hint={tx(draft.model === "flat" ? "Leave empty while it is not agreed: there is no commission line without it." : "Leave empty for no minimum.")}>
+            hint={tx(draft.model === "flat" ? "Leave empty while it is not agreed: there is no commission line without it." : "Leave empty for no minimum.")} error={say(errors.minimum)}>
             <Input inputMode="decimal" value={draft.minimum} onChange={(event) => set({ minimum: event.target.value })} />
           </Field>
-          <FormError message={say(errors.minimum)} />
         </>
       )}
       {uses.perOrder && (
         <>
-          <Field label={tx("Cap per month")} hint={tx("Leave empty for no cap.")}>
+          <Field label={tx("Cap per month")} hint={tx("Leave empty for no cap.")} error={say(errors.cap)}>
             <Input inputMode="decimal" value={draft.cap} onChange={(event) => set({ cap: event.target.value })} />
           </Field>
-          <FormError message={say(errors.cap)} />
           {isZero(draft.cap) && <ZeroNote>{tx("A cap of 0 bills nothing. Leave it empty for no cap.")}</ZeroNote>}
         </>
       )}
@@ -143,8 +139,8 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
+      <dt className="text-t3">{label}</dt>
+      <dd className="col-span-2 break-words text-t1">{children}</dd>
     </div>
   );
 }
@@ -157,7 +153,7 @@ export function TermsSummary({ terms, currency }: {
 }) {
   const { tx, money, rate } = useFinanceText();
   const uses = modelUses(terms.model);
-  const notSet = <span className="text-muted-foreground">{tx("Not set")}</span>;
+  const notSet = <span className="text-t3">{tx("Not set")}</span>;
   return (
     <dl className="divide-y divide-border text-sm">
       <Row label={tx("Model")}>{tx(MODEL_TEXT[terms.model] ?? terms.model)}</Row>
@@ -169,7 +165,7 @@ export function TermsSummary({ terms, currency }: {
               <TableBody>
                 {terms.bands.map((band) => (
                   <TableRow key={band.from_students}>
-                    <TableCell className="tabular-nums">{band.from_students.toLocaleString()}</TableCell>
+                    <TableCell className="tabular-nums">{band.from_students.toLocaleString("en-US")}</TableCell>
                     <TableCell className="tabular-nums">{band.rate_bp === null ? tx("Negotiated per contract") : rate(band.rate_bp)}</TableCell>
                   </TableRow>
                 ))}
