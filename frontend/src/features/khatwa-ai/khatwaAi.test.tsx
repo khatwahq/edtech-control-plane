@@ -413,6 +413,20 @@ describe("Khatwa AI: money", () => {
     expect(requestsOf(fetch)).toContain("GET /api/ai-reviewer/money/?period=this_month");
   });
 
+  it("takes the teachers' recordings off the average's sentence, as the API does, and names them", async () => {
+    const report = { ...MONEY, teacher_recordings: { count: 7, used_ms: 840 * 60_000, cost_micro: 28_000_000 } };
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json(report) }).handler);
+    expect(await screen.findByText("$229 of cost over 59,040 assessments (9,000 min at about 10 s each).")).toBeVisible();
+    expect(screen.getByText("Not in this average: 7 recordings by teachers, 840 min, $28.")).toBeVisible();
+    expect(screen.getAllByText("$257").length).toBe(1); // the total still has them
+  });
+
+  it("says nothing about recordings while there are none", async () => {
+    renderApp("/khatwa-ai?tab=money", meWith(...MANAGER), serve({ "money/": () => Response.json({ ...MONEY, teacher_recordings: { count: 0, used_ms: 0, cost_micro: 0 } }) }).handler);
+    expect(await screen.findByText(/^\$257 of cost over/)).toBeVisible();
+    expect(screen.queryByText(/Not in this average/)).toBeNull();
+  });
+
   it("shows unknown costs as dashes, with the reason, while the AI service reports none", async () => {
     const none = { azure_micro: null, llm_micro: null, server_micro: null, cost_micro: null, profit_micro: null, margin_bp: null };
     const report = { ...MONEY, costs_available: false, cost_per_assessment_micro: null, clients: [{ ...MONEY.clients[0], ...none }], totals: { ...MONEY.totals, ...none } };

@@ -1,6 +1,14 @@
 import { toApiError } from "./errors";
 
 describe("toApiError", () => {
+  it("says an answer it cannot read in the screen's language", () => {
+    const answer = { status: 502, data: "<html>" };
+    expect(toApiError(answer)).toMatchObject({ code: "http_error", message: "The server returned an unexpected response." });
+    document.documentElement.lang = "ar";
+    expect(toApiError(answer)).toMatchObject({ code: "http_error", message: "رد السيرفر مش مفهوم." });
+    document.documentElement.lang = "en";
+  });
+
   it("keeps the current version and state of a 409 stale_version", () => {
     const current = { id: "reader", version: 3 };
     const body = { status: 409, code: "stale_version", message: "Changed.", fields: {}, version: 3, current };

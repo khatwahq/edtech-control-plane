@@ -404,7 +404,7 @@ describe("Expense detail", () => {
   it("shows what was recorded, where it is counted, and that it has no receipt", async () => {
     renderApp("/finance/expenses/e1", meWith("finance.expenses.manage"), serve().handler);
     expect(await screen.findByRole("heading", { name: "Contabo" })).toBeVisible();
-    expect(screen.getByText("Bluebird Tutors")).toBeVisible();
+    expect(screen.getAllByText("Bluebird Tutors")[0]).toBeVisible(); // in the details and in what happened
     expect(screen.getByText("Staging server")).toBeVisible();
     expect(screen.getByText(/cannot be edited/)).toBeVisible();
     expect(screen.getByText("No receipt attached")).toBeVisible();
@@ -427,6 +427,28 @@ describe("Expense detail", () => {
   it("disables Reverse without the manage permission", async () => {
     renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve().handler);
     expect(await screen.findByRole("button", { name: "Reverse…" })).toBeDisabled();
+  });
+
+  it("lists the receipt and the reversal in what happened, the newest first, with what left the month", async () => {
+    const reversal = expense({ id: "r1", kind: "reversal", reverses: "e1", reason: "Entered twice.", recorded_at: "2026-12-07T12:30:00Z" });
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve([expense({ reversed_by: "r1", receipts: [RECEIPT] }), reversal]).handler);
+    await screen.findByText("This expense was reversed");
+    expect(document.body).toHaveTextContent("Reason: Entered twice. EGP 290 came out of the December total.");
+    const titles = screen.getAllByText(/^(This expense was reversed|Receipt attached|This expense was added)$/).map((node) => node.textContent);
+    expect(titles).toEqual(["This expense was reversed", "Receipt attached", "This expense was added"]);
+    // the reversal keeps no link to another row, so the board's button waits
+    expect(screen.getByRole("button", { name: "Open the other expense" })).toBeDisabled();
+  });
+
+  it("links the client it is counted on, for a role that may open clients", async () => {
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view", "clients.view"), serve().handler);
+    expect(await screen.findByRole("link", { name: "Bluebird Tutors" })).toHaveAttribute("href", "/clients/c1");
+  });
+
+  it("names the client without a link for a role that may not open clients", async () => {
+    renderApp("/finance/expenses/e1", meWith("finance.expenses.view"), serve().handler);
+    expect((await screen.findAllByText("Bluebird Tutors"))[0]).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Bluebird Tutors" })).toBeNull();
   });
 });
 
@@ -510,6 +532,8 @@ describe("Vendors", () => {
     const form = within(await screen.findByRole("region", { name: "Edit vendor: Contabo" }));
     await user.click(form.getByRole("radio", { name: "Prepaid wallet" }));
     expect(form.queryByRole("combobox", { name: "Due day" })).toBeNull();
+    // the board draws a choice here; nothing keeps it yet
+    expect(form.getByRole("combobox", { name: "Remind me" })).toBeDisabled();
     await user.click(form.getByRole("button", { name: "Save vendor" }));
     await confirmStepUp(user);
     await waitFor(() => expect(seen.posts[0]).toMatchObject({ url: "/api/finance/vendors/v1/", method: "PATCH", body: { billing: "prepaid", due_day: null, due_month: null, owner: "s1", version: 2 } }));
@@ -660,6 +684,13 @@ describe("Arabic text", () => {
     await act(() => list.router.navigate("/finance/expenses/e1"));
     expect(await screen.findByText("محسوب")).toBeVisible();
     expect(screen.getByText(/^1 \S+ = [\d.]+ ج\.م$/)).toHaveAttribute("dir", "rtl");
+  });
+
+  it("asks what a vendor is used for in the vendor's words, not the payments page's", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/vendors", { ...meWith("finance.expenses.manage"), language: "ar" as const }, serve().handler);
+    await user.click(await screen.findByRole("button", { name: "ضيف مورّد" }));
+    expect(await screen.findByRole("textbox", { name: "بنستخدمه في إيه" })).toBeVisible();
   });
 
   it("has an Arabic entry for every English text the Expenses pages show", async () => {

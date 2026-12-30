@@ -104,6 +104,8 @@ table, chart, list or tab. Run it after every demo refresh. It is idempotent: a 
   `demo-seed-staff…@example.test`, `DEMO-SEED-…`) and a mark the seed sets itself (a note, or its audit tag). Any
   other row with the same name is left alone and listed in the command's output. It never changes the finance
   Settings, the invoice and credit note counters or the release poll's state.
+- Its live clients get a go-live day some months back, once (an older demo gets them on its next run). Reports count a
+  client from that day on; the clients in UAT and the internal one have none and are in no total.
 - It runs `seed_status_demo`'s fleet, then adds clients, servers with a cost history, releases, feature packages,
   finished deployments, roles and five staff users, leads, follow-ups, the pipeline, contracts, payments and
   invoices: a draft, one overdue a day (the "invoice overdue" warning, for `finance.view` holders and Owners) and one
