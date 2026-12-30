@@ -10,6 +10,7 @@ from django.utils import timezone
 from aireviewer import clients_tab
 from aireviewer.models import AiPlan, AiSettings, AiUsageMonth
 from finance import services as finance
+from fleet.models import Client
 from monitoring.models import BusinessDay
 from reports import views
 from tests.aireviewer.conftest import (  # noqa: F401  (the shared fixtures)
@@ -19,7 +20,7 @@ from tests.aireviewer.conftest import (  # noqa: F401  (the shared fixtures)
     link,
     unthrottled_step_ups,
 )
-from tests.fleet.conftest import live_client, make_server, uncounted_clients
+from tests.fleet.conftest import live_client, make_server, out_of_totals
 from tests.rbac.conftest import sign_in
 
 pytestmark = pytest.mark.django_db
@@ -168,7 +169,7 @@ def test_a_client_that_is_not_counted_changes_no_total(reader):
     say(one, TODAY, 20, 30, 60.0)
     pages = ("", "?period=lifetime")
     before = [read(reader, query) for query in pages]
-    for row in uncounted_clients():
+    for row in out_of_totals():
         row.server = make_server(client=row)
         for day in (date(2025, 5, 1), date(2026, 11, 3), TODAY):  # a trial's first day begins no lifetime
             say(row, day, 500, 700, 99.0, students=90, active=100)
@@ -193,7 +194,7 @@ def test_a_client_that_went_live_since_is_neither_growth_nor_its_trial_a_fall(re
 
 
 def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
-    for row in uncounted_clients():
+    for row in out_of_totals():
         row.server = make_server(client=row)
         say(row, date(2026, 11, 3), 10, 20, 50.0)
         say(row, TODAY, 15, 30, 60.0)
@@ -205,15 +206,17 @@ def test_one_client_that_is_not_counted_has_its_own_numbers_and_says_so(reader):
 
 
 def test_the_ai_money_of_a_client_that_is_not_counted_is_real(reader, clock, fake):  # noqa: F811
-    trial, quiet, _ = uncounted_clients()
-    for client in (trial, quiet):
+    trial, quiet, _, gone = out_of_totals()
+    Client.objects.filter(pk=gone.pk).update(status="active")  # it leaves after it used the AI
+    for client in (trial, quiet, gone):
         made = link(reader, clock, client)
         tenant = next(row for row in fake.tenants.values() if row["id"] == made["tenant"]["id"])
-        if client is trial:
+        if client in (trial, gone):
             fake.add_cost(tenant, speech=40 * USD, attempts=100, billed_ms=750 * MINUTE)
+    Client.objects.filter(pk=gone.pk).update(status="archived")
     data = read(reader)
-    assert data["money"]["totals"]["provider_micro"] == 40 * USD
+    assert data["money"]["totals"]["provider_micro"] == 80 * USD
     assert (data["subscribed"], data["minutes_left"]["clients"]) == (0, [])
     rows = [(row["client"]["name"], row["counted"], row["minutes"]) for row in data["by_client"] if row["money"]]
-    assert rows == [("Trial", False, None)]
+    assert rows == [("Gone", False, None), ("Trial", False, None)]
     assert data["by_client"][0]["money"]["provider_micro"] == 40 * USD
