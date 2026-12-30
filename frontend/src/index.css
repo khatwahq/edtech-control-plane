@@ -582,6 +582,13 @@
   /* Tailwind 4's preflight zeroes every padding; Tailwind 3's left table cells the browser's 1px. */
   th, td { padding: 1px; }
   :disabled { cursor: default; }
+  .truncate { min-width: 0; } /* what overflow: hidden gave a flex child; a min-w-* class still wins */
+}
+
+/* One line with an ellipsis cuts the sides only: overflow: hidden also cut the dots under Arabic letters ("علي" read "على"). */
+.truncate {
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 /* width */
