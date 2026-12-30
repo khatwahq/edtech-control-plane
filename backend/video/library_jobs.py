@@ -31,6 +31,7 @@ from audit import services as audit
 from fleet.models import Client
 from notifications import services as alerts
 from notifications.models import Severity, Subject
+from onboarding import services as onboarding
 from rbac import services as rbac
 
 from .exceptions import Conflict, Invalid
@@ -56,19 +57,20 @@ DRM = ("drm_policy", "basic_drm_enabled")
 WEBHOOK = ("webhook_url", "webhook_enabled", "webhook_events")
 GROUPS = {"protection": PROTECTION, "drm": DRM, "player": PLAYER, "webhook": WEBHOOK}
 
-# The client's site gives each player the client's own colour. This grey is what shows if it does not, never the
-# service's own colour: it can be seen on the dark bar, and the white icons can be seen on it.
+# For a client with no finished brand in the panel, never the service's own colour: this grey can be seen on the dark
+# bar, and the white icons can be seen on it.
 PLAYER_COLOUR = "#64748B"
-# Off: what takes a picture or a copy of a lecture out of the player, where the student's watermark is not on it.
-PLAYER_OFF = ("download", "screenshot", "screenshotEditor", "pip")
+# Off: what takes a lecture, or a picture of it, out of the player, where nobody has seen the student's watermark on it.
+# Full screen too: on an iPhone it opens the system's own player. The client's page has a full-screen button of its own.
+PLAYER_OFF = ("download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen")
 # Named even where the service's default is the same: what a change does to an option it does not name is undocumented.
 PLAYER_ON = (
-    "timeline", "skipButtons", "speedControl", "qualitySelector", "airplay", "fullscreen", "volumeControl", "repeat",
+    "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl", "repeat",
     "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization", "watermark",
     "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "shortcuts", "featuresModal", "contextMenuBlock",
     "tokenRefresh",
 )  # fmt: skip
-CONTROLS = ("play", "volume", "fullscreen", "speed", "captions", "quality", "seek")
+CONTROLS = ("play", "volume", "speed", "captions", "quality", "seek")
 # the events the platform's webhook acts on
 WEBHOOK_EVENTS = ("video.uploaded", "video.ready", "video.failed", "video.deleted")
 SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
@@ -105,12 +107,16 @@ def protection(domains: list[str]) -> dict:
     }
 
 
-def player() -> dict:
-    """The whole object, the same for every client: a part of it could reset the rest."""
+def colour_of(client: Client) -> str:
+    return onboarding.player_colour(client.pk) or PLAYER_COLOUR
+
+
+def player(colour: str) -> dict:
+    """The whole object, the same for every client but for its colour: a part of it could reset the rest."""
     return {
         "player_settings_source": "custom",
         "player_settings": {
-            "primary_color": PLAYER_COLOUR,
+            "primary_color": colour,
             "controls": list(CONTROLS),
             "preset": "learning",
             "logo_enabled": False,
@@ -137,8 +143,9 @@ def server_command(library_uuid, domains: list[str]) -> str:
     return f"sudo bash {script} --library {library_uuid} --site {site},{www} --staff {dashboard}"
 
 
-def wanted(domains: list[str]) -> dict:
-    return {**protection(domains), **player(), **webhook(domains)}
+def wanted(asked) -> dict:
+    """``asked``: a job or its claim, with the domains and the colour of the time it was asked for."""
+    return {**protection(asked.domains), **player(asked.colour), **webhook(asked.domains)}
 
 
 def applied(connected: bool) -> tuple[str, ...]:
@@ -171,12 +178,12 @@ def _same(found, value) -> bool:
     return _comparable(found) == _comparable(value)
 
 
-def compare(found: dict, domains: list[str], connected: bool) -> list[dict]:
+def compare(found: dict, asked, connected: bool) -> list[dict]:
     """One row per setting. ``found`` holds only what the service's answer held: the rest is ``not_reported``.
     ``applied``: an apply puts it right. The webhook has no row before the library is connected: it is not due yet."""
     rows = []
     group_of = {name: group for group, names in GROUPS.items() for name in names}
-    for name, value in wanted(domains).items():
+    for name, value in wanted(asked).items():
         if name in WEBHOOK and not connected:
             continue
         state = NOT_REPORTED if name not in found else SAME if _same(found[name], value) else DIFFERS
@@ -189,9 +196,9 @@ def _differing(rows: list[dict]) -> list[str]:
     return [row["name"] for row in rows if row["state"] == DIFFERS]
 
 
-def all_right(found: dict, domains: list[str], connected: bool) -> bool:
+def all_right(found: dict, asked, connected: bool) -> bool:
     """Whether the answer says that every setting an apply would send is right already."""
-    return all(row["state"] == SAME for row in compare(found, domains, connected) if row["applied"])
+    return all(row["state"] == SAME for row in compare(found, asked, connected) if row["applied"])
 
 
 # --- the link -------------------------------------------------------------------------------------------------------
@@ -236,6 +243,7 @@ class Claim:
     action: str
     name: str
     domains: list[str]
+    colour: str
     library_uuid: uuid.UUID | None
     connected: bool = False
 
@@ -243,13 +251,15 @@ class Claim:
 @dataclass(frozen=True)
 class Result:
     """What the service answered. ``code``: a fixed word, "" for a success. ``unsure``: something was sent and its
-    outcome is not known. ``before``, ``after``: the settings its answers held, None when there was no answer."""
+    outcome is not known. ``before``, ``after``: the settings its answers held, None when there was no answer.
+    ``test_sent``: whether the service took the request for a test message; None: it was not asked."""
 
     code: str = ""
     unsure: bool = False
     library_uuid: uuid.UUID | None = None
     before: dict | None = None
     after: dict | None = None
+    test_sent: bool | None = None
 
 
 def _locked(job_id) -> tuple[Client, VideoLibraryJob] | None:
@@ -304,7 +314,7 @@ def claim(job_id) -> Claim | None:
             return None
         row.state, row.deadline = S.RUNNING, timezone.now() + RUN_LIMIT
         row.save()
-        return Claim(row.action, row.name, row.domains, row.library_uuid, _connected(row))
+        return Claim(row.action, row.name, row.domains, row.colour, row.library_uuid, _connected(row))
 
 
 def _connected(row: VideoLibraryJob) -> bool:
@@ -318,7 +328,7 @@ def _judge(row: VideoLibraryJob, result: Result, connected: bool) -> str:
         return ""
     if any(name in before and name in after and before[name] != after[name] for name in DRM):
         return "drm_changed"  # never asked for: what a change without a field does to it is undocumented
-    if set(_differing(compare(after, row.domains, connected))) & set(applied(connected)):
+    if set(_differing(compare(after, row, connected))) & set(applied(connected)):
         return NOT_SET_UP if row.action == A.CREATE else "not_applied"
     return ""
 
@@ -333,10 +343,12 @@ def record(job_id, result: Result) -> None:
         if result.library_uuid is not None:
             row.library_uuid = result.library_uuid
         if result.before is not None:
-            row.settings_before = compare(result.before, row.domains, connected)
+            row.settings_before = compare(result.before, row, connected)
         if result.after is not None:
-            row.settings_found = compare(result.after, row.domains, connected)
-        code = result.code or _judge(row, result, connected)
+            row.settings_found = compare(result.after, row, connected)
+        row.test_sent = result.test_sent
+        # what the change did comes first: a message that was not sent must not hide it
+        code = result.code or _judge(row, result, connected) or ("test_not_sent" if result.test_sent is False else "")
         # guard: not-a-secret: an outcome's word
         if row.action == A.CREATE and code in ("", NOT_SET_UP):
             linked = link(client, result.library_uuid, row.requested_by)

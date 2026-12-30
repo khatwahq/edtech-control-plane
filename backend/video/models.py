@@ -230,6 +230,7 @@ class VideoLibraryJob(BaseModel):
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     name = models.CharField(max_length=63)  # the client's slug and domains as they were asked for
     domains = models.JSONField()
+    colour = models.CharField(max_length=7, default="#64748B")  # the player's, from the brand as it was then
     # check, apply, connect: the client's library. create: the one made, or the one already there under that name
     library_uuid = models.UUIDField(null=True, blank=True)
     link_version = models.PositiveIntegerField(null=True, blank=True)  # create: the ``VideoLibrary`` it wrote
@@ -237,6 +238,7 @@ class VideoLibraryJob(BaseModel):
     failure_code = models.CharField(max_length=32, blank=True, default="")
     settings_before = models.JSONField(default=list, blank=True)  # apply, connect: as read before the change
     settings_found = models.JSONField(default=list, blank=True)  # as last read (``library_jobs.compare``)
+    test_sent = models.BooleanField(null=True, blank=True)  # connect: did the service take the test's request
     deadline = models.DateTimeField(null=True, blank=True)  # while active: the tick ends a job past it
     finished_at = models.DateTimeField(null=True, blank=True)
     chained_at = models.DateTimeField(null=True, blank=True)

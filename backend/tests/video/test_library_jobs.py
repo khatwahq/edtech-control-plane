@@ -17,6 +17,7 @@ from django.utils import timezone
 from audit.models import AuditEvent
 from config.celery import app
 from notifications.models import Alert
+from onboarding.models import BrandEdit, Onboarding
 from remote import video_jobs, vstream
 from tests.accounts.conftest import new_client
 from tests.fleet.conftest import make_client
@@ -37,7 +38,7 @@ PROTECTED = {
     "drm_policy": "aes128_signed",
     "basic_drm_enabled": True,
 }
-PLAYER = library_jobs.player()
+PLAYER = library_jobs.player("#64748B")  # what a client without a finished brand gets
 HOOK = {
     "webhook_url": "https://api.school.example.test/api/vstream/webhook/",
     "webhook_enabled": True,
@@ -508,9 +509,10 @@ def test_an_answer_about_another_library_or_of_another_shape_is_refused(manager,
 
 def test_the_player_never_lets_a_lecture_out_and_keeps_the_watermark():
     options = PLAYER["player_settings"]["features"]
-    assert {name for name, on in options.items() if not on} == {"download", "screenshot", "screenshotEditor", "pip"}
+    off = {name for name, on in options.items() if not on}
+    assert off == {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
     assert options["watermark"] is True and len(options) == 27  # all of them are named
-    assert "pip" not in PLAYER["player_settings"]["controls"] and PLAYER["player_settings"]["logo_enabled"] is False
+    assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
 
 
 @pytest.mark.parametrize("last", [(422, b"{}"), (500, b""), TimeoutError(), (200, {"data": []}), "answer"])
@@ -525,6 +527,52 @@ def test_a_library_whose_player_was_not_set_is_linked_and_says_so(manager, clock
     assert not alerts().exists()  # the panel shows it, and an apply repairs it
     ask(manager, clock, school, "apply", 1)
     assert ended(work(school, (200, {"data": row(made)}), (200, {"data": row(made, **GOOD)}))) == ("done", "")
+
+
+def brand(client, colour, **fields):
+    return Onboarding.objects.create(client=client, brand={"color_primary": colour}, **fields)
+
+
+def colour_sent(call) -> str:
+    return call[2]["player_settings"]["primary_color"]
+
+
+def test_a_new_library_has_the_clients_own_colour(manager, clock, school):
+    brand(school, "#194e6b", brand_done_at=timezone.now())
+    ask(manager, clock, school, "create")
+    made = uuid.uuid4()
+    good = {**GOOD, **library_jobs.player("#30607a")}
+    done = work(school, EMPTY, (201, {"data": row(made)}), (200, {"data": row(made, **good)}))
+    assert ended(done) == ("done", "") and colour_sent(Connection.calls[-1]) == "#30607a"
+
+
+def test_the_last_merged_brand_edit_wins_and_an_unfinished_brand_does_not_count(school):
+    assert library_jobs.colour_of(school) == library_jobs.PLAYER_COLOUR
+    wizard = brand(school, "#aa0000")
+    assert library_jobs.colour_of(school) == library_jobs.PLAYER_COLOUR
+    wizard.brand_done_at = timezone.now()
+    wizard.save()
+    assert library_jobs.colour_of(school) == "#b31a1a"  # lighter: seen on the dark bar
+    for days, state, colour in ((2, "merged", "#0a7d32"), (1, "merged", "#7a3db8"), (0, "refused", "#ff0000")):
+        at = timezone.now() - timedelta(days=days)
+        BrandEdit.objects.create(client=school, state=state, brand={"color_primary": colour}, finished_at=at)
+    assert library_jobs.colour_of(school) == "#7a3db8"
+
+
+def test_after_a_new_brand_a_check_shows_the_old_colour_and_an_apply_changes_it(manager, clock, school, library):
+    wizard = brand(school, "#aa0000", brand_done_at=timezone.now())
+    old = {**GOOD, **library_jobs.player("#b31a1a")}
+    ask(manager, clock, school, "check", 1)
+    wizard.brand = {"color_primary": "#0a7d32"}  # meanwhile: the job keeps the colour it was asked with
+    wizard.save()
+    assert states(work(school, (200, {"data": row(library, **old)})).settings_found)["player_settings"] == "same"
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": row(library, **old)}))
+    assert states(done.settings_found)["player_settings"] == "differs"
+    ask(manager, clock, school, "apply", 1)
+    new = {**GOOD, **library_jobs.player("#0a7d32")}
+    done = work(school, (200, {"data": row(library, **old)}), (200, {"data": row(library, **new)}))
+    assert done.state == "done" and colour_sent(Connection.calls[-1]) == "#0a7d32"
 
 
 def test_a_player_is_compared_by_the_options_the_panel_sets(manager, clock, school, library):
@@ -601,8 +649,24 @@ def test_connecting_again_sends_only_the_test_message(manager, clock, school, li
 def test_a_test_message_that_was_not_sent_leaves_it_not_connected(manager, clock, school, library, last):
     done = connect(manager, clock, school, library, (200, {"data": row(library, **GOOD, **HOOK)}), last)
     assert ended(done) == ("failed", "test_not_sent") and states(done.settings_found)["webhook_url"] == "same"
+    assert done.test_sent is False
     body = manager.get(path(school, "library/job/")).json()
     assert body["connected_at"] is None and not alerts().exists()
+
+
+@pytest.mark.parametrize(
+    ("after", "reason"),
+    [({"drm_policy": "none"}, "drm_changed"), ({"require_signed_urls": False}, "not_applied")],
+)
+def test_a_test_message_that_was_not_sent_never_hides_what_the_change_did(
+    manager, clock, school, library, after, reason
+):
+    before = (200, {"data": row(library, **PROTECTED)})
+    changed = (200, {"data": row(library, **{**GOOD, **HOOK, **after})})
+    done = connect(manager, clock, school, library, before, changed, (500, b""))
+    assert ended(done) == ("failed", reason) and done.test_sent is False  # both are kept
+    assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
+    assert manager.get(path(school, "library/job/")).json()["job"]["test_sent"] is False
 
 
 def test_a_webhook_the_answer_does_not_confirm_is_not_connected(manager, clock, school, library):

@@ -172,6 +172,7 @@ def _job(found: library_requests.Latest) -> dict:
             "failure_code": row.failure_code,
             "library_name": row.name,
             "domains": row.domains,
+            "test_sent": row.test_sent,
             "library_id": str(row.library_uuid) if row.library_uuid else None,
             "settings_before": row.settings_before,
             "settings": row.settings_found,

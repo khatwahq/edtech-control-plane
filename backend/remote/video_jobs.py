@@ -7,6 +7,7 @@ happened. Nothing here retries: a person asks again."""
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from celery import shared_task
 
@@ -35,7 +36,7 @@ class _Work:
 
     def _change(self, library_id) -> dict:
         """Sends every setting an apply sends, and gives back what the answer held."""
-        wanted = jobs.wanted(self.claim.domains)
+        wanted = jobs.wanted(self.claim)
         self.sent = True
         sent = {name: wanted[name] for name in jobs.applied(self.claim.connected)}
         return vstream.update_library(library_id, sent).settings
@@ -57,18 +58,19 @@ class _Work:
 
     def apply(self) -> Result:
         self.before = vstream.library(self.claim.library_uuid).settings
-        if jobs.all_right(self.before, self.claim.domains, self.claim.connected):
+        if jobs.all_right(self.before, self.claim, self.claim.connected):
             return Result(before=self.before, after=self.before)
         return Result(before=self.before, after=self._change(self.claim.library_uuid))
 
     def connect(self) -> Result:
-        """The test message goes last: the service signs it, and the client's server checks the signature."""
+        """The test message goes last: the service signs it, and the client's server checks the signature. Whether
+        it was sent is kept beside what the change did (``record`` judges that first); asking again is safe."""
         done = self.apply()
         try:
             vstream.send_test_webhook(self.claim.library_uuid)
-        except vstream.ServiceError:  # the webhook is set; asking again is safe
-            return Result("test_not_sent", before=done.before, after=done.after)
-        return done
+        except vstream.ServiceError:
+            return replace(done, test_sent=False)
+        return replace(done, test_sent=True)
 
 
 @shared_task(ignore_result=True, soft_time_limit=SOFT_LIMIT, time_limit=SOFT_LIMIT + 60)
