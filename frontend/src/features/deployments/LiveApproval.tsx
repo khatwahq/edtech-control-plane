@@ -151,7 +151,7 @@ function ApproveForm({ row, now, countdown }: { row: Deployment; now: Date; coun
         {facts.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-t3">{tx(label)}</dt>
-            <dd className="m-0 break-words text-t1"><bdi>{value || "—"}</bdi></dd>
+            <dd className="m-0 break-words text-t1"><bdi className="font-sans">{value || "—"}</bdi></dd>
           </div>
         ))}
       </dl>

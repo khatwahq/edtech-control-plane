@@ -248,7 +248,7 @@ describe("The second person", () => {
     const user = start();
     const { sent } = open(APPROVER, waiting(), { approve: () => waiting({ approved_by: "second@example.test", approved_at: "2026-12-31T10:01:00Z" }) }, "deploy.approve");
     const facts = await screen.findByLabelText("What you approve");
-    for (const text of ["Op (op@example.test)", "v1.0.0 → v1.2.0", "Client A (client-a)", "server-one", "monthly update"]) expect(within(facts).getByText(text)).toBeVisible();
+    for (const text of ["Op (op@example.test)", "v1.0.0 → v1.2.0", "Client A (client-a)", "server-one", "monthly update"]) expect(within(facts).getByText(text)).toHaveClass("font-sans"); // a bare <bdi> reads as code
     expect(screen.getByText(/must stay signed in too, until the run starts/)).toBeVisible();
     const button = screen.getByRole("button", { name: "Approve this deployment" });
     await user.type(screen.getByRole("textbox", { name: "Type client-a to approve" }), "client-");
