@@ -96,7 +96,8 @@ SAME, DIFFERS, NOT_REPORTED = "same", "differs", "not_reported"
 NOT_SET_UP = "created_not_set_up"  # made and linked, but its player is not known to be right: an apply repairs it
 TEST_FAILURES = ("test_not_sent", "test_refused", "test_unsure")  # the settings are right, the test message is not
 NOT_CONFIRMED = (NOT_SET_UP, "not_applied")  # failures that may leave the lectures less protected than they must be
-PROMISED = ("require_signed_urls",)
+# the document promises the first; the platform read the second in a real answer (30 December 2026)
+PROMISED = ("require_signed_urls", "watermark_enabled")
 LEFT_BEHIND = ("created_not_linked", "drm_changed")  # failures that did change something at the service
 
 
@@ -230,8 +231,8 @@ def _differing(rows: list[dict]) -> list[str]:
 
 
 def _not_confirmed(rows: list[dict]) -> set[str]:
-    """What an apply sends and the answer to it does not show as right. Of these settings the service's document
-    promises ``PROMISED`` alone in an answer: that one must be there; any other counts only when it differs."""
+    """What an apply sends and the answer to it does not show as right. Of these settings the service is
+    known to tell ``PROMISED`` in an answer: those must be there; any other counts only when it differs."""
     states = {row["name"]: row["state"] for row in rows if row["applied"]}
     return {name for name, state in states.items() if state == DIFFERS} | {
         name for name in PROMISED if states.get(name) != SAME
