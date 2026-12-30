@@ -39,7 +39,12 @@ from .models import (
     Onboarding,
     OnboardingAsset,
 )
-from .readiness import progress_of, step_keys, step_numbers
+from .readiness import (
+    progress_of,
+    register_sealed,  # noqa: F401  (the same)
+    step_keys,
+    step_numbers,
+)
 from .readiness import register as register_check  # noqa: F401  (for the apps that answer a wizard step)
 
 KEY = "clients.onboard"  # every route of the wizard, and the Today section, needs it at the ``all`` scope

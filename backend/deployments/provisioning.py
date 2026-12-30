@@ -1066,6 +1066,8 @@ def record_stage(prepare_id, name: str, outcome, *, refusal: str = "") -> bool:
             kept.exit_status, kept.lost, kept.log = outcome.exit_status, bool(outcome.lost), scrub(outcome.lines)
             parsed = parse_stage(stage, outcome.lines)
             kept.summary = {} if parsed is None else parsed.summary
+            if kept.summary.get("sealed_sha256"):  # which key it was sealed to: the panel sent it
+                kept.summary["sealed_to"] = envbackup.configured_tag()
             if outcome.lost:
                 code = f"{name}_lost"
             elif parsed is None:

@@ -60,9 +60,14 @@ def _raw_b64(value: bytes) -> bytes:
     return data
 
 
-def recipient_tag(public_key: str) -> str:
-    """The stanza tag of an ``ssh-ed25519 AAAA... [comment]`` public key: the first 4 bytes of the SHA-256 of its wire
-    form, as age writes it. ValueError for anything else (the message never carries the value)."""
+def fingerprint(public_key: str) -> str:
+    """As ``ssh-keygen -l`` shows it, ``SHA256:...``: for a person to compare. ValueError as ``recipient_tag``."""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(_wire(public_key)).digest()).decode().rstrip("=")
+
+
+def _wire(public_key: str) -> bytes:
+    """The wire form of an ``ssh-ed25519 AAAA... [comment]`` public key. ValueError for anything else (the message never
+    carries the value)."""
     parts = public_key.split()
     if len(parts) < 2 or parts[0] != "ssh-ed25519":
         raise ValueError("not an ssh-ed25519 public key")
@@ -73,7 +78,12 @@ def recipient_tag(public_key: str) -> str:
     prefix = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
     if len(blob) != len(prefix) + 32 or not blob.startswith(prefix):
         raise ValueError("not an ssh-ed25519 public key")
-    return base64.b64encode(hashlib.sha256(blob).digest()[:4]).decode().rstrip("=")
+    return blob
+
+
+def recipient_tag(public_key: str) -> str:
+    """The stanza tag of the key: the first 4 bytes of the SHA-256 of its wire form, as age writes it."""
+    return base64.b64encode(hashlib.sha256(_wire(public_key)).digest()[:4]).decode().rstrip("=")
 
 
 def _dearmor(text: str) -> bytes:
