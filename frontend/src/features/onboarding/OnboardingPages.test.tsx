@@ -60,7 +60,7 @@ describe("the onboarding wizard (W-1)", () => {
     expect(await screen.findByText("Example Co")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Continue Example Co" })).toHaveAttribute("href", "/onboarding/o1");
     expect(screen.getByRole("form", { name: "Set up a new client" })).toBeInTheDocument();
-    expect(screen.getByText("0 of 12 steps")).toBeVisible();
+    expect(screen.getByText("2 of 12 steps")).toBeVisible();
     expect(screen.getByText(/^Now at: Brand · last change/)).toBeVisible();
   });
 
