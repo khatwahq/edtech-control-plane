@@ -317,7 +317,7 @@ forbidden_modules = ["remote", "deployments", "monitoring", "features", "finance
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "fleet never imports catalogs: a server keeps its own text, and a catalog only counts it"
+name = "fleet, finance, expenses and crm never import catalogs: a server keeps its own text, money its own currency, and a catalog only offers"
 type = "forbidden"
-source_modules = ["fleet"]
+source_modules = ["fleet", "finance", "expenses", "crm"]
 forbidden_modules = ["catalogs"]
