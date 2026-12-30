@@ -447,11 +447,12 @@ class ServerPrepare(BaseModel):
     step-up ``deploy.provision``; docs/design/prepare-server.md §3).
 
     ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``baseline`` (GAP 4b) → ``running`` →
-    ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still accepted by root), or ``failed`` (``failure_code``: a
-    fixed code). At most one active row per server. Kept: the setup's parsed result line (``result_*``;
-    ``result_reason`` is display text only, never decided on) and ``log``, the session's output scrubbed and bounded
-    (no key blob or PEM block); the baseline's the same way (``baseline``: its typed summary, ``baseline_log``). Shown
-    to Owners only. Never stdin, a private key or a password."""
+    ``app`` (a release with ``server_files``) → ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still accepted
+    by root), or ``failed`` (``failure_code``: a fixed code). At most one active row per server. Kept: the setup's
+    parsed result line (``result_*``; ``result_reason`` is display text only, never decided on) and ``log``, the
+    session's output scrubbed and bounded (no key blob or PEM block); the baseline's the same way (``baseline``: its
+    typed summary, ``baseline_log``), and each later step's (``ServerPrepareStage``). Shown to
+    Owners only. Never stdin, a private key or a password."""
 
     class State(models.TextChoices):
         REQUESTED = "requested"  # the host-key scan is queued
@@ -460,7 +461,8 @@ class ServerPrepare(BaseModel):
         FETCHING = "fetching"  # the default worker fetches and checks the scripts
         BASELINE = "baseline"  # the ssh-worker runs the platform's server-baseline.sh as root (GAP 4b)
         RUNNING = "running"  # the ssh-worker runs the setup as root
-        CLOSING = "closing"  # setup ok; the panel removes its root key line and checks root refuses it
+        APP = "app"  # setup ok; the ssh-worker installs the deploy user, the app folder and the release's files
+        CLOSING = "closing"  # every root step ok; the panel removes its root key line and checks root refuses it
         KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
         OK = "ok"
         FAILED = "failed"
@@ -513,7 +515,7 @@ class ServerPrepare(BaseModel):
 
     ACTIVE = (
         State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,
-        State.CLOSING, State.KEY_LEFT,
+        State.APP, State.CLOSING, State.KEY_LEFT,
     )  # fmt: skip
 
     class Meta:
@@ -529,6 +531,7 @@ class ServerPrepare(BaseModel):
                         "fetching",
                         "baseline",
                         "running",
+                        "app",
                         "closing",
                         "key_left",
                     ]
@@ -544,10 +547,40 @@ class ServerPrepare(BaseModel):
         return f"prepare {self.pk}: {self.state}"
 
 
+class ServerPrepareStage(BaseModel):
+    """One root step of a prepare after the setup (docs/design/prepare-server.md §9): what the step's script answered.
+    Written when the ssh-worker takes the step (``started_at``) and when it ended (``finished_at``). ``summary``: the
+    typed fields of its result line; ``log``: its output, scrubbed and bounded as the setup's. Owners only."""
+
+    class Name(models.TextChoices):
+        APP = "app"  # server-app.sh: the deploy user, the app folder, the release's files
+
+    prepare = models.ForeignKey(ServerPrepare, on_delete=models.PROTECT, related_name="stages")
+    name = models.CharField(max_length=8, choices=Name.choices)
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    exit_status = models.IntegerField(null=True, blank=True)
+    lost = models.BooleanField(default=False)
+    summary = models.JSONField(default=dict, blank=True)
+    log = models.TextField(blank=True)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["prepare", "started_at"]
+        constraints = [models.UniqueConstraint(fields=["prepare", "name"], name="deployments_prepare_stage_unique")]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class ServerPrepareFile(BaseModel):
     """One server script of a prepare, as the default worker fetched it from the release's commit and checked it
-    against the signed ``server_scripts`` (``releases.server_scripts``). The ssh-worker checks it again before sending
-    it. A script is public code of the platform: no secret."""
+    against the signed ``server_scripts`` (``releases.server_scripts``), or one file the app step installs
+    (``files/<role>``, ``releases.server_files``). The ssh-worker checks it again before sending it. Public files of the
+    platform: no secret."""
+
+    FILES = "files/"
 
     prepare = models.ForeignKey(ServerPrepare, on_delete=models.PROTECT, related_name="files")
     name = models.CharField(max_length=64)

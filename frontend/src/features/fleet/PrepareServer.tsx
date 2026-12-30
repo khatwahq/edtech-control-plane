@@ -262,6 +262,7 @@ const WORKING_TEXT: Record<string, string> = {
   fetching: "Fetching the release's server scripts and checking each sha256…",
   baseline: "Running the server baseline on the server as root (packages and Docker: this can take several minutes)…",
   running: "Running the setup on the server as root…",
+  app: "Creating the deploy user and the app folder, with the release's files…",
   closing: "Removing the panel's root key from the server…",
 };
 
@@ -269,11 +270,14 @@ const STEP_LABEL: Record<string, string> = {
   fetching: "Fetch and check the scripts",
   baseline: "Server baseline",
   running: "Platform setup",
+  app: "Deploy user and app folder",
   closing: "Remove the panel's root key",
 };
 
 function Working({ run }: { run: PrepareRun }) {
-  const steps = ["fetching", "baseline", "running", "closing"];
+  // an older release brings no app files: its prepare goes from the setup straight to closing
+  const skipped = run.state === "closing" && !run.stages.some((stage) => stage.name === "app");
+  const steps = ["fetching", "baseline", "running", "app", "closing"].filter((name) => name !== "app" || !skipped);
   return (
     <div className="grid gap-3" aria-live="polite">
       <p className="flex items-center gap-2 text-sm font-medium text-gray-900"><Spinner />{WORKING_TEXT[run.state]}</p>
@@ -392,8 +396,10 @@ function Failed({ view, run, onAgain }: { view: PrepareView; run: PrepareRun; on
       </Note>
       {run.baseline && <BaselineRows baseline={run.baseline} />}
       {setupRan && <ResultRows run={run} />}
+      {run.stages.map((stage) => stage.summary?.reason ? <p key={stage.name} className="text-sm text-t2">{stage.summary.reason}</p> : null)}
       <Log text={run.baseline_log} title="Server baseline log (the end, secrets removed)" />
       <Log text={run.log} title="Setup log (the end, secrets removed)" />
+      {run.stages.map((stage) => <Log key={stage.name} text={stage.log} title={`${STEP_LABEL[stage.name]} log (the end, secrets removed)`} />)}
       {!view.server.archived && (
         <DialogFooter><Button type="button" onClick={onAgain}>Run again</Button></DialogFooter>
       )}

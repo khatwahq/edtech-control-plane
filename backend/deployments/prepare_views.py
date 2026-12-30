@@ -26,7 +26,7 @@ from rbac import services as rbac
 
 from . import provisioning
 from .exceptions import Forbidden
-from .models import ServerPrepare
+from .models import ServerPrepare, ServerPrepareStage
 from .serializers import ClosedSerializer, EmptySerializer
 
 HOST_COMMAND = "docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py ssh_key generate --server"
@@ -70,6 +70,23 @@ def _baseline_data(summary) -> dict | None:
     return {name: summary.get(name) for name in BASELINE_FIELDS}
 
 
+def _stages_data(row: ServerPrepare) -> list[dict]:
+    """The steps after the setup that have started, in their order; ``summary`` is None until the step answered."""
+    rows = ServerPrepareStage.objects.filter(prepare=row)  # guard: unscoped-ok: the prepare the view shows an Owner
+    return [
+        {
+            "name": stage.name,
+            "started_at": stage.started_at,
+            "finished_at": stage.finished_at,
+            "exit_status": stage.exit_status,
+            "lost": stage.lost,
+            "summary": stage.summary or None,
+            "log": stage.log,
+        }
+        for stage in rows
+    ]
+
+
 def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
     if row is None:
         return None
@@ -100,6 +117,7 @@ def _prepare_data(row: ServerPrepare | None, slug: str) -> dict | None:
         "baseline": _baseline_data(row.baseline),
         "baseline_exit_status": row.baseline_exit_status,
         "baseline_log": row.baseline_log,
+        "stages": _stages_data(row),
         "root_line_removed": row.root_line_removed,
         "app_dir": f"/opt/edtech/{slug}" if slug else "",
         "version": row.version,

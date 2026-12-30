@@ -75,6 +75,7 @@ __all__ = [
     "endpoints_update",
     "install_features",
     "prepare",
+    "prepare_app",
     "prepare_baseline",
     "prepare_close",
     "prepare_scan",
@@ -96,6 +97,7 @@ TIMEOUTS = {
     RemoteAction.PREPARE_SCAN: 30,
     RemoteAction.PREPARE_BASELINE: 20 * 60,  # apt on a fresh VPS: the platform asks for at least 15 minutes
     RemoteAction.PREPARE: 15 * 60,
+    RemoteAction.PREPARE_APP: 5 * 60,  # local files and one user: no network, no packages
     RemoteAction.PREPARE_CLOSE: 2 * 60,
     # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
     RemoteAction.ENDPOINTS_SHOW: 60,
@@ -584,34 +586,56 @@ def prepare_scan(server_id: uuid.UUID, prepare_id: uuid.UUID) -> str:
     return presented
 
 
-def _prepare_files(prepare_id, release_id) -> dict[str, bytes]:
-    """The stored scripts, checked again here against the release's stored, verified release.json."""
+def _stored(prepare_id) -> tuple[dict[str, bytes], dict[str, bytes]]:
+    """The prepare's stored files: its scripts by name, and the app step's files by role."""
+    prefix = ServerPrepareFile.FILES
+    # guard: unscoped-ok: the files of the prepare it was asked to run
+    rows = ServerPrepareFile.objects.filter(prepare_id=prepare_id).values_list("name", "content")
+    scripts = {name: bytes(content) for name, content in rows if not name.startswith(prefix)}
+    return scripts, {name.removeprefix(prefix): bytes(body) for name, body in rows if name.startswith(prefix)}
+
+
+def _prepare_files(prepare_id, release_id, *, app: bool = False) -> tuple[dict[str, bytes], dict[str, bytes]]:
+    """The stored scripts and, for the app step, the files it installs: each checked again here against the release's
+    stored, verified release.json. Any other step gets the scripts only."""
     # guard: unscoped-ok: the ssh-worker re-reads the release of the prepare it was asked to run (a system action)
     release = Release.objects.filter(pk=release_id).first()
     if release is None:
         raise RemoteRefused("release_not_deployable")
     try:
         listing = releases.listed_server_scripts(release)
-        # guard: unscoped-ok: the files of the prepare it was asked to run
-        rows = ServerPrepareFile.objects.filter(prepare_id=prepare_id).values_list("name", "content")
-        files = {name: bytes(content) for name, content in rows}
-        releases.check_server_scripts(listing, files)
+        scripts, files = _stored(prepare_id)
+        releases.check_server_scripts(listing, scripts)
+        if not app:
+            return scripts, {}
+        pinned = releases.listed_server_files(release)
+        if pinned is None:
+            raise releases.ScriptsRefused("script_set_mismatch")  # the step runs only for a release that lists files
+        releases.check_server_scripts(pinned[0], files)
     except releases.ScriptsRefused as exc:
         raise RemoteRefused(exc.code) from None
-    return files
+    return scripts, files
 
 
-def _tar(files: dict[str, bytes], pubkey: str) -> bytes:
-    """The stdin of the prepare command: a plain tar (no compression, fixed owner, mode and time) of the scripts, the
-    edtech-ops public key line and the panel's ``SHA256SUMS`` of all of them (checked on the server too)."""
-    members = dict(files)
+def _sums(members: dict[str, bytes]) -> bytes:
+    lines = (f"{hashlib.sha256(members[name]).hexdigest()}  {name}\n" for name in sorted(members))
+    return "".join(lines).encode("ascii")
+
+
+def _tar(scripts: dict[str, bytes], pubkey: str, files: dict[str, bytes]) -> bytes:
+    """The stdin of a prepare command: a plain tar (no compression, fixed owner, mode and time) of the scripts, the
+    edtech-ops public key line, for the app step its files (``files/<role>`` and their own ``SHA256SUMS``, which
+    server-app.sh reads), and the panel's ``SHA256SUMS`` of all of them (checked on the server too)."""
+    members = {actions.check_script_name(name): content for name, content in scripts.items()}
     members[actions.PREPARE_PUBKEY] = (pubkey.strip() + "\n").encode("ascii")
-    sums = "".join(f"{hashlib.sha256(members[name]).hexdigest()}  {name}\n" for name in sorted(members))
-    members[actions.PREPARE_SUMS] = sums.encode("ascii")
+    if files:
+        members.update({actions.app_member(role): content for role, content in files.items()})
+        members[actions.APP_FILES + actions.PREPARE_SUMS] = _sums(files)
+    members[actions.PREPARE_SUMS] = _sums(members)
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
         for name in sorted(members):
-            info = tarfile.TarInfo(actions.check_script_name(name) if name not in actions.RESERVED_NAMES else name)
+            info = tarfile.TarInfo(name)
             info.size, info.mode, info.mtime, info.uid, info.gid = len(members[name]), 0o600, 0, 0, 0
             info.uname = info.gname = "root"
             archive.addfile(info, io.BytesIO(members[name]))
@@ -625,7 +649,7 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
     (and its 24 h), the edtech-ops key to install, ``REMOTE_PREPARE_FROM``, the release and every file's sha256."""
     try:
         _require_ssh_worker()
-        files = _prepare_files(prepare_id, release_id)
+        scripts, files = _prepare_files(prepare_id, release_id, app=step == RemoteAction.PREPARE_APP)
         target = _target(
             server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.RUN
         )
@@ -635,14 +659,16 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
         try:
             if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
+            elif step == RemoteAction.PREPARE_APP:
+                command = actions.prepare_app_command(target.slug)
             else:
                 # a setup without the flag (an older release) gets none: it would refuse it as unknown
                 stage = ""
-                if b"--stage)" in files["edtech-ops-setup.sh"]:
+                if b"--stage)" in scripts["edtech-ops-setup.sh"]:
                     stage = "live" if target.live else "uat"  # a live client's server is never marked UAT
                 cidr = str(getattr(settings, "REMOTE_PREPARE_FROM", "") or "")
                 command = actions.prepare_command(target.slug, cidr, stage)
-            stdin = actions.check_prepare_stdin(_tar(files, ops_key.public_key))
+            stdin = actions.check_prepare_stdin(_tar(scripts, ops_key.public_key, files))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
         result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
@@ -664,6 +690,12 @@ def prepare(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) 
     """``ssh root@<server> <the prepare command>`` with the server's one-time provisioning key, the tar of the release's
     checked scripts on stdin (``actions.prepare_command``): the setup's output comes back, its JSON result line last."""
     return _prepare_session(RemoteAction.PREPARE, server_id, prepare_id, release_id)
+
+
+def prepare_app(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """After the setup: ``server-app.sh`` for the client's folder, with the release's checked files next to the scripts
+    (``actions.prepare_app_command``). Its JSON result line comes last (platform EDTECH_OPS.md "Prepare stage S3")."""
+    return _prepare_session(RemoteAction.PREPARE_APP, server_id, prepare_id, release_id)
 
 
 def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:

@@ -12,12 +12,13 @@ echoed) pins it through ``fleet.set_host_key`` (step-up ``servers.set_host_key``
 ssh-worker's run (``remote.prepare_jobs.run``). That job runs two root sessions, each with the scripts on stdin:
 first the platform's ``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :func:`record_baseline` decides on its
 result line's ``status`` and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``,
-``edtech-ops-setup.sh`` (``running``). ``record_run`` decides on the setup's result line the same way
+``edtech-ops-setup.sh`` (``running``), and then the steps of ``STAGES`` the release brings files for
+(``app``: ``server-app.sh``; :func:`record_stage`). ``record_run`` decides on the setup's result line the same way
 (:func:`parse_result`; GAP 4c: it also keeps the report-signing key's fingerprint the line names, which the prepare
 pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``ok`` the server becomes
-``provisioned`` and the same job removes the panel's root key line (``record_close``): ``ok``, or ``key_left`` when
-root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure ends ``failed`` with a fixed
-``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is idempotent).
+``provisioned``; after the last step the same job removes the panel's root key line (``record_close``): ``ok``, or
+``key_left`` when root still accepts the key (a critical alert; ``remove_key`` tries again). Any failure ends
+``failed`` with a fixed ``failure_code`` and its scrubbed log; "Run again" is a new request (the setup is idempotent).
 
 **The ssh-worker's side** (``claim_*``/``record_*``): it has no ``DATA_KEK``, so its outcomes are ``fleet.SshEvent``
 rows (``server.prepare_finished``, ``server.prepare_key_left``) that the default worker records with their alerts and
@@ -51,7 +52,7 @@ from releases.models import Release
 
 from . import prechecks
 from .exceptions import Conflict, Forbidden, Invalid
-from .models import Deployment, ServerPrepare, ServerPrepareFile
+from .models import Deployment, ServerPrepare, ServerPrepareFile, ServerPrepareStage
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ CONFIRM_LIMIT = timedelta(hours=24)  # the provisioning key lives 24 h from its 
 FETCH_LIMIT = timedelta(minutes=10)
 BASELINE_LIMIT = timedelta(minutes=25)  # the transport's 20 minutes (apt on a fresh VPS), and a margin
 RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
+APP_LIMIT = timedelta(minutes=8)  # the transport's 5 minutes, and a margin
 CLOSE_LIMIT = timedelta(minutes=10)
 # The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
 # a row). Until the ssh-worker claims it, a step's deadline is this wait; the step's own limit (SCAN_LIMIT, RUN_LIMIT,
@@ -71,6 +73,7 @@ QUEUE_LIMIT = timedelta(hours=1)
 SSH_SCAN, SSH_RUN, SSH_CLOSE = "remote.prepare_jobs.scan", "remote.prepare_jobs.run", "remote.prepare_jobs.close"
 FETCH_TASK = "deployments.tasks.prepare_fetch"
 LOG_LINES, LOG_LINE = 400, 500
+SLUG_MIN, SLUG_MAX = 3, 40  # the platform's server-app.sh, server-env.sh and dispatcher accept no other length
 FROM_SETTING = "REMOTE_PREPARE_FROM"
 
 # Every ``failure_code`` a prepare can end with (the frontend has a sentence for each: a test reads this tuple).
@@ -80,8 +83,11 @@ FAILURE_CODES = (
     "requester_not_owner", "server_state", "worker_error",
     # the baseline before the setup (GAP 4b): its result line decides, as the setup's does
     "baseline_missing", "baseline_failed", "baseline_no_result", "baseline_lost",
+    # the app step after the setup (server-app.sh): the same three ways to fail
+    "app_failed", "app_no_result", "app_lost",
     # the release and its scripts (releases.server_scripts, the GitHub fetch)
     "release_not_deployable", "invalid_version", "release_not_verified", "no_server_scripts", "bad_server_scripts",
+    "bad_server_files",
     "server_scripts_incomplete", "git_sha_mismatch", "script_not_listed", "script_too_large", "script_sha256_mismatch",
     "script_set_mismatch", "fetch_network", "fetch_rate_limited", "fetch_unauthorized", "fetch_bad_response",
     "fetch_not_configured",
@@ -160,6 +166,8 @@ def _server_problems(server: Server) -> Iterator[Conflict]:
         yield Conflict("Only a planned or provisioned server can be prepared.", "server_state")
     if server.client is None:
         yield Conflict("Assign the server to its client first: the app folder is named after the client.", "no_client")
+    elif not SLUG_MIN <= len(server.client.slug) <= SLUG_MAX:
+        yield Conflict("The client's short name must have 3 to 40 characters: it names the app folder.", "slug_length")
     if not server.address:
         yield Conflict("Record the server's address first.", "no_address")
 
@@ -195,7 +203,7 @@ RELEASE_REFUSALS = {
 
 def _check_release(release: Release) -> None:
     try:
-        releases.listed_server_scripts(release)
+        releases.listed_server_files(release)  # its scripts first
     except releases.ScriptsRefused as exc:
         raise Conflict(RELEASE_REFUSALS.get(exc.code, "This release cannot prepare a server."), exc.code) from None
 
@@ -252,7 +260,7 @@ def refused_releases(limit: int = 5) -> list[tuple[Release, str]]:
     out = []
     for release in _verified_releases():
         try:
-            releases.listed_server_scripts(release)
+            releases.listed_server_files(release)
         except releases.ScriptsRefused as exc:
             out.append((release, exc.code))
             if len(out) >= limit:
@@ -428,6 +436,15 @@ def _end(row: ServerPrepare, code: str) -> None:
     row.save()
 
 
+def _stage_details(row: ServerPrepare) -> dict:
+    found = {}
+    # guard: unscoped-ok: the steps of the prepare this transaction holds locked
+    for stage in ServerPrepareStage.objects.filter(prepare=row):
+        summary = stage.summary
+        found.update({f"{stage.name}_{key}": summary.get(field) for key, field in STAGE_AUDIT if field in summary})
+    return found
+
+
 def _finished_event(row: ServerPrepare, **extra) -> None:
     """``server.prepare_finished`` through the ssh-worker's outbox: the default worker records it, opens or resolves
     the alert (``fleet._prepare_alert``, by ``state``) and tells every Owner."""
@@ -454,6 +471,7 @@ def _finished_event(row: ServerPrepare, **extra) -> None:
             baseline_status=row.baseline.get("status", ""),
             baseline_exit=row.baseline.get("exit_code"),
             baseline_changed=row.baseline.get("changed"),
+            **_stage_details(row),
             report_signer=row.result_report_fingerprint_code,
             report_signer_fingerprint=row.result_report_fingerprint,
             **extra,
@@ -542,6 +560,13 @@ def fetch(prepare_id) -> None:
         for name in listing.files:
             files[name] = releases.fetch_server_script(listing, name)
         releases.check_server_scripts(listing, files)
+        digests = dict(listing.files)
+        pinned = releases.listed_server_files(row.release)
+        if pinned is not None:  # what the app step installs (a release before v1.3.1 has none)
+            app, paths = pinned
+            for role, path in paths.items():
+                name = ServerPrepareFile.FILES + role
+                files[name], digests[name] = releases.fetch_server_file(app, role, path), app.files[role]
     except releases.ScriptsRefused as exc:
         _fail(prepare_id, exc.code)
         return
@@ -557,7 +582,7 @@ def fetch(prepare_id) -> None:
             return  # a repeated task: the first one stored them
         for name, content in sorted(files.items()):
             ServerPrepareFile.objects.create(  # guard: unscoped-ok: system write under the prepare's lock
-                prepare=row, name=name, sha256=listing.files[name], content=content
+                prepare=row, name=name, sha256=digests[name], content=content
             )
         row.state, row.deadline, row.claimed_at = P.BASELINE, timezone.now() + QUEUE_LIMIT, None
         row.version += 1
@@ -596,6 +621,17 @@ def claim_baseline(prepare_id) -> Claim | None:
 
 def claim_run(prepare_id) -> Claim | None:
     return _claim_root_step(prepare_id, P.RUNNING, RUN_LIMIT)
+
+
+def claim_stage(prepare_id, name: str) -> Claim | None:
+    """The ssh-worker takes one step after the setup, with the setup's own checks; its row starts here."""
+    with transaction.atomic():
+        claim = _claim_root_step(prepare_id, STAGES[name].state, STAGES[name].limit)
+        if claim is not None:
+            ServerPrepareStage.objects.create(  # guard: unscoped-ok: system write under the prepare's lock
+                prepare_id=claim.prepare_id, name=name, started_at=timezone.now()
+            )
+        return claim
 
 
 # --- the result line and the log -------------------------------------------------------------------------------------
@@ -686,21 +722,30 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def parse_result(lines: list[str]) -> Result | None:
-    """The setup's result line: the LAST line, one JSON object with ``step`` "result" and ``tool`` "edtech-ops-setup"
-    (platform EDTECH_OPS.md). None when it is missing or does not parse: a failure. Only ``status`` and ``exit_code``
-    decide (``ok`` is ``status == "ok"`` with ``exit_code == 0``, both of strict types); ``reason`` is kept as text."""
+def _result_line(lines: list[str], tool: str) -> dict | None:
+    """A platform script's result line: the LAST line, one JSON object with ``step`` "result", its own ``tool``, a
+    ``status`` of "ok" or "failed" and a whole ``exit_code`` (strict types). None for anything else: a failure."""
     if not lines:
         return None
     try:
         data = json.loads(lines[-1], parse_constant=_reject_constant)
     except ValueError:
         return None
-    if not isinstance(data, dict) or data.get("step") != "result" or data.get("tool") != "edtech-ops-setup":
+    if not isinstance(data, dict) or data.get("step") != "result" or data.get("tool") != tool:
         return None
-    status, code = data.get("status"), data.get("exit_code")
-    if status not in ("ok", "failed") or type(code) is not int:
+    if data.get("status") not in ("ok", "failed") or type(data.get("exit_code")) is not int:
         return None
+    return data
+
+
+def parse_result(lines: list[str]) -> Result | None:
+    """The setup's result line: the LAST line, one JSON object with ``step`` "result" and ``tool`` "edtech-ops-setup"
+    (platform EDTECH_OPS.md). None when it is missing or does not parse: a failure. Only ``status`` and ``exit_code``
+    decide (``ok`` is ``status == "ok"`` with ``exit_code == 0``, both of strict types); ``reason`` is kept as text."""
+    data = _result_line(lines, "edtech-ops-setup")
+    if data is None:
+        return None
+    status, code = data["status"], data["exit_code"]
     changed = data.get("changed")
     floor, key, reason = data.get("floor"), data.get("release_key"), data.get("reason")
     report_key, report_key_code = _report_key(data)
@@ -733,17 +778,10 @@ def parse_baseline(lines: list[str]) -> Baseline | None:
     object with ``step`` "result" and ``tool`` "server-baseline". None when it is missing or does not parse: a failure.
     Only ``status`` and ``exit_code`` decide (strict types, as :func:`parse_result`); the rest is a summary for the
     Owner (``installed`` as a count), ``reason`` scrubbed display text, never parsed."""
-    if not lines:
+    data = _result_line(lines, "server-baseline")
+    if data is None:
         return None
-    try:
-        data = json.loads(lines[-1], parse_constant=_reject_constant)
-    except ValueError:
-        return None
-    if not isinstance(data, dict) or data.get("step") != "result" or data.get("tool") != "server-baseline":
-        return None
-    status, code = data.get("status"), data.get("exit_code")
-    if status not in ("ok", "failed") or type(code) is not int:
-        return None
+    status, code = data["status"], data["exit_code"]
     changed, installed = data.get("changed"), data.get("installed")
     names = installed if isinstance(installed, list) and all(isinstance(n, str) for n in installed) else None
     summary = {
@@ -759,6 +797,52 @@ def parse_baseline(lines: list[str]) -> Baseline | None:
         "reason": _text(data.get("reason"), 300),
     }
     return Baseline(ok=status == "ok" and code == 0, summary=summary)
+
+
+def _count(value) -> int | None:
+    """A whole number, or how many names a list holds; None for anything else."""
+    if isinstance(value, list):
+        return len(value) if all(isinstance(item, str) for item in value) else None
+    return value if type(value) is int else None
+
+
+@dataclass(frozen=True)
+class Stage:
+    """One root step after the setup: its state, limit and script, and the result line's fields kept for the Owner."""
+
+    state: str
+    limit: timedelta
+    tool: str
+    words: tuple[str, ...]  # short text fields
+    counts: tuple[str, ...]  # whole numbers, and lists as their length
+
+
+# In the order they run (docs/design/prepare-server.md §9). A step runs only for a release that brings its files.
+STAGES: dict[str, Stage] = {
+    ServerPrepareStage.Name.APP.value: Stage(
+        P.APP, APP_LIMIT, "server-app",
+        words=("deploy_user", "sudo", "password", "media_owner"), counts=("owner_keys", "files", "kept", "added"),
+    ),
+}  # fmt: skip
+STAGE_AUDIT = (("status", "status"), ("exit", "exit_code"), ("changed", "changed"))
+
+
+@dataclass(frozen=True)
+class StageResult:
+    ok: bool
+    summary: dict
+
+
+def parse_stage(stage: Stage, lines: list[str]) -> StageResult | None:
+    """A step's result line, read as the setup's: only ``status`` and ``exit_code`` decide; the rest is a summary."""
+    data = _result_line(lines, stage.tool)
+    if data is None:
+        return None
+    summary = {"status": data["status"], "exit_code": data["exit_code"], "changed": _count(data.get("changed"))}
+    summary |= {name: _text(data.get(name), 24) for name in stage.words}
+    summary |= {name: _count(data.get(name)) for name in stage.counts}
+    summary["reason"] = _text(data.get("reason"), 300)
+    return StageResult(ok=data["status"] == "ok" and data["exit_code"] == 0, summary=summary)
 
 
 def record_baseline(prepare_id, outcome, *, refusal: str = "") -> bool:
@@ -839,9 +923,51 @@ def record_run(prepare_id, outcome, *, refusal: str = "") -> bool:
             server.status = Server.Status.PROVISIONED
             server.version += 1
             server.save(update_fields=["status", "version", "updated_at"])
-        row.state, row.deadline, row.claimed_at = P.CLOSING, timezone.now() + QUEUE_LIMIT, None
-        row.version += 1
-        row.save()
+        _next_stage(row, after=None)
+        return True
+
+
+def _next_stage(row: ServerPrepare, *, after: str | None) -> None:
+    """The step after ``after`` (None: the setup), or ``closing`` when the release brings no other. Only the prepare's
+    own stored files say what it brings, so a release that changed meanwhile cannot skip a step."""
+    names = list(STAGES)
+    left = names if after is None else names[names.index(after) + 1 :]
+    # guard: unscoped-ok: the files of the prepare this transaction holds locked
+    brings = ServerPrepareFile.objects.filter(prepare=row, name__startswith=ServerPrepareFile.FILES).exists()
+    row.state = STAGES[left[0]].state if left and brings else P.CLOSING
+    row.deadline, row.claimed_at = timezone.now() + QUEUE_LIMIT, None
+    row.version += 1
+    row.save()
+
+
+def record_stage(prepare_id, name: str, outcome, *, refusal: str = "") -> bool:
+    """A step's outcome, decided as the setup's: ``ok`` only when its result line says so and the session exited 0.
+    Anything else ends the prepare ``failed``; the provisioning key stays for "Run again" until its 24 h."""
+    stage = STAGES[name]
+    with transaction.atomic():
+        row = _lock(prepare_id)
+        if row is None or row.state != stage.state:
+            return False
+        # guard: unscoped-ok: the step of the prepare this transaction holds locked
+        kept = ServerPrepareStage.objects.get(prepare=row, name=name)
+        kept.finished_at = timezone.now()
+        code = refusal or "worker_error"
+        if outcome is not None:
+            kept.exit_status, kept.lost, kept.log = outcome.exit_status, bool(outcome.lost), scrub(outcome.lines)
+            parsed = parse_stage(stage, outcome.lines)
+            kept.summary = {} if parsed is None else parsed.summary
+            if outcome.lost:
+                code = f"{name}_lost"
+            elif parsed is None:
+                code = f"{name}_no_result"
+            else:
+                code = "" if parsed.ok and outcome.exit_status == 0 else f"{name}_failed"
+        kept.save()
+        if code:
+            _end(row, code)
+            _finished_event(row)
+            return False
+        _next_stage(row, after=name)
         return True
 
 
