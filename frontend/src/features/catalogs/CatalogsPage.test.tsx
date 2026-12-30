@@ -71,7 +71,7 @@ describe("Settings, Catalogs", () => {
 
   it.each([
     ["a field's error", apiError(400, "validation_error", { fields: { name: ["Ensure this field has no more than 200 characters."] } }), "الاسم من حرف لـ 100 حرف."],
-    ["a refusal", apiError(409, "list_full", { message: "A list holds at most 100 entries." }), "القايمة بتشيل 100 اختيار بالكتير."],
+    ["a refusal", apiError(409, "list_full"), "القايمة دي اتملت: مينفعش تضيف فيها تاني."],
   ])("in Arabic, %s from the server is said in Arabic", async (_, refused, said) => {
     const user = userEvent.setup();
     renderApp("/catalogs?list=providers", { ...OWNER, language: "ar" }, serve((request) => request.method === "POST" ? refused : undefined));
