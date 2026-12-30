@@ -312,6 +312,7 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "aireviewer.plan_recorded": ["Recorded the AI Speaking subscription of the client[ {t}]", "سجّل اشتراك AI Speaking للعميل[ {t}]"],
   "aireviewer.packs_replaced": ["Changed the client's packs of extra minutes[: {t}]", "غيّر باقات الدقايق الزيادة للعميل[ {t}]"],
   "aireviewer.settings_changed": ["Changed the Khatwa AI settings", "غيّر إعدادات Khatwa AI"],
+  "aireviewer.service_settings_changed": ["Changed the settings of the AI server", "غيّر إعدادات سيرفر الـ AI"],
   "aireviewer.budget_set": ["Changed the budget of an AI provider[: {provider}]", "غيّر ميزانية مزوّد AI[: {provider}]"],
   "aireviewer.wallet_topped_up": ["Recorded a top-up of an AI provider[: {provider}]", "سجّل شحن رصيد مزوّد AI[: {provider}]"],
   "aireviewer.wallet_reconciled": ["Compared our balance with the AI provider's[: {provider}]", "طابق الرصيد مع مزوّد AI[: {provider}]"],
