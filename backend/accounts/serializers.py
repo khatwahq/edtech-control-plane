@@ -34,10 +34,12 @@ class StepUpSerializer(serializers.Serializer):
 
 
 class PreferencesSerializer(serializers.Serializer):
-    """The two display preferences; null means "follow the browser / the system". Only the fields sent change."""
+    """The display preferences; null means "follow the browser / the system" (the sidebar: open). Only the fields
+    sent change."""
 
     language = serializers.ChoiceField(choices=StaffUser.LANGUAGES, allow_null=True, required=False)
     theme = serializers.ChoiceField(choices=StaffUser.THEMES, allow_null=True, required=False)
+    sidebar = serializers.ChoiceField(choices=StaffUser.SIDEBARS, allow_null=True, required=False)
 
     def validate(self, attrs):
         # closed, like rbac's ClosedSerializer: a field not declared here (id, email, roles ...) is a 400, never ignored
@@ -45,7 +47,7 @@ class PreferencesSerializer(serializers.Serializer):
         if unknown:
             raise serializers.ValidationError({key: ["Unknown field."] for key in unknown})
         if not attrs:
-            raise serializers.ValidationError("Give a language, a theme, or both.")
+            raise serializers.ValidationError("Give a language, a theme or a sidebar.")
         return attrs
 
 
@@ -90,6 +92,7 @@ class MeSerializer(StrictModelSerializer):
     roles = serializers.SerializerMethodField()
     language = serializers.SerializerMethodField()
     theme = serializers.SerializerMethodField()
+    sidebar = serializers.SerializerMethodField()
 
     class Meta:
         model = StaffUser
@@ -103,6 +106,7 @@ class MeSerializer(StrictModelSerializer):
             "dangerous_suspended_until",
             "language",
             "theme",
+            "sidebar",
         ]
         read_only_fields = fields
 
@@ -111,6 +115,9 @@ class MeSerializer(StrictModelSerializer):
 
     def get_theme(self, obj) -> str | None:
         return obj.theme or None  # null: follow the system
+
+    def get_sidebar(self, obj) -> str | None:
+        return obj.sidebar or None  # null: never chosen, so open
 
     def get_permissions(self, obj) -> dict:
         return rbac.effective_permissions(obj)
