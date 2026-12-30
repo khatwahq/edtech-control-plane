@@ -1,9 +1,12 @@
+import { CONFLICT_AR } from "./designBoardsConflict";
+
 /**
  * Arabic of a client's finance page (features/finance: its Contract, Plan, Servers, Releases, Transactions and Invoices
  * tabs and their dialogs; the Payments tab is in designBoardsPayments.ts). The key is the English on the screen.
  * `{n:one:few}` is a counted word: the number, then `few` for 3 to 10 and `one` for the rest, as Arabic counts.
  */
 export const FINANCE_PAGE_AR: Record<string, string> = {
+  ...CONFLICT_AR,
   // the page
   "{client}: finance": "{client}: المالية",
   "Client finance": "مالية العميل",
