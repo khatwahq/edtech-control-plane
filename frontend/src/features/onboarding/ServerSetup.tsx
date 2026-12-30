@@ -199,36 +199,26 @@ function Run({ view, run }: { view: PrepareView; run: PrepareRun }) {
   );
 }
 
-/** What every prepare does, in its order; the steps after the setup join before the last one, from the run itself. */
+/** What the panel does, in its order. */
 const STAGES = [
   ["fetching", "The files", "Fetched from the signed release, each one checked."], ["baseline", "Base system", "Updates, Docker and the basics."],
-  ["running", "Server user and folders", "The deploy user, its key and the platform's folders."], ["closing", "The setup key goes", "The panel removes its own way in as root."],
+  ["running", "Server user and folders", "The deploy user, its key and the platform's folders."],
+  ["app", "The platform's files", "The app folder, with the release's files in it."], ["env", "The platform's settings", "The settings files. Their secrets are made on the server itself."],
+  ["sites", "Web addresses and certificate", "The client's addresses open on this server, over https."], ["harden", "Locking the server", "The firewall goes on. Root and password logins go off."],
+  ["closing", "The setup key goes", "The panel removes its own way in as root."],
 ] as const;
-const LATER: Record<string, readonly [string, string]> = {
-  app: ["App folder", "The app's folder on the server, with the release's files."],
-  env: ["Settings files", "The app's settings; their secrets are made on the server and stay there."],
-  sites: ["Web addresses and certificate", "The client's addresses answer from this server, with their certificate."],
-  harden: ["Firewall and logins", "The firewall goes on, and root and password logins go off."],
-};
+const LATER: readonly string[] = ["app", "env", "sites", "harden"];
+const stageName = (state: string) => STAGES.find(([name]) => name === state)?.[1] ?? state;
 /** Nothing broke: something outside is not ready yet, and the same prepare is run again. */
 const LATER_AGAIN = ["sites_dns_not_ready", "sites_certificate_later"];
-
-/**
- * The run's own steps. A step after the setup is listed once the run has started it: an older release has none and goes
- * from the setup straight to the end, so nothing is drawn as done that never ran. One this page has no words for keeps its name.
- */
-function stagesOf(run: PrepareRun): (readonly [state: string, name: string, text: string])[] {
-  const later = (run.stages ?? []).map(({ name }): readonly [string, string, string] => [name, ...(LATER[name] ?? [name, ""] as const)]);
-  const state: string = run.state;
-  if (LATER[state] && !later.some(([name]) => name === state)) later.push([state, ...LATER[state]]);
-  return [...STAGES.slice(0, -1), ...later, ...STAGES.slice(-1)];
-}
 
 function Stages({ run }: { run: PrepareRun }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { language } = useT();
-  const stages = stagesOf(run);
+  // an older release has nothing for the later stages: its prepare goes from the setup straight to the end
+  const short = ["closing", "ok"].includes(run.state) && !run.stages.length;
+  const stages = STAGES.filter(([state]) => !short || !LATER.includes(state));
   const at = run.state === "ok" ? stages.length : stages.findIndex(([state]) => state === run.state);
   return (
     <div aria-live="polite" className="flex flex-col gap-2.5">
@@ -248,20 +238,20 @@ function Stages({ run }: { run: PrepareRun }) {
 }
 
 /** What the two scripts reported, field by field: a field they did not send is left out. */
-function resultRows({ baseline, result, release, app_dir, stages = [] }: PrepareRun): Record<string, [string, string | number | null][]> {
+function resultRows({ baseline, result, release, app_dir, stages }: PrepareRun): Record<string, [string, string | number | null][]> {
   return {
     "Base system": baseline ? [["Result", baseline.status], ["Exit code", baseline.exit_code], ["Packages installed", baseline.installed], ["Docker", baseline.docker], ["Docker Compose", baseline.compose], ["Swap", baseline.swap],
       ["Time zone", baseline.timezone], ["SSH Include line", baseline.ssh_include], ["Changes made", baseline.changed]] : [],
     "Server user and folders": result.status ? [["Result", result.status], ["Exit code", result.exit_code], ["Release", release.tag], ["App folder", app_dir], ["Release floor", result.floor], ["Release signing key", result.release_key], ["Changes made", result.changed]] : [],
-    ...Object.fromEntries(stages.map(({ name, summary }) => [LATER[name]?.[0] ?? name, summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Certificate", summary.cert ?? null], ["Certificate ends", summary.cert_expiry ?? null], ["Firewall", summary.ufw ?? null], ["SSH settings", summary.sshd ?? null], ["People with a key", summary.owner_keys ?? null], ["Changes made", summary.changed]] : []])),
+    ...Object.fromEntries(stages.map(({ name, summary }) => [stageName(name), summary ? [["Result", summary.status], ["Exit code", summary.exit_code], ["Certificate", summary.cert ?? null], ["Certificate ends", summary.cert_expiry ?? null], ["Firewall", summary.ufw ?? null], ["SSH settings", summary.sshd ?? null], ["People with a key", summary.owner_keys ?? null], ["Changes made", summary.changed]] : []])),
   };
 }
 
 /** The scripts' own words, for a technical person: closed until asked for. */
-function Technical({ run, alone, open }: { run: PrepareRun; alone?: boolean; /** Start open: the sentence above points at what it lists. */ open?: boolean }) {
+function Technical({ run, alone, open }: { run: PrepareRun; alone?: boolean; /** Start open: to be read before a second try. */ open?: boolean }) {
   const tx = useBoardText();
   const parts: [string, string][] = [["Base system", [run.baseline?.reason, run.baseline_log].filter(Boolean).join("\n")], ["Server user and folders", [run.result.reason, run.log].filter(Boolean).join("\n")],
-    ...(run.stages ?? []).map(({ name, summary, log }): [string, string] => [LATER[name]?.[0] ?? name, [summary?.reason, log].filter(Boolean).join("\n")])];
+    ...run.stages.map((stage): [string, string] => [stageName(stage.name), stage.log])];
   const rows = alone ? resultRows(run) : {};
   const shown = parts.filter(([name, text]) => text || rows[name]?.length);
   if (!shown.length) return null;
@@ -331,7 +321,9 @@ export function ServerSetup({ serverId, part, onOther }: { serverId: string; par
     return (
       <div className="flex flex-col gap-4">
         <Note tone={calm ? "warn" : "bad"} role="alert" title={tx(calm ? "Not ready yet: run it again later." : "Prepare did not finish.")}>{tx(prepareFailureText(run.failure_code))}</Note>
-        <Technical run={run} alone={alone} open={calm || read} />
+        {/* the server's own words on why a later stage stopped: some of the texts above send the person to them */}
+        {run.stages.map((stage) => stage.summary?.reason && <Whole key={stage.name}>{stage.summary.reason}</Whole>)}
+        <Technical run={run} alone={alone} open={read} />
         {!view.server.archived && (part === "prepare" || (alone && again !== run.id) ? <div><Button type="button" variant={read ? "secondary" : "default"} onClick={onOther ?? (() => setAgain(run.id))}>{tx("Start again")}</Button></div> : <Request key={run.id} view={view} alone={alone} />)}
       </div>
     );
