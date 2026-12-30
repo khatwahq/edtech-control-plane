@@ -44,7 +44,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const MONO = "block break-all text-start font-mono text-xs";
+/** Read left to right, and as wide as its text: in Arabic it stands at the right edge, under the other values. */
+const MONO = "block w-fit max-w-full break-all text-start font-mono text-xs";
 
 function Summary({ checked, catalog }: { checked: MacRotationCheck; catalog: CatalogFeature[] | undefined }) {
   const fill = useFilledBoardText();
