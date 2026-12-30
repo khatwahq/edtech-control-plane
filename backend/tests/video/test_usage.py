@@ -308,10 +308,11 @@ def test_one_failing_library_does_not_stop_the_others(owner, time, monkeypatch, 
     assert [len(kept(client)) for client in clients] == [0, 1, 0, 1]
 
 
-def test_archived_and_unlinked_clients_are_not_read(owner, time, school):
-    archived, gone = make_client(status=Client.Status.ARCHIVED), make_client()
+def test_clients_archived_or_unlinked_longer_ago_are_not_read(owner, time, school):
+    archived, gone, left = make_client(), make_client(), NOON - timedelta(days=8)  # their last days are finished
     linked(owner.user, archived, time)
-    unlinked(linked(owner.user, gone, time), owner.user, NOON)
+    Client.objects.filter(pk=archived.pk).update(status="archived", updated_at=left)  # guard: unscoped-ok: test
+    unlinked(linked(owner.user, gone, time), owner.user, left)
     says(school.link)
     assert run().startswith("video usage: 1 read, 1 rows stored")
     assert len(Connection.calls) == 2
