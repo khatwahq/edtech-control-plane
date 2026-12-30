@@ -62,6 +62,7 @@ export const AI_AR: Record<string, string> = {
   "Amounts are in USD. The Azure cost is our estimate, not its invoice. The server cost is split by minutes used. No exchange rate is applied.": "المبالغ بالدولار. تكلفة Azure تقديري، مش فاتورتها. تكلفة السيرفر بتتقسم حسب الدقايق المستخدمة. مفيش سعر صرف متحسب.",
   "Cost per assessment": "تكلفة التقييم الواحد", "per assessment": "للتقييم",
   "{cost} of cost over {n} assessments ({m} min at about {s} s each).": "تكلفة {cost} على {n} تقييم ({m} دقيقة، حوالي {s} ثواني للتقييم).",
+  "Not in this average: {recordings} by teachers, {m} min, {cost}.": "مش محسوب في المتوسط ده: {recordings} للمدرسين، {m} دقيقة، {cost}.", "cost not known": "التكلفة مش معروفة",
   "The AI service does not report costs yet, so cost, profit and margin are not known.": "خدمة الـ AI لسه مبتبعتش التكاليف، فالتكلفة والربح والهامش مش معروفين.",
   "A client that used minutes has no subscription recorded, so total profit and margin are not known.": "فيه عميل استخدم دقايق ومش متسجّل له اشتراك، فإجمالي الربح والهامش مش معروفين.",
   "The server's monthly cost is not recorded for every day of this period, so cost, profit and margin are not known.": "تكلفة السيرفر الشهرية مش متسجّلة لكل أيام الفترة دي، فالتكلفة والربح والهامش مش معروفين.",
