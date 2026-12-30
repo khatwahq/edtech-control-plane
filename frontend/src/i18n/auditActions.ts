@@ -232,6 +232,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'finance.partner_entry_reversed': 'مساهمة أو سلفة أو سداد لشريك اتلغى (بصف إلغاء بيشاور عليه)',
   'finance.expense_receipt_added': 'إيصال اتضاف لمصروف',
   'finance.expense_receipt_withdrawn': 'إيصال مصروف اتعلّم إنه مسحوب (وبيفضل محفوظ)',
+  'finance.payment_receipt_added': 'إيصال اتضاف لدفعة أو استرداد من عميل',
+  'finance.payment_receipt_withdrawn': 'إيصال دفعة أو استرداد اتعلّم إنه مسحوب (وبيفضل محفوظ)',
   'finance.fx_rate_set': 'سعر الصرف اتدخّل لشهر (من غير تسجيل السعر نفسه)',
   'finance.suspension_proposal_opened': 'اقتراح إيقاف اترفع للـ Owners (فاتورة متأخّرة من فترة طويلة)',
   'finance.suspension_proposal_dismissed': 'اقتراح الإيقاف اترفض من Owner',
