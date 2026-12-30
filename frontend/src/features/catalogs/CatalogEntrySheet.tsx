@@ -95,7 +95,7 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
     const values = {
       name: name.trim(),
       is_active: active,
-      is_default: active && isDefault,
+      is_default: isDefault, // hiding the default is refused by the server: another one has to be chosen first
       ...(plan && { vcpu: Number(vcpu), ram_mb: Math.round(Number(ramGb) * 1024), disk_gb: Number(disk) }),
       ...(plan && prices && { monthly_price_minor: amount.minor, currency: amount.minor === null ? null : currency }),
     };
@@ -155,7 +155,7 @@ export function CatalogEntrySheet({ list, entry: opened, provider, prices, onClo
             <Label htmlFor="catalog-active">{fill("Active (shown in forms)")}</Label>
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id="catalog-default" checked={active && isDefault} disabled={!active} onCheckedChange={(value) => put({ isDefault: value === true })} />
+            <Checkbox id="catalog-default" checked={isDefault} disabled={!active && !isDefault} onCheckedChange={(value) => put({ isDefault: value === true })} />
             <Label htmlFor="catalog-default">{provider ? fill("The default for {name}", { name: provider.name }) : fill("The default")}</Label>
           </div>
         </SheetForm>

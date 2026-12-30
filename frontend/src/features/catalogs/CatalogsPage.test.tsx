@@ -123,10 +123,30 @@ describe("Settings, Catalogs", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Edit provider" }));
     await user.click(sheet.getByLabelText("Active (shown in forms)"));
-    expect(sheet.getByLabelText("The default")).not.toBeChecked();
+    expect(sheet.getByLabelText("The default")).toBeChecked();
     await user.click(sheet.getByLabelText("Active (shown in forms)"));
     await user.click(sheet.getByRole("button", { name: "Save the provider" }));
     await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ is_active: true, is_default: true })]));
+  });
+
+  it("hiding an entry someone else just made the default is refused, not turned into removing their default", async () => {
+    const user = userEvent.setup();
+    const bodies: Record<string, unknown>[] = [];
+    const mine = entry("p2", "Hetzner");
+    renderApp("/catalogs?list=providers", OWNER, serve(async (request, url) => {
+      if (url.pathname !== "/api/catalogs/providers/p2/") return undefined;
+      bodies.push(await request.json() as Record<string, unknown>);
+      return bodies.length === 1 ? apiError(409, "stale_version", { version: 2, current: { ...mine, is_default: true, version: 2 } }) : apiError(409, "default_hidden");
+    }, { ...CATALOGS, providers: [...CATALOGS.providers, mine] }));
+    await user.click(await screen.findByRole("button", { name: "Actions Hetzner" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit provider" }));
+    await user.click(sheet.getByLabelText("Active (shown in forms)"));
+    await user.click(sheet.getByRole("button", { name: "Save the provider" }));
+    await waitFor(() => expect(sheet.getByLabelText("The default")).toBeChecked());
+    await user.click(sheet.getByRole("button", { name: "Save the provider" }));
+    expect(await sheet.findByText("The default cannot be hidden: choose another default first.")).toBeVisible();
+    expect(bodies[1]).toMatchObject({ version: 2, is_active: false, is_default: true });
   });
 
   it("has a tab for OS images once the server keeps that list", async () => {
