@@ -52,7 +52,8 @@ The report's schema (§2) follows the platform's real fields:
 A new app, `finance` (ARCHITECTURE.md §2 planned `commercial` for `Contract`, `Subscription` and `Payment`; this note
 replaces that row with `finance`, and phase 4's "contracts, subscriptions, manual payments" move into the Revenue
 phase). It reads `fleet` (clients, servers and their cost) and `monitoring` (`BusinessDay` for the cross-check), and
-writes only its own tables. Every money amount is an **integer in minor units** with an ISO 4217 currency (§9.5).
+writes only its own tables. Every money amount is an **integer in minor units** with an ISO 4217 currency; one a person
+chooses comes from the currencies list (§9.5).
 
 ### 1.1 Contract (versioned, never edited in place)
 
@@ -138,7 +139,8 @@ export shows both fields. Balances, allocations, settlement, shares and invoiced
 200 (`offset`, `more`, `total`), with the filters `client`, `period`, `kind`, `method`, `purpose`, `service` and `search`
 (client name). Reversed payments, refunds and reversals stay in it, marked by `reversed_by` and `kind`.
 
-No receipt file is stored: there is no upload in the panel today and a receipt image is personal data of the payer.
+A payment or refund may carry receipts (owner, 25 Dec): a PDF or an image, 5 MB at most, kept in the database, never
+changed or deleted, only marked withdrawn (`finance/payment_receipts.py`; SECURITY_AND_PERMISSIONS.md §6.2ze).
 The bank reference is enough to find it in the bank.
 
 ### 1.4 MonthlyReport (the client's signed report, with its verification)
@@ -966,6 +968,12 @@ Order: F1, then F2/F3/F4 in parallel, then F5, F6, F7, F8; F9 when FQ6 is answer
 - **Integers in minor units, `Decimal` only for arithmetic.** Every amount column is a `BigIntegerField` of minor
   units with an ISO 4217 code; the exponent comes from a code table (most currencies 2, some 0 or 3). The report
   carries integers. A guard fails on `float(` and `FloatField` in `finance/` and on the report path.
+- **A currency a person chooses is on the currencies list** in Settings, Catalogs, and not hidden (400
+  `currency_not_listed`, `core.currencies`): a contract version and its terms, a payment or refund, both sides of a new
+  exchange rate, and the default terms. Not any ISO code. The list takes only codes with two decimals. A row that keeps
+  its currency (a next version, a corrected rate, a reversal, a credit note), a payment of a client that already deals
+  in it, the next rate of a currency in the books, what the panel computes and what a platform reports are not checked
+  against the list (SECURITY_AND_PERMISSIONS.md §6.2zk).
 - **Round once, per line**, `ROUND_HALF_UP` to the minor unit (the accountant may ask for another rule: FQ5). Totals
   are sums of rounded lines, so an invoice always adds up.
 - Basis points for rates, so `base × rate_bp / 10 000` is exact before the one rounding.

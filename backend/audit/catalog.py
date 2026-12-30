@@ -194,6 +194,17 @@ _register(
     "counts", "kept", "backup_id",
 )  # fmt: skip
 _register(
+    "client.golive_servers_checked", "The client's servers were asked whether they can be marked Live", "server_ids",
+)  # fmt: skip
+_register(
+    "client.demo_purge_verified", "A server confirmed that no demo data is left", "purge_id", "server_id", "left",
+    "kept",
+)  # fmt: skip
+_register(
+    "client.demo_purge_unconfirmed", "Demo data may have been removed from a server: its answer did not arrive or "
+    "could not be read", "purge_id", "server_id", "counts", "reason", "backup_id",
+)  # fmt: skip
+_register(
     "client.demo_purge_failed", "Go-live stopped: the demo data purge did not finish", "purge_id", "server_id",
     "reason",
 )  # fmt: skip
@@ -220,6 +231,9 @@ _register(
     "hold_until",
     "reverted",
 )
+# the people who may log in to client servers (O4): the public fingerprint and how many servers have the key, no name
+_register("server_access.added", "SSH key added to the server access list", "fingerprint", "servers")
+_register("server_access.removed", "SSH key removed from the server access list", "fingerprint", "servers")
 _register(
     "server.host_key_mismatch",
     "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",
@@ -228,9 +242,8 @@ _register(
     "reason",
     "command",
 )
-_register(
-    "server.ssh_key_generated", "Server SSH key generated (host)", "credential_id", "kind", "fingerprint", "expires_at"
-)
+_register("server.ssh_keys_requested", "Server SSH keys requested", "request_id", "replace")
+_register("server.ssh_key_generated", "Server SSH key generated", "credential_id", "kind", "fingerprint", "expires_at")
 _register(
     "server.ssh_key_rotated",
     "Server SSH key rotated (host)",
@@ -277,7 +290,10 @@ _register(
 _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
-    "baseline_status", "baseline_exit", "baseline_changed", "report_signer", "report_signer_fingerprint",
+    "baseline_status", "baseline_exit", "baseline_changed",
+    "app_status", "app_exit", "app_changed", "env_status", "env_exit",
+    "env_changed", "sites_status", "sites_exit", "sites_changed",
+    "harden_status", "harden_exit", "harden_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"
@@ -727,8 +743,8 @@ _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "
 # One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
 # entry's name or a plan's price.
 _register(
-    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
-    "created",
+    "catalogs.entry_saved", "Catalog entry saved (provider, region, server plan, OS image or currency)",
+    "list", "fields", "created",
 )  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------
 # Ids, version numbers, a model name and whether a rate is set: NEVER an amount, a rate or a contract's free text
@@ -863,6 +879,23 @@ _register(
     "finance.expense_receipt_withdrawn",
     "Receipt of a company expense marked withdrawn (it is kept)",
     "expense_id",
+    "receipt_id",
+    "reason_given",
+)
+_register(
+    "finance.payment_receipt_added",
+    "Receipt added to a client's payment or refund",
+    "payment_id",
+    "client_id",
+    "receipt_id",
+    "file_type",
+    "size",
+)
+_register(
+    "finance.payment_receipt_withdrawn",
+    "Receipt of a client's payment or refund marked withdrawn (it is kept)",
+    "payment_id",
+    "client_id",
     "receipt_id",
     "reason_given",
 )
@@ -1091,7 +1124,47 @@ _register("aireviewer.budget_set", "AI provider budget changed", "provider", "bu
 # a prepaid provider's wallet: never an amount or the note (the expense names the vendor and the month)
 _register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "wallet_version", "expense_id")
 _register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
+# the service's own runtime settings: which of them changed, never a value (some are prices)
+_register(
+    "aireviewer.service_settings_changed",
+    "Khatwa AI service settings changed",
+    "phase",
+    "from_version",
+    "settings_version",
+    "changed",
+)
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
+
+# --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
+_register("video.library_linked", "Video library linked to a client", "library_ref", "version")
+_register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register("video.library_job_requested", "Video library asked for at the video service", "job_id", "action")
+_register(
+    "video.library_job_finished",
+    "Video library request answered (an unsure result opens an alert)",
+    "job_id",
+    "action",
+    "state",
+    "failure",
+    "library_ref",
+    "differed_before",
+    "differs",
+)
+_register(
+    "video.plan_recorded",
+    "Client's video plan recorded",
+    "version",
+    "mode",
+    "drm_tier",
+    "gpu_allowed",
+    "starts_on",
+    "reason",  # why a plan has no margin: a code of a closed list (video.models.NoMarginReason), never the note
+)
+_register("video.extra_usage_recorded", "Client's GPU minutes typed for a month", "month", "version")
+_register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
+_register(
+    "video.prices_recorded", "Video selling price list recorded", "version", "starts_on", "reason", "no_margin_items",
+)  # fmt: skip
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
@@ -1110,10 +1183,23 @@ _register("panel.update_refused", "Panel update refused or unanswered", *_UPDATE
 # every attempt, refused ones too: the dataset, the filters as codes and ids, the row count and the file's sha256,
 # NEVER a value from a row
 _register(
+    "reports.exported",
+    "A report downloaded as an Excel file, or refused",
+    "report",
+    "language",
+    "filter_period",
+    "filter_from",
+    "filter_to",
+    "filter_client",
+    "sheets",
+    "sha256",
+)
+_register(
     "exports.created",
     "A data file exported, or an export refused",
     "dataset",
     "format",
+    "language",
     "filter_client",
     "filter_period",
     "filter_status",
@@ -1127,6 +1213,7 @@ _register(
     "filter_service",
     "filter_recurring",
     "filter_paid_from",
+    "filter_names",  # of a dataset whose filters may hold a person's own text: which were given, never a value
     "row_count",
     "sha256",
 )

@@ -85,6 +85,8 @@ x-backend-env: &backend_env
   SALES_BATCHES_PER_HOUR: ${SALES_BATCHES_PER_HOUR:-}
   LEARNING_RECEIVER_ENABLED: ${LEARNING_RECEIVER_ENABLED:-}
   LEARNING_DOCUMENTS_PER_HOUR: ${LEARNING_DOCUMENTS_PER_HOUR:-}
+  VIDEO_BILLING_ENABLED: ${VIDEO_BILLING_ENABLED:-}
+  VIDEO_LIBRARY_ENABLED: ${VIDEO_LIBRARY_ENABLED:-}
   # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
   # web shows the switch, the worker's bot (below) does the work.
   CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
@@ -172,6 +174,8 @@ services:
       <<: *backend_env
       # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
+      # "Prepare server", the sites step: Let's Encrypt's contact address. The ssh-worker gets it too (below).
+      ACME_CONTACT_EMAIL: ${ACME_CONTACT_EMAIL:-}
       # R27: the company recovery key's PUBLIC half; uploads of sealed env backups are checked against it (decision 51)
       ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
       ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}
@@ -179,6 +183,10 @@ services:
       # person who asked, never through a task). Both empty: off. Production settings refuse the key in the workers.
       AI_REVIEWER_BASE_URL: ${AI_REVIEWER_BASE_URL:-}
       AI_REVIEWER_ADMIN_KEY: ${AI_REVIEWER_ADMIN_KEY:-}
+      # The hosted-video service's READ-ONLY credential (scope analytics:read), for the hourly command that reads each
+      # library's use (RUNBOOK step 16c). Here and nowhere else; empty: nothing is read. Not the account's own one,
+      # which can delete libraries and is the ssh-worker's.
+      VSTREAM_ACCOUNT_KEY: ${VSTREAM_ACCOUNT_KEY:-}
     # Workers: GUNICORN_WORKERS (default 3 for 2 vCPU and 2-4 GB; about 80-120 MB each). Requests time out after 30 s.
     command:
       - sh
@@ -262,8 +270,8 @@ services:
 
   # The SSH channel (phase 3 PR 3e; decision 25, design/phase-3.md §2): the ONLY service with SSH_KEK and the only one
   # that opens SSH (backend/remote), to the client servers' recorded addresses with the pinned host key. Its own Celery
-  # queue, `ssh`, one task at a time. It holds SSH_KEK and the database only (docs/ARCHITECTURE.md §9): NOT the shared
-  # x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram or GitHub credential (production settings
+  # queue, `ssh`, one task at a time. It holds SSH_KEK, the video service's account credential (optional) and the
+  # database only (docs/ARCHITECTURE.md §9): NOT the shared x-backend-env, so no DATA_KEK, no Django secret key, no SMTP, Telegram or GitHub credential (production settings
   # refuse any of them next to SSH_KEK). What it does is written to the database as fleet.SshEvent rows; the worker
   # records them in the audit chain, opens the alerts and tells the Owners. Owners run the key host command here:
   # docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py ssh_key ... (deploy/RUNBOOK.md).
@@ -285,6 +293,9 @@ services:
       # GAP 15: the panel's own values, checked again just before "panel-endpoints set" sends them (not secrets)
       PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
       PANEL_HOOKS_BASE_URL: https://${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
+      ACME_CONTACT_EMAIL: ${ACME_CONTACT_EMAIL:-}
+      # Prepare's env step seals the new env files to the company recovery key: its PUBLIC half (decision 51)
+      ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
       # The image registry (decision 34; backend/remote/registry.py): the one writer of Zot's htpasswd and generated
       # config.json, on the zot-auth volume; Zot's internal address for the login check; the base config from git.
       REGISTRY_INTERNAL_URL: http://zot:5000
@@ -293,6 +304,12 @@ services:
       # The bcrypt hash of the worker's REGISTRY_MIRROR_PASSWORD (not the password): the writer keeps Zot's `mirror`
       # htpasswd line equal to it at start and on every sync, so a rebuilt zot-auth has it again.
       REGISTRY_MIRROR_HTPASSWD_HASH: ${REGISTRY_MIRROR_HTPASSWD_HASH:?run deploy/scripts/generate-secrets.sh or deploy/scripts/add-mirror-secret.sh}
+      # The hosted-video service's account credential, here and nowhere else: it can delete every client's library
+      # (backend/remote/vstream.py). Production settings refuse it in any other service. The two switches again, because
+      # this service does not share the environment above.
+      VSTREAM_ADMIN_KEY: ${VSTREAM_ADMIN_KEY:-}
+      VIDEO_BILLING_ENABLED: ${VIDEO_BILLING_ENABLED:-}
+      VIDEO_LIBRARY_ENABLED: ${VIDEO_LIBRARY_ENABLED:-}
     command: ["celery", "-A", "config", "worker", "-Q", "ssh", "-n", "ssh@%h", "--loglevel=INFO", "--concurrency=1",
               "--without-heartbeat", "--without-gossip", "--without-mingle"]
     volumes:

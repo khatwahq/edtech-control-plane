@@ -14,6 +14,7 @@ import { useMe } from "@/features/auth/useMe";
 import { useGetInvoicesQuery } from "@/features/finance/financeApi";
 import { openInvoiceCount } from "@/features/finance/moneyTotals";
 import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
+import { VIDEO_VIEW, useGetVideoLibraryQuery } from "@/features/video/videoApi";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
@@ -31,6 +32,7 @@ import { ActivityTab } from "./ActivityTab";
 import { useActivityAccess } from "./activityAccess";
 import { initialsOf } from "./hubData";
 import { FeaturesTab } from "./FeaturesTab";
+import { GoLiveButton } from "./GoLiveDialog";
 import { MoneyActions, MoneyTab } from "./MoneyTab";
 import { OverviewTab } from "./OverviewTab";
 import { PeopleTab } from "./PeopleTab";
@@ -77,7 +79,11 @@ export function ClientHubPage() {
 
   const wanted = params.get("tab");
   // the servers, domain and data (a server reader), the client's deployments (a deploy reader) and its pinned release
-  const readsPlatform = readsServers || canManage || deployReaders.some((key) => hasPermission(me, key));
+  const readsRelease = readsServers || canManage || deployReaders.some((key) => hasPermission(me, key));
+  // or the client's video library alone, while its switch is on (404 when it is off: the tab would be empty)
+  const videoOnly = !readsRelease && hasPermission(me, VIDEO_VIEW);
+  const video = useGetVideoLibraryQuery(clientId, { skip: !videoOnly });
+  const readsPlatform = readsRelease || (videoOnly && (video.error as { status?: number } | undefined)?.status !== 404);
   // The old `?tab=deployments` and `?tab=releases` addresses now open Platform.
   const tab = (["platform", "deployments", "releases"].includes(wanted ?? "") && readsPlatform) ? "platform"
     : (wanted === "money" && readsFinance) || wanted === "people" || (wanted === "features" && readsFeatureFiles)
@@ -86,6 +92,7 @@ export function ClientHubPage() {
   if (error) return <section className="container"><QueryError title={tx("This client could not be loaded")} error={error} retry={refetch} /></section>;
   if (!client) return <section className="container"><Spinner /></section>;
 
+  const ownActions = TAB_HEADER_ACTIONS[tab]?.(client);
   const choose = (value: string) => setParams(value === "overview" ? {} : { tab: value }, { replace: true });
   return (
     <section className="container min-w-0">
@@ -95,8 +102,9 @@ export function ClientHubPage() {
         title={client.name}
         meta={
           <>
-            <StatusBadge tone="blue" dot className={BADGE}>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge>
+            <StatusBadge tone="blue" dot className={BADGE}>{tx(labelOf(STAGE_LABELS, client.stage))}</StatusBadge>
             {client.status !== "active" && <StatusBadge tone="warn" dot className={BADGE}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</StatusBadge>}
+            {client.offsite_backup_waived && <StatusBadge tone="warn" dot className={BADGE}>{tx("Live without off-site backup")}</StatusBadge>}
             <HealthChip clientId={client.id} className={BADGE} />
             {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
             {client.pinned_release_tag && <span className="text-t3">·</span>}
@@ -106,18 +114,16 @@ export function ClientHubPage() {
         actions={(
           <>
             {canSuspend && <SuspendActions client={client} />}
-            {TAB_HEADER_ACTIONS[tab]?.(client) ?? (
-              <>
-                {client.domain && (
-                  <Button variant="secondary" asChild>
-                    <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}
-                    </a>
-                  </Button>
-                )}
-                <NextStepButton clientId={client.id} />
-              </>
-            )}
+            {ownActions ?? (client.domain && (
+              <Button variant="secondary" asChild>
+                <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Open platform")}
+                </a>
+              </Button>
+            ))}
+            {/* always mounted: it follows a running go-live, also from a tab with its own buttons */}
+            <GoLiveButton key={client.id} client={client} hidden={Boolean(ownActions)} />
+            {!ownActions && <NextStepButton clientId={client.id} />}
             {canManage && <ArchiveMenu client={client} />}
           </>
         )}
@@ -140,7 +146,7 @@ export function ClientHubPage() {
         {client.business_source_missing && <div className="mb-5"><NoBusinessSource /></div>}
         {tab === "brand" && editsBrand && client.kind === "customer" && <div className="mb-5 empty:hidden"><BrandEditNote clientId={client.id} /></div>}
         {tab === "platform" ? (
-          <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} /></div>
+          <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} readsRelease={readsRelease} /></div>
         ) : tab === "features" ? <div className={BOARD_LEADING}><FeaturesTab client={client} /></div>
           : tab === "brand" ? <div className={BOARD_LEADING}><BrandTab client={client} /></div>
           : tab === "money" ? <MoneyTab client={client} />

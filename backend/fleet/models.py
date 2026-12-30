@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from core.models import BaseModel
@@ -97,6 +98,8 @@ class Client(BaseModel):
     # (``fleet.services.mark_live``). Without it no deploy to a live client passes the pre-checks
     # (``live_gate_closed``).
     went_live_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # set by the archive action, cleared by a restore; null for a client archived before the panel kept it
+    archived_at = models.DateTimeField(null=True, blank=True, editable=False)
     # the Owner let the client go live without a recent off-site backup (the reason: ``deployments.GoLive``): shown as
     # a warning on the client
     offsite_backup_waived = models.BooleanField(default=False, editable=False)
@@ -157,6 +160,30 @@ class Client(BaseModel):
 
     def __str__(self) -> str:
         return self.slug
+
+
+# --- the clients that count in the company's totals (docs/design/reports.md §1) ---------------------------------------
+# Trials, our own clients and one marked live without the audited transition stay stored and are in no total.
+COUNTED = Q(kind=Client.Kind.CUSTOMER, stage=Client.Stage.LIVE, went_live_at__isnull=False)
+
+
+def counted_from(client: Client) -> date | None:
+    """The Cairo day from which the client's days count; ``None``: it is not counted at all. ``COUNTED`` for one row."""
+    counted = client.kind == Client.Kind.CUSTOMER and client.stage == Client.Stage.LIVE
+    return timezone.localdate(client.went_live_at) if counted and client.went_live_at else None
+
+
+def in_totals(clients, day: date | None = None):
+    """``clients`` narrowed to those that count, on ``day`` when one is given. Archived ones are the caller's matter."""
+    clients = clients.filter(COUNTED)
+    return clients if day is None else clients.filter(went_live_at__date__lte=day)
+
+
+def counted_days(rows):
+    """``rows`` with a ``client`` and a ``day``, without the days of a counted client before it went live. The rows of a
+    client that is not counted are left as they are: who adds clients up leaves those out first (``in_totals``)."""
+    counted = Q(**{f"client__{name}": value for name, value in COUNTED.children})
+    return rows.exclude(counted & Q(day__lt=TruncDate("client__went_live_at")))
 
 
 class ClientContact(BaseModel):
@@ -457,6 +484,53 @@ class ServerCredential(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.fingerprint}"
+
+
+ACCESS_READERS = ("servers.access.manage",)
+
+
+class AccessKeyQuerySet(ScopedQuerySet):
+    scope_permissions = frozenset(ACCESS_READERS)
+
+
+class AccessKey(BaseModel):
+    """A person's PUBLIC SSH key for the ``deploy`` login of client servers (owner decision O4; ``fleet.access_keys``).
+    Never a private key. Removed keys are kept (``removed_at``): the servers they were put on still accept them."""
+
+    name = models.CharField(max_length=80)  # the person
+    public_line = models.CharField(max_length=1500)  # "<type> <base64>", without a comment: public
+    fingerprint = models.CharField(max_length=50, validators=[validate_fingerprint])
+    added_by = models.ForeignKey("accounts.StaffUser", on_delete=models.PROTECT, related_name="+")
+    removed_at = models.DateTimeField(null=True, blank=True)
+    removed_by = models.ForeignKey(
+        "accounts.StaffUser", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+
+    objects = ScopedManager.from_queryset(AccessKeyQuerySet)()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["fingerprint"], condition=Q(removed_at__isnull=True), name="fleet_access_key_listed_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.fingerprint
+
+
+class AccessKeyPlacement(BaseModel):
+    """A key that "Prepare server" sent to a server. Written before it is sent, so it can also name a server that
+    never took it; never the other way round."""
+
+    entry = models.ForeignKey(AccessKey, on_delete=models.PROTECT, related_name="+")
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(AccessKeyQuerySet)()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["entry", "server"], name="fleet_access_key_once_per_server")]
 
 
 class SshEventQuerySet(ScopedQuerySet):

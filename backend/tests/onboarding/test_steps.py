@@ -14,10 +14,10 @@ from audit.models import AuditEvent
 from cloudflare import dns
 from cloudflare.models import DomainSetup
 from deployments.models import ServerPrepare
-from fleet.models import ClientContact, Server
+from fleet.models import AccessKey, ClientContact, Server
 from monitoring.models import ProviderInstance, ProviderSync, ServerHealth
 from onboarding import readiness, services
-from onboarding.models import STEP_KEYS, STEPS, Onboarding
+from onboarding.models import OPTIONAL_STEPS, STEP_KEYS, STEPS, Onboarding
 from releases.models import Release
 
 from .conftest import (
@@ -50,9 +50,10 @@ def states(draft):
 
 def test_the_steps_are_the_checks():
     assert tuple(step for step, _ in readiness.CHECKS) == STEP_KEYS
-    assert len(STEPS) == 12
+    assert len(STEPS) == 13 and OPTIONAL_STEPS == ("video",)
+    assert readiness.step_keys() == tuple(key for key in STEP_KEYS if key != "video")  # off by default: 12
     batched = set(readiness._DONE) | set(readiness._REGISTERED) | {"brand"}
-    assert set(STEP_KEYS) - batched == {"team_access", "recovery_key"}
+    assert set(STEP_KEYS) == batched
     assert all(len(key) <= Onboarding._meta.get_field("current_step").max_length for key in STEP_KEYS)
 
 
@@ -93,15 +94,26 @@ def test_a_place_that_is_done_meanwhile_gives_way_to_the_first_open_step(clock):
     assert got["resume_step"] == "client" and states(got)["client"][0] == "current"
 
 
-def test_a_step_nobody_checked_can_be_the_place_and_is_never_done(clock):
+def test_a_step_not_known_to_the_reader_can_be_the_place_and_is_never_done(clock):
+    actor = sign_in(clock, "one@example.test", ONBOARDER)  # no Owner: Prepare's state is hidden
+    got = leave_at(actor, start(actor), "prepare").json()
+    assert got["resume_step"] == "prepare"
+    assert states(got)["prepare"] == ("current", False)
+
+
+def test_the_company_wide_steps_are_done_for_every_client_at_once(clock, settings):
     actor = sign_in(clock, "one@example.test", ONBOARDER)
-    got = leave_at(actor, start(actor), "recovery_key").json()
-    assert got["resume_step"] == "recovery_key"
-    assert states(got)["recovery_key"] == ("current", False)
-    assert states(got)["team_access"] == ("next", False)
+    draft = start(actor)
+    assert not {states(draft)[step][0] for step in ("team_access", "recovery_key")} & {"done"}
+    settings.ENV_BACKUP_RECIPIENT = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
+    AccessKey.objects.create(  # guard: unscoped-ok: test
+        name="Sara", public_line="ssh-ed25519 AAAA", fingerprint="SHA256:" + "A" * 43, added_by=actor.user
+    )
+    got = states(actor.get(detail_url(draft)).json())
+    assert got["team_access"] == ("done", True) and got["recovery_key"] == ("done", True)
 
 
-@pytest.mark.parametrize("step", ["package", "support", "live", "", None, 3, ["brand"], {"a": 1}])
+@pytest.mark.parametrize("step", ["package", "support", "live", "video", "", None, 3, ["brand"], {"a": 1}])
 def test_only_the_12_steps_can_be_kept(clock, step):
     actor = sign_in(clock, "one@example.test", ONBOARDER)
     draft = start(actor)

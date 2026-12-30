@@ -1,3 +1,6 @@
+import { crmErrorText } from "@/features/crm/codes";
+import { AI_AR, refusal } from "@/features/khatwa-ai/text";
+import { BOARD_AR } from "@/i18n/designBoards";
 import { readFrontendFile, readSources } from "@/test/files";
 
 import {
@@ -5,6 +8,7 @@ import {
   METHOD_TEXT, PAYMENT_KIND_TEXT, PAYMENT_REFUSAL_TEXT, VOID_REASON_TEXT, conflictErrorText, financeErrorText, invoiceErrorText,
   isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
+import { expenseErrorKey } from "./expenses/codes";
 import { COUNT_SOURCE_TEXT, MODEL_TEXT, CONTRACT_MODELS, NEW_MODELS } from "./format";
 
 /** finance's codes, read from the backend (CI checks out the whole repository; npm test runs in frontend/). */
@@ -127,7 +131,7 @@ describe("exchange rate refusals in plain words", () => {
 
 /** (F7a) The invoice and payment writes' codes, and the fixed lists the screens name, read from the backend. */
 const INVOICES = readFrontendFile("../backend/finance/invoices.py");
-const PAYMENTS = ["payments", "allocations", "payment_fx"].map((name) => readFrontendFile(`../backend/finance/${name}.py`)).join("");
+const PAYMENTS = ["finance/payments", "finance/allocations", "finance/payment_fx", "finance/payment_receipts", "finance/payment_receipt_views", "core/receipt_files"].map((name) => readFrontendFile(`../backend/${name}.py`)).join("");
 
 /** A TextChoices class's values, after its docstring if it has one: `start` matches the class line. */
 function choiceValues(text: string, start: RegExp): string[] {
@@ -241,5 +245,19 @@ describe("invoice email refusals in plain words", () => {
     }
     expect(sendErrorText({ status: 403, code: "contacts_hidden" })).toMatch(/clients\.view/);
     expect(sendErrorText({ status: 400, code: "something_new", message: "Server words.", fields: {} })).toBe("Server words.");
+  });
+});
+
+/** The one refusal of a currency that is not on the list (backend core/currencies.py), the same for every form of money. */
+const CURRENCIES = readFrontendFile("../backend/core/currencies.py");
+
+describe("a currency that is not on the list", () => {
+  it("is said by every form in the same words, in English and Arabic", () => {
+    const code = /^CODE = "([a-z_]+)"$/m.exec(CURRENCIES)![1]!;
+    const sentence = /^MESSAGE = "(.+)"$/m.exec(CURRENCIES)![1]!;
+    for (const say of [financeErrorText, fxErrorText, invoiceErrorText, paymentErrorText, expenseErrorKey, crmErrorText, refusal]) {
+      expect(say({ status: 400, code })).toBe(sentence);
+    }
+    for (const arabic of [BOARD_AR, AI_AR]) expect(arabic[sentence]).toMatch(/[\u0600-\u06ff]/);
   });
 });

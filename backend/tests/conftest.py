@@ -15,7 +15,8 @@ def _clear_cache():
 # 0018 (sales totals), 0022 (service charges), 0024 and 0025 (payment tags), 0027 (billed orders) and 0029 (payment
 # allocations), aireviewer migrations 0003 (usage history) and 0005 (plans, settings, budgets), crm migration 0004,
 # fleet migration 0008, envbackup migration 0002, deployments migration 0014, expenses migrations 0004, 0006, 0008 and
-# 0010). A transactional test ends with Django's flush, which truncates every table: in the TEST database only, flush
+# 0010, video migration 0002).
+# A transactional test ends with Django's flush, which truncates every table: in the TEST database only, flush
 # disables those triggers around its TRUNCATE and puts the genesis chain head back. Production code never flushes, and
 # nothing outside tests changes the triggers.
 _AUDIT_TABLES = ("audit_auditevent", "audit_auditchainhead")
@@ -31,6 +32,8 @@ _PROTECTED_TABLES = (
     "finance_paymentservicetag",
     "finance_paymentpurposetag",
     "finance_paymentallocation",
+    "finance_paymentreceipt",
+    "finance_paymentreceiptwithdrawal",
     "finance_invoice",
     "finance_invoiceline",
     "finance_creditnote",
@@ -65,6 +68,12 @@ _PROTECTED_TABLES = (
     "envbackup_restoredrill",
     "deployments_golive",
     "learning_learningdocument",
+    "video_videolibrary",
+    "video_videorate",
+    "video_videoprice",
+    "video_videoplan",
+    "video_videousagereading",
+    "video_videoextrausage",
 )
 
 

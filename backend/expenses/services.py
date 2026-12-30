@@ -13,10 +13,13 @@ from __future__ import annotations
 import re
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 
 from accounts import services as accounts
 from accounts.models import StaffUser
 from audit import services as audit
+from core.currencies import require_listed
+from core.periods import parse_period
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
@@ -172,6 +175,16 @@ def _billing_fields(values: dict, current: Vendor | None) -> dict:
     return cleaned
 
 
+def billed_in(vendor: Vendor, code: str) -> str | None:
+    """``code`` if it is this vendor's own currency, or one of its bills was in it or billed in it and paid in another:
+    hidden means not offered for new vendors, not that a real bill of an old one is refused (owner, 30 Dec)."""
+    # guard: not-a-secret: an ISO currency code
+    if code and code == vendor.currency:
+        return code
+    # guard: unscoped-ok: one fact about the locked vendor, for the currencies list's exception
+    return code if Expense.objects.filter(Q(currency=code) | Q(fx_currency=code), vendor=vendor).exists() else None
+
+
 def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     cleaned = {}
     if "name" in values:
@@ -187,6 +200,8 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
             cleaned["category"] = active_category(pk)
     if "currency" in values:
         cleaned["currency"] = currency(values["currency"]) if values["currency"] else ""
+        code = cleaned["currency"]
+        require_listed(code, "currency", kept=billed_in(current, code) if current is not None else None)
     if "paid_from" in values:
         cleaned["paid_from"] = paid_from(values["paid_from"])
     if "service" in values:
@@ -319,3 +334,45 @@ def record_expense(actor, **expense) -> Expense:
     from . import ledger  # here: the ledger is built on this module
 
     return ledger.record(actor, **expense)
+
+
+# --- for the Reports section (docs/design/reports.md) ----------------------------------------------------------------
+# They read finance, which nothing else in this module does, so they are imported when called.
+
+
+def may_read_profit_and_loss(user) -> str:
+    """The key the reader reads expenses with, or ``Forbidden``, as on the profit and loss page."""
+    from . import profit_loss
+
+    return profit_loss.may_read(user)
+
+
+def profit_in_egp(user, key: str, period) -> dict:
+    """The profit and loss of ``period``; ``key``: what ``may_read_profit_and_loss`` gave."""
+    from . import profit_loss
+
+    return profit_loss.report(user, key, period)
+
+
+def categories_in_egp(user, key: str, period) -> list[dict]:
+    """What each category cost in ``period``, the largest first, over all its currencies."""
+    from . import reports
+
+    return reports.report(user, key, period)["by_category_converted"]
+
+
+def client_costs_in_egp(user, key: str, first, last) -> dict:
+    """What the ledger allocates to each client in the days given."""
+    from . import reports
+
+    return reports.client_costs(user, key, first, last)
+
+
+def profit_and_loss(user, query: dict) -> dict:
+    """The profit and loss page's answer to ``query`` (``period``, ``from``, ``to``), for the exports: refused as the
+    page refuses, with the page's own default period."""
+    from . import profit_loss  # here: it reads finance, which nothing else in this module does
+
+    key = profit_loss.may_read(user)
+    period = parse_period(query, profit_loss.cairo_today()) or profit_loss.default_period()
+    return profit_loss.report(user, key, period)

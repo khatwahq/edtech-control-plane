@@ -196,19 +196,20 @@ def request_headers() -> dict[str, str]:
     return _headers()
 
 
-MAX_SCRIPT = 1024 * 1024  # one server script (GAP 4); the files are a few KB to a few hundred KB
-_SCRIPT_PATH = re.compile(r"scripts/server/[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+MAX_SCRIPT = 1024 * 1024  # one server script or file (GAP 4); the files are a few KB to a few hundred KB
+# A plain relative path of the repository, named by the signed release.json (server_scripts, server_files), never typed
+_REPO_PATH = re.compile(r"(?=.{1,200}\Z)[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 
 
 def fetch_file(git_sha: str, path: str) -> bytes:
-    """One file of the platform repository at commit ``git_sha`` (GAP 4: a server script listed in a verified
+    """One file of the platform repository at commit ``git_sha`` (GAP 4: a server script or file listed in a verified
     release.json, docs/design/prepare-server.md §2), from the contents API with the raw media type, on the fixed host
     with the same read-only token. No redirect is followed, at most ``MAX_SCRIPT`` bytes. The caller checks the bytes
     against the signed sha256 before anything uses them; nothing here trusts them. ``FetchError`` with a fixed code."""
     repo = _repository()
     if not isinstance(git_sha, str) or not _SHA.fullmatch(git_sha):
         raise FetchError(BAD_RESPONSE)
-    if not isinstance(path, str) or not _SCRIPT_PATH.fullmatch(path) or ".." in path:
+    if not isinstance(path, str) or not _REPO_PATH.fullmatch(path) or ".." in path:
         raise FetchError(BAD_RESPONSE)
     headers = {**_headers(), "Accept": "application/vnd.github.raw"}
     connection = http.client.HTTPSConnection(HOST, PORT, timeout=TIMEOUT_SECONDS, context=ssl.create_default_context())

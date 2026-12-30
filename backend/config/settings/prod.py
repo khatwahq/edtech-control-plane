@@ -27,7 +27,8 @@ if DEBUG:
     raise ImproperlyConfigured("DJANGO_DEBUG must be off in production")
 
 # The ssh-worker (phase 3 PR 3e; ARCHITECTURE.md §9) is the one process with SSH_KEK, and it holds SSH_KEK and the
-# database only: no DATA_KEK (the default worker records its events in the audit chain, fleet.models.SshEvent), no
+# database only (and, when set, the video service's account credential, below): no DATA_KEK (the default worker
+# records its events in the audit chain, fleet.models.SshEvent), no
 # Django secret key (it serves no request and signs nothing: it gets a random one per start), no SMTP password and no
 # Telegram bot. A process that has SSH_KEK and any of these is refused, so a compose edit cannot hand them over.
 SSH_WORKER = bool(SSH_KEK)
@@ -46,6 +47,8 @@ SSH_WORKER_NEVER = (
     "BRAND_EDIT_GITHUB_TOKEN",
     # the AI Speaking Reviewer's admin credential (decision 52): web's only
     "AI_REVIEWER_ADMIN_KEY",
+    # the video service's read-only credential (video.usage_client): web's only
+    "VSTREAM_ACCOUNT_KEY",
 )
 # The GHCR mirror (decision 34; releases.mirror): only the default worker (PANEL_SERVICE=worker in
 # deploy/compose.prod.yml) holds the GHCR credential and the registry's `mirror` password. web, beat, migrate and the
@@ -100,9 +103,18 @@ if _contabo_held and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
 # task carries it). The ssh-worker and the signer refuse its credential above; the default worker here.
 if os.environ.get("AI_REVIEWER_ADMIN_KEY") and PANEL_SERVICE == "worker":
     raise ImproperlyConfigured("only web may have: AI_REVIEWER_ADMIN_KEY")
+# The video service's read-only credential (scope analytics:read; video.usage_client): the hourly command runs in web.
+# The ssh-worker and the signer refuse it above, the default worker here. beat and migrate cannot be told from web by a
+# setting: compose hands it to neither, and a test reads the compose files.
+if os.environ.get("VSTREAM_ACCOUNT_KEY") and PANEL_SERVICE == "worker":
+    raise ImproperlyConfigured("only web may have: VSTREAM_ACCOUNT_KEY")
 # decision 50: the Cloudflare API token is the default worker's alone
 if os.environ.get("CLOUDFLARE_API_TOKEN") and (SSH_WORKER or SIGNER or PANEL_SERVICE != "worker"):
     raise ImproperlyConfigured("only the worker (PANEL_SERVICE=worker) may have: CLOUDFLARE_API_TOKEN")
+# The video service's account credential can delete every client's library: the ssh-worker's alone (remote.vstream). A
+# compose edit that hands it to web, the default worker, beat, migrate or the signer stops that service at start.
+if os.environ.get("VSTREAM_ADMIN_KEY") and not SSH_WORKER:
+    raise ImproperlyConfigured("only the ssh-worker (SSH_KEK set) may have: VSTREAM_ADMIN_KEY")
 if os.environ.get("REGISTRY_MIRROR_HTPASSWD_HASH") and not SSH_WORKER:
     raise ImproperlyConfigured("REGISTRY_MIRROR_HTPASSWD_HASH is for the ssh-worker (SSH_KEK set) only")
 if SSH_WORKER:

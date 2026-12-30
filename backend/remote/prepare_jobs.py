@@ -5,8 +5,11 @@ step (re-validating it) and records what happened; this module only calls ``remo
 
 - ``scan``: the host key the server presents (no login, nothing runs);
 - ``run``: the release's checked scripts on stdin and, as root with the provisioning key, first the platform's
-  ``server-baseline.sh --swap 4`` (GAP 4b), then, only when it ended ``ok``, ``edtech-ops-setup.sh``; when the setup
-  ended ``ok``, the same job removes the panel's root key line at once (``close``'s work);
+  ``server-baseline.sh --swap 4`` (GAP 4b), then, only when it ended ``ok``, ``edtech-ops-setup.sh``; then the steps
+  of ``STAGES`` that the release brings (``server-app.sh``, ``server-env.sh``, ``server-sites.sh``,
+  ``server-harden.sh``), each only when the one before ended ``ok``; when the last one did, the same job removes the
+  panel's root key line at once (``close``'s work);
+- ``make_keys``: the server's missing SSH keys, generated and encrypted here (no connection);
 - ``close``: that removal again, when the Owner asks (``key_left``).
 """
 
@@ -17,8 +20,9 @@ import logging
 from celery import shared_task
 
 from deployments import services as deployments
+from vault import services as vault
 
-from . import services
+from . import keys, services
 from .actions import RemoteAction
 
 logger = logging.getLogger(__name__)
@@ -26,6 +30,11 @@ logger = logging.getLogger(__name__)
 RUN_SOFT_LIMIT = (
     services.TIMEOUTS[RemoteAction.PREPARE_BASELINE]
     + services.TIMEOUTS[RemoteAction.PREPARE]
+    + services.TIMEOUTS[RemoteAction.PREPARE_APP]
+    + services.TIMEOUTS[RemoteAction.PREPARE_ENV]
+    + services.TIMEOUTS[RemoteAction.PREPARE_SITES]
+    + services.TIMEOUTS[RemoteAction.PREPARE_PING]
+    + services.TIMEOUTS[RemoteAction.PREPARE_HARDEN]
     + services.TIMEOUTS[RemoteAction.PREPARE_CLOSE]
     + 3 * 60
 )
@@ -82,6 +91,19 @@ def _baseline(prepare_id) -> bool:
     return deployments.prepare.record_baseline(claim.prepare_id, outcome, refusal=refusal)
 
 
+# The root steps after the setup, in the order of ``deployments.provisioning.STAGES`` (a test compares them).
+STAGES = {"app": "prepare_app", "env": "prepare_env", "sites": "prepare_sites", "harden": "prepare_harden"}
+
+
+def _stage(prepare_id, name: str) -> bool:
+    """One step after the setup. True when it ended ``ok``, or is not this prepare's (an older release)."""
+    claim = deployments.prepare.claim_stage(prepare_id, name)
+    if claim is None:
+        return True  # not at this step: claim_close decides whether anything is left to do
+    outcome, refusal = _session(getattr(services, STAGES[name]), claim)
+    return deployments.prepare.record_stage(claim.prepare_id, name, outcome, refusal=refusal)
+
+
 @shared_task(ignore_result=True, soft_time_limit=RUN_SOFT_LIMIT, time_limit=RUN_SOFT_LIMIT + 60)
 def run(prepare_id: str) -> None:
     if not _baseline(prepare_id):
@@ -90,10 +112,25 @@ def run(prepare_id: str) -> None:
     if claim is None:
         return
     outcome, refusal = _session(services.prepare, claim)
-    if deployments.prepare.record_run(claim.prepare_id, outcome, refusal=refusal):
+    if not deployments.prepare.record_run(claim.prepare_id, outcome, refusal=refusal):
+        return
+    if all(_stage(claim.prepare_id, name) for name in STAGES):
         _close(claim.prepare_id)
 
 
 @shared_task(ignore_result=True, soft_time_limit=CLOSE_SOFT_LIMIT, time_limit=CLOSE_SOFT_LIMIT + 60)
 def close(prepare_id: str) -> None:
     _close(prepare_id)
+
+
+@shared_task(ignore_result=True, soft_time_limit=60, time_limit=90)
+def make_keys(request_id: str) -> None:
+    """Its argument is the key request's id. Nothing of a key is logged or returned."""
+    if not vault.ssh_kek_configured():
+        deployments.server_keys.fail(request_id, "not_ssh_worker")
+        return
+    try:
+        deployments.server_keys.make(request_id, keys.generate)
+    except Exception as exc:  # rolled back: no key was kept
+        logger.error("SSH keys of request %s failed in the worker (%s)", request_id, type(exc).__name__)
+        deployments.server_keys.fail(request_id, "worker_error")

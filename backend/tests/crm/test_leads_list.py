@@ -3,7 +3,9 @@ the masked phone, the saved filters with their counts, and the move in bulk."""
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import timedelta
+from time import perf_counter
 
 import pytest
 from django.db import connection
@@ -11,6 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from crm.contacts import MASK, hide_in_text
 from crm.models import ProspectActivity
 
 from .conftest import LEAD, SALES, error_of, fresh, make_followup, make_prospect, phone, sign_in, staff
@@ -65,6 +68,14 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
         ("رقمه ٠١٠٠٥٥٥٠١٢٣ بعد العصر", "رقمه ••• بعد العصر"),
         ("0100-555-0123/0100.555.0124", "•••"),
         ("Write to someone@example.test, please", "Write to •••, please"),
+        ("Write to some.one [at] example [dot] test, please", "Write to •••, please"),
+        ("someone (AT) example.test", "•••"),
+        ("someone at example dot co dot test now", "••• now"),
+        ("some-one{at}example.test", "•••"),
+        ("someone آت example دوت test", "•••"),
+        ("إيميله someone [ات] example [نقطة] test", "إيميله •••"),
+        ("Meet at school at 5, the dot on the map", "Meet at school at 5, the dot on the map"),
+        ("He is at example.test", "He is at example.test"),
         ("Demo on 2027-01-05 at 10:30", "Demo on 2027-01-05 at 10:30"),
         ("Exams end 5/1/2027, 300 students, 45,000 EGP", "Exams end 5/1/2027, 300 students, 45,000 EGP"),
         ("20-10-2012-3456", "•••"),
@@ -82,6 +93,186 @@ def test_the_first_line_is_cut_at_160_characters(lead, body, text, more):
 def test_a_contact_typed_into_a_note_is_not_in_the_list(lead, body, text):
     act(make_prospect(lead.user, name="One"), body=body)
     assert listed(lead)["One"]["last_action"]["text"] == text
+
+
+RLM = "\u200f"
+ARABIC = {ord("0") + n: 0x660 + n for n in range(10)}  # the digits of Arabic text
+UNSEEN = "\u00ad\u061c\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff"
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [
+        ("0100:555:0123", "•••"),
+        ("0100|555|0123", "•••"),
+        ("0100 | 555 | 0123", "•••"),
+        ("+20:100:555:0123", "•••"),
+        ("20|100|555|0123", "•••"),
+        ("0100-555:0123", "•••"),
+        ("0100:555:0123".translate(ARABIC), "•••"),
+        ("tel:0100:555:0123", "tel:•••"),
+        ("At 09:30 0100:555:0123", "At 09:30 •••"),
+        ("0100:555:0123, 2027-01-05", "•••, 2027-01-05"),
+        (f"0100 {RLM}-{RLM} 555{RLM}{RLM}0123", "•••"),
+        (f"+{RLM}20{RLM}100{RLM}555{RLM}0123", "•••"),
+        *[(f"0100{mark}555{mark}0123", "•••") for mark in UNSEEN],
+    ],
+)
+def test_a_number_split_by_a_colon_a_bar_or_an_unseen_mark_is_hidden(typed, shown):
+    assert hide_in_text(typed) == shown
+
+
+def signs() -> list[str]:
+    """Every sign of the first plane that is no letter and no digit, spaces and control characters included."""
+    return [chr(n) for n in range(0x10000) if not chr(n).isalnum() and unicodedata.category(chr(n)) != "Cs"]
+
+
+@pytest.mark.parametrize("around", ["{}", " {} ", "  {}  ", "{0}{0}"])
+@pytest.mark.parametrize(
+    "number", ["010 1234 5678", "+20 100 555 0123", "20 10 1234 5678", "0020 10 1234 5678", "03 123 4567"]
+)
+def test_no_sign_between_the_groups_of_a_phone_number_shows_it(number, around):
+    """A list of the signs people type always misses one, so this tries them all."""
+    shown = [sign for sign in signs() if hide_in_text(number.replace(" ", around.format(sign))).count(MASK) != 3]
+    assert [f"{ord(sign):04x}" for sign in shown] == []
+
+
+def cuts(digits: str) -> list[str]:
+    """Every way to cut ``digits`` into groups, with a space between them."""
+    found = [digits[0]]
+    for digit in digits[1:]:
+        found = [f"{start}{space}{digit}" for start in found for space in ("", " ")]
+    return found
+
+
+@pytest.mark.parametrize("digits", ["01012345678", "201012345678", "0212345678", "031234567", "0401234567"])
+def test_a_phone_number_is_hidden_however_it_is_cut(digits):
+    left = [
+        text
+        for cut in cuts(digits)
+        for sign in (", ", " | ", ":", "*", " - ")
+        if hide_in_text(text := cut.replace(" ", sign)) != "•••"
+    ]
+    assert left == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [
+        ("5678 010*1234*5678", "•••"),
+        ("20, 10, 1234, 5678".translate(ARABIC), "•••"),
+        ("(20), 10, 1234, 5678", "(•••"),
+        ("010\u06401234\u06405678", "•••"),
+        ("03, 123, 4567 or 040 | 331 | 1234", "••• or •••"),
+        ("Ask user (at) example.com", "Ask •••"),
+        ("Look (at) this. Now", "Look (at) this. Now"),
+        ("name [at] example . test now", "••• now"),
+        ("name @ example dot test now", "••• now"),
+        ("name [at] example [.] test", "•••"),
+        ("name\u200f [at] example [dot] test", "•••"),
+        ("name\u200f [\u200fat] example dot test", "•••"),
+        ("We looked at the dot com bubble", "We looked at the dot com bubble"),
+        ("We met at school . Next week he calls.", "We met at school . Next week he calls."),
+        ("Price @ 500 . Confirmed", "Price @ 500 . Confirmed"),
+        ("هو آت غدا . انتظر", "هو آت غدا . انتظر"),
+        ("Ali at 163 dot com", "•••"),
+        ("ali at my dot com", "•••"),
+        ("ali at a dot test", "•••"),
+        ("ali at the [dot] test", "•••"),
+        ("name at mail dot example dot test now", "••• now"),
+        ("He is at school.Next week", "He is at school.Next week"),
+        ("name at mail.example dot test now", "••• now"),
+        ("Ready at 9.30", "Ready at 9.30"),
+        ("Call at 5 dot 30", "Call at 5 dot 30"),
+        ("Meet at gate 5 dot", "Meet at gate 5 dot"),
+        ("20 | 10 | 300 | 450", "20 | 10 | 300 | 450"),
+        ("Ages 12, 13, 14, 15, 16", "Ages 12, 13, 14, 15, 16"),
+        ("5678 010, 1234, 5678", "•••"),
+        ("0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8", "•••"),
+        ("0\ufe0f\u20e31\ufe0f\u20e30\ufe0f\u20e3 1234 5678", "•••"),
+        ("010, 1234, 5678".translate(ARABIC), "•••"),
+        ("Ask user @example.test", "Ask •••"),
+        ("Ask user @ example.test today", "Ask ••• today"),
+        ("Ask user\uff20example.test", "Ask •••"),
+        ("0100@555@0123 or a01005550123@example.test", "••• or •••"),
+        ("Call me @ 5 today", "Call me @ 5 today"),
+        ("5 x 300 = 1500", "5 x 300 = 1500"),
+        ("12, 15, 20, 300", "12, 15, 20, 300"),
+        ("Offer: 1,250,000 + 14% = 1,425,000", "Offer: 1,250,000 + 14% = 1,425,000"),
+    ],
+)
+def test_other_ways_to_type_a_contact_and_what_is_none(typed, shown):
+    assert hide_in_text(typed) == shown
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "10:30",
+        "10:30:45",
+        "09:00-10:30, 12:00-13:30",
+        "09:00 - 10:30 | 11:00 - 12:30",
+        "08:00|09:30|11:00",
+        "2027-01-05 10:30",
+        "2027-01-05T10:30:00",
+        "05/01/2027|300|450",
+        "01|02|2027",
+        "02 | 2027-01-05",
+        "300 | 450 | 1200",
+        "45,000|1,250,000",
+        "1234:5678:9012",
+        "01|02|03|04|05",
+        "1:1200",
+        "09:30-10:45".translate(ARABIC),
+        f"10:30{RLM} - {RLM}11:45",
+        f"2027{RLM}-{RLM}01{RLM}-{RLM}05",
+        f"5{RLM}/1{RLM}/2027",
+        f"1{RLM},250{RLM},000 EGP",
+        f"{RLM}300 students{RLM}",
+    ],
+)
+def test_times_dates_prices_and_ids_stay(text):
+    assert hide_in_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [
+        "a",
+        "a@",
+        "1",
+        "0",
+        "+",
+        "0:",
+        "0|",
+        "05|",
+        "09:00-",
+        "1,234",
+        "2027-01-05 ",
+        RLM,
+        f"0{RLM}",
+        f"0100{RLM * 999}:",
+        "0, ",
+        "0 * ",
+        "+ ",
+        "a  ",
+        "a  @  ",
+        "\ufe0f*",
+        "\u0640",  # the stroke is a letter and unseen
+        "a\u0640",
+        "a at ",
+        "a [at] b . ",
+        "a at b dot ",
+    ],
+)
+def test_a_long_text_is_read_quickly(piece):
+    text = (piece * 10_000)[:10_000] + "x"
+    took = []
+    for _ in range(3):  # the best one: a busy machine can stop any single run for longer than this
+        started = perf_counter()
+        hide_in_text(text)
+        took.append(perf_counter() - started)
+    assert min(took) < 0.1  # a few milliseconds; one that looks back over the text takes far longer
 
 
 def test_never_contacted_is_no_call_message_or_meeting_whatever_was_noted(lead):

@@ -10,8 +10,12 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import inspect
+import io
 import json
+import subprocess
+import tarfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -85,8 +89,9 @@ HOSTILE_DOMAINS = [
 
 SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
-    "prepare", "prepare_close", "endpoints_show", "endpoints_update", "purge_demo_dry_run", "purge_demo_apply",
-    "set_stage_live",
+    "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
+    "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
+    "set_stage_check",
 }  # fmt: skip
 
 
@@ -95,7 +100,8 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
     own = {name for name in public if getattr(vars(remote)[name], "__module__", "") == remote.__name__}
     assert own - {"RemoteRefused"} == SURFACE
     assert set(remote.__all__) == SURFACE
-    assert set(RemoteAction.values) == SURFACE
+    # the ping is part of prepare_harden: nothing else can ask for it
+    assert set(RemoteAction.values) == SURFACE | {"prepare_ping"}
 
 
 @pytest.mark.parametrize(
@@ -117,12 +123,17 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.prepare_scan, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.prepare_baseline, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_app, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_env, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_sites, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_harden, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.purge_demo_dry_run, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.purge_demo_apply, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.set_stage_live, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.set_stage_check, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -453,6 +464,200 @@ def test_the_baseline_command_is_one_literal_with_no_value_from_anyone():
         assert not actions.PREPARE_BASELINE_FORM.fullmatch(changed)
 
 
+# --- the app step's root command (docs/design/prepare-server.md §9) ---------------------------------------------------
+
+APP_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-app.sh" --app-dir /opt/edtech/client-a --slug client-a --files "$d/files" '
+    '--owner-keys "$d/owner-keys.pub" </dev/null || rc=$?; cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def test_the_app_command_has_one_value_the_clients_slug():
+    assert actions.prepare_app_command("client-a") == APP_COMMAND and actions.PREPARE_APP_FORM.fullmatch(APP_COMMAND)
+    assert "--adopt" not in APP_COMMAND
+    for changed in (
+        APP_COMMAND + "\n", APP_COMMAND.replace("--files", "--adopt --files"),
+        APP_COMMAND.replace("--slug client-a", "--slug client-b"),
+    ):  # fmt: skip
+        assert not actions.PREPARE_APP_FORM.fullmatch(changed)
+    # the platform's script takes 3 to 40 characters
+    assert actions.prepare_app_command("abc") and actions.prepare_app_command("a" * 40)
+    for slug in ("ab", "a" * 41, "client a", "client-a;id", "-client", "../x", "", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.prepare_app_command(slug)
+
+
+FEATURES_PUBLIC = "Ab_-" * 10 + "abc"
+RECOVERY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
+ENV_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-env.sh" --app-dir /opt/edtech/client-a --slug client-a --domain client-a.example '
+    f"--features-key {FEATURES_PUBLIC} --registry-host registry.example.com/edtech "
+    '--seal-to "$d/recovery.pub" </dev/null || rc=$?; '
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def env_command(
+    slug="client-a", domain="client-a.example", key=FEATURES_PUBLIC, registry="registry.example.com/edtech"
+):
+    return actions.prepare_env_command(slug, domain, key, registry)
+
+
+def test_the_env_command_holds_four_public_values_and_is_always_sealed():
+    assert env_command() == ENV_COMMAND
+    assert "--adopt" not in ENV_COMMAND and ' --seal-to "$d/recovery.pub" ' in ENV_COMMAND
+    for changed in (ENV_COMMAND + ";", ENV_COMMAND.replace("--slug client-a", "--slug client-b"),
+                    ENV_COMMAND.replace(" </dev/null", " --adopt </dev/null"),
+                    ENV_COMMAND.replace(' --seal-to "$d/recovery.pub"', "")):  # fmt: skip
+        assert not actions.PREPARE_ENV_FORM.fullmatch(changed)
+
+
+def test_the_peoples_keys_go_as_whole_lines_of_one_form():
+    line = f"{RECOVERY} panel-access-{uuid.UUID(int=7)}"
+    assert actions.owner_key_lines([line, line]) == (line + "\n").encode() * 2
+    for bad in ([], [RECOVERY], [line + "\n" + line], ['command="id" ' + line], [line + " x"], [None], [line, ""]):
+        with pytest.raises(actions.InvalidArgument):
+            actions.owner_key_lines(bad)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"slug": "ab"}, {"slug": "a;b"}, {"domain": ""}, {"domain": "www.client-a.example"},
+        {"domain": "api.client-a.example"}, {"domain": "dashboard.client-a.example"}, {"domain": "a.example;id"},
+        {"key": "a" * 42}, {"key": "a" * 44}, {"key": "a" * 42 + "="}, {"key": "a" * 42 + "$"}, {"key": None},
+        {"registry": ""}, {"registry": "https://r.example"}, {"registry": "r.example/$(id)"},
+    ],
+)  # fmt: skip
+def test_the_env_command_refuses_a_value_out_of_form(bad):
+    with pytest.raises(actions.InvalidArgument):
+        env_command(**bad)
+
+
+def test_the_recovery_key_goes_as_one_line_without_its_comment():
+    assert actions.recipient_line(RECOVERY + " owner laptop") == RECOVERY.encode() + b"\n"
+    for bad in ("", "ssh-rsa AAAA", RECOVERY[:-1], RECOVERY.replace("ssh-ed25519 ", ""), None, RECOVERY + "A"):
+        with pytest.raises(actions.InvalidArgument):
+            actions.recipient_line(bad)
+
+
+SITES_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-sites.sh" --app-dir /opt/edtech/client-a --domain client-a.example '
+    "--email certs@company.example --public-ip 203.0.113.9 </dev/null || rc=$?; "
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def sites_command(slug="client-a", domain="client-a.example", email="certs@company.example", address="203.0.113.9"):
+    return actions.prepare_sites_command(slug, domain, email, address)
+
+
+def test_the_sites_command_is_the_one_fixed_form():
+    assert sites_command() == SITES_COMMAND
+    for changed in (SITES_COMMAND + ";", SITES_COMMAND.replace(" </dev/null", " --staging </dev/null"),
+                    SITES_COMMAND.replace(" </dev/null", " --adopt </dev/null")):  # fmt: skip
+        assert not actions.PREPARE_SITES_FORM.fullmatch(changed)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"slug": "ab"}, {"domain": ""}, {"domain": "www.client-a.example"}, {"domain": "a.example;id"}, {"email": ""},
+        {"email": "a@b"}, {"email": "a b@c.example"}, {"email": "a@c.example;id"}, {"email": "$(id)@c.example"},
+        {"email": "a" * 250 + "@c.example"}, {"email": None}, {"address": "2001:db8::1"},
+        {"address": "client-a.example"},
+        {"address": "203.0.113.9;id"}, {"address": ""},
+    ],
+)  # fmt: skip
+def test_the_sites_command_refuses_a_value_out_of_form(bad):
+    with pytest.raises(actions.InvalidArgument):
+        sites_command(**bad)
+
+
+HARDEN_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-harden.sh" </dev/null || rc=$?; cd /; rm -rf -- "$d"; [ "$rc" -eq 0 ] || exit "$rc"; '
+    "( f=/root/.ssh/authorized_keys; t=$(mktemp /root/.ssh/.cp-prepare.XXXXXX) && "
+    f'{{ grep -v -F -- \'{RECOVERY.split()[1]}\' "$f" > "$t" || [ $? -eq 1 ]; }} && '
+    'chmod 600 "$t" && mv -f -- "$t" "$f" ) >/dev/null 2>&1 || true; exit 0'
+)
+
+
+def test_the_harden_command_is_the_one_fixed_form():
+    assert actions.prepare_harden_command(RECOVERY + " cp-bootstrap-x") == HARDEN_COMMAND
+    for changed in (HARDEN_COMMAND + ";", HARDEN_COMMAND.replace(" </dev/null", " --adopt </dev/null"),
+                    HARDEN_COMMAND.replace("server-harden.sh", "other.sh")):  # fmt: skip
+        assert not actions.PREPARE_HARDEN_FORM.fullmatch(changed)
+    for bad in ("", "ssh-ed25519 x", "ssh-ed25519 AAAA'; id; '"):
+        with pytest.raises(actions.InvalidArgument):
+            actions.prepare_harden_command(bad)
+
+
+@pytest.mark.parametrize(("script_exit", "file_there"), [(0, True), (0, False), (5, True)])
+def test_the_harden_command_in_a_real_shell(tmp_path, script_exit, file_there):
+    """The command itself, with the root paths moved to a temporary folder and a stand-in script: the result line stays
+    the last one, the panel's key line goes only after a success, and other keys stay."""
+    ssh = tmp_path / "root" / ".ssh"
+    ssh.mkdir(parents=True)
+    keys = ssh / "authorized_keys"
+    other = "ssh-ed25519 AAAAother someone"
+    if file_there:
+        keys.write_text(f"{RECOVERY} cp-bootstrap-x\n{other}\n")
+    script = f'echo working\necho \'{{"step":"result"}}\'\nexit {script_exit}\n'.encode()
+    sums = f"{hashlib.sha256(script).hexdigest()}  server-harden.sh\n".encode()
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name, content in (("server-harden.sh", script), ("SHA256SUMS", sums)):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "sha256sum").write_text(
+        "#!/bin/sh\nexit 0\n"
+    )  # its own flags differ off Linux; the sums are not the point
+    (tools / "sha256sum").chmod(0o755)
+    command = HARDEN_COMMAND.replace("/root/", f"{tmp_path}/root/")
+    done = subprocess.run(
+        ["bash", "-c", command], input=buffer.getvalue(), capture_output=True, check=False, timeout=30,
+        env={"PATH": f"{tools}:/usr/bin:/bin"},
+    )  # fmt: skip
+    assert done.returncode == script_exit, done.stdout
+    assert done.stdout.decode().splitlines()[-1] == '{"step":"result"}'
+    if file_there:
+        left = keys.read_text().splitlines()
+        assert left == ([other] if script_exit == 0 else [f"{RECOVERY} cp-bootstrap-x", other])
+    assert not (tmp_path / "root" / "edtech-prepare").exists()
+
+
+def test_the_ping_answer_is_the_dispatchers_own():
+    good = '{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"verb":"ping"}'
+    assert actions.ping_ok(["motd", good])
+    for lines in (
+        [],
+        ["ok"],
+        [good, "more"],
+        [good.replace("ping", "deploy")],
+        [good.replace('"ok"', '"failed"')],
+        ["[]"],
+    ):
+        assert not actions.ping_ok(lines)
+
+
+def test_a_role_is_a_plain_name_in_the_files_folder():
+    assert actions.app_member("nginx_site_api") == "files/nginx_site_api"
+    for role in ("", "../x", "a/b", "SHA256SUMS", "nginx-site", "_x", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.app_member(role)
+
+
 # --- the demo purge inside go-live -----------------------------------------------------------------------------------
 
 
@@ -471,8 +676,9 @@ def test_the_purge_commands_are_two_literals_and_one_bounded_line_of_stdin():
             actions.purge_demo_stdin(request, slug, digest)
 
 
-def test_set_stage_is_one_literal_and_one_line_of_stdin():
+def test_set_stage_is_two_literals_and_one_line_of_stdin():
     assert actions.set_stage_command() == "set-stage live"
+    assert actions.set_stage_command(check=True) == "set-stage check"
     for command in ("set-stage", "set-stage uat", "set-stage live x", "set-stage  live", "set-stage live; id"):
         assert not actions.SET_STAGE_FORM.fullmatch(command)
     request = "0b9d6c0e-2f55-4d86-9a57-6f4a4a1a2b3c"

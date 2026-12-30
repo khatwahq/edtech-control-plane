@@ -62,6 +62,7 @@ export const AI_AR: Record<string, string> = {
   "Amounts are in USD. The Azure cost is our estimate, not its invoice. The server cost is split by minutes used. No exchange rate is applied.": "المبالغ بالدولار. تكلفة Azure تقديري، مش فاتورتها. تكلفة السيرفر بتتقسم حسب الدقايق المستخدمة. مفيش سعر صرف متحسب.",
   "Cost per assessment": "تكلفة التقييم الواحد", "per assessment": "للتقييم",
   "{cost} of cost over {n} assessments ({m} min at about {s} s each).": "تكلفة {cost} على {n} تقييم ({m} دقيقة، حوالي {s} ثواني للتقييم).",
+  "Not in this average: {recordings} by teachers, {m} min, {cost}.": "مش محسوب في المتوسط ده: {recordings} للمدرسين، {m} دقيقة، {cost}.", "cost not known": "التكلفة مش معروفة",
   "The AI service does not report costs yet, so cost, profit and margin are not known.": "خدمة الـ AI لسه مبتبعتش التكاليف، فالتكلفة والربح والهامش مش معروفين.",
   "A client that used minutes has no subscription recorded, so total profit and margin are not known.": "فيه عميل استخدم دقايق ومش متسجّل له اشتراك، فإجمالي الربح والهامش مش معروفين.",
   "The server's monthly cost is not recorded for every day of this period, so cost, profit and margin are not known.": "تكلفة السيرفر الشهرية مش متسجّلة لكل أيام الفترة دي، فالتكلفة والربح والهامش مش معروفين.",
@@ -77,9 +78,9 @@ export const AI_AR: Record<string, string> = {
   "Info only. Below break-even, Azure + Claude costs less than running our own GPU. Nothing changes automatically; the move is decided on total minutes across all clients.": "معلومة بس. تحت نقطة التعادل، Azure + Claude أرخص من GPU بتاعنا. مفيش حاجة بتتغيّر تلقائيًا؛ النقل بيتقرر على إجمالي الدقايق لكل العملاء.",
   "Hidden for your role": "مخفي عن دورك", "Amounts need the AI costs permission.": "المبالغ محتاجة صلاحية تكاليف الـ AI.",
   // providers
-  "Owners only": "للأونرز بس", "Primary": "الأساسي", "Fallback": "احتياطي", "Not in use": "مش مستخدم",
+  "Owners only": "للمالكين بس", "Primary": "الأساسي", "Fallback": "احتياطي", "Not in use": "مش مستخدم",
   "Connected": "متوصّل", "Not connected": "مش متوصّل", "Not set up": "مش متظبط",
-  "Used for": "بيُستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model": "الموديل", "API key": "مفتاح الـ API",
+  "Used for": "بيتستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model": "الموديل", "API key": "مفتاح الـ API",
   "Pronunciation scores": "درجات النطق", "Arabic feedback text": "نص التقييم بالعربي",
   "Set on the AI server": "متظبط على سيرفر الـ AI", "Not set on the AI server": "مش متظبط على سيرفر الـ AI",
   "The owner sets keys on the AI server. The panel never shows or stores them.": "الأونر بيظبط المفاتيح على سيرفر الـ AI. البانل مبيعرضهاش ومبيخزنهاش.",
@@ -214,6 +215,7 @@ export const AI_AR: Record<string, string> = {
   "A subscription cannot start on a future day yet.": "الاشتراك مينفعش يبدأ في يوم جاي لسه.",
   "The minutes may have changed, but the subscription was not saved. Save it again.": "الدقايق ممكن تكون اتغيّرت، بس الاشتراك متحفظش. احفظه تاني.",
   "This was tested a moment ago. Wait a minute and try again.": "ده اتجرّب من شوية. استنى دقيقة وجرّب تاني.",
+  "Choose a currency from the list in Settings, Catalogs.": "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
   "Something went wrong. Try again.": "حصلت مشكلة. جرّب تاني.", "Could not reach the server.": "مقدرناش نوصل للسيرفر.",
   "You don't have permission to do this.": "معندكش صلاحية تعمل ده.", "This no longer exists. Reload the page.": "ده مبقاش موجود. حمّل الصفحة تاني.",
   "Confirmation with your authenticator is required. Try again and enter a code.": "لازم تأكيد من تطبيق المصادقة. جرّب تاني واكتب الكود.",
@@ -278,6 +280,7 @@ const REFUSALS: Record<string, string> = {
   credit_required: "Write how many dollars the provider added.",
   in_balance_required: "The balance was matched on that same day. Say whether it already had this top-up.",
   not_in_balance: "No balance was matched on or after that day, so this top-up cannot be in it.",
+  currency_not_listed: "Choose a currency from the list in Settings, Catalogs.",
   fetch_error: "Could not reach the server.",
 };
 

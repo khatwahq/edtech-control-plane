@@ -27,11 +27,21 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.currencies import require_listed
 from fleet import services as fleet
 from fleet.models import Client
 from rbac import services as rbac
 
-from . import report_keys, revenue, settlement, signed_channel  # noqa: F401  (signed_channel: for learning)
+from . import (  # noqa: F401  (signed_channel: for learning)
+    contract_list,
+    report_keys,
+    report_money,
+    revenue,
+    settlement,
+    share_overview,
+    signed_channel,
+)
+from .books import deals_in
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     MANAGE,
@@ -40,6 +50,7 @@ from .models import (
     READERS,
     REVENUE,
     SALES_LINES,
+    VIEW,
     CommissionTerms,
     Contract,
     ContractVersion,
@@ -242,6 +253,25 @@ def _terms_for(terms: dict | None, from_settings: bool, version_currency: str) -
     return _default_terms(version_currency)
 
 
+def _had(client: Client, code: str) -> str | None:
+    """``code`` if the client deals in it already: hidden means not offered to new clients, and a client may go on."""
+    return code if deals_in(client, code) else None
+
+
+def _check_terms_currency(client: Client, terms: dict | None, copied: bool, version_currency: str, newest=None) -> None:
+    """The terms' currency is the new version's own (already checked), the one the previous version's terms had, one
+    the client deals in, or a listed one. Copied terms name ``commission_from_settings``: the request holds no currency
+    of theirs."""
+    if terms is None or terms["currency"] == version_currency:
+        return
+    # guard: unscoped-ok: the terms of the locked contract's newest version
+    before = CommissionTerms.objects.filter(contract_version=newest).first() if newest is not None else None
+    field = "commission_from_settings" if copied else "commission_terms.currency"
+    # guard: not-a-secret: an ISO currency code
+    same = before is not None and before.currency == terms["currency"]
+    require_listed(terms["currency"], field, kept=terms["currency"] if same else _had(client, terms["currency"]))
+
+
 def _create_terms(actor, version: ContractVersion, terms: dict | None) -> CommissionTerms | None:
     if terms is None:
         return None
@@ -337,6 +367,8 @@ def create_contract(
         _check_package(first.get("package"))
         copied = terms is None and from_settings
         terms = _terms_for(terms, from_settings, first["currency"])
+        require_listed(first["currency"], "first_version.currency", kept=_had(client, first["currency"]))
+        _check_terms_currency(client, terms, copied, first["currency"])
         # checked before the step-up is spent: the mirror would be refused
         if client.support_until is not None and client.support_until < first["starts_on"]:
             raise Conflict(
@@ -401,6 +433,9 @@ def add_version(
         _check_package(data.get("package"))
         copied = terms is None and from_settings
         terms = _terms_for(terms, from_settings, data["currency"])
+        # a renewal, or a return to a currency the client had: never refused, even if the currency is hidden now
+        require_listed(data["currency"], "currency", kept=_had(client, data["currency"]))
+        _check_terms_currency(client, terms, copied, data["currency"], newest)
         _step_up(actor, request)
         created = _create_version(actor, contract, newest, data)
         stored_terms = _create_terms(actor, created, terms)
@@ -521,6 +556,17 @@ def money_received(user):
     return with_service(kept)
 
 
+# the Reports section (docs/design/reports.md): rows of money in EGP
+INCOME_KINDS = report_money.INCOME_KINDS
+first_money_day = report_money.first_day
+money_in_egp = report_money.received
+money_from = report_money.received_from
+billed_in_egp = report_money.billed
+open_in_egp = report_money.still_open
+days_to_pay = report_money.days_to_pay
+days_late = report_money.days_late
+
+
 def month_rates(user, months: list) -> dict:
     """The newest rate of each (month, from, to) in ``months`` (oldest first)."""
     return revenue.rates(user, months)
@@ -557,3 +603,20 @@ def charges_standing(source: str, refs) -> dict[str, str]:
     from . import charges
 
     return charges.standing(source, refs)
+
+
+# --- the tabs of the Finance page, whole, for the exports (decision 56) ----------------------------------------------
+
+
+def contracts_as_listed(user, status: str, client_id, limit: int) -> list[tuple[Contract, dict]]:
+    """The Contracts tab's rows (``contract_list``), up to ``limit``, each with its derived status and version."""
+    rows = Contract.objects.for_user(user, VIEW).select_related("client")
+    if client_id is not None:
+        rows = rows.filter(client_id=client_id)
+    found = contract_list.page(user, VIEW, rows, {"status": status}, size=limit)
+    return [(row, found.extra[str(row.pk)]) for row in found.contracts]
+
+
+def revenue_share_of(user, month) -> dict:
+    """The Revenue tab of ``month`` (``share_overview.month_view``). The caller has checked who may read it."""
+    return share_overview.month_view(user, month)
