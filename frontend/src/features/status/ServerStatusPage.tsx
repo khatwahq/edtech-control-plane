@@ -12,12 +12,11 @@ import { UnderlineTab, UnderlineTabs, UnderlineTabsContent, UnderlineTabsList } 
 import { RelativeTime } from "@/components/ui/when";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
-import { STAGE_LABELS, labelOf } from "@/features/fleet/labels";
 import { api } from "@/lib/api/api";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { REFRESH_OPTIONS, TAB_LABELS, worstSeverity } from "./format";
+import { REFRESH_OPTIONS, STAGE_TEXT, TAB_LABELS, worstSeverity } from "./format";
 import { StateBadge, WorstBadge } from "./parts";
 import { STATUS_TABS, type StatusTab, useGetServerStatusQuery } from "./statusApi";
 import { TabPanel } from "./tabs";
@@ -66,7 +65,7 @@ export function ServerStatusPage() {
               <span dir="auto" className="font-medium text-t1">{data.server.label}</span>
               {" · "}{data.server.client_name ? <span dir="auto">{data.server.client_name}</span> : tx("no client")}
               {" · "}{tx("last check")} <RelativeTime value={data.last_check} now={data.now} />
-              {" · "}{tx("stage:")} <span className="font-medium text-t1">{data.server.stage ? tx(labelOf(STAGE_LABELS, data.server.stage)) : "—"}</span>
+              {" · "}{tx("stage:")} <span className="font-medium text-t1">{data.server.stage ? tx(STAGE_TEXT[data.server.stage] ?? data.server.stage) : "—"}</span>
               {data.server.archived && ` · ${tx("archived · state")}`}
             </p>
           )}

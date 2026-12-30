@@ -14,7 +14,8 @@ import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText"
 
 import { AlertLimits } from "./AlertLimits";
 import type { Series } from "./LineChartCard";
-import { bytes, fileVersion, isStale, money, percent, PERIOD_LABELS, trim, worstBadge } from "./format";
+import { useCostText } from "./costText";
+import { bytes, fileVersion, isStale, percent, PERIOD_LABELS, trim, worstBadge } from "./format";
 import { CELL, Figure, HEAD, MaybeStale, Nothing, RangeSwitch, Section, StatusTable, Tile, ValueBadge, ValueRows } from "./parts";
 import { RoutesTable } from "./RoutesTable";
 import {
@@ -149,6 +150,7 @@ function Renewal({ day, now }: { day: string | null; now: string }) {
 const PROBE_LABELS: Record<string, string> = { api: "API", site: "Website · state", dashboard: "Dashboard · state" };
 
 function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boolean }) {
+  const costText = useCostText();
   const { language } = useT();
   const tx = useBoardText();
   const fill = useFilledBoardText();
@@ -177,8 +179,8 @@ function OverviewTab({ data, seesCosts }: { data: ServerStatus; seesCosts: boole
     const cost = server.cost;
     facts.push(["Cost", cost
       ? cost.period === "month"
-        ? fill("{amount} a month", { amount: money(cost.amount, cost.currency) })
-        : fill(`{amount} billed ${PERIOD_LABELS[cost.period] ?? cost.period} ({monthly} a month)`, { amount: money(cost.amount, cost.currency), monthly: money(cost.monthly, cost.currency) })
+        ? fill("{amount} a month", { amount: costText(cost.amount, cost.currency) })
+        : fill(`{amount} billed ${PERIOD_LABELS[cost.period] ?? cost.period} ({monthly} a month)`, { amount: costText(cost.amount, cost.currency), monthly: costText(cost.monthly, cost.currency) })
       : tx("not recorded")]);
   }
   const uptime: [string, number | null][] = [["24 hours", data.uptime["24h"]], ["7 days", data.uptime["7d"]], ["30 days", data.uptime["30d"]], ["1 year", data.uptime["365d"]]];

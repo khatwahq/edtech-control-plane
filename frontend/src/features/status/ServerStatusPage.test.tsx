@@ -309,6 +309,16 @@ describe("Server status page", () => {
     }
   });
 
+  it("says the stage and the cost in Arabic", async () => {
+    const base = serverStatus();
+    const status = serverStatus({ server: { ...base.server, stage: "uat", cost: { amount: "540.00", currency: "USD", period: "year", monthly: "45.00" } } });
+    renderApp(PATH, { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(status));
+    expect(await screen.findByText("تجربة")).toBeVisible();
+    const text = screen.getByRole("main").textContent!.replaceAll(/[\u2066-\u2069]/g, "");
+    expect(text).toContain("540.00 دولار بتتدفع كل سنة (45.00 دولار في الشهر)");
+    expect(text).not.toMatch(/UAT|USD/);
+  });
+
   it("shows the containers, disks, network and the deploy facts", async () => {
     const user = userEvent.setup();
     renderApp(PATH, meWith("servers.view"), serve());
