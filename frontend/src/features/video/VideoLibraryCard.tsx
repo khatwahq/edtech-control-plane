@@ -46,17 +46,19 @@ function Library({ client }: { client: ClientDetail }) {
   const data = library.currentData;
   // a create that ended without a link says nothing any more once a person linked the library by hand
   const newest = data?.job ?? null;
-  const settled = newest?.action === "create" && data?.server && !["", "created_not_set_up"].includes(newest.failure_code);
+  const settled = newest?.action === "create" && data?.library_id && !["", "created_not_set_up"].includes(newest.failure_code);
   const job = settled ? null : newest;
   const working = job?.state === "queued" || job?.state === "running";
-  useEffect(() => setPoll(working ? POLL_MS : 0), [working]);
+  // a read that failed is not repeated by itself: the card says so, with Try again
+  const follows = working && !library.isError;
+  useEffect(() => setPoll(follows ? POLL_MS : 0), [follows]);
 
   const title = fill("Video library (VStream)");
   if ((library.error as { status?: number } | undefined)?.status === 404) return null;
-  if (!data) return library.isError ? <Card title={title}><QueryError compact title={fill("Could not load")} error={library.error} retry={library.refetch} /></Card> : null;
+  if (library.isError || !data) return library.isError ? <Card title={title}><QueryError compact title={fill("Could not load")} error={library.error} retry={library.refetch} /></Card> : null;
 
   const problem = domainProblem(client.domain);
-  const linked = data.server !== null;
+  const linked = data.library_id !== null;
   const busy = working || requesting.isLoading || linking.isLoading;
   const when = (value: string) => `${formatInstantDayShortIn(value, language)} · ${formatClock(value)}`;
   const version = data.library_version;
@@ -86,7 +88,7 @@ function Library({ client }: { client: ClientDetail }) {
               <SelectableValue value={data.server.command} label="Command" />
               <span className="mt-1 block text-[12px] text-t3">{fill("Click the line to select it, then copy it.")}</span>
             </span>
-          ) : <span className="mt-1 block text-t3">{fill("The line appears here once the library is linked.")}</span>}
+          ) : !linked && <span className="mt-1 block text-t3">{fill("The line appears here once the library is linked.")}</span>}
         </Step>
         <Step n={4} title={fill("Connect the library")} badge={data.connected_at && <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge>}
           action={linked && button("connect", data.connected_at ? "Connect again" : "Connect · state", data.connected_at ? "secondary" : "default")}>

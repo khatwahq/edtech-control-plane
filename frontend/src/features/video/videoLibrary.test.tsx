@@ -17,8 +17,8 @@ const CLIENT = {
 };
 const COMMAND = "sudo bash /usr/local/lib/edtech/video-install.sh --library 11111111-1111-4111-8111-111111111111 --site a.example.test,www.a.example.test --staff dashboard.a.example.test";
 const LIBRARY = "11111111-1111-4111-8111-111111111111";
-const NONE: VideoLibrary = { library_version: 0, connected_at: null, server: null, job: null };
-const LINKED: VideoLibrary = { library_version: 1, connected_at: null, server: { command: COMMAND }, job: null };
+const NONE: VideoLibrary = { library_version: 0, library_id: null, connected_at: null, server: null, job: null };
+const LINKED: VideoLibrary = { library_version: 1, library_id: LIBRARY, connected_at: null, server: { command: COMMAND }, job: null };
 const job = (extra: Partial<LibraryJob> = {}): LibraryJob => ({
   id: "j1", action: "create", state: "done", failure_code: "", library_name: "client-a", domains: ["a.example.test"], library_id: LIBRARY,
   settings_before: [], settings: [], created_at: "2026-12-30T10:00:00Z", finished_at: "2026-12-30T10:01:00Z", ...extra,
@@ -143,6 +143,17 @@ describe("The client's video library: its steps", () => {
   });
 });
 
+describe("The client's video library: linked, but without a usable domain", () => {
+  it("still says that it is linked, though there is no line to run", async () => {
+    open(serve([{ ...LINKED, server: null }], { client: { domain: "www.a.example.test" } }));
+    const box = await card();
+    expect(box.getByText("Linked")).toBeVisible();
+    expect(box.getByText("The client's domain must be the main one, without www., api. or dashboard.")).toBeVisible();
+    expect(box.queryByText("The line appears here once the library is linked.")).toBeNull();
+    expect(box.queryAllByRole("button")).toEqual([]);
+  });
+});
+
 describe("The client's video library: how a request ended", () => {
   it("an unsure create sends the person to VStream first", async () => {
     open(serve([{ ...NONE, job: job({ state: "unknown", failure_code: "network", library_id: null }) }]));
@@ -165,6 +176,19 @@ describe("The client's video library: how a request ended", () => {
     expect(served.sent).toEqual([{ method: "PUT", path: "", body: { library_id: LIBRARY, version: 0 } }]);
     expect(box.queryByText(/already has a library/)).toBeNull(); // the old request says nothing any more
   });
+
+  it.each([[404, false], [500, true]])("a running job whose next read answers %i is not asked about again and again", async (status, says) => {
+    const running = { ...NONE, job: job({ state: "running", finished_at: null }) };
+    const { fetch } = open(serve([running, apiError(status, "server_error")]));
+    expect(await (await card()).findByText("Running")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("Running")).toBeNull(), { timeout: 9000 });
+    if (says) expect((await card()).getByRole("button", { name: "Try again" })).toBeVisible();
+    else expect(screen.queryByText("Video library (VStream)")).toBeNull();
+    const reads = () => requestsOf(fetch).filter((line) => line.includes("/library/job/")).length;
+    const before = reads();
+    await new Promise((done) => setTimeout(done, 6000));
+    expect(reads()).toBe(before);
+  }, 25_000);
 
   it("several libraries of that name: none is offered", async () => {
     open(serve([{ ...NONE, job: job({ state: "failed", failure_code: "library_exists", library_id: null }) }]));

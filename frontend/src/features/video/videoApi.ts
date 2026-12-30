@@ -41,6 +41,8 @@ export interface LibraryJob {
 export interface VideoLibrary {
   /** The client's newest link, unlinked or not (0: never linked): every request names it. */
   library_version: number;
+  /** The library linked now; null: none. `job.library_id` is only what that job found or made. */
+  library_id: string | null;
   /** When a test message was last asked for, not when it arrived; null: never. */
   connected_at: string | null;
   /** The line to run on the client's server; null without a library or without a main domain. */
