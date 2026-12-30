@@ -64,6 +64,10 @@ def test_each_server_says_when_it_was_sealed_and_stored(clock, settings):  # noq
     client = make_client()
     draft = start(boss, client)
     done, fresh, old = (make_server(label=label, client=client, status="planned") for label in ("a", "b", "c"))
+    unsaid = make_server(label="d", client=client, status="planned")
+    earlier = sealed(boss, unsaid)  # a step from before the panel kept the key's tag
+    earlier.summary.pop("sealed_to")
+    earlier.save()
     make_server(label="gone", client=client, status="decommissioned")
     stage = sealed(boss, done)
     sealed(boss, fresh, sealed_sha256="")  # no key was set when it was prepared
@@ -73,7 +77,7 @@ def test_each_server_says_when_it_was_sealed_and_stored(clock, settings):  # noq
         uploaded_by=boss.user,
     )  # fmt: skip
     rows = {row["label"]: (row["sealed_at"], row["stored_at"]) for row in step(boss, draft)["recovery_servers"]}
-    assert set(rows) == {"a", "b", "c"} and rows["b"] == rows["c"] == (None, None)
+    assert set(rows) == {"a", "b", "c", "d"} and rows["b"] == rows["c"] == rows["d"] == (None, None)
     near = timedelta(seconds=1)
     at, stored = (datetime.fromisoformat(one) for one in rows["a"])
     assert abs(at - stage.finished_at) < near and abs(stored - copy.created_at) < near
