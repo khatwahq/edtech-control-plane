@@ -31,5 +31,6 @@ describe("Suspend and the panel's key in Arabic", () => {
   it("the panel is one word in the two dialogs", () => {
     for (const text of ["The panel signs a new features file for {name} without suspended mode, so the client gets back exactly its features.", "The panel signs a new features file for {name}: its current features plus suspended mode."])
       expect(BOARD_AR[text]).toMatch(/^اللوحة بتوقّع /);
+    expect(Object.entries(BOARD_AR).filter(([english, arabic]) => english.startsWith("The panel already shows this client as") && arabic.includes("في اللوحة"))).toHaveLength(2);
   });
 });
