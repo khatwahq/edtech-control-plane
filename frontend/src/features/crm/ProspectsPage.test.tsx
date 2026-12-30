@@ -71,6 +71,7 @@ describe("Leads list: the table", () => {
     const row = (await within(table).findByRole("link", { name: "Sample Prospect 1" })).closest("tr")!;
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.trim())).toEqual(["", "Lead", "Phone", "Stage", "Next follow-up", "Last action", "What was said", "Priority", "Owner", "Source", "Subject", "Came in", "Log action"]);
     for (const text of ["Sample Brand", MASKED, "New", "Overdue · Call back about the demo", "Answered", "Interested in a demo.", "High", "Op Erator", "Referral", "Physics", "1 Dec"]) expect(row).toHaveTextContent(text);
+    for (const text of ["Referral", "Physics"]) expect(within(row).getByText(text)).toHaveAttribute("dir", "auto"); // a long one is cut at its own end
   });
 
   it("the Columns menu hides a column and keeps that in the address", async () => {
