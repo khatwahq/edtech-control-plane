@@ -48,6 +48,12 @@ export function moneyText(minor: number, language: Language, currency = "EGP"): 
   return language === "ar" ? `${digitsOf(minor, currency)} ${currencyWord(currency, language)}` : `${currency} ${digitsOf(minor, currency)}`;
 }
 
+/** An amount with what has no exchange rate beside it. Pounds of zero are left out when something else came in. */
+export function amountText(minor: number, left: Left[], language: Language): string {
+  const others = left.map((one) => moneyText(one.amount_minor, language, one.currency));
+  return [...(minor !== 0 || others.length === 0 ? [moneyText(minor, language)] : []), ...others].join(" + ");
+}
+
 /** Basis points as a percentage: "24%"; one decimal only under 1%, so a small change does not read as none. */
 export function percentOf(bp: number): string {
   const value = Math.abs(bp) / 100;

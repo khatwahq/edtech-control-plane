@@ -11,7 +11,7 @@ import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { AiReport } from "../reportsApi";
 import { ATTEMPTS, CLIENTS, counted, countText, MONTHS, numberWord } from "../words";
-import { UNKNOWN, whyText } from "./words";
+import { whyText } from "./words";
 
 const number = (value: number | null) => (value === null ? <NotMeasured /> : <span className="font-mono">{countText(value)}</span>);
 
@@ -118,14 +118,5 @@ export function CostCard({ report }: { report: AiReport }) {
       chart={<Lines labels={names} text={(value) => value.toFixed(1)} series={[{ label: fill("Cents a minute"), fill: "blue", values: rows.map((row) => (row.micro_usd === null ? null : row.micro_usd / 10_000)) }]} />}
       table={<ReportTable label={title} columns={[{ key: "month", head: fill("Month") }, { key: "cents", head: fill("Cents a minute") }]}
         rows={rows.map((row, index) => ({ key: row.month, cells: [names[index], row.micro_usd === null ? <NotMeasured key="none" /> : <span key="cents" className="font-mono">{cents(row.micro_usd)}</span>] }))} />} />
-  );
-}
-
-/** The board's last questions: no platform sends what they need, so the page says so instead of drawing them. */
-export function UnknownCard({ names }: { names: string[] }) {
-  const fill = useFilledBoardText();
-  return (
-    <ReportCard title={fill("Not known yet")} sub={fill("The platforms do not report these yet. They come with “Students and learning”.")}
-      chart={<ul className="m-0 flex list-none flex-col p-0">{names.map((name) => <li key={name} className="border-t border-line py-2.5 text-[13px] leading-[1.65] text-t2">{fill(UNKNOWN[name] ?? name)}</li>)}</ul>} />
   );
 }
