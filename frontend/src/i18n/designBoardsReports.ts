@@ -114,6 +114,7 @@ export const REPORTS_AR: Record<string, string> = {
   "{a} to {b} · report": "من {a} لـ {b}",
   "{n} and over": "{n} وأكتر",
   "No report, so no score": "مفيش تقرير، يبقى مفيش درجة",
+  "Its students and use are counted from {date}.": "طلابه واستخدامه محسوبين من {date}.",
   "As of {day}. Every change is over the 30 days before it.": "لحد {day}. كل تغيير محسوب على 30 يوم قبله.",
   "Platform numbers from {n} of {clients}. {silent} sent no report and show as “Not measured”.": "أرقام المنصات من {n} من {clients}. {silent} ما بعتوش تقرير، وبيظهروا «مش متقاس».",
   "Platform numbers from all {clients}.": "أرقام المنصات من كل الـ {clients}.",

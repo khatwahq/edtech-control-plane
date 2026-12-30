@@ -4,7 +4,7 @@ import type { FilledText } from "@/pages/designV2/useBoardText";
 import { currencyWord } from "@/features/finance/expenses/expenseMath";
 import { formatMinor } from "@/features/finance/format";
 
-import type { Left, Span } from "./reportsApi";
+import type { AskedClient, Left, Span } from "./reportsApi";
 
 type Language = "en" | "ar";
 
@@ -93,3 +93,7 @@ export function tickText(value: number, top: number): string {
   const [unit, size] = top >= 1_000_000 ? ["m", 1_000_000] as const : top >= 1000 ? ["k", 1000] as const : ["", 1] as const;
   return `${Number((value / size).toFixed(2))}${unit}`;
 }
+
+/** The day the platform's numbers of one client start on, as a sentence after where they come from. Money does not start on it, so never beside money alone. */
+export const sinceText = (client: AskedClient | null | undefined, language: Language, fill: FilledText): string =>
+  client?.counted_from ? ` ${fill("Its students and use are counted from {date}.", { date: formatDayIn(client.counted_from, language) })}` : "";
