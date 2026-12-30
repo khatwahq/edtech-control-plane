@@ -82,7 +82,7 @@ export interface OnboardingSummary {
 export interface RecoveryServer {
   server: string;
   label: string;
-  /** When Prepare added the key to it. Null before that, and for a server prepared with no key or an older one. */
+  /** When Prepare added the key to it. Null before that, and for a server prepared before the panel recorded this: not a sign that it is missing. */
   sealed_at: string | null;
   /** When the panel got the server's locked copy; null as long as it has none, which is no fault. */
   stored_at: string | null;
