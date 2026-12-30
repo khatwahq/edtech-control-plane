@@ -74,6 +74,8 @@ export function counted(n: number, language: Language, words: { en: [string, str
   const rest = n % 100;
   return `${countText(n)} ${rest >= 3 && rest <= 10 ? few : many}`;
 }
+/** A number that stands for people or things already named: in Arabic one and two are words ("واحد", "اتنين"). */
+export const numberWord = (n: number, language: Language): string => (language === "ar" && n === 1 ? "واحد" : language === "ar" && n === 2 ? "اتنين" : countText(n));
 export const INVOICES = { en: ["invoice", "invoices"] as [string, string], ar: ["فاتورة واحدة", "فاتورتين", "فواتير", "فاتورة"] as [string, string, string, string] };
 export const CLIENTS = { en: ["client", "clients"] as [string, string], ar: ["عميل واحد", "عميلين", "عملاء", "عميل"] as [string, string, string, string] };
 export const STUDENTS = { en: ["student", "students"] as [string, string], ar: ["طالب واحد", "طالبين", "طلاب", "طالب"] as [string, string, string, string] };
