@@ -46,6 +46,7 @@ describe("CRM activity", () => {
     ]);
     expect(within(rows[2]!).getByRole("link", { name: "Sample Prospect 1" })).toHaveAttribute("href", "/crm/leads/p1");
     expect(feedsOf(fetch)).toEqual(["GET /api/crm/activity/?period=7d"]);
+    expect(screen.getByText("Every action on every lead, newest first")).toBeVisible();
   });
 
   it("asks for one day as a range, and keeps the word in the address", async () => {
@@ -74,6 +75,7 @@ describe("CRM activity", () => {
     const user = userEvent.setup();
     const { fetch } = open("/crm/activity", SALES);
     await table();
+    expect(screen.getByText("Every action on your leads, newest first")).toBeVisible();
     await user.click(screen.getByRole("combobox", { name: "Salesperson" }));
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Salesperson: all", "Me"]);
     expect(requestsOf(fetch)).not.toContain("GET /api/crm/assignees/");

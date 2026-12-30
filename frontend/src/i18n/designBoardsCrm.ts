@@ -74,7 +74,7 @@ export const CRM_AR: Record<string, string> = {
   "This lead is already converted, so nothing was created.": "العميل ده اتحوّل قبل كده، فمفيش حاجة اتعملت.", "This lead is lost, so it can't be converted. Reopen it first.": "العميل ده متسجّل خسارة، فمينفعش يتحوّل. افتحه تاني الأول.",
   "The new client was archived meanwhile, so nothing was created. Reload the page.": "العميل الجديد اتأرشف في الوقت ده، فمفيش حاجة اتعملت. حمّل الصفحة تاني.", "Someone else changed this lead meanwhile, so nothing was created. Check it and convert again.": "حد تاني عدّل العميل في الوقت ده، فمفيش حاجة اتعملت. راجعه وحوّله تاني.",
   // the activity of all leads
-  "Every action on every lead, newest first": "كل إجراء على أي عميل، الأحدث فوق", "Salesperson": "المسؤول", "Salespeople": "المسؤولين", "Calls today": "مكالمات النهارده", "{n} answered": "{n} ردّوا",
+  "Every action on every lead, newest first": "كل إجراء على أي عميل، الأحدث فوق", "Every action on your leads, newest first": "كل إجراء على عملاءك إنت، الأحدث فوق", "Salesperson": "المسؤول", "Salespeople": "المسؤولين", "Calls today": "مكالمات النهارده", "{n} answered": "{n} ردّوا",
   "Calls this week": "مكالمات الأسبوع", "Calls this week · section": "مكالمات الأسبوع ده", "Week starts Saturday": "الأسبوع من السبت", "Leads contacted": "عملاء اتكلّموا", "this week": "الأسبوع ده", "Follow-ups done": "متابعات خلصت", "{n} still overdue": "{n} لسه متأخرين", "None overdue": "مفيش متأخر",
   "Follow-ups: done · overdue": "المتابعات: خلصت · متأخرة", "Done · state": "خلصت", "Custom · control": "مخصّص", "Salesperson: all": "المسؤول: الكل", "Kind: all": "النوع: الكل", "Result: all": "النتيجة: الكل",
   "When": "الساعة", "Who": "مين", "Stage change": "تغيير المرحلة", "Stage move": "نقل مرحلة",
