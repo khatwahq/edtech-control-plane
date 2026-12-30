@@ -28,7 +28,7 @@ describe("Settings, Catalogs", () => {
   it("is for those who manage servers: a viewer is turned away, and nothing is asked", async () => {
     const { fetch } = renderApp("/catalogs", meWith("servers.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Catalogs and packages" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/catalogs"))).toEqual([]);
   });
 
@@ -67,6 +67,19 @@ describe("Settings, Catalogs", () => {
       provider: "p1", name: "Cloud VPS 20", is_active: true, is_default: false, vcpu: 6, ram_mb: 12288, disk_gb: 100,
       monthly_price_minor: 850, currency: "EGP",
     }]));
+  });
+
+  it.each([
+    ["a field's error", apiError(400, "validation_error", { fields: { name: ["Ensure this field has no more than 200 characters."] } }), "الاسم من حرف لـ 100 حرف."],
+    ["a refusal", apiError(409, "list_full", { message: "A list holds at most 100 entries." }), "القايمة بتشيل 100 اختيار بالكتير."],
+  ])("in Arabic, %s from the server is said in Arabic", async (_, refused, said) => {
+    const user = userEvent.setup();
+    renderApp("/catalogs?list=providers", { ...OWNER, language: "ar" }, serve((request) => request.method === "POST" ? refused : undefined));
+    await user.click(await screen.findByRole("button", { name: "ضيف مزوّد" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    await user.type(sheet.getByRole("textbox"), "Example Hosting");
+    await user.click(sheet.getByRole("button", { name: "احفظ المزوّد" }));
+    expect(await sheet.findByText(said)).toBeVisible();
   });
 
   it("after someone else's change, keeps what was typed and saves on the new version", async () => {

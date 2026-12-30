@@ -87,8 +87,8 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   const title = fill(entry ? words.edit : words.add);
   const fields = fieldErrors(error);
   const code = (error as { code?: string } | null)?.code;
-  const refusal = error && !Object.keys(fields).length ? (code && REFUSALS[code] ? fill(REFUSALS[code]) : describeApiError(error)) : null;
-  const wrong = (field: string) => fields[field]?.join(" ");
+  const refusal = error && !Object.keys(fields).length ? (code && REFUSALS[code] ? fill(REFUSALS[code]) : fill(describeApiError(error))) : null;
+  const wrong = (field: string) => fields[field]?.map((text) => fill(text)).join(" ");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -122,7 +122,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
       }
       return;
     }
-    toast.success(fill("{name} saved.", { name: values.name }));
+    toast.success(fill("{name} saved. · section", { name: values.name }));
     onClose();
   }
 
