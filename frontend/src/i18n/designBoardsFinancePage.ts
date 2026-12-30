@@ -76,6 +76,10 @@ export const FINANCE_PAGE_AR: Record<string, string> = {
   "Choose the day this version starts.": "اختار اليوم اللي النسخة دي بتبدأ فيه.",
   "Give the plan's name.": "اكتب اسم الباقة.",
   "Choose the commission terms.": "اختار شروط نسبة الإيراد.",
+  // the server's word about one field of the form
+  "This field may not be blank.": "الخانة دي مينفعش تبقى فاضية.",
+  "Ensure this field has no more than 100 characters.": "أقصى طول للخانة دي 100 حرف.",
+  "Ensure this field has no more than 40 characters.": "أقصى طول للخانة دي 40 حرف.",
   "Could not load the finance settings:": "معرفناش نحمّل إعدادات المالية:",
   "The finance settings have no default commission terms yet. Give this version its own terms, or none.": "إعدادات المالية لسه مفيهاش شروط افتراضية لنسبة الإيراد. حط للنسخة دي شروط خاصة بيها، أو سيبها من غير.",
   "The default terms to copy": "الشروط الافتراضية اللي هتتنسخ",

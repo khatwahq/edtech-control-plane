@@ -5,17 +5,18 @@ import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
+import { CurrencySelect } from "@/components/ui/currency-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
-import { CurrencyField } from "./CurrencyField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -202,7 +203,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
     onDone(result.data);
   }
 
-  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.join(" "));
+  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   return (
     <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={error && !Object.keys(fields).length ? tx(financeErrorText(error)) : null}
       note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
@@ -225,11 +226,12 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencyField value={draft.currency} own={toDraft(contract).currency} onChange={(currency: string) => set({ currency })} error={errorFor("currency")} />
+        <CurrencySelect required label={tx("Currency")} value={draft.currency} onValueChange={(currency) => set({ currency })} error={errorFor("currency")} />
       </FieldPair>
-      <div className="flex flex-col gap-1.5 text-[13.5px] text-t1">
+      {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}
+      <div className="flex flex-col items-start gap-1.5">
         <span className="text-[12.5px] font-medium text-t2">{tx("Billing")}</span>
-        <span>{tx(BILLING_PERIOD_TEXT.month!)}</span>
+        <StatusBadge>{tx(BILLING_PERIOD_TEXT.month!)}</StatusBadge>
       </div>
       <Field label={tx("Signed on")} hint={tx("Leave empty if it is not signed yet.")} error={errorFor("signed_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.signed_on} onChange={(signed_on) => set({ signed_on })} />
